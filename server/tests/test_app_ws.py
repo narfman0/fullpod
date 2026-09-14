@@ -1,0 +1,98 @@
+"""End-to-end websocket tests over the scripted demo game."""
+
+import json
+
+import pytest
+from starlette.testclient import TestClient
+
+from fullpod_server.app import create_app
+
+
+def _recv_until(ws, event_type: str, limit: int = 50) -> dict:
+    """Receive events until one of event_type arrives; return its event dict."""
+    for _ in range(limit):
+        msg = json.loads(ws.receive_text())
+        assert msg["type"] == "event", msg
+        if msg["event"]["type"] == event_type:
+            return msg["event"]
+    raise AssertionError(f"never saw {event_type}")
+
+
+def test_demo_game_end_to_end(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = create_app()
+    with TestClient(app) as client:
+        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            created = _recv_until(ws, "game.created")
+            assert created["data"]["players"] == ["human", "Haiku Rival"]
+
+            req = _recv_until(ws, "decision.requested")
+            assert req["seat"] == "human"
+            options = {o["id"] for o in req["data"]["options"]}
+            assert options == {"yes", "no"}
+            ws.send_text(json.dumps({"type": "decision", "request_id": req["data"]["request_id"], "choice": "yes"}))
+
+            taken = _recv_until(ws, "decision.taken")
+            assert taken["data"]["choice"] == "yes"
+
+            req2 = _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "decision", "request_id": req2["data"]["request_id"], "choice": "p1"}))
+
+            finished = _recv_until(ws, "game.finished")
+            assert "Demo complete" in finished["data"]["result"]
+
+
+def test_reconnect_catches_up_from_since(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = create_app()
+    with TestClient(app) as client:
+        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            req = _recv_until(ws, "decision.requested")
+            last_seq = req["seq"]
+
+        # Reconnect with since=last_seq: first event replayed is the request itself.
+        with client.websocket_connect(f"/ws/games/{game_id}?since={last_seq}") as ws:
+            msg = json.loads(ws.receive_text())
+            assert msg["event"]["seq"] == last_seq
+            assert msg["event"]["type"] == "decision.requested"
+            ws.send_text(
+                json.dumps({"type": "decision", "request_id": msg["event"]["data"]["request_id"], "choice": "no"})
+            )
+            taken = _recv_until(ws, "decision.taken")
+            assert taken["data"]["label"] == "Mulligan"
+
+
+def test_unknown_game_rejected(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = create_app()
+    from starlette.websockets import WebSocketDisconnect
+
+    with (
+        TestClient(app) as client,
+        pytest.raises((WebSocketDisconnect, RuntimeError)),
+        client.websocket_connect("/ws/games/nope") as ws,
+    ):
+        ws.receive_text()
+
+
+def test_double_answer_rejected(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = create_app()
+    with TestClient(app) as client:
+        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            req = _recv_until(ws, "decision.requested")
+            rid = req["data"]["request_id"]
+            ws.send_text(json.dumps({"type": "decision", "request_id": rid, "choice": "yes"}))
+            _recv_until(ws, "decision.taken")
+            ws.send_text(json.dumps({"type": "decision", "request_id": rid, "choice": "no"}))
+            for _ in range(20):
+                msg = json.loads(ws.receive_text())
+                if msg["type"] == "error":
+                    assert "already answered" in msg["message"]
+                    return
+            raise AssertionError("expected error for double answer")

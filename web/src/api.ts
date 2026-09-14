@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Card, Deck, DeckSummary, GameEvent, ServerMessage } from "./types";
+
+async function jsonOrThrow(res: Response) {
+  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+export async function searchCards(q: string): Promise<Card[]> {
+  if (!q.trim()) return [];
+  const body = await jsonOrThrow(await fetch(`/api/cards/search?q=${encodeURIComponent(q)}`));
+  return body.cards;
+}
+
+export async function listDecks(): Promise<DeckSummary[]> {
+  return (await jsonOrThrow(await fetch("/api/decks"))).decks;
+}
+
+export async function getDeck(deckId: string): Promise<Deck> {
+  return jsonOrThrow(await fetch(`/api/decks/${deckId}`));
+}
+
+export async function saveDeck(payload: Partial<Deck> & { paste?: string }): Promise<Deck> {
+  return jsonOrThrow(
+    await fetch("/api/decks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  );
+}
+
+export async function deleteDeck(deckId: string): Promise<void> {
+  await fetch(`/api/decks/${deckId}`, { method: "DELETE" });
+}
+
+export async function createGame(config: Record<string, unknown> = {}): Promise<string> {
+  const body = await jsonOrThrow(
+    await fetch("/api/games", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(config),
+    }),
+  );
+  return body.game_id;
+}
+
+export type ConnectionState = "connecting" | "open" | "closed";
+
+/** Subscribe to a game's event stream; returns events, connection state, and a sender. */
+export function useGameSocket(gameId: string | null) {
+  const [events, setEvents] = useState<GameEvent[]>([]);
+  const [connection, setConnection] = useState<ConnectionState>("connecting");
+  const socketRef = useRef<WebSocket | null>(null);
+  const lastSeqRef = useRef<number>(-1);
+
+  useEffect(() => {
+    if (gameId === null) return;
+    let disposed = false;
+    let socket: WebSocket;
+
+    const connect = () => {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const since = lastSeqRef.current + 1;
+      socket = new WebSocket(`${proto}://${location.host}/ws/games/${gameId}?since=${since}`);
+      socketRef.current = socket;
+      setConnection("connecting");
+      socket.onopen = () => setConnection("open");
+      socket.onmessage = (raw) => {
+        const msg = JSON.parse(raw.data) as ServerMessage;
+        if (msg.type === "event") {
+          lastSeqRef.current = msg.event.seq;
+          setEvents((prev) =>
+            prev.length && prev[prev.length - 1].seq >= msg.event.seq ? prev : [...prev, msg.event],
+          );
+        }
+      };
+      socket.onclose = () => {
+        setConnection("closed");
+        if (!disposed) setTimeout(connect, 1500);
+      };
+    };
+    connect();
+    return () => {
+      disposed = true;
+      socket.close();
+    };
+  }, [gameId]);
+
+  const sendDecision = useCallback((requestId: string, choice: string) => {
+    socketRef.current?.send(JSON.stringify({ type: "decision", request_id: requestId, choice }));
+  }, []);
+
+  return { events, connection, sendDecision };
+}

@@ -1,0 +1,10 @@
+{
+  "gameType": "Two Player Duel",
+  "deckType": "Limited",
+  "matchTimeLimit": "MIN__30",
+  "matchBufferTime": "NONE",
+  "players": [
+    {"type": "pilot", "preset": "fp-haiku", "provider": "anthropic", "personality": "random", "deck": "random"},
+    {"type": "pilot", "preset": "fp-haiku", "provider": "anthropic", "personality": "random", "deck": "random"}
+  ]
+}

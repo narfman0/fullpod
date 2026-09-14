@@ -1,0 +1,19 @@
+# throwaway spike clone (see spike/README.md) and local toolchain
+spike/mage-bench/
+tools/
+
+node_modules/
+.venv/
+__pycache__/
+*.log
+.env
+dist/
+target/
+
+# build artifacts
+*.tsbuildinfo
+web/dist/
+server/*.egg-info/
+
+# game log/export artifacts (regenerated at runtime, not source)
+data/game-exports/

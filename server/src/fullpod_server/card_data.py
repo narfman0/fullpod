@@ -1,0 +1,174 @@
+"""Card data service: local Scryfall oracle index with fast search.
+
+Reads the user's existing `~/workspace/mtg/oracle-cards.jsonl` (managed by their
+sync_cards.py — we never rewrite it) into a SQLite DB with an FTS index, rebuilt
+only when the source file is newer than the DB. Serves card search + lookup for
+the deckbuilder and card images (hotlinked Scryfall image_uris) for the board.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sqlite3
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+ORACLE_JSONL = Path(
+    os.environ.get("FULLPOD_ORACLE_JSONL", str(Path.home() / "workspace/mtg/oracle-cards.jsonl"))
+)
+DB_PATH = Path(os.environ.get("FULLPOD_CARD_DB", str(Path.home() / ".fullpod" / "cards.sqlite3")))
+
+# Layout types we skip (tokens, art cards, etc. aren't deckbuildable).
+_SKIP_LAYOUTS = {"token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar"}
+
+
+def _card_row(card: dict) -> tuple | None:
+    """Extract the columns we store from a raw Scryfall oracle card."""
+    if card.get("layout") in _SKIP_LAYOUTS:
+        return None
+    name = card.get("name")
+    oracle_id = card.get("oracle_id")
+    if not name or not oracle_id:
+        return None
+    faces = card.get("card_faces") or []
+    image = card.get("image_uris") or (faces[0].get("image_uris") if faces else None) or {}
+    return (
+        oracle_id,
+        name,
+        card.get("mana_cost") or (faces[0].get("mana_cost", "") if faces else ""),
+        float(card.get("cmc") or 0),
+        card.get("type_line") or "",
+        card.get("oracle_text") or (faces[0].get("oracle_text", "") if faces else ""),
+        json.dumps(card.get("color_identity") or []),
+        (card.get("legalities") or {}).get("commander", "not_legal"),
+        image.get("normal") or image.get("large") or image.get("small") or "",
+        image.get("small") or image.get("normal") or "",
+        (card.get("set") or "").upper(),
+        card.get("collector_number") or "",
+    )
+
+
+class CardIndex:
+    """SQLite-backed card index with FTS search. Thread-safe for reads."""
+
+    def __init__(self, db_path: Path = DB_PATH, oracle_jsonl: Path = ORACLE_JSONL):
+        self.db_path = db_path
+        self.oracle_jsonl = oracle_jsonl
+        self._conn: sqlite3.Connection | None = None
+
+    def _needs_rebuild(self) -> bool:
+        if not self.db_path.exists():
+            return True
+        if not self.oracle_jsonl.exists():
+            return False  # keep the existing DB if the source is gone
+        return self.oracle_jsonl.stat().st_mtime > self.db_path.stat().st_mtime
+
+    def build(self, *, force: bool = False) -> None:
+        """Build the SQLite index from the oracle JSONL if stale."""
+        if not force and not self._needs_rebuild():
+            return
+        assert self.oracle_jsonl.exists(), f"oracle file not found: {self.oracle_jsonl}"
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.db_path.with_suffix(".building")
+        tmp.unlink(missing_ok=True)
+        conn = sqlite3.connect(tmp)
+        conn.executescript(
+            """
+            CREATE TABLE cards(
+                oracle_id TEXT PRIMARY KEY, name TEXT NOT NULL, mana_cost TEXT,
+                cmc REAL, type_line TEXT, oracle_text TEXT, color_identity TEXT,
+                commander_legal TEXT, image TEXT, image_small TEXT,
+                set_code TEXT, collector_number TEXT
+            );
+            CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, content='');
+            CREATE INDEX idx_name_nocase ON cards(name COLLATE NOCASE);
+            """
+        )
+        rows, count = [], 0
+        with open(self.oracle_jsonl) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                row = _card_row(json.loads(line))
+                if row is None:
+                    continue
+                rows.append(row)
+                if len(rows) >= 2000:
+                    count += self._flush(conn, rows)
+                    rows = []
+        count += self._flush(conn, rows)
+        conn.commit()
+        conn.close()
+        tmp.replace(self.db_path)
+        logger.info("Built card index: %d cards from %s", count, self.oracle_jsonl)
+
+    @staticmethod
+    def _flush(conn: sqlite3.Connection, rows: list[tuple]) -> int:
+        conn.executemany(
+            "INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows
+        )
+        # FTS rowid tracks cards.rowid via name; keep it simple: reinsert names.
+        conn.executemany(
+            "INSERT INTO cards_fts(rowid, name, type_line, oracle_text) "
+            "VALUES ((SELECT rowid FROM cards WHERE oracle_id=?), ?, ?, ?)",
+            [(r[0], r[1], r[4], r[5]) for r in rows],
+        )
+        return len(rows)
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        if self._conn is None:
+            self._conn = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True, check_same_thread=False)
+            self._conn.row_factory = sqlite3.Row
+        return self._conn
+
+    def count(self) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+
+    @staticmethod
+    def _to_dict(row: sqlite3.Row) -> dict:
+        return {
+            "oracle_id": row["oracle_id"],
+            "name": row["name"],
+            "mana_cost": row["mana_cost"],
+            "cmc": row["cmc"],
+            "type_line": row["type_line"],
+            "oracle_text": row["oracle_text"],
+            "color_identity": json.loads(row["color_identity"]),
+            "commander_legal": row["commander_legal"],
+            "image": row["image"],
+            "image_small": row["image_small"],
+            "set_code": row["set_code"],
+            "collector_number": row["collector_number"],
+        }
+
+    def get(self, name: str) -> dict | None:
+        row = self.conn.execute(
+            "SELECT * FROM cards WHERE name = ? COLLATE NOCASE LIMIT 1", (name,)
+        ).fetchone()
+        return self._to_dict(row) if row else None
+
+    def search(self, query: str, limit: int = 30) -> list[dict]:
+        query = query.strip()
+        if not query:
+            return []
+        # Prefix-match each term against the FTS index; fall back to LIKE on name.
+        fts_query = " ".join(f'"{t}"*' for t in query.split() if t)
+        try:
+            rows = self.conn.execute(
+                "SELECT c.* FROM cards_fts f JOIN cards c ON c.rowid = f.rowid "
+                "WHERE cards_fts MATCH ? ORDER BY rank LIMIT ?",
+                (fts_query, limit),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        if not rows:
+            rows = self.conn.execute(
+                "SELECT * FROM cards WHERE name LIKE ? COLLATE NOCASE ORDER BY name LIMIT ?",
+                (f"%{query}%", limit),
+            ).fetchall()
+        return [self._to_dict(r) for r in rows]

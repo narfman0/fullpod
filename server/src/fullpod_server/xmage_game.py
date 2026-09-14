@@ -1,0 +1,355 @@
+"""XMage-backed game driver: real rules-enforced Magic with you in seat 1.
+
+Process topology per game (all children of this server, killed on shutdown):
+  - XMage server        (mvn exec:java in Mage.Server, unique port)
+  - Observer spectator  (headless; creates the table from players config and
+                         writes game_events.jsonl / server_game_events.jsonl)
+  - AI pilot            (magebench pilot CLI: Haiku via native adapter, cached)
+    with its own bridge JVM
+  - Human bridge        (Mage.Client.Bridge JVM; we drive it over JSON-RPC and
+                         route each pending decision to the browser)
+
+Engine events are tailed from server_game_events.jsonl into the event stream.
+Sharp edges honored (from the integration notes): unique usernames, XMage's
+300s idle auto-concede (maxSecondsIdle raised in our server config copy),
+matchTimeLimit left unset for human games.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import random
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import httpx
+
+from fullpod_server.bridge_protocol import (
+    action_args_for,
+    is_game_over,
+    options_for,
+    summarize_decision,
+)
+from fullpod_server.decisions import DecisionRouter
+from fullpod_server.events import EventStream
+from fullpod_server.xmage_launch import MAGE_ROOT, free_port, java_cmd, wait_port
+
+logger = logging.getLogger(__name__)
+
+HUMAN_SEAT = "You"
+AI_SEAT = "Haiku Rival"
+
+
+def _mage_env_with_key() -> dict[str, str]:
+    from fullpod_server.xmage_launch import _mage_env
+
+    env = _mage_env()
+    assert env.get("ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY required (spike/mage-bench/.env)"
+    return env
+
+
+def _pick_decks(rng: random.Random) -> tuple[dict, dict]:
+    """Two distinct commander precons: (human, ai) registry entries."""
+    deck_dir = MAGE_ROOT / "data" / "decks" / "commander"
+    paths = sorted(deck_dir.glob("*.json"))
+    assert len(paths) >= 2, f"need at least two commander decks in {deck_dir}"
+    human_path, ai_path = rng.sample(paths, 2)
+    return json.loads(human_path.read_text()), json.loads(ai_path.read_text())
+
+
+def _write_dck(game_dir: Path, name: str, cards: list[str]) -> Path:
+    safe = name.replace(" ", "-").replace("'", "").replace("/", "-")
+    path = game_dir / f"{safe}.dck"
+    path.write_text("\n".join(cards) + "\n")
+    return path
+
+
+class BridgeClient:
+    """Plain JSON-RPC-over-HTTP client for the bridge's MCP endpoint."""
+
+    def __init__(self, mcp_port: int):
+        self._url = f"http://127.0.0.1:{mcp_port}/mcp"
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=None))
+        self._next_id = 0
+
+    async def call(self, tool: str, arguments: dict | None = None) -> dict:
+        self._next_id += 1
+        payload = {
+            "jsonrpc": "2.0",
+            "id": self._next_id,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments or {}},
+        }
+        response = await self._client.post(self._url, json=payload)
+        response.raise_for_status()
+        body = response.json()
+        assert "result" in body, f"bridge error for {tool}: {body}"
+        return json.loads(body["result"]["content"][0]["text"])
+
+    async def close(self) -> None:
+        await self._client.aclose()
+
+
+@dataclass
+class XMageGame:
+    stream: EventStream
+    router: DecisionRouter
+    game_dir: Path
+    server_host: str
+    server_port: int
+    human_deck_dck: str | None = None
+    human_deck_name: str | None = None
+    procs: list[asyncio.subprocess.Process] = field(default_factory=list)
+    bridge: BridgeClient | None = None
+    human_user: str = "You"
+    ai_user: str = "AI"
+    _display: dict = field(default_factory=dict)
+
+    async def run(self) -> None:
+        env = _mage_env_with_key()
+        rng = random.Random()
+        try:
+            await self._run(env, rng)
+        finally:
+            await self._cleanup()
+
+    @staticmethod
+    def _maybe_xvfb(args: list[str]) -> list[str]:
+        """Wrap a JVM launch in xvfb-run when headless (observer needs a display)."""
+        import shutil
+
+        if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+            return args
+        xvfb = shutil.which("xvfb-run")
+        assert xvfb is not None, "headless: install xvfb (dnf install xorg-x11-server-Xvfb)"
+        return [xvfb, "--auto-servernum", "--server-args=-screen 0 1920x1080x24", *args]
+
+    async def _spawn(self, name: str, args: list[str], cwd: Path, env: dict, maven_opts: str = "") -> asyncio.subprocess.Process:
+        spawn_env = dict(env)
+        if maven_opts:
+            spawn_env["MAVEN_OPTS"] = maven_opts
+        log = await asyncio.to_thread((self.game_dir / f"{name}.log").open, "ab")
+        proc = await asyncio.create_subprocess_exec(
+            *args, cwd=str(cwd), env=spawn_env, stdout=log, stderr=log, start_new_session=True
+        )
+        self.procs.append(proc)
+        return proc
+
+    async def _run(self, env: dict, rng: random.Random) -> None:
+        stream = self.stream
+        host, port = self.server_host, self.server_port
+        mcp_port = free_port(19100)
+        # Per-game unique XMage usernames so a stray process from a prior game
+        # can't collide with this one (duplicate usernames kick each other on
+        # the shared server). Display labels stay clean via _display.
+        suffix = self.game_dir.name[:6]
+        self.human_user = f"You-{suffix}"
+        self.ai_user = f"AI-{suffix}"
+        self._display = {self.human_user: HUMAN_SEAT, self.ai_user: AI_SEAT}
+
+        human_deck, ai_deck = _pick_decks(rng)
+        # Use the player's chosen deck if provided, else a random precon.
+        if self.human_deck_dck:
+            human_name = self.human_deck_name or "Your deck"
+            human_dck = self.game_dir / "human.dck"
+            human_dck.write_text(self.human_deck_dck)
+            human_strategy = ""
+        else:
+            human_name = human_deck["name"]
+            human_dck = _write_dck(self.game_dir, human_deck["name"], human_deck["cards"])
+            human_strategy = human_deck.get("strategy", "")
+        ai_dck = _write_dck(self.game_dir, ai_deck["name"], ai_deck["cards"])
+
+        await stream.append(
+            "game.created",
+            {"players": [HUMAN_SEAT, AI_SEAT], "mode": "xmage", "format": "Commander (1v1)"},
+        )
+        await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
+        await stream.append("seat.joined", {"deck": ai_deck["name"], "strategy": ai_deck.get("strategy", "")}, seat=AI_SEAT)
+        await stream.append("engine.message", {"text": "Creating table on the shared engine…"})
+
+        # Observer: creates the table + writes the engine event stream. Headless
+        # (noWindow) and launched directly via java -cp (no Maven in the hot path).
+        players_config = json.dumps(
+            {
+                "players": [
+                    {"type": "pilot", "name": self.human_user, "deck": str(human_dck)},
+                    {"type": "pilot", "name": self.ai_user, "deck": str(ai_dck)},
+                ],
+                "gameType": "Commander Free For All",
+                "deckType": "Variant Magic - Freeform Commander",
+            }
+        )
+        observer_env = dict(env)
+        observer_env.update(
+            {
+                "XMAGE_AI_PUPPETEER": "1",
+                "XMAGE_AI_PUPPETEER_USER": "spectator",
+                "XMAGE_AI_PUPPETEER_PASSWORD": "",
+                "XMAGE_AI_PUPPETEER_SERVER": host,
+                "XMAGE_AI_PUPPETEER_PORT": str(port),
+                "XMAGE_AI_PUPPETEER_DISABLE_WHATS_NEW": "1",
+                "XMAGE_AI_PUPPETEER_PLAYERS_CONFIG": players_config,
+            }
+        )
+        observer_cmd = java_cmd(
+            "Mage.Client.Observer",
+            "mage.client.observer.ObserverMain",
+            {
+                "sun.java2d.xrender": "true",
+                "xmage.observer.noWindow": "true",
+                "xmage.aiPuppeteer.autoConnect": "true",
+                "xmage.aiPuppeteer.autoStart": "true",
+                "xmage.aiPuppeteer.disableWhatsNew": "true",
+                "xmage.aiPuppeteer.server": host,
+                "xmage.aiPuppeteer.port": str(port),
+                "xmage.aiPuppeteer.user": "spectator",
+                "xmage.aiPuppeteer.password": "",
+                "xmage.observer.gameDir": str(self.game_dir),
+            },
+            max_heap="1536m",
+        )
+        await self._spawn("observer", self._maybe_xvfb(observer_cmd), MAGE_ROOT / "Mage.Client.Observer", observer_env)
+        table_id = await self._await_table_id()
+        await stream.append("engine.message", {"text": "Table up. Seating players…"})
+
+        # AI pilot (spawns its own bridge JVM via the magebench CLI). Pin it to
+        # this game's table_id so it never joins a stale table on the shared
+        # server (that regressed startup to ~4 min).
+        ai_pilot_cmd = [
+            str(MAGE_ROOT / ".venv" / "bin" / "python"), "-m", "magebench.pilot.pilot",
+            "--server", host, "--port", str(port),
+            "--username", self.ai_user, "--project-root", str(MAGE_ROOT), "--deck", str(ai_dck),
+            "--model", "claude-haiku-4-5", "--provider", "anthropic",
+            "--game-dir", str(self.game_dir), "--cache-control", '{"type": "ephemeral"}',
+        ]
+        if table_id:
+            ai_pilot_cmd += ["--table-id", table_id]
+        await self._spawn("ai-pilot", ai_pilot_cmd, MAGE_ROOT, env)
+
+        # Human bridge: direct java -cp, pinned to this game's table_id.
+        bridge_props = {
+            "xmage.bridge.server": host,
+            "xmage.bridge.port": str(port),
+            "xmage.bridge.mcpPort": str(mcp_port),
+            "xmage.bridge.username": self.human_user,
+            "xmage.bridge.deck": str(human_dck),
+            "xmage.bridge.maxInteractionsPerTurn": "500",
+        }
+        if table_id:
+            bridge_props["xmage.bridge.tableId"] = table_id
+        bridge_cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", bridge_props, max_heap="512m")
+        await self._spawn("human-bridge", bridge_cmd, MAGE_ROOT / "Mage.Client.Bridge", env)
+        await wait_port(host, mcp_port, 240)
+        self.bridge = BridgeClient(mcp_port)
+
+        tail = asyncio.create_task(self._tail_engine_events())
+        try:
+            await self._human_loop()
+        finally:
+            tail.cancel()
+
+    async def _await_table_id(self) -> str | None:
+        """Wait for the observer to create the table; return its id from the log."""
+        path = self.game_dir / "observer.log"
+        deadline = asyncio.get_running_loop().time() + 240
+        pattern = re.compile(r"join table ([0-9a-f-]{36})")
+        while True:
+            if path.exists():
+                content = await asyncio.to_thread(path.read_text, errors="replace")
+                if "waiting for" in content:
+                    m = pattern.search(content)
+                    return m.group(1) if m else None
+            if asyncio.get_running_loop().time() > deadline:
+                raise TimeoutError("observer never created a table")
+            await asyncio.sleep(1)
+
+    async def _wait_for_log(self, name: str, needle: str, timeout: float) -> None:
+        path = self.game_dir / name
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            if path.exists():
+                content = await asyncio.to_thread(path.read_text, errors="replace")
+                if needle in content:
+                    return
+            if asyncio.get_running_loop().time() > deadline:
+                raise TimeoutError(f"{name}: never saw {needle!r}")
+            await asyncio.sleep(2)
+
+    async def _tail_engine_events(self) -> None:
+        """Forward server_game_events.jsonl into the stream as it grows."""
+        path = self.game_dir / "server_game_events.jsonl"
+        offset = 0
+        while True:
+            if path.exists():
+                text = await asyncio.to_thread(path.read_text)
+                for line in text[offset:].splitlines(keepends=True):
+                    if not line.endswith("\n"):
+                        break
+                    offset += len(line)
+                    try:
+                        raw = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    await self._forward_engine_event(raw)
+            await asyncio.sleep(0.5)
+
+    async def _forward_engine_event(self, raw: dict) -> None:
+        etype = raw.get("type")
+        if etype == "turn_change":
+            actor = self._display.get(raw.get("active_player"), raw.get("active_player"))
+            await self.stream.append("engine.message", {"text": f"— Turn {raw.get('turn')} ({actor}) —", "game_seq": raw.get("seq")})
+        elif etype == "game_action":
+            await self.stream.append("engine.message", {"text": raw.get("message", ""), "game_seq": raw.get("seq")})
+        elif etype == "decision" and raw.get("player") == self.ai_user:
+            response = raw.get("response") or {}
+            label = response.get("name") or response.get("value") or response.get("type")
+            await self.stream.append(
+                "decision.taken",
+                {"request_id": f"engine-{raw.get('seq')}", "choice": str(label), "label": str(label)},
+                seat=AI_SEAT,
+            )
+        elif etype == "game_end":
+            await self.stream.append(
+                "game.finished",
+                {"result": f"Winner: {raw.get('winner')}", "life_totals": raw.get("life_totals", {})},
+            )
+
+    async def _human_loop(self) -> None:
+        assert self.bridge is not None
+        result = await self.bridge.call("pass_priority", {})
+        while True:
+            if is_game_over(result):
+                return
+            if not result.get("action_pending"):
+                result = await self.bridge.call("pass_priority", {})
+                continue
+
+            board = result.get("board")
+            if board:
+                await self.stream.append("board.state", {"board": board, "game_seq": result.get("game_seq")})
+            choice = await self.router.ask(HUMAN_SEAT, summarize_decision(result), options_for(result))
+            result = await self.bridge.call("choose_action", action_args_for(choice))
+            if result.get("error"):
+                note = f"Engine rejected that: {result['error']}"
+                if result.get("retryable"):
+                    await self.stream.append("engine.message", {"text": note})
+                    result = await self.bridge.call("get_action_choices", {})
+                else:
+                    await self.stream.append("error", {"message": note})
+                    result = await self.bridge.call("pass_priority", {})
+
+    async def _cleanup(self) -> None:
+        if self.bridge is not None:
+            await self.bridge.close()
+        for proc in self.procs:
+            if proc.returncode is None:
+                try:
+                    os.killpg(os.getpgid(proc.pid), 15)
+                except ProcessLookupError:
+                    pass
+        await asyncio.sleep(0)

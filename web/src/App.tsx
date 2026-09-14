@@ -1,0 +1,50 @@
+import { useState } from "react";
+import { createGame } from "./api";
+import { Deckbuilder } from "./Deckbuilder";
+import { GameView } from "./GameView";
+import { Lobby } from "./Lobby";
+
+type View =
+  | { screen: "lobby" }
+  | { screen: "deckbuilder"; deckId: string | null }
+  | { screen: "game"; gameId: string; starting?: boolean };
+
+export default function App() {
+  const [view, setView] = useState<View>({ screen: "lobby" });
+  const [error, setError] = useState<string | null>(null);
+
+  const startGame = async (deckId: string | null) => {
+    setError(null);
+    try {
+      const gameId = await createGame(deckId ? { mode: "xmage", deck_id: deckId } : { mode: "xmage" });
+      setView({ screen: "game", gameId });
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  if (view.screen === "game") {
+    return <GameView gameId={view.gameId} onExit={() => setView({ screen: "lobby" })} />;
+  }
+
+  if (view.screen === "deckbuilder") {
+    return (
+      <Deckbuilder
+        deckId={view.deckId}
+        onClose={() => setView({ screen: "lobby" })}
+        onPlay={(deckId) => startGame(deckId)}
+      />
+    );
+  }
+
+  return (
+    <>
+      {error && <div className="toast-error" onClick={() => setError(null)}>{error}</div>}
+      <Lobby
+        onPlay={startGame}
+        onEdit={(deckId) => setView({ screen: "deckbuilder", deckId })}
+        onNew={() => setView({ screen: "deckbuilder", deckId: null })}
+      />
+    </>
+  );
+}

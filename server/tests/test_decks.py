@@ -1,0 +1,117 @@
+"""Tests for deck parsing, validation, .dck export, and storage."""
+
+import json
+
+import pytest
+
+from fullpod_server.card_data import CardIndex
+from fullpod_server.decks import (
+    Deck,
+    DeckCard,
+    DeckStore,
+    parse_decklist,
+    to_dck,
+    validate,
+)
+
+CARDS = [
+    {"oracle_id": "o1", "name": "Sol Ring", "layout": "normal", "cmc": 1, "type_line": "Artifact",
+     "color_identity": [], "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}},
+    {"oracle_id": "o2", "name": "Island", "layout": "normal", "cmc": 0, "type_line": "Basic Land — Island",
+     "color_identity": [], "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}},
+    {"oracle_id": "o3", "name": "Derevi, Empyrial Tactician", "layout": "normal", "cmc": 4,
+     "type_line": "Legendary Creature", "color_identity": ["G", "U", "W"],
+     "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}},
+    {"oracle_id": "o4", "name": "Lightning Bolt", "layout": "normal", "cmc": 1, "type_line": "Instant",
+     "color_identity": ["R"], "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}},
+]
+
+
+@pytest.fixture
+def index(tmp_path):
+    oracle = tmp_path / "oracle.jsonl"
+    oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
+    idx = CardIndex(db_path=tmp_path / "c.sqlite3", oracle_jsonl=oracle)
+    idx.build()
+    return idx
+
+
+def test_parse_plain_with_trailing_commander():
+    deck = parse_decklist("2 Sol Ring\n10 Island\n\n1 Derevi, Empyrial Tactician", name="D")
+    assert deck.card_count() == 13
+    assert deck.commanders == ["Derevi, Empyrial Tactician"]
+    counts = {c.name: c.count for c in deck.mainboard}
+    assert counts == {"Sol Ring": 2, "Island": 10}
+
+
+def test_parse_arena_and_mtgo_formats():
+    deck = parse_decklist("4x Lightning Bolt\n1 Sol Ring (CMM) 391\n2 Island")
+    counts = {c.name: c.count for c in deck.mainboard}
+    assert counts == {"Lightning Bolt": 4, "Sol Ring": 1, "Island": 2}
+
+
+def test_parse_ignores_proxy_and_considering_sections():
+    text = "1 Sol Ring\n\n1 Derevi, Empyrial Tactician\n\n# Considering\n1 Lightning Bolt\n# Proxies\n1 Island"
+    deck = parse_decklist(text)
+    names = {c.name for c in deck.mainboard}
+    assert names == {"Sol Ring"}
+    assert deck.commanders == ["Derevi, Empyrial Tactician"]
+
+
+def test_parse_sb_marked_commander_and_bracket_set():
+    deck = parse_decklist("1 [C13:67] Wonder\n1 Sol Ring\nSB: 1 [C13:186] Derevi, Empyrial Tactician")
+    assert deck.commanders == ["Derevi, Empyrial Tactician"]
+    assert {c.name for c in deck.mainboard} == {"Wonder", "Sol Ring"}
+
+
+def test_validate_flags_unresolved_and_off_identity(index):
+    deck = Deck(
+        name="D",
+        commanders=["Derevi, Empyrial Tactician"],
+        mainboard=[DeckCard("Sol Ring", 1), DeckCard("Lightning Bolt", 1), DeckCard("Not A Card", 1)],
+    )
+    result = validate(deck, index)
+    assert result["unresolved"] == ["Not A Card"]
+    # Lightning Bolt (R) is outside Derevi's GUW identity
+    assert "Lightning Bolt" in result["off_identity"]
+    assert set(result["color_identity"]) == {"G", "U", "W"}
+    assert not result["ok"]
+
+
+def test_validate_ok_for_mono_identity(index):
+    deck = Deck(name="D", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Sol Ring", 1), DeckCard("Island", 1)])
+    result = validate(deck, index)
+    assert result["ok"]
+    assert result["off_identity"] == []
+
+
+def test_to_dck_format(index):
+    deck = Deck(name="My Deck", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Sol Ring", 2)])
+    dck = to_dck(deck, index)
+    assert dck.startswith("NAME:My Deck\n")
+    # XMage requires the [SET:NUM] bracket form; synthetic cards have no printing
+    # so the fallback PLST:1 is used.
+    assert "2 [PLST:1] Sol Ring" in dck
+    assert "SB: 1 [PLST:1] Derevi, Empyrial Tactician" in dck
+
+
+def test_store_round_trip_and_list_delete(tmp_path):
+    store = DeckStore(decks_dir=tmp_path / "decks")
+    deck = store.save(Deck(name="Test", mainboard=[DeckCard("Sol Ring", 1)]))
+    assert store.get(deck.deck_id).name == "Test"
+    listing = store.list()
+    assert listing[0]["name"] == "Test" and listing[0]["card_count"] == 1
+    assert store.delete(deck.deck_id)
+    assert store.get(deck.deck_id) is None
+
+
+def test_import_user_mtg_decks(tmp_path, monkeypatch):
+    src = tmp_path / "mtg-decks"
+    src.mkdir()
+    (src / "krenko.txt").write_text("1 Sol Ring\n1 Lightning Bolt\n\n1 Krenko, Mob Boss")
+    monkeypatch.setattr("fullpod_server.decks.USER_MTG_DECKS", src)
+    store = DeckStore(decks_dir=tmp_path / "decks")
+    assert store.import_user_mtg_decks() == 1
+    assert store.import_user_mtg_decks() == 0  # idempotent
+    names = [d["name"] for d in store.list()]
+    assert "Krenko" in names

@@ -1,0 +1,38 @@
+# Full Pod — working notes for Claude
+
+Product: rules-enforced Commander vs LLM opponents in the browser.
+Full plan (keep in sync): https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e01-95875e118beb
+
+## Non-negotiable design rules
+
+- The engine (XMage) owns all rules and legality. The LLM only chooses among
+  engine-enumerated legal options — never executes mechanics. Invalid LLM
+  output: reprompt once with the legal list, then safe default (pass priority /
+  no blocks). Invalid-action rate is a tracked metric.
+- Everything user-visible hangs off the append-only event stream: game log,
+  animations, undo, replays. Don't build features against mutable board state.
+- Cost discipline is not a retrofit: heuristic auto-pass of trivial priority,
+  model tiering (small model for routine choices, frontier for combat/targeting/
+  stack), prompt caching (gameplan + rules in the stable prefix).
+- Model policy (user decision, 2026-09-14): Haiku-only pilots until the whole
+  experience works end to end. Opponent quality/stronger models are explicitly
+  NOT the current goal — don't spend effort or money on Sonnet/Opus pods, play
+  strength tuning, or benchmarking until the product loop (import → play →
+  log → undo) feels good.
+- AI decks live in a registry: decklist + generated gameplan, cached by
+  decklist hash, versioned. Precons first.
+- Legal bright lines (plan §07): gameplay and card data free, no bundled card
+  images (Scryfall image_uris at runtime; text-only fallback mode must keep
+  working), no WotC marks/frames/set symbols, no "MTG"/"Magic" in branding.
+
+## Repo conventions
+
+- `spike/mage-bench` is a throwaway clone (gitignored) — upstream is
+  github.com/GregorStocks/mage-bench. Learn from it and fork deliberately later;
+  don't accumulate product code inside it.
+- Java: system JDK 25 (`java-25-openjdk-devel`) works — the project compiles
+  with `--release 21`. Maven is project-local at `tools/maven/bin` (add to
+  PATH). `tools/jdk` (Temurin 21) exists as a pinned fallback; only set
+  JAVA_HOME to it if JDK 25 ever causes a build/runtime problem. Build spike:
+  `cd spike/mage-bench && PATH="$PWD/../../tools/maven/bin:$HOME/.local/bin:$PATH" make build`
+- Free smoke test, no API keys: `make run` (2 CPU Jumpstart duel).

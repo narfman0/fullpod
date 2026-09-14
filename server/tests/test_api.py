@@ -1,0 +1,82 @@
+"""API tests for card search + deck CRUD over the HTTP layer."""
+
+import json
+
+import pytest
+from starlette.testclient import TestClient
+
+CARDS = [
+    {"oracle_id": "o1", "name": "Sol Ring", "layout": "normal", "cmc": 1, "type_line": "Artifact",
+     "color_identity": [], "legalities": {"commander": "legal"}, "image_uris": {"normal": "img/sol"}},
+    {"oracle_id": "o2", "name": "Lightning Bolt", "layout": "normal", "cmc": 1, "type_line": "Instant",
+     "oracle_text": "deal 3 damage", "color_identity": ["R"],
+     "legalities": {"commander": "legal"}, "image_uris": {"normal": "img/bolt"}},
+]
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    oracle = tmp_path / "oracle.jsonl"
+    oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
+    monkeypatch.setenv("FULLPOD_ORACLE_JSONL", str(oracle))
+    monkeypatch.setenv("FULLPOD_CARD_DB", str(tmp_path / "cards.sqlite3"))
+    monkeypatch.setenv("FULLPOD_DECKS_DIR", str(tmp_path / "decks"))
+    monkeypatch.setenv("FULLPOD_MTG_DECKS", str(tmp_path / "none"))
+    monkeypatch.setenv("FULLPOD_START_ENGINE", "0")
+    # Reimport module-level singletons under the patched env.
+    import importlib
+
+    import fullpod_server.card_data as cd
+    import fullpod_server.decks as dk
+
+    importlib.reload(cd)
+    importlib.reload(dk)
+    import fullpod_server.app as appmod
+
+    importlib.reload(appmod)
+    with TestClient(appmod.create_app()) as c:
+        yield c
+
+
+def test_card_search(client):
+    r = client.get("/api/cards/search", params={"q": "sol"})
+    names = [c["name"] for c in r.json()["cards"]]
+    assert "Sol Ring" in names
+
+
+def test_card_by_name_and_404(client):
+    assert client.get("/api/cards/by-name/Lightning Bolt").json()["image"] == "img/bolt"
+    assert client.get("/api/cards/by-name/Nonexistent").status_code == 404
+
+
+def test_deck_crud_and_validation(client):
+    # create via paste
+    r = client.post("/api/decks", json={"paste": "1 Sol Ring\n1 Lightning Bolt", "name": "Paste Deck"})
+    body = r.json()
+    deck_id = body["deck_id"]
+    assert body["card_count"] == 2
+    assert body["validation"]["ok"]
+
+    # list
+    listing = client.get("/api/decks").json()["decks"]
+    assert any(d["deck_id"] == deck_id for d in listing)
+
+    # get with validation
+    got = client.get(f"/api/decks/{deck_id}").json()
+    assert got["name"] == "Paste Deck"
+
+    # delete
+    assert client.delete(f"/api/decks/{deck_id}").json()["deleted"]
+    assert client.get(f"/api/decks/{deck_id}").status_code == 404
+
+
+def test_deck_save_structured(client):
+    r = client.post(
+        "/api/decks",
+        json={"name": "Built", "commanders": [], "mainboard": [{"name": "Sol Ring", "count": 3}]},
+    )
+    assert r.json()["card_count"] == 3
+
+
+def test_create_game_with_unknown_deck_404(client):
+    assert client.post("/api/games", json={"mode": "xmage", "deck_id": "nope"}).status_code == 404

@@ -1,0 +1,19 @@
+{
+  "_comment": "Full Pod spike presets. Shadows puppeteer/presets.json for configs in this directory. Model ids are Anthropic-native because players use provider=anthropic (direct API, not OpenRouter).",
+  "presets": {
+    "fp-haiku": {
+      "model": "claude-haiku-4-5",
+      "status": "active",
+      "reasoning_effort": "low",
+      "system_prompt": "default",
+      "toolset": "default"
+    },
+    "fp-sonnet": {
+      "model": "claude-sonnet-5",
+      "status": "active",
+      "reasoning_effort": "medium",
+      "system_prompt": "default",
+      "toolset": "default"
+    }
+  }
+}

@@ -1,0 +1,236 @@
+"""Deck model: parse/build/validate/persist decks, export to XMage .dck.
+
+A deck is mainboard cards + optional commander(s). Persisted as JSON under
+`~/.fullpod/decks/`. Users can paste decklists (Arena/MTGO/plain), and the
+user's existing `~/workspace/mtg/decks/*.txt` are importable.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from fullpod_server.card_data import CardIndex
+
+DECKS_DIR = Path(os.environ.get("FULLPOD_DECKS_DIR", str(Path.home() / ".fullpod" / "decks")))
+USER_MTG_DECKS = Path(os.environ.get("FULLPOD_MTG_DECKS", str(Path.home() / "workspace/mtg/decks")))
+
+# "2 Sol Ring", "2x Sol Ring", "1 Sol Ring (CMM) 391", "SB: 1 [C13:186] Derevi"
+_LINE = re.compile(
+    r"^(?:(?P<sb>SB:)\s*)?(?P<count>\d+)x?\s+(?:\[[^\]]+\]\s*)?(?P<name>.+?)"
+    r"(?:\s+\([A-Za-z0-9]+\)\s*[\w-]*)?\s*$"
+)
+
+
+@dataclass
+class DeckCard:
+    name: str
+    count: int
+
+
+@dataclass
+class Deck:
+    name: str
+    mainboard: list[DeckCard] = field(default_factory=list)
+    commanders: list[str] = field(default_factory=list)
+    deck_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+
+    def card_count(self) -> int:
+        return sum(c.count for c in self.mainboard) + len(self.commanders)
+
+    def to_dict(self) -> dict:
+        return {
+            "deck_id": self.deck_id,
+            "name": self.name,
+            "commanders": self.commanders,
+            "mainboard": [asdict(c) for c in self.mainboard],
+            "card_count": self.card_count(),
+        }
+
+    @staticmethod
+    def from_dict(data: dict) -> Deck:
+        return Deck(
+            name=data["name"],
+            deck_id=data.get("deck_id", uuid.uuid4().hex[:12]),
+            commanders=list(data.get("commanders", [])),
+            mainboard=[DeckCard(c["name"], int(c["count"])) for c in data.get("mainboard", [])],
+        )
+
+
+def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
+    """Parse a pasted/plain decklist into a Deck.
+
+    Sections split by blank lines: first block = mainboard, a trailing 1-2 line
+    block (or `SB:`/`Commander` marked lines) = commander(s). Lines under
+    `# Proxies` / `# Considering` / `Sideboard`/`Maybeboard` headers are ignored
+    (they aren't part of the 100-card deck).
+    """
+    blocks: list[list[str]] = [[]]
+    ignore = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            if blocks[-1]:
+                blocks.append([])
+            ignore = False
+            continue
+        low = line.lower()
+        if line.startswith("#") or low in ("sideboard", "maybeboard", "deck", "commander"):
+            # Section header: "Commander" starts a commander block; others are ignored.
+            ignore = low not in ("commander", "deck")
+            if low == "commander":
+                blocks.append([])
+                blocks[-1].append("__COMMANDER__")
+            continue
+        if not ignore:
+            blocks[-1].append(line)
+    blocks = [b for b in blocks if b]
+
+    commanders: list[str] = []
+    mainboard: list[DeckCard] = []
+
+    def add_line(line: str, into_commanders: bool) -> None:
+        m = _LINE.match(line)
+        if not m:
+            return
+        card_name = m.group("name").strip()
+        count = int(m.group("count"))
+        if m.group("sb") or into_commanders:
+            commanders.extend([card_name] * count)
+        else:
+            mainboard.append(DeckCard(card_name, count))
+
+    # An explicit "Commander" block (marked) wins; otherwise a short trailing
+    # block after the big mainboard block is treated as the commander(s).
+    marked = [b for b in blocks if b and b[0] == "__COMMANDER__"]
+    if marked:
+        for b in blocks:
+            if b[0] == "__COMMANDER__":
+                for line in b[1:]:
+                    add_line(line, into_commanders=True)
+            else:
+                for line in b:
+                    add_line(line, into_commanders=False)
+    else:
+        main_block = max(blocks, key=len)
+        for b in blocks:
+            is_commander = b is not main_block and len(b) <= 2
+            for line in b:
+                add_line(line, into_commanders=is_commander)
+
+    return Deck(name=name, mainboard=mainboard, commanders=commanders)
+
+
+@dataclass
+class Resolution:
+    resolved: int
+    unresolved: list[str]
+
+
+def validate(deck: Deck, index: CardIndex) -> dict:
+    """Commander-lite validation: resolvable names, color identity, size."""
+    unresolved: list[str] = []
+    identity: set[str] = set()
+    commander_identity: set[str] = set()
+    for cmd in deck.commanders:
+        card = index.get(cmd)
+        if card is None:
+            unresolved.append(cmd)
+        else:
+            commander_identity.update(card["color_identity"])
+    off_identity: list[str] = []
+    for dc in deck.mainboard:
+        card = index.get(dc.name)
+        if card is None:
+            unresolved.append(dc.name)
+            continue
+        ci = set(card["color_identity"])
+        identity.update(ci)
+        if deck.commanders and not ci.issubset(commander_identity):
+            off_identity.append(dc.name)
+    warnings: list[str] = []
+    total = deck.card_count()
+    if deck.commanders and total != 100:
+        warnings.append(f"Commander decks are 100 cards; this has {total}.")
+    if off_identity:
+        warnings.append(f"{len(off_identity)} card(s) outside commander color identity.")
+    return {
+        "ok": not unresolved,
+        "card_count": total,
+        "unresolved": unresolved,
+        "off_identity": off_identity,
+        "color_identity": sorted(commander_identity or identity),
+        "warnings": warnings,
+    }
+
+
+def to_dck(deck: Deck, index: CardIndex) -> str:
+    """Render an XMage .dck. Uses set/collector from the index when available."""
+    lines: list[str] = [f"NAME:{deck.name}"]
+
+    def dck_line(name: str, count: int, prefix: str = "") -> str:
+        # XMage's .dck parser REQUIRES the "COUNT [SET:NUM] Name" bracket form
+        # (plain "COUNT Name" is rejected). Resolve a printing from the index.
+        card = index.get(name)
+        set_code = (card or {}).get("set_code") or "PLST"
+        num = (card or {}).get("collector_number") or "1"
+        return f"{prefix}{count} [{set_code}:{num}] {name}"
+
+    for dc in deck.mainboard:
+        lines.append(dck_line(dc.name, dc.count))
+    for cmd in deck.commanders:
+        lines.append(dck_line(cmd, 1, prefix="SB: "))
+    return "\n".join(lines) + "\n"
+
+
+class DeckStore:
+    def __init__(self, decks_dir: Path = DECKS_DIR):
+        self.decks_dir = decks_dir
+        self.decks_dir.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, deck_id: str) -> Path:
+        return self.decks_dir / f"{deck_id}.json"
+
+    def save(self, deck: Deck) -> Deck:
+        self._path(deck.deck_id).write_text(json.dumps(deck.to_dict(), indent=2))
+        return deck
+
+    def get(self, deck_id: str) -> Deck | None:
+        path = self._path(deck_id)
+        if not path.exists():
+            return None
+        return Deck.from_dict(json.loads(path.read_text()))
+
+    def list(self) -> list[dict]:
+        out = []
+        for path in sorted(self.decks_dir.glob("*.json")):
+            data = json.loads(path.read_text())
+            out.append({"deck_id": data["deck_id"], "name": data["name"], "card_count": data.get("card_count", 0), "commanders": data.get("commanders", [])})
+        return out
+
+    def delete(self, deck_id: str) -> bool:
+        path = self._path(deck_id)
+        if path.exists():
+            path.unlink()
+            return True
+        return False
+
+    def import_user_mtg_decks(self) -> int:
+        """One-time import of ~/workspace/mtg/decks/*.txt (idempotent by name)."""
+        if not USER_MTG_DECKS.exists():
+            return 0
+        existing = {d["name"] for d in self.list()}
+        imported = 0
+        for path in sorted(USER_MTG_DECKS.glob("*.txt")):
+            name = path.stem.capitalize()
+            if name in existing:
+                continue
+            deck = parse_decklist(path.read_text(), name=name)
+            if deck.mainboard:
+                self.save(deck)
+                imported += 1
+        return imported

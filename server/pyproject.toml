@@ -1,0 +1,36 @@
+[project]
+name = "fullpod-server"
+version = "0.1.0"
+description = "Full Pod game server: XMage games with a human seat and LLM opponents"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "anthropic>=1.5.0",
+    "websockets>=13",
+    # Spike harness (bridge transport, pilot loop, orchestration helpers).
+    # Path dep on the gitignored clone — acceptable for the Phase-1 slice;
+    # the bridge fork gets absorbed into this repo later.
+    "mage-scripts",
+]
+
+[tool.uv.sources]
+mage-scripts = { path = "../spike/mage-bench", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "ruff>=0.8",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fullpod_server"]

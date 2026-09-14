@@ -1,0 +1,175 @@
+import { useEffect, useMemo, useState } from "react";
+import { getDeck, saveDeck, searchCards } from "./api";
+import { CardImage } from "./CardImage";
+import type { Card, Deck, DeckCard } from "./types";
+
+const PIP: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+function groupByType(cards: Map<string, Card>, main: DeckCard[]) {
+  const groups: Record<string, DeckCard[]> = {};
+  const order = ["Creature", "Planeswalker", "Instant", "Sorcery", "Artifact", "Enchantment", "Battle", "Land", "Other"];
+  for (const dc of main) {
+    const t = cards.get(dc.name)?.type_line ?? "";
+    const bucket = order.find((o) => t.includes(o)) ?? "Other";
+    (groups[bucket] ??= []).push(dc);
+  }
+  return order.filter((o) => groups[o]).map((o) => [o, groups[o]] as const);
+}
+
+export function Deckbuilder({
+  deckId,
+  onClose,
+  onPlay,
+}: {
+  deckId: string | null;
+  onClose: () => void;
+  onPlay: (deckId: string) => void;
+}) {
+  const [name, setName] = useState("New deck");
+  const [main, setMain] = useState<DeckCard[]>([]);
+  const [commanders, setCommanders] = useState<string[]>([]);
+  const [cardInfo, setCardInfo] = useState<Map<string, Card>>(new Map());
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Card[]>([]);
+  const [savedId, setSavedId] = useState<string | null>(deckId);
+  const [busy, setBusy] = useState(false);
+  const debounced = useDebounced(query, 250);
+
+  // Load an existing deck for editing.
+  useEffect(() => {
+    if (!deckId) return;
+    getDeck(deckId).then(async (d: Deck) => {
+      setName(d.name);
+      setMain(d.mainboard);
+      setCommanders(d.commanders);
+      setSavedId(d.deck_id);
+      const names = [...d.mainboard.map((c) => c.name), ...d.commanders];
+      const info = new Map<string, Card>();
+      const found = await Promise.all(names.slice(0, 400).map((n) => searchCards(n).then((r) => r[0]).catch(() => null)));
+      found.forEach((c) => c && info.set(c.name, c));
+      setCardInfo(info);
+    });
+  }, [deckId]);
+
+  useEffect(() => {
+    let live = true;
+    searchCards(debounced).then((r) => live && setResults(r));
+    return () => {
+      live = false;
+    };
+  }, [debounced]);
+
+  const learn = (c: Card) => setCardInfo((m) => (m.has(c.name) ? m : new Map(m).set(c.name, c)));
+
+  const addCard = (c: Card) => {
+    learn(c);
+    setMain((prev) => {
+      const existing = prev.find((d) => d.name === c.name);
+      if (existing) return prev.map((d) => (d.name === c.name ? { ...d, count: d.count + 1 } : d));
+      return [...prev, { name: c.name, count: 1 }];
+    });
+  };
+  const changeCount = (nm: string, delta: number) =>
+    setMain((prev) => prev.flatMap((d) => (d.name === nm ? (d.count + delta <= 0 ? [] : [{ ...d, count: d.count + delta }]) : [d])));
+  const setCommander = (c: Card) => {
+    learn(c);
+    setCommanders((prev) => (prev.includes(c.name) ? prev : [c.name]));
+  };
+
+  const total = main.reduce((s, d) => s + d.count, 0) + commanders.length;
+  const colorCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const dc of main) for (const col of cardInfo.get(dc.name)?.color_identity ?? []) counts[col] = (counts[col] ?? 0) + dc.count;
+    return counts;
+  }, [main, cardInfo]);
+
+  const persist = async (): Promise<string> => {
+    setBusy(true);
+    try {
+      const saved = await saveDeck({ deck_id: savedId ?? undefined, name, mainboard: main, commanders });
+      setSavedId(saved.deck_id);
+      return saved.deck_id;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="deckbuilder">
+      <header className="db-header">
+        <button className="link" onClick={onClose}>← Decks</button>
+        <input className="deck-name" value={name} onChange={(e) => setName(e.target.value)} />
+        <span className="count-pill">{total} cards</span>
+        <div className="colors">
+          {Object.entries(colorCounts).map(([c, n]) => (
+            <span key={c} className="pip" style={{ background: PIP[c] ?? "#ccc" }}>{n}</span>
+          ))}
+        </div>
+        <button disabled={busy} onClick={persist}>{busy ? "Saving…" : "Save"}</button>
+        <button className="primary" disabled={busy || total === 0} onClick={async () => onPlay(await persist())}>
+          Save &amp; Play
+        </button>
+      </header>
+
+      <div className="db-body">
+        <section className="db-search">
+          <input autoFocus placeholder="Search cards…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <div className="search-results">
+            {results.map((c) => (
+              <div key={c.oracle_id} className="result">
+                <CardImage src={c.image_small} name={c.name} size="small" />
+                <div className="result-actions">
+                  <div className="result-name">{c.name}</div>
+                  <div className="result-buttons">
+                    <button onClick={() => addCard(c)}>+ Add</button>
+                    {c.type_line.includes("Legendary") && c.type_line.includes("Creature") && (
+                      <button onClick={() => setCommander(c)}>★ Commander</button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="db-list">
+          {commanders.length > 0 && (
+            <div className="type-group">
+              <h3>Commander</h3>
+              {commanders.map((nm) => (
+                <div key={nm} className="deck-line">
+                  <span className="cmd-star">★</span>
+                  <span className="line-name">{nm}</span>
+                  <button className="x" onClick={() => setCommanders((p) => p.filter((c) => c !== nm))}>×</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {groupByType(cardInfo, main).map(([type, cards]) => (
+            <div key={type} className="type-group">
+              <h3>{type} ({cards.reduce((s, d) => s + d.count, 0)})</h3>
+              {cards.map((dc) => (
+                <div key={dc.name} className="deck-line">
+                  <button className="step" onClick={() => changeCount(dc.name, -1)}>−</button>
+                  <span className="line-count">{dc.count}</span>
+                  <button className="step" onClick={() => changeCount(dc.name, +1)}>+</button>
+                  <span className="line-name" title={cardInfo.get(dc.name)?.type_line}>{dc.name}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+          {total === 0 && <p className="muted">Search on the left and add cards to build your deck.</p>}
+        </section>
+      </div>
+    </div>
+  );
+}
