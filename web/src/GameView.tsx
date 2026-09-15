@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, useGameSocket } from "./api";
-import { Board, latestBoard, NO_MARKS, type CardMarks } from "./Board";
+import { HandDock, latestBoard, NO_MARKS, Table, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import type { BoardCard, Card, DecisionOption, DecisionRequest, GameEvent } from "./types";
 
@@ -58,6 +58,8 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
   // On narrow screens the log is a collapsible drawer under the board.
   const [showLog, setShowLog] = useState(false);
   const [sheet, setSheet] = useState<BoardCard | null>(null);
+  // Table focus: null = the whole ring; {player} = that board up close.
+  const [focus, setFocus] = useState<Focus>(null);
 
   // Multi-select state for combat; reset whenever a new decision arrives.
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -317,8 +319,8 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
             <p className="muted">Setting up a rules-enforced game — about 20 seconds.</p>
           </div>
         ) : (
-          <Board
-            events={events}
+          <Table
+            board={board}
             images={imageFor}
             marks={marks}
             handlers={handlers}
@@ -327,14 +329,20 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
               const opt = playerTargets.get(name);
               if (opt) answer(opt.id);
             }}
+            focus={focus}
+            setFocus={setFocus}
           />
         )}
+        {finished && <div className="finished">Game over. <button onClick={onExit}>Back to lobby</button></div>}
+      </section>
 
+      <div className="action-area">
         {actionBar}
         {buttonPanel}
         {!pending && !status && !finished && <div className="waiting-bar muted">Waiting for the opponent…</div>}
-        {finished && <div className="finished">Game over. <button onClick={onExit}>Back to lobby</button></div>}
-      </section>
+      </div>
+
+      {!status && <HandDock you={board?.find((p) => p.is_you) ?? null} images={imageFor} marks={marks} handlers={handlers} />}
 
       <section className="log">
         <h2>Game log</h2>

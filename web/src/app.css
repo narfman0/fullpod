@@ -96,7 +96,11 @@ h1 { color: var(--accent); }
 .card-fallback span { font-size: 0.65rem; color: var(--muted); overflow: hidden; }
 
 /* ---------- Game ---------- */
-.game { display: grid; grid-template: "header header" auto "table log" 1fr / 1fr 360px; height: 100vh; height: 100dvh; }
+.game { display: grid; grid-template: "header header" auto "table log" 1fr "action log" auto "hand log" auto / minmax(0, 1fr) 360px; height: 100vh; height: 100dvh; overflow: hidden; }
+/* Grid children default to min-width:auto; a scrollable hand row must not widen the page. */
+.game > * { min-width: 0; }
+.action-area { grid-area: action; padding: 0 16px; }
+.action-area:empty { display: none; }
 .log-toggle { display: none; }
 .game header { grid-area: header; display: flex; align-items: baseline; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .game header h1 { font-size: 1.1rem; margin: 0; }
@@ -146,21 +150,21 @@ h1 { color: var(--accent); }
 .player-strip.targetable .player-info { animation: glow 1.6s ease-in-out infinite; border-radius: 8px; padding: 2px 6px; margin: -2px -6px 6px; }
 .target-badge { border-color: var(--accent-ink); }
 
-.decision { background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 14px 16px; position: sticky; bottom: 0; margin-top: auto; }
+.decision { background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 6px 0; }
 .action-ctx { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-ink); margin-right: 8px; }
 .decision .action-ctx { display: block; margin-bottom: 4px; }
 
 /* Slim sticky bar for on-board decisions: the cards are the controls. */
-.action-bar { position: sticky; bottom: 0; margin-top: auto; background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.action-bar { background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin: 6px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .action-text { flex: 1 1 200px; font-size: 0.9rem; }
 .action-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
-.waiting-bar { margin-top: auto; text-align: center; font-size: 0.85rem; padding: 6px; }
+.waiting-bar { text-align: center; font-size: 0.85rem; padding: 6px; }
 
 /* Press-and-hold card reader */
 .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 0 0; width: min(100%, 720px); max-height: 88vh; max-height: 88dvh; display: flex; flex-direction: column; padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); }
 .sheet-grip { width: 40px; height: 4px; border-radius: 99px; background: var(--line); margin: 0 auto 10px; }
-.sheet-body { display: flex; gap: 16px; overflow-y: auto; }
+.sheet-body { display: flex; gap: 16px; overflow-y: auto; min-height: 0; }
 .sheet-text { flex: 1; min-width: 0; }
 .sheet-title { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .sheet-name { font-weight: 600; font-size: 1.05rem; }
@@ -222,8 +226,11 @@ h1 { color: var(--accent); }
   .result-buttons button { min-height: 36px; }
 
   /* Game: log collapses to a drawer under the board. */
-  .game { grid-template: "header" auto "table" 1fr "log" auto / 1fr; }
-  .game header { padding: 8px 12px; gap: 8px; }
+  .game { grid-template: "header" auto "table" 1fr "action" auto "hand" auto "log" auto / minmax(0, 1fr); }
+  .game header { padding: 6px 10px; gap: 4px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .game header h1 { white-space: nowrap; font-size: 1rem; }
+  .game header button.link { white-space: nowrap; padding: 4px 6px; font-size: 0.82rem; min-height: 0; }
+  .game header .conn { flex: none; }
   .log-toggle { display: inline-block; }
   .table { padding: 12px; gap: 10px; }
   .log { border-left: none; border-top: 1px solid var(--line); max-height: 32vh; max-height: 32dvh; }
@@ -233,10 +240,69 @@ h1 { color: var(--accent); }
   .decision { padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); margin: auto -12px -12px; border-radius: 10px 10px 0 0; }
   .decision-options button { flex: 1 1 calc(50% - 8px); }
   .setup { margin: 8vh auto; }
-  .action-bar { margin: auto -12px -12px; border-radius: 10px 10px 0 0; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .action-area { padding: 0 8px; }
+  .action-bar { margin: 4px 0; padding: 8px 10px; }
   .action-buttons { margin-left: 0; width: 100%; }
   .action-buttons button { flex: 1 1 auto; }
   .sheet-body { flex-direction: column; align-items: center; }
   .card-large { width: min(70vw, 300px); }
   .sheet-text { width: 100%; }
+}
+
+/* ---------- Table: ring of opponents, my board, docked hand ---------- */
+.table-ring { display: flex; flex-direction: column; gap: 12px; }
+.ring { display: grid; gap: 10px; align-items: start; }
+.ring-1 { grid-template-columns: minmax(0, 520px); justify-content: center; }
+.ring-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ring-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ring-3 > .seat:nth-child(2) { margin-top: -6px; }   /* the far seat sits a little "higher" in the circle */
+.ring-3 > .seat:nth-child(1), .ring-3 > .seat:nth-child(3) { margin-top: 18px; }
+.ring-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.seat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.seat.active { border-color: var(--accent); }
+.seat.targetable, .my-board.targetable, .focus-board.targetable { border-color: var(--accent); }
+.seat-head { position: relative; cursor: pointer; border-radius: 8px; }
+.seat-line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.seat-head .counts { margin-top: 1px; }
+.cmdr { color: var(--accent-ink); }
+.seat-zoom { position: absolute; right: 2px; top: 0; color: var(--muted); font-size: 0.9rem; }
+.seat-mini { margin-top: 6px; min-height: 52px; cursor: pointer; }
+.targetable .seat-head { animation: glow 1.6s ease-in-out infinite; padding: 2px 6px; margin: -2px -6px 2px; }
+.my-board { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.my-board.active { border-color: var(--accent); }
+.my-board .seat-head { margin-bottom: 8px; }
+
+.card-row-mini { gap: 3px; }
+.bcard-mini .card-small { width: 36px; height: 50px; border-radius: 3px; }
+.bcard-mini .card-fallback span { font-size: 0.45rem; }
+.bcard-mini.tapped { transform: rotate(10deg); }
+.bcard-mini .ctr { min-width: 14px; font-size: 0.6rem; }
+.bcard-mini .atk-badge, .bcard-mini .blk-badge { font-size: 0.65rem; padding: 0 2px; }
+.more-cards { align-self: center; color: var(--muted); font-size: 0.8rem; padding: 0 4px; }
+
+.table-focus { display: flex; flex-direction: column; gap: 10px; }
+.seat-rail { display: flex; gap: 6px; flex-wrap: wrap; }
+.rail-seat { padding: 4px 10px; font-size: 0.8rem; }
+.rail-seat.active { border-color: var(--accent); }
+.focus-board { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.focus-board.active { border-color: var(--accent); }
+.focus-top { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 6px; }
+.focus-top .seat-head { flex: 1; cursor: default; }
+
+.hand-dock { grid-area: hand; border-top: 1px solid var(--line); background: var(--surface); padding: 6px 16px calc(8px + env(safe-area-inset-bottom)); }
+.hand-dock .zone-label { margin: 0 0 4px; }
+.hand-row { display: flex; gap: 8px; overflow-x: auto; overflow-y: visible; padding: 8px 2px 4px; scrollbar-width: thin; }
+.hand-row .bcard { flex: none; }
+.hand-row .bcard.selected { transform: translateY(-4px); }
+@media (max-width: 760px) {
+  .table { padding: 10px; gap: 10px; }
+  .ring { gap: 8px; }
+  .ring-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .seat { padding: 6px 8px; }
+  .seat-line .pname { font-size: 0.9rem; }
+  .seat-head .counts { font-size: 0.72rem; }
+  .bcard-mini .card-small { width: 30px; height: 42px; }
+  .hand-dock { padding: 4px 10px calc(6px + env(safe-area-inset-bottom)); }
+  .hand-row .card-small { width: 64px; height: 89px; }
+  .my-board { padding: 8px 10px; }
 }

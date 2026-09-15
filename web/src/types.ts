@@ -111,4 +111,6 @@ export interface BoardPlayer {
   hand?: BoardCard[];
   battlefield?: BoardCard[];
   graveyard?: BoardCard[];
+  exile?: BoardCard[];
+  commanders?: (string | { name: string })[];
 }

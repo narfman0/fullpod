@@ -21,21 +21,26 @@ export interface CardMarks {
 
 export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(), attacking: new Set(), blocks: new Map() };
 
-interface Handlers {
+export interface Handlers {
   onTap: (card: BoardCard) => void;
   onHold: (card: BoardCard) => void;
 }
 
-function BoardCardView({
+/** What the table is showing: the whole ring, or one player's board up close. */
+export type Focus = { player: string } | null;
+
+type Size = "mini" | "small" | "normal";
+
+export function BoardCardView({
   card,
   images,
-  small,
+  size = "normal",
   marks,
   handlers,
 }: {
   card: BoardCard;
   images: ImageLookup;
-  small?: boolean;
+  size?: Size;
   marks: CardMarks;
   handlers: Handlers;
 }) {
@@ -44,6 +49,7 @@ function BoardCardView({
   const press = useLongPress(actionable ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card));
   const cls = [
     "bcard",
+    `bcard-${size}`,
     card.tapped ? "tapped" : "",
     actionable ? "actionable" : "",
     marks.selected.has(id) ? "selected" : "",
@@ -55,10 +61,10 @@ function BoardCardView({
     .join(" ");
   const counters = card.counters ? Object.entries(card.counters) : [];
   return (
-    <div className={cls} data-id={id} {...press} style={{ touchAction: "pan-y" }}>
-      <CardImage src={images(card.name)} name={card.name} size={small ? "small" : "normal"} />
-      {(card.power || card.toughness) && <span className="pt">{card.power}/{card.toughness}</span>}
-      {card.loyalty !== undefined && <span className="pt">{card.loyalty}</span>}
+    <div className={cls} data-id={id} {...press} style={{ touchAction: "pan-x pan-y" }}>
+      <CardImage src={images(card.name)} name={card.name} size={size === "normal" ? "normal" : "small"} />
+      {size !== "mini" && (card.power || card.toughness) && <span className="pt">{card.power}/{card.toughness}</span>}
+      {size !== "mini" && card.loyalty !== undefined && <span className="pt">{card.loyalty}</span>}
       {counters.length > 0 && (
         <span className="ctr" title={counters.map(([k, v]) => `${v} ${k}`).join(", ")}>
           {counters.reduce((s, [, v]) => s + v, 0)}
@@ -73,62 +79,131 @@ function BoardCardView({
 function CardRow({
   cards,
   images,
-  small,
+  size,
   marks,
   handlers,
+  limit,
 }: {
   cards: BoardCard[];
   images: ImageLookup;
-  small?: boolean;
+  size: Size;
   marks: CardMarks;
   handlers: Handlers;
+  limit?: number;
 }) {
   if (!cards.length) return <div className="zone-empty">—</div>;
+  // Keep any card the pending decision refers to visible even past the limit.
+  const shown = limit && cards.length > limit ? [...cards.filter((c) => marks.actionable.has(c.id ?? "")), ...cards.filter((c) => !marks.actionable.has(c.id ?? ""))].slice(0, limit) : cards;
   return (
-    <div className="card-row">
-      {cards.map((c, i) => (
-        <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} small={small} marks={marks} handlers={handlers} />
+    <div className={`card-row card-row-${size}`}>
+      {shown.map((c, i) => (
+        <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size={size} marks={marks} handlers={handlers} />
       ))}
+      {shown.length < cards.length && <div className="more-cards">+{cards.length - shown.length}</div>}
     </div>
   );
 }
 
-function PlayerStrip({
+function commanderNames(p: BoardPlayer): string[] {
+  return (p.commanders ?? []).map((c) => (typeof c === "string" ? c : c.name)).filter(Boolean);
+}
+
+function SeatHeader({
+  p,
+  targetable,
+  onTargetPlayer,
+  onFocus,
+  focused,
+}: {
+  p: BoardPlayer;
+  targetable: boolean;
+  onTargetPlayer: (name: string) => void;
+  onFocus?: () => void;
+  focused?: boolean;
+}) {
+  const cmd = commanderNames(p);
+  return (
+    <div className="seat-head" onClick={targetable ? () => onTargetPlayer(p.name) : onFocus}>
+      <div className="seat-line">
+        <span className="pname">{p.name}{p.is_you ? " (you)" : ""}</span>
+        <span className="life">♥ {p.life}</span>
+        {p.is_active && <span className="turn-badge">turn</span>}
+        {targetable && <span className="turn-badge target-badge">tap to target</span>}
+      </div>
+      <div className="counts">
+        {cmd.length > 0 && <span className="cmdr" title={cmd.join(", ")}>★ {cmd[0]}{cmd.length > 1 ? ` +${cmd.length - 1}` : ""} · </span>}
+        {p.hand_size ?? p.hand?.length ?? 0} hand · {p.library_size ?? 0} library · {p.graveyard?.length ?? 0} gy
+      </div>
+      {onFocus && !focused && !targetable && <span className="seat-zoom" aria-hidden>⤢</span>}
+    </div>
+  );
+}
+
+/** Compact seat in the ring: header + miniature battlefield. */
+function SeatTile({
   p,
   images,
-  opponent,
   marks,
   handlers,
   targetable,
   onTargetPlayer,
+  onFocus,
 }: {
   p: BoardPlayer;
   images: ImageLookup;
-  opponent?: boolean;
   marks: CardMarks;
   handlers: Handlers;
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
+  onFocus: () => void;
 }) {
   return (
-    <div className={`player-strip ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
-      <div className="player-info" onClick={targetable ? () => onTargetPlayer(p.name) : undefined}>
-        <span className="pname">{p.name}{p.is_you ? " (you)" : ""}</span>
-        <span className="life">♥ {p.life}</span>
-        <span className="counts">
-          {p.hand_size ?? p.hand?.length ?? 0} in hand · {p.library_size ?? 0} in library
-        </span>
-        {p.is_active && <span className="turn-badge">active turn</span>}
-        {targetable && <span className="turn-badge target-badge">tap to target</span>}
+    <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
+      <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} />
+      <div className="seat-mini" onClick={(e) => e.currentTarget === e.target && onFocus()}>
+        <CardRow cards={p.battlefield ?? []} images={images} size="mini" marks={marks} handlers={handlers} limit={12} />
       </div>
-      <div className="battlefield">
-        <CardRow cards={p.battlefield ?? []} images={images} marks={marks} handlers={handlers} />
+    </div>
+  );
+}
+
+/** One player's board up close: battlefield at full size, graveyard/exile below. */
+function FocusBoard({
+  p,
+  images,
+  marks,
+  handlers,
+  targetable,
+  onTargetPlayer,
+  onBack,
+}: {
+  p: BoardPlayer;
+  images: ImageLookup;
+  marks: CardMarks;
+  handlers: Handlers;
+  targetable: boolean;
+  onTargetPlayer: (name: string) => void;
+  onBack: () => void;
+}) {
+  return (
+    <div className={`focus-board ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
+      <div className="focus-top">
+        <button className="link" onClick={onBack}>← Table</button>
+        <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused />
       </div>
-      {opponent ? null : (
-        <div className="hand">
-          <div className="zone-label">Your hand</div>
-          <CardRow cards={p.hand ?? []} images={images} marks={marks} handlers={handlers} small />
-        </div>
+      <div className="zone-label">Battlefield</div>
+      <CardRow cards={p.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} />
+      {p.graveyard && p.graveyard.length > 0 && (
+        <>
+          <div className="zone-label">Graveyard ({p.graveyard.length})</div>
+          <CardRow cards={p.graveyard} images={images} size="small" marks={marks} handlers={handlers} />
+        </>
+      )}
+      {p.exile && p.exile.length > 0 && (
+        <>
+          <div className="zone-label">Exile ({p.exile.length})</div>
+          <CardRow cards={p.exile} images={images} size="small" marks={marks} handlers={handlers} />
+        </>
       )}
     </div>
   );
@@ -141,54 +216,115 @@ export function latestBoard(events: GameEvent[]): BoardPlayer[] | null {
   return null;
 }
 
-/** Latest board.state from the event stream, rendered as a table you can act on. */
-export function Board({
-  events,
+/**
+ * The table: opponents in a ring across the top, your battlefield below,
+ * (your hand is docked separately by GameView). Tap a seat to focus it.
+ */
+export function Table({
+  board,
   images,
   marks = NO_MARKS,
   handlers,
   targetablePlayers = new Set<string>(),
   onTargetPlayer = () => {},
+  focus,
+  setFocus,
 }: {
-  events: GameEvent[];
+  board: BoardPlayer[] | null;
   images: ImageLookup;
   marks?: CardMarks;
   handlers: Handlers;
   targetablePlayers?: Set<string>;
   onTargetPlayer?: (name: string) => void;
+  focus: Focus;
+  setFocus: (f: Focus) => void;
 }) {
-  const board = useMemo(() => latestBoard(events), [events]);
+  const you = useMemo(() => board?.find((p) => p.is_you) ?? null, [board]);
+  const opponents = useMemo(() => board?.filter((p) => !p.is_you) ?? [], [board]);
 
   if (!board) return <div className="board-waiting">Waiting for the board…</div>;
 
-  const you = board.find((p) => p.is_you);
-  const opponents = board.filter((p) => !p.is_you);
+  const focused = focus ? board.find((p) => p.name === focus.player) : undefined;
+  if (focus && focused) {
+    return (
+      <div className="table-focus">
+        <div className="seat-rail">
+          {board
+            .filter((p) => p.name !== focused.name)
+            .map((p) => (
+              <button key={p.name} className={`rail-seat ${p.is_active ? "active" : ""}`} onClick={() => setFocus({ player: p.name })}>
+                {p.is_you ? "You" : p.name} <span className="life">♥ {p.life}</span>
+              </button>
+            ))}
+        </div>
+        <FocusBoard
+          p={focused}
+          images={images}
+          marks={marks}
+          handlers={handlers}
+          targetable={targetablePlayers.has(focused.name)}
+          onTargetPlayer={onTargetPlayer}
+          onBack={() => setFocus(null)}
+        />
+      </div>
+    );
+  }
 
   return (
-    <div className="board">
-      <div className="opponents">
+    <div className="table-ring">
+      <div className={`ring ring-${Math.min(opponents.length, 4)}`}>
         {opponents.map((p) => (
-          <PlayerStrip
+          <SeatTile
             key={p.name}
             p={p}
             images={images}
-            opponent
             marks={marks}
             handlers={handlers}
             targetable={targetablePlayers.has(p.name)}
             onTargetPlayer={onTargetPlayer}
+            onFocus={() => setFocus({ player: p.name })}
           />
         ))}
       </div>
       {you && (
-        <PlayerStrip
-          p={you}
-          images={images}
-          marks={marks}
-          handlers={handlers}
-          targetable={targetablePlayers.has(you.name)}
-          onTargetPlayer={onTargetPlayer}
-        />
+        <div className={`my-board ${you.is_active ? "active" : ""} ${targetablePlayers.has(you.name) ? "targetable" : ""}`}>
+          <SeatHeader
+            p={you}
+            targetable={targetablePlayers.has(you.name)}
+            onTargetPlayer={onTargetPlayer}
+            onFocus={() => setFocus({ player: you.name })}
+          />
+          <CardRow cards={you.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Your hand: always docked at the bottom, horizontally scrollable. */
+export function HandDock({
+  you,
+  images,
+  marks,
+  handlers,
+}: {
+  you: BoardPlayer | null;
+  images: ImageLookup;
+  marks: CardMarks;
+  handlers: Handlers;
+}) {
+  const hand = you?.hand ?? [];
+  return (
+    <div className="hand-dock">
+      <div className="zone-label">Your hand · {hand.length}</div>
+      {hand.length ? (
+        <div className="hand-row">
+          {hand.map((c, i) => (
+            <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size="small" marks={marks} handlers={handlers} />
+          ))}
+        </div>
+      ) : (
+        <div className="zone-empty">—</div>
       )}
     </div>
   );
