@@ -130,6 +130,29 @@ tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
 - The CPU's choices don't appear as `decision.taken` (the engine decides
   server-side, no callback) — only its actions show in the log.
 
+## AI names: always the display name, never the engine username
+Reported 2026-09-15: places still show the engine login (`AI1-2d5933`,
+`CPU2-…`, `You-006-af5a`) instead of the commander-based label. Known
+leaks: engine log lines forwarded verbatim (`"You-002-1e44 puts Command
+Tower…"`, `"X's library is shuffled"`), the replay viewer's log, the
+starting-player prompt options (`Select a starting player` lists raw
+usernames), `prettyContext`'s turn owner when the name isn't in `display`,
+and any bridge `board` field the client doesn't remap (opponent names in
+`incoming_attackers`/targets). Fix at one point: the server rewrites every
+outgoing string through `_display` (engine.message text, decision
+messages/option labels, target refs) before it hits the stream, so the
+client never sees a username; add a test that greps a whole game's events
+for the `-[0-9a-f]{4}` suffix pattern and finds nothing.
+
+## Desktop: bigger hand and board cards + a size slider
+Reported 2026-09-15: on desktop the hand and battlefield cards are small.
+Default to roughly 2× the current size on wide screens (keep the phone
+sizes), and add a card-size slider (in the game header next to Smart
+stops; remembered in localStorage) driving a CSS variable that scales
+`.bcard` sizes in the hand dock, own board, focused board and the ring
+tiles' minis proportionally. Check the ring layout still fits 3 opponents
+at 2× on a 1440px screen; the log column keeps its width.
+
 ## Engine: cherry-picks from the AlexSenko37 and ouhenio forks — DONE (2026-09-15)
 Both forks reviewed (Alex: LLM draft benchmark + site, 82 commits; ouhenio:
 RL corpus factory, 135). Taken onto `fullpod`, authorship kept:
