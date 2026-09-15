@@ -1,699 +1,151 @@
 # Full Pod — TODO
 
-## Deckbuilder: card view + bulk text edit — DONE (2026-09-15)
-Deck panel shows card images in the type groups (count badge, chosen-set
-badge; tap a card for a sheet with −/+, art picker, remove, make
-commander, oracle text); "List" keeps the compact lines (choice remembered
-per browser). "✎ Edit as text" (Moxfield-style bulk edit): the whole list
-as `1 Name (SET) NUM` lines + blank line + commander; Apply parses via
-`POST /api/decks/parse` (no save), keeps chosen art for lines that didn't
-re-specify a printing, and flags unknown names instead of dropping them.
+Open work only. What is built and why lives in `docs/` (index:
+`docs/README.md`); this file never restates it.
 
-`brackets.py`: estimate from Game Changers (Scryfall `game_changer` flag, now
-in the card index with `edhrec_rank` and `keywords`), curated mass-land-denial
-and extra-turn lists, and tutor detection; surfaced in `validate()` and shown
-in the deckbuilder header ("bracket 3 (Upgraded) · 2 GC", hover for reasons).
-- Mana curve: histogram of nonland cards by mana value (0–7+) with average,
-  at the top of the deck list (client-side from `cardInfo`).
-- Not detected: 2-card infinite combos (needs Commander Spellbook data).
+## Decisions in force
 
-## AI decks by bracket — DONE (2026-09-15), follow-ups
-`deck_gen.py` + `GET/POST/DELETE /api/ai-decks`: commander (given or a
-random popular legend) → candidate pool (identity, bracket rules, XMage-
-implemented cards only — 93 of the top 6k EDHREC cards aren't in the engine)
-→ Haiku drafts 63 nonland + utility lands from the pool → server assembles
-(drops hallucinations, enforces the game-changer budget incl. GC lands like
-Ancient Tomb, fills by popularity, basics by pip weight), validates, estimates
-the bracket, generates the gameplan, and persists to `~/.fullpod/ai-decks/`.
-Lobby: opponent picker (precon / bracket 1–5 / a specific generated deck),
-"Generate" box, list per bracket. `POST /api/games {ai_bracket}` reuses a
-random deck of that bracket or generates one when the bracket is empty.
-Verified: a bracket-3 Aurelia deck generated in 24s, loaded in the engine,
-and the AI played it with its gameplan.
-- Bracket "feel" (partly done 2026-09-15): the tutor cap (bracket 1: one,
-  bracket 2: three) is now enforced in assembly and refill, and non-GC fast
-  mana (Mana Vault, Moxen, rituals, Ancient Tomb…) is kept out of brackets
-  1–2. Still open: bias toward synergy over staples (down-weight the top-200
-  EDHREC cards) for a less "stapley" bracket 3.
-- Bracket 5 (cEDH) is "bracket 4 with more game changers"; real cEDH needs
-  combo knowledge the generator doesn't have.
-- Models (user decision 2026-09-15): Opus drafts decks (~2 min), Sonnet
-  writes gameplans (~30–60s; GAMEPLAN_VERSION=2 so old Haiku plans are
-  regenerated on next play). Both one-time and cached; pilots stay Haiku.
-  Precon plans regenerate lazily on first play — `make gameplans` pre-warms
-  all 97 (~97 Sonnet calls) if the first-game wait is annoying.
-- Generation is synchronous (~2 min with Opus). Fine on LAN; make it a job
-  with progress if it ever runs remotely.
-- Precons: all 97 listed with a commander (2026-09-15). 22 lists keep the
-  commander in the mainboard instead of an `SB:` line — they were shown as
-  "no commander line" and, worse, played with an EMPTY command zone.
-  `precons.py` now resolves the face commander (curated table for the 22;
-  generic fallback = the legendary printed in a commander-product set with
-  the lowest collector number — right for 19/22, wrong where a backup
-  commander is numbered lower: DSC/WOC/CMM) and moves it onto an `SB:` line
-  when a precon is loaded for either seat. Random precons draw from all 97.
-  Note: two file names carry wrong colour suffixes ("Peace Offering (GW)"
-  is Bant, "Blood Rites (RWB)" has no red commander) — display only.
-- Regenerate/refresh: a deck's estimate is recomputed only by hand; rerun
-  `estimate_bracket` on load if the rules change (bump a version).
+- **No prod deploy yet** (user decision, 2026-09-15): many days of testing
+  on `fullpod-dev` first. B1–B6 in `docs/roadmap.md` stay parked; nothing
+  here should assume a public host.
+- Haiku pilots only; Opus drafts decks, Sonnet writes gameplans
+  (`CLAUDE.md`).
 
-## AI gameplan — DONE (2026-09-14), follow-ups
-`server/src/fullpod_server/gameplan.py`: one Haiku call per decklist (cached
-by hash in `~/.fullpod/gameplans`, `GAMEPLAN_VERSION`-scoped) produces a
-~900-word plan with fixed sections (identity, win cons, key pieces, mulligan
-guide, sequencing by turn, tutor targets, interaction, don'ts) from the
-decklist + oracle text. The driver appends it to the pilot's default prompt
-and passes it as `--system-prompt`, so it sits in the cached prefix; an
-`ai.gameplan` event carries it in the stream. Generation failure is loud
-(error event) but the game plays on. `make gameplans` pre-generates for all
-precons. Tests: `tests/test_gameplan.py`.
-- Measure: same precon matchup before/after — turns to first engine piece,
-  tutor hit rate, game length. Not done yet; do it once a few games are in.
-- Registry decks (generated by bracket) get their plan the same way; store
-  the plan next to the deck when the registry lands.
-- Human decks: reuse for a "coach" panel (your own plan / mulligan guide)?
-- Quality (v3, 2026-09-15): plans are Sonnet-written with accuracy rules —
-  cite only listed cards, never claim a combo unless every piece is listed
-  and the printed text supports it, prefer fewer correct instructions.
-  GAMEPLAN_VERSION=3 regenerates older plans lazily.
+## App health visibility
 
-## Game creation flow — DONE (2026-09-15): New game wizard + N-seat driver
-`NewGame.tsx`: Mode (single; multiplayer disabled until pods exist) → Your
-deck (your decks / a precon / random) → Opponents (1–3 AI seats, each random
-precon / bracket 1–5 / a specific precon / a generated deck; ✦ marks a
-bracket with no deck yet, which generates on start) → Start. Lobby "Play",
-"Quick game", AI-deck rows and precon "vs it / Play it" all open the wizard
-pre-filled. `POST /api/games {seat, opponents[], player_name}` (flat params
-kept as aliases; `game_config.normalize_game_config`). The driver seats
-1–3 AIs: per-seat engine usernames (`AI1-<gid>`), decks, gameplans
-(generated in parallel), pilots, and log tails; seat ids `AI-1..3`; the
-observer's players list carries all seats; `game.created.format` says
-"Commander (N players)".
-- "Match my bracket" default (fill seats with the bracket of your deck's
-  estimate) — not done; seats default to random precon.
-- Multiplayer mode: greyed out pending the pods task.
+Goal: during the testing days the owner can tell from a phone in under 30
+seconds whether the box is healthy, what is running, whether anything is
+stuck, and — for every game that went wrong — pull a trace afterwards.
 
-## Always-hot engine — DONE (2026-09-15): 21–24s → 6–7s to first decision
-`xmage_launch.WarmPool`: one idle **observer** (keepAlive mode: table
-created by a JSON line on stdin, readiness + table id via its health
-server) and one idle **human bridge** (keepAlive mode: `join_table` MCP
-call) are pre-started at boot and replaced in the background as games take
-them (`FULLPOD_WARM_POOL=0` disables; cold path kept). The AI pilots' bridge
-JVMs launch from the cached classpath instead of `mvn exec:java`. One
-shared **Xvfb** per server (`DISPLAY` exported to children) instead of
-`xvfb-run` per JVM, which leaked an X server on every kill. Every game logs
-"Table ready in Ns". Measured: 7s, 6s (1v1, cached plan); 3-player also
-verified on the warm path.
-- Warm AI bridges (DONE 2026-09-15): the pool also pre-starts 2 keepAlive
-  bridges for pilots (`FULLPOD_WARM_AI_BRIDGES`, 0 disables); the pilot
-  attaches with `--bridge-url` (mage-bench patch: `connect_bridge_http`)
-  and calls `join_table` itself. Ports come from a per-pool cursor —
-  concurrent spawns all picking `free_port(19100)` handed the human's port
-  to the AI seat (its join was refused). Measured 8s / 7s. Timeline now:
-  table 0.7s → pilot attached+joined 1.5s → **engine match start ~3.4s**
-  (observer's start poll + XMage setup/shuffle/deal) → first decision. The
-  engine's own start is the floor; going below ~6s means XMage-side work.
-- Gameplan generation on a cache miss still adds 30–60s (Sonnet). Pre-warm:
-  `make gameplans` for precons; generated decks get theirs at creation.
-- Pool size 1: two players starting games within ~15s of each other means
-  the second waits for a fresh spawn (~13s). `WarmPool(size=2)` when pods
-  arrive.
+Have today: `/healthz` (liveness), `/api/status` (engine
+ready/warming/down/off, `games_running`, features), the usage ledger with a
+cache-hit regression flag, `error` events in each game's stream (pilot
+`llm_error`, gave-up, card-not-found), per-game logs on disk, Fly logs.
+Missing: anything per game, anything historical, anything that pages.
 
-## XMage's built-in AI as an opponent — DONE (2026-09-15)
-Per-seat pilot choice in the New game wizard: **LLM** (Haiku + gameplan)
-or **XMage AI (free)** — the observer seats a `type: "cpu"` player with
-the chosen deck; no gameplan, pilot, bridge or ledger entry. Lobby "Free
-practice" = random precon vs a CPU seat. API: `opponents[].cpu: true`;
-`FULLPOD_DEFAULT_OPPONENT=cpu` makes it the default on dev boxes. Mixed
-tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
-"<commander> (CPU)". Verified: 23 CPU actions in 90s, $0.
-- The CPU's choices don't appear as `decision.taken` (the engine decides
-  server-side, no callback) — only its actions show in the log.
+- **Structured server log to stdout**: one JSON line per notable event
+  (`ts, level, event, game_id, seat, user, …`) — game created/ready/
+  finished/aborted with timings, warm-pool spawn/take/replace, pilot
+  errors, budget refusals, unhandled driver exceptions with traceback.
+  Tee the pilot/bridge/observer log tails at WARN+ into it so `fly logs`
+  alone tells the story. Keep the per-game files.
+- **`GET /api/admin/health`** (owner): engine JVM uptime/pid/heap flags,
+  warm pool state (idle observer/bridges, spawns in flight, last spawn
+  time), volume disk free, per running game: id, seats, turn, age, last
+  event age, waiting-on seat, pilot error counts, $ so far; last 50 server
+  errors. Mark a game **stuck** when no event for `FULLPOD_STUCK_S`
+  (default 300) while running; mark the pool **starved** when a game had
+  to cold-spawn.
+- **`GET /api/admin/metrics`**: rollups from the event streams + ledger by
+  day: games started/finished/aborted/interrupted, median and p90
+  time-to-first-decision, median pilot decision latency, $ per game,
+  cache hit rate, LLM error rate, **invalid-action rate per model**
+  (`CLAUDE.md` calls it a tracked metric; today it is not exposed).
+- **Admin "Health" panel** rendering both, auto-refreshing; recent games
+  with anomalies (interrupted, stuck, LLM errors, TTFD > 20 s) linked to
+  their History entry and replay.
+- **Watchdog**: engine JVM exit → automatic restart + a status note and a
+  log line; a stuck game gets an `error` event and shows in the panel.
+- **Owner alerts, cheap**: a lobby banner for the owner when the engine is
+  down, the pool is starved, cache hit rate regressed, disk < 1 GB, or
+  budget ≥ 80%; a daily digest (via the existing `paste`/Resend sender)
+  with the metrics rollup. No paging service yet; optional
+  `FULLPOD_SENTRY_DSN` hook for unhandled exceptions, dependency optional.
+- **Report a problem** (in game and on History): captures game id, seat,
+  the last ~50 events, the pending decision and a free-text note →
+  `POST /api/reports`, stored next to the game, listed on the Admin page.
+  This is how testing-day bugs get reproducible.
+- Tests: health/metrics computed from fixture streams; stuck detection;
+  the structured log emitted for a full fake game.
 
-## AI names everywhere — DONE (2026-09-15)
-`EventStream.rewrite` hook + `make_prettifier(display)` in the driver: every
-string in every event (log lines, decision messages/options/refs, board
-player names, results) has engine usernames replaced by display names
-before it is stored, except the `display`/`seat_people` maps themselves.
-Verified: a full CPU game's stream has no `Name-xxxx` outside `display`;
-the starting-player prompt lists "You" / "The Ur-Dragon (CPU)".
+## Golden opponents: 10–20 curated decks, brackets 2–4
 
-## Desktop card size + slider — DONE (2026-09-15)
-`--card-scale` on `.game` (default 2 on ≥761px, 1 on phones; slider 0.75–3
-in the game header, remembered in `fullpod.cardScale`) scales hand, own
-board, focused board and ring minis. Checked at 1440px with 3 opponents:
-no overflow, log column intact.
+Goal: a full table at any of brackets 2, 3 or 4 that looks like what
+people actually bring to commander night — several playstyles per
+bracket, modelled on published / community archetypes — instead of
+random precons or one-off LLM drafts.
 
-## Loose ends — DONE (2026-09-15)
-- Engine rejecting a deck at join ("Card not found - X - SET - N" in the
-  bridge log) now fails the game in ~2 s with the card named, instead of a
-  240 s timeout.
-- Replay: point-of-view selector for tables (host or any guest seat that
-  recorded boards).
-- Table join page shows a QR code (`GET /api/tables/{code}/qr.svg`, local
-  `qrcode` SVG; uses FULLPOD_PUBLIC_URL or the request host).
+- **Registry in the repo** (`server/data/golden/*.json`, versioned like
+  precons): decklist (100 lines; printings optional), commander, target
+  bracket, archetype tag, playstyle notes (aggression, interaction density,
+  politics, speed), colours, provenance (EDHREC average / precon-upgrade /
+  a named community template — decklists are data, attribute anyway), and
+  a **hand-reviewed gameplan** (Sonnet draft, edited, stored with the deck
+  so it never regenerates silently).
+- **Coverage matrix** (target 4–6 per bracket, 12–18 total):
+  - Bracket 2: precon-strength — precon + modest upgrades; e.g. tokens
+    go-wide, tribal/typal, lifegain, +1/+1 counters, simple voltron,
+    group hug.
+  - Bracket 3: upgraded — aristocrats, spellslinger, reanimator, lands,
+    artifacts/treasure, enchantress, midrange value, light stax-ish
+    control; ≤3 game changers, no 2-card infinite combos.
+  - Bracket 4: optimised — fast mana + tutors + a real win line: storm,
+    combo-control, turbo reanimator, Thoracle-free combo, stax.
+  - Across each bracket cover mono / two / three colours and at least one
+    each of aggro, value, interaction-heavy, synergy/combo, political.
+- **Constraints per deck**: every card XMage-implemented (`validate()`
+  clean), bracket estimator agrees with the target, GC count within
+  bracket, sane mana base (lands, colour sources by pip weight), no cards
+  with known engine misbehaviour, commander + plan play well under Haiku
+  (the plan tells it the line; the deck shouldn't hinge on tricky
+  sequencing the pilot can't do).
+- **Process**: pick commanders by popularity and archetype clarity →
+  start from a published list or a `deck_gen` draft → assemble/validate →
+  one CPU game and one Haiku game each (plays lands, casts commander, does
+  its thing, wins sometimes) → edit the gameplan → commit. Track each
+  golden deck's record from History to spot duds.
+- **Product**: a "Golden" group at the top of the AI opponents tab;
+  wizard **"Fill the table at bracket N"** picks distinct archetypes with
+  colour variety (no duplicates at one table); random-by-bracket prefers
+  golden over generated; "Match my bracket" default fills seats from your
+  deck's estimate (carried over from the wizard follow-ups). Precons stay
+  as the bracket 1–2 default.
+- Gameplans pre-warmed by `make gameplans`.
 
-## AI names: original report
-Reported 2026-09-15: places still show the engine login (`AI1-2d5933`,
-`CPU2-…`, `You-006-af5a`) instead of the commander-based label. Known
-leaks: engine log lines forwarded verbatim (`"You-002-1e44 puts Command
-Tower…"`, `"X's library is shuffled"`), the replay viewer's log, the
-starting-player prompt options (`Select a starting player` lists raw
-usernames), `prettyContext`'s turn owner when the name isn't in `display`,
-and any bridge `board` field the client doesn't remap (opponent names in
-`incoming_attackers`/targets). Fix at one point: the server rewrites every
-outgoing string through `_display` (engine.message text, decision
-messages/option labels, target refs) before it hits the stream, so the
-client never sees a username; add a test that greps a whole game's events
-for the `-[0-9a-f]{4}` suffix pattern and finds nothing.
+## Follow-ups carried over (grouped)
 
-## Desktop card size: original report
-Reported 2026-09-15: on desktop the hand and battlefield cards are small.
-Default to roughly 2× the current size on wide screens (keep the phone
-sizes), and add a card-size slider (in the game header next to Smart
-stops; remembered in localStorage) driving a CSS variable that scales
-`.bcard` sizes in the hand dock, own board, focused board and the ring
-tiles' minis proportionally. Check the ring layout still fits 3 opponents
-at 2× on a 1440px screen; the log column keeps its width.
+**AI opponents** (`docs/ai-opponents.md`)
+- Deck generation is synchronous (~2 min with Opus); make it a job with
+  progress (`POST` returns a job id, lobby polls) — Fly's proxy will time
+  out the request otherwise.
+- Bracket 3 "feel": down-weight the top-200 EDHREC staples in the draft
+  pool for more synergy, less staple soup (golden decks reduce the urgency).
+- Bracket 5 is "bracket 4 + more game changers"; real cEDH needs combo
+  knowledge (Commander Spellbook data) — out of scope until asked.
+- Precon face commander: curate DSC/WOC/CMM (the fallback picks the backup
+  commander there).
+- Gameplan effect measurement: same precon matchup with/without the plan —
+  turns to first engine piece, tutor hit rate, game length.
+- Bracket estimates are recomputed only by hand; add a version and
+  recompute on load when the rules change.
+- "Coach" panel reusing the gameplan generator for the human's own deck.
 
-## Engine: cherry-picks from the AlexSenko37 and ouhenio forks — DONE (2026-09-15)
-Both forks reviewed (Alex: LLM draft benchmark + site, 82 commits; ouhenio:
-RL corpus factory, 135). Taken onto `fullpod`, authorship kept:
-ouhenio — per-blocker legal attackers (`can_block` on blocker choices; the
-client now lights only legal pairings and refuses illegal taps), per-game
-RNG seed (`GameOptions.gameSeed`, also accepted by the keepAlive observer's
-create-table command → save/resume prerequisite), observer fixes for a
-second game in one JVM + per-bot AI skill + readiness for all-bot tables;
-Alex — mana auto-tap off-colour fix, LLM timeout no longer costs a move
-(retries first), malformed tool args reported to the model, ten harness
-faults (mana/counters/lands, decision-specific error text, choice-by-name,
-text-only-reply nudge). Left out: draft bot, websites, published games,
-export-schema changes, RL recorders, deterministic tie-break, their human
-seat, thinking capture. Verified: 1 318 Python tests, 112 bridge JUnit
-tests, live CPU game with `can_block` populated (a flyer's blocker list
-excluded the ground attacker). Engine RNG note: still one `Random` per
-JVM — concurrent games interleave; sequential games are reproducible.
+**Game runtime** (`docs/game-runtime.md`)
+- `WarmPool(size=2)` once two people start games within ~15 s of each
+  other regularly (tables).
+- Engine boot on Fly is ~4× slower than the dev box (≈60 s to ready after
+  a cold wake); profile the JVM start / card DB load in the container.
+- Spectator link for tables (read-only stream).
+- Plan tiers with their own budget caps; self-serve upgrade / payment —
+  not before launch.
 
-## Engine: our mage-bench fork + XMage 1.4.61 — DONE (2026-09-15)
-`engine/mage-bench` (renamed from `spike/`) is now a checkout of
-github.com/narfman0/mage-bench, branch `fullpod`, pinned by
-`engine/mage-bench.pin`. Our former patch file became 6 PR-shaped commits
-(pilot cache-stable context; native Anthropic client; warm-bridge attach;
-deck-line name fallback; mana-colour auto-pick; rollback_turns) plus
-"engine: refresh vendored XMage to 1.4.61V1" (recipe in
-docs/engine-refresh.md). Result: +3 751 cards / 14 sets, mutate now
-implemented upstream (Cubwarden loads; the Rinseri deck plays), Dina's
-Guidance included. Classpath cache keyed by engine version.
-Follow-ups: mage-bench PRs opened 2026-09-15 — #1544 engine bump (ready),
-#1545 mana chooser and #1546 rollback tool closed for now — reopen rebased
-once #1544 lands (branches `mana-color-chooser` / `rollback-turns` on the fork); consider depending on XMage as a pinned upstream tag + patch series
-instead of a vendored copy; refresh on each XMage release (~monthly).
+**Client** (`docs/board-ui.md`)
+- Continuous board updates (today only on the human's priority windows).
+- Animations / motion; attack animations toward the targeted seat.
+- Landscape phones: ring on the left/right edges.
+- Ability picker as a tap-menu on the card.
+- Per-controller printing lookup (opponent's copy of your card shows your
+  art).
+- Shareable replay links (needs hosting + identity).
 
-## Unsupported cards — INVESTIGATED & FIXED (2026-09-15)
-Sol Ring, Grave Titan and Reanimate are all implemented (checked the engine's
-H2 card DB: 88 288 cards, 30 917 names). The real failure was **Cubwarden** in
-the Rinseri deck: XMage lists its ~33 *mutate* cards in the set files but
-drops them before building the card DB (`ExpansionSet.HIDE_MUTATE_CARDS`,
-`MUTATE_CARD_NAMES`; mutate isn't implemented), so the engine answered
-"Card not found - Cubwarden - IKO - 7" 130× and the game hung at "Seating
-players…" until the bridge timed out — with no hint in the UI. Our
-implemented-card list (`xmage_cards.py`, from `SetCardInfo(...)` lines)
-counted them as playable. Fixed: the hidden list is subtracted (cache v3;
-also fixed names with escaped quotes like `Kongming, "Sleeping Dragon"`,
-which were wrongly unsupported); `validate()` reports `unsupported` with a
-warning; the deckbuilder badges those cards ("⚠ no engine") in both views;
-`POST /api/games` refuses a deck with them (422 "The game engine doesn't
-have … Swap them out") instead of hanging. Your decks: Rinseri (Cubwarden),
-Meren (Dina's Guidance — genuinely not in XMage yet). Precons: all clean.
-Follow-up: a "Card not found" line in the bridge log should abort the game
-with that message (belt and braces for cards that slip through).
+**Engine** (`docs/engine-fork.md`)
+- Upstream: #1544 engine bump open; reopen #1545 (mana chooser) and #1546
+  (rollback) rebased once it lands.
+- Consider XMage as a pinned upstream tag + patch series instead of a
+  vendored copy; refresh on each XMage release (~monthly).
+- Game-scoped RNG (prerequisite for seed-based save/resume,
+  `docs/save-resume.md`); then save/resume route B.
 
-## Connection badge / "closed" mid-game — INVESTIGATED & FIXED (2026-09-15)
-The top-right badge was the raw websocket state. "closed" mid-game had two
-causes: (1) my dev-server restarts aborting live games ("Server shut down
-(dev restart)" in History) — the restart script now refuses while
-`games_running > 0`; (2) phones backgrounding the browser drop the socket,
-and the new disconnect grace (added earlier today) auto-passed a solo
-player's decisions after 90 s. Now: solo games just pause while you're away
-(freed after `FULLPOD_ABANDON_SOLO_S`, 60 min); tables keep the 90 s
-auto-pass. Client: badge reads "● live / ↻ reconnecting… / ○ offline" with
-tooltips, a 15 s heartbeat catches silently dead mobile sockets, coming
-back to the tab reconnects at once, and a server that no longer has the
-game (4004) shows "The server no longer has this game — Back to lobby"
-instead of retrying forever.
-
-## Plans: free = XMage AI, pro = LLM within budgets — DONE (2026-09-15)
-Per-account `plan` (`free` | `pro`; owner always pro). New accounts are
-always free (no override). Free accounts: LLM seats → 403, deck
-generation → 403, table "+ LLM seat" → 403; XMage-AI games unlimited. Pro:
-LLM allowed, bounded by the per-user budgets. `/api/me` reports `plan` +
-`llm_allowed`; the client shows the LLM pilot option **grayed with a lock**
-(wizard, table host controls) and a plan note on the AI tab instead of
-hiding it. Owner flips plans on the Admin page (`POST
-/api/admin/users/{id}/plan`). Auth off (LAN) = owner = pro. Prod recipe:
-`FULLPOD_LLM=on` + key → everyone sees the
-option locked until upgraded. Follow-ups: plan tiers with their own budget
-caps (today one cap for all pro users), self-serve upgrade/payment.
-
-Deploy with LLM opponents disabled: `features.py` + `GET /api/status`
-(`{features:{llm}, engine: ready|warming|down|off, games_running}`) and
-`GET /healthz`. Off ⇒ every opponent coerced to XMage's AI
-(`normalize_game_config`), `POST /api/ai-decks` and on-the-fly bracket
-generation → 503, no budget checks, no warm AI bridges, no `(CPU)` suffix,
-and the Anthropic key is not required to boot or play. Client reads the
-flag: wizard hides the pilot toggle and ✦ hints (empty brackets disabled),
-lobby shows one Quick game, no usage pill, no generator; a "Warming up the
-engine…" pill polls `/api/status` while the engine isn't ready. Verified:
-server boots with 1 observer + 1 human bridge, CPU game in 6.8 s.
-
-## Deploy to Fly.io — INVESTIGATED (2026-09-15), see docs/deploy-fly.md
-Decision: one machine + one volume, file stores stay, no Postgres; ~$22–43/mo
-always-on, ~$0 stopped; podman parity build first; deploy needs `fly auth
-login` (blocker B1 in docs/roadmap.md). Original notes follow.
-Today everything runs on one dev box: uvicorn + the XMage engine JVM + a warm
-pool of observer/bridge JVMs + per-game pilots, with state in `~/.fullpod`
-and the 30k-card XMage tree checked out beside it. Work out what a hosted
-fullpod.gg looks like before the pods task needs it.
-
-**System design (proposal to validate)**
-- Two services: `web` (FastAPI + static client; stateless; small) and
-  `engine` (one XMage server + warm pool + per-game observer/bridge/pilot
-  processes; big, stateful, needs a JDK and ~4–8 GB RAM; one Fly machine
-  with a persistent volume for game logs). Start with a single machine
-  running both (Fly `[[processes]]`) and split when there's more than one
-  engine. The engine is single-tenant per machine: N concurrent games ≈
-  N × (observer 1.5 GB heap + bridges 0.5 GB each + pilots) — size the
-  machine from the pool config, not from CPU.
-- Persistent state → not the filesystem: decks, AI decks, gameplans,
-  printings cache, usage ledger, game event streams. Options: Fly Postgres
-  / LiteFS / Tigris (S3) for blobs; the code already funnels everything
-  through small stores (`DeckStore`, `AIDeckStore`, `PrintingsCache`,
-  `UsageLedger`, `EventStream` JSONL) — give each a backend interface
-  (filesystem today, DB/S3 in prod). Game dirs can stay on a volume and be
-  shipped to S3 on game end (replays).
-- Card index: build `cards.sqlite3` in the image (from the oracle bulk at
-  build time) — read-only at runtime; the XMage card DB (H2) likewise
-  pre-warmed in the image so the engine boots in seconds.
-- Networking: the client talks only to `web` (HTTP + websockets); `web` →
-  `engine` over Fly private networking (the JSON-RPC bridge ports, health
-  ports, and the XMage 17171 port must NOT be public — today the engine
-  binds 0.0.0.0). Websockets need `fly.toml` `[http_service]` with
-  `auto_stop_machines = "off"` for the engine (games run for an hour) and
-  sticky sessions or a single web instance.
-
-**Minimizing cost**
-- Biggest levers are API spend, not compute: Haiku pilots, prompt caching
-  (verify the 90% hit rate survives the deploy — cache is per-model, keys
-  the prefix; nothing changes), smart stops, warm-pool reuse, per-user
-  budgets (usage ledger already; enforce per account once accounts exist).
-- Compute: scale the engine machine to zero when idle (Fly auto-stop with a
-  long idle timeout; first game after idle pays the ~15s boot + warm pool)
-  or keep one small always-on `web` and start the engine machine on demand
-  from `POST /api/games` (Fly Machines API); a 4–8 GB shared-cpu machine
-  is ~$20–40/mo always-on, near $0 stopped. Warm pool size = 1 idle each.
-- Bandwidth: card images are Scryfall hotlinks (free for us); the client is
-  ~160 kB.
-- One engine machine per region is enough for a friends group; multi-engine
-  scheduling is a later problem.
-
-**12-factor / prod hygiene we don't have yet**
-- Config: everything via env (`FULLPOD_*` mostly exists; API key, ports,
-  paths, model names, budget, pool sizes) — audit for remaining hardcoded
-  paths (`~/workspace/mtg/oracle-cards.jsonl`, `MAGE_ROOT`, `tools/maven`).
-- Build: a Dockerfile that (1) builds the web client, (2) builds the XMage
-  tree from `make engine` (cache the Maven layer; ~6 min), (3) builds the
-  card index; multi-stage so the runtime image has JDK + Python + the
-  built classes only. `compute_classpath` must work without Maven at
-  runtime (precompute the classpath files into the image).
-- Processes: uvicorn as PID 1 is fine; child JVMs need proper signal
-  handling on shutdown (we kill process groups; Fly sends SIGINT then
-  SIGKILL after 5s — raise `kill_timeout`). Xvfb inside the container
-  (or run the observer with `-Djava.awt.headless`? it needs a display;
-  keep Xvfb in the image).
-- Logs to stdout (per-game logs currently to files — keep files on the
-  volume, tee structured events to stdout); health endpoint (`/healthz`:
-  engine up + pool ready); metrics: games started, time-to-first-decision,
-  cache hit rate, $/game (the ledger has them).
-- Secrets: `ANTHROPIC_API_KEY` via Fly secrets (today `engine/mage-bench/
-  .env`); per-user keys later if friends bring their own.
-- Auth: nothing today — the LAN is the auth. Hosted needs the identity
-  piece from the pods task (magic link) and rate limits on the generation
-  endpoints (they spend money). CORS/CSRF are non-issues (same origin).
-- Backups: the stores above; game replays to S3; the AI deck registry is
-  the only thing that's expensive to regenerate.
-- Legal posture unchanged in prod: no bundled card art, Scryfall hotlinks;
-  add a Scryfall attribution line and respect their rate limits
-  (printings + collection calls are cached).
-- Order: Dockerfile + env audit (local `docker run` parity) → Fly single
-  machine with a volume → secrets/health/logging → auto-stop → split
-  web/engine when needed.
-
-## Private soft launch — ACCOUNTS + MAGIC LINKS + ALLOWLIST + BUDGETS DONE (2026-09-15)
-Shipped (`auth.py`, docs/soft-launch-auth.md): `FULLPOD_AUTH=on` gates
-`/api/*` (+ the game websocket) on an HMAC `fp_session` cookie; magic links
-(`POST /api/auth/request` → `GET /auth/verify`, 15-min single-use hashed
-tokens, rate-limited) via the `paste` sender (link in the log + owner admin
-page) or `resend` (`FULLPOD_MAIL=resend`, `RESEND_API_KEY`,
-`FULLPOD_MAIL_FROM`); allowlist = `FULLPOD_ALLOWLIST` ∪ owner-managed list;
-`FULLPOD_OWNER_EMAIL` is the owner. Decks/games are per account (legacy →
-owner); per-user budgets `FULLPOD_USER_DAILY_BUDGET_USD` (2) /
-`_MONTHLY_` (20) return 402 for LLM games/generation only; owner uncapped;
-`FULLPOD_MAINTENANCE=1` pauses new games. Client: Login screen, account bar
-(sign out), owner Admin page (`#admin`: pending links, allowlist, people +
-spend, access requests), personal budget pill. Auth off = today's LAN
-behaviour (implicit owner) + a per-browser `fp_anon` client id for pods.
-Remaining: deploy + invites (blocked on hosting), Resend once a domain exists.
-
-Magic links with a paste-link sender (no email provider needed to start),
-HMAC cookie sessions, allowlist, per-user budgets. Original notes follow.
-Goal: a hosted fullpod.gg (see the Fly deployment task) that only people on
-an allowlist can use — friends first, no public sign-up, and every game and
-dollar attributed to a real person.
-- **Allowlist**: a list of emails (env/DB, editable by the owner via a tiny
-  admin page or `fullpod invite <email>`); anyone else gets a "private beta"
-  page with a request-access form (just logs the email).
-- **Login = magic link**: enter email → signed, single-use link (15 min) →
-  session cookie (HttpOnly, SameSite=Lax, long-lived). No passwords, no
-  OAuth to start. Sending: Resend/Postmark/SES (~free at this volume) or,
-  for a friends group, the owner pastes the link. Rate-limit requests.
-- **Accounts**: `users` (id, email, display name, created, role
-  owner/friend), everything user-owned gets a `user_id`: decks, generated
-  AI decks (shared library, but "created by"), games, usage ledger rows.
-  The display-name field becomes the account's name. Existing local data
-  migrates to the owner's account.
-- **Per-user budget**: the usage ledger already tracks `$/user`; add a
-  per-user daily/monthly cap (default e.g. $2/day), the 80% warning, and a
-  hard stop that refuses new games/generation for that user only. Owner
-  sees a per-user table.
-- **Isolation**: decks are private per user; AI decks/precons/gameplans are
-  shared (they're expensive and not personal); games are visible to their
-  participants (+ owner). Websocket subscriptions check the game's seats.
-- **Ops for a launch**: HTTPS (Fly handles), `/healthz`, error reporting
-  (Sentry or just structured logs), a status line in the lobby when the
-  engine is warming/busy ("2 games running, ~30s wait"), and a kill switch
-  env (`FULLPOD_MAINTENANCE=1` → read-only lobby).
-- Order: accounts + magic link on the local server (LAN still works, owner
-  auto-logged-in) → allowlist + per-user budget → deploy (Fly task) → invite
-  the first 3–5 emails → then the pods task can use the same identities.
-
-## Friends & multiplayer — TABLES + N-HUMAN DRIVER DONE (2026-09-15)
-Shipped (`tables.py`, docs/multiplayer-pods.md): `POST /api/tables` (host),
-join by 6-char code or `#t/CODE` link, seat/ready/leave, host adds XMage-AI
-or LLM seats, resizes 2–4, starts; live join page over `/ws/tables/{code}`.
-Driver runs one warm bridge + `_human_loop` per human seat (`HumanSeat`,
-seats "You", "P2"…), per-seat smart stops, `board.state` carries `seat`;
-the game websocket tells the client its seat, forwards other humans'
-boards hands-stripped, turns their decisions into `decision.waiting`
-markers ("Waiting for Bob…"), and only accepts answers for the caller's
-seat. Identity = account when auth is on, else the per-browser anon cookie
-(two phones on the LAN are two seats). Disconnect grace
-(`FULLPOD_DISCONNECT_GRACE_S`, 90 s): a dropped seat's decisions get the
-safe default until it reconnects. Verified with two headless browsers +
-a CPU seat: both saw their own hands, decisions routed per seat.
-Remaining: QR code on the join page, spectator link, hosted play (deploy).
-
-Tables + join codes, one warm bridge + `_human_loop` per human, per-seat
-board streams, seat-mapped websocket. Original notes follow.
-The engine already runs Commander Free-for-All with N seats (the observer's
-players config is a list); the product loop is 1v1 only. Wanted: invite
-friends to a table, mix human and AI seats (2–4 players), everyone on their
-own phone.
-- **Identity**: player display name (see the low-priority task) becomes a
-  real account-lite identity — a signed cookie / magic link, no passwords.
-  A table has an owner and a join code / link.
-- **Table lifecycle**: `POST /api/tables` (format, seats, AI fill), join via
-  code, ready-up, owner starts; the driver seats one human bridge per human
-  (each with its own MCP port and websocket routing — `DecisionRouter` keyed
-  by seat already) and one pilot per AI seat. Spectators get the stream
-  read-only.
-- **Turn flow for N players**: the ring layout handles 2–4 seats; decisions
-  route to the seat that owns them; "waiting for <player>" states; smart
-  stops per player; a reconnect/replacement path when a phone drops
-  (auto-pass after a grace period, or hand the seat to an AI).
-- **Remote play**: this needs HTTPS + a public host (fullpod.gg) or
-  Tailscale for friends; websocket keep-alives; rate limits on the
-  generation endpoints (they cost money).
-- **Cost**: AI seats × decisions — Haiku-only pilots and the cached prefix
-  matter even more with 3 pilots at a table.
-- Order: name/identity → tables + join codes on LAN/Tailscale (2 humans +
-  1 AI) → N-seat driver + ring UI → hosted.
-
-## Table layout — DONE (2026-09-14), follow-ups
-Shipped: my hand is a docked, horizontally scrolling row at the bottom (the
-action bar sits just above it); opponents are compact seat tiles in a ring
-across the top (1 = centre, 2 = side by side, 3 = left/top/right with the
-far seat raised); each tile shows name, life, commander, hand/library/gy
-counts and a miniature battlefield (mini card thumbs, capped at 12 with
-"+N", cards the pending decision refers to always shown). Tap a seat to
-focus it: that board at full size with graveyard/exile, other seats in a
-rail, "← Table" back. My own board can be focused the same way. Decisions
-work in every view (glow/tap by card id; player targets on the seat head).
-- Only exercised 1v1 (the driver is 1v1); the 3–4 seat ring CSS is untested
-  until pods exist.
-- Landscape phones: give the ring the left/right edges (true circle) instead
-  of the top row.
-- Attack animations toward the targeted seat (Phase-2 motion work).
-
-## Choose printings (Moxfield-style), shown in play — DONE (2026-09-15)
-`printings.py`: printings per oracle id fetched lazily from Scryfall
-(`unique=prints`, paginated) and cached 7 days on disk;
-`GET /api/cards/{oracle_id}/printings`. `DeckCard` carries an optional
-`set_code` / `collector_number` / `image` / `image_small`; Moxfield's
-`(SET) NUM` (and `*F*`) is kept on paste/import; `.dck` export uses the
-chosen printing (the bridge falls back by name if the engine lacks it).
-Deckbuilder: an "art" badge per line opens a grid of thumbnails; "Default
-art" clears. In play, your cards use your chosen art (`GameView` reads the
-seat deck's images; opponents keep default art).
-- Tokens/copies have no printing — default art (unchanged).
-- Same card name on both sides shows your printing on theirs too (image
-  lookup is by name); per-controller lookup would need the bridge's owner.
-- The 8 auto-imported `~/workspace/mtg/decks/*.txt` were imported before
-  this; re-paste (or delete + let startup re-import) to pick up their
-  `(SET) NUM` printings.
-
-## Card images: MDFC / split back faces — DONE (2026-09-15)
-Face names (`card_faces[].name`) are indexed as aliases (schema v3); a back
-face / half resolves to its card with that face's text, mana cost and image
-(`full_name` + `face` in the response). `/api/cards/by-name/Murkwater Pathway`
-now 200s with the back-face art.
-
-## Interactive board — DONE (2026-09-14), follow-ups
-Shipped: press-and-hold any card (hand or battlefield, yours or theirs) for a
-reader sheet with full art + oracle/engine rules text + counters/tapped/sick
-state; tap-to-cast / tap-to-play-land on glowing hand cards; attackers by
-tapping creatures + "Attack with N" bar; blockers by tapping blocker then
-attacker; targets by tapping permanents or the player strip; mana sources by
-tapping. The engine still enumerates every legal option — the client only
-maps `option.ref` (card id / player) onto what's on screen; anything it can't
-map stays a button, so no legal choice is ever unreachable. Empty priority
-windows ("play instants?" with nothing castable) are auto-passed server-side
-(`is_empty_priority_window`) while still refreshing the board. "Leave game"
-now aborts (`DELETE /api/games/{id}`) and kills the per-game processes.
-- Blockers: verified live (2026-09-15) — `blk:p137:p45` round-trips and the
-  engine applies the block. Caveat: the bridge doesn't say which attackers a
-  given blocker can legally block, so the UI lets you pair e.g. a ground
-  creature with a flyer; the engine silently reassigns/ignores illegal
-  pairs (seen: Pridemage sent at a flying Crosis ended up blocking the
-  Shaman). Per-blocker legal-attacker lists need bridge support.
-- Priority stops: on your own turn with castable cards you still get asked at
-  every step (upkeep/draw/each combat step/end). Add Arena-style stops
-  (only ask at main phases + declare attackers/blockers + when the stack is
-  non-empty, unless you toggle "full control") — pass-through the rest like
-  empty windows.
-- Ability picker: a land/permanent with an activated ability asks "play land
-  or activate?" as a button panel; could be a tap-menu on the card.
-- Mana payment: engine auto-taps by default; the mana `kind` only shows when
-  the engine needs a colour choice. Fine for now.
-- Hand cards get `playable` from the bridge every board update — could glow
-  faintly even between decisions as a hint.
-
-## AI not playing cards in the first turns — FOUND & FIXED (2026-09-14)
-Root cause: the native Anthropic adapter placed `cache_control` inside
-`tool_result.content` (on the inner text block) when the tail cache
-breakpoint landed on a tool message; the API rejects that with a 400 on every
-call, and the pilot's error path is "pass priority", so the AI passed all game.
-Fix in `engine/patches/mage-bench.patch` (`anthropic_native.py`): the marker goes
-on the `tool_result` block itself; regression test added. Verified in a real
-game: 93 calls, 0 errors, AI plays a land every turn and casts from turn 3;
-84/93 calls hit the prompt cache (18.4k of 18.9k tokens cached late game).
-Follow-up worth doing: surface pilot `llm_error` events in the game log /
-UI so a silently passing AI is visible instead of looking like bad play.
-
-## Game lifecycle — abort DONE (2026-09-14); remaining
-`DELETE /api/games/{id}` cancels the driver (kills observer/pilot/bridges),
-the client's Leave button calls it, and app shutdown aborts all games. Also
-fixed: each game's observer now logs in with a unique name (two concurrent
-"spectator" logins kicked each other off the shared engine and the second
-game never started). Remaining: abort on last websocket disconnect after a
-grace period (closing the tab still orphans), and a startup sweep of stale
-`ObserverMain`/`magebench.pilot`/`BridgeClient` processes from a crashed server.
-
-## Save / resume a game — INVESTIGATED (2026-09-15), see docs/save-resume.md
-Update: XMage's RNG is one static `Random` per JVM, so on the shared engine
-a per-game seed needs a game-scoped RNG patch first (save-resume.md §
-Update). Parked behind that engine patch; undo covers in-session rewinds.
-
-## Blockers UX — DONE (2026-09-15): engine-verified feedback
-Instead of per-blocker legal-attacker lists (the engine callback doesn't
-carry them), the driver diffs the requested `blk:` pairs against the
-`combat` groups in the next result and posts "X can't block Y — the engine
-left it unassigned" for any pair XMage dropped. Client-side evasion hints
-(flying/menace/…) could pre-filter later; the engine stays authoritative.
-Findings: XMage has a dormant `GameController.saveGame()` (Java-serializes
-the Game + its rollback states, gated by `saveGameActivated=false`, "not
-working correctly yet") and a `GameReplay` loader that only steps states
-for viewing — no engine-side resume. Its single RNG is seedable
-(`RandomUtil.setSeed`). Recommendation: **replay-based resume** — record a
-per-game seed, resume by recreating the table with the same decks/seed and
-feeding the recorded decision sequence (both seats) from
-`server_game_events.jsonl` through the bridges, then hand back to the
-human and the live pilot. Needs: a per-game seed hook in the engine (small
-server patch), a replay mode in the human driver and the pilot
-(`--replay-from`), and a lobby "Resume" card for unfinished games. Also
-gives spectate/replay and undo-to-any-point. Serialization (route A) is the
-fallback if a card's unseeded randomness breaks determinism.
-
-## Lobby tabs — DONE (2026-09-15): Play · Your decks · AI opponents
-Shipped: `Lobby.tsx` tab bar (URL hash `#play|#decks|#ai` wins, then
-`localStorage` `fullpod.lobbyTab`; back button follows the hash). Play tab =
-name, usage pill, ▶ New game / Quick game / Free practice, and **Recent
-games** from a new `GET /api/games?limit=` (`history.py` summarises each
-`events.jsonl` — seats, decks, turns, result/winner, live/aborted/
-interrupted — cached per file mtime). Deck cards now show colour pips and
-the bracket estimate (`DeckStore.list(index)`, cached per file mtime).
-The precons list is always expanded on the AI tab (filter kept).
-Original spec:
-- **Play**: your name, the usage pill, ▶ New game / Quick game, and a
-  "Recent games" list (from `~/.fullpod/games` — opponent, result, turns,
-  when; later the Resume card from the save/resume task).
-- **Your decks**: the deck grid (Play / Edit / Delete), + New deck, Paste a
-  decklist; each card shows commander, count, bracket estimate, colours.
-- **AI opponents**: the generate box, generated decks grouped by bracket
-  (with delete, and "vs it" opening the wizard), and the precons list with
-  its filter ("vs it" / "Play it"). Precons and generated decks are the two
-  sections of this tab.
-The New game wizard stays a sheet reachable from any tab; the deckbuilder
-stays its own screen.
-
-## History tab + replay — DONE (2026-09-15)
-Lobby "History" tab lists every game (result, turns, duration, $ from the
-ledger by game_id, delete = `DELETE /api/games/{id}/history`); "Replay"
-opens `Replay.tsx`: the host seat's board at each snapshot, scrub / turn
-jump / play at 0.5–4×, decisions asked + answered for every seat and the
-log in sync; data from `GET /api/games/{id}/events` (memory while live,
-disk after). Follow-ups: replay for guest seats (their own boards),
-shareable replay links (needs hosting), seed-based resume.
-Original notes:
-Every game already persists its complete event stream
-(`~/.fullpod/games/<id>/events.jsonl`: seats, decks, every decision by
-every seat, board snapshots, engine messages, game.finished with winner and
-life totals) plus the engine's own log (`server_game_events.jsonl`).
-- **History tab** (fourth lobby tab, or a section of Play): one row per
-  finished game — date, your deck vs opponents (labels from `game.created`),
-  result (winner / aborted), turns, duration, $ spent (usage ledger by
-  game_id), "Table ready" time. `GET /api/games/history` scans the game
-  dirs (cache a small index file; games are append-only). Delete / keep.
-- **Follow-on — replay**: open a finished game and step through it: the
-  board at each `board.state`, decisions shown as they were asked and
-  answered (both seats, incl. the AI's rationale when logged), the log
-  scrolling in sync; play/pause with speed, scrub by turn. Pure client
-  work over the existing stream (`GET /api/games/{id}/events`) — no engine.
-  Shares the `Table` component; a "replay" flag disables interaction.
-- Later: share a replay link (needs hosting + the identity piece), and the
-  seed-based *resume* from the save/resume task turns a replay into a
-  continuable game.
-
-## QoL: auto-tap the right colour — DONE (2026-09-15)
-Finding: the bridge already auto-taps; XMage resolves single-colour costs
-from an any-colour source (Command Tower / Arcane Signet) by itself. The
-prompt "Pick a mana color" only appears when the remaining cost has two
-colours the source can both make (`{U}{B}`) — and the losing pick is the
-one that strands a pip nothing else can pay (Tower→Black with only a Swamp
-left). Fix (mage-bench patch, `ManaColorChooser` + a GAME_CHOOSE_CHOICE
-auto-handler at the decision boundary): answer with the needed colour the
-*other* untapped sources can't produce, else any needed colour; prompts
-that aren't mana-colour choices are untouched. Verified with a
-Tower+Swamp/`{U}{B}` deck: 5 auto-picks, 0 prompts reached the client, 0
-failed payments. JUnit tests for the chooser.
-
-## QoL: mana glyphs — DONE (2026-09-15)
-Shipped: `web/src/ManaText.tsx` swaps `{…}` tokens for Scryfall symbol SVGs
-(`https://svgs.scryfall.io/card-symbols/<SYM>.svg`; `{W/U}`→WU, `{2/W}`→2W,
-`{B/P}`→BP), 1em inline, text fallback on image error. Used in the reader
-sheet (cost + rules), deckbuilder search results, decision panel message +
-options, action-bar loose options, and the game log. Verified by phone
-screenshot (search results, reader for `{2}{G}`).
-Original report: oracle text, costs and prompts show raw `{B}`, `{T}`,
-`{2}{U}` tokens (reader sheet, deckbuilder lines, decision labels like
-"Lightning Bolt (cast · {R})", "Pay {1}{U}{B}").
-- Add a `<ManaText>` component that replaces `{...}` tokens with inline
-  symbol images hotlinked from Scryfall (`https://svgs.scryfall.io/card-
-  symbols/<SYM>.svg`, e.g. B, U, T, 2, X, W/U, 2/W, B/P, E, S, C) with the
-  text as `alt`/fallback — same runtime-hotlink posture as card art (no
-  bundled WotC marks). Cache-friendly: ~40 tiny SVGs.
-- Use it everywhere text can contain symbols: CardSheet rules/cost, the
-  deckbuilder line and search results, decision labels/messages and the
-  action bar, the game log, gameplan text if ever shown.
-- Sizing: `1em` height, `vertical-align: -0.15em`; keep text-only mode
-  working when images are blocked (the fallback keeps the `{B}` text).
-
-## Token and cost tracking — DONE (2026-09-15), per-user follow-ups
-`usage.py`: every LLM call is appended to `~/.fullpod/usage.jsonl` with
-tokens (input / cache read / cache write / output) and a USD estimate
-(Anthropic first-party rates; cache read 0.1x, write 1.25x): pilot decisions
-(from the pilot's llm log tail — cache writes aren't broken out there, so
-they're priced as input), gameplans (Sonnet) and deck drafts (Opus).
-`GET /api/usage` (today / month / total, by kind, by user); the lobby shows
-"today $x.xx". `FULLPOD_DAILY_BUDGET_USD` sets a hard cap: new games and
-generation return 402 once today's spend reaches it; running games finish.
-Measured: a short 1v1 ≈ $0.06 (29 Haiku calls, ~95% cache hits).
-- Attribution is the display name (until accounts): the AI seats' spend is
-  charged to the human who started the game.
-- Soft warning at 80% (DONE: `budget_warning`, amber lobby pill); per-user
-  caps once accounts exist (pods task).
-- Cache-hit-rate alert (regression detector for the caching patches): the
-  ledger has the numbers; add a check in `/api/usage` (rolling hit rate <
-  60% → warning) and surface it in the lobby pill.
-
-## Player name + AI named after its commander — DONE (2026-09-15)
-Lobby "Your name" (localStorage, sent as `player_name`); the AI seat is
-labelled with its commander (else deck name). `game.created` carries
-`seat_labels` (seat id → name) and `display` (engine username → name); the
-client relabels the board, log, targets and turn context. Seat ids in the
-event stream stay "You" / "Haiku Rival" (stable for the protocol).
-
-## Undo — DONE (2026-09-15)
-Bridge (patch): `rollback_turns(turns)` MCP tool → `PlayerAction.ROLLBACK_TURNS`;
-every bridge auto-grants `ADD_PERMISSION_TO_ROLLBACK_TURN` (CPU seats are
-never asked). Server: websocket `{type:"undo", turns}` answers the caller's
-pending decision with `__undo__:N`; the driver calls the tool, waits 1.5 s
-and resyncs via `get_action_choices`. Client: "↶ Undo" in the game header
-(tap = start of this turn, right-click/long-press = previous turn), enabled
-while the game waits on you. Verified in a CPU game: land played (hand 8→7),
-undo → hand 8, engine log "Rolling back to start of turn 2". Note: XMage
-only honours the request while you hold priority; other prompts get
-"You can only request a rollback if you have priority." in the log.
-
-## Lifecycle: abandoned games — DONE (2026-09-15)
-Per-seat disconnect grace (`FULLPOD_DISCONNECT_GRACE_S`, 90 s) auto-passes a
-dropped seat; when every human seat has been gone for `FULLPOD_ABANDON_S`
-(600 s) the game is aborted ("Abandoned — everyone left the table") so a
-closed tab can't leave LLM pilots spending on an empty table. Startup
-sweep of orphaned engine JVMs shipped with the storage layer.
-
-## Undo — original scoping notes
-XMage supports it: `PlayerAction.ROLLBACK_TURNS` (GameController.java:571)
-rolls back N turns once every other player grants
-`ADD_PERMISSION_TO_ROLLBACK_TURN` (requests go to sessions via
-`requestPermissionToRollbackTurn`). Work: a bridge MCP tool
-`rollback_turns(n)` → `session.sendPlayerAction(ROLLBACK_TURNS, gameId, n)`;
-pilot/human bridges auto-grant on the permission callback; investigate how
-computer (CPU) players answer the request; server `POST /api/games/{id}/undo`
-+ an "Undo turn" button under Smart stops; after a rollback the router must
-drop pending decisions and the client re-syncs from the next board.state.
-
-## Roadmap / dependency graph — see docs/roadmap.md (2026-09-15)
-
-## (backlog — from docs/phase1-shipped.md, pruned 2026-09-15)
-- Animations / motion polish on the board.
-- Board updates only on the human's priority — stream continuous updates.
+**Launch** (`docs/roadmap.md`, `docs/soft-launch-auth.md`) — parked until
+the testing days are done: prod deploy + secrets, machine size, domain,
+Resend sender, invite list.

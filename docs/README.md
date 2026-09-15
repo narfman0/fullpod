@@ -1,0 +1,38 @@
+# docs/ — what Full Pod is and why
+
+Design records for what is built (present tense; each says how it works,
+the decisions behind it, and known limits). Open work is in `../TODO.md`;
+the product plan is the artifact linked from `../CLAUDE.md`.
+
+## Product design (as built)
+
+- `decks.md` — card index, import/validation, bracket estimate,
+  deckbuilder (card view, bulk edit, printings), engine-supported cards.
+- `ai-opponents.md` — pilots (LLM vs XMage CPU), gameplans, generated
+  decks by bracket, precons, naming, pilot error visibility.
+- `game-runtime.md` — game creation, always-hot engine and timings,
+  status/health/features, plans, smart stops / blockers / mana / undo,
+  lifecycle and connection honesty.
+- `board-ui.md` — lobby tabs, table ring layout, interactive board, mana
+  glyphs, history and replay, known UI gaps.
+- `cost-and-usage.md` — cost levers, usage ledger, budgets, compute.
+- `soft-launch-auth.md` — accounts, magic links, allowlist, per-user
+  budgets, admin.
+- `multiplayer-pods.md` — tables, join codes, N-human driver, per-seat
+  streams, disconnect grace.
+- `engine-fork.md` — the mage-bench fork: commits, cherry-picks, XMage
+  version, upstream PR status. `engine-refresh.md` is the refresh recipe.
+
+## Investigations and plans
+
+- `save-resume.md` — replay-based resume (parked on a game-scoped RNG).
+- `deploy-fly.md`, `hosting-options.md` — hosting design and the measured
+  `fullpod-dev` numbers; prod deploy is deferred (see `TODO.md`).
+- `roadmap.md` — dependency graph and owner-blocked items.
+
+## History
+
+- `phase0-metrics.md` — first Claude-piloted pod and the caching
+  validation numbers.
+- `phase1-tasks.md`, `phase1-shipped.md` — the 2026-09-14 "playable next
+  time" push and the startup-regression bugs found on the way.

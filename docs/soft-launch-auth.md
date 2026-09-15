@@ -86,3 +86,22 @@ Senders (`FULLPOD_MAIL=paste|resend`):
    `paste` sender + login screen + middleware + websocket check (test with
    auth on locally). 3. Allowlist + admin page + per-user budgets. 4.
    Resend sender behind the flag. 5. Deploy (see deploy-fly.md), invite.
+
+## As built (2026-09-15)
+
+`auth.py`. `FULLPOD_AUTH=on` gates `/api/*` and the game websocket on an
+HMAC `fp_session` cookie (`/api/auth/*`, `/api/status`, `/healthz` are
+public). Magic links: `POST /api/auth/request` → `GET /auth/verify`,
+15-minute single-use hashed tokens, rate-limited; sender `paste` (link in
+the log + owner admin page) or `resend` (`FULLPOD_MAIL=resend`,
+`RESEND_API_KEY`, `FULLPOD_MAIL_FROM`); `FULLPOD_DEV_LOGIN` echoes the
+link to allowlisted requesters on dev boxes. Allowlist =
+`FULLPOD_ALLOWLIST` ∪ the owner-managed list; `FULLPOD_OWNER_EMAIL` is the
+owner. Decks and games are per account (legacy data → owner). Budgets:
+`FULLPOD_USER_DAILY_BUDGET_USD` (2) / `FULLPOD_USER_MONTHLY_BUDGET_USD`
+(20) → 402 for LLM games and generation only; owner uncapped.
+`FULLPOD_MAINTENANCE=1` pauses new games. Client: Login screen, account
+bar (sign out), owner Admin page (`#admin`: pending links, allowlist,
+people + spend, access requests, plan toggle), personal budget pill. Auth
+off = LAN behaviour (implicit owner) plus a per-browser `fp_anon` id so
+tables can seat two phones. Plans (free/pro) are in `game-runtime.md`.

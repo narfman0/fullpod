@@ -76,3 +76,21 @@ memory per table is unchanged (one observer per game).
    join code + table websocket (no game yet). 3. Multi-human driver +
    per-seat streams + websocket seat mapping (LAN: two phones + 1 CPU).
 4. Disconnect grace + waiting states. 5. Hosted (needs deploy + auth).
+
+## As built (2026-09-15)
+
+`tables.py`. `POST /api/tables` (host); join by 6-char code or `#t/CODE`
+link (the join page shows a QR code from `GET /api/tables/{code}/qr.svg`,
+local SVG, using `FULLPOD_PUBLIC_URL` or the request host); seat / ready /
+leave; the host adds XMage-AI or LLM seats, resizes 2–4, starts; live
+join page over `/ws/tables/{code}`. The driver runs one warm bridge +
+`_human_loop` per human seat (`HumanSeat`; seats "You", "P2"…), per-seat
+smart stops, and `board.state` carries `seat`. The game websocket tells
+the client its seat, forwards other humans' boards with hands stripped,
+turns their decisions into `decision.waiting` markers ("Waiting for
+Bob…"), and only accepts answers for the caller's seat. Identity = the
+account when auth is on, else the per-browser anon cookie. Disconnect
+grace (`FULLPOD_DISCONNECT_GRACE_S`, 90 s) auto-passes a dropped seat;
+abandonment rules are in `game-runtime.md`. Replays offer a point of view
+per seat. Verified with two headless browsers + a CPU seat: each saw its
+own hand, decisions routed per seat. Open: spectator link, hosted play.

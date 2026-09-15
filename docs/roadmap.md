@@ -27,24 +27,18 @@ Independent:
    Deckbuilder follow-ups, bracket-3 synergy weighting, per-blocker legal attackers
 ```
 
-## Progress (2026-09-15)
+## Progress (2026-09-15, evening)
 
-Done: Batch 0 (LLM-off mode), Batch 1 (storage layer SQLite/Postgres,
-FULLPOD_HOME, hygiene, Dockerfile + fly.toml, podman-verified image),
-Batch 2 (accounts/magic links/allowlist/budgets/admin; tables + N-human
-driver + per-seat websocket + disconnect grace), Batch 3 (history + replay,
-undo, abandoned-game abort). Remaining: Batch 4 quality follow-ups and
-save/resume route B; deploy stays blocked on B1.
+Batches 0–3 shipped (LLM-off mode; storage layer, FULLPOD_HOME, Dockerfile
++ fly.toml; accounts, magic links, allowlist, budgets, admin; tables + the
+N-human driver; history, replay, undo, abandoned-game abort). `fullpod-dev`
+is deployed on Fly and cold-wakes in 5 s (engine ready ≈ 60 s).
+Design records for all of it are in `docs/` (see `README.md`).
 
-## Unblocked now (in order)
-
-1. Prod hygiene set (deploy-fly.md §5–6 step 1).
-2. Dockerfile / fly.toml / podman run; measure time-to-first-decision under
-   `--cpus 4 --memory 8g`; fix what breaks (fonts, Xvfb, heaps).
-3. Identity primitive → magic links (paste) → allowlist/admin/budgets
-   (soft-launch-auth.md). Verify locally with `FULLPOD_AUTH=on`.
-4. Tables → multi-human driver → LAN test (multiplayer-pods.md).
-5. History tab + replay viewer; undo; lifecycle leftovers.
+**Decision (2026-09-15): no prod deploy yet.** Several days of testing on
+`fullpod-dev` come first; B1–B6 below stay parked. Current work is in
+`TODO.md`: app health visibility, golden opponents (brackets 2–4), and the
+grouped follow-ups.
 
 ## Blocked on the owner (decisions / actions)
 

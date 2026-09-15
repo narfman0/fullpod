@@ -1,0 +1,111 @@
+# AI opponents — design (as built, 2026-09-15)
+
+How an AI seat gets a deck, a plan, a name and a brain. Server code:
+`deck_gen.py`, `gameplan.py`, `precons.py`, `game_config.py`, the driver in
+`xmage_game.py`; the pilot itself lives in the mage-bench fork.
+
+## Principles
+
+- The engine enumerates legal options; the pilot only chooses among them.
+  Invalid output → one reprompt with the legal list → safe default (pass /
+  no blocks). Invalid-action rate is a tracked metric.
+- Pilots are Haiku (`claude-haiku-4-5`). Play strength is not the current
+  goal; the product loop is. Quality is spent where it is one-time and
+  cached: decks are drafted by Opus (`FULLPOD_DRAFT_MODEL`), gameplans by
+  Sonnet (`FULLPOD_GAMEPLAN_MODEL`). "Haiku shouldn't build decks."
+- Everything expensive is cached by content hash and versioned so old
+  artefacts regenerate lazily when the generator improves.
+
+## Pilot types per seat
+
+The New game wizard (and table host controls) pick a pilot per AI seat:
+
+- **LLM** — a mage-bench pilot (Haiku) with the deck's gameplan in its
+  cached system prompt. Attaches to a pre-warmed bridge JVM (see
+  `game-runtime.md`).
+- **XMage AI (free)** — the observer seats a `type: "cpu"` player with the
+  chosen deck: no gameplan, pilot, bridge or ledger entry. API:
+  `opponents[].cpu: true`; `FULLPOD_DEFAULT_OPPONENT=cpu` makes it the
+  default on dev boxes; lobby "Free practice" = random precon vs a CPU
+  seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side
+  (no callback), so they show as log actions, not `decision.taken`.
+
+With `FULLPOD_LLM` off every opponent is coerced to the CPU pilot
+(`normalize_game_config`) — see `game-runtime.md` § Features.
+
+## Gameplans
+
+`gameplan.py`: one call per decklist (Sonnet; cached in the gameplans
+store by decklist hash, scoped by `GAMEPLAN_VERSION`, currently 3)
+produces a ~900-word plan with fixed sections: identity, win conditions,
+key pieces, mulligan guide, sequencing by turn, tutor targets,
+interaction, don'ts. Accuracy rules: cite only listed cards, never claim a
+combo unless every piece is listed and the printed text supports it,
+prefer fewer correct instructions. The driver appends the plan to the
+pilot's default prompt as `--system-prompt`, so it sits in the prompt-cache
+prefix; an `ai.gameplan` event carries it in the stream. Generation
+failure is an `error` event and the game plays on. `make gameplans`
+pre-warms all precons; generated decks get theirs at creation.
+
+## Generated decks by bracket
+
+`deck_gen.py` + `GET/POST/DELETE /api/ai-decks`:
+
+1. Commander: given, or a random popular legend.
+2. Candidate pool: colour identity, bracket rules, XMage-implemented cards
+   only (93 of the top 6k EDHREC cards are not in the engine).
+3. Draft: the model picks 63 nonland + utility lands from the pool.
+4. Assemble (server, deterministic): drop hallucinated names, enforce the
+   game-changer budget (GC lands like Ancient Tomb count), enforce the
+   tutor cap (bracket 1: one, bracket 2: three), keep non-GC fast mana
+   (Mana Vault, Moxen, rituals, Ancient Tomb…) out of brackets 1–2, fill
+   by popularity, basics by pip weight.
+5. Validate, estimate the bracket, generate the gameplan, persist
+   (`AIDeckStore`; record = name, commander, bracket, archetype, colours,
+   model, estimate, cards, `.dck`, gameplan hash).
+
+`POST /api/games {ai_bracket}` reuses a random deck of that bracket or
+generates one when the bracket is empty. Generation is synchronous
+(~2 min with Opus) — acceptable on LAN, see TODO for the remote job.
+
+Known limits: bracket 5 is "bracket 4 with more game changers" (real cEDH
+needs combo knowledge); bracket 3 drafts skew "stapley" (top-200 EDHREC
+down-weighting is open); estimates are only recomputed by hand.
+
+## Precons
+
+All 97 XMage commander precons (`MAGE_ROOT/data/decks/commander`) are
+listed with a commander. 22 files keep the commander in the mainboard
+instead of an `SB:` line and used to play with an empty command zone;
+`precons.py` resolves the face commander (curated table for the 22;
+generic fallback = the legendary printed in a commander-product set with
+the lowest collector number — correct for 19/22, wrong where a backup
+commander is numbered lower: DSC/WOC/CMM) and moves it to an `SB:` line
+when a precon is loaded for either seat. Two file names carry wrong colour
+suffixes ("Peace Offering (GW)" is Bant; "Blood Rites (RWB)" has no red
+commander) — display only.
+
+## Names
+
+Engine usernames are per game and unique (`AI1-<gid>`, `You-<gid>`…);
+two concurrent logins with the same name kick each other off the shared
+engine. Users never see them: `game.created` carries `seat_labels` and a
+`display` map, and `EventStream.rewrite` (`make_prettifier`) replaces
+engine usernames in every string of every event (log lines, decision
+messages/options/refs, board player names, results) before it is stored —
+only the `display` / `seat_people` maps keep the raw names. An AI seat is
+labelled by its commander (else deck name), CPU seats get "(CPU)". Test
+oracle: a whole game's stream contains no `-[0-9a-f]{4}` suffix outside
+`display`.
+
+## Pilot error visibility
+
+The pilot's error path is "pass priority", so a broken pilot looks like a
+passive player. Root cause of the 2026-09-14 "AI never plays" incident: the
+native Anthropic adapter put `cache_control` inside `tool_result.content`,
+the API returned 400 on every call, and the AI passed all game. Fixed in
+the fork (marker on the `tool_result` block; regression test). Decision:
+pilot `llm_error` events are surfaced in the game log (first failure, then
+every 10th) and `permanent_llm_failure` / `auto_pilot_mode` are always
+shown, so silent passing cannot masquerade as bad play. Measured after the
+fix: 93 calls, 0 errors, 84/93 prompt-cache hits.

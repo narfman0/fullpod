@@ -1,0 +1,65 @@
+# Engine: the mage-bench fork — design (as built, 2026-09-15)
+
+`engine/mage-bench` is a gitignored checkout of our fork
+github.com/narfman0/mage-bench, branch `fullpod`, pinned by
+`engine/mage-bench.pin`. Upstream is GregorStocks/mage-bench. Refresh
+recipe: `engine-refresh.md`. Conventions (also in `CLAUDE.md`): every
+change is one PR-shaped commit on `fullpod`, pushed to the fork, with the
+new HEAD written to the pin and committed here; no product code lives in
+the fork.
+
+## Why a fork, not a patch file
+
+The former single patch file became six reviewable commits (below) plus
+"engine: refresh vendored XMage to 1.4.61V1". Upstream PRs can be opened
+per commit; a refresh is a rebase rather than a re-diff. Fresh clones are
+reproducible from the pin.
+
+## Our commits on `fullpod`
+
+- Pilot cache-stable context (chunked context window, true-tail cache
+  breakpoint) and the native Anthropic client — the basis of the 88% cache
+  hit rate. Includes the `cache_control`-on-`tool_result` fix.
+- Warm-bridge attach (`connect_bridge_http`, keepAlive `join_table`).
+- Deck-line name fallback: XMage resolves `[SET:NUM]` strictly; Scryfall's
+  newest printing is often absent, so each deck line falls back to
+  `CardRepository` by name.
+- Mana-colour auto-pick (`ManaColorChooser` + a GAME_CHOOSE_CHOICE handler
+  at the decision boundary; JUnit tests).
+- `rollback_turns` MCP tool + auto-grant of rollback permission (undo).
+- Cherry-picks, authorship kept — from ouhenio: per-blocker legal
+  attackers (`can_block`), per-game RNG seed (`GameOptions.gameSeed`,
+  also accepted by the observer's create-table command), observer fixes
+  for a second game in one JVM, per-bot AI skill, readiness for all-bot
+  tables; from AlexSenko37: mana auto-tap off-colour fix, LLM timeout no
+  longer costs a move (retries first), malformed tool args reported to the
+  model, and ten harness faults (mana/counters/lands, decision-specific
+  error text, choice-by-name, text-only-reply nudge). Deliberately left
+  out: draft bot, websites, published games, export-schema changes, RL
+  recorders, deterministic tie-break, their human seat, thinking capture.
+
+## XMage version
+
+Vendored XMage is 1.4.61V1: +3 751 cards / 14 sets over the previous
+tree; mutate is implemented upstream (Cubwarden loads); Dina's Guidance is
+in. Refresh roughly monthly with each XMage release. The classpath cache
+is keyed by engine version.
+
+## RNG note
+
+XMage has one static `Random` per JVM. With `gameSeed` a *sequential*
+game is reproducible; concurrent games on the shared engine interleave
+draws. A game-scoped RNG is the prerequisite for seed-based save/resume
+(`save-resume.md`).
+
+## Upstream status
+
+- #1544 engine bump — open, ready.
+- #1545 mana chooser and #1546 rollback tool — closed for now; reopen
+  rebased once #1544 lands (branches `mana-color-chooser` /
+  `rollback-turns` on the fork).
+- Consider depending on XMage as a pinned upstream tag + patch series
+  instead of a vendored copy.
+
+Verification baseline: 1 318 Python tests, 112 bridge JUnit tests, a live
+CPU game with `can_block` populated.

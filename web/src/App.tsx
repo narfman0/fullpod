@@ -150,7 +150,11 @@ export default function App() {
       <Deckbuilder
         deckId={view.deckId}
         onClose={() => setView({ screen: "lobby" })}
-        onPlay={(deckId) => setWizard({ initial: { seat: { kind: "deck", deck_id: deckId, name: "your deck" } } })}
+        onPlay={(deckId) => {
+          // The wizard only renders on the lobby screen, so leave the deckbuilder too.
+          setWizard({ initial: { seat: { kind: "deck", deck_id: deckId, name: "your deck" } } });
+          setView({ screen: "lobby" });
+        }}
       />
     );
   }

@@ -2,6 +2,8 @@
 
 Product: rules-enforced Commander vs LLM opponents in the browser.
 Full plan (keep in sync): https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e01-95875e118beb
+Design records for what is built: `docs/README.md`. Open work only: `TODO.md`
+(a finished TODO becomes a docs/ record, not a DONE section).
 
 ## Non-negotiable design rules
 
