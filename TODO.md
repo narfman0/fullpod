@@ -190,6 +190,37 @@ fullpod.gg looks like before the pods task needs it.
   machine with a volume → secrets/health/logging → auto-stop → split
   web/engine when needed.
 
+## Private soft launch: invite-only access by email
+Goal: a hosted fullpod.gg (see the Fly deployment task) that only people on
+an allowlist can use — friends first, no public sign-up, and every game and
+dollar attributed to a real person.
+- **Allowlist**: a list of emails (env/DB, editable by the owner via a tiny
+  admin page or `fullpod invite <email>`); anyone else gets a "private beta"
+  page with a request-access form (just logs the email).
+- **Login = magic link**: enter email → signed, single-use link (15 min) →
+  session cookie (HttpOnly, SameSite=Lax, long-lived). No passwords, no
+  OAuth to start. Sending: Resend/Postmark/SES (~free at this volume) or,
+  for a friends group, the owner pastes the link. Rate-limit requests.
+- **Accounts**: `users` (id, email, display name, created, role
+  owner/friend), everything user-owned gets a `user_id`: decks, generated
+  AI decks (shared library, but "created by"), games, usage ledger rows.
+  The display-name field becomes the account's name. Existing local data
+  migrates to the owner's account.
+- **Per-user budget**: the usage ledger already tracks `$/user`; add a
+  per-user daily/monthly cap (default e.g. $2/day), the 80% warning, and a
+  hard stop that refuses new games/generation for that user only. Owner
+  sees a per-user table.
+- **Isolation**: decks are private per user; AI decks/precons/gameplans are
+  shared (they're expensive and not personal); games are visible to their
+  participants (+ owner). Websocket subscriptions check the game's seats.
+- **Ops for a launch**: HTTPS (Fly handles), `/healthz`, error reporting
+  (Sentry or just structured logs), a status line in the lobby when the
+  engine is warming/busy ("2 games running, ~30s wait"), and a kill switch
+  env (`FULLPOD_MAINTENANCE=1` → read-only lobby).
+- Order: accounts + magic link on the local server (LAN still works, owner
+  auto-logged-in) → allowlist + per-user budget → deploy (Fly task) → invite
+  the first 3–5 emails → then the pods task can use the same identities.
+
 ## Friends & multiplayer: pods of humans + AIs
 The engine already runs Commander Free-for-All with N seats (the observer's
 players config is a list); the product loop is 1v1 only. Wanted: invite
