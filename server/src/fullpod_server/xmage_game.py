@@ -71,6 +71,21 @@ def _pick_decks(rng: random.Random) -> tuple[dict, dict]:
     return json.loads(human_path.read_text()), json.loads(ai_path.read_text())
 
 
+def commander_of(deck: dict) -> str | None:
+    """Commander name from a deck record's dck lines ("SB: 1 [SET:NUM] Name")."""
+    for line in deck.get("cards") or []:
+        if line.startswith("SB:"):
+            m = re.match(r"^SB:\s*\d+\s+(?:\[[^\]]*\]\s*)?(.+?)\s*$", line)
+            if m:
+                return m.group(1)
+    return None
+
+
+def ai_label(deck: dict) -> str:
+    """The AI seat is named after what it's piloting: its commander, else the deck."""
+    return commander_of(deck) or deck.get("name") or AI_SEAT
+
+
 def _write_dck(game_dir: Path, name: str, cards: list[str]) -> Path:
     safe = name.replace(" ", "-").replace("'", "").replace("/", "-")
     path = game_dir / f"{safe}.dck"
@@ -117,6 +132,8 @@ class XMageGame:
     card_index: object | None = None
     # AI seat deck override ({name, strategy, cards}); None = random precon.
     ai_deck: dict | None = None
+    # Human display name (lobby setting); the seat id stays "You".
+    player_name: str | None = None
     procs: list[asyncio.subprocess.Process] = field(default_factory=list)
     bridge: BridgeClient | None = None
     human_user: str = "You"
@@ -127,6 +144,7 @@ class XMageGame:
     _display: dict = field(default_factory=dict)
     _engine_offset: int = 0
     _finished: bool = False
+    _started: float = 0.0
 
     async def run(self) -> None:
         env = _mage_env_with_key()
@@ -168,11 +186,16 @@ class XMageGame:
         suffix = self.game_dir.name[:6]
         self.human_user = f"You-{suffix}"
         self.ai_user = f"AI-{suffix}"
-        self._display = {self.human_user: HUMAN_SEAT, self.ai_user: AI_SEAT}
+        started = asyncio.get_running_loop().time()
 
         human_deck, ai_deck = _pick_decks(rng)
         if self.ai_deck is not None:
             ai_deck = self.ai_deck
+        # Display labels: engine usernames -> what people see. The AI is named
+        # after its commander; the human after their chosen name.
+        human_label = (self.player_name or "").strip()[:24] or HUMAN_SEAT
+        self._display = {self.human_user: human_label, self.ai_user: ai_label(ai_deck)}
+        seat_labels = {HUMAN_SEAT: human_label, AI_SEAT: ai_label(ai_deck)}
         # Use the player's chosen deck if provided, else a random precon.
         if self.human_deck_dck:
             human_name = self.human_deck_name or "Your deck"
@@ -187,7 +210,13 @@ class XMageGame:
 
         await stream.append(
             "game.created",
-            {"players": [HUMAN_SEAT, AI_SEAT], "mode": "xmage", "format": "Commander (1v1)"},
+            {
+                "players": [HUMAN_SEAT, AI_SEAT],
+                "mode": "xmage",
+                "format": "Commander (1v1)",
+                "seat_labels": seat_labels,
+                "display": dict(self._display),
+            },
         )
         await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
         await stream.append(
@@ -302,6 +331,7 @@ class XMageGame:
 
         tails = [asyncio.create_task(self._tail_engine_events()), asyncio.create_task(self._tail_pilot_log())]
         final: dict | None = None
+        self._started = started
         try:
             final = await self._human_loop()
         finally:
@@ -443,6 +473,9 @@ class XMageGame:
         """Drive the human seat until the game ends; returns the final bridge result."""
         assert self.bridge is not None
         result = await self.bridge.call("pass_priority", {})
+        # Startup metric for the always-hot-engine work: created -> first decision.
+        elapsed = asyncio.get_running_loop().time() - self._started
+        await self.stream.append("engine.message", {"text": f"Table ready in {elapsed:.0f}s", "setup_seconds": round(elapsed, 1)})
         while True:
             if is_game_over(result):
                 return result

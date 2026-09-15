@@ -46,3 +46,13 @@ async def test_bridge_fallback_when_engine_never_wrote_game_end(tmp_path):
     await game2._emit_finished_from_bridge({"game_over": True, "player_dead": True})
     events = [json.loads(line) for line in (tmp_path / "b" / "events.jsonl").read_text().splitlines()]
     assert events[-1]["data"]["result"] == "You lost"
+
+
+def test_ai_seat_named_after_commander():
+    from fullpod_server.xmage_game import ai_label, commander_of
+
+    deck = {"name": "Evasive Maneuvers", "cards": ["1 [C13:67] Wonder", "SB: 1 [C13:186] Derevi, Empyrial Tactician"]}
+    assert commander_of(deck) == "Derevi, Empyrial Tactician"
+    assert ai_label(deck) == "Derevi, Empyrial Tactician"
+    assert ai_label({"name": "Animated Army (RG)", "cards": ["1 [X:1] Goblin Guide"]}) == "Animated Army (RG)"
+    assert ai_label({"cards": []}) == "Haiku Rival"

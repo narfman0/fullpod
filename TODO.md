@@ -98,8 +98,8 @@ bracket, an Opus deck draft (~2 min). Targets:
   startup (background, cached), and keep ≥1 generated deck per bracket so
   `ai_bracket` never generates inline. Opus drafts in the background after a
   bracket is used.
-- **Measure**: log "created → first decision" per game in the event stream
-  and show it in the setup spinner; goal < 8s with a warm pool.
+- **Measure** (DONE): "Table ready in Ns" engine.message with
+  `setup_seconds` on every game; goal < 8s with a warm pool.
 
 ## Friends & multiplayer: pods of humans + AIs
 The engine already runs Commander Free-for-All with N seats (the observer's
@@ -258,16 +258,12 @@ Before friends can start games (pods task), each user needs a budget.
   smart stops, warm-pool reuse; alert if cache hit rate drops (regression
   detector for the caching patches).
 
-## [low] Player name + AI named after its commander
-- Let the player set a display name (lobby setting, persisted in
-  `~/.fullpod/settings.json` or localStorage → sent with `POST /api/games`).
-  XMage usernames stay per-game unique (`You-<gid>`); only the display label
-  in `_display` / the event stream changes, so nothing engine-side moves.
-- Name the AI seat after its commander: "Meren of Clan Nel Toth" instead of
-  "Haiku Rival" (or "Meren (AI)"). The precon JSON knows its commander (first
-  line of the list / `commanders` once the registry exists); today the deck
-  name is used for the `seat.joined` event only. Also show the commander on
-  the player strip.
+## Player name + AI named after its commander — DONE (2026-09-15)
+Lobby "Your name" (localStorage, sent as `player_name`); the AI seat is
+labelled with its commander (else deck name). `game.created` carries
+`seat_labels` (seat id → name) and `display` (engine username → name); the
+client relabels the board, log, targets and turn context. Seat ids in the
+event stream stay "You" / "Haiku Rival" (stable for the protocol).
 
 ## (backlog — from docs/phase1-shipped.md)
 - Animations / motion polish on the board.

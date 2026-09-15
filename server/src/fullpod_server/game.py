@@ -58,6 +58,7 @@ class GameRegistry:
         human_deck_dck: str | None = None,
         human_deck_name: str | None = None,
         ai_deck: dict | None = None,
+        player_name: str | None = None,
     ) -> Game:
         game_id = uuid.uuid4().hex[:12]
         game_dir = self.data_dir / game_id
@@ -81,6 +82,7 @@ class GameRegistry:
                 human_deck_name=human_deck_name,
                 card_index=self.cards,
                 ai_deck=ai_deck,
+                player_name=player_name,
             )
         else:
             raise ValueError(f"unknown game mode: {mode!r}")

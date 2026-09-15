@@ -209,7 +209,10 @@ def create_app() -> FastAPI:
             if record is None:
                 record = await asyncio.to_thread(generate_ai_deck, cards, bracket, api_key=_api_key(), store=ai_decks)
             ai_deck = as_engine_deck(record)
-        game = registry.create(mode=mode, human_deck_dck=deck_dck, human_deck_name=deck_name, ai_deck=ai_deck)
+        player_name = str(config.get("player_name") or "").strip()[:24] or None
+        game = registry.create(
+            mode=mode, human_deck_dck=deck_dck, human_deck_name=deck_name, ai_deck=ai_deck, player_name=player_name
+        )
         return JSONResponse({"game_id": game.game_id, "mode": mode, "ai_deck": (ai_deck or {}).get("name")})
 
     @app.delete("/api/games/{game_id}")

@@ -4,15 +4,15 @@ import { HandDock, latestBoard, NO_MARKS, Table, type CardMarks, type Focus } fr
 import { CardSheet } from "./CardSheet";
 import type { BoardCard, Card, DecisionOption, DecisionRequest, GameEvent } from "./types";
 
-function logLine(e: GameEvent): string | null {
+function logLine(e: GameEvent, label: (seat?: string) => string): string | null {
   switch (e.type) {
     case "seat.joined":
-      return `${e.seat}: ${String(e.data.deck ?? "")}`;
+      return `${label(e.seat)}: ${String(e.data.deck ?? "")}`;
     case "engine.message":
       return String(e.data.text ?? "");
     case "decision.taken": {
       const why = e.data.rationale ? ` — ${String(e.data.rationale)}` : "";
-      return `${e.seat} → ${String(e.data.label ?? e.data.choice)}${why}`;
+      return `${label(e.seat)} → ${String(e.data.label ?? e.data.choice)}${why}`;
     }
     case "game.finished":
       return `Game over: ${String(e.data.result ?? "")}`;
@@ -66,7 +66,20 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
   const [pendingBlocker, setPendingBlocker] = useState<string | null>(null);
   const [blocks, setBlocks] = useState<Map<string, string>>(new Map());
 
-  const board = useMemo(() => latestBoard(events), [events]);
+  const rawBoard = useMemo(() => latestBoard(events), [events]);
+  // Display labels from game.created: engine usernames -> names, seat ids -> names.
+  const labels = useMemo(() => {
+    const created = events.find((e) => e.type === "game.created");
+    return {
+      display: (created?.data.display as Record<string, string> | undefined) ?? {},
+      seats: (created?.data.seat_labels as Record<string, string> | undefined) ?? {},
+    };
+  }, [events]);
+  const seatLabel = useCallback((seat?: string) => (seat ? labels.seats[seat] ?? seat : ""), [labels]);
+  const board = useMemo(
+    () => rawBoard?.map((p) => ({ ...p, name: labels.display[p.name] ?? p.name })) ?? null,
+    [rawBoard, labels],
+  );
   const youName = board?.find((p) => p.is_you)?.name;
 
   // Lazily fetch card data (image + oracle text) for names on the board.
@@ -141,9 +154,12 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
   const playerTargets = useMemo(() => {
     const m = new Map<string, DecisionOption>();
     if (pending && kind === "target")
-      for (const o of pending.options) if (o.ref?.player && visible.players.has(o.ref.player)) m.set(o.ref.player, o);
+      for (const o of pending.options) {
+        const shown = o.ref?.player ? labels.display[o.ref.player] ?? o.ref.player : undefined;
+        if (shown && visible.players.has(shown)) m.set(shown, o);
+      }
     return m;
-  }, [pending, kind, visible]);
+  }, [pending, kind, visible, labels]);
   const incoming = useMemo(
     () => new Set((pending?.incoming_attackers ?? []).map((a) => a.id).filter((x): x is string => !!x)),
     [pending],
@@ -230,7 +246,10 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
 
   const handlers = useMemo(() => ({ onTap, onHold: (c: BoardCard) => setSheet(c) }), [onTap]);
 
-  const ctx = prettyContext(pending?.context, youName);
+  const ctx = prettyContext(pending?.context, rawBoard?.find((p) => p.is_you)?.name).replace(
+    /(\S.*?)'s turn/,
+    (m, who) => `${labels.display[who] ?? who}'s turn`,
+  );
 
   const actionBar = pending && onBoard && (
     <div className="action-bar">
@@ -353,7 +372,7 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
         <h2>Game log</h2>
         <ol ref={logRef}>
           {events.map((e) => {
-            const line = logLine(e);
+            const line = logLine(e, seatLabel);
             return line ? <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")}`}>{line}</li> : null;
           })}
         </ol>

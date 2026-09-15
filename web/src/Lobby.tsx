@@ -15,6 +15,8 @@ function opponentLabel(o: Opponent): string {
 export function Lobby({
   opponent,
   setOpponent,
+  playerName,
+  setPlayerName,
   onPlay,
   onPlayPrecon,
   onEdit,
@@ -22,6 +24,8 @@ export function Lobby({
 }: {
   opponent: Opponent;
   setOpponent: (o: Opponent) => void;
+  playerName: string;
+  setPlayerName: (name: string) => void;
   onPlay: (deckId: string | null) => void;
   onPlayPrecon: (preconId: string) => void;
   onEdit: (deckId: string) => void;
@@ -74,6 +78,10 @@ export function Lobby({
       <div className="lobby-head">
         <h1>Full Pod</h1>
         <p>Build a deck, then play a rules-enforced game against an AI pilot.</p>
+        <label className="name-field">
+          <span className="muted">Your name</span>
+          <input value={playerName} maxLength={24} placeholder="You" onChange={(e) => setPlayerName(e.target.value)} />
+        </label>
       </div>
 
       <div className="lobby-actions">
