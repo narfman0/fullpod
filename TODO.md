@@ -122,7 +122,10 @@ tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
 - The CPU's choices don't appear as `decision.taken` (the engine decides
   server-side, no callback) — only its actions show in the log.
 
-## Investigate: deploying to Fly.io (or similar) — design, cost, 12-factor
+## Deploy to Fly.io — INVESTIGATED (2026-09-15), see docs/deploy-fly.md
+Decision: one machine + one volume, file stores stay, no Postgres; ~$22–43/mo
+always-on, ~$0 stopped; podman parity build first; deploy needs `fly auth
+login` (blocker B1 in docs/roadmap.md). Original notes follow.
 Today everything runs on one dev box: uvicorn + the XMage engine JVM + a warm
 pool of observer/bridge JVMs + per-game pilots, with state in `~/.fullpod`
 and the 30k-card XMage tree checked out beside it. Work out what a hosted
@@ -201,7 +204,9 @@ fullpod.gg looks like before the pods task needs it.
   machine with a volume → secrets/health/logging → auto-stop → split
   web/engine when needed.
 
-## Private soft launch: invite-only access by email
+## Private soft launch — DESIGNED (2026-09-15), see docs/soft-launch-auth.md
+Magic links with a paste-link sender (no email provider needed to start),
+HMAC cookie sessions, allowlist, per-user budgets. Original notes follow.
 Goal: a hosted fullpod.gg (see the Fly deployment task) that only people on
 an allowlist can use — friends first, no public sign-up, and every game and
 dollar attributed to a real person.
@@ -232,7 +237,9 @@ dollar attributed to a real person.
   auto-logged-in) → allowlist + per-user budget → deploy (Fly task) → invite
   the first 3–5 emails → then the pods task can use the same identities.
 
-## Friends & multiplayer: pods of humans + AIs
+## Friends & multiplayer — DESIGNED (2026-09-15), see docs/multiplayer-pods.md
+Tables + join codes, one warm bridge + `_human_loop` per human, per-seat
+board streams, seat-mapped websocket. Original notes follow.
 The engine already runs Commander Free-for-All with N seats (the observer's
 players config is a list); the product loop is 1v1 only. Wanted: invite
 friends to a table, mix human and AI seats (2–4 players), everyone on their
@@ -462,6 +469,19 @@ labelled with its commander (else deck name). `game.created` carries
 `seat_labels` (seat id → name) and `display` (engine username → name); the
 client relabels the board, log, targets and turn context. Seat ids in the
 event stream stay "You" / "Haiku Rival" (stable for the protocol).
+
+## Undo — SCOPED (2026-09-15)
+XMage supports it: `PlayerAction.ROLLBACK_TURNS` (GameController.java:571)
+rolls back N turns once every other player grants
+`ADD_PERMISSION_TO_ROLLBACK_TURN` (requests go to sessions via
+`requestPermissionToRollbackTurn`). Work: a bridge MCP tool
+`rollback_turns(n)` → `session.sendPlayerAction(ROLLBACK_TURNS, gameId, n)`;
+pilot/human bridges auto-grant on the permission callback; investigate how
+computer (CPU) players answer the request; server `POST /api/games/{id}/undo`
++ an "Undo turn" button under Smart stops; after a rollback the router must
+drop pending decisions and the client re-syncs from the next board.state.
+
+## Roadmap / dependency graph — see docs/roadmap.md (2026-09-15)
 
 ## (backlog — from docs/phase1-shipped.md)
 - Animations / motion polish on the board.

@@ -1,0 +1,191 @@
+# Deploying Full Pod to Fly.io — investigation (2026-09-15)
+
+Scope: what a hosted Full Pod looks like, what it costs, and the 12-factor
+work between here and `fly deploy`. Everything below was measured on the dev
+box or read from Fly's current docs/pricing pages on 2026-09-15.
+
+## 1. What we actually run (measured)
+
+Resident memory of the idle warm pool right after boot (24-core dev box):
+
+| process | `-Xmx` | RSS |
+|---|---|---|
+| XMage server (`mage.server.Main`) | 1024m | ~800 MB |
+| warm observer (`ObserverMain`, Swing → needs a display) | 1536m | ~740 MB |
+| warm human bridge + 2 warm AI bridges (`BridgeClient`) | 512m each | ~105 MB each |
+| Xvfb | — | ~55 MB |
+| uvicorn (2 procs) | — | ~105 MB |
+| **idle total** | | **~2.1 GB** |
+
+Each running game adds roughly **+1.2 GB**: the consumed warm observer is
+replaced by a fresh one (so one observer per game + one warm), the bridges
+it took are respawned, plus one `magebench.pilot` Python per LLM seat
+(~100–150 MB). CPU seats add nothing. Heap ceilings sum to more than RSS
+(`-Xmx` 1024 + 1536 + 3×512 = 4 GB for the idle pool alone), so on a small
+machine the JVMs must be capped lower than today or the OOM killer decides
+for us — tune `-Xmx` per process from an env (`FULLPOD_JVM_HEAP_*`).
+
+Disk: XMage build tree 2.2 GB (of which `Mage.Sets/target` 244 MB and
+`~/.m2` 501 MB are what the runtime needs); card index 29 MB; XMage's H2
+card DBs 48 MB (server) + 4 MB per client module, generated on first boot;
+game dirs ~3 MB each (157 MB for 54 games).
+
+Time to first decision today: ~7 s with the warm pool (engine match start
+~3.4 s is the floor). Cold: engine boot ~15 s + pool ~30 s. Expect JVM boot
+to be 2–3× slower on Fly shared vCPUs — measure in the container with
+`podman run --cpus 4 --memory 8g` before choosing a size.
+
+## 2. Design
+
+**One machine, one image, one volume.** The split into `web` + `engine`
+services in the original proposal is premature: `web` is a few MB of RSS
+and the websocket is the only thing that must stay on the same host as the
+game's bridge anyway. Run uvicorn + engine + pool in a single Fly Machine
+(one process group), mount a volume at `/data` (= `FULLPOD_HOME`), and
+scale by adding regions/machines later if a friends group ever needs it.
+Everything user-facing goes through uvicorn on `:8484`; the XMage port
+(17171) and the bridge/observer HTTP ports bind `127.0.0.1` and are never
+exposed (the bridge/observer Java already bind loopback; the XMage server
+config says `serverAddress="0.0.0.0"` — change it to `127.0.0.1`).
+
+**Storage stays file-based.** Managed Postgres starts at $38/mo — more than
+the compute — and every store (`DeckStore`, `AIDeckStore`, gameplans,
+`PrintingsCache`, `UsageLedger`, `EventStream`, users/sessions later) is
+already a small append-only or per-record file under one root. Keep them
+on the volume. Volumes are single-host, which is fine for one machine; take
+Fly volume snapshots (daily, first 10 GB free) and, later, ship finished
+game dirs to Tigris (S3-compatible, usage-billed) for replays/backups.
+
+**Build-time assets, runtime nothing to fetch:** card index built from the
+Scryfall oracle bulk file at image build; XMage classes + the dependency
+jars + precomputed classpath files copied in; XMage H2 card DBs pre-warmed
+by booting the server once during the build so the first boot in prod is
+seconds, not a minute of card-DB import. Card images stay Scryfall
+hotlinks at runtime (legal posture unchanged; add the Scryfall attribution
+line to the lobby footer).
+
+**Machine size:** shared-cpu-4x with 8 GB (Fly allows up to 2 GB × shared
+CPU count) = idle pool + ~4 concurrent games. A 4 GB shared-cpu-2x fits the
+idle pool + 1 game with heaps capped and is the cheapest thing that works.
+
+## 3. Cost (Fly list prices, 2026-09-15)
+
+| item | price |
+|---|---|
+| shared-cpu-2x, 4 GB, always on | $4.04 + 3.5 GB × $5 ≈ **$21.5/mo** |
+| shared-cpu-4x, 8 GB, always on | $8.08 + 7 GB × $5 ≈ **$43/mo** |
+| same machine stopped | rootfs ~2 GB × $0.15 ≈ $0.30/mo |
+| 10 GB volume | $1.50/mo (snapshots: first 10 GB free) |
+| egress | $0.02–0.12/GB — negligible (client 160 kB, images are hotlinks) |
+| TLS cert for a custom hostname | free (first 10) |
+| Tigris (replay backups, optional) | usage-billed, pennies at our volume |
+| Managed Postgres | $38/mo — **not using** |
+
+Compute is the small number. A weekend of play at 4 Haiku pilots/table is
+still dominated by API spend (today's ledger: ~$3.5/day of heavy dev use
+with a 90% cache hit rate), which per-user budgets bound.
+
+**Idle → $0:** `auto_stop_machines = "stop"` with `min_machines_running =
+0` stops the machine when the proxy sees no connections for a few minutes;
+`auto_start_machines = true` boots it on the next request. Cost of that:
+the first game after idle waits for engine + pool (~45 s today, likely
+60–90 s on shared CPU) — show "Warming up the engine…" in the lobby from
+`/api/status`. `"suspend"` would keep the pool in memory and resume in
+seconds, but Fly documents size limits for suspendable machines; try it,
+fall back to `"stop"`. A game in progress holds a websocket, so the proxy
+never stops a machine mid-game. `kill_timeout = 60` (default 5 s) so the
+lifespan shutdown can abort games and kill the JVM process groups cleanly.
+
+## 4. Dockerfile plan (multi-stage; local parity with podman, which is on the dev box)
+
+1. `web` — `node:22-alpine`: `npm ci && npm run build` → `web/dist`.
+2. `engine` — `eclipse-temurin:25-jdk` + Maven: clone mage-bench at the pin,
+   `git apply spike/patches/mage-bench.patch`, `mvn -q -DskipTests install`
+   (cache `~/.m2` as a build-cache mount; ~6 min cold), then
+   `mvn dependency:build-classpath` for `Mage.Server`, `Mage.Client.Observer`,
+   `Mage.Client.Bridge` into `classpath/<module>.deps.txt`, and boot the
+   server once to generate `Mage.Server/db/cards.h2.mv.db`. Copy out only
+   `*/target/classes`, `Mage.Sets/target/classes`, the jars named in the
+   classpath files (prunes `~/.m2` from 501 MB to what's used), `config/`,
+   `plugins/`, `db/`, `data/`.
+3. `cards` — `python:3.12-slim`: download the Scryfall bulk `oracle_cards`
+   file (from `https://api.scryfall.com/bulk-data`), build
+   `cards.sqlite3` with `CardIndex.build()`, build `xmage-cards.txt` from
+   `Mage.Sets` sources (`xmage_cards.py`).
+4. runtime — `python:3.12-slim` + JRE 25 + `xvfb` + a font package (Swing
+   needs one): `uv sync --frozen` for `server/` and for the mage-bench
+   Python (`magebench.pilot` runs from `spike/mage-bench/.venv`; both
+   require ≥3.11/3.12 — pin 3.12 in the image), copy stages 1–3, set
+   `FULLPOD_HOME=/data`, `FULLPOD_MAGE_ROOT=/opt/mage`, expose 8484,
+   `CMD uvicorn fullpod_server.app:app --host 0.0.0.0 --port 8484`.
+
+Image estimate: JRE 150 MB + classes/jars ~600 MB + Python venvs ~300 MB +
+cards 30 MB ≈ 1.1 GB. Fine.
+
+## 5. 12-factor audit — concrete changes
+
+Config (all env, one root):
+- Introduce `FULLPOD_HOME` (default `~/.fullpod`) and derive every store
+  path from it; today each module hardcodes `Path.home() / ".fullpod" / …`
+  (`app.py`, `decks.py`, `deck_gen.py`, `gameplan.py`, `printings.py`,
+  `usage.py`, `card_data.py`, `xmage_cards.py`, `xmage_launch.py`).
+  Existing `FULLPOD_*_DIR` overrides keep working.
+- Drop dev-box defaults that leak into prod: `FULLPOD_ORACLE_JSONL` →
+  `~/workspace/mtg/oracle-cards.jsonl` (build-time only in prod),
+  `FULLPOD_MTG_DECKS` (optional import dir), `FULLPOD_MAGE_ROOT` →
+  `~/workspace/fullpod/spike/mage-bench` (make it relative to the repo, or
+  env), `FULLPOD_MAVEN_BIN`.
+- `compute_classpath` must not need Maven at runtime: if
+  `$FULLPOD_HOME/classpath/<module>.deps.txt` (or a file shipped in the
+  image) exists, use it; only shell out to Maven when it doesn't.
+- The Anthropic key comes from the environment (`ANTHROPIC_API_KEY` via
+  `fly secrets`); the `.env` in `MAGE_ROOT` remains a dev convenience.
+- JVM heaps from env; pool sizes already are (`FULLPOD_WARM_AI_BRIDGES`).
+
+Processes / lifecycle:
+- Signals: uvicorn turns SIGINT/SIGTERM into the lifespan shutdown, which
+  already aborts games and `killpg`s the JVM process groups. Needs
+  `kill_timeout = 60` in `fly.toml` and a bounded shutdown (today it waits
+  for every abort).
+- Startup sweep of orphaned `ObserverMain` / `BridgeClient` /
+  `magebench.pilot` processes from a crashed previous server (also in the
+  lifecycle task) — in a container this is moot after a restart but real
+  after a uvicorn reload.
+- Xvfb stays (the observer is a Swing client). One shared display per
+  server, already the case.
+
+Observability:
+- `GET /healthz` → 200 only when the engine port answers and the warm pool
+  has ≥1 observer + ≥1 human bridge ready; `GET /api/status` (public) →
+  `{engine: "ready"|"warming"|"down", games_running, pool_ready}` for the
+  lobby banner and for Fly's `[checks]`.
+- Logs: uvicorn to stdout (Fly captures); per-game logs stay on the volume
+  under the game dir; a one-line structured `game.created` /
+  `game.finished` / `usage` summary also to stdout for `fly logs`.
+- Metrics we already have in the ledger: $/game, cache hit rate; add
+  time-to-first-decision to `game.created`'s successor event.
+
+Data:
+- Volume at `/data`; prune game dirs older than N days (env) or ship them
+  to Tigris on `game.finished`; the AI-deck registry and gameplans are the
+  only expensive-to-regenerate files — back up with volume snapshots.
+
+Security (needed before any public URL):
+- Auth from the soft-launch task; without it a public URL lets anyone spend
+  the API budget. Rate-limit `POST /api/ai-decks` and `POST /api/games`.
+- Bind XMage to loopback; no other ports in `fly.toml` `[[services]]`.
+- Websockets go through `[http_service]` as normal (Fly proxies WS);
+  concurrency `type = "connections"`, `hard_limit` ≈ 100.
+
+## 6. Order of work
+
+1. `FULLPOD_HOME` + path audit + classpath-without-Maven + `/healthz` +
+   `/api/status` + bounded shutdown + orphan sweep (local, testable now).
+2. `Dockerfile` + `fly.toml` + `.dockerignore`; build and run with podman
+   locally (`--memory 8g --cpus 4`), play a CPU game end-to-end, record the
+   time-to-first-decision.
+3. Auth + allowlist + per-user budgets (soft-launch task) — must land
+   before the URL is shared.
+4. `fly launch` (needs the owner logged into `flyctl`), volume, secrets,
+   first deploy on `<app>.fly.dev` (no domain purchase needed to start),
+   auto-stop tuning, then a custom domain when there is one.

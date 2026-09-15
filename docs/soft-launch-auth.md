@@ -1,0 +1,88 @@
+# Private soft launch: accounts, magic links, allowlist, per-user budgets (design, 2026-09-15)
+
+Goal: a hosted Full Pod that only invited people can use, with every game
+and dollar attributed to a person. No passwords, no OAuth, no new
+dependencies beyond what is in the venv (stdlib `hmac`/`secrets` sign the
+cookies; `httpx` sends email through Resend's HTTP API when enabled).
+
+## Identity model
+
+- `users`: `{user_id, email, name, role: owner|friend, created, last_seen}`
+  stored at `$FULLPOD_HOME/users/<user_id>.json` (same pattern as decks).
+- `sessions`: cookie `fp_session = <user_id>.<expiry>.<hmac>` signed with
+  `FULLPOD_SECRET` (required when auth is on; generated + persisted to
+  `$FULLPOD_HOME/secret` on first boot if unset so a restart doesn't log
+  everyone out). HttpOnly, SameSite=Lax, Secure when the request is HTTPS,
+  90-day expiry, refreshed on use. No server-side session table needed.
+- Magic link tokens: `secrets.token_urlsafe(32)`, stored **hashed**
+  (`sha256`) with `{email, expires (15 min), used}` in
+  `$FULLPOD_HOME/auth/tokens.json`; single use.
+- Allowlist: `FULLPOD_ALLOWLIST` (comma-separated emails) ∪
+  `$FULLPOD_HOME/auth/allowlist.json` (owner-editable). Owner =
+  `FULLPOD_OWNER_EMAIL`; the owner is always allowed and gets `role: owner`.
+- Modes: `FULLPOD_AUTH=off` (default; today's LAN behaviour — one implicit
+  owner account, everything attributed to it, no login screen) and
+  `FULLPOD_AUTH=on` (hosted). Existing local data (decks, ledger rows with
+  `user: anon` or the display name) migrates to the owner on first boot with
+  auth on.
+
+## Endpoints
+
+- `POST /api/auth/request {email}` → always `200 {ok: true}` (no account
+  enumeration). If the email is allowlisted, mint a token and hand the
+  link to the configured sender. Rate limit: 3 per email per 15 min, 20 per
+  IP per hour. Not allowlisted → append to `$FULLPOD_HOME/auth/requests.jsonl`
+  (the "request access" log) and do nothing else.
+- `GET /auth/verify?token=…` → validates + burns the token, upserts the
+  user, sets the cookie, `302 /`. Expired/used → `302 /login?error=expired`.
+- `GET /api/me` → `{user_id, email, name, role, budget: {today_usd, cap}}`
+  or `401`. `POST /api/me {name}` renames (replaces the lobby name field).
+- `POST /api/auth/logout` clears the cookie.
+- Owner-only: `GET/POST/DELETE /api/admin/allowlist`, `GET
+  /api/admin/pending-links` (the paste-link sender lists unsent links),
+  `GET /api/admin/users` (per-user spend table from the ledger),
+  `GET /api/admin/requests` (access requests).
+
+Senders (`FULLPOD_MAIL=paste|resend`):
+- `paste` (default): the link is written to the server log and to the
+  owner's pending-links page; the owner sends it by text/Discord. Zero
+  external dependencies — this is how the first 3–5 friends get in.
+- `resend`: `POST https://api.resend.com/emails` with `RESEND_API_KEY`,
+  from `FULLPOD_MAIL_FROM` (needs a verified sending domain; free tier is
+  100/day, 3 000/month — plenty). Swappable for Postmark/SES later.
+
+## Enforcement
+
+- Middleware: when auth is on, every `/api/*` route except `/api/auth/*`,
+  `/api/status`, `/healthz` requires a valid cookie; the static client is
+  served regardless (it shows the login screen). `/ws/games/{id}` reads the
+  same cookie during the handshake; no cookie → close 4401.
+- Ownership: decks get `user_id` (private per user); AI decks, precons and
+  gameplans are shared (expensive, not personal) but record `created_by`;
+  games record `owner` in `game.created` and only participants + the owner
+  may connect. `GET /api/games` (recent games) filters to the caller's.
+- Budgets: the ledger already stores `user`; make it the `user_id`. Add
+  `FULLPOD_USER_DAILY_BUDGET_USD` (default 2.00) and
+  `FULLPOD_USER_MONTHLY_BUDGET_USD` (default 20.00); `_check_budget()`
+  checks the user's caps before the global cap; 80% → warning pill, 100% →
+  `402` on `POST /api/games` (LLM seats) and `POST /api/ai-decks`. CPU-only
+  games are free and always allowed. The owner has no cap by default.
+- Kill switch: `FULLPOD_MAINTENANCE=1` → lobby loads read-only with a
+  banner; game creation returns `503`.
+
+## Client
+
+- `App` fetches `/api/me` first; `401` with auth on → `<Login>` screen
+  (email field → "Check your email / ask Jon for your link"); the display
+  name moves from localStorage to the account (kept as fallback when auth
+  is off).
+- Lobby footer: signed-in email, sign out, owner link to `/admin` (a small
+  page: allowlist editor, pending links, per-user spend, access requests).
+
+## Order
+
+1. Users + cookie sessions + `FULLPOD_AUTH=off` implicit owner (no visible
+   change; attribution switches to `user_id`). 2. Magic links with the
+   `paste` sender + login screen + middleware + websocket check (test with
+   auth on locally). 3. Allowlist + admin page + per-user budgets. 4.
+   Resend sender behind the flag. 5. Deploy (see deploy-fly.md), invite.
