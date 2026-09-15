@@ -333,7 +333,12 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
             setFocus={setFocus}
           />
         )}
-        {finished && <div className="finished">Game over. <button onClick={onExit}>Back to lobby</button></div>}
+        {finished && (
+          <div className="finished">
+            {String(events.find((e) => e.type === "game.finished")?.data.result ?? "Game over")}.{" "}
+            <button onClick={onExit}>Back to lobby</button>
+          </div>
+        )}
       </section>
 
       <div className="action-area">

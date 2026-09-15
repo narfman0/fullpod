@@ -18,6 +18,7 @@ matchTimeLimit left unset for human games.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -124,6 +125,8 @@ class XMageGame:
     # True = ask at every priority window. Toggled live from the client.
     full_control: bool = False
     _display: dict = field(default_factory=dict)
+    _engine_offset: int = 0
+    _finished: bool = False
 
     async def run(self) -> None:
         env = _mage_env_with_key()
@@ -298,11 +301,19 @@ class XMageGame:
         self.bridge = BridgeClient(mcp_port)
 
         tails = [asyncio.create_task(self._tail_engine_events()), asyncio.create_task(self._tail_pilot_log())]
+        final: dict | None = None
         try:
-            await self._human_loop()
+            final = await self._human_loop()
         finally:
             for t in tails:
                 t.cancel()
+            # The bridge reports game over before the engine's game_end line is
+            # tailed; drain once more so the winner reaches the stream, and fall
+            # back to the bridge's result if the engine never wrote one.
+            with contextlib.suppress(Exception):
+                await self._drain_engine_events()
+            if final is not None and not self._finished:
+                await self._emit_finished_from_bridge(final)
 
     async def _await_table_id(self) -> str | None:
         """Wait for the observer to create the table; return its id from the log."""
@@ -333,21 +344,37 @@ class XMageGame:
 
     async def _tail_engine_events(self) -> None:
         """Forward server_game_events.jsonl into the stream as it grows."""
-        path = self.game_dir / "server_game_events.jsonl"
-        offset = 0
         while True:
-            if path.exists():
-                text = await asyncio.to_thread(path.read_text)
-                for line in text[offset:].splitlines(keepends=True):
-                    if not line.endswith("\n"):
-                        break
-                    offset += len(line)
-                    try:
-                        raw = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    await self._forward_engine_event(raw)
+            await self._drain_engine_events()
             await asyncio.sleep(0.5)
+
+    async def _drain_engine_events(self) -> None:
+        """Forward every complete new line of the engine's event log."""
+        path = self.game_dir / "server_game_events.jsonl"
+        if not path.exists():
+            return
+        text = await asyncio.to_thread(path.read_text)
+        for line in text[self._engine_offset :].splitlines(keepends=True):
+            if not line.endswith("\n"):
+                break
+            self._engine_offset += len(line)
+            try:
+                raw = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            await self._forward_engine_event(raw)
+
+    async def _emit_finished_from_bridge(self, result: dict) -> None:
+        """game.finished from the bridge's own game-over result (no engine game_end seen)."""
+        winner = result.get("winner")
+        if result.get("player_dead") and not winner:
+            text = "You lost"
+        elif winner:
+            text = f"Winner: {self._display.get(winner, winner)}"
+        else:
+            text = "Game over"
+        self._finished = True
+        await self.stream.append("game.finished", {"result": text, "source": "bridge"})
 
     async def _tail_pilot_log(self) -> None:
         """Surface the AI pilot's LLM failures in the game log. A silently
@@ -399,17 +426,26 @@ class XMageGame:
                 seat=AI_SEAT,
             )
         elif etype == "game_end":
+            if self._finished:
+                return
+            self._finished = True
+            winner = raw.get("winner")
             await self.stream.append(
                 "game.finished",
-                {"result": f"Winner: {raw.get('winner')}", "life_totals": raw.get("life_totals", {})},
+                {
+                    "result": f"Winner: {self._display.get(winner, winner)}",
+                    "winner": self._display.get(winner, winner),
+                    "life_totals": {self._display.get(k, k): v for k, v in (raw.get("life_totals") or {}).items()},
+                },
             )
 
-    async def _human_loop(self) -> None:
+    async def _human_loop(self) -> dict:
+        """Drive the human seat until the game ends; returns the final bridge result."""
         assert self.bridge is not None
         result = await self.bridge.call("pass_priority", {})
         while True:
             if is_game_over(result):
-                return
+                return result
             if not result.get("action_pending"):
                 result = await self.bridge.call("pass_priority", {})
                 continue
