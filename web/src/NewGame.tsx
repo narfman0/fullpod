@@ -7,12 +7,13 @@ const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgra
 
 /** Your seat. */
 export type SeatChoice = { kind: "deck"; deck_id: string; name: string } | { kind: "precon"; precon_id: string; name: string } | { kind: "random" };
-/** One AI opponent seat. */
-export type OpponentChoice =
+/** One AI opponent seat. `cpu` = XMage's built-in AI pilots it (free, no LLM). */
+export type OpponentChoice = (
   | { kind: "random" }
   | { kind: "bracket"; bracket: number }
   | { kind: "ai_deck"; deck_id: string; name: string }
-  | { kind: "precon"; precon_id: string; name: string };
+  | { kind: "precon"; precon_id: string; name: string }
+) & { cpu?: boolean };
 
 export interface GameSetup {
   mode: "single" | "multi";
@@ -22,9 +23,10 @@ export interface GameSetup {
 
 export function setupToConfig(s: GameSetup): Record<string, unknown> {
   const seat = s.seat.kind === "deck" ? { deck_id: s.seat.deck_id } : s.seat.kind === "precon" ? { precon_id: s.seat.precon_id } : {};
-  const opponents = s.opponents.map((o) =>
-    o.kind === "bracket" ? { bracket: o.bracket } : o.kind === "ai_deck" ? { ai_deck_id: o.deck_id } : o.kind === "precon" ? { precon_id: o.precon_id } : {},
-  );
+  const opponents = s.opponents.map((o) => ({
+    ...(o.kind === "bracket" ? { bracket: o.bracket } : o.kind === "ai_deck" ? { ai_deck_id: o.deck_id } : o.kind === "precon" ? { precon_id: o.precon_id } : {}),
+    cpu: !!o.cpu,
+  }));
   return { seat, opponents };
 }
 
@@ -43,9 +45,8 @@ function seatLabel(s: SeatChoice): string {
 }
 
 function opponentLabel(o: OpponentChoice): string {
-  if (o.kind === "random") return "Random precon";
-  if (o.kind === "bracket") return `Bracket ${o.bracket} · ${BRACKETS[o.bracket]}`;
-  return o.name;
+  const deck = o.kind === "random" ? "Random precon" : o.kind === "bracket" ? `Bracket ${o.bracket} · ${BRACKETS[o.bracket]}` : o.name;
+  return o.cpu ? `${deck} (XMage AI)` : deck;
 }
 
 /** Pick a precon from the list with a filter. */
@@ -110,7 +111,8 @@ export function NewGame({
     return m;
   }, [aiDecks]);
 
-  const setOpp = (i: number, o: OpponentChoice) => setOpponents((prev) => prev.map((x, j) => (j === i ? o : x)));
+  const setOpp = (i: number, o: OpponentChoice) => setOpponents((prev) => prev.map((x, j) => (j === i ? { ...o, cpu: x.cpu } : x)));
+  const setCpu = (i: number, cpu: boolean) => setOpponents((prev) => prev.map((x, j) => (j === i ? { ...x, cpu } : x)));
 
   // "Match my bracket": picking one of your decks defaults still-random
   // opponent seats to your deck's estimated bracket, when generated decks
@@ -123,7 +125,7 @@ export function NewGame({
       .then((d) => {
         const b = d.validation?.bracket?.bracket;
         if (!b || !(byBracket.get(b)?.length)) return;
-        setOpponents((prev) => prev.map((o) => (o.kind === "random" ? { kind: "bracket", bracket: b } : o)));
+        setOpponents((prev) => prev.map((o) => (o.kind === "random" ? { kind: "bracket", bracket: b, cpu: o.cpu } : o)));
         setMatched(deckId);
       })
       .catch(() => {});
@@ -206,6 +208,11 @@ export function NewGame({
               {opponents.map((o, i) => (
                 <div key={i} className="opp-seat">
                   <div className="zone-label">Seat {i + 1} · {opponentLabel(o)}</div>
+                  <div className="opp-options opp-pilot">
+                    <span className="muted">Pilot:</span>
+                    <button className={!o.cpu ? "on" : ""} title="Claude Haiku pilot with a per-deck gameplan (costs API tokens)" onClick={() => setCpu(i, false)}>LLM</button>
+                    <button className={o.cpu ? "on" : ""} title="XMage's built-in computer player — free, instant, weaker" onClick={() => setCpu(i, true)}>XMage AI (free)</button>
+                  </div>
                   <div className="opp-options">
                     <button className={o.kind === "random" ? "on" : ""} onClick={() => setOpp(i, { kind: "random" })}>Random precon</button>
                     {[1, 2, 3, 4, 5].map((b) => (

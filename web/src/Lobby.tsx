@@ -89,6 +89,7 @@ export function Lobby({
         <button onClick={onNew}>+ New deck</button>
         <button onClick={() => setPasteOpen((v) => !v)}>Paste a decklist</button>
         <button className="ghost" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random" }] })}>Quick game</button>
+        <button className="ghost" title="You (random precon) vs XMage's built-in AI — free, no LLM" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Free practice</button>
       </div>
 
       {pasteOpen && (

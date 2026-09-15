@@ -111,25 +111,16 @@ verified on the warm path.
   the second waits for a fresh spawn (~13s). `WarmPool(size=2)` when pods
   arrive.
 
-## HIGH: XMage's built-in AI as an opponent (free, unlimited, fast for dev)
-Let a seat be piloted by XMage's own computer player instead of an LLM:
-zero API cost, no gameplan/pilot/bridge startup, unlimited games — the
-default for feature development and a "practice" mode for players.
-- The observer already seats CPU players: its players config accepts
-  `{"type": "cpu", "name": ..., "deck": <.dck path | "random">}` (see
-  `configs/jumpstart-dumb.json`; `ObserverMageFrame.createGameTable` joins
-  them via `SessionHandler.joinTable(..., PlayerType.COMPUTER...)`), so the
-  driver only needs an AISeat flavour with `cpu=True`: emit the config
-  entry, skip the gameplan, the pilot, the warm AI bridge and the log tail.
-- Engine events already carry `decision` rows for every player →
-  `decision.taken` for the CPU seat works unchanged; label it
-  "<commander> (CPU)".
-- API/wizard: opponent spec `{"cpu": true}` (+ precon/generated/random deck
-  as today); wizard button "XMage AI (free)" per seat; a global
-  `FULLPOD_DEFAULT_OPPONENT=cpu` for dev boxes; the usage ledger records
-  nothing for CPU seats.
-- Mixed tables are fine (1 LLM + 2 CPU). Strength: XMage's AI is weak but
-  legal; good enough to exercise combat/targets/undo/replay features.
+## XMage's built-in AI as an opponent — DONE (2026-09-15)
+Per-seat pilot choice in the New game wizard: **LLM** (Haiku + gameplan)
+or **XMage AI (free)** — the observer seats a `type: "cpu"` player with
+the chosen deck; no gameplan, pilot, bridge or ledger entry. Lobby "Free
+practice" = random precon vs a CPU seat. API: `opponents[].cpu: true`;
+`FULLPOD_DEFAULT_OPPONENT=cpu` makes it the default on dev boxes. Mixed
+tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
+"<commander> (CPU)". Verified: 23 CPU actions in 90s, $0.
+- The CPU's choices don't appear as `decision.taken` (the engine decides
+  server-side, no callback) — only its actions show in the log.
 
 ## Investigate: deploying to Fly.io (or similar) — design, cost, 12-factor
 Today everything runs on one dev box: uvicorn + the XMage engine JVM + a warm

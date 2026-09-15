@@ -88,7 +88,8 @@ gameplan, **~6–7s to first decision** with the warm engine pool. Details:
   the bottom; tap glowing cards to cast/play, tap creatures + "Attack with N",
   tap blocker then attacker, tap targets; hold any card to read it. Smart
   priority stops (toggle "Full control" for every window).
-- **Opponents**: 97 bundled precons; generated decks by WotC bracket 1–5
+- **Opponents**: LLM pilots (Haiku + gameplan) or XMage's built-in AI (free,
+  unlimited — "Free practice"); 97 bundled precons; generated decks by WotC bracket 1–5
   (Opus drafts, validated, persisted in `~/.fullpod/ai-decks`); every AI deck
   gets a cached Sonnet gameplan; the AI seat is named after its commander.
 - **Deckbuilder**: search, bracket estimate (Game Changers), mana curve,

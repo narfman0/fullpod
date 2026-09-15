@@ -90,6 +90,7 @@ class AISeat:
     label: str
     prompt_path: Path | None = None
     warm_bridge: object | None = None  # pre-started bridge the pilot attaches to
+    cpu: bool = False  # XMage's built-in AI: no LLM pilot, no gameplan, no bridge
 
 
 def commander_of(deck: dict) -> str | None:
@@ -224,23 +225,25 @@ class XMageGame:
         specs: list[dict | None] = list(self.ai_decks) or [self.ai_deck]
         assert 1 <= len(specs) <= 3, f"1-3 AI seats, got {len(specs)}"
         lookup = getattr(self.card_index, "get", None)
-        randoms = _pick_decks(rng, 1 + sum(1 for d in specs if d is None), lookup)
+        randoms = _pick_decks(rng, 1 + sum(1 for d in specs if d is None or not d.get("cards")), lookup)
         human_deck = randoms.pop()
         self.ai_seats = []
         for i, spec in enumerate(specs, start=1):
-            deck = spec if spec is not None else randoms.pop()
+            cpu = bool(spec and spec.get("cpu"))
+            deck = spec if spec is not None and spec.get("cards") else randoms.pop()
             wb = None
-            if self.pool is not None:
+            if self.pool is not None and not cpu:
                 wb = await self.pool.acquire_ai_bridge()  # type: ignore[attr-defined]
                 self.procs.append(wb.proc)
             self.ai_seats.append(
                 AISeat(
                     seat=f"AI-{i}",
-                    user=wb.username if wb else f"AI{i}-{suffix}",
+                    user=wb.username if wb else (f"CPU{i}-{suffix}" if cpu else f"AI{i}-{suffix}"),
                     deck=deck,
                     dck=_write_dck(self.game_dir, f"ai{i}-{deck['name']}", deck["cards"]),
-                    label=ai_label(deck),
+                    label=ai_label(deck) + (" (CPU)" if cpu else ""),
                     warm_bridge=wb,
+                    cpu=cpu,
                 )
             )
         self.ai_user = self.ai_seats[0].user  # 1v1 alias
@@ -276,16 +279,17 @@ class XMageGame:
         for a in self.ai_seats:
             await stream.append(
                 "seat.joined",
-                {"deck": a.deck["name"], "strategy": a.deck.get("strategy", ""), "ai_deck_id": a.deck.get("ai_deck_id")},
+                {"deck": a.deck["name"], "strategy": a.deck.get("strategy", ""), "ai_deck_id": a.deck.get("ai_deck_id"), "cpu": a.cpu},
                 seat=a.seat,
             )
 
         # Each AI's gameplan: cached per decklist, generated once. It becomes the
         # pilot's system prompt suffix — the cached stable prefix. In parallel.
-        if self.card_index is not None:
-            names = ", ".join(a.deck["name"] for a in self.ai_seats)
-            await stream.append("engine.message", {"text": f"Preparing the AI gameplan{'s' if len(self.ai_seats) > 1 else ''} for {names}…"})
-            await asyncio.gather(*(self._prepare_gameplan(a, env) for a in self.ai_seats))
+        llm_seats = [a for a in self.ai_seats if not a.cpu]
+        if self.card_index is not None and llm_seats:
+            names = ", ".join(a.deck["name"] for a in llm_seats)
+            await stream.append("engine.message", {"text": f"Preparing the AI gameplan{'s' if len(llm_seats) > 1 else ''} for {names}…"})
+            await asyncio.gather(*(self._prepare_gameplan(a, env) for a in llm_seats))
         await stream.append("engine.message", {"text": "Creating table on the shared engine…"})
 
         # Observer: creates the table + writes the engine event stream. Headless
@@ -294,7 +298,7 @@ class XMageGame:
             {
                 "players": [
                     {"type": "pilot", "name": self.human_user, "deck": str(human_dck)},
-                    *({"type": "pilot", "name": a.user, "deck": str(a.dck)} for a in self.ai_seats),
+                    *({"type": "cpu" if a.cpu else "pilot", "name": a.user, "deck": str(a.dck)} for a in self.ai_seats),
                 ],
                 "gameType": "Commander Free For All",
                 "deckType": "Variant Magic - Freeform Commander",
@@ -324,7 +328,7 @@ class XMageGame:
         # our cached classpath instead of `mvn exec:java` (Maven boot every game).
         pilot_env = dict(env)
         pilot_env["MAGEBENCH_BRIDGE_CLASSPATH"] = compute_classpath("Mage.Client.Bridge")
-        for a in self.ai_seats:
+        for a in llm_seats:
             ai_pilot_cmd = [
                 str(MAGE_ROOT / ".venv" / "bin" / "python"), "-m", "magebench.pilot.pilot",
                 "--server", host, "--port", str(port),
@@ -366,7 +370,7 @@ class XMageGame:
             await wait_port(host, mcp_port, 240)
             self.bridge = BridgeClient(mcp_port)
 
-        tails = [asyncio.create_task(self._tail_engine_events()), *(asyncio.create_task(self._tail_pilot_log(a)) for a in self.ai_seats)]
+        tails = [asyncio.create_task(self._tail_engine_events()), *(asyncio.create_task(self._tail_pilot_log(a)) for a in llm_seats)]
         final: dict | None = None
         self._started = started
         try:

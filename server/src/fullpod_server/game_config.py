@@ -3,13 +3,18 @@
 New shape:  {"seat": {...}, "opponents": [{...}, ...], "player_name": "..."}
   seat:      {"deck_id": ..} | {"precon_id": ..} | {} (random precon)
   opponent:  {"precon_id": ..} | {"ai_deck_id": ..} | {"bracket": 1-5} | {} (random precon)
+             + optional "cpu": true — XMage's built-in AI pilots the seat (no LLM, free)
 Old flat shape (deck_id / human_precon_id / precon_id / ai_deck_id / ai_bracket)
 is accepted as an alias for one opponent.
 """
 
 from __future__ import annotations
 
+import os
+
 MAX_OPPONENTS = 3
+# Dev boxes: FULLPOD_DEFAULT_OPPONENT=cpu makes unspecified seats XMage's built-in AI (free).
+DEFAULT_CPU = os.environ.get("FULLPOD_DEFAULT_OPPONENT", "").lower() == "cpu"
 
 
 def normalize_game_config(config: dict | None) -> dict:
@@ -38,6 +43,7 @@ def normalize_game_config(config: dict | None) -> dict:
         if "bracket" in o:
             o["bracket"] = int(o["bracket"])
             assert o["bracket"] in range(1, 6), "bracket must be 1-5"
+        o["cpu"] = bool(o["cpu"]) if "cpu" in o else DEFAULT_CPU
 
     player_name = str(config.get("player_name") or "").strip()[:24] or None
     return {"mode": config.get("mode"), "seat": seat, "opponents": opponents, "player_name": player_name}

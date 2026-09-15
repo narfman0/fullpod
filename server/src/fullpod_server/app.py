@@ -244,23 +244,27 @@ def create_app() -> FastAPI:
         # bracket (generated if that bracket is empty), or a random precon (None).
         ai_decks: list[dict | None] = []
         for o in cfg["opponents"]:
+            deck: dict | None
             if o.get("precon_id"):
-                rec = precons.get(o["precon_id"], cards.get)
-                if rec is None:
+                deck = precons.get(o["precon_id"], cards.get)
+                if deck is None:
                     raise HTTPException(404, f"precon not found: {o['precon_id']}")
-                ai_decks.append(rec)
             elif o.get("ai_deck_id"):
                 rec = ai_decks_store.get(o["ai_deck_id"])
                 if rec is None:
                     raise HTTPException(404, f"AI deck not found: {o['ai_deck_id']}")
-                ai_decks.append(as_engine_deck(rec))
+                deck = as_engine_deck(rec)
             elif o.get("bracket"):
                 rec = ai_decks_store.random_for_bracket(o["bracket"], random.Random())
                 if rec is None:
                     rec = await asyncio.to_thread(generate_ai_deck, cards, o["bracket"], api_key=_api_key(), store=ai_decks_store)
-                ai_decks.append(as_engine_deck(rec))
+                deck = as_engine_deck(rec)
             else:
-                ai_decks.append(None)
+                deck = None
+            if o.get("cpu"):
+                # XMage's built-in AI pilots this seat: no LLM, no gameplan, no pilot process.
+                deck = {**(deck or {}), "cpu": True}
+            ai_decks.append(deck)
 
         game = registry.create(
             mode=mode,
