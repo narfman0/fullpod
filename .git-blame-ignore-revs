@@ -1,0 +1,6 @@
+# Commits that only reformat. Ignore them in blame:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub honours this file automatically.)
+
+# Format the server with ruff format (formatting only, no behaviour change)
+322ac681e071a6713593c8a7f167f7708e704c0f
