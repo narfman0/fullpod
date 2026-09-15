@@ -8,16 +8,37 @@ export interface GameEvent {
   data: Record<string, unknown>;
 }
 
+// What on the board an option refers to (server: bridge_protocol._choice_ref).
+export interface OptionRef {
+  card?: string; // bridge stable id, matches BoardCard.id
+  player?: string; // player name (targets)
+  kind: string; // cast | land | activate | attacker | blocker | target | permanent | card | tap_source | mana_source
+}
+
 export interface DecisionOption {
   id: string;
   label: string;
   detail?: string;
+  ref?: OptionRef;
 }
+
+// Interaction the client should offer (server: bridge_protocol.decision_kind).
+export type DecisionKind = "priority" | "attackers" | "blockers" | "target" | "mana" | "confirm" | "amount" | "pile" | "choice";
 
 export interface DecisionRequest {
   request_id: string;
   message: string;
   options: DecisionOption[];
+  kind?: DecisionKind;
+  multi?: boolean;
+  context?: string;
+  required?: boolean;
+  can_cancel?: boolean;
+  combat_phase?: string;
+  note?: string;
+  incoming_attackers?: { id?: string; name?: string }[];
+  already_attacking?: string[];
+  stack?: string[];
 }
 
 export type ServerMessage = { type: "event"; event: GameEvent } | { type: "error"; message: string };
@@ -71,6 +92,13 @@ export interface BoardCard {
   playable?: boolean;
   power?: string;
   toughness?: string;
+  loyalty?: number;
+  counters?: Record<string, number>;
+  summoning_sick?: boolean;
+  token?: boolean;
+  face_down?: boolean;
+  copy?: boolean;
+  original_card?: string;
 }
 
 export interface BoardPlayer {

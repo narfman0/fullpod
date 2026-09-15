@@ -6,10 +6,21 @@ DecisionOptions for the browser, and a chosen option id back into
 choose_action arguments. Pure functions — unit tested without any JVM.
 
 Option id encoding (round-tripped through the client untouched):
-  idx:N     -> {"choice": "N"}   pick choices[N]
-  yes / no  -> {"choice": ...}   boolean answers, decline, pass
-  atk:all   -> {"attackers": "all"}
-  amt:N     -> {"amount": N}
+  idx:N        -> {"choice": "N"}   pick choices[N]
+  yes / no     -> {"choice": ...}   boolean answers, decline, pass
+  atk:all      -> {"attackers": "all"}
+  atk:p1,p2    -> {"attackers": "p1,p2"}      batch attack (client-composed)
+  blk:p5:p1,.. -> {"blockers": "p5:p1,.."}    batch block, blocker:attacker
+  amt:N        -> {"amount": N}
+
+Decision kinds (`decision_meta`): what interaction the client should offer.
+  priority   choose a card to cast/play/activate, or pass  (tap the card)
+  attackers  multi-select your creatures                    (tap, then Attack)
+  blockers   pair your creatures with incoming attackers    (tap blocker, tap attacker)
+  target     pick one permanent/player/card                 (tap it)
+  mana       pick a mana source to tap                      (tap it)
+  confirm    yes/no question                                (buttons)
+  choice / amount / pile                                    (buttons)
 """
 
 from __future__ import annotations
@@ -40,11 +51,76 @@ def summarize_decision(result: dict) -> str:
 
 
 def _choice_label(choice: dict) -> str:
-    label = str(choice.get("name", f"option {choice.get('index')}"))
+    label = str(choice.get("name") or choice.get("description") or choice.get("text") or f"option {choice.get('index')}")
     action = choice.get("action")
     cost = choice.get("mana_cost")
     suffix = " · ".join(str(x) for x in (action, cost) if x)
     return f"{label} ({suffix})" if suffix else label
+
+
+def _choice_ref(choice: dict) -> dict | None:
+    """Board reference for a choice, if it points at a card/permanent/player."""
+    kind = choice.get("action") or choice.get("choice_type") or choice.get("target_type")
+    if choice.get("target_type") == "player":
+        return {"player": str(choice.get("name")), "kind": "target"}
+    obj_id = choice.get("id")
+    if not obj_id or kind in ("special", "pool_mana"):
+        return None
+    return {"card": str(obj_id), "kind": str(kind or "target")}
+
+
+def decision_kind(result: dict) -> str:
+    """Which interaction the client should offer for a pending ActionResult."""
+    response_type = result.get("response_type")
+    action_type = result.get("action_type")
+    combat_phase = result.get("combat_phase")
+    if combat_phase == "declare_attackers":
+        return "attackers"
+    if combat_phase == "declare_blockers":
+        return "blockers"
+    if action_type in ("GAME_PLAY_MANA", "GAME_PLAY_XMANA"):
+        return "mana"
+    if action_type == "GAME_TARGET":
+        return "target"
+    if action_type == "GAME_SELECT" and response_type == "select":
+        return "priority"
+    if response_type == "boolean":
+        return "confirm"
+    if response_type == "amount":
+        return "amount"
+    if response_type == "pile":
+        return "pile"
+    return "choice"
+
+
+def decision_meta(result: dict) -> dict:
+    """Extra request fields the client uses to drive on-board interaction."""
+    kind = decision_kind(result)
+    meta: dict = {"kind": kind, "multi": kind in ("attackers", "blockers")}
+    for key in ("context", "required", "can_cancel", "combat_phase", "note"):
+        if result.get(key) is not None:
+            meta[key] = result[key]
+    if result.get("incoming_attackers"):
+        meta["incoming_attackers"] = [
+            {"id": a.get("id"), "name": a.get("name")} for a in result["incoming_attackers"] if isinstance(a, dict)
+        ]
+    if result.get("already_attacking"):
+        meta["already_attacking"] = [a.get("id") for a in result["already_attacking"] if isinstance(a, dict)]
+    if result.get("stack"):
+        meta["stack"] = [str(item.get("name", "?")) for item in result["stack"] if isinstance(item, dict)]
+    return meta
+
+
+def is_empty_priority_window(result: dict) -> bool:
+    """A priority stop with nothing to do: the engine's "play instants and
+    activated abilities?" yes/no with no playable choices and no combat.
+    Passing is the only meaningful answer, so the driver answers it itself."""
+    return (
+        result.get("action_type") == "GAME_SELECT"
+        and result.get("response_type") == "boolean"
+        and not result.get("choices")
+        and not result.get("combat_phase")
+    )
 
 
 def options_for(result: dict) -> list[DecisionOption]:
@@ -66,7 +142,9 @@ def options_for(result: dict) -> list[DecisionOption]:
         options.append(DecisionOption("atk:all", "Attack with everything"))
 
     for choice in result.get("choices") or []:
-        options.append(DecisionOption(f"idx:{choice['index']}", _choice_label(choice)))
+        if choice.get("choice_type") == "special" and choice.get("id") == "all":
+            continue  # already offered as atk:all
+        options.append(DecisionOption(f"idx:{choice['index']}", _choice_label(choice), ref=_choice_ref(choice)))
 
     # Decline/pass is legal for priority windows, optional targets, blocks,
     # and "no attacks" — the bridge maps choice:"no" appropriately.
@@ -80,12 +158,25 @@ def options_for(result: dict) -> list[DecisionOption]:
     return options
 
 
+def label_for_choice(option_id: str) -> str | None:
+    """Log label for client-composed combat answers."""
+    if option_id.startswith("atk:"):
+        ids = option_id.removeprefix("atk:")
+        return "Attack with everything" if ids == "all" else f"Attack with {ids.replace(',', ', ')}"
+    if option_id.startswith("blk:"):
+        pairs = option_id.removeprefix("blk:").split(",")
+        return "Block: " + ", ".join(p.replace(":", " blocks ") for p in pairs)
+    return None
+
+
 def action_args_for(option_id: str) -> dict:
     """Map a chosen option id back to choose_action arguments."""
     if option_id.startswith("idx:"):
         return {"choice": option_id.removeprefix("idx:")}
     if option_id.startswith("atk:"):
         return {"attackers": option_id.removeprefix("atk:")}
+    if option_id.startswith("blk:"):
+        return {"blockers": option_id.removeprefix("blk:")}
     if option_id.startswith("amt:"):
         return {"amount": int(option_id.removeprefix("amt:"))}
     if option_id in ("yes", "no"):

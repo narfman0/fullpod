@@ -30,7 +30,10 @@ import httpx
 
 from fullpod_server.bridge_protocol import (
     action_args_for,
+    decision_meta,
+    is_empty_priority_window,
     is_game_over,
+    label_for_choice,
     options_for,
     summarize_decision,
 )
@@ -184,11 +187,14 @@ class XMageGame:
                 "deckType": "Variant Magic - Freeform Commander",
             }
         )
+        # Unique observer username too: two concurrent games whose observers
+        # both log in as "spectator" kick each other off the shared server.
+        spectator = f"spec-{suffix}"
         observer_env = dict(env)
         observer_env.update(
             {
                 "XMAGE_AI_PUPPETEER": "1",
-                "XMAGE_AI_PUPPETEER_USER": "spectator",
+                "XMAGE_AI_PUPPETEER_USER": spectator,
                 "XMAGE_AI_PUPPETEER_PASSWORD": "",
                 "XMAGE_AI_PUPPETEER_SERVER": host,
                 "XMAGE_AI_PUPPETEER_PORT": str(port),
@@ -207,7 +213,7 @@ class XMageGame:
                 "xmage.aiPuppeteer.disableWhatsNew": "true",
                 "xmage.aiPuppeteer.server": host,
                 "xmage.aiPuppeteer.port": str(port),
-                "xmage.aiPuppeteer.user": "spectator",
+                "xmage.aiPuppeteer.user": spectator,
                 "xmage.aiPuppeteer.password": "",
                 "xmage.observer.gameDir": str(self.game_dir),
             },
@@ -332,7 +338,19 @@ class XMageGame:
             board = result.get("board")
             if board:
                 await self.stream.append("board.state", {"board": board, "game_seq": result.get("game_seq")})
-            choice = await self.router.ask(HUMAN_SEAT, summarize_decision(result), options_for(result))
+            # "Play instants and activated abilities?" with nothing castable:
+            # answer it here so the player isn't asked at every step of every
+            # turn. The board above still refreshes on each of these stops.
+            if is_empty_priority_window(result):
+                result = await self.bridge.call("choose_action", {"choice": "no"})
+                continue
+            choice = await self.router.ask(
+                HUMAN_SEAT,
+                summarize_decision(result),
+                options_for(result),
+                meta=decision_meta(result),
+                labeler=label_for_choice,
+            )
             result = await self.bridge.call("choose_action", action_args_for(choice))
             if result.get("error"):
                 note = f"Engine rejected that: {result['error']}"

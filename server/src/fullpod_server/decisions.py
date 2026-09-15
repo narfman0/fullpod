@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from fullpod_server.events import EventStream
@@ -19,11 +20,17 @@ class DecisionOption:
     id: str
     label: str
     detail: str = ""
+    # What on the board this option refers to, so the client can make the
+    # card itself the control: {"card": "p3", "kind": "cast"} or
+    # {"player": "AI-1", "kind": "target"}. None for abstract choices.
+    ref: dict | None = None
 
     def to_dict(self) -> dict:
         out: dict = {"id": self.id, "label": self.label}
         if self.detail:
             out["detail"] = self.detail
+        if self.ref:
+            out["ref"] = self.ref
         return out
 
 
@@ -38,9 +45,14 @@ class DecisionRouter:
         message: str,
         options: list[DecisionOption],
         timeout: float | None = None,
+        meta: dict | None = None,
+        labeler: Callable[[str], str | None] | None = None,
     ) -> str:
         """Emit decision.requested, wait for the seat's answer, emit decision.taken.
 
+        `meta` is merged into the request event (kind, multi-select, combat
+        info) so the client can pick an interaction instead of a button list.
+        `labeler` names composite answers (e.g. "atk:p1,p2") for the log.
         Returns the chosen option id. Raises TimeoutError if timeout elapses.
         """
         assert options, "a decision needs at least one option"
@@ -50,6 +62,7 @@ class DecisionRouter:
         await self.stream.append(
             "decision.requested",
             {
+                **(meta or {}),
                 "request_id": request_id,
                 "message": message,
                 "options": [o.to_dict() for o in options],
@@ -60,7 +73,11 @@ class DecisionRouter:
             choice = await (asyncio.wait_for(future, timeout) if timeout else future)
         finally:
             self._pending.pop(request_id, None)
-        label = next((o.label for o in options if o.id == choice), choice)
+        label = next((o.label for o in options if o.id == choice), None)
+        if label is None and labeler is not None:
+            label = labeler(choice)
+        if label is None:
+            label = choice
         await self.stream.append(
             "decision.taken",
             {"request_id": request_id, "choice": choice, "label": label},

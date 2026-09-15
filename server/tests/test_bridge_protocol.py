@@ -2,7 +2,11 @@
 
 from fullpod_server.bridge_protocol import (
     action_args_for,
+    decision_kind,
+    decision_meta,
+    is_empty_priority_window,
     is_game_over,
+    label_for_choice,
     options_for,
     summarize_decision,
 )
@@ -83,3 +87,119 @@ def test_incoming_attackers_in_summary():
     }
     text = summarize_decision(result)
     assert "Serra Angel" in text and "Goblin Guide" in text
+
+
+# ---- on-board interaction: refs, kinds, auto-pass ----
+
+
+
+def test_priority_choices_carry_card_refs():
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "choices": [
+            {"index": 0, "id": "p3", "name": "Lightning Bolt", "action": "cast", "mana_cost": "{R}"},
+            {"index": 1, "id": "p7", "name": "Mountain", "action": "land"},
+            {"index": 2, "id": "p2", "name": "Sol Ring", "action": "activate", "playable_abilities": ["{T}: Add {C}{C}"]},
+        ],
+    }
+    opts = options_for(result)
+    assert decision_kind(result) == "priority"
+    assert opts[0].ref == {"card": "p3", "kind": "cast"}
+    assert opts[1].ref == {"card": "p7", "kind": "land"}
+    assert opts[2].ref == {"card": "p2", "kind": "activate"}
+    assert opts[-1].id == "no" and opts[-1].ref is None
+    assert opts[0].to_dict()["ref"] == {"card": "p3", "kind": "cast"}
+
+
+def test_attackers_meta_and_special_all_dedup():
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "combat_phase": "declare_attackers",
+        "context": "T4 COMBAT (You)",
+        "already_attacking": [{"id": "p9", "name": "Bear"}],
+        "choices": [
+            {"index": 0, "id": "p1", "name": "Grizzly Bears", "choice_type": "attacker"},
+            {"index": 1, "id": "all", "name": "All attack", "choice_type": "special"},
+        ],
+    }
+    opts = options_for(result)
+    assert [o.id for o in opts] == ["atk:all", "idx:0", "no"]
+    assert opts[1].ref == {"card": "p1", "kind": "attacker"}
+    meta = decision_meta(result)
+    assert meta["kind"] == "attackers" and meta["multi"] is True
+    assert meta["already_attacking"] == ["p9"]
+    assert meta["context"] == "T4 COMBAT (You)"
+
+
+def test_blockers_meta_lists_incoming_attackers():
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "combat_phase": "declare_blockers",
+        "incoming_attackers": [{"id": "p4", "name": "Dragon", "power": "5", "toughness": "5"}],
+        "choices": [{"index": 0, "id": "p6", "name": "Wall", "choice_type": "blocker"}],
+    }
+    meta = decision_meta(result)
+    assert meta["kind"] == "blockers"
+    assert meta["incoming_attackers"] == [{"id": "p4", "name": "Dragon"}]
+    assert options_for(result)[0].ref == {"card": "p6", "kind": "blocker"}
+
+
+def test_target_refs_for_permanents_and_players():
+    result = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "required": True,
+        "choices": [
+            {"index": 0, "id": "p4", "name": "Dragon", "target_type": "permanent"},
+            {"index": 1, "id": "pl2", "name": "AI-1", "target_type": "player"},
+        ],
+    }
+    opts = options_for(result)
+    assert decision_kind(result) == "target"
+    assert opts[0].ref == {"card": "p4", "kind": "permanent"}
+    assert opts[1].ref == {"player": "AI-1", "kind": "target"}
+    assert [o.id for o in opts] == ["idx:0", "idx:1"]  # required: no decline
+
+
+def test_mana_refs_skip_pool_mana():
+    result = {
+        "action_type": "GAME_PLAY_MANA",
+        "response_type": "select",
+        "choices": [
+            {"index": 0, "id": "p7", "name": "Mountain", "choice_type": "tap_source", "ability": "{T}: Add {R}"},
+            {"index": 1, "name": "Red", "choice_type": "pool_mana", "count": 1},
+        ],
+    }
+    opts = options_for(result)
+    assert decision_kind(result) == "mana"
+    assert opts[0].ref == {"card": "p7", "kind": "tap_source"}
+    assert opts[1].ref is None
+
+
+def test_kinds_for_button_decisions():
+    assert decision_kind({"action_type": "GAME_ASK", "response_type": "boolean"}) == "confirm"
+    assert decision_kind({"action_type": "GAME_GET_AMOUNT", "response_type": "amount"}) == "amount"
+    assert decision_kind({"action_type": "GAME_CHOOSE_ABILITY", "response_type": "index"}) == "choice"
+    assert decision_kind({"action_type": "GAME_CHOOSE_PILE", "response_type": "pile"}) == "pile"
+
+
+def test_empty_priority_window_is_auto_passable():
+    empty = {"action_type": "GAME_SELECT", "response_type": "boolean", "message": "Play instants and activated abilities?"}
+    assert is_empty_priority_window(empty)
+    # Anything with a real choice, a combat step, or a question is NOT auto-passed.
+    assert not is_empty_priority_window({**empty, "choices": [{"index": 0, "id": "p1", "name": "Bolt"}]})
+    assert not is_empty_priority_window({**empty, "response_type": "select"})
+    assert not is_empty_priority_window({**empty, "combat_phase": "declare_attackers"})
+    assert not is_empty_priority_window({"action_type": "GAME_ASK", "response_type": "boolean", "message": "Mulligan?"})
+
+
+def test_blockers_round_trip_and_labels():
+    assert action_args_for("blk:p5:p1,p6:p2") == {"blockers": "p5:p1,p6:p2"}
+    assert action_args_for("atk:p1,p2") == {"attackers": "p1,p2"}
+    assert label_for_choice("atk:p1,p2") == "Attack with p1, p2"
+    assert label_for_choice("atk:all") == "Attack with everything"
+    assert label_for_choice("blk:p5:p1,p6:p2") == "Block: p5 blocks p1, p6 blocks p2"
+    assert label_for_choice("idx:0") is None

@@ -80,6 +80,22 @@ class GameRegistry:
     def get(self, game_id: str) -> Game | None:
         return self.games.get(game_id)
 
+    async def abort(self, game_id: str) -> bool:
+        """Stop a game: cancel its driver (which kills the per-game engine
+        processes) and close its stream with a game.finished event."""
+        game = self.games.pop(game_id, None)
+        if game is None:
+            return False
+        was_running = game.task is not None and not game.task.done()
+        await game.shutdown()
+        if was_running:
+            await game.stream.append("game.finished", {"result": "Aborted by player", "aborted": True})
+        return True
+
+    async def shutdown_all(self) -> None:
+        for game_id in list(self.games):
+            await self.abort(game_id)
+
 
 async def _run_driver(driver, stream: EventStream) -> None:
     try:

@@ -96,3 +96,18 @@ def test_double_answer_rejected(tmp_path, monkeypatch):
                     assert "already answered" in msg["message"]
                     return
             raise AssertionError("expected error for double answer")
+
+
+def test_abort_stops_game_and_emits_finished(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = create_app()
+    with TestClient(app) as client:
+        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            _recv_until(ws, "decision.requested")  # demo is now blocked on the human
+            assert client.delete(f"/api/games/{game_id}").json() == {"aborted": game_id}
+            finished = _recv_until(ws, "game.finished")
+            assert finished["data"]["aborted"] is True
+        # Gone from the registry: a second abort is a 404, and the driver task is done.
+        assert client.delete(f"/api/games/{game_id}").status_code == 404
+        assert app.state.registry.get(game_id) is None

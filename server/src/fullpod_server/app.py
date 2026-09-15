@@ -59,9 +59,13 @@ def create_app() -> FastAPI:
             try:
                 yield
             finally:
+                await registry.shutdown_all()
                 await server.stop()
         else:
-            yield
+            try:
+                yield
+            finally:
+                await registry.shutdown_all()
 
     app = FastAPI(title="Full Pod", lifespan=lifespan)
     app.state.registry = registry
@@ -127,6 +131,13 @@ def create_app() -> FastAPI:
             deck_name = deck.name
         game = registry.create(mode=mode, human_deck_dck=deck_dck, human_deck_name=deck_name)
         return JSONResponse({"game_id": game.game_id, "mode": mode})
+
+    @app.delete("/api/games/{game_id}")
+    async def abort_game(game_id: str) -> JSONResponse:
+        """Leave = stop: kills the AI pilot and engine processes for this game."""
+        if not await registry.abort(game_id):
+            raise HTTPException(404, "unknown game")
+        return JSONResponse({"aborted": game_id})
 
     @app.websocket("/ws/games/{game_id}")
     async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:

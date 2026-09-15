@@ -10,7 +10,7 @@ export function CardImage({
 }: {
   src?: string;
   name: string;
-  size?: "small" | "normal";
+  size?: "small" | "normal" | "large";
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);

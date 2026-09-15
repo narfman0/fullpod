@@ -67,23 +67,31 @@ The plan's registry design (decklist + generated, cached gameplan) is the fix:
   of their lift, so measure before/after on the same precon matchup (turns to
   first engine piece, tutor hit rate, game length).
 
-## Interactive board: play cards directly, not via popups
-Today every engine decision is a button list in the `.decision` panel. Make
-the board itself the input surface, driven by the same `decision.requested`
-options (engine still enumerates legality — the UI only picks among them):
-- Cards in hand whose name matches a `pN` option get a "playable" glow and are
-  tap/click-to-cast; lands in hand click-to-play. Highlighting derives from the
-  option list, never from client-side rules.
-- Targets/attackers/blockers: when the decision is a choice over permanents,
-  highlight those permanents and let the user tap them; confirm with a small
-  sticky bar ("Attack with 2 · Done"). Mana payment auto-resolves when the
-  engine offers a single legal plan; otherwise fall back to the option list.
-- Keep the current option panel as the fallback for anything unmapped
-  (mulligan, starting player, modal choices) so nothing regresses.
-- Needs card ids in `board.state` that match option ids from the bridge — check
-  `bridge_protocol.options_for` and extend the option payload with the
-  referenced card id/zone so the UI can join them without name-matching.
-- Mobile: tap-to-select + a Done bar instead of drag; long-press for oracle text.
+## Interactive board — DONE (2026-09-14), follow-ups
+Shipped: press-and-hold any card (hand or battlefield, yours or theirs) for a
+reader sheet with full art + oracle/engine rules text + counters/tapped/sick
+state; tap-to-cast / tap-to-play-land on glowing hand cards; attackers by
+tapping creatures + "Attack with N" bar; blockers by tapping blocker then
+attacker; targets by tapping permanents or the player strip; mana sources by
+tapping. The engine still enumerates every legal option — the client only
+maps `option.ref` (card id / player) onto what's on screen; anything it can't
+map stays a button, so no legal choice is ever unreachable. Empty priority
+windows ("play instants?" with nothing castable) are auto-passed server-side
+(`is_empty_priority_window`) while still refreshing the board. "Leave game"
+now aborts (`DELETE /api/games/{id}`) and kills the per-game processes.
+- Blockers pairing UI is implemented but hasn't come up in a live game yet —
+  verify the first time the AI attacks into open blockers.
+- Priority stops: on your own turn with castable cards you still get asked at
+  every step (upkeep/draw/each combat step/end). Add Arena-style stops
+  (only ask at main phases + declare attackers/blockers + when the stack is
+  non-empty, unless you toggle "full control") — pass-through the rest like
+  empty windows.
+- Ability picker: a land/permanent with an activated ability asks "play land
+  or activate?" as a button panel; could be a tap-menu on the card.
+- Mana payment: engine auto-taps by default; the mana `kind` only shows when
+  the engine needs a colour choice. Fine for now.
+- Hand cards get `playable` from the bridge every board update — could glow
+  faintly even between decisions as a hint.
 
 ## AI not playing cards in the first turns — FOUND & FIXED (2026-09-14)
 Root cause: the native Anthropic adapter placed `cache_control` inside
@@ -97,12 +105,13 @@ game: 93 calls, 0 errors, AI plays a land every turn and casts from turn 3;
 Follow-up worth doing: surface pilot `llm_error` events in the game log /
 UI so a silently passing AI is visible instead of looking like bad play.
 
-## Game lifecycle: abort / orphan processes
-"Leave game" in the client doesn't stop the game: the observer, AI pilot and
-both bridge JVMs keep running (and the pilot keeps making paid LLM calls)
-until the server exits. Add `DELETE /api/games/{id}` (or abort on last
-websocket disconnect after a grace period) that runs `XMageGame._cleanup`, and
-have the lobby's Leave button call it. Also worth a startup sweep of stale
+## Game lifecycle — abort DONE (2026-09-14); remaining
+`DELETE /api/games/{id}` cancels the driver (kills observer/pilot/bridges),
+the client's Leave button calls it, and app shutdown aborts all games. Also
+fixed: each game's observer now logs in with a unique name (two concurrent
+"spectator" logins kicked each other off the shared engine and the second
+game never started). Remaining: abort on last websocket disconnect after a
+grace period (closing the tab still orphans), and a startup sweep of stale
 `ObserverMain`/`magebench.pilot`/`BridgeClient` processes from a crashed server.
 
 ## (backlog — from docs/phase1-shipped.md)

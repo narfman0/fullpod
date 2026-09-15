@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createGame } from "./api";
+import { abortGame, createGame } from "./api";
 import { Deckbuilder } from "./Deckbuilder";
 import { GameView } from "./GameView";
 import { Lobby } from "./Lobby";
@@ -26,7 +26,15 @@ export default function App() {
   };
 
   if (view.screen === "game") {
-    return <GameView gameId={view.gameId} onExit={() => setView({ screen: "lobby" })} />;
+    return (
+      <GameView
+        gameId={view.gameId}
+        onExit={() => {
+          void abortGame(view.gameId);
+          setView({ screen: "lobby" });
+        }}
+      />
+    );
   }
 
   if (view.screen === "deckbuilder") {

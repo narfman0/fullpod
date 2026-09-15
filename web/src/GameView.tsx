@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, useGameSocket } from "./api";
-import { Board } from "./Board";
-import type { BoardPlayer, Card, DecisionRequest, GameEvent } from "./types";
+import { Board, latestBoard, NO_MARKS, type CardMarks } from "./Board";
+import { CardSheet } from "./CardSheet";
+import type { BoardCard, Card, DecisionOption, DecisionRequest, GameEvent } from "./types";
 
 function logLine(e: GameEvent): string | null {
   switch (e.type) {
@@ -32,28 +33,49 @@ function setupStatus(events: GameEvent[]): string {
   return last;
 }
 
+/** "T3 PRECOMBAT_MAIN (You-1a2b) YOUR_MAIN" -> "T3 · Precombat main · your turn" */
+function prettyContext(ctx: string | undefined, youName: string | undefined): string {
+  if (!ctx) return "";
+  const m = ctx.match(/^T(\d+)\s*([^(]*?)\s*(?:\(([^)]*)\))?/);
+  if (!m) return ctx;
+  const phase = m[2].split("/")[0].toLowerCase().replace(/_/g, " ").trim();
+  const whose = m[3] ? (m[3] === youName ? "your turn" : `${m[3]}'s turn`) : "";
+  return [`T${m[1]}`, phase && phase.charAt(0).toUpperCase() + phase.slice(1), whose].filter(Boolean).join(" · ");
+}
+
+// Kinds where the board itself is the control; everything else is buttons.
+const ON_BOARD = new Set(["priority", "attackers", "blockers", "target", "mana"]);
+
 export function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
   const { events, connection, sendDecision } = useGameSocket(gameId);
   const logRef = useRef<HTMLOListElement>(null);
-  const [cardImages, setCardImages] = useState<Map<string, string>>(new Map());
+  const [cards, setCards] = useState<Map<string, Card>>(new Map());
   // On narrow screens the log is a collapsible drawer under the board.
-  const [showLog, setShowLog] = useState(true);
+  const [showLog, setShowLog] = useState(false);
+  const [sheet, setSheet] = useState<BoardCard | null>(null);
 
-  // Lazily fetch images for card names that appear on the board.
+  // Multi-select state for combat; reset whenever a new decision arrives.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pendingBlocker, setPendingBlocker] = useState<string | null>(null);
+  const [blocks, setBlocks] = useState<Map<string, string>>(new Map());
+
+  const board = useMemo(() => latestBoard(events), [events]);
+  const youName = board?.find((p) => p.is_you)?.name;
+
+  // Lazily fetch card data (image + oracle text) for names on the board.
   useEffect(() => {
-    const board = [...events].reverse().find((e) => e.type === "board.state")?.data.board as BoardPlayer[] | undefined;
     if (!board) return;
     const names = new Set<string>();
     for (const p of board) for (const c of [...(p.hand ?? []), ...(p.battlefield ?? [])]) names.add(c.name);
-    const missing = [...names].filter((n) => !cardImages.has(n));
+    const missing = [...names].filter((n) => !cards.has(n));
     if (!missing.length) return;
     let live = true;
-    Promise.all(missing.map((n) => getCardByName(n).then((c) => [n, c.image] as const).catch(() => [n, undefined] as const))).then(
+    Promise.all(missing.map((n) => getCardByName(n).then((c) => [n, c] as const).catch(() => [n, undefined] as const))).then(
       (pairs) => {
         if (!live) return;
-        setCardImages((prev) => {
+        setCards((prev) => {
           const next = new Map(prev);
-          for (const [n, img] of pairs) if (img) next.set(n, img);
+          for (const [n, c] of pairs) if (c) next.set(n, c);
           return next;
         });
       },
@@ -61,7 +83,7 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
     return () => {
       live = false;
     };
-  }, [events, cardImages]);
+  }, [board, cards]);
 
   const pending = useMemo<DecisionRequest | null>(() => {
     const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
@@ -75,6 +97,12 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
     return null;
   }, [events]);
 
+  useEffect(() => {
+    setSelected(new Set());
+    setPendingBlocker(null);
+    setBlocks(new Map());
+  }, [pending?.request_id]);
+
   const finished = events.some((e) => e.type === "game.finished");
   const status = setupStatus(events);
 
@@ -82,7 +110,181 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
     logRef.current?.scrollTo(0, logRef.current.scrollHeight);
   }, [events]);
 
-  const imageFor = (name: string) => cardImages.get(name);
+  const imageFor = useCallback((name: string) => cards.get(name)?.image, [cards]);
+
+  // ---- decision -> board wiring ----
+  const kind = pending?.kind ?? "choice";
+  const onBoard = pending !== null && ON_BOARD.has(kind);
+  // Only refs that resolve to something visible become on-board controls;
+  // anything else is offered as a button so no legal option is ever unreachable.
+  const visible = useMemo(() => {
+    const ids = new Set<string>();
+    const players = new Set<string>();
+    for (const p of board ?? []) {
+      players.add(p.name);
+      for (const c of [...(p.hand ?? []), ...(p.battlefield ?? [])]) if (c.id) ids.add(c.id);
+    }
+    return { ids, players };
+  }, [board]);
+  const refMap = useMemo(() => {
+    const m = new Map<string, DecisionOption>();
+    if (pending) for (const o of pending.options) if (o.ref?.card && visible.ids.has(o.ref.card)) m.set(o.ref.card, o);
+    return m;
+  }, [pending, visible]);
+  const playerTargets = useMemo(() => {
+    const m = new Map<string, DecisionOption>();
+    if (pending && kind === "target")
+      for (const o of pending.options) if (o.ref?.player && visible.players.has(o.ref.player)) m.set(o.ref.player, o);
+    return m;
+  }, [pending, kind, visible]);
+  const incoming = useMemo(
+    () => new Set((pending?.incoming_attackers ?? []).map((a) => a.id).filter((x): x is string => !!x)),
+    [pending],
+  );
+  const passOption = pending?.options.find((o) => o.id === "no");
+  const allOption = pending?.options.find((o) => o.id === "atk:all");
+  // Options with no card on the board to tap (players are handled separately).
+  const looseOptions = (pending?.options ?? []).filter(
+    (o) =>
+      o.id !== "no" &&
+      o.id !== "atk:all" &&
+      !(o.ref?.card && refMap.has(o.ref.card)) &&
+      !(o.ref?.player && playerTargets.has(o.ref.player)),
+  );
+
+  const answer = useCallback(
+    (choice: string) => {
+      if (pending) sendDecision(pending.request_id, choice);
+    },
+    [pending, sendDecision],
+  );
+
+  const onTap = useCallback(
+    (card: BoardCard) => {
+      const id = card.id;
+      if (!pending || !id) return;
+      switch (kind) {
+        case "priority":
+        case "target":
+        case "mana": {
+          const opt = refMap.get(id);
+          if (opt) answer(opt.id);
+          return;
+        }
+        case "attackers": {
+          if (!refMap.has(id)) return;
+          setSelected((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+          });
+          return;
+        }
+        case "blockers": {
+          if (refMap.has(id)) {
+            // Your creature: pick it (or un-assign it if already blocking).
+            if (blocks.has(id)) {
+              setBlocks((prev) => {
+                const next = new Map(prev);
+                next.delete(id);
+                return next;
+              });
+              return;
+            }
+            setPendingBlocker((cur) => (cur === id ? null : id));
+            return;
+          }
+          if (incoming.has(id) && pendingBlocker) {
+            const blocker = pendingBlocker;
+            setBlocks((prev) => new Map(prev).set(blocker, id));
+            setPendingBlocker(null);
+          }
+          return;
+        }
+      }
+    },
+    [pending, kind, refMap, answer, blocks, incoming, pendingBlocker],
+  );
+
+  const marks = useMemo<CardMarks>(() => {
+    if (!onBoard) return NO_MARKS;
+    const actionable = new Set(refMap.keys());
+    if (kind === "blockers" && pendingBlocker) for (const id of incoming) actionable.add(id);
+    const attacking = new Set<string>(pending?.already_attacking ?? []);
+    if (kind === "blockers") for (const id of incoming) attacking.add(id);
+    return {
+      actionable,
+      selected: kind === "attackers" ? selected : pendingBlocker ? new Set([pendingBlocker]) : new Set(),
+      attacking,
+      blocks,
+    };
+  }, [onBoard, kind, refMap, pendingBlocker, incoming, pending, selected, blocks]);
+
+  const handlers = useMemo(() => ({ onTap, onHold: (c: BoardCard) => setSheet(c) }), [onTap]);
+
+  const ctx = prettyContext(pending?.context, youName);
+
+  const actionBar = pending && onBoard && (
+    <div className="action-bar">
+      <div className="action-text">
+        {ctx && <span className="action-ctx">{ctx}</span>}
+        {kind === "priority" && <span>{refMap.size ? "Tap a glowing card to play it." : "Nothing to play."}</span>}
+        {kind === "attackers" && <span>Tap creatures to attack{selected.size ? ` · ${selected.size} chosen` : ""}.</span>}
+        {kind === "blockers" && (
+          <span>
+            {pendingBlocker ? "Now tap the attacker it blocks." : "Tap a blocker, then the attacker."}
+            {blocks.size ? ` · ${blocks.size} assigned` : ""}
+          </span>
+        )}
+        {kind === "target" && <span>{pending.message.replace(/^\[[^\]]*\]\s*/, "")}</span>}
+        {kind === "mana" && <span>Tap a mana source.</span>}
+        {pending.note && <span className="muted"> {pending.note}</span>}
+        {pending.stack?.length ? <span className="muted"> · Stack: {pending.stack.join(", ")}</span> : null}
+      </div>
+      <div className="action-buttons">
+        {looseOptions.map((o) => (
+          <button key={o.id} title={o.detail} onClick={() => answer(o.id)}>{o.label}</button>
+        ))}
+        {kind === "attackers" && (
+          <>
+            {allOption && <button onClick={() => answer("atk:all")}>Everything</button>}
+            <button className="primary" disabled={!selected.size} onClick={() => answer(`atk:${[...selected].join(",")}`)}>
+              Attack{selected.size ? ` with ${selected.size}` : ""}
+            </button>
+          </>
+        )}
+        {kind === "blockers" && (
+          <button
+            className="primary"
+            disabled={!blocks.size}
+            onClick={() => answer(`blk:${[...blocks].map(([b, a]) => `${b}:${a}`).join(",")}`)}
+          >
+            Declare {blocks.size || ""} block{blocks.size === 1 ? "" : "s"}
+          </button>
+        )}
+        {passOption && (
+          <button className={kind === "priority" ? "primary" : ""} onClick={() => answer("no")}>
+            {kind === "target" || kind === "mana" ? "Cancel" : passOption.label.replace(" / decline", "")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const buttonPanel = pending && !onBoard && (
+    <div className="decision">
+      {ctx && <div className="action-ctx">{ctx}</div>}
+      <div className="decision-message">{pending.message.replace(/^\[[^\]]*\]\s*/, "")}</div>
+      <div className="decision-options">
+        {pending.options.map((o) => (
+          <button key={o.id} title={o.detail} onClick={() => answer(o.id)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
   return (
     <div className={`game ${showLog ? "" : "log-hidden"}`}>
@@ -103,21 +305,22 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
             <p className="muted">Setting up a rules-enforced game — about 20 seconds.</p>
           </div>
         ) : (
-          <Board events={events} images={imageFor} />
+          <Board
+            events={events}
+            images={imageFor}
+            marks={marks}
+            handlers={handlers}
+            targetablePlayers={new Set(playerTargets.keys())}
+            onTargetPlayer={(name) => {
+              const opt = playerTargets.get(name);
+              if (opt) answer(opt.id);
+            }}
+          />
         )}
 
-        {pending && (
-          <div className="decision">
-            <div className="decision-message">{pending.message}</div>
-            <div className="decision-options">
-              {pending.options.map((o) => (
-                <button key={o.id} title={o.detail} onClick={() => sendDecision(pending.request_id, o.id)}>
-                  {o.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {actionBar}
+        {buttonPanel}
+        {!pending && !status && !finished && <div className="waiting-bar muted">Waiting for the opponent…</div>}
         {finished && <div className="finished">Game over. <button onClick={onExit}>Back to lobby</button></div>}
       </section>
 
@@ -130,6 +333,8 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
           })}
         </ol>
       </section>
+
+      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} onClose={() => setSheet(null)} />}
     </div>
   );
 }

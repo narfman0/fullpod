@@ -50,6 +50,11 @@ export async function createGame(config: Record<string, unknown> = {}): Promise<
   return body.game_id;
 }
 
+/** Leave = stop: the server kills the AI pilot and engine processes for this game. */
+export async function abortGame(gameId: string): Promise<void> {
+  await fetch(`/api/games/${gameId}`, { method: "DELETE" });
+}
+
 export type ConnectionState = "connecting" | "open" | "closed";
 
 /** Subscribe to a game's event stream; returns events, connection state, and a sender. */

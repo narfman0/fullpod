@@ -91,6 +91,7 @@ h1 { color: var(--accent); }
 .card-img, .card-fallback { border-radius: 6px; display: block; }
 .card-small { width: 68px; height: 95px; }
 .card-normal { width: 104px; height: 145px; }
+.card-large { width: min(60vw, 260px); height: auto; aspect-ratio: 488 / 680; flex: none; }
 .card-fallback { background: var(--surface-2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px; }
 .card-fallback span { font-size: 0.65rem; color: var(--muted); overflow: hidden; }
 
@@ -121,11 +122,54 @@ h1 { color: var(--accent); }
 .zone-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 6px 0 4px; }
 .card-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .zone-empty { color: var(--line); }
-.bcard { position: relative; }
+.bcard { position: relative; border-radius: 6px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform 0.12s, box-shadow 0.12s; }
 .bcard.tapped { transform: rotate(8deg); }
+.bcard.sick .card-img { filter: saturate(0.75); }
 .pt { position: absolute; right: 2px; bottom: 2px; background: rgba(0,0,0,0.7); border-radius: 4px; padding: 0 4px; font-size: 0.72rem; }
+.ctr { position: absolute; left: 2px; top: 2px; background: var(--accent); color: #221c0c; border-radius: 99px; min-width: 18px; text-align: center; font-size: 0.7rem; font-weight: 700; padding: 0 4px; }
+.atk-badge, .blk-badge { position: absolute; left: 2px; bottom: 2px; background: rgba(0,0,0,0.75); border-radius: 4px; padding: 0 4px; font-size: 0.8rem; }
+.atk-badge { color: var(--bad); }
+.blk-badge { color: var(--good); }
+/* Interaction states come from the pending decision's option refs (engine-enumerated), never from client rules. */
+.bcard.actionable { cursor: pointer; box-shadow: 0 0 0 2px var(--accent), 0 0 14px 2px rgba(210, 178, 94, 0.55); }
+.bcard.actionable:active { transform: scale(0.96); }
+.bcard.actionable.tapped:active { transform: rotate(8deg) scale(0.96); }
+.bcard.selected { box-shadow: 0 0 0 3px var(--good), 0 0 16px 3px rgba(124, 186, 141, 0.6); transform: translateY(-6px); }
+.bcard.attacking { box-shadow: 0 0 0 2px var(--bad); }
+.bcard.attacking.actionable { box-shadow: 0 0 0 2px var(--bad), 0 0 14px 2px rgba(217, 127, 114, 0.6); }
+.bcard.blocking { box-shadow: 0 0 0 3px var(--good); }
+@keyframes glow { 0%, 100% { box-shadow: 0 0 0 2px var(--accent), 0 0 10px 1px rgba(210,178,94,0.35); } 50% { box-shadow: 0 0 0 2px var(--accent-ink), 0 0 18px 4px rgba(210,178,94,0.7); } }
+.bcard.actionable:not(.selected):not(.attacking):not(.blocking) { animation: glow 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .bcard.actionable { animation: none !important; } }
+.player-strip.targetable { border-color: var(--accent); cursor: pointer; }
+.player-strip.targetable .player-info { animation: glow 1.6s ease-in-out infinite; border-radius: 8px; padding: 2px 6px; margin: -2px -6px 6px; }
+.target-badge { border-color: var(--accent-ink); }
 
 .decision { background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 14px 16px; position: sticky; bottom: 0; margin-top: auto; }
+.action-ctx { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-ink); margin-right: 8px; }
+.decision .action-ctx { display: block; margin-bottom: 4px; }
+
+/* Slim sticky bar for on-board decisions: the cards are the controls. */
+.action-bar { position: sticky; bottom: 0; margin-top: auto; background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.action-text { flex: 1 1 200px; font-size: 0.9rem; }
+.action-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.waiting-bar { margin-top: auto; text-align: center; font-size: 0.85rem; padding: 6px; }
+
+/* Press-and-hold card reader */
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 0 0; width: min(100%, 720px); max-height: 88vh; max-height: 88dvh; display: flex; flex-direction: column; padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); }
+.sheet-grip { width: 40px; height: 4px; border-radius: 99px; background: var(--line); margin: 0 auto 10px; }
+.sheet-body { display: flex; gap: 16px; overflow-y: auto; }
+.sheet-text { flex: 1; min-width: 0; }
+.sheet-title { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.sheet-name { font-weight: 600; font-size: 1.05rem; }
+.sheet-cost { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sheet-type { font-size: 0.85rem; margin-bottom: 6px; }
+.sheet-pt { color: var(--accent-ink); font-weight: 600; }
+.sheet-flags { font-size: 0.8rem; color: var(--bad); margin-top: 2px; }
+.sheet-rules { margin-top: 8px; font-size: 0.9rem; }
+.sheet-rules p { margin: 0 0 6px; }
+.sheet-close { margin-top: 10px; align-self: stretch; }
 .decision-message { margin-bottom: 10px; }
 .decision-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .finished { color: var(--accent-ink); display: flex; gap: 10px; align-items: center; }
@@ -188,4 +232,10 @@ h1 { color: var(--accent); }
   .decision { padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); margin: auto -12px -12px; border-radius: 10px 10px 0 0; }
   .decision-options button { flex: 1 1 calc(50% - 8px); }
   .setup { margin: 8vh auto; }
+  .action-bar { margin: auto -12px -12px; border-radius: 10px 10px 0 0; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .action-buttons { margin-left: 0; width: 100%; }
+  .action-buttons button { flex: 1 1 auto; }
+  .sheet-body { flex-direction: column; align-items: center; }
+  .card-large { width: min(70vw, 300px); }
+  .sheet-text { width: 100%; }
 }
