@@ -17,7 +17,7 @@ def _game(tmp_path):
 
 
 async def test_drain_forwards_game_end_with_display_names(tmp_path):
-    game, stream = _game(tmp_path)
+    game, _ = _game(tmp_path)
     (tmp_path / "server_game_events.jsonl").write_text(
         json.dumps({"seq": 1, "type": "game_action", "message": "AI-1 has lost the game."}) + "\n"
         + json.dumps({"seq": 2, "type": "game_end", "winner": "You-1", "life_totals": {"You-1": 38, "AI-1": 13}}) + "\n"
@@ -36,7 +36,7 @@ async def test_drain_forwards_game_end_with_display_names(tmp_path):
 
 
 async def test_bridge_fallback_when_engine_never_wrote_game_end(tmp_path):
-    game, stream = _game(tmp_path)
+    game, _ = _game(tmp_path)
     await game._emit_finished_from_bridge({"game_over": True, "winner": "You-1"})
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     assert events[-1]["type"] == "game.finished" and events[-1]["data"] == {"result": "Winner: You", "source": "bridge"}
