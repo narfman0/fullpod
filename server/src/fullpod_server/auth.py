@@ -1,0 +1,349 @@
+"""Accounts, sessions, magic links, allowlist (design: docs/soft-launch-auth.md).
+
+Modes (`FULLPOD_AUTH`):
+  off (default) — the LAN behaviour: one implicit owner account; every request
+                  is the owner. A per-browser `fp_anon` cookie still gives each
+                  phone a distinct *client id* for tables/pods.
+  on            — hosted: `/api/*` needs a signed `fp_session` cookie minted by
+                  a magic link (`POST /api/auth/request` → `GET /auth/verify`).
+
+Everything is stdlib: HMAC-SHA256 signatures with `FULLPOD_SECRET` (generated
+into `$FULLPOD_HOME/secret` when unset), tokens stored hashed in the document
+store, senders `paste` (link goes to the log + the owner's admin page) or
+`resend` (HTTP API).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import os
+import secrets
+import threading
+import time
+import urllib.request
+from dataclasses import dataclass
+
+from fullpod_server.paths import home
+from fullpod_server.storage import DocumentStore, default_store
+
+logger = logging.getLogger(__name__)
+
+USERS = "users"
+AUTH = "auth"  # docs: allowlist, tokens, pending
+REQUESTS_LOG = "access_requests"
+SESSION_COOKIE = "fp_session"
+ANON_COOKIE = "fp_anon"
+SESSION_DAYS = 90
+TOKEN_MINUTES = 15
+OWNER_ID = "owner"
+
+
+def auth_enabled() -> bool:
+    return os.environ.get("FULLPOD_AUTH", "off").strip().lower() in ("on", "1", "true", "yes")
+
+
+def owner_email() -> str:
+    return os.environ.get("FULLPOD_OWNER_EMAIL", "").strip().lower()
+
+
+def maintenance() -> bool:
+    return os.environ.get("FULLPOD_MAINTENANCE", "0").strip().lower() in ("1", "on", "true", "yes")
+
+
+@dataclass(frozen=True)
+class Identity:
+    user_id: str
+    name: str
+    role: str  # owner | friend
+    email: str = ""
+    client_id: str = ""  # per-browser id (anon cookie); seats at tables hang off this
+
+    @property
+    def is_owner(self) -> bool:
+        return self.role == "owner"
+
+
+# ---------- signing ----------
+
+_SECRET: bytes | None = None
+_SECRET_LOCK = threading.Lock()
+
+
+def secret() -> bytes:
+    global _SECRET
+    if _SECRET is not None:
+        return _SECRET
+    with _SECRET_LOCK:
+        if _SECRET is None:
+            env = os.environ.get("FULLPOD_SECRET")
+            if env:
+                _SECRET = env.encode()
+            else:
+                path = home() / "secret"
+                if not path.exists():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(secrets.token_urlsafe(48))
+                    path.chmod(0o600)
+                _SECRET = path.read_text().strip().encode()
+    return _SECRET
+
+
+def reset_secret_cache() -> None:
+    global _SECRET
+    _SECRET = None
+
+
+def sign(payload: str) -> str:
+    return hmac.new(secret(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def make_cookie(user_id: str, days: int = SESSION_DAYS, now: float | None = None) -> str:
+    exp = int((now or time.time()) + days * 86400)
+    payload = f"{user_id}.{exp}"
+    return f"{payload}.{sign(payload)}"
+
+
+def read_cookie(value: str | None, now: float | None = None) -> str | None:
+    """user_id from a session cookie, or None if missing/forged/expired."""
+    if not value or value.count(".") != 2:
+        return None
+    user_id, exp, sig = value.split(".")
+    if not hmac.compare_digest(sig, sign(f"{user_id}.{exp}")):
+        return None
+    if int(exp) < (now or time.time()):
+        return None
+    return user_id
+
+
+def make_anon_cookie() -> str:
+    cid = secrets.token_urlsafe(12)
+    return f"{cid}.{sign('anon.' + cid)}"
+
+
+def read_anon_cookie(value: str | None) -> str | None:
+    if not value or value.count(".") != 1:
+        return None
+    cid, sig = value.split(".")
+    return cid if hmac.compare_digest(sig, sign("anon." + cid)) else None
+
+
+# ---------- users ----------
+
+
+class UserStore:
+    def __init__(self, store: DocumentStore | None = None):
+        self.store = store or default_store()
+
+    def get(self, user_id: str) -> dict | None:
+        return self.store.get(USERS, user_id)
+
+    def by_email(self, email: str) -> dict | None:
+        email = email.strip().lower()
+        return next((u for u in self.store.list(USERS) if u.get("email") == email), None)
+
+    def list(self) -> list[dict]:
+        return sorted(self.store.list(USERS), key=lambda u: u.get("created") or 0)
+
+    def upsert_by_email(self, email: str, *, role: str | None = None) -> dict:
+        email = email.strip().lower()
+        user = self.by_email(email)
+        if user is None:
+            user = {
+                "user_id": OWNER_ID if email and email == owner_email() else secrets.token_hex(6),
+                "email": email,
+                "name": email.split("@")[0][:24],
+                "role": role or ("owner" if email == owner_email() else "friend"),
+                "created": time.time(),
+            }
+        user["last_seen"] = time.time()
+        if role:
+            user["role"] = role
+        self.store.put(USERS, user["user_id"], user)
+        return user
+
+    def ensure_owner(self) -> dict:
+        """The implicit owner account (auth off, and the owner's row when on)."""
+        user = self.get(OWNER_ID)
+        if user is None:
+            user = {"user_id": OWNER_ID, "email": owner_email(), "name": "", "role": "owner", "created": time.time()}
+            self.store.put(USERS, OWNER_ID, user)
+        elif owner_email() and user.get("email") != owner_email():
+            user["email"] = owner_email()
+            self.store.put(USERS, OWNER_ID, user)
+        return user
+
+    def rename(self, user_id: str, name: str) -> dict | None:
+        user = self.get(user_id)
+        if user is None:
+            return None
+        user["name"] = name.strip()[:24].strip()
+        self.store.put(USERS, user_id, user)
+        return user
+
+    def touch(self, user_id: str) -> None:
+        user = self.get(user_id)
+        if user and time.time() - float(user.get("last_seen") or 0) > 600:
+            user["last_seen"] = time.time()
+            self.store.put(USERS, user_id, user)
+
+
+# ---------- allowlist ----------
+
+
+class Allowlist:
+    def __init__(self, store: DocumentStore | None = None):
+        self.store = store or default_store()
+
+    def _doc(self) -> list[str]:
+        doc = self.store.get(AUTH, "allowlist") or {}
+        return [e for e in doc.get("emails", []) if e]
+
+    def emails(self) -> list[str]:
+        env = [e.strip().lower() for e in os.environ.get("FULLPOD_ALLOWLIST", "").split(",") if e.strip()]
+        return sorted(set(env) | set(self._doc()) | ({owner_email()} if owner_email() else set()))
+
+    def allows(self, email: str) -> bool:
+        return email.strip().lower() in self.emails()
+
+    def add(self, email: str) -> list[str]:
+        emails = set(self._doc()) | {email.strip().lower()}
+        self.store.put(AUTH, "allowlist", {"emails": sorted(emails)})
+        return self.emails()
+
+    def remove(self, email: str) -> list[str]:
+        emails = set(self._doc()) - {email.strip().lower()}
+        self.store.put(AUTH, "allowlist", {"emails": sorted(emails)})
+        return self.emails()
+
+
+# ---------- magic links ----------
+
+
+class MagicLinks:
+    """Single-use, 15-minute tokens stored hashed; the sender decides delivery."""
+
+    def __init__(self, store: DocumentStore | None = None, sender: Sender | None = None):
+        self.store = store or default_store()
+        self.sender = sender or make_sender(self.store)
+        self._rate: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def _limited(self, key: str, limit: int, window: float) -> bool:
+        now = time.time()
+        with self._lock:
+            hits = [t for t in self._rate.get(key, []) if now - t < window]
+            self._rate[key] = hits
+            if len(hits) >= limit:
+                return True
+            hits.append(now)
+            return False
+
+    def request(self, email: str, ip: str, public_url: str, allowlist: Allowlist) -> dict:
+        """Always returns ok (no account enumeration); side effects only for allowlisted mail."""
+        email = email.strip().lower()
+        if not email or "@" not in email:
+            return {"ok": True}
+        if self._limited(f"email:{email}", 3, 15 * 60) or self._limited(f"ip:{ip}", 20, 3600):
+            return {"ok": True, "limited": True}
+        if not allowlist.allows(email):
+            self.store.append(REQUESTS_LOG, {"email": email, "ip": ip, "ts": time.time()})
+            return {"ok": True}
+        raw = secrets.token_urlsafe(32)
+        self.store.put(AUTH, f"token:{_h(raw)}", {"email": email, "expires": time.time() + TOKEN_MINUTES * 60, "used": False, "created": time.time()})
+        link = f"{public_url.rstrip('/')}/auth/verify?token={raw}"
+        self.sender.send(email, link)
+        return {"ok": True, "sent": self.sender.kind}
+
+    def verify(self, raw: str) -> str | None:
+        """Email for a valid token (burning it), else None."""
+        if not raw:
+            return None
+        key = f"token:{_h(raw)}"
+        doc = self.store.get(AUTH, key)
+        if not doc or doc.get("used") or float(doc.get("expires", 0)) < time.time():
+            return None
+        self.store.put(AUTH, key, {**doc, "used": True, "used_at": time.time()})
+        return doc["email"]
+
+
+def _h(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+class Sender:
+    kind = "none"
+
+    def send(self, email: str, link: str) -> None:  # pragma: no cover - interface
+        raise NotImplementedError
+
+
+class PasteSender(Sender):
+    """No mail provider: the link is logged and listed on the owner's admin page."""
+
+    kind = "paste"
+
+    def __init__(self, store: DocumentStore):
+        self.store = store
+
+    def send(self, email: str, link: str) -> None:
+        logger.warning("MAGIC LINK for %s: %s", email, link)
+        doc = self.store.get(AUTH, "pending") or {"links": []}
+        links = [x for x in doc["links"] if time.time() - x["ts"] < TOKEN_MINUTES * 60 and x["email"] != email]
+        links.append({"email": email, "link": link, "ts": time.time()})
+        self.store.put(AUTH, "pending", {"links": links})
+
+    def pending(self) -> list[dict]:
+        doc = self.store.get(AUTH, "pending") or {"links": []}
+        return [x for x in doc["links"] if time.time() - x["ts"] < TOKEN_MINUTES * 60]
+
+
+class ResendSender(Sender):
+    kind = "resend"
+
+    def __init__(self, api_key: str, sender: str, post=None):
+        self.api_key = api_key
+        self.sender = sender
+        self.post = post or self._post
+
+    def send(self, email: str, link: str) -> None:
+        self.post(
+            {
+                "from": self.sender,
+                "to": [email],
+                "subject": "Your Full Pod sign-in link",
+                "text": f"Tap to sign in (valid {TOKEN_MINUTES} minutes):\n\n{link}\n\nIf you didn't ask for this, ignore it.",
+            }
+        )
+
+    def _post(self, body: dict) -> None:
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
+            assert r.status < 300, f"resend: HTTP {r.status}"
+
+
+def make_sender(store: DocumentStore) -> Sender:
+    mode = os.environ.get("FULLPOD_MAIL", "paste").lower()
+    if mode == "resend":
+        key = os.environ.get("RESEND_API_KEY", "")
+        assert key, "FULLPOD_MAIL=resend needs RESEND_API_KEY"
+        return ResendSender(key, os.environ.get("FULLPOD_MAIL_FROM", "Full Pod <login@fullpod.local>"))
+    return PasteSender(store)
+
+
+# ---------- per-user budgets ----------
+
+
+def user_budgets() -> tuple[float | None, float | None]:
+    def f(var: str, default: str) -> float | None:
+        v = os.environ.get(var, default).strip()
+        return float(v) if v and v.lower() != "none" else None
+
+    return f("FULLPOD_USER_DAILY_BUDGET_USD", "2"), f("FULLPOD_USER_MONTHLY_BUDGET_USD", "20")

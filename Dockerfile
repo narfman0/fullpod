@@ -35,13 +35,6 @@ RUN --mount=type=cache,target=/root/.m2 \
       | tr ':' '\n' | grep '^/root/.m2/' | grep -v '/org/mage/mage-sets/' | sort -u \
       | while read -r j; do d="/opt/m2/${j#/root/.m2/}"; mkdir -p "$(dirname "$d")"; cp "$j" "$d"; done \
  && sed -i 's#/root/.m2/#/opt/m2/#g' Mage.Server/target/classpath.txt Mage.Client.Observer/target/classpath.txt Mage.Client.Bridge/target/classpath.txt
-# Pre-warm the server's H2 card database (a minute of import on first boot
-# otherwise) by booting it once until it listens, then stopping it.
-RUN cd Mage.Server \
- && (java --add-opens=java.base/java.io=ALL-UNNAMED -Xmx1024m -cp "target/classes:$(cat target/classpath.txt)" mage.server.Main & echo $! > /tmp/srv.pid; \
-     for i in $(seq 1 240); do (exec 3<>/dev/tcp/127.0.0.1/17171) 2>/dev/null && break; sleep 1; done; \
-     kill "$(cat /tmp/srv.pid)"; sleep 3; kill -9 "$(cat /tmp/srv.pid)" 2>/dev/null; true) \
- && ls -la db/ && test -s db/cards.h2.mv.db
 # Seed assets the server would otherwise derive from sources, then drop the
 # sources, jars and tests: the runtime needs target/classes + config + data.
 RUN mkdir -p /opt/fullpod/seed \
@@ -70,6 +63,12 @@ COPY server/pyproject.toml server/uv.lock server/README.md /opt/fullpod/server/
 COPY server/src /opt/fullpod/server/src
 RUN cd server && uv sync --frozen --no-dev --extra postgres -q
 COPY --from=web /w/dist /opt/fullpod/web/dist
+# Pre-warm the engine's H2 card database with our own launcher (reactor
+# classes on the classpath, a free port, Xvfb): otherwise every cold start
+# pays ~a minute of card import. The DB lands in Mage.Server/db inside the
+# image; the throwaway FULLPOD_HOME is discarded.
+RUN FULLPOD_HOME=/tmp/seedhome FULLPOD_WARM_POOL=0 server/.venv/bin/python -m fullpod_server.prewarm \
+ && rm -rf /tmp/seedhome
 # Card index from Scryfall's oracle bulk file (built once here, read-only at runtime).
 RUN url="$(curl -fsS https://api.scryfall.com/bulk-data | python3 -c 'import json,sys; print(next(d["download_uri"] for d in json.load(sys.stdin)["data"] if d["type"]=="oracle_cards"))')" \
  && curl -fsSL "$url" -o /tmp/oracle.json \

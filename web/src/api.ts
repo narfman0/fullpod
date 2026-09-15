@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, GameSummary, Precon, Printing, ServerMessage, ServerStatus, UsageSummary } from "./types";
+import type { AdminUser, AIDeckSummary, Card, Deck, DeckSummary, GameEvent, GameSummary, Me, Precon, Printing, ServerMessage, ServerStatus, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -47,6 +47,36 @@ export async function deleteDeck(deckId: string): Promise<void> {
 export async function listGames(limit = 20): Promise<GameSummary[]> {
   return (await jsonOrThrow(await fetch(`/api/games?limit=${limit}`))).games;
 }
+
+export class AuthRequired extends Error {}
+
+export async function getMe(): Promise<Me | null> {
+  const r = await fetch("/api/me");
+  if (r.status === 401) return null;
+  return jsonOrThrow(r);
+}
+
+export async function renameMe(name: string): Promise<void> {
+  await jsonOrThrow(await fetch("/api/me", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }));
+}
+
+export async function requestLink(email: string): Promise<{ ok: boolean; sent?: string; limited?: boolean }> {
+  return jsonOrThrow(await fetch("/api/auth/request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }));
+}
+
+export async function logout(): Promise<void> {
+  await fetch("/api/auth/logout", { method: "POST" });
+}
+
+export const admin = {
+  allowlist: async (): Promise<string[]> => (await jsonOrThrow(await fetch("/api/admin/allowlist"))).emails,
+  allow: async (email: string): Promise<string[]> =>
+    (await jsonOrThrow(await fetch("/api/admin/allowlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }))).emails,
+  disallow: async (email: string): Promise<string[]> => (await jsonOrThrow(await fetch(`/api/admin/allowlist/${encodeURIComponent(email)}`, { method: "DELETE" }))).emails,
+  pending: async (): Promise<{ links: { email: string; link: string; ts: number }[]; sender: string }> => jsonOrThrow(await fetch("/api/admin/pending-links")),
+  users: async (): Promise<AdminUser[]> => (await jsonOrThrow(await fetch("/api/admin/users"))).users,
+  requests: async (): Promise<{ email: string; ip: string; ts: number }[]> => (await jsonOrThrow(await fetch("/api/admin/requests"))).requests,
+};
 
 export async function getStatus(): Promise<ServerStatus> {
   return jsonOrThrow(await fetch("/api/status"));

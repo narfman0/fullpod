@@ -157,6 +157,21 @@ class UsageLedger:
             "budget_warning": self.daily_budget_usd is not None and today >= 0.8 * self.daily_budget_usd,
         }
 
+    def user_summary(self, user_id: str, now: float | None = None) -> dict:
+        now = now or time.time()
+        day = datetime.fromtimestamp(now, UTC).date()
+        today = month = 0.0
+        for r in self.rows():
+            if (r.get("user") or "anon") != user_id:
+                continue
+            d = datetime.fromtimestamp(r["ts"], UTC).date()
+            usd = float(r.get("usd") or 0)
+            if d == day:
+                today += usd
+            if (d.year, d.month) == (day.year, day.month):
+                month += usd
+        return {"today_usd": round(today, 4), "month_usd": round(month, 4)}
+
     def over_budget(self) -> bool:
         return bool(self.summary()["over_budget"])
 

@@ -190,6 +190,30 @@ export interface BoardPlayer {
 
 export interface Features {
   llm: boolean;
+  auth?: boolean;
+  maintenance?: boolean;
+}
+
+export interface Me {
+  user_id: string;
+  name: string;
+  role: "owner" | "friend";
+  email: string;
+  client_id: string;
+  auth: boolean;
+  budget: null | { daily_usd: number | null; monthly_usd: number | null; today_usd: number; month_usd: number };
+}
+
+export interface AdminUser {
+  user_id: string;
+  email: string;
+  name: string;
+  role: string;
+  created: number;
+  last_seen?: number;
+  total_usd: number;
+  today_usd: number;
+  month_usd: number;
 }
 
 export interface ServerStatus {

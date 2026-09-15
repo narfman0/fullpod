@@ -216,7 +216,22 @@ fullpod.gg looks like before the pods task needs it.
   machine with a volume → secrets/health/logging → auto-stop → split
   web/engine when needed.
 
-## Private soft launch — DESIGNED (2026-09-15), see docs/soft-launch-auth.md
+## Private soft launch — ACCOUNTS + MAGIC LINKS + ALLOWLIST + BUDGETS DONE (2026-09-15)
+Shipped (`auth.py`, docs/soft-launch-auth.md): `FULLPOD_AUTH=on` gates
+`/api/*` (+ the game websocket) on an HMAC `fp_session` cookie; magic links
+(`POST /api/auth/request` → `GET /auth/verify`, 15-min single-use hashed
+tokens, rate-limited) via the `paste` sender (link in the log + owner admin
+page) or `resend` (`FULLPOD_MAIL=resend`, `RESEND_API_KEY`,
+`FULLPOD_MAIL_FROM`); allowlist = `FULLPOD_ALLOWLIST` ∪ owner-managed list;
+`FULLPOD_OWNER_EMAIL` is the owner. Decks/games are per account (legacy →
+owner); per-user budgets `FULLPOD_USER_DAILY_BUDGET_USD` (2) /
+`_MONTHLY_` (20) return 402 for LLM games/generation only; owner uncapped;
+`FULLPOD_MAINTENANCE=1` pauses new games. Client: Login screen, account bar
+(sign out), owner Admin page (`#admin`: pending links, allowlist, people +
+spend, access requests), personal budget pill. Auth off = today's LAN
+behaviour (implicit owner) + a per-browser `fp_anon` client id for pods.
+Remaining: deploy + invites (blocked on hosting), Resend once a domain exists.
+
 Magic links with a paste-link sender (no email provider needed to start),
 HMAC cookie sessions, allowlist, per-user budgets. Original notes follow.
 Goal: a hosted fullpod.gg (see the Fly deployment task) that only people on

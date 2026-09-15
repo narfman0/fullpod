@@ -1,0 +1,117 @@
+import { useEffect, useState } from "react";
+import { admin } from "./api";
+import type { AdminUser } from "./types";
+
+/** Owner-only: allowlist, pending magic links (paste sender), per-user spend, access requests. */
+export function Admin({ onClose }: { onClose: () => void }) {
+  const [emails, setEmails] = useState<string[]>([]);
+  const [newEmail, setNewEmail] = useState("");
+  const [pending, setPending] = useState<{ email: string; link: string; ts: number }[]>([]);
+  const [sender, setSender] = useState("");
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [requests, setRequests] = useState<{ email: string; ip: string; ts: number }[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = () =>
+    Promise.all([
+      admin.allowlist().then(setEmails),
+      admin.pending().then((p) => {
+        setPending(p.links);
+        setSender(p.sender);
+      }),
+      admin.users().then(setUsers),
+      admin.requests().then(setRequests),
+    ]).catch((e) => setError(String(e)));
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(refresh, 15000);
+    return () => clearInterval(t);
+  }, []);
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      window.prompt("Copy this link:", text);
+    }
+  };
+
+  return (
+    <main className="lobby admin">
+      <div className="lobby-head">
+        <button className="link" onClick={onClose}>← Lobby</button>
+        <h1>Admin</h1>
+        {error && <div className="gen-error">{error}</div>}
+      </div>
+
+      <h2 className="decks-title">Pending sign-in links {sender ? `· sender: ${sender}` : ""}</h2>
+      {pending.length === 0 && <p className="muted">None. When someone on the list asks to sign in, their link shows up here for 15 minutes.</p>}
+      <ul className="recent-games">
+        {pending.map((p) => (
+          <li key={p.link} className="recent-game">
+            <div className="recent-seats">{p.email}</div>
+            <div className="recent-meta muted">
+              {Math.max(0, Math.round((p.ts + 15 * 60 - Date.now() / 1000) / 60))} min left ·{" "}
+              <button className="link" onClick={() => copy(p.link)}>copy link</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <h2 className="decks-title">Allowlist · {emails.length}</h2>
+      <form
+        className="gen-box"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!newEmail.trim()) return;
+          setEmails(await admin.allow(newEmail.trim()));
+          setNewEmail("");
+        }}
+      >
+        <input type="email" placeholder="friend@example.com" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
+        <button className="primary" disabled={!newEmail.trim()}>Invite</button>
+      </form>
+      <ul className="recent-games">
+        {emails.map((e) => (
+          <li key={e} className="recent-game admin-row">
+            <span>{e}</span>
+            <button className="x" title="Remove from the allowlist" onClick={async () => setEmails(await admin.disallow(e))}>×</button>
+          </li>
+        ))}
+      </ul>
+
+      <h2 className="decks-title">People · {users.length}</h2>
+      <div className="table-scroll">
+        <table className="admin-table">
+          <thead>
+            <tr><th>name</th><th>email</th><th>role</th><th>today</th><th>month</th><th>all time</th><th>last seen</th></tr>
+          </thead>
+          <tbody>
+            {users.map((u) => (
+              <tr key={u.user_id}>
+                <td>{u.name || <span className="muted">—</span>}</td>
+                <td>{u.email || <span className="muted">—</span>}</td>
+                <td>{u.role}</td>
+                <td>${u.today_usd.toFixed(2)}</td>
+                <td>${u.month_usd.toFixed(2)}</td>
+                <td>${u.total_usd.toFixed(2)}</td>
+                <td>{u.last_seen ? new Date(u.last_seen * 1000).toLocaleString() : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 className="decks-title">Access requests · {requests.length}</h2>
+      {requests.length === 0 && <p className="muted">Nobody outside the list has asked to sign in.</p>}
+      <ul className="recent-games">
+        {[...requests].reverse().slice(0, 50).map((r, i) => (
+          <li key={i} className="recent-game admin-row">
+            <span>{r.email} <span className="muted">· {new Date(r.ts * 1000).toLocaleString()}</span></span>
+            <button onClick={async () => setEmails(await admin.allow(r.email))}>Invite</button>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}

@@ -68,6 +68,7 @@ class Deck:
     mainboard: list[DeckCard] = field(default_factory=list)
     commanders: list[str] = field(default_factory=list)
     deck_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    user_id: str | None = None  # owner account; None = the implicit owner (legacy decks)
 
     def card_count(self) -> int:
         return sum(c.count for c in self.mainboard) + len(self.commanders)
@@ -79,6 +80,7 @@ class Deck:
             "commanders": self.commanders,
             "mainboard": [c.to_dict() for c in self.mainboard],
             "card_count": self.card_count(),
+            "user_id": self.user_id,
         }
 
     @staticmethod
@@ -88,6 +90,7 @@ class Deck:
             deck_id=data.get("deck_id", uuid.uuid4().hex[:12]),
             commanders=list(data.get("commanders", [])),
             mainboard=[DeckCard.from_dict(c) for c in data.get("mainboard", [])],
+            user_id=data.get("user_id"),
         )
 
 
@@ -244,11 +247,14 @@ class DeckStore:
         data = self.store.get(COLLECTION, deck_id)
         return Deck.from_dict(data) if data else None
 
-    def list(self, index: CardIndex | None = None) -> list[dict]:
-        """Lobby summaries. With a card index, adds colour identity and the
-        bracket estimate (cached per `updated` stamp — the estimate walks 100 cards)."""
+    def list(self, index: CardIndex | None = None, user_id: str | None = None) -> list[dict]:
+        """Lobby summaries, optionally only one account's decks (decks with no
+        user_id belong to the implicit owner). With a card index, adds colour
+        identity and the bracket estimate (cached per `updated` stamp)."""
         out = []
         for data in self.store.list(COLLECTION):
+            if user_id is not None and (data.get("user_id") or "owner") != user_id:
+                continue
             row = {"deck_id": data["deck_id"], "name": data["name"], "card_count": data.get("card_count", 0), "commanders": data.get("commanders", [])}
             if index is not None:
                 stamp = float(data.get("updated") or 0)

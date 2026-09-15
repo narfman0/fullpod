@@ -64,6 +64,7 @@ def summarize_game(game_dir: Path) -> dict | None:
         "started": started,
         "ended": ended,
         "format": created.get("format"),
+        "owner": created.get("owner"),
         "seats": list(seats.values()),
         "turns": turns,
         "finished": finished is not None,
@@ -75,7 +76,7 @@ def summarize_game(game_dir: Path) -> dict | None:
     return dict(summary)
 
 
-def list_games(data_dir: Path, limit: int = 20, live_ids: set[str] | None = None) -> list[dict]:
+def list_games(data_dir: Path, limit: int = 20, live_ids: set[str] | None = None, owner: str | None = None) -> list[dict]:
     """Newest first. `live_ids` marks games the server still holds in memory;
     an unfinished game that is not live died with a previous server process."""
     if not data_dir.exists():
@@ -86,7 +87,7 @@ def list_games(data_dir: Path, limit: int = 20, live_ids: set[str] | None = None
         if len(out) >= limit:
             break
         s = summarize_game(d)
-        if s is None:
+        if s is None or (owner is not None and (s.get("owner") or "owner") != owner):
             continue
         s["live"] = d.name in (live_ids or set()) and not s["finished"]
         if not s["finished"] and not s["live"]:

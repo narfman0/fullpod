@@ -163,6 +163,7 @@ class XMageGame:
     ai_seats: list[AISeat] = field(default_factory=list)
     # Human display name (lobby setting); the seat id stays "You".
     player_name: str | None = None
+    owner: str | None = None  # account the game (and its spend) belongs to
     # Warm pool (pre-started observer + human bridge); None = spawn cold.
     pool: object | None = None
     procs: list[asyncio.subprocess.Process] = field(default_factory=list)
@@ -279,6 +280,7 @@ class XMageGame:
                 "format": "Commander (1v1)" if n_players == 2 else f"Commander ({n_players} players)",
                 "seat_labels": seat_labels,
                 "display": dict(self._display),
+                "owner": self.owner,
             },
         )
         await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
@@ -542,7 +544,7 @@ class XMageGame:
                             input_tokens=max(0, int(u.get("prompt_tokens") or 0) - cached),
                             cache_read=cached,
                             output_tokens=int(u.get("completion_tokens") or 0),
-                            user=self.player_name,
+                            user=self.owner or self.player_name,
                             game_id=self.game_dir.name,
                             seat=seat.seat,
                         )

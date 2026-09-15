@@ -94,7 +94,7 @@ def test_create_game_with_unknown_deck_404(client):
 
 def test_status_and_llm_off_gating(client, monkeypatch):
     s = client.get("/api/status").json()
-    assert s["features"] == {"llm": True} and s["engine"] == "off" and s["games_running"] == 0
+    assert s["features"]["llm"] is True and s["features"]["auth"] is False and s["engine"] == "off" and s["games_running"] == 0
     assert client.get("/healthz").status_code == 200  # engine intentionally off → healthy
     monkeypatch.setenv("FULLPOD_LLM", "off")
     assert client.get("/api/status").json()["features"]["llm"] is False

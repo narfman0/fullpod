@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck } from "./api";
 import type { GameSetup } from "./NewGame";
-import type { AIDeckSummary, DeckSummary, Features, GameSummary, Precon, ServerStatus, UsageSummary } from "./types";
+import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, Precon, ServerStatus, UsageSummary } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
@@ -54,6 +54,9 @@ function when(ts: number | null): string {
 
 export function Lobby({
   features = { llm: true },
+  me = null,
+  onAdmin,
+  onLogout,
   playerName,
   setPlayerName,
   onNewGame,
@@ -61,6 +64,9 @@ export function Lobby({
   onNew,
 }: {
   features?: Features;
+  me?: Me | null;
+  onAdmin?: () => void;
+  onLogout?: () => void;
   playerName: string;
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
@@ -183,7 +189,12 @@ export function Lobby({
                 {status.engine === "warming" ? "Warming up the engine…" : "Engine is down"}
               </span>
             )}
-            {llm && usage && (
+            {llm && me?.budget && (
+              <span className="usage-pill" title="Your share of today's / this month's API spend">
+                you: ${me.budget.today_usd.toFixed(2)}{me.budget.daily_usd !== null ? ` of $${me.budget.daily_usd.toFixed(2)}` : ""} today
+              </span>
+            )}
+            {llm && usage && (me?.role ?? "owner") === "owner" && (
               <span
                 className={`usage-pill ${usage.over_budget ? "over" : usage.budget_warning ? "warn" : ""}`}
                 title={`month $${usage.month_usd.toFixed(2)} · all time $${usage.total_usd.toFixed(2)} · ${usage.calls} calls · ${Object.entries(usage.by_kind).map(([k, v]) => `${k} $${v.toFixed(2)}`).join(", ")}`}
@@ -364,6 +375,15 @@ export function Lobby({
           </div>
         </section>
       )}
+
+      {me && me.auth && (
+        <div className="account-bar">
+          <span>Signed in as {me.email || me.name || me.user_id}{me.role === "owner" ? " · owner" : ""}</span>
+          {me.role === "owner" && onAdmin && <button className="link" onClick={onAdmin}>Admin</button>}
+          {onLogout && <button className="link" onClick={onLogout}>Sign out</button>}
+        </div>
+      )}
+      {features.maintenance && <div className="engine-pill engine-down">Maintenance mode — new games are paused</div>}
     </main>
   );
 }

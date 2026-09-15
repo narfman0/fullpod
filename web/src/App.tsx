@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { abortGame, createGame, getStatus } from "./api";
-import type { Features } from "./types";
+import { abortGame, createGame, getMe, getStatus, logout, renameMe } from "./api";
+import { Admin } from "./Admin";
+import { Login } from "./Login";
+import type { Features, Me } from "./types";
 import { NewGame, setupToConfig, type GameSetup } from "./NewGame";
 import { Deckbuilder } from "./Deckbuilder";
 import { GameView } from "./GameView";
@@ -8,6 +10,7 @@ import { Lobby } from "./Lobby";
 
 type View =
   | { screen: "lobby" }
+  | { screen: "admin" }
   | { screen: "deckbuilder"; deckId: string | null }
   | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
 
@@ -19,9 +22,19 @@ export default function App() {
   const [wizard, setWizard] = useState<Wizard>(null);
   // Server feature switches (FULLPOD_LLM=off hides every LLM control).
   const [features, setFeatures] = useState<Features>({ llm: true });
+  // Account: null while loading, false when auth is on and we're signed out.
+  const [me, setMe] = useState<Me | null | false>(null);
   useEffect(() => {
     getStatus().then((s) => setFeatures(s.features)).catch(() => {});
+    getMe()
+      .then((m) => setMe(m ?? false))
+      .catch(() => setMe(false));
+    if (window.location.hash.startsWith("#admin")) setView({ screen: "admin" });
   }, []);
+  // With accounts on, the display name lives on the account, not the browser.
+  useEffect(() => {
+    if (me && me.auth && me.name) setPlayerName(me.name);
+  }, [me]);
   const [playerName, setPlayerName] = useState<string>(() => {
     try {
       return localStorage.getItem("fullpod.playerName") ?? "";
@@ -36,6 +49,7 @@ export default function App() {
     } catch {
       /* per-viewer convenience only */
     }
+    if (me && me.auth) void renameMe(name).catch(() => {});
   };
 
   // The wizard produces {seat, opponents}; the server resolves decks and
@@ -48,6 +62,17 @@ export default function App() {
     setWizard(null);
     setView({ screen: "game", gameId, deckId: setup.seat.kind === "deck" ? setup.seat.deck_id : undefined });
   };
+
+  if (me === null) return <main className="lobby"><p className="muted">Loading…</p></main>;
+
+  if (me === false) {
+    const err = new URLSearchParams(window.location.hash.replace(/^#login\??/, "")).get("error");
+    return <Login error={err} />;
+  }
+
+  if (view.screen === "admin") {
+    return <Admin onClose={() => { window.location.hash = "#play"; setView({ screen: "lobby" }); }} />;
+  }
 
   if (view.screen === "game") {
     return (
@@ -77,6 +102,9 @@ export default function App() {
       {error && <div className="toast-error" onClick={() => setError(null)}>{error}</div>}
       <Lobby
         features={features}
+        me={me || null}
+        onAdmin={() => { window.location.hash = "#admin"; setView({ screen: "admin" }); }}
+        onLogout={async () => { await logout(); setMe(false); }}
         playerName={playerName}
         setPlayerName={savePlayerName}
         onNewGame={(initial) => setWizard({ initial })}

@@ -28,6 +28,7 @@ class Game:
     router: DecisionRouter
     task: asyncio.Task | None = None
     driver: object | None = None
+    owner: str | None = None
 
     def set_full_control(self, on: bool) -> bool:
         """Live stops toggle; drivers without the setting (demo) ignore it."""
@@ -59,16 +60,17 @@ class GameRegistry:
         human_deck_name: str | None = None,
         ai_decks: list[dict | None] | None = None,
         player_name: str | None = None,
+        owner: str | None = None,
     ) -> Game:
         game_id = uuid.uuid4().hex[:12]
         game_dir = self.data_dir / game_id
         game_dir.mkdir(parents=True, exist_ok=True)
         stream = EventStream(jsonl_path=game_dir / "events.jsonl")
         router = DecisionRouter(stream=stream)
-        game = Game(game_id=game_id, stream=stream, router=router)
+        game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
 
         if mode == "demo":
-            driver = ScriptedDemoGame(stream, router)
+            driver = ScriptedDemoGame(stream, router, owner=owner)
         elif mode == "xmage":
             from fullpod_server.xmage_game import XMageGame
 
@@ -83,6 +85,7 @@ class GameRegistry:
                 card_index=self.cards,
                 ai_decks=list(ai_decks or [None]),
                 player_name=player_name,
+                owner=owner,
                 pool=getattr(self.xmage_server, "pool", None),
             )
         else:
@@ -137,12 +140,13 @@ class ScriptedDemoGame:
 
     stream: EventStream
     router: DecisionRouter
+    owner: str | None = None
 
     async def run(self) -> None:
         # Same human seat label as the XMage driver so the client (which only
         # surfaces decisions addressed to "You") can play the demo.
         you = "You"
-        await self.stream.append("game.created", {"players": [you, "Haiku Rival"], "mode": "demo"})
+        await self.stream.append("game.created", {"players": [you, "Haiku Rival"], "mode": "demo", "owner": self.owner})
         await self.stream.append("seat.joined", {"deck": "Your Deck"}, seat=you)
         await self.stream.append("seat.joined", {"deck": "Evasive Maneuvers"}, seat="Haiku Rival")
         await self.stream.append("engine.message", {"text": f"Turn 1 — {you}"})
