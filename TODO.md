@@ -171,6 +171,48 @@ their replays. History is public by default and can be made private.
   public / private / hidden); follow/unfollow idempotence.
 - Out of scope: comments, likes, notifications, public (signed-out) pages.
 
+## Code health
+
+Landed 2026-09-15 (so it isn't proposed again): ruff lint + formatter
+config in `server/pyproject.toml`, CI on every push
+(`.github/workflows/ci.yml` — server job on Python 3.12 like the image,
+client job type-checks), and a hermetic suite (precons come from
+`server/tests/data/mage-root`, so no engine checkout is needed). `make
+check` runs exactly what CI runs. Everything below is unstarted.
+
+- **Two AI-deck resolvers that disagree** — a real bug, and it sits on the
+  path a guest uses. `POST /api/games` (`app.py:655-680`) 404s on a missing
+  precon or AI deck and generates a deck when a bracket is empty;
+  `POST /api/tables/{code}/start` (`app.py:874-888`) silently falls back to
+  `None` — a random precon — in all three cases. Pick bracket 4 at a table
+  with nothing cached and your opponent quietly becomes a random precon,
+  with nothing in the UI saying so. Fix: one
+  `_resolve_ai_deck(spec, *, rng, strict)` used by both, plus a test that
+  pins the two paths to the same behaviour.
+- `create_app()` is 983 lines holding 49 routes as closures over shared
+  locals (`app.py` is 1046 lines). Nothing is importable or testable in
+  isolation, and it grows with every feature. Split into `APIRouter`
+  modules by domain (auth/admin, cards, decks, games, tables), with
+  dependencies replacing closure capture.
+- `XmageGame._run` is 287 lines (`xmage_game.py`): warm-pool acquisition,
+  seat assembly, deck picking, gameplans, observer spawn, join, loops — all
+  inline. Carve out `_take_warm_processes()` / `_assemble_seats()` /
+  `_start_observer_and_join()`. It is the hardest code in the repo to
+  change safely and the likeliest place a bug lands during play.
+- No request models: 15 routes take `payload: dict` / `config: dict` and
+  there is no pydantic anywhere. Validation is hand-rolled asserts turned
+  into 400s, and the empty OpenAPI schema is why `web/src/types.ts` is
+  maintained by hand in parallel with the server. Start with the
+  state-changing routes (game creation, deck save, table ops).
+- LLM-permission policy lives in three shapes: the `flags.py` feature flag,
+  `_require_llm` at seat-add time, and the `cpu` coercion inside both
+  resolvers above. Fold into one rule when those merge.
+- Smaller: two identity idioms in `app.py` (`Depends(identity)` 25×,
+  `_identity_from_cookies` 6× — standardise on the dependency);
+  `web/src/api.ts` repeats method/headers/`JSON.stringify` across 35 fetch
+  calls (one `post()` helper); no Scryfall attribution line in the lobby
+  footer, which `docs/deploy-fly.md` §2 asks for.
+
 ## Follow-ups carried over (grouped)
 
 **AI opponents** (`docs/ai-opponents.md`)
