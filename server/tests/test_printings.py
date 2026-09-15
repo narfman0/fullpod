@@ -66,3 +66,18 @@ def test_deck_round_trip_and_dck_uses_chosen_printing():
     assert back.mainboard[0].image == "img-n" and back.mainboard[1].set_code is None
     dck = to_dck(back, Index())
     assert "1 [CMM:391] Sol Ring" in dck and "2 [PLST:1] Plains" in dck and "SB: 1 [PLST:1] Derevi, Empyrial Tactician" in dck
+
+
+def test_resolve_images_batches_and_maps():
+    calls = []
+
+    def fetch(url, body=None):
+        calls.append(len(body["identifiers"]))
+        return _page([{"set": "cmm", "collector_number": "391", "image_uris": {"normal": "n", "small": "s"}}])
+
+    from fullpod_server.printings import resolve_printing_images
+
+    wanted = [("CMM", "391"), ("cmm", "391"), ("SOC", "188")] + [("X", str(i)) for i in range(80)]
+    out = resolve_printing_images(wanted, fetch)
+    assert out[("CMM", "391")] == ("n", "s") and ("SOC", "188") not in out
+    assert sorted(calls) == [7, 75]  # 82 unique identifiers in two chunks

@@ -28,7 +28,7 @@ from fullpod_server.decks import (
 from fullpod_server.game import GameRegistry
 from fullpod_server.game_config import normalize_game_config
 from fullpod_server.precons import PreconStore
-from fullpod_server.printings import PrintingsCache
+from fullpod_server.printings import PrintingsCache, resolve_printing_images
 from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
@@ -117,10 +117,26 @@ def create_app() -> FastAPI:
             raise HTTPException(404, "deck not found")
         return JSONResponse({**deck.to_dict(), "validation": validate(deck, cards)})
 
+    def _fill_printing_images(deck: Deck) -> None:
+        """Cards pasted with "(SET) NUM" but no art yet: resolve images in bulk (best effort)."""
+        missing = [(c.set_code, c.collector_number) for c in deck.mainboard if c.set_code and c.collector_number and not c.image]
+        if not missing:
+            return
+        try:
+            images = resolve_printing_images(missing)
+        except (OSError, ValueError) as exc:
+            logger.warning("printing images unavailable: %s", exc)
+            return
+        for c in deck.mainboard:
+            hit = images.get((c.set_code or "", c.collector_number or ""))
+            if hit and not c.image:
+                c.image, c.image_small = hit
+
     @app.post("/api/decks")
     async def save_deck(payload: dict) -> JSONResponse:
         if "paste" in payload:
             deck = parse_decklist(payload["paste"], name=payload.get("name", "Imported deck"))
+            await asyncio.to_thread(_fill_printing_images, deck)
         else:
             deck = Deck(
                 name=payload.get("name", "Untitled"),
