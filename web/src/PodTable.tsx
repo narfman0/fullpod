@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listDecks, listPrecons, tables, useTable } from "./api";
+import { getStatus, listDecks, listPrecons, tables, useTable } from "./api";
 import type { DeckSummary, Features, Precon, TableView } from "./types";
 
 /** The table (pod) screen: code to share, seats, your deck + ready, host controls. */
@@ -23,6 +23,17 @@ export function PodTable({
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [warming, setWarming] = useState(false);
+  useEffect(() => {
+    if (busy !== "start") return;
+    const check = () => getStatus().then((s) => setWarming(s.engine === "warming")).catch(() => {});
+    void check();
+    const t = setInterval(check, 4000);
+    return () => {
+      clearInterval(t);
+      setWarming(false);
+    };
+  }, [busy]);
 
   useEffect(() => {
     listDecks().then(setDecks).catch(() => {});
@@ -191,7 +202,7 @@ export function PodTable({
           </div>
           <div className="lobby-actions">
             <button className="primary" disabled={table.can_start !== null || busy !== null} title={table.can_start ?? "Start the game"} onClick={() => act("start", () => tables.start(code))}>
-              {busy === "start" ? "Starting…" : "Start game"}
+              {busy === "start" ? (warming ? "Warming up the engine… starting automatically" : "Starting…") : "Start game"}
             </button>
             {table.can_start && <span className="muted">{table.can_start}</span>}
           </div>

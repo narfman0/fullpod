@@ -151,3 +151,36 @@ def test_parse_deck_text_round_trip(client):
     assert [(c["name"], c["count"]) for c in r["mainboard"]] == [("Sol Ring", 2), ("Lightning Bolt", 1), ("Nope Card", 1)]
     assert r["mainboard"][0]["set_code"] == "CMM" and r["mainboard"][0]["collector_number"] == "391"
     assert r["commanders"] == ["Sol Ring"] and r["unknown"] == ["Nope Card"]
+
+
+def test_game_start_waits_for_a_warming_engine(client, monkeypatch):
+    """A cold box holds the start request until the engine is ready instead of 503ing."""
+    import fullpod_server.app as appmod
+
+    class FakeServer:
+        running = True
+        starting = True
+        pool = None
+
+    monkeypatch.setattr(appmod, "START_ENGINE", True)
+    monkeypatch.setattr(appmod, "DEFAULT_MODE", "demo")  # creation itself stays demo
+    registry = client.app.state.registry
+    registry.xmage_server = FakeServer()
+    assert client.get("/api/status").json()["engine"] == "warming"
+    import threading
+    import time
+
+    def flip():
+        time.sleep(0.5)
+        FakeServer.starting = False
+
+    threading.Thread(target=flip).start()
+    t0 = time.time()
+    # The registry can't create a real xmage game here; the waiting happens before that.
+    try:
+        r = client.post("/api/games", json={"mode": "xmage"})
+        assert r.status_code != 503 or "warming" not in r.json().get("detail", "")
+    except AttributeError:
+        pass  # FakeServer isn't a real engine; creation failed after the wait, which is what we measure
+    assert time.time() - t0 >= 0.4
+    registry.xmage_server = None

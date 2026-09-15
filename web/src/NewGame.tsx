@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getDeck, listAIDecks, listDecks, listPrecons } from "./api";
+import { getDeck, getStatus, listAIDecks, listDecks, listPrecons } from "./api";
 import type { AIDeckSummary, DeckSummary, Features, Precon } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
@@ -100,6 +100,8 @@ export function NewGame({
   const [picking, setPicking] = useState<null | { for: "seat" } | { for: "opp"; i: number; what: "precon" | "ai_deck" }>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Cold box: the server holds the start request while the engine boots; say so.
+  const [warming, setWarming] = useState(false);
 
   useEffect(() => {
     listDecks().then(setDecks);
@@ -141,11 +143,18 @@ export function NewGame({
   const start = async () => {
     setStarting(true);
     setError(null);
+    let poll: ReturnType<typeof setInterval> | null = null;
     try {
+      const check = () => getStatus().then((s) => setWarming(s.engine === "warming")).catch(() => {});
+      void check();
+      poll = setInterval(check, 4000);
       await onStart({ mode, seat, opponents });
     } catch (e) {
       setError(String(e));
       setStarting(false);
+    } finally {
+      if (poll) clearInterval(poll);
+      setWarming(false);
     }
   };
 
@@ -277,7 +286,7 @@ export function NewGame({
               <span className="muted wizard-summary">{summary}</span>
               {error && <span className="gen-error">{error}</span>}
               <button className="primary" disabled={starting || step < 3} onClick={start}>
-                {starting ? "Starting…" : "Start game"}
+                {starting ? (warming ? "Warming up the engine… your game starts automatically" : "Starting…") : "Start game"}
               </button>
             </>
           )}

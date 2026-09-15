@@ -316,6 +316,23 @@ def create_app() -> FastAPI:
             "mode": DEFAULT_MODE,
         }
 
+    async def _await_engine(timeout: float = 150.0) -> None:
+        """Hold a game-start request while the engine finishes booting (cold
+        wake after auto-stop) instead of bouncing it: the client's "Starting…"
+        becomes the wait. 503 only if it is down or takes far too long."""
+        if not START_ENGINE:
+            return
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            engine = _status()["engine"]
+            if engine == "ready":
+                return
+            if engine == "down":
+                raise HTTPException(503, "The game engine is down — a restart is on its way; try again shortly")
+            if asyncio.get_running_loop().time() > deadline:
+                raise HTTPException(503, "The game engine is taking unusually long to warm up — try again in a minute")
+            await asyncio.sleep(1.0)
+
     @app.get("/api/status")
     async def status() -> JSONResponse:
         return JSONResponse(_status())
@@ -545,8 +562,8 @@ def create_app() -> FastAPI:
         except AssertionError as exc:
             raise HTTPException(400, str(exc)) from exc
         mode = cfg["mode"] or DEFAULT_MODE
-        if mode == "xmage" and START_ENGINE and _status()["engine"] != "ready":
-            raise HTTPException(503, "The game engine is still warming up — try again in a moment")
+        if mode == "xmage":
+            await _await_engine()
         has_llm_seat = any(not o.get("cpu") for o in cfg["opponents"])
         if mode == "xmage" and has_llm_seat:
             _require_llm(ident)
@@ -799,6 +816,7 @@ def create_app() -> FastAPI:
             ai_decks.append(deck)
         if not ai_decks and len(humans) < 2:
             raise HTTPException(409, "need at least two seats")
+        await _await_engine()
         tables.mark_starting(t)
         try:
             game = registry.create(
