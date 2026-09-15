@@ -11,7 +11,7 @@ import json
 import os
 import re
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from fullpod_server.card_data import CardIndex
@@ -19,10 +19,11 @@ from fullpod_server.card_data import CardIndex
 DECKS_DIR = Path(os.environ.get("FULLPOD_DECKS_DIR", str(Path.home() / ".fullpod" / "decks")))
 USER_MTG_DECKS = Path(os.environ.get("FULLPOD_MTG_DECKS", str(Path.home() / "workspace/mtg/decks")))
 
-# "2 Sol Ring", "2x Sol Ring", "1 Sol Ring (CMM) 391", "SB: 1 [C13:186] Derevi"
+# "2 Sol Ring", "2x Sol Ring", "1 Sol Ring (CMM) 391", "1 Sol Ring (CMM) 391 *F*",
+# "SB: 1 [C13:186] Derevi". Moxfield's "(SET) NUM" is kept as the chosen printing.
 _LINE = re.compile(
-    r"^(?:(?P<sb>SB:)\s*)?(?P<count>\d+)x?\s+(?:\[[^\]]+\]\s*)?(?P<name>.+?)"
-    r"(?:\s+\([A-Za-z0-9]+\)\s*[\w-]*)?\s*$"
+    r"^(?:(?P<sb>SB:)\s*)?(?P<count>\d+)x?\s+(?:\[(?P<xset>[^\]:]+):(?P<xnum>[^\]]+)\]\s*)?(?P<name>.+?)"
+    r"(?:\s+\((?P<set>[A-Za-z0-9]{2,6})\)\s*(?P<num>[\w-]+)?)?(?:\s+\*[A-Za-z]\*)?\s*$"
 )
 
 
@@ -30,6 +31,29 @@ _LINE = re.compile(
 class DeckCard:
     name: str
     count: int
+    # Chosen printing (Moxfield-style); None = whatever the index defaults to.
+    set_code: str | None = None
+    collector_number: str | None = None
+    image: str | None = None
+    image_small: str | None = None
+
+    def to_dict(self) -> dict:
+        out: dict = {"name": self.name, "count": self.count}
+        for k in ("set_code", "collector_number", "image", "image_small"):
+            if getattr(self, k):
+                out[k] = getattr(self, k)
+        return out
+
+    @staticmethod
+    def from_dict(c: dict) -> DeckCard:
+        return DeckCard(
+            c["name"],
+            int(c["count"]),
+            set_code=(c.get("set_code") or None) and str(c["set_code"]).upper(),
+            collector_number=(c.get("collector_number") or None) and str(c["collector_number"]),
+            image=c.get("image") or None,
+            image_small=c.get("image_small") or None,
+        )
 
 
 @dataclass
@@ -47,7 +71,7 @@ class Deck:
             "deck_id": self.deck_id,
             "name": self.name,
             "commanders": self.commanders,
-            "mainboard": [asdict(c) for c in self.mainboard],
+            "mainboard": [c.to_dict() for c in self.mainboard],
             "card_count": self.card_count(),
         }
 
@@ -57,7 +81,7 @@ class Deck:
             name=data["name"],
             deck_id=data.get("deck_id", uuid.uuid4().hex[:12]),
             commanders=list(data.get("commanders", [])),
-            mainboard=[DeckCard(c["name"], int(c["count"])) for c in data.get("mainboard", [])],
+            mainboard=[DeckCard.from_dict(c) for c in data.get("mainboard", [])],
         )
 
 
@@ -99,10 +123,12 @@ def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
             return
         card_name = m.group("name").strip()
         count = int(m.group("count"))
+        set_code = (m.group("set") or m.group("xset") or "").upper() or None
+        num = (m.group("num") or m.group("xnum") or "") or None
         if m.group("sb") or into_commanders:
             commanders.extend([card_name] * count)
         else:
-            mainboard.append(DeckCard(card_name, count))
+            mainboard.append(DeckCard(card_name, count, set_code=set_code, collector_number=num if set_code else None))
 
     # An explicit "Commander" block (marked) wins; otherwise a short trailing
     # block after the big mainboard block is treated as the commander(s).
@@ -177,16 +203,20 @@ def to_dck(deck: Deck, index: CardIndex) -> str:
     """Render an XMage .dck. Uses set/collector from the index when available."""
     lines: list[str] = [f"NAME:{deck.name}"]
 
-    def dck_line(name: str, count: int, prefix: str = "") -> str:
+    def dck_line(name: str, count: int, prefix: str = "", chosen: DeckCard | None = None) -> str:
         # XMage's .dck parser REQUIRES the "COUNT [SET:NUM] Name" bracket form
-        # (plain "COUNT Name" is rejected). Resolve a printing from the index.
+        # (plain "COUNT Name" is rejected). Use the chosen printing when there
+        # is one (the bridge falls back by name if the engine lacks it), else
+        # the index's default printing.
+        if chosen is not None and chosen.set_code and chosen.collector_number:
+            return f"{prefix}{count} [{chosen.set_code}:{chosen.collector_number}] {name}"
         card = index.get(name)
         set_code = (card or {}).get("set_code") or "PLST"
         num = (card or {}).get("collector_number") or "1"
         return f"{prefix}{count} [{set_code}:{num}] {name}"
 
     for dc in deck.mainboard:
-        lines.append(dck_line(dc.name, dc.count))
+        lines.append(dck_line(dc.name, dc.count, chosen=dc))
     for cmd in deck.commanders:
         lines.append(dck_line(cmd, 1, prefix="SB: "))
     return "\n".join(lines) + "\n"

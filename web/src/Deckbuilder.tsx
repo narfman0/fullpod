@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { getDeck, saveDeck, searchCards } from "./api";
+import { getDeck, getPrintings, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
-import type { BracketEstimate, Card, Deck, DeckCard } from "./types";
+import type { BracketEstimate, Card, Deck, DeckCard, Printing } from "./types";
 
 const PIP: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 
@@ -42,6 +42,8 @@ export function Deckbuilder({
   const [results, setResults] = useState<Card[]>([]);
   const [savedId, setSavedId] = useState<string | null>(deckId);
   const [bracket, setBracket] = useState<BracketEstimate | null>(null);
+  // Printing picker: which deck line is open, and its printings.
+  const [picking, setPicking] = useState<{ name: string; printings: Printing[] | null } | null>(null);
   const [busy, setBusy] = useState(false);
   // Narrow screens show one panel at a time (CSS ignores this on desktop).
   const [tab, setTab] = useState<"search" | "deck">("search");
@@ -82,6 +84,27 @@ export function Deckbuilder({
       return [...prev, { name: c.name, count: 1 }];
     });
   };
+  const openPrintings = async (nm: string) => {
+    const info = cardInfo.get(nm);
+    if (!info) return;
+    setPicking({ name: nm, printings: null });
+    try {
+      setPicking({ name: nm, printings: await getPrintings(info.oracle_id) });
+    } catch {
+      setPicking(null);
+    }
+  };
+  const choosePrinting = (nm: string, p: Printing | null) =>
+    setMain((prev) =>
+      prev.map((d) =>
+        d.name === nm
+          ? p
+            ? { ...d, set_code: p.set, collector_number: p.collector_number, image: p.image, image_small: p.image_small }
+            : { name: d.name, count: d.count }
+          : d,
+      ),
+    );
+
   const changeCount = (nm: string, delta: number) =>
     setMain((prev) => prev.flatMap((d) => (d.name === nm ? (d.count + delta <= 0 ? [] : [{ ...d, count: d.count + delta }]) : [d])));
   const setCommander = (c: Card) => {
@@ -208,6 +231,13 @@ export function Deckbuilder({
                   <span className="line-count">{dc.count}</span>
                   <button className="step" onClick={() => changeCount(dc.name, +1)}>+</button>
                   <span className="line-name" title={cardInfo.get(dc.name)?.type_line}>{dc.name}</span>
+                  <button
+                    className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
+                    title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
+                    onClick={() => openPrintings(dc.name)}
+                  >
+                    {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
+                  </button>
                 </div>
               ))}
             </div>
@@ -215,6 +245,40 @@ export function Deckbuilder({
           {total === 0 && <p className="muted">Search on the left and add cards to build your deck.</p>}
         </section>
       </div>
+
+      {picking && (
+        <div className="sheet-backdrop" onClick={() => setPicking(null)}>
+          <div className="sheet printings" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Printings of ${picking.name}`}>
+            <div className="sheet-grip" />
+            <div className="sheet-title">
+              <span className="sheet-name">{picking.name}</span>
+              <span className="muted">{picking.printings ? `${picking.printings.length} printings` : "loading…"}</span>
+            </div>
+            <div className="printing-grid">
+              {picking.printings === null && <div className="spinner" />}
+              {picking.printings?.map((p) => {
+                const current = main.find((d) => d.name === picking.name);
+                const on = current?.set_code === p.set && current?.collector_number === p.collector_number;
+                return (
+                  <button
+                    key={`${p.set}-${p.collector_number}`}
+                    className={`printing ${on ? "on" : ""}`}
+                    title={`${p.set_name} (${p.set}) #${p.collector_number} · ${p.released_at}${p.artist ? ` · ${p.artist}` : ""}${p.digital ? " · digital" : ""}`}
+                    onClick={() => { choosePrinting(picking.name, p); setPicking(null); }}
+                  >
+                    <CardImage src={p.image_small} name={`${p.set} ${p.collector_number}`} size="normal" />
+                    <span className="printing-label">{p.set} {p.collector_number}{p.digital ? " ⓓ" : ""}{p.full_art ? " ★" : ""}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="wizard-foot">
+              <button onClick={() => { choosePrinting(picking.name, null); setPicking(null); }}>Default art</button>
+              <button className="primary" onClick={() => setPicking(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

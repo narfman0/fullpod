@@ -8,7 +8,7 @@ import { Lobby } from "./Lobby";
 type View =
   | { screen: "lobby" }
   | { screen: "deckbuilder"; deckId: string | null }
-  | { screen: "game"; gameId: string; starting?: boolean };
+  | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
 
 type Wizard = null | { initial?: Partial<GameSetup> };
 
@@ -40,13 +40,14 @@ export default function App() {
     // so a dev box without the Java engine can still play the demo game.
     const gameId = await createGame({ ...setupToConfig(setup), ...(playerName.trim() ? { player_name: playerName.trim() } : {}) });
     setWizard(null);
-    setView({ screen: "game", gameId });
+    setView({ screen: "game", gameId, deckId: setup.seat.kind === "deck" ? setup.seat.deck_id : undefined });
   };
 
   if (view.screen === "game") {
     return (
       <GameView
         gameId={view.gameId}
+        deckId={view.deckId}
         onExit={() => {
           void abortGame(view.gameId);
           setView({ screen: "lobby" });

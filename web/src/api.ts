@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, Precon, ServerMessage, UsageSummary } from "./types";
+import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, Precon, Printing, ServerMessage, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -15,6 +15,11 @@ export async function searchCards(q: string): Promise<Card[]> {
 /** Exact-name lookup (the board only knows card names). */
 export async function getCardByName(name: string): Promise<Card> {
   return jsonOrThrow(await fetch(`/api/cards/by-name/${encodeURIComponent(name)}`));
+}
+
+/** All printings of a card (lazily fetched from Scryfall server-side, cached). */
+export async function getPrintings(oracleId: string): Promise<Printing[]> {
+  return (await jsonOrThrow(await fetch(`/api/cards/${encodeURIComponent(oracleId)}/printings`))).printings;
 }
 
 export async function listDecks(): Promise<DeckSummary[]> {

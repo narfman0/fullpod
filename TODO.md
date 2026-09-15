@@ -138,27 +138,22 @@ work in every view (glow/tap by card id; player targets on the seat head).
   of the top row.
 - Attack animations toward the targeted seat (Phase-2 motion work).
 
-## Choose printings for your decks (Moxfield-style) and show them in play
-Investigate letting the deckbuilder pick a specific printing per card (set /
-collector number / art), persisted in the deck, and used for the card image
-on the board — not just in the builder.
-- Data: the card index is oracle-level (`oracle-cards.jsonl`, one row per
-  card). Printings need Scryfall's `default-cards` bulk (all printings, with
-  `set`, `collector_number`, `image_uris`, `frame_effects`, `promo`) — ~2GB
-  JSON; index only (oracle_id, set, number, image_uris, released_at, finishes)
-  into SQLite so a "printings of X" query is cheap. Or fetch printings lazily
-  per card via `https://api.scryfall.com/cards/search?q=oracleid:...&unique=prints`
-  and cache — cheaper to start with.
-- Deck model: `DeckCard` gains optional `set` + `collector_number` (Moxfield's
-  `.txt` export already carries `(SET) NUM` — parse and keep it on import).
-- Builder UI: a "printings" picker on a deck line (grid of art thumbnails).
-- In play: the bridge only knows card NAMES (and the engine's own set/number,
-  which is whatever XMage resolved — see the loadDeck name fallback). Map
-  board card name → the deck's chosen printing on the client (`cards` cache
-  keyed by name; prefer the deck's printing image when the name matches a
-  deck entry; opponents' cards keep the default printing). Tokens/copies
-  have no printing — fall back to default.
-- Legal posture unchanged: images stay Scryfall hotlinks at runtime.
+## Choose printings (Moxfield-style), shown in play — DONE (2026-09-15)
+`printings.py`: printings per oracle id fetched lazily from Scryfall
+(`unique=prints`, paginated) and cached 7 days on disk;
+`GET /api/cards/{oracle_id}/printings`. `DeckCard` carries an optional
+`set_code` / `collector_number` / `image` / `image_small`; Moxfield's
+`(SET) NUM` (and `*F*`) is kept on paste/import; `.dck` export uses the
+chosen printing (the bridge falls back by name if the engine lacks it).
+Deckbuilder: an "art" badge per line opens a grid of thumbnails; "Default
+art" clears. In play, your cards use your chosen art (`GameView` reads the
+seat deck's images; opponents keep default art).
+- Tokens/copies have no printing — default art (unchanged).
+- Same card name on both sides shows your printing on theirs too (image
+  lookup is by name); per-controller lookup would need the bridge's owner.
+- The 8 auto-imported `~/workspace/mtg/decks/*.txt` were imported before
+  this; re-paste (or delete + let startup re-import) to pick up their
+  `(SET) NUM` printings.
 
 ## Card images: MDFC / split back faces — DONE (2026-09-15)
 Face names (`card_faces[].name`) are indexed as aliases (schema v3); a back

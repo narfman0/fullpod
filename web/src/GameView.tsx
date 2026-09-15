@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getCardByName, useGameSocket } from "./api";
+import { getCardByName, getDeck, useGameSocket } from "./api";
 import { HandDock, latestBoard, NO_MARKS, Table, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import type { BoardCard, Card, DecisionOption, DecisionRequest, GameEvent } from "./types";
@@ -46,7 +46,7 @@ function prettyContext(ctx: string | undefined, youName: string | undefined): st
 // Kinds where the board itself is the control; everything else is buttons.
 const ON_BOARD = new Set(["priority", "attackers", "blockers", "target", "mana"]);
 
-export function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
+export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: string; onExit: () => void }) {
   const { events, connection, sendDecision, sendStops } = useGameSocket(gameId);
   // Stops: smart = Arena-style (mains, blocks, EOT, non-empty stack); full = every window.
   const [fullControl, setFullControl] = useState(false);
@@ -130,7 +130,15 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
     logRef.current?.scrollTo(0, logRef.current.scrollHeight);
   }, [events]);
 
-  const imageFor = useCallback((name: string) => cards.get(name)?.image, [cards]);
+  // Your deck's chosen printings (Moxfield-style) win over the default art.
+  const [chosenArt, setChosenArt] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (!deckId) return;
+    getDeck(deckId)
+      .then((d) => setChosenArt(new Map(d.mainboard.filter((c) => c.image).map((c) => [c.name, c.image as string]))))
+      .catch(() => {});
+  }, [deckId]);
+  const imageFor = useCallback((name: string) => chosenArt.get(name) ?? cards.get(name)?.image, [cards, chosenArt]);
 
   // ---- decision -> board wiring ----
   const kind = pending?.kind ?? "choice";

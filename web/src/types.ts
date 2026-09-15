@@ -59,6 +59,27 @@ export interface Card {
 export interface DeckCard {
   name: string;
   count: number;
+  // Chosen printing (Moxfield-style); absent = default art.
+  set_code?: string;
+  collector_number?: string;
+  image?: string;
+  image_small?: string;
+}
+
+export interface Printing {
+  set: string;
+  collector_number: string;
+  set_name: string;
+  released_at: string;
+  image: string;
+  image_small: string;
+  promo: boolean;
+  digital: boolean;
+  full_art: boolean;
+  frame_effects: string[];
+  border_color: string;
+  finishes: string[];
+  artist: string;
 }
 
 export interface DeckSummary {

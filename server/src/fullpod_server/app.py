@@ -28,6 +28,7 @@ from fullpod_server.decks import (
 from fullpod_server.game import GameRegistry
 from fullpod_server.game_config import normalize_game_config
 from fullpod_server.precons import PreconStore
+from fullpod_server.printings import PrintingsCache
 from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ def create_app() -> FastAPI:
     decks = DeckStore()
     ai_decks_store = AIDeckStore()
     precons = PreconStore()
+    printings = PrintingsCache()
     registry.cards = cards
 
     @asynccontextmanager
@@ -93,6 +95,16 @@ def create_app() -> FastAPI:
             raise HTTPException(404, f"card not found: {name}")
         return JSONResponse(card)
 
+    @app.get("/api/cards/{oracle_id}/printings")
+    async def card_printings(oracle_id: str) -> JSONResponse:
+        try:
+            rows = await asyncio.to_thread(printings.get, oracle_id)
+        except AssertionError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(502, f"Scryfall unavailable: {exc}") from exc
+        return JSONResponse({"printings": rows})
+
     # ---- Decks ----
     @app.get("/api/decks")
     async def list_decks() -> JSONResponse:
@@ -113,7 +125,7 @@ def create_app() -> FastAPI:
             deck = Deck(
                 name=payload.get("name", "Untitled"),
                 commanders=list(payload.get("commanders", [])),
-                mainboard=[DeckCard(c["name"], int(c["count"])) for c in payload.get("mainboard", [])],
+                mainboard=[DeckCard.from_dict(c) for c in payload.get("mainboard", [])],
                 deck_id=payload.get("deck_id") or Deck(name="x").deck_id,
             )
         decks.save(deck)
