@@ -337,6 +337,26 @@ remembered in localStorage):
 The New game wizard stays a sheet reachable from any tab; the deckbuilder
 stays its own screen.
 
+## [low] History tab: past game results; follow-on: full replay
+Every game already persists its complete event stream
+(`~/.fullpod/games/<id>/events.jsonl`: seats, decks, every decision by
+every seat, board snapshots, engine messages, game.finished with winner and
+life totals) plus the engine's own log (`server_game_events.jsonl`).
+- **History tab** (fourth lobby tab, or a section of Play): one row per
+  finished game — date, your deck vs opponents (labels from `game.created`),
+  result (winner / aborted), turns, duration, $ spent (usage ledger by
+  game_id), "Table ready" time. `GET /api/games/history` scans the game
+  dirs (cache a small index file; games are append-only). Delete / keep.
+- **Follow-on — replay**: open a finished game and step through it: the
+  board at each `board.state`, decisions shown as they were asked and
+  answered (both seats, incl. the AI's rationale when logged), the log
+  scrolling in sync; play/pause with speed, scrub by turn. Pure client
+  work over the existing stream (`GET /api/games/{id}/events`) — no engine.
+  Shares the `Table` component; a "replay" flag disables interaction.
+- Later: share a replay link (needs hosting + the identity piece), and the
+  seed-based *resume* from the save/resume task turns a replay into a
+  continuable game.
+
 ## QoL: auto-tap the right colour when paying for a spell
 Reported 2026-09-15: casting a spell asks you to tap a land; on a dual land
 the engine then asks "Pick a mana color" (`GAME_CHOOSE_CHOICE`, shown as a
