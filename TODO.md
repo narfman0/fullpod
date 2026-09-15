@@ -205,7 +205,8 @@ docs/engine-refresh.md). Result: +3 751 cards / 14 sets, mutate now
 implemented upstream (Cubwarden loads; the Rinseri deck plays), Dina's
 Guidance included. Classpath cache keyed by engine version.
 Follow-ups: mage-bench PRs opened 2026-09-15 — #1544 engine bump (ready),
-#1545 mana chooser (draft), #1546 rollback tool (draft); consider depending on XMage as a pinned upstream tag + patch series
+#1545 mana chooser and #1546 rollback tool closed for now — reopen rebased
+once #1544 lands (branches `mana-color-chooser` / `rollback-turns` on the fork); consider depending on XMage as a pinned upstream tag + patch series
 instead of a vendored copy; refresh on each XMage release (~monthly).
 
 ## Unsupported cards — INVESTIGATED & FIXED (2026-09-15)
