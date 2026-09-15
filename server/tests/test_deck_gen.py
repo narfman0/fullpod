@@ -268,3 +268,30 @@ def test_staple_cap_prefers_synergy_at_low_brackets(index):
     if len(non_staples_available) >= 63 - MAX_STAPLES[3]:
         assert len(kept_staples) <= MAX_STAPLES[3]
     assert sum(c for c, _ in entries) == 100
+
+
+def test_hidden_mutate_cards_are_not_implemented(tmp_path, monkeypatch):
+    """XMage lists mutate cards in the set files but drops them before building
+    its card DB (ExpansionSet.HIDE_MUTATE_CARDS): they must not count as playable."""
+    from fullpod_server import xmage_cards as xc
+
+    root = tmp_path / "mage"
+    (root / "Mage.Sets/src/mage/sets").mkdir(parents=True)
+    (root / "Mage/src/main/java/mage/cards").mkdir(parents=True)
+    (root / "Mage.Sets/src/mage/sets/Iko.java").write_text(
+        'cards.add(new SetCardInfo("Cubwarden", 7, Rarity.RARE, mage.cards.c.Cubwarden.class));\n'
+        'cards.add(new SetCardInfo("Sol Ring", 1, Rarity.RARE, mage.cards.s.SolRing.class));\n'
+        'cards.add(new SetCardInfo("Kongming, \\"Sleeping Dragon\\"", 16, Rarity.RARE, mage.cards.k.Kongming.class));\n'
+    )
+    (root / "Mage/src/main/java/mage/cards/ExpansionSet.java").write_text(
+        "public static final boolean HIDE_MUTATE_CARDS = true;\n"
+        'public static final Set<String> MUTATE_CARD_NAMES = new HashSet<>(Arrays.asList(\n"Cubwarden",\n"Gemrazer"\n));\n'
+    )
+    monkeypatch.setattr(xc, "MAGE_ROOT", root)
+    cache = tmp_path / "cards.txt"
+    got = xc.implemented_cards(cache)
+    assert got == frozenset({"Sol Ring", 'Kongming, "Sleeping Dragon"'})
+    assert cache.read_text().startswith("# fullpod xmage-cards v3")
+    # a stale v1 cache (no header) is rebuilt even when newer than the sources
+    cache.write_text("Cubwarden\nSol Ring\n")
+    assert xc.implemented_cards(cache) == frozenset({"Sol Ring", 'Kongming, "Sleeping Dragon"'})

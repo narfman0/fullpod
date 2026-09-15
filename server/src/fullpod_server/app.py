@@ -536,6 +536,9 @@ def create_app() -> FastAPI:
         seat = cfg["seat"]
         if seat.get("deck_id"):
             deck = _own_deck(seat["deck_id"], ident)
+            bad = validate(deck, cards).get("unsupported") or []
+            if bad:
+                raise HTTPException(422, f"The game engine doesn't have {len(bad)} card(s) in this deck yet: {', '.join(bad[:8])}{'…' if len(bad) > 8 else ''}. Swap them out to play.")
             deck_dck = to_dck(deck, cards)
             deck_name = deck.name
         elif seat.get("precon_id"):

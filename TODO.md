@@ -130,19 +130,24 @@ tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
 - The CPU's choices don't appear as `decision.taken` (the engine decides
   server-side, no callback) — only its actions show in the log.
 
-## Investigate: unsupported cards (Sol Ring, Grave Titan, Reanimate…)
-Reported 2026-09-15: some staples show up as unsupported / don't work in
-play. Find out where the gap is — (a) `xmage_cards.py` derives the
-"implemented" set from `Mage.Sets/src/**/SetCardInfo("…")`, which can miss
-cards whose class lives under a different set folder or whose name has
-special characters; (b) the engine's card DB in the image/dev box may be
-stale vs the sources; (c) the deck `.dck` line format (`[SET:NUM]`) may
-name a printing XMage doesn't have even though the card exists. Repro with
-those three cards: check `implemented_cards()`, grep `Mage.Sets` for the
-class, load a 100-card test deck with them and read the bridge/observer
-logs for "card not found". Then: report unsupported cards in the deckbuilder
-(a badge on the tile + a warning in validation) and let the generator's
-filter use the same source of truth.
+## Unsupported cards — INVESTIGATED & FIXED (2026-09-15)
+Sol Ring, Grave Titan and Reanimate are all implemented (checked the engine's
+H2 card DB: 88 288 cards, 30 917 names). The real failure was **Cubwarden** in
+the Rinseri deck: XMage lists its ~33 *mutate* cards in the set files but
+drops them before building the card DB (`ExpansionSet.HIDE_MUTATE_CARDS`,
+`MUTATE_CARD_NAMES`; mutate isn't implemented), so the engine answered
+"Card not found - Cubwarden - IKO - 7" 130× and the game hung at "Seating
+players…" until the bridge timed out — with no hint in the UI. Our
+implemented-card list (`xmage_cards.py`, from `SetCardInfo(...)` lines)
+counted them as playable. Fixed: the hidden list is subtracted (cache v3;
+also fixed names with escaped quotes like `Kongming, "Sleeping Dragon"`,
+which were wrongly unsupported); `validate()` reports `unsupported` with a
+warning; the deckbuilder badges those cards ("⚠ no engine") in both views;
+`POST /api/games` refuses a deck with them (422 "The game engine doesn't
+have … Swap them out") instead of hanging. Your decks: Rinseri (Cubwarden),
+Meren (Dina's Guidance — genuinely not in XMage yet). Precons: all clean.
+Follow-up: a "Card not found" line in the bridge log should abort the game
+with that message (belt and braces for cards that slip through).
 
 ## Connection badge / "closed" mid-game — INVESTIGATED & FIXED (2026-09-15)
 The top-right badge was the raw websocket state. "closed" mid-game had two

@@ -503,3 +503,5 @@ h1 { color: var(--accent); }
 @media (max-width: 600px) {
   .card-grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
 }
+.tile-badge.tile-bad { top: auto; bottom: 4px; left: 4px; background: var(--bad); color: #201; font-size: 0.62rem; }
+.line-bad { color: var(--bad); }

@@ -192,6 +192,10 @@ def validate(deck: Deck, index: CardIndex) -> dict:
     identity: set[str] = set()
     commander_identity: set[str] = set()
     banned: list[str] = []
+    unsupported: list[str] = []
+    from fullpod_server.xmage_cards import implemented_cards, is_implemented
+
+    engine = implemented_cards()
     for cmd in deck.commanders:
         card = index.get(cmd)
         if card is None:
@@ -200,6 +204,8 @@ def validate(deck: Deck, index: CardIndex) -> dict:
             commander_identity.update(card["color_identity"])
             if card.get("commander_legal") == "banned":
                 banned.append(cmd)
+            if not is_implemented(cmd, engine):
+                unsupported.append(cmd)
     off_identity: list[str] = []
     duplicates: list[str] = []
     for dc in deck.mainboard:
@@ -215,6 +221,8 @@ def validate(deck: Deck, index: CardIndex) -> dict:
             banned.append(dc.name)
         if dc.count > _copies_allowed(card) or dc.name in deck.commanders:
             duplicates.append(dc.name)
+        if not is_implemented(dc.name, engine):
+            unsupported.append(dc.name)
     from fullpod_server.brackets import estimate_bracket
 
     warnings: list[str] = []
@@ -229,6 +237,8 @@ def validate(deck: Deck, index: CardIndex) -> dict:
         warnings.append(f"Banned in Commander: {', '.join(banned)}.")
     if duplicates:
         warnings.append(f"Not singleton: {', '.join(duplicates)}.")
+    if unsupported:
+        warnings.append(f"Not in the game engine yet (the deck won't load): {', '.join(unsupported)}.")
     return {
         "ok": not unresolved,
         "card_count": total,
@@ -236,6 +246,7 @@ def validate(deck: Deck, index: CardIndex) -> dict:
         "off_identity": off_identity,
         "banned": banned,
         "duplicates": duplicates,
+        "unsupported": unsupported,
         "color_identity": sorted(commander_identity or identity),
         "warnings": warnings,
         "bracket": bracket,

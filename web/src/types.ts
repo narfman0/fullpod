@@ -152,6 +152,7 @@ export interface DeckValidation {
   off_identity: string[];
   banned?: string[];
   duplicates?: string[];
+  unsupported?: string[];
   color_identity: string[];
   warnings: string[];
   bracket?: BracketEstimate;
