@@ -25,5 +25,6 @@ without losing that delta, do a three-way merge in a scratch repo:
    `config.xml` is irrelevant: plugins load from the classpath).
 5. `mvn -q -DskipTests install`; the classpath cache is keyed by engine
    version (`~/.fullpod/classpath/<module>-<ver>.deps.txt`); XMage rebuilds
-   its H2 card DBs on a new build. Smoke test: `make test`, then a CPU game.
+   its H2 card DBs on a new build. Smoke test: `make test`, then `make smoke`
+   (a CPU game to turn 3 through the headless client, `docs/api.md`).
 6. Commit on `fullpod`, push to the fork, update `engine/mage-bench.pin`.

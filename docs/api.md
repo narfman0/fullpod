@@ -1,0 +1,212 @@
+# API — HTTP endpoints, the game websocket, and one transcript
+
+What a client (the browser, `fullpod_server/client.py`, a test) can say to
+the server. The browser and the headless client speak exactly this; there
+is no separate scripting API (decision 2026-09-15: the websocket already
+carries everything the client can do).
+
+Conventions: JSON in and out; every `/api/*` route except `/api/auth/*`,
+`/api/status` and `/healthz` needs the session cookie (`fp_session`,
+HttpOnly) and answers `401` without it. Errors are `{"detail": "…"}` with
+the status. Assertion-style validation errors are `400`; "you can't see
+that" is a `404` (no enumeration); a rule ("table is full") is `409`;
+LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
+
+## Sign-in and account
+
+| route | body → response |
+|---|---|
+| `POST /api/auth/request` | `{email}` → `{ok, sent?: "paste"\|"resend", limited?}`; with the `open_signin` flag on: `{ok, signed_in: true}` **and the cookie is set** (what the headless client uses) |
+| `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
+| `POST /api/auth/logout` | clears the cookie |
+| `GET /api/me` | `{user_id, name, role: owner\|friend, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}}` |
+| `POST /api/me` | `{name}` → `{name}` |
+
+On the box that runs the server, `client.local_owner_cookie()` mints the
+owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
+
+## Status
+
+| route | response |
+|---|---|
+| `GET /api/status` | `{features: {llm, open_signin, maintenance}, engine: ready\|warming\|down\|off, games_running}` |
+| `GET /healthz` | same body; `503` only when the engine is `down` (see `app-health.md`) |
+| `GET /api/usage` | the usage ledger summary (`cost-and-usage.md`) |
+
+## Cards and decks
+
+| route | notes |
+|---|---|
+| `GET /api/cards/search?q=&limit=` | `{cards: [Card]}` |
+| `GET /api/cards/by-name/{name}` | one Card |
+| `GET /api/cards/{oracle_id}/printings` | `{printings}` (Scryfall, cached) |
+| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` or `{deck_id?, name, commanders, mainboard}`; responses carry `validation` |
+| `POST /api/decks/parse` | `{text}` → `{mainboard, commanders, unknown}` without saving |
+| `GET /api/precons` | bundled decks `[{precon_id, name, …}]` |
+| `GET /api/ai-decks` · `GET /api/ai-decks/{id}` · `POST /api/ai-decks {bracket, commander?}` · `DELETE` | generated opponent decks (Opus, cached) |
+
+## Games
+
+| route | body → response |
+|---|---|
+| `POST /api/games` | `{seat?: {deck_id}\|{precon_id}\|{}, opponents: [{precon_id}\|{ai_deck_id}\|{bracket: 1-5}\|{}, cpu?: bool] (1–3), player_name?}` → `{game_id, ai_decks: [name]}`. `{}` = a random precon. `cpu` defaults true (XMage's own AI, free); `cpu: false` seats an LLM pilot. Waits for the engine to warm (up to 150 s) before answering. |
+| `GET /api/games?limit=` | history rows (`GameSummary`: seats, turns, finished/aborted/live, result, winner, usd, duration) |
+| `GET /api/games/{id}` | `{game_id, live, status: running\|finished\|aborted\|interrupted, format, seats: [{seat, label, deck, human}], human_seats, my_seat, turn, last_seq, waiting_on, result, winner}` — live from memory, else from disk |
+| `GET /api/games/{id}/events?since=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk |
+| `DELETE /api/games/{id}` | leave = abort (kills the game's engine processes) |
+| `DELETE /api/games/{id}/history` | delete a finished game's directory |
+| `POST /api/reports` | `{game_id, seat?, note}` → `{id, game_id, events}`; the server attaches the last 50 events and the pending decisions (`app-health.md`) |
+
+## Tables (pods)
+
+All take/return the public table view: `{table_id, code, status: open\|
+starting\|playing\|done, size, seats: [{seat, kind: human\|ai\|cpu, name,
+ready, is_host, you, deck_label, deck?}], game_id, you_are_host,
+can_start: null\|reason}`.
+
+| route | body |
+|---|---|
+| `GET /api/tables` | `{tables: [...]}` — the ones you sit at |
+| `POST /api/tables` | `{name?, seats?: 2-4}` — host |
+| `GET /api/tables/{code}` · `GET /api/tables/{code}/qr.svg` | |
+| `POST /api/tables/{code}/join` | `{name?}` |
+| `POST /api/tables/{code}/leave` | |
+| `POST /api/tables/{code}/seat` | `{deck: {kind: random\|precon\|deck, precon_id?, deck_id?}, name?}` |
+| `POST /api/tables/{code}/ready` | `{ready: bool}` |
+| `POST /api/tables/{code}/ai` | `{cpu: bool, deck?: {kind, precon_id?, ai_deck_id?, bracket?, label?}}` — host only |
+| `DELETE /api/tables/{code}/seats/{seat}` · `POST /api/tables/{code}/size {size}` | host only |
+| `POST /api/tables/{code}/start` | → the view plus `game_id`; `409` with the reason from `can_start` |
+
+`WS /ws/tables/{code}` pushes `{type: "table", table}` on every change and
+closes once the table is `playing` or `done`.
+
+## Owner admin
+
+`/api/admin/flags` (GET, `POST /{key} {enabled}`), `/api/admin/allowlist`
+(GET, POST `{email}`, DELETE `/{email}`), `POST /api/admin/users/{id}/plan
+{plan}`, `/api/admin/users`, `/api/admin/pending-links`,
+`/api/admin/requests`, and the health family — `/api/admin/health`,
+`/api/admin/metrics?days=`, `/api/admin/alerts`, `/api/admin/reports`,
+`/api/admin/reports/{game_id}/{id}` (`app-health.md`).
+
+## The game websocket: `WS /ws/games/{game_id}?since=<seq>`
+
+Refused before the upgrade (an HTTP 403 to the client) with close codes
+`4004` unknown game, `4401` not signed in, `4403` not your game.
+
+**Server → client**, one JSON object per message:
+
+- `{"type": "seat", "seat": "You" | "P2" | null, "human_seats": [...]}` —
+  first message; your seat (`null` = spectator). Key everything off it.
+- `{"type": "event", "event": Event}` — every event from `since` on, then
+  live. `Event = {seq, ts, type, data, seat?}`. Another human seat's
+  `board.state` arrives with hands stripped; their `decision.requested`
+  arrives as `decision.waiting {seat, kind, request_id}`.
+- `{"type": "stops", "full_control": bool, "applied": bool}` — reply to
+  a stops message.
+- `{"type": "error", "message"}` — a rejected client message (decision
+  already answered / not yours, undo with nothing pending, unknown type).
+- `{"type": "pong"}`.
+
+**Client → server**:
+
+- `{"type": "decision", "request_id", "choice"}` — answer a
+  `decision.requested` addressed to your seat with one of its option ids.
+- `{"type": "undo", "turns": 0-3}` — answer the pending decision with the
+  rollback marker (to the start of this turn / N turns back).
+- `{"type": "stops", "full_control": bool}` — ask at every priority
+  window (true) or only at the smart stops.
+- `{"type": "ping"}`.
+
+Reconnect with `?since=<last seq + 1>`: the subscription is registered
+under the append lock, so nothing falls between the backlog and live.
+
+### Event types (the stream is the product; `events.py`)
+
+| type | data | seat |
+|---|---|---|
+| `game.created` | `players`, `format`, `seat_labels`, `display`, `owner`, `seat_people`, `human_seats`, `mode` | |
+| `seat.joined` | `deck`, `strategy`, `ai_deck_id?`, `cpu?` | the seat |
+| `ai.gameplan` | `deck`, `hash`, `cached`, `plan` | AI seat |
+| `engine.message` | `text` (`— Turn N (who) —` marks turns; `setup_seconds` on "Table ready in Ns"), `game_seq?` | sometimes |
+| `board.state` | `board: [{name, life, hand_size, library_size, is_you, is_active, hand?, battlefield?, graveyard?, commanders?, …}]`, `game_seq` | the human seat it is for |
+| `decision.requested` | `request_id`, `message`, `options: [{id, label, detail?, ref?: {card?, player?, kind, can_block?}}]`, `kind: priority\|attackers\|blockers\|target\|mana\|confirm\|amount\|pile\|choice`, `multi?`, `context?`, `required?`, `can_cancel?`, `combat_phase?`, `note?`, `incoming_attackers?`, `already_attacking?`, `stack?` | the seat asked |
+| `decision.taken` | `request_id`, `choice`, `label` | the seat (AI seats use `engine-<seq>` ids) |
+| `error` | `message`, `stuck?` | sometimes |
+| `game.finished` | `result`, `winner?`, `life_totals?`, `aborted?`, `source?` | |
+
+Option ids: `yes`/`no` (confirm; `no` also means pass / decline / no
+attacks / no blocks / keep the hand), `idx:N` (a choice from the engine's
+list), `atk:all` / `atk:p1,p2`, `blk:…`, `amt:N`, `__undo__:N`.
+
+## Transcript: host a table, seat a CPU, play to turn 3
+
+What `python -m fullpod_server.client smoke --table` does
+(`client.smoke(table=True)`), as wire traffic. `$C` is the session cookie.
+
+```
+POST /api/tables            Cookie: fp_session=$C
+{"name": "Smoke", "seats": 2}
+→ 200 {"code": "K7QX2M", "status": "open", "seats": [{"seat": "P1", "kind": "human", "name": "Smoke", "ready": false, "is_host": true, "you": true, …}], "you_are_host": true, "can_start": "need at least two seats", …}
+
+POST /api/tables/K7QX2M/ai
+{"cpu": true, "deck": null}
+→ 200 {… "seats": [{"seat": "P1", …}, {"seat": "P2", "kind": "cpu", "name": "XMage AI", "ready": true, …}], "can_start": "everyone must be ready"}
+
+POST /api/tables/K7QX2M/ready
+{"ready": true}
+→ 200 {… "can_start": null}
+
+POST /api/tables/K7QX2M/start
+→ 200 {… "status": "playing", "game_id": "2bd64bdad48c"}
+
+GET /api/games/2bd64bdad48c
+→ 200 {"game_id": "2bd64bdad48c", "live": true, "status": "running", "seats": [{"seat": "You", "label": "Smoke", "deck": null, "human": true}, {"seat": "AI-1", "label": "Lord Windgrace", "deck": null, "human": false}], "my_seat": "You", "turn": 0, "last_seq": 4, "waiting_on": [], …}
+
+WS /ws/games/2bd64bdad48c?since=0    Cookie: fp_session=$C
+← {"type": "seat", "seat": "You", "human_seats": ["You"]}
+← {"type": "event", "event": {"seq": 0, "type": "game.created", "data": {"players": ["You", "AI-1"], "seat_labels": {"You": "Smoke", "AI-1": "Lord Windgrace"}, …}}}
+← {"type": "event", "event": {"seq": 1, "type": "seat.joined", "seat": "You", "data": {"deck": "Geoff's Daxos of Meletis", …}}}
+← {"type": "event", "event": {"seq": 2, "type": "seat.joined", "seat": "AI-1", "data": {"deck": "Nature's Vengeance", "cpu": true, …}}}
+← … engine.message "Creating table on the shared engine…", "Table up. Seating players…", "— Turn 1 (…) —"
+← {"type": "event", "event": {"seq": 9, "type": "engine.message", "data": {"text": "Table ready in 6s", "setup_seconds": 5.7}}}
+← {"type": "event", "event": {"seq": 10, "type": "board.state", "seat": "You", "data": {"board": [{"name": "You", "life": 40, "hand_size": 7, "is_you": true, "hand": [...], …}, {"name": "Lord Windgrace", "life": 40, …}]}}}
+← {"type": "event", "event": {"seq": 11, "type": "decision.requested", "seat": "You", "data": {"kind": "confirm", "request_id": "82984a75…", "message": "[T1 ()] Mulligan for free, draw another 7 cards? Your hand: …", "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]}}}
+→ {"type": "decision", "request_id": "82984a75…", "choice": "no"}
+← {"type": "event", "event": {"seq": 12, "type": "decision.taken", "seat": "You", "data": {"request_id": "82984a75…", "choice": "no", "label": "No"}}}
+← … board.state ×3
+← {"type": "event", "event": {"seq": 17, "type": "decision.requested", "seat": "You", "data": {"kind": "priority", "context": "T1 Precombat Main/Precombat Main (You) YOUR_MAIN", "request_id": "17418828…", "message": "[T1 Precombat Main …] Play spells and abilities", "options": [{"id": "idx:0", "label": "Azorius Chancery (land)", "ref": {"card": "p30", "kind": "land"}}, …, {"id": "no", "label": "Pass / decline"}]}}}
+→ {"type": "decision", "request_id": "17418828…", "choice": "idx:0"}
+← … the opponent's turn as engine.message lines, more windows, "— Turn 2 (You) —", "— Turn 3 (Lord Windgrace) —"
+
+DELETE /api/games/2bd64bdad48c
+→ 200 {"aborted": "2bd64bdad48c"}
+← {"type": "event", "event": {"seq": 53, "type": "game.finished", "data": {"result": "Aborted by player", "aborted": true}}}
+```
+
+The same in Python:
+
+```python
+from fullpod_server.client import FullPod, PLAY_LANDS, local_owner_cookie
+
+async with FullPod("http://127.0.0.1:8484", cookie=local_owner_cookie()) as fp:
+    t = await fp.host_table("Smoke", 2)
+    await fp.add_ai(t["code"], cpu=True)
+    await fp.ready(t["code"])
+    game_id = await fp.start_table(t["code"])
+    r = await fp.play(game_id, PLAY_LANDS, until_turn=3, timeout=240)
+    assert not r.errors, r.errors
+    await fp.leave(game_id)
+```
+
+Policies (`client.py`): `PASS` (the do-nothing answer — what the server
+itself gives a dropped seat), `PLAY_LANDS` (a land when offered, else
+pass), `FIRST`, `random_legal(seed)`, `scripted([...], then=PASS)`; or any
+`(request_data, events_so_far) -> option_id`.
+
+CLI: `python -m fullpod_server.client [--base URL] [--cookie C | --email E]
+smoke [--turns N] [--table] [--spawn]` · `play [--game ID] [--config JSON]
+[--policy pass|lands|first|random] [--turns N] [--leave] [--events out.jsonl]`
+· `events GAME [--since N]`. Without `--cookie`/`--email` it mints the
+owner cookie locally. `make smoke` = `smoke --turns 3 --spawn`
+(`SMOKE_BASE=http://host` to target a running server).

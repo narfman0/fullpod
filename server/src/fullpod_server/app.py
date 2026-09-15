@@ -67,6 +67,7 @@ from fullpod_server.health import (
     stuck_seconds,
 )
 from fullpod_server.history import (
+    TURN_RE,
     delete_game_dir,
     list_games,
     spend_by_game,
@@ -790,25 +791,94 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             raise HTTPException(404, "unknown game")
         return s
 
+    def _load_events(game_id: str, since: int = 0) -> list[dict]:
+        """A persisted stream from disk (events with seq >= since)."""
+        path = registry.data_dir / game_id / "events.jsonl"
+        out = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            with contextlib.suppress(ValueError):
+                ev = json.loads(line)
+                if int(ev.get("seq", 0)) >= since:
+                    out.append(ev)
+        return out
+
     @app.get("/api/games/{game_id}/events")
-    async def game_events(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
-        """The full event stream of a game (for replays): live from memory, else from disk."""
+    async def game_events(game_id: str, since: int = 0, ident: Identity = Depends(identity)) -> JSONResponse:
+        """The event stream of a game (for replays): live from memory, else from
+        disk. `?since=<seq>` returns only events from that seq on (cheap resume)."""
         game = registry.get(game_id)
         if game is not None:
             if not _may_touch(game, ident):
                 raise HTTPException(404, "unknown game")
-            return JSONResponse({"events": [e.to_dict() for e in game.stream.snapshot()]})
+            return JSONResponse({"events": [e.to_dict() for e in game.stream.snapshot(max(0, since))]})
         _history_visible(game_id, ident)
-        path = registry.data_dir / game_id / "events.jsonl"
+        return JSONResponse({"events": await asyncio.to_thread(_load_events, game_id, max(0, since))})
 
-        def load() -> list[dict]:
-            out = []
-            for line in path.read_text(encoding="utf-8").splitlines():
-                with contextlib.suppress(ValueError):
-                    out.append(json.loads(line))
-            return out
-
-        return JSONResponse({"events": await asyncio.to_thread(load)})
+    @app.get("/api/games/{game_id}")
+    async def game_info(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        """What a client needs before (or instead of) reading the stream: seats
+        and labels, which seat is mine, status, turn, last seq, who it waits on."""
+        game = registry.get(game_id)
+        if game is not None:
+            if not _may_touch(game, ident):
+                raise HTTPException(404, "unknown game")
+            events = game.stream.snapshot()
+            created = next((e.data for e in events if e.type == "game.created"), {})
+            decks = {e.seat: e.data.get("deck") for e in events if e.type == "seat.joined"}
+            finished = next((e.data for e in reversed(events) if e.type == "game.finished"), None)
+            labels = created.get("seat_labels") or {}
+            turn = 0
+            for e in reversed(events):
+                if e.type == "engine.message":
+                    m = TURN_RE.match(str(e.data.get("text", "")))
+                    if m:
+                        turn = int(m.group(1))
+                        break
+            return JSONResponse(
+                {
+                    "game_id": game_id,
+                    "live": game.running,
+                    "status": "running"
+                    if game.running
+                    else ("aborted" if (finished or {}).get("aborted") else "finished"),
+                    "format": created.get("format"),
+                    "seats": [
+                        {"seat": s, "label": labels.get(s, s), "deck": decks.get(s), "human": s in game.human_seats}
+                        for s in (created.get("players") or game.human_seats)
+                    ],
+                    "human_seats": list(game.human_seats),
+                    "my_seat": _my_seat(game, ident),
+                    "turn": turn,
+                    "last_seq": events[-1].seq if events else -1,
+                    "waiting_on": sorted(set(game.router._seats.values())),
+                    "result": (finished or {}).get("result"),
+                    "winner": (finished or {}).get("winner"),
+                }
+            )
+        s = _history_visible(game_id, ident)
+        events = await asyncio.to_thread(_load_events, game_id)
+        created = next((e["data"] for e in events if e["type"] == "game.created"), {})
+        people = created.get("seat_people") or {}
+        humans = created.get("human_seats") or ["You"]
+        mine = next((seat for seat, person in people.items() if person == ident.user_id), None)
+        if mine is None and not people and (s.get("owner") or OWNER_ID) == ident.user_id:
+            mine = "You"
+        return JSONResponse(
+            {
+                "game_id": game_id,
+                "live": False,
+                "status": "aborted" if s["aborted"] else ("finished" if s["finished"] else "interrupted"),
+                "format": s.get("format"),
+                "seats": [{**seat, "human": seat["seat"] in humans} for seat in s["seats"]],
+                "human_seats": humans,
+                "my_seat": mine,
+                "turn": s["turns"],
+                "last_seq": events[-1]["seq"] if events else -1,
+                "waiting_on": [],
+                "result": s.get("result"),
+                "winner": s.get("winner"),
+            }
+        )
 
     @app.delete("/api/games/{game_id}/history")
     async def delete_history(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:

@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web server dev test lint fmt check engine data image image-run deploy deploy-prod
+.PHONY: setup web server dev test lint fmt check smoke engine data image image-run deploy deploy-prod
 
 engine:           ## clone our mage-bench fork @ engine/mage-bench.pin, uv sync, mvn build
 	engine/setup-engine.sh
@@ -32,6 +32,14 @@ fmt:              ## apply the formatting
 	cd server && uv run ruff format . && uv run ruff check --fix .
 
 check: lint test  ## everything the server job in CI checks
+
+# End to end against a live engine (docs/api.md): a CPU game reaches turn 3
+# with no error events. Spawns its own server on a free port (needs a built
+# engine and FULLPOD_OWNER_EMAIL, like `make server`); SMOKE_BASE=http://host
+# runs against one that is already up. Run it on every engine pin bump.
+SMOKE_BASE ?=
+smoke:
+	cd server && uv run python -m fullpod_server.client smoke --turns 3 $(if $(SMOKE_BASE),--base $(SMOKE_BASE),--spawn)
 
 # Pre-generate AI gameplans for all precons (one Haiku call per deck, cached
 # in ~/.fullpod/gameplans; a game generates its own on a cache miss anyway).

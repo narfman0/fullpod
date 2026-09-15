@@ -1,0 +1,481 @@
+"""Drive a Full Pod game without a browser.
+
+Importable (`FullPod`) and a tiny CLI (`python -m fullpod_server.client`):
+sign in, create a game or host a table, connect the game websocket, answer
+every decision for my seat with a pluggable policy, stop at turn N or at
+game end, and hand back the event stream. Speaks exactly what the browser
+speaks — the HTTP API and `/ws/games/{id}` (`docs/api.md`); there is no
+second set of play endpoints.
+
+    async with FullPod("http://127.0.0.1:8484", cookie=local_owner_cookie()) as fp:
+        game_id = await fp.create_game({"opponents": [{"cpu": True}]})
+        events = await fp.play(game_id, PASS, until_turn=3)
+        assert not [e for e in events if e["type"] == "error"]
+
+`make smoke` runs the same against a live engine (`smoke()` below).
+
+Sign-in: `cookie=` (a session cookie you already have), `email=` with the
+`open_signin` flag on (`POST /api/auth/request` sets the cookie), or
+`local_owner_cookie()` on the box that runs the server (mints the owner's
+cookie from `$FULLPOD_HOME/secret` — the dev / smoke path).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import json
+import random
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import httpx
+
+from fullpod_server.history import TURN_RE
+
+# A policy answers one decision: (request data, events so far) -> option id.
+# `request` is the `decision.requested` event's data: message, options
+# [{id, label, detail?, ref?}], kind, ... (web/src/types.ts DecisionRequest).
+Policy = Callable[[dict, list[dict]], str]
+
+
+def PASS(req: dict, _events: list[dict]) -> str:
+    """The do-nothing answer: "no" (pass / decline / keep the hand / no
+    blocks) when offered, else the first option. What the server itself
+    answers for a dropped seat."""
+    ids = [o["id"] for o in req["options"]]
+    return "no" if "no" in ids else ids[0]
+
+
+def FIRST(req: dict, _events: list[dict]) -> str:
+    return req["options"][0]["id"]
+
+
+def PLAY_LANDS(req: dict, events: list[dict]) -> str:
+    """Play a land when a priority window offers one, otherwise PASS — enough
+    to see the bridge accept an action every turn (what `make smoke` uses)."""
+    if req.get("kind") == "priority":
+        for o in req["options"]:
+            if (o.get("ref") or {}).get("kind") == "land":
+                return o["id"]
+    return PASS(req, events)
+
+
+def random_legal(seed: int | None = None) -> Policy:
+    """Any legal option, uniformly (never undo). Reproducible with a seed."""
+    rng = random.Random(seed)
+
+    def policy(req: dict, _events: list[dict]) -> str:
+        return rng.choice([o["id"] for o in req["options"] if not o["id"].startswith("__undo__")])
+
+    return policy
+
+
+def scripted(choices: list[str], then: Policy = PASS) -> Policy:
+    """Answer with the listed option ids in order (an id not offered falls
+    through to `then`), then `then` for the rest."""
+    queue = list(choices)
+
+    def policy(req: dict, events: list[dict]) -> str:
+        ids = {o["id"] for o in req["options"]}
+        while queue:
+            c = queue.pop(0)
+            if c in ids:
+                return c
+        return then(req, events)
+
+    return policy
+
+
+def turn_of(events: list[dict]) -> int:
+    """The highest turn number announced so far."""
+    turn = 0
+    for e in events:
+        if e["type"] == "engine.message":
+            m = TURN_RE.match(str(e["data"].get("text", "")))
+            if m:
+                turn = max(turn, int(m.group(1)))
+    return turn
+
+
+def local_owner_cookie() -> str:
+    """The owner's session cookie, minted on the box that runs the server
+    (needs `FULLPOD_OWNER_EMAIL` and the same `$FULLPOD_HOME`/`FULLPOD_SECRET`)."""
+    from fullpod_server.auth import UserStore, make_cookie
+
+    return make_cookie(UserStore().ensure_owner()["user_id"])
+
+
+class FullPodError(RuntimeError):
+    pass
+
+
+@dataclass
+class PlayResult:
+    game_id: str
+    events: list[dict]
+    my_seat: str | None
+    decisions: int = 0
+    finished: bool = False
+    stopped_at_turn: int = 0
+    seconds: float = 0.0
+    first_decision_s: float | None = None
+
+    @property
+    def errors(self) -> list[dict]:
+        return [e for e in self.events if e["type"] == "error"]
+
+
+@dataclass
+class FullPod:
+    base_url: str
+    cookie: str | None = None
+    email: str | None = None
+    timeout: float = 30.0
+    _http: httpx.AsyncClient = field(init=False)
+
+    def __post_init__(self) -> None:
+        from fullpod_server.auth import SESSION_COOKIE
+
+        self.base_url = self.base_url.rstrip("/")
+        cookies = {SESSION_COOKIE: self.cookie} if self.cookie else {}
+        self._http = httpx.AsyncClient(base_url=self.base_url, cookies=cookies, timeout=self.timeout)
+
+    async def __aenter__(self) -> FullPod:
+        if self.cookie is None and self.email:
+            await self.sign_in(self.email)
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        await self._http.aclose()
+
+    # ---- HTTP ----
+
+    async def _json(self, method: str, path: str, **kw) -> dict:
+        r = await self._http.request(method, path, **kw)
+        if r.status_code >= 400:
+            raise FullPodError(f"{method} {path} -> {r.status_code}: {r.text[:300]}")
+        return r.json()
+
+    async def sign_in(self, email: str) -> str:
+        """Open sign-in (the `open_signin` flag): the response sets the session
+        cookie. With the flag off the server mails / couriers a magic link
+        instead; pass `cookie=` then."""
+        body = await self._json("POST", "/api/auth/request", json={"email": email})
+        if not body.get("signed_in"):
+            raise FullPodError(
+                "open sign-in is off on this server (a magic link was requested instead); pass cookie= or use local_owner_cookie()"
+            )
+        from fullpod_server.auth import SESSION_COOKIE
+
+        self.cookie = self._http.cookies.get(SESSION_COOKIE)
+        return self.cookie or ""
+
+    async def status(self) -> dict:
+        return await self._json("GET", "/api/status")
+
+    async def me(self) -> dict:
+        return await self._json("GET", "/api/me")
+
+    async def wait_engine(self, timeout: float = 300.0) -> dict:
+        """Until `/api/status` says the engine is ready (or off, for engine-less servers)."""
+        deadline = time.monotonic() + timeout
+        while True:
+            s = await self.status()
+            if s["engine"] in ("ready", "off"):
+                return s
+            if s["engine"] == "down":
+                raise FullPodError("engine is down")
+            if time.monotonic() > deadline:
+                raise FullPodError(f"engine still {s['engine']} after {timeout:.0f}s")
+            await asyncio.sleep(2.0)
+
+    async def create_game(self, config: dict | None = None) -> str:
+        """`POST /api/games` (docs/api.md: seat + opponents); returns the game id."""
+        return (await self._json("POST", "/api/games", json=config or {}))["game_id"]
+
+    async def game(self, game_id: str) -> dict:
+        return await self._json("GET", f"/api/games/{game_id}")
+
+    async def events(self, game_id: str, since: int = 0) -> list[dict]:
+        return (await self._json("GET", f"/api/games/{game_id}/events", params={"since": since}))["events"]
+
+    async def leave(self, game_id: str) -> None:
+        await self._json("DELETE", f"/api/games/{game_id}")
+
+    # tables (pods)
+    async def host_table(self, name: str = "Host", seats: int = 2) -> dict:
+        return await self._json("POST", "/api/tables", json={"name": name, "seats": seats})
+
+    async def table(self, code: str) -> dict:
+        return await self._json("GET", f"/api/tables/{code}")
+
+    async def add_ai(self, code: str, cpu: bool = True, deck: dict | None = None) -> dict:
+        return await self._json("POST", f"/api/tables/{code}/ai", json={"cpu": cpu, "deck": deck})
+
+    async def set_seat(self, code: str, deck: dict | None = None, name: str | None = None) -> dict:
+        return await self._json("POST", f"/api/tables/{code}/seat", json={"deck": deck, "name": name})
+
+    async def ready(self, code: str, ready: bool = True) -> dict:
+        return await self._json("POST", f"/api/tables/{code}/ready", json={"ready": ready})
+
+    async def start_table(self, code: str) -> str:
+        return (await self._json("POST", f"/api/tables/{code}/start"))["game_id"]
+
+    # ---- play ----
+
+    async def play(
+        self,
+        game_id: str,
+        policy: Policy = PASS,
+        *,
+        until_turn: int | None = None,
+        timeout: float = 600.0,
+        since: int = 0,
+        on_event: Callable[[dict], None] | None = None,
+    ) -> PlayResult:
+        """Connect the websocket and answer every `decision.requested` for my
+        seat with `policy` until the game finishes, `until_turn` is announced,
+        or `timeout` passes. Reconnects with `?since=` on a dropped socket.
+        Returns the events seen (from `since`)."""
+        import websockets
+
+        from fullpod_server.auth import SESSION_COOKIE
+
+        ws_base = self.base_url.replace("http://", "ws://", 1).replace("https://", "wss://", 1)
+        headers = {"Cookie": f"{SESSION_COOKIE}={self.cookie}"} if self.cookie else {}
+        result = PlayResult(game_id=game_id, events=[], my_seat=None)
+        t0 = time.monotonic()
+        deadline = t0 + timeout
+        next_seq = since
+        answered: set[str] = set()
+        while time.monotonic() < deadline:
+            try:
+                async with websockets.connect(
+                    f"{ws_base}/ws/games/{game_id}?since={next_seq}", additional_headers=headers, max_size=None
+                ) as ws:
+                    while time.monotonic() < deadline:
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=max(1.0, deadline - time.monotonic()))
+                        except TimeoutError:
+                            break
+                        msg = json.loads(raw)
+                        if msg["type"] == "seat":
+                            result.my_seat = msg["seat"]
+                            continue
+                        if msg["type"] == "error":
+                            result.events.append({"seq": -1, "ts": time.time(), "type": "client.error", "data": msg})
+                            continue
+                        if msg["type"] != "event":
+                            continue
+                        e = msg["event"]
+                        next_seq = int(e["seq"]) + 1
+                        result.events.append(e)
+                        if on_event is not None:
+                            on_event(e)
+                        if e["type"] == "game.finished":
+                            result.finished = True
+                            result.stopped_at_turn = turn_of(result.events)
+                            result.seconds = time.monotonic() - t0
+                            return result
+                        if e["type"] == "engine.message" and until_turn is not None:
+                            m = TURN_RE.match(str(e["data"].get("text", "")))
+                            if m and int(m.group(1)) >= until_turn:
+                                result.stopped_at_turn = int(m.group(1))
+                                result.seconds = time.monotonic() - t0
+                                return result
+                        if (
+                            e["type"] == "decision.requested"
+                            and e.get("seat") == result.my_seat
+                            and e["data"]["request_id"] not in answered
+                        ):
+                            rid = e["data"]["request_id"]
+                            answered.add(rid)
+                            if result.first_decision_s is None:
+                                result.first_decision_s = time.monotonic() - t0
+                            choice = policy(e["data"], result.events)
+                            await ws.send(json.dumps({"type": "decision", "request_id": rid, "choice": choice}))
+                            result.decisions += 1
+            except websockets.exceptions.InvalidStatus as exc:
+                # Refused before the upgrade (unknown game / not signed in / not
+                # my game): starlette answers the close code as an HTTP status.
+                raise FullPodError(f"websocket refused: HTTP {exc.response.status_code}") from exc
+            except websockets.exceptions.ConnectionClosed as exc:
+                if exc.rcvd is not None and exc.rcvd.code >= 4000:
+                    raise FullPodError(f"websocket refused: {exc.rcvd.code} {exc.rcvd.reason}") from exc
+                await asyncio.sleep(1.0)  # dropped: resume from next_seq
+            except (OSError, websockets.exceptions.WebSocketException):
+                await asyncio.sleep(1.0)  # dropped: resume from next_seq
+        result.stopped_at_turn = turn_of(result.events)
+        result.seconds = time.monotonic() - t0
+        raise FullPodError(f"game {game_id} still going after {timeout:.0f}s (turn {result.stopped_at_turn})")
+
+
+# ---- smoke ----
+
+
+async def smoke(
+    base_url: str, cookie: str, *, turns: int = 3, timeout: float = 240.0, table: bool = False
+) -> PlayResult:
+    """End to end against a live engine: a CPU game (or a hosted table with a
+    CPU seat) reaches turn `turns` with no `error` events. Raises on failure."""
+    async with FullPod(base_url, cookie=cookie) as fp:
+        me = await fp.me()
+        s = await fp.wait_engine(timeout)
+        print(f"engine {s['engine']}; signed in as {me.get('email') or me['user_id']}", file=sys.stderr)
+        t0 = time.monotonic()
+        if table:
+            t = await fp.host_table("Smoke", 2)
+            await fp.add_ai(t["code"], cpu=True)
+            await fp.ready(t["code"], True)
+            game_id = await fp.start_table(t["code"])
+        else:
+            game_id = await fp.create_game({"opponents": [{"cpu": True}]})
+        print(f"game {game_id} created in {time.monotonic() - t0:.1f}s", file=sys.stderr)
+        try:
+            r = await fp.play(game_id, PLAY_LANDS, until_turn=turns, timeout=timeout)
+        finally:
+            with contextlib.suppress(Exception):
+                await fp.leave(game_id)
+        info = await fp.game(game_id)
+        print(
+            f"turn {r.stopped_at_turn} after {r.seconds:.1f}s; first decision at {r.first_decision_s and round(r.first_decision_s, 1)}s; "
+            f"{r.decisions} decisions; {len(r.events)} events; status {info['status']}",
+            file=sys.stderr,
+        )
+        if r.errors:
+            raise FullPodError("error events: " + "; ".join(str(e["data"].get("message")) for e in r.errors))
+        if not r.finished and r.stopped_at_turn < turns:
+            raise FullPodError(f"stopped at turn {r.stopped_at_turn} < {turns}")
+        return r
+
+
+@contextlib.asynccontextmanager
+async def spawned_server(port: int | None = None):
+    """A server subprocess on a free port for the length of the block (the
+    engine boots in the background; `wait_engine` covers it). Its log goes
+    to stderr so a failing smoke run shows why."""
+    import os
+    import socket
+
+    if port is None:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "fullpod_server.app:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+        env={**os.environ, "FULLPOD_LOG_FORMAT": os.environ.get("FULLPOD_LOG_FORMAT", "text")},
+        stdout=sys.stderr,
+        stderr=sys.stderr,
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as http:
+            for _ in range(120):
+                if proc.returncode is not None:
+                    raise FullPodError(f"server exited early ({proc.returncode})")
+                with contextlib.suppress(httpx.HTTPError):
+                    if (await http.get(f"{base}/healthz")).status_code < 500:
+                        break
+                await asyncio.sleep(0.5)
+            else:
+                raise FullPodError("server never answered /healthz")
+        yield base
+    finally:
+        if proc.returncode is None:
+            proc.terminate()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(proc.wait(), 30)
+            if proc.returncode is None:
+                proc.kill()
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="fullpod-client", description=__doc__.split("\n\n")[0])
+    p.add_argument("--base", default="http://127.0.0.1:8484", help="server URL")
+    auth = p.add_mutually_exclusive_group()
+    auth.add_argument("--cookie", help="a session cookie value")
+    auth.add_argument("--email", help="sign in with open_signin on")
+    auth.add_argument("--local-owner", action="store_true", help="mint the owner cookie on this box (default)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sm = sub.add_parser("smoke", help="CPU game to turn N with no errors (make smoke)")
+    sm.add_argument("--turns", type=int, default=3)
+    sm.add_argument("--timeout", type=float, default=240)
+    sm.add_argument("--table", action="store_true", help="host a table and seat a CPU instead of POST /api/games")
+    sm.add_argument("--spawn", action="store_true", help="start a server on a free port for the run (make smoke)")
+    pl = sub.add_parser("play", help="create a game (or join --game) and play it with a policy")
+    pl.add_argument("--game", help="an existing game id to (re)join")
+    pl.add_argument("--config", default='{"opponents":[{"cpu":true}]}', help="POST /api/games body (JSON)")
+    pl.add_argument("--policy", choices=["pass", "lands", "first", "random"], default="lands")
+    pl.add_argument("--seed", type=int)
+    pl.add_argument("--turns", type=int, help="stop after this turn is announced")
+    pl.add_argument("--timeout", type=float, default=600)
+    pl.add_argument("--leave", action="store_true", help="abort the game afterwards")
+    pl.add_argument("--events", help="write the events seen to this JSONL file")
+    ev = sub.add_parser("events", help="print a game's events")
+    ev.add_argument("game")
+    ev.add_argument("--since", type=int, default=0)
+    args = p.parse_args(argv)
+
+    cookie = args.cookie
+    email = args.email
+    if cookie is None and email is None:
+        cookie = local_owner_cookie()
+
+    async def run() -> int:
+        if args.cmd == "smoke":
+            if args.spawn:
+                async with spawned_server() as base:
+                    await smoke(base, cookie or "", turns=args.turns, timeout=args.timeout, table=args.table)
+            else:
+                await smoke(args.base, cookie or "", turns=args.turns, timeout=args.timeout, table=args.table)
+            print("smoke: OK", file=sys.stderr)
+            return 0
+        async with FullPod(args.base, cookie=cookie, email=email) as fp:
+            if args.cmd == "events":
+                for e in await fp.events(args.game, args.since):
+                    print(json.dumps(e, separators=(",", ":")))
+                return 0
+            policy = {"pass": PASS, "lands": PLAY_LANDS, "first": FIRST, "random": random_legal(args.seed)}[args.policy]
+            game_id = args.game or await fp.create_game(json.loads(args.config))
+            print(f"game {game_id}", file=sys.stderr)
+
+            def show(e: dict) -> None:
+                if e["type"] in ("engine.message", "error", "game.finished", "decision.taken"):
+                    print(f"{e['seq']:5d} {e['type']:18s} {e.get('seat') or '':6s} {json.dumps(e['data'])[:140]}")
+
+            try:
+                r = await fp.play(game_id, policy, until_turn=args.turns, timeout=args.timeout, on_event=show)
+            finally:
+                if args.leave:
+                    with contextlib.suppress(Exception):
+                        await fp.leave(game_id)
+            if args.events:
+                with open(args.events, "w", encoding="utf-8") as f:
+                    for e in r.events:
+                        f.write(json.dumps(e, separators=(",", ":")) + "\n")
+            print(
+                f"turn {r.stopped_at_turn}, {r.decisions} decisions, {len(r.errors)} errors, {r.seconds:.0f}s",
+                file=sys.stderr,
+            )
+            return 1 if r.errors else 0
+
+    try:
+        return asyncio.run(run())
+    except FullPodError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
