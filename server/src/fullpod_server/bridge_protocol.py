@@ -226,5 +226,29 @@ def action_args_for(option_id: str) -> dict:
     return {"choice": option_id}
 
 
+def unassigned_blocks(option_id: str, result: dict) -> list[tuple[str, str]]:
+    """Requested (blocker, attacker) pairs the engine did not keep. XMage
+    silently drops an illegal block (flying, menace, protection…); the next
+    result's `combat` groups are what actually stuck, so diff against them."""
+    if not option_id.startswith("blk:"):
+        return []
+    wanted: list[tuple[str, str]] = []
+    for pair in option_id.removeprefix("blk:").split(","):
+        if ":" in pair:
+            b, a = pair.split(":", 1)
+            wanted.append((b.strip(), a.strip()))
+    groups = result.get("combat")
+    if not isinstance(groups, list) or not wanted:
+        return []
+    kept: set[tuple[str, str]] = set()
+    for g in groups:
+        attackers = [str(x.get("id")) for x in (g.get("attackers") or []) if isinstance(x, dict)]
+        blockers = [str(x.get("id")) for x in (g.get("blockers") or []) if isinstance(x, dict)]
+        for b in blockers:
+            for a in attackers:
+                kept.add((b, a))
+    return [pair for pair in wanted if pair not in kept]
+
+
 def is_game_over(result: dict) -> bool:
     return bool(result.get("game_over") or result.get("player_dead"))

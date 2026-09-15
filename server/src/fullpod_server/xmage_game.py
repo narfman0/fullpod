@@ -38,6 +38,7 @@ from fullpod_server.bridge_protocol import (
     options_for,
     should_auto_pass,
     summarize_decision,
+    unassigned_blocks,
 )
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
@@ -716,6 +717,16 @@ class XMageGame:
                 result = await bridge.call("get_action_choices", {})
                 continue
             result = await bridge.call("choose_action", action_args_for(choice))
+            if choice.startswith("blk:") and not result.get("error"):
+                lost = unassigned_blocks(choice, result)
+                if lost:
+                    names = {c.get("id"): c.get("name") for p in (result.get("board") or []) for c in (p.get("battlefield") or [])}
+                    for b_id, a_id in lost:
+                        await self.stream.append(
+                            "engine.message",
+                            {"text": f"{names.get(b_id, b_id)} can't block {names.get(a_id, a_id)} — the engine left it unassigned"},
+                            seat=h.seat,
+                        )
             if result.get("error"):
                 note = f"Engine rejected that: {result['error']}"
                 if result.get("retryable"):

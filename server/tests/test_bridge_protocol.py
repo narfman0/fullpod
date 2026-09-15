@@ -255,3 +255,16 @@ def test_never_auto_pass_with_stack_full_control_or_non_priority():
     assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "combat_phase": "declare_blockers"}, me)
     assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "action_type": "GAME_TARGET", "response_type": "index"}, me)
     assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "context": None}, me)
+
+
+def test_unassigned_blocks_diffs_requested_pairs_against_combat():
+    from fullpod_server.bridge_protocol import unassigned_blocks
+
+    result = {"combat": [
+        {"attackers": [{"id": "p1", "name": "Bird"}], "blockers": [{"id": "p5", "name": "Elf"}]},
+        {"attackers": [{"id": "p2", "name": "Bear"}]},
+    ]}
+    # p5 blocks p1 (kept); p6 wanted to block p2 but the engine dropped it
+    assert unassigned_blocks("blk:p5:p1,p6:p2", result) == [("p6", "p2")]
+    assert unassigned_blocks("blk:p5:p1", result) == []
+    assert unassigned_blocks("no", result) == [] and unassigned_blocks("blk:p6:p2", {}) == []

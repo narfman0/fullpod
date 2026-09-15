@@ -166,8 +166,8 @@ class Resolution:
     unresolved: list[str]
 
 
-_ANY_NUMBER = re.compile(r"A deck can have any number of cards named", re.I)
-_UP_TO_N = re.compile(r"A deck can have up to (\w+) cards named", re.I)
+_ANY_NUMBER = re.compile(r"A deck can have any number of cards named", re.IGNORECASE)
+_UP_TO_N = re.compile(r"A deck can have up to (\w+) cards named", re.IGNORECASE)
 _WORDS = {"seven": 7, "nine": 9, "ten": 10, "twelve": 12}
 
 

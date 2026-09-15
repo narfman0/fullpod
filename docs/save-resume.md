@@ -98,3 +98,32 @@ fallback for exactly those games.
   cached; fine).
 - Multiplayer resume (pods): the same mechanism, with every human bridge
   in replay mode.
+
+## Update (2026-09-15): route B on the shared engine
+
+`RandomUtil` is one static `java.util.Random` **per JVM** (`Mage/src/main/
+java/mage/util/RandomUtil.java`; `setSeed` reseeds it globally; the only
+in-game use of `setSeed(42)` is the test-game path in `GameImpl`). Since
+the always-hot design runs every game on one shared XMage server, a
+per-game seed cannot be isolated: two overlapping games interleave draws
+from the same generator, so a recorded game replays deterministically only
+if no other game ran concurrently on that engine. Options, in order of
+cost:
+
+1. **Accept the constraint**: seed at game start and record it; resume
+   works whenever the game was alone on the engine (the common case for a
+   friends group), and is refused with a clear message otherwise (the
+   server knows whether games overlapped).
+2. **Per-game RNG in the engine**: patch `RandomUtil` to use a
+   `ThreadLocal`/game-scoped `Random` looked up from the current game
+   thread (XMage runs each game on its own thread — `SystemUtil.
+   ensureRunInGameThread` exists), seeded from a `GameOptions` field the
+   observer sets at table creation. Moderate engine patch; every
+   `RandomUtil.*` caller stays unchanged. This is the real fix.
+3. **Route A** (serialize the `Game`) is unaffected by the RNG question but
+   remains the brittle option.
+
+Recommendation stands (route B) with option 2 as its prerequisite. Undo
+(engine rollback, shipped 2026-09-15) covers the in-session "take that
+back" case; save/resume is now only about surviving restarts and pausing
+games across days.

@@ -397,6 +397,16 @@ grace period (closing the tab still orphans), and a startup sweep of stale
 `ObserverMain`/`magebench.pilot`/`BridgeClient` processes from a crashed server.
 
 ## Save / resume a game — INVESTIGATED (2026-09-15), see docs/save-resume.md
+Update: XMage's RNG is one static `Random` per JVM, so on the shared engine
+a per-game seed needs a game-scoped RNG patch first (save-resume.md §
+Update). Parked behind that engine patch; undo covers in-session rewinds.
+
+## Blockers UX — DONE (2026-09-15): engine-verified feedback
+Instead of per-blocker legal-attacker lists (the engine callback doesn't
+carry them), the driver diffs the requested `blk:` pairs against the
+`combat` groups in the next result and posts "X can't block Y — the engine
+left it unassigned" for any pair XMage dropped. Client-side evasion hints
+(flying/menace/…) could pre-filter later; the engine stays authoritative.
 Findings: XMage has a dormant `GameController.saveGame()` (Java-serializes
 the Game + its rollback states, gated by `saveGameActivated=false`, "not
 working correctly yet") and a `GameReplay` loader that only steps states
