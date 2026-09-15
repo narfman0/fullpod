@@ -241,6 +241,47 @@ server patch), a replay mode in the human driver and the pilot
 gives spectate/replay and undo-to-any-point. Serialization (route A) is the
 fallback if a card's unseeded randomness breaks determinism.
 
+## QoL: auto-tap the right colour when paying for a spell
+Reported 2026-09-15: casting a spell asks you to tap a land; on a dual land
+the engine then asks "Pick a mana color" (`GAME_CHOOSE_CHOICE`, shown as a
+button panel: Blue / Black / Pass). Pick the wrong one and the land is
+tapped for mana you can't use — the cast fails and the land stays tapped.
+Investigate:
+- The bridge already has mana auto-resolution: `choose_action` takes
+  `auto_tap` (default true) and `mana_plan`, and the human bridge log shows
+  `Mana: "Pay {1}{U}{B} ... Blightsteel Colossus" -> tapping 2c00…` /
+  `auto-resolved pending GAME_PLAY_MANA at decision boundary` for some casts
+  — so sometimes it pays automatically and sometimes it falls through to the
+  human. Find the condition (likely: auto-pay only when every source is
+  unambiguous; a dual land makes it ask). `bridge_protocol.action_args_for`
+  sends only `{"choice": N}` — pass `auto_tap: true` explicitly and see if
+  the mana window disappears for the common case.
+- For the remaining "Pick a mana color" prompts, answer them server-side:
+  the prompt text carries the cost being paid ("Pay {1}{U}{B}"); intersect
+  the tapped land's colours with the still-unpaid pips and pick that colour
+  (only ask when genuinely ambiguous, e.g. two pips both producible). The
+  bridge's `BridgeDecisionFlowService` GAME_PLAY_MANA handler and
+  `extractPayingForId` are the places to look.
+- UI: while a mana payment is pending, glow only lands that can produce a
+  still-needed colour; tapping a dual land should never need a second
+  prompt. If a payment becomes impossible, cancel the cast automatically
+  instead of leaving a tapped land + a dead prompt (`can_cancel`).
+
+## QoL: mana symbols render as glyphs, not `{B}` text
+Reported 2026-09-15: oracle text, costs and prompts show raw `{B}`, `{T}`,
+`{2}{U}` tokens (reader sheet, deckbuilder lines, decision labels like
+"Lightning Bolt (cast · {R})", "Pay {1}{U}{B}").
+- Add a `<ManaText>` component that replaces `{...}` tokens with inline
+  symbol images hotlinked from Scryfall (`https://svgs.scryfall.io/card-
+  symbols/<SYM>.svg`, e.g. B, U, T, 2, X, W/U, 2/W, B/P, E, S, C) with the
+  text as `alt`/fallback — same runtime-hotlink posture as card art (no
+  bundled WotC marks). Cache-friendly: ~40 tiny SVGs.
+- Use it everywhere text can contain symbols: CardSheet rules/cost, the
+  deckbuilder line and search results, decision labels/messages and the
+  action bar, the game log, gameplan text if ever shown.
+- Sizing: `1em` height, `vertical-align: -0.15em`; keep text-only mode
+  working when images are blocked (the fallback keeps the `{B}` text).
+
 ## Token and cost tracking — DONE (2026-09-15), per-user follow-ups
 `usage.py`: every LLM call is appended to `~/.fullpod/usage.jsonl` with
 tokens (input / cache read / cache write / output) and a USD estimate
