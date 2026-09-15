@@ -412,7 +412,7 @@ requires-dist = [
     { name = "anthropic", specifier = ">=1.5.0" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "mage-scripts", editable = "../spike/mage-bench" },
+    { name = "mage-scripts", editable = "../engine/mage-bench" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
     { name = "websockets", specifier = ">=13" },
@@ -777,7 +777,7 @@ wheels = [
 [[package]]
 name = "mage-scripts"
 version = "0.1.0"
-source = { editable = "../spike/mage-bench" }
+source = { editable = "../engine/mage-bench" }
 dependencies = [
     { name = "anthropic" },
     { name = "google-api-python-client" },

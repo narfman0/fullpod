@@ -9,8 +9,8 @@ against 1–3 AI opponents that actually pilot their decks.
 ## Layout
 
 ```
-spike/mage-bench/   Phase-0 spike: XMage + LLM-pilot harness (cloned, not committed —
-                    see spike/README.md). Validates cost / latency / invalid-action
+engine/mage-bench/   XMage engine + bridge/observer/pilot from our mage-bench fork (cloned, not committed —
+                    see engine/README.md). Validates cost / latency / invalid-action
                     rate before any product code.
 tools/              Project-local toolchain (Maven). Not committed.
 server/             (Phase 1) Orchestrator: sessions, event store, LLM routing.
@@ -32,7 +32,7 @@ generated, cached gameplan. Precons seed the registry.
 ## Setup (fresh clone)
 
 This repo is Full Pod's own code. The XMage + LLM-pilot engine harness
-(`spike/mage-bench`) is a large third-party clone and is **not committed** — set
+(`engine/mage-bench`) is a large third-party clone and is **not committed** — set
 it up alongside:
 
 ```bash
@@ -40,13 +40,13 @@ it up alongside:
 sudo dnf install java-25-openjdk-devel xorg-x11-server-Xvfb
 pip install --user uv
 # 1. Engine harness: clones GregorStocks/mage-bench at a pinned commit, applies
-#    spike/patches/mage-bench.patch, syncs its venv, downloads Maven into
+#    engine/patches/mage-bench.patch, syncs its venv, downloads Maven into
 #    tools/maven and builds Java (~6 min first time). Idempotent.
-make engine            # = spike/setup-engine.sh
+make engine            # = engine/setup-engine.sh
 # 2. Card data: the server reads ~/workspace/mtg/oracle-cards.jsonl (Scryfall
 #    oracle bulk). Point FULLPOD_ORACLE_JSONL at your own copy if elsewhere.
 # 3. API key for AI pilots:
-echo 'ANTHROPIC_API_KEY=sk-ant-...' > spike/mage-bench/.env
+echo 'ANTHROPIC_API_KEY=sk-ant-...' > engine/mage-bench/.env
 # 4. Server + web client (see Makefile below):
 make setup && make server   # then open http://localhost:8484
 ```
@@ -59,7 +59,7 @@ target binds `0.0.0.0:8484` so a phone on the same LAN can hit
 
 ```bash
 make engine   # clone+patch+build the XMage harness (step 1 above); safe to re-run
-make setup    # uv sync + npm install (needs spike/mage-bench cloned for the path dep)
+make setup    # uv sync + npm install (needs engine/mage-bench cloned for the path dep)
 make demo     # build web + run the server WITHOUT the Java engine: instant scripted
               #   demo game (FULLPOD_GAME_MODE=demo FULLPOD_START_ENGINE=0) — good
               #   for UI work and phone testing

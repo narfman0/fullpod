@@ -56,7 +56,7 @@ Game: `~/.mage-bench/logs/game_20260914_100828` — 4× Claude Haiku 4.5 pilots
 - [x] Prompt caching in the pilot loop. Three-part fix, all tested:
       (1) native Anthropic SDK path (`anthropic_native.py`) — the OpenAI-compat
       endpoint silently ignores cache_control; (2) `cache_control` enabled in
-      spike/configs/models.json; (3) chunked context-window advance + true-tail
+      engine/configs/models.json; (3) chunked context-window advance + true-tail
       breakpoint, after game_20260914_111002 measured the stock sliding window
       collapsing hits to 5% ($16.83, worse than uncached $16.10). Early-game
       (pre-churn) hit rates were 39–58%, proving the mechanics.

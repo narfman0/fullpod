@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1.7
 # Full Pod: one image runs the API + static client, the XMage engine, Xvfb,
 # and the warm pool. Build: `make image` (podman). See docs/deploy-fly.md.
-ARG MAGE_PIN=b81453e887e7935b1162ef3cbc7dd2485a3303a6
+# Our mage-bench fork, branch fullpod, at the commit in engine/mage-bench.pin
+# (pass --build-arg MAGE_PIN=$(cat engine/mage-bench.pin) — the Makefile does).
+ARG MAGE_PIN=fullpod
 
 # ---------- 1. web client ----------
 FROM docker.io/library/node:22-alpine AS web
@@ -15,12 +17,10 @@ RUN npm run build
 FROM docker.io/library/maven:3.9-eclipse-temurin-25 AS engine
 ARG MAGE_PIN
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
-WORKDIR /opt/fullpod/spike
-RUN git clone --filter=blob:none https://github.com/GregorStocks/mage-bench mage-bench \
+WORKDIR /opt/fullpod/engine
+RUN git clone --filter=blob:none --branch fullpod https://github.com/narfman0/mage-bench mage-bench \
  && git -C mage-bench checkout -q "$MAGE_PIN"
-COPY spike/patches/mage-bench.patch /tmp/mage-bench.patch
-RUN git -C mage-bench apply /tmp/mage-bench.patch
-WORKDIR /opt/fullpod/spike/mage-bench
+WORKDIR /opt/fullpod/engine/mage-bench
 # Build everything, precompute the three runtime classpaths (no Maven in the
 # image), and copy only the jars they reference into /opt/m2. Reactor jars
 # are swapped for target/classes at runtime, so the 240 MB mage-sets.jar is
@@ -54,11 +54,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xvfb fonts-dejavu-core libxext6 libxrender1 libxtst6 libxi6 libfreetype6 libfontconfig1 curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/fullpod
-COPY --from=engine /opt/fullpod/spike/mage-bench /opt/fullpod/spike/mage-bench
+COPY --from=engine /opt/fullpod/engine/mage-bench /opt/fullpod/engine/mage-bench
 COPY --from=engine /opt/m2 /opt/m2
 COPY --from=engine /opt/fullpod/seed /opt/fullpod/seed
-# Python: the pilot harness venv (spike/mage-bench/.venv) and the server venv.
-RUN cd spike/mage-bench && uv sync --frozen --no-dev -q
+# Python: the pilot harness venv (engine/mage-bench/.venv) and the server venv.
+RUN cd engine/mage-bench && uv sync --frozen --no-dev -q
 COPY server/pyproject.toml server/uv.lock server/README.md /opt/fullpod/server/
 COPY server/src /opt/fullpod/server/src
 RUN cd server && uv sync --frozen --no-dev --extra postgres -q

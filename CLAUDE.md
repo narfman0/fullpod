@@ -30,15 +30,17 @@ Full plan (keep in sync): https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e0
 
 ## Repo conventions
 
-- `spike/mage-bench` is a throwaway clone (gitignored) — upstream is
-  github.com/GregorStocks/mage-bench. Learn from it and fork deliberately later;
-  don't accumulate product code inside it. Our changes to it live ONLY in
-  `spike/patches/mage-bench.patch`: after editing anything under
-  `spike/mage-bench`, regenerate the patch (recipe in `spike/README.md`) and
-  commit it — an unexported edit is lost on the next fresh clone.
+- `engine/mage-bench` is a checkout (gitignored) of OUR FORK
+  github.com/narfman0/mage-bench, branch `fullpod`, pinned by
+  `engine/mage-bench.pin`. Upstream is GregorStocks/mage-bench. Every change
+  under `engine/mage-bench` must be a commit on `fullpod` (one per fix,
+  PR-shaped), pushed to the fork (`git push fork fullpod`), with the new HEAD
+  written to `engine/mage-bench.pin` and committed here — an unpushed edit is
+  lost on the next fresh clone. Don't accumulate product code inside it.
+  Engine refresh recipe: `docs/engine-refresh.md`.
 - Java: system JDK 25 (`java-25-openjdk-devel`) works — the project compiles
   with `--release 21`. Maven is project-local at `tools/maven/bin` (installed
-  by `make engine`; add to PATH for manual mvn). Build spike:
-  `cd spike/mage-bench && PATH="$PWD/../../tools/maven/bin:$HOME/.local/bin:$PATH" make build`
+  by `make engine`; add to PATH for manual mvn). Build the engine:
+  `cd engine/mage-bench && PATH="$PWD/../../tools/maven/bin:$HOME/.local/bin:$PATH" make build`
   or just `make engine` from the root (idempotent clone+patch+build).
 - Free smoke test, no API keys: `make run` (2 CPU Jumpstart duel).

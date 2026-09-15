@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-mage-scripts = { path = "../spike/mage-bench", editable = true }
+mage-scripts = { path = "../engine/mage-bench", editable = true }
 
 [dependency-groups]
 dev = [

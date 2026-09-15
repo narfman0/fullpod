@@ -41,7 +41,7 @@ The custom-deck path regressed startup to 2-4 min. Root causes, in order found:
    by (set, number) with no name fallback → "Card not found". Fixed with a
    bridge patch: resolve each deck line by NAME via XMage's CardRepository.
 
-All four are documented in spike/README.md (the spike-side patches survive a
+All four are documented in engine/README.md (the spike-side patches survive a
 re-clone only if reapplied).
 
 ## Not done (next)

@@ -113,7 +113,7 @@ lifespan shutdown can abort games and kill the JVM process groups cleanly.
 
 1. `web` — `node:22-alpine`: `npm ci && npm run build` → `web/dist`.
 2. `engine` — `eclipse-temurin:25-jdk` + Maven: clone mage-bench at the pin,
-   `git apply spike/patches/mage-bench.patch`, `mvn -q -DskipTests install`
+   `git apply engine/patches/mage-bench.patch`, `mvn -q -DskipTests install`
    (cache `~/.m2` as a build-cache mount; ~6 min cold), then
    `mvn dependency:build-classpath` for `Mage.Server`, `Mage.Client.Observer`,
    `Mage.Client.Bridge` into `classpath/<module>.deps.txt`, and boot the
@@ -127,7 +127,7 @@ lifespan shutdown can abort games and kill the JVM process groups cleanly.
    `Mage.Sets` sources (`xmage_cards.py`).
 4. runtime — `python:3.12-slim` + JRE 25 + `xvfb` + a font package (Swing
    needs one): `uv sync --frozen` for `server/` and for the mage-bench
-   Python (`magebench.pilot` runs from `spike/mage-bench/.venv`; both
+   Python (`magebench.pilot` runs from `engine/mage-bench/.venv`; both
    require ≥3.11/3.12 — pin 3.12 in the image), copy stages 1–3, set
    `FULLPOD_HOME=/data`, `FULLPOD_MAGE_ROOT=/opt/mage`, expose 8484,
    `CMD uvicorn fullpod_server.app:app --host 0.0.0.0 --port 8484`.
@@ -146,7 +146,7 @@ Config (all env, one root):
 - Drop dev-box defaults that leak into prod: `FULLPOD_ORACLE_JSONL` →
   `~/workspace/mtg/oracle-cards.jsonl` (build-time only in prod),
   `FULLPOD_MTG_DECKS` (optional import dir), `FULLPOD_MAGE_ROOT` →
-  `~/workspace/fullpod/spike/mage-bench` (make it relative to the repo, or
+  `~/workspace/fullpod/engine/mage-bench` (make it relative to the repo, or
   env), `FULLPOD_MAVEN_BIN`.
 - `compute_classpath` must not need Maven at runtime: if
   `$FULLPOD_HOME/classpath/<module>.deps.txt` (or a file shipped in the

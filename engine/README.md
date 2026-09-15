@@ -1,10 +1,10 @@
-# Phase-0 spike
+# Engine: our mage-bench fork (XMage + bridge + observer + pilot)
 
 Goal: validate the whole thesis before writing product code, per the plan's
 Phase-0 gate — a watchable, legal, affordable Commander game with LLM pilots.
 
 `mage-bench/` is a plain clone of https://github.com/GregorStocks/mage-bench
-(gitignored; re-clone with `git clone --depth 1 <url> spike/mage-bench`).
+(gitignored; re-clone with `git clone --depth 1 <url> engine/mage-bench`).
 It vendors the full XMage tree plus:
 
 - `Mage.Client.Bridge` — exposes XMage's decision callbacks as MCP tools
@@ -33,22 +33,36 @@ Logs land in `~/.mage-bench/logs/game_*/`.
 3. Invalid-action rate
 4. Qualitative: does multiplayer play look like Commander?
 
-## Local patches to the clone
+## Our fork
 
-All patches live in `spike/patches/mage-bench.patch` (a plain `git diff`
-against upstream commit `b81453e8`) and are applied by `spike/setup-engine.sh`
-(also: `make engine` from the repo root). A fresh clone is reproducible:
+`engine/mage-bench` is a checkout of **github.com/narfman0/mage-bench**, branch
+`fullpod`, at the commit in `engine/mage-bench.pin` (`engine/setup-engine.sh`
+/ `make engine` clone and check it out). The branch is upstream
+GregorStocks/mage-bench plus our fixes as one commit each (PR-shaped: pilot
+caching, native Anthropic client, warm-bridge attach, deck-line fallback,
+mana-colour auto-pick, `rollback_turns`), plus "engine: refresh vendored
+XMage to 1.4.61V1" (upstream's engine merged over mage-bench's delta).
+
+Workflow: commit on `fullpod` in `engine/mage-bench`, `git push fork
+fullpod`, write the new HEAD into `engine/mage-bench.pin`, commit that here.
+Upstreaming = `git format-patch` of a single commit against upstream
+mage-bench master. Engine refresh = merge the next XMage tag the same way
+(three-way: vendored snapshot → mage-bench delta → new tag; see
+`docs/engine-refresh.md`).
+
+Historical: before 2026-09-15 the same changes lived in
+`engine/patches/mage-bench.patch` applied over upstream commit `b81453e8`.
 
 ```bash
-spike/setup-engine.sh            # clone @ pin, apply patch, uv sync, mvn build
-spike/setup-engine.sh --no-build
+engine/setup-engine.sh            # clone @ pin, apply patch, uv sync, mvn build
+engine/setup-engine.sh --no-build
 ```
 
-To change a patch: edit inside `spike/mage-bench`, run its checks
+To change a patch: edit inside `engine/mage-bench`, run its checks
 (`make check` there, or ruff/mypy/pytest as in the Makefile), then regenerate:
 
 ```bash
-cd spike/mage-bench && git add -N . && git diff > ../patches/mage-bench.patch && git reset -q
+cd engine/mage-bench && git add -N . && git diff > ../patches/mage-bench.patch && git reset -q
 ```
 
 What the patch contains and why:

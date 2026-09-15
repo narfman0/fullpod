@@ -1,5 +1,5 @@
-# throwaway spike clone (see spike/README.md) and local toolchain
-spike/mage-bench/
+# engine checkout (our mage-bench fork, see engine/README.md) and local toolchain
+engine/mage-bench/
 tools/
 
 node_modules/

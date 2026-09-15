@@ -130,6 +130,20 @@ tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
 - The CPU's choices don't appear as `decision.taken` (the engine decides
   server-side, no callback) — only its actions show in the log.
 
+## Engine: our mage-bench fork + XMage 1.4.61 — DONE (2026-09-15)
+`engine/mage-bench` (renamed from `spike/`) is now a checkout of
+github.com/narfman0/mage-bench, branch `fullpod`, pinned by
+`engine/mage-bench.pin`. Our former patch file became 6 PR-shaped commits
+(pilot cache-stable context; native Anthropic client; warm-bridge attach;
+deck-line name fallback; mana-colour auto-pick; rollback_turns) plus
+"engine: refresh vendored XMage to 1.4.61V1" (recipe in
+docs/engine-refresh.md). Result: +3 751 cards / 14 sets, mutate now
+implemented upstream (Cubwarden loads; the Rinseri deck plays), Dina's
+Guidance included. Classpath cache keyed by engine version.
+Follow-ups: open the mage-bench PRs (mana chooser, rollback tool, engine
+bump); consider depending on XMage as a pinned upstream tag + patch series
+instead of a vendored copy; refresh on each XMage release (~monthly).
+
 ## Unsupported cards — INVESTIGATED & FIXED (2026-09-15)
 Sol Ring, Grave Titan and Reanimate are all implemented (checked the engine's
 H2 card DB: 88 288 cards, 30 917 names). The real failure was **Cubwarden** in
@@ -255,7 +269,7 @@ fullpod.gg looks like before the pods task needs it.
   volume, tee structured events to stdout); health endpoint (`/healthz`:
   engine up + pool ready); metrics: games started, time-to-first-decision,
   cache hit rate, $/game (the ledger has them).
-- Secrets: `ANTHROPIC_API_KEY` via Fly secrets (today `spike/mage-bench/
+- Secrets: `ANTHROPIC_API_KEY` via Fly secrets (today `engine/mage-bench/
   .env`); per-user keys later if friends bring their own.
 - Auth: nothing today — the LAN is the auth. Hosted needs the identity
   piece from the pods task (magic link) and rate limits on the generation
@@ -433,7 +447,7 @@ Root cause: the native Anthropic adapter placed `cache_control` inside
 `tool_result.content` (on the inner text block) when the tail cache
 breakpoint landed on a tool message; the API rejects that with a 400 on every
 call, and the pilot's error path is "pass priority", so the AI passed all game.
-Fix in `spike/patches/mage-bench.patch` (`anthropic_native.py`): the marker goes
+Fix in `engine/patches/mage-bench.patch` (`anthropic_native.py`): the marker goes
 on the `tool_result` block itself; regression test added. Verified in a real
 game: 93 calls, 0 errors, AI plays a land every turn and casts from turn 3;
 84/93 calls hit the prompt cache (18.4k of 18.9k tokens cached late game).

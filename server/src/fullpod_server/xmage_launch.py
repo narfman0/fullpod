@@ -23,7 +23,7 @@ from fullpod_server.paths import repo_root, under
 
 logger = logging.getLogger(__name__)
 
-MAGE_ROOT = Path(os.environ.get("FULLPOD_MAGE_ROOT", str(repo_root() / "spike" / "mage-bench")))
+MAGE_ROOT = Path(os.environ.get("FULLPOD_MAGE_ROOT", str(repo_root() / "engine" / "mage-bench")))
 MAVEN_BIN = Path(os.environ.get("FULLPOD_MAVEN_BIN", str(repo_root() / "tools" / "maven" / "bin")))
 CACHE_DIR = under("FULLPOD_CLASSPATH_DIR", "classpath")
 # JVM heap ceilings (RSS is well under these; lower them on a small machine).
@@ -94,6 +94,16 @@ def _replace_reactor_jars(dep_classpath: str) -> str:
     return ":".join(out)
 
 
+def engine_version() -> str:
+    """The vendored XMage version from mage-bench's root pom (e.g. 1.4.61)."""
+    pom = MAGE_ROOT / "pom.xml"
+    if pom.exists():
+        m = re.search(r"<version>(\d+\.\d+\.\d+)</version>", pom.read_text(errors="replace"))
+        if m:
+            return m.group(1)
+    return "unknown"
+
+
 def compute_classpath(module: str) -> str:
     """Classpath for a module (module target/classes + deps), cached on disk.
 
@@ -103,7 +113,9 @@ def compute_classpath(module: str) -> str:
     if module in _classpath_cache:
         return _classpath_cache[module]
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_file = CACHE_DIR / f"{module}.deps.txt"
+    # Keyed by the engine version so a refreshed XMage (new jar versions in
+    # ~/.m2) never runs on a stale dependency list.
+    cache_file = CACHE_DIR / f"{module}-{engine_version()}.deps.txt"
     module_dir = MAGE_ROOT / module
     shipped = module_dir / "target" / "classpath.txt"  # written at image build time: no Maven at runtime
     if not cache_file.exists() and shipped.exists():

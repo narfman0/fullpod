@@ -2,7 +2,7 @@
 **/node_modules
 web/dist
 web/tsconfig.tsbuildinfo
-spike/mage-bench
+engine/mage-bench
 tools
 **/.venv
 **/__pycache__

@@ -3,16 +3,18 @@
 # pinned upstream commit, apply our patches, sync its Python venv, build Java.
 # Idempotent: re-running re-applies only if the tree is clean/unpatched.
 #
-#   spike/setup-engine.sh            # everything
-#   spike/setup-engine.sh --no-build # skip the ~6 min Maven build
+#   engine/setup-engine.sh            # everything
+#   engine/setup-engine.sh --no-build # skip the ~6 min Maven build
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
 MB="$HERE/mage-bench"
-UPSTREAM="https://github.com/GregorStocks/mage-bench"
-PIN="b81453e887e7935b1162ef3cbc7dd2485a3303a6"   # patches apply against this
-PATCH="$HERE/patches/mage-bench.patch"
+# Our fork of GregorStocks/mage-bench: upstream + our fixes as real commits on
+# the `fullpod` branch (each one PR-shaped), plus the vendored XMage refreshed
+# to a newer upstream release. Bump PIN after pushing to the fork.
+UPSTREAM="https://github.com/narfman0/mage-bench"
+PIN="$(cat "$HERE/mage-bench.pin")"
 export PATH="$ROOT/tools/maven/bin:$HOME/.local/bin:$PATH"
 
 command -v javac >/dev/null || { echo "need a JDK: sudo dnf install java-25-openjdk-devel"; exit 1; }
@@ -25,14 +27,12 @@ command -v uv >/dev/null || { echo "need uv: pip install --user uv"; exit 1; }
 }
 
 if [ ! -d "$MB/.git" ]; then
-  git clone --filter=blob:none "$UPSTREAM" "$MB"
-  git -C "$MB" checkout -q "$PIN"
+  git clone --filter=blob:none --branch fullpod "$UPSTREAM" "$MB"
 fi
-if ! git -C "$MB" apply --check -R "$PATCH" >/dev/null 2>&1; then
-  echo "Applying $PATCH"
-  git -C "$MB" apply "$PATCH"
-else
-  echo "Patches already applied"
+if [ "$(git -C "$MB" rev-parse HEAD)" != "$PIN" ]; then
+  echo "Checking out mage-bench $PIN"
+  git -C "$MB" fetch -q origin
+  git -C "$MB" checkout -q "$PIN"
 fi
 
 (cd "$MB" && uv sync -q)

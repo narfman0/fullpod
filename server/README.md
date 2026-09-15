@@ -10,8 +10,8 @@ cd server
 uv sync
 # Demo mode (no engine, instant — for UI work):
 uv run uvicorn fullpod_server.app:app --port 8484
-# Real games need the spike toolchain + a built mage-bench + ANTHROPIC_API_KEY
-# in spike/mage-bench/.env; then create games with {"mode":"xmage"}.
+# Real games need the engine toolchain + a built mage-bench + ANTHROPIC_API_KEY
+# in engine/mage-bench/.env; then create games with {"mode":"xmage"}.
 ```
 
 Build the web client (`cd web && npm install && npm run build`) so the server
@@ -56,5 +56,5 @@ is good enough first.
   log + decisions but not yet a visual board (Phase-2 animation work).
 - Rollback/undo: needs the bridge patch from the integration notes (no rollback
   MCP tool yet; approval dialog is ignored by the bridge).
-- The path dep on the gitignored spike clone is temporary; the bridge fork gets
+- The path dep on the gitignored engine checkout is temporary; the bridge fork gets
   absorbed into this repo later.
