@@ -59,3 +59,10 @@ def test_cache_hit_rate_and_warning(tmp_path):
     s2 = led2.summary()
     assert abs(s2["cache_hit_rate"] - 0.9) < 1e-6 and s2["cache_warning"] is False  # too few calls to warn
     assert UsageLedger(tmp_path / "w.jsonl").summary()["cache_hit_rate"] is None
+
+
+def test_budget_warning_at_80_percent(tmp_path):
+    led = UsageLedger(tmp_path / "u.jsonl", daily_budget_usd=1.0)
+    led.record("pilot", "claude-haiku-4-5", input_tokens=850_000)  # $0.85
+    s = led.summary()
+    assert s["budget_warning"] is True and s["over_budget"] is False

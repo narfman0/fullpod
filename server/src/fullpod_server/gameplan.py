@@ -25,7 +25,7 @@ from pathlib import Path
 
 # v2: plans are written by Sonnet (one-time per deck, cached; user decision
 # 2026-09-15 — pilots stay Haiku, the plan is where quality is cheap).
-GAMEPLAN_VERSION = 2
+GAMEPLAN_VERSION = 3  # v3: cite-only-listed-cards + no invented combos rules
 GAMEPLAN_MODEL = os.environ.get("FULLPOD_GAMEPLAN_MODEL", "claude-sonnet-5")
 CACHE_DIR = Path(os.environ.get("FULLPOD_GAMEPLAN_DIR", str(Path.home() / ".fullpod" / "gameplans")))
 
@@ -97,7 +97,15 @@ def build_prompt(deck_name: str, entries: list[tuple[int, str]], lookup: Callabl
         "situation (behind / ahead / need lands / going for the win). If there are none, say so.\n"
         "- Interaction: what to hold up and against what; what is worth countering/removing; "
         "when NOT to fire a board wipe.\n"
-        "- Don'ts: 4–8 concrete mistakes this deck's pilot must avoid.\n"
+        "- Don'ts: 4–8 concrete mistakes this deck's pilot must avoid.\n\n"
+        "Accuracy rules (the pilot will act on every claim):\n"
+        "- Name ONLY cards that appear in the decklist below. Never suggest a card that isn't in it.\n"
+        "- Only call something a combo, lock or infinite loop if EVERY piece is in the list AND the "
+        "interaction actually works by the printed rules text given. If you're not certain, describe "
+        "it as synergy, not a combo. An invented combo is worse than no combo.\n"
+        "- Don't invent abilities: use the oracle text provided; if a card's text isn't shown, say what "
+        "it does only if you're sure.\n"
+        "- Prefer fewer, correct instructions over many speculative ones.\n"
         "Hard limit 900 words."
     )
     user = f"# Deck: {deck_name}\n\nDecklist with oracle text:\n" + "\n".join(lines)

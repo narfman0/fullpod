@@ -182,4 +182,5 @@ export interface UsageSummary {
   by_user: Record<string, number>;
   daily_budget_usd: number | null;
   over_budget: boolean;
+  budget_warning: boolean;
 }

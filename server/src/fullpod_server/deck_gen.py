@@ -30,7 +30,12 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
-from fullpod_server.brackets import allowed_in_bracket, estimate_bracket, rules_for
+from fullpod_server.brackets import (
+    allowed_in_bracket,
+    estimate_bracket,
+    is_tutor,
+    rules_for,
+)
 from fullpod_server.card_data import CardIndex
 from fullpod_server.decks import Deck, DeckCard, to_dck, validate
 from fullpod_server.gameplan import entries_from_dck, get_or_generate
@@ -48,6 +53,16 @@ POOL_LANDS = 40
 COMMANDER_POOL = 300
 
 BASIC_FOR_COLOR = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
+# Fast mana that isn't a Game Changer but still doesn't belong in brackets 1-2 (precon level)
+# (Sol Ring, Arcane Signet, signets/talismans stay: precon-level).
+FAST_MANA = frozenset(
+    {
+        "Mana Vault", "Grim Monolith", "Chrome Mox", "Mox Diamond", "Mox Opal", "Mox Amber", "Lotus Petal",
+        "Lion's Eye Diamond", "Simian Spirit Guide", "Elvish Spirit Guide", "Dark Ritual", "Cabal Ritual",
+        "Rite of Flame", "Seething Song", "Pyretic Ritual", "Desperate Ritual", "Culling the Weak",
+        "Ancient Tomb", "City of Traitors", "Gemstone Caverns", "Mana Crypt", "Jeweled Lotus",
+    }
+)
 _PIP = re.compile(r"\{([WUBRG])(?:/[WUBRGP])?\}")
 
 
@@ -86,6 +101,8 @@ def candidate_pool(
         if not set(card["color_identity"]).issubset(identity) or _is_basic(card):
             continue
         if not allowed_in_bracket(card, bracket) or not is_implemented(card["name"], implemented):
+            continue
+        if bracket <= 2 and card["name"] in FAST_MANA:
             continue
         if "Legendary Creature" in card["type_line"] and card.get("edhrec_rank", 10**9) > 3000:
             continue  # obscure legends are usually commander-only picks
@@ -222,13 +239,28 @@ def assemble(
                 picks.append(c)
                 seen.add(c["name"])
 
-    # Fill / trim nonland to the target by popularity.
+    # Tutor cap (bracket 1: one, bracket 2: three): drop the least popular extras.
+    max_tutors = rules["max_tutors"]
+    tutors = [c for c in picks if is_tutor(c)]
+    if len(tutors) > max_tutors:
+        for c in sorted(tutors, key=lambda c: c.get("edhrec_rank") or 10**9, reverse=True)[: len(tutors) - max_tutors]:
+            picks.remove(c)
+            seen.discard(c["name"])
+            dropped.append(c["name"])
+
+    # Fill / trim nonland to the target by popularity (respecting the tutor cap).
+    tutor_count = len([c for c in picks if is_tutor(c)])
     for c in nonland_pool:
         if len(picks) >= NONLAND_TARGET:
             break
-        if c["name"] not in seen:
-            picks.append(c)
-            seen.add(c["name"])
+        if c["name"] in seen or c["name"] in dropped:
+            continue
+        if is_tutor(c):
+            if tutor_count >= max_tutors:
+                continue
+            tutor_count += 1
+        picks.append(c)
+        seen.add(c["name"])
     picks = picks[:NONLAND_TARGET]
 
     # Mana base: chosen utility lands (capped), then basics by pip weight.
@@ -272,6 +304,7 @@ def assemble(
         "dropped": dropped,
         "utility_lands": [c["name"] for c in utility],
         "game_changers": [c["name"] for c in picks + utility if c.get("game_changer")],
+        "tutors": [c["name"] for c in picks if is_tutor(c)],
     }
 
 

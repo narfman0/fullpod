@@ -148,6 +148,7 @@ class UsageLedger:
             "by_user": {k: round(v, 4) for k, v in sorted(by_user.items())},
             "daily_budget_usd": self.daily_budget_usd,
             "over_budget": self.daily_budget_usd is not None and today >= self.daily_budget_usd,
+            "budget_warning": self.daily_budget_usd is not None and today >= 0.8 * self.daily_budget_usd,
         }
 
     def over_budget(self) -> bool:

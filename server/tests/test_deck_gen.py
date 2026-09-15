@@ -237,3 +237,23 @@ def test_game_changer_lands_count_against_the_budget(index, tmp_path):
     finally:
         brackets.BRACKET_RULES[3]["max_game_changers"] = orig
     assert "Ancient Tomb" in info["dropped"] and info["game_changers"] == ["Demonic Tutor"]
+
+
+def test_tutor_cap_enforced_for_low_brackets(index, tmp_path):
+    import json as _json
+    cards = _cards() + [
+        _card(f"Tutor {i}", "Sorcery", ["B"], 20 + i, cost="{B}", text="Search your library for a card, put it into your hand, then shuffle.") for i in range(5)
+    ] + [_card("Mana Vault", "Artifact", [], 3, cost="{1}", text="{T}: Add {C}{C}{C}.")]
+    oracle = tmp_path / "o3.jsonl"; oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
+    idx = CardIndex(db_path=tmp_path / "c3.sqlite3", oracle_jsonl=oracle); idx.build()
+    cmd = idx.get("Meren of Clan Nel Toth")
+    nonland, lands = candidate_pool(idx, {"B", "G"}, 2)
+    assert "Mana Vault" not in {c["name"] for c in nonland}  # fast mana kept out below bracket 4
+    assert "Mana Vault" in {c["name"] for c in candidate_pool(idx, {"B", "G"}, 4)[0]}
+    draft = {"name": "D", "nonland": [f"Tutor {i}" for i in range(5)] + ["Sol Ring"], "lands": []}
+    entries, info = assemble(cmd, draft, nonland, lands, 2, random.Random(0))
+    assert len(info["tutors"]) == 3 and sum(c for c, _ in entries) == 100
+    _, info1 = assemble(cmd, draft, *candidate_pool(idx, {"B", "G"}, 1), 1, random.Random(0))
+    assert len(info1["tutors"]) == 1
+    # the fill pass never sneaks tutors back in past the cap
+    assert all(len(info["tutors"]) <= 3 for _ in [0])
