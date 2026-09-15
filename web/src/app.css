@@ -270,7 +270,7 @@ h1 { color: var(--accent); }
 .seat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; min-width: 0; }
 .seat.active { border-color: var(--accent); }
 .seat.targetable, .my-board.targetable, .focus-board.targetable { border-color: var(--accent); }
-.seat-head { position: relative; cursor: pointer; border-radius: 8px; }
+.seat-head { position: relative; cursor: pointer; border-radius: 8px; padding-right: 22px; }
 .seat-line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .seat-head .counts { margin-top: 1px; }
 .cmdr { color: var(--accent-ink); }

@@ -325,6 +325,48 @@ index 00000000..53171f4c
 +    def __init__(self, api_key: str, timeout: float, max_retries: int = 1):
 +        self._client = anthropic.AsyncAnthropic(api_key=api_key, timeout=timeout, max_retries=max_retries)
 +        self.chat = _Chat(self._client)
+diff --git a/src/magebench/pilot/bridge_transport.py b/src/magebench/pilot/bridge_transport.py
+index ad8ffdfd..ba52ab73 100644
+--- a/src/magebench/pilot/bridge_transport.py
++++ b/src/magebench/pilot/bridge_transport.py
+@@ -80,6 +80,18 @@ def build_bridge_launch_args(
+     return BridgeLaunchArgs(jvm_args=" ".join(jvm_args_list), mvn_args=mvn_args)
+ 
+ 
++BRIDGE_MAIN_CLASS = "mage.client.bridge.BridgeClient"
++
++
++def bridge_launch_command(mvn_args: list[str], jvm_args: str, classpath: str | None) -> list[str]:
++    """The process to start: `mvn ... exec:java`, or with a prebuilt classpath a
++    direct `java <jvm args> <-D system props> -cp <classpath> BridgeClient`."""
++    if not classpath:
++        return ["mvn", *mvn_args]
++    sysprops = [a for a in mvn_args if a.startswith("-D")]
++    return ["java", *jvm_args.split(), *sysprops, "-cp", classpath, BRIDGE_MAIN_CLASS]
++
++
+ @asynccontextmanager
+ async def spawn_bridge_http(
+     *,
+@@ -117,12 +129,17 @@ async def spawn_bridge_http(
+     if env_updates:
+         env.update(env_updates)
+ 
++    # With a prebuilt classpath (MAGEBENCH_BRIDGE_CLASSPATH) launch the JVM
++    # directly: Maven's own boot + dependency resolution is several seconds
++    # on every bridge start, and the classpath never changes between games.
++    launch = bridge_launch_command(mvn_args, full_jvm_args, env.get("MAGEBENCH_BRIDGE_CLASSPATH"))
++
+     log_fh = open(log_file, "w") if log_file else None
+     proc: subprocess.Popen | None = None
+ 
+     try:
+         proc = subprocess.Popen(
+-            ["mvn", *mvn_args],
++            launch,
+             cwd=str(project_root / "Mage.Client.Bridge"),
+             stdin=subprocess.PIPE,
+             stdout=log_fh or subprocess.DEVNULL,
 diff --git a/src/magebench/pilot/pilot.py b/src/magebench/pilot/pilot.py
 index 831905b2..a5115f83 100644
 --- a/src/magebench/pilot/pilot.py
@@ -717,6 +759,33 @@ index 00000000..ee69d525
 +def test_native_error_is_an_openai_error() -> None:
 +    with pytest.raises(OpenAIError):
 +        raise AnthropicNativeError("boom")
+diff --git a/tests/test_bridge_transport.py b/tests/test_bridge_transport.py
+index ad37051d..b7a13cf9 100644
+--- a/tests/test_bridge_transport.py
++++ b/tests/test_bridge_transport.py
+@@ -3,6 +3,7 @@
+ from pathlib import Path
+ 
+ from magebench.pilot import bridge_transport
++from magebench.pilot.bridge_transport import bridge_launch_command
+ 
+ 
+ def test_build_bridge_launch_args_for_sleepwalker() -> None:
+@@ -91,3 +92,14 @@ def test_build_bridge_launch_args_adds_darwin_ui_flag(monkeypatch) -> None:
+         "-Dxmage.bridge.port=17171 "
+         "-Dapple.awt.UIElement=true"
+     )
++
++
++def test_bridge_launch_command_prefers_prebuilt_classpath():
++    mvn_args = ["-q", "-Dxmage.bridge.username=Bot", "-Dxmage.bridge.deck=/d.dck", "exec:java"]
++    jvm = "--add-opens=java.base/java.io=ALL-UNNAMED -Xmx512m -Dxmage.bridge.server=h -Dxmage.bridge.mcpPort=1"
++    assert bridge_launch_command(mvn_args, jvm, None) == ["mvn", *mvn_args]
++    cmd = bridge_launch_command(mvn_args, jvm, "/a.jar:/b/classes")
++    assert cmd[0] == "java" and cmd[-1] == "mage.client.bridge.BridgeClient"
++    assert "-cp" in cmd and cmd[cmd.index("-cp") + 1] == "/a.jar:/b/classes"
++    assert "-Dxmage.bridge.username=Bot" in cmd and "-Dxmage.bridge.mcpPort=1" in cmd and "-Xmx512m" in cmd
++    assert "exec:java" not in cmd and "-q" not in cmd
 diff --git a/tests/test_context_cache_stability.py b/tests/test_context_cache_stability.py
 new file mode 100644
 index 00000000..03306b7e

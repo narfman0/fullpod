@@ -46,7 +46,13 @@ from fullpod_server.gameplan import (
     entries_from_dck,
     get_or_generate,
 )
-from fullpod_server.xmage_launch import MAGE_ROOT, free_port, java_cmd, wait_port
+from fullpod_server.xmage_launch import (
+    MAGE_ROOT,
+    compute_classpath,
+    free_port,
+    java_cmd,
+    wait_port,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -313,7 +319,10 @@ class XMageGame:
 
         # AI pilots (each spawns its own bridge JVM via the magebench CLI). Pinned
         # to this game's table_id so they never join a stale table on the shared
-        # server (that regressed startup to ~4 min).
+        # server (that regressed startup to ~4 min). The bridge JVM launches from
+        # our cached classpath instead of `mvn exec:java` (Maven boot every game).
+        pilot_env = dict(env)
+        pilot_env["MAGEBENCH_BRIDGE_CLASSPATH"] = compute_classpath("Mage.Client.Bridge")
         for a in self.ai_seats:
             ai_pilot_cmd = [
                 str(MAGE_ROOT / ".venv" / "bin" / "python"), "-m", "magebench.pilot.pilot",
@@ -326,7 +335,7 @@ class XMageGame:
                 ai_pilot_cmd += ["--table-id", table_id]
             if a.prompt_path is not None:
                 ai_pilot_cmd += ["--system-prompt", a.prompt_path.read_text()]
-            await self._spawn(f"ai-pilot-{a.seat}", ai_pilot_cmd, MAGE_ROOT, env)
+            await self._spawn(f"ai-pilot-{a.seat}", ai_pilot_cmd, MAGE_ROOT, pilot_env)
 
         # Human bridge: direct java -cp, pinned to this game's table_id.
         bridge_props = {

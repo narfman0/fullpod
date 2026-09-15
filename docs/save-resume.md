@@ -1,0 +1,100 @@
+# Save / resume a game in progress — investigation (2026-09-15)
+
+Question: can a Full Pod game be put down and picked up later (or survive a
+server restart)?
+
+## What we persist today
+
+- Our **event stream** (`~/.fullpod/games/<id>/events.jsonl`): every
+  engine message, board snapshot on the human's priority, every decision
+  asked and taken (both seats), the AI gameplans. Enough to **replay** the
+  game as a log and to **reconnect** to a live game (`?since=`), not to
+  resume the engine.
+- The engine's own event log (`server_game_events.jsonl`, written by the
+  observer): turn changes, actions, every decision with its response, and
+  `game_end`.
+- Decklists (`.dck`), the AI system prompts, the pilot's LLM trace.
+
+The **engine state** lives in the XMage server JVM; the per-game JVMs
+(observer, bridges, pilot) die with the server. Today a dev restart aborts
+every game ("Server shut down (dev restart)").
+
+## What XMage has
+
+1. **`GameController.saveGame()`** (Mage.Server) — writes
+   `saved/<gameId>.game`: gzip + Java serialization of the `Game` object
+   followed by its `GameStates` (the per-priority snapshots used for
+   rollback). Reachable via `GameManagerImpl.saveGame(gameId)`. Gated by
+   `saveGameActivated` in `config.xml` (default `false`, comment: "not
+   working correctly yet").
+2. **`GameReplay`** — `loadGame()` reads that file back into a `Game` and
+   steps through the saved `GameStates` for *viewing*. The class header
+   says "Replay system, outdated and not used. TODO: delete". There is no
+   path that puts a loaded `Game` back under a live `GameController` with
+   players attached — i.e. no engine-side **resume**.
+3. **Rollback / bookmarks** (`GameImpl.bookmarkState/restoreState`,
+   `GameStates.rollback`) — in-JVM undo within a running game. This is the
+   mechanism behind XMage's "rollback turn" and is what our own undo task
+   will use; it does not survive the JVM.
+4. **`RandomUtil.setSeed(long)`** — the engine's single RNG is seedable.
+   Shuffles, coin flips and random choices go through it (`RandomUtil`),
+   so a game with a known seed and the same decklists and the same decision
+   sequence is reproducible.
+
+## Two viable routes
+
+### A. Serialize the engine (extend XMage's saveGame)
+- Turn on `saveGameActivated`, call `saveGame()` at every human priority
+  stop (or on Leave), and add a **resume** path in the server: deserialize
+  the `Game`, create a table with the same players, attach a fresh
+  `GameController` to the loaded game, re-seat the human bridge and the AI
+  pilots (they reconnect by username), and continue from the saved
+  priority.
+- Pros: exact state, instant, no replay cost.
+- Cons: real Java work in the server (a `GameController` constructor that
+  takes an existing `Game`; player sessions/UUIDs must be re-bound); Java
+  serialization is brittle across engine versions (a saved game from
+  yesterday's build may not load after `make engine`); XMage's own comment
+  says the save path "isn't working correctly yet" — expect deserialization
+  edge cases (transient fields, listeners).
+
+### B. Replay-based resume (seed + decisions)
+- At game start: pick a seed, pass it to the engine (`RandomUtil.setSeed`
+  needs a hook — a system property read in `Mage.Server` `Main`, or a
+  per-game seed if the engine gains one), and record it in `game.created`.
+- Resume = create a fresh table with the same decklists and seed, then
+  feed the recorded decision sequence from `server_game_events.jsonl`
+  (both seats: the human's answers and the AI's — the AI is replayed
+  verbatim, not re-asked) through the bridges until the recorded sequence
+  is exhausted; then hand control back to the human and the live pilot.
+- Pros: reuses exactly what we already persist; robust to engine rebuilds
+  as long as card implementations don't change behaviour; also gives
+  **spectate/replay** and **undo-to-any-point** for free.
+- Cons: replay time grows with the game (fast — no LLM calls, no human
+  waits; hundreds of decisions replay in seconds); requires every random
+  source to be seeded (XMage has one `RandomUtil`, but any `new Random()`
+  in card code would break determinism — audit needed); the pilot's
+  conversation context must be rebuilt (it already handles context resets
+  via the state summary).
+
+## Recommendation
+
+Route **B** first. It needs only: a seed hook in the engine (small server
+patch, or a `-Dxmage.rng.seed` read at startup — note the shared engine
+serves many games, so the seed must be per-game: a `GameOptions` field
+set by the observer's table creation), a "replay mode" in the human bridge
+driver that answers decisions from a recorded list instead of the router,
+and the same for the pilot (a `--replay-from` file). Everything else is
+product: "Save & quit" writes nothing new (the stream is the save), a
+**Resume** card in the lobby lists unfinished games (no `game.finished`),
+and the setup spinner says "Replaying 214 decisions…".
+
+Route A is worth a spike only if determinism turns out to be broken in
+practice (a card using unseeded randomness) — then serialization is the
+fallback for exactly those games.
+
+## Not covered
+- Resuming a game where the AI pilot's model changed mid-way (the plan is
+  cached; fine).
+- Multiplayer resume (pods): the same mechanism, with every human bridge
+  in replay mode.
