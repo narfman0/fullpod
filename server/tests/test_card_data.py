@@ -111,3 +111,37 @@ def test_concurrent_lookups_from_many_threads_are_consistent(tmp_path):
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         assert sum(pool.map(worker, range(8))) == 0
+
+
+def test_face_names_resolve_to_their_card(tmp_path):
+    import json as _json
+
+    from fullpod_server.card_data import CardIndex
+
+    cards = [
+        {"oracle_id": "mdfc", "name": "Clearwater Pathway // Murkwater Pathway", "layout": "modal_dfc", "cmc": 0,
+         "type_line": "Land // Land", "color_identity": ["U", "B"], "legalities": {"commander": "legal"},
+         "card_faces": [
+             {"name": "Clearwater Pathway", "mana_cost": "", "type_line": "Land", "oracle_text": "{T}: Add {U}.", "image_uris": {"normal": "front.jpg", "small": "front-s.jpg"}},
+             {"name": "Murkwater Pathway", "mana_cost": "", "type_line": "Land", "oracle_text": "{T}: Add {B}.", "image_uris": {"normal": "back.jpg", "small": "back-s.jpg"}},
+         ]},
+        {"oracle_id": "split", "name": "Fire // Ice", "layout": "split", "cmc": 4, "type_line": "Instant // Instant",
+         "color_identity": ["U", "R"], "legalities": {"commander": "legal"}, "image_uris": {"normal": "fireice.jpg", "small": "fireice-s.jpg"},
+         "card_faces": [
+             {"name": "Fire", "mana_cost": "{1}{R}", "type_line": "Instant", "oracle_text": "Fire deals 2 damage divided."},
+             {"name": "Ice", "mana_cost": "{1}{U}", "type_line": "Instant", "oracle_text": "Tap target permanent. Draw a card."},
+         ]},
+    ]
+    oracle = tmp_path / "o.jsonl"
+    oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
+    index = CardIndex(db_path=tmp_path / "c.sqlite3", oracle_jsonl=oracle)
+    index.build()
+    back = index.get("Murkwater Pathway")
+    assert back is not None
+    assert back["name"] == "Murkwater Pathway" and back["full_name"] == "Clearwater Pathway // Murkwater Pathway"
+    assert back["image"] == "back.jpg" and back["oracle_text"] == "{T}: Add {B}." and back["face"] == 1
+    assert back["color_identity"] == ["U", "B"]  # card-level fields kept
+    ice = index.get("ice")  # case-insensitive
+    assert ice["image"] == "fireice.jpg" and ice["mana_cost"] == "{1}{U}"
+    assert index.get("Fire // Ice")["name"] == "Fire // Ice"  # full name still exact
+    assert index.get("Nope") is None

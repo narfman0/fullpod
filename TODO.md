@@ -1,11 +1,12 @@
 # Full Pod — TODO
 
-## Deckbuilder: bracket estimate DONE (2026-09-15); mana curve still open
+## Deckbuilder: bracket estimate + mana curve — DONE (2026-09-15)
 `brackets.py`: estimate from Game Changers (Scryfall `game_changer` flag, now
 in the card index with `edhrec_rank` and `keywords`), curated mass-land-denial
 and extra-turn lists, and tutor detection; surfaced in `validate()` and shown
 in the deckbuilder header ("bracket 3 (Upgraded) · 2 GC", hover for reasons).
-- Still open: the mana-curve histogram (client-side from `cardInfo`).
+- Mana curve: histogram of nonland cards by mana value (0–7+) with average,
+  at the top of the deck list (client-side from `cardInfo`).
 - Not detected: 2-card infinite combos (needs Commander Spellbook data).
 
 ## AI decks by bracket — DONE (2026-09-15), follow-ups
@@ -163,12 +164,11 @@ on the board — not just in the builder.
   have no printing — fall back to default.
 - Legal posture unchanged: images stay Scryfall hotlinks at runtime.
 
-## Card images: MDFC / split back faces 404
-Seen in play: `/api/cards/by-name/Murkwater%20Pathway` → 404. The bridge
-reports back faces / halves by their own name, but the oracle index is keyed
-by the full "Front // Back" name. Index each face name (`card_faces[].name`)
-as an alias → the parent card, and pick the matching face's `image_uris`
-when the face is a back face (MDFC/transform/split).
+## Card images: MDFC / split back faces — DONE (2026-09-15)
+Face names (`card_faces[].name`) are indexed as aliases (schema v3); a back
+face / half resolves to its card with that face's text, mana cost and image
+(`full_name` + `face` in the response). `/api/cards/by-name/Murkwater Pathway`
+now 200s with the back-face art.
 
 ## Interactive board — DONE (2026-09-14), follow-ups
 Shipped: press-and-hold any card (hand or battlefield, yours or theirs) for a

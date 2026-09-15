@@ -90,6 +90,19 @@ export function Deckbuilder({
   };
 
   const total = main.reduce((s, d) => s + d.count, 0) + commanders.length;
+  // Mana curve of nonland cards by mana value (0…7+), from the cards we know about.
+  const curve = useMemo(() => {
+    const buckets = new Array<number>(8).fill(0);
+    let known = 0;
+    for (const dc of main) {
+      const c = cardInfo.get(dc.name);
+      if (!c || c.type_line.includes("Land")) continue;
+      known += dc.count;
+      buckets[Math.min(7, Math.max(0, Math.round(c.cmc)))] += dc.count;
+    }
+    return { buckets, known, max: Math.max(1, ...buckets) };
+  }, [main, cardInfo]);
+
   const colorCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const dc of main) for (const col of cardInfo.get(dc.name)?.color_identity ?? []) counts[col] = (counts[col] ?? 0) + dc.count;
@@ -158,6 +171,22 @@ export function Deckbuilder({
         </section>
 
         <section className="db-list">
+          {curve.known > 0 && (
+            <div className="curve" title="Nonland cards by mana value">
+              {curve.buckets.map((n, i) => (
+                <div key={i} className="curve-col">
+                  <div className="curve-n">{n || ""}</div>
+                  <div className="curve-bar" style={{ height: `${Math.round((n / curve.max) * 44)}px` }} />
+                  <div className="curve-x">{i === 7 ? "7+" : i}</div>
+                </div>
+              ))}
+              <div className="curve-meta muted">
+                avg {(
+                  curve.buckets.reduce((s, n, i) => s + n * i, 0) / curve.known
+                ).toFixed(2)} · {curve.known} nonland
+              </div>
+            </div>
+          )}
           {commanders.length > 0 && (
             <div className="type-group">
               <h3>Commander</h3>

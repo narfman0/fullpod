@@ -84,7 +84,7 @@ def create_app() -> FastAPI:
         results = await asyncio.to_thread(cards.search, q, min(limit, 100))
         return JSONResponse({"cards": results})
 
-    @app.get("/api/cards/by-name/{name}")
+    @app.get("/api/cards/by-name/{name:path}")
     async def card_by_name(name: str) -> JSONResponse:
         card = await asyncio.to_thread(cards.get, name)
         if card is None:

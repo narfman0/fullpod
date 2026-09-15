@@ -23,10 +23,32 @@ ORACLE_JSONL = Path(
 DB_PATH = Path(os.environ.get("FULLPOD_CARD_DB", str(Path.home() / ".fullpod" / "cards.sqlite3")))
 
 # Bump when the table layout changes; a mismatched DB is rebuilt on startup.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3  # v3: face-name aliases for split/MDFC/transform/adventure cards
 
 # Layout types we skip (tokens, art cards, etc. aren't deckbuildable).
 _SKIP_LAYOUTS = {"token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar"}
+
+
+def _face_rows(card: dict) -> list[tuple]:
+    """(face_name, oracle_id, face_idx, mana_cost, type_line, oracle_text, image, image_small)
+    for every face whose name differs from the card's full name — the engine
+    reports halves/back faces by their own name ("Murkwater Pathway")."""
+    faces = card.get("card_faces") or []
+    if len(faces) < 2 or card.get("layout") in _SKIP_LAYOUTS or not card.get("oracle_id"):
+        return []
+    top = card.get("image_uris") or {}
+    rows = []
+    for idx, face in enumerate(faces):
+        name = face.get("name")
+        if not name or name == card.get("name"):
+            continue
+        img = face.get("image_uris") or top
+        rows.append((
+            name, card["oracle_id"], idx,
+            face.get("mana_cost") or "", face.get("type_line") or "", face.get("oracle_text") or "",
+            img.get("normal") or img.get("large") or "", img.get("small") or img.get("normal") or "",
+        ))
+    return rows
 
 
 def _card_row(card: dict) -> tuple | None:
@@ -100,23 +122,31 @@ class CardIndex:
             CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, content='');
             CREATE INDEX idx_name_nocase ON cards(name COLLATE NOCASE);
             CREATE INDEX idx_rank ON cards(edhrec_rank);
+            CREATE TABLE faces(
+                face_name TEXT NOT NULL, oracle_id TEXT NOT NULL, face_idx INTEGER,
+                mana_cost TEXT, type_line TEXT, oracle_text TEXT, image TEXT, image_small TEXT
+            );
+            CREATE INDEX idx_face_name ON faces(face_name COLLATE NOCASE);
             """
         )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        rows, count = [], 0
+        rows, faces, count = [], [], 0
         with open(self.oracle_jsonl) as f:
             for line in f:
                 line = line.strip()
                 if not line:
                     continue
-                row = _card_row(json.loads(line))
+                card = json.loads(line)
+                row = _card_row(card)
                 if row is None:
                     continue
                 rows.append(row)
+                faces.extend(_face_rows(card))
                 if len(rows) >= 2000:
                     count += self._flush(conn, rows)
                     rows = []
         count += self._flush(conn, rows)
+        conn.executemany("INSERT INTO faces VALUES (?,?,?,?,?,?,?,?)", faces)
         conn.commit()
         conn.close()
         tmp.replace(self.db_path)
@@ -169,10 +199,34 @@ class CardIndex:
         }
 
     def get(self, name: str) -> dict | None:
+        """Card by exact name; a face name (split half, MDFC/transform back face,
+        adventure) resolves to its card with that face's text and image."""
         row = self.conn.execute(
             "SELECT * FROM cards WHERE name = ? COLLATE NOCASE LIMIT 1", (name,)
         ).fetchone()
-        return self._to_dict(row) if row else None
+        if row:
+            return self._to_dict(row)
+        face = self.conn.execute(
+            "SELECT f.*, c.* FROM faces f JOIN cards c ON c.oracle_id = f.oracle_id "
+            "WHERE f.face_name = ? COLLATE NOCASE LIMIT 1",
+            (name,),
+        ).fetchone()
+        if not face:
+            return None
+        card = self._to_dict(face)
+        card.update(
+            {
+                "name": face["face_name"],
+                "full_name": face["name"],
+                "face": face["face_idx"],
+                "mana_cost": face["mana_cost"],
+                "type_line": face["type_line"],
+                "oracle_text": face["oracle_text"],
+                "image": face["image"] or card["image"],
+                "image_small": face["image_small"] or card["image_small"],
+            }
+        )
+        return card
 
     def search(self, query: str, limit: int = 30) -> list[dict]:
         query = query.strip()
