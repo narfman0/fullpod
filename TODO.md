@@ -27,8 +27,16 @@ and the AI played it with its gameplan.
   by down-weighting the top-200 EDHREC cards — would help.
 - Bracket 5 (cEDH) is "bracket 4 with more game changers"; real cEDH needs
   combo knowledge the generator doesn't have.
-- Generation is synchronous (~25–45s). Fine on LAN; make it a job with
-  progress if it ever runs remotely.
+- Models (user decision 2026-09-15): Opus drafts decks (~2 min), Sonnet
+  writes gameplans (~30–60s; GAMEPLAN_VERSION=2 so old Haiku plans are
+  regenerated on next play). Both one-time and cached; pilots stay Haiku.
+  Precon plans regenerate lazily on first play — `make gameplans` pre-warms
+  all 97 (~97 Sonnet calls) if the first-game wait is annoying.
+- Generation is synchronous (~2 min with Opus). Fine on LAN; make it a job
+  with progress if it ever runs remotely.
+- Precons: listed in the lobby (`GET /api/precons`) with "Opponent" and
+  "Play it" per deck; 22 of the 97 files have no `SB:` commander line
+  (non-Commander lists in that folder) and show "no commander line".
 - Regenerate/refresh: a deck's estimate is recomputed only by hand; rerun
   `estimate_bracket` on load if the rules change (bump a version).
 

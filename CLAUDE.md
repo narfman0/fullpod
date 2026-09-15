@@ -18,7 +18,10 @@ Full plan (keep in sync): https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e0
   experience works end to end. Opponent quality/stronger models are explicitly
   NOT the current goal — don't spend effort or money on Sonnet/Opus pods, play
   strength tuning, or benchmarking until the product loop (import → play →
-  log → undo) feels good.
+  log → undo) feels good. Exception (user decision, 2026-09-15): one-time,
+  cached generation is where quality is cheap — AI deck drafting uses Opus
+  (`FULLPOD_DRAFT_MODEL`), gameplans use Sonnet (`FULLPOD_GAMEPLAN_MODEL`).
+  "Haiku shouldn't build decks."
 - AI decks live in a registry: decklist + generated gameplan, cached by
   decklist hash, versioned. Precons first.
 - Legal bright lines (plan §07): gameplay and card data free, no bundled card

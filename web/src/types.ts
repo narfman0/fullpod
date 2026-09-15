@@ -100,8 +100,22 @@ export interface AIDeckSummary {
   estimate?: BracketEstimate;
 }
 
+/** A bundled precon (playable by either seat). */
+export interface Precon {
+  precon_id: string;
+  name: string;
+  commander: string | null;
+  strategy: string;
+  colors: string;
+  card_count: number;
+}
+
 /** How to pick the AI's deck for a game. */
-export type Opponent = { type: "precon" } | { type: "bracket"; bracket: number } | { type: "ai_deck"; deck_id: string; name: string };
+export type Opponent =
+  | { type: "precon" }
+  | { type: "precon_deck"; precon_id: string; name: string }
+  | { type: "bracket"; bracket: number }
+  | { type: "ai_deck"; deck_id: string; name: string };
 
 export interface Deck extends DeckSummary {
   mainboard: DeckCard[];

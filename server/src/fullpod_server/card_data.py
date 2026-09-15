@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,10 @@ class CardIndex:
     def __init__(self, db_path: Path = DB_PATH, oracle_jsonl: Path = ORACLE_JSONL):
         self.db_path = db_path
         self.oracle_jsonl = oracle_jsonl
-        self._conn: sqlite3.Connection | None = None
+        # One read-only connection per thread: a single sqlite3 connection shared
+        # across threads (gameplan builds in to_thread + request handlers) garbles
+        # rows under concurrency (seen: a NULL color_identity that doesn't exist).
+        self._local = threading.local()
 
     def _needs_rebuild(self) -> bool:
         if not self.db_path.exists():
@@ -116,6 +120,7 @@ class CardIndex:
         conn.commit()
         conn.close()
         tmp.replace(self.db_path)
+        self._local = threading.local()
         logger.info("Built card index: %d cards from %s", count, self.oracle_jsonl)
 
     @staticmethod
@@ -133,10 +138,12 @@ class CardIndex:
 
     @property
     def conn(self) -> sqlite3.Connection:
-        if self._conn is None:
-            self._conn = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True, check_same_thread=False)
-            self._conn.row_factory = sqlite3.Row
-        return self._conn
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
+            conn.row_factory = sqlite3.Row
+            self._local.conn = conn
+        return conn
 
     def count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0]

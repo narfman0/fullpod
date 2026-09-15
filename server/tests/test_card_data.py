@@ -82,3 +82,32 @@ def test_color_identity_and_legality_preserved(index):
     derevi = index.get("Derevi, Empyrial Tactician")
     assert set(derevi["color_identity"]) == {"G", "U", "W"}
     assert derevi["commander_legal"] == "legal"
+
+
+def test_concurrent_lookups_from_many_threads_are_consistent(tmp_path):
+    """Regression: a shared connection across threads returned garbled rows (NULL fields)."""
+    import json as _json
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fullpod_server.card_data import CardIndex
+
+    cards = [
+        {"oracle_id": f"o{i}", "name": f"Card {i}", "layout": "normal", "cmc": 1, "type_line": "Instant",
+         "color_identity": ["R"], "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}}
+        for i in range(200)
+    ]
+    oracle = tmp_path / "o.jsonl"
+    oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
+    index = CardIndex(db_path=tmp_path / "c.sqlite3", oracle_jsonl=oracle)
+    index.build()
+
+    def worker(seed: int) -> int:
+        bad = 0
+        for i in range(300):
+            row = index.get(f"Card {(seed * 7 + i) % 200}")
+            if row is None or row["color_identity"] != ["R"] or not row["name"].startswith("Card "):
+                bad += 1
+        return bad
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert sum(pool.map(worker, range(8))) == 0

@@ -15,12 +15,14 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [opponent, setOpponent] = useState<Opponent>({ type: "precon" });
 
-  const startGame = async (deckId: string | null) => {
+  // Your seat: one of your decks (deck_id), a bundled precon (human_precon_id), or a random precon.
+  const startGame = async (deckId: string | null, humanPreconId?: string) => {
     setError(null);
     try {
       // Game mode (xmage vs demo) is the server's call (FULLPOD_GAME_MODE),
       // so a dev box without the Java engine can still play the demo game.
-      const gameId = await createGame({ ...(deckId ? { deck_id: deckId } : {}), ...opponentConfig(opponent) });
+      const seat = deckId ? { deck_id: deckId } : humanPreconId ? { human_precon_id: humanPreconId } : {};
+      const gameId = await createGame({ ...seat, ...opponentConfig(opponent) });
       setView({ screen: "game", gameId });
     } catch (e) {
       setError(String(e));
@@ -56,6 +58,7 @@ export default function App() {
         opponent={opponent}
         setOpponent={setOpponent}
         onPlay={startGame}
+        onPlayPrecon={(preconId) => startGame(null, preconId)}
         onEdit={(deckId) => setView({ screen: "deckbuilder", deckId })}
         onNew={() => setView({ screen: "deckbuilder", deckId: null })}
       />

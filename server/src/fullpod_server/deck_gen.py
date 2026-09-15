@@ -1,6 +1,6 @@
 """AI deck generation by bracket, persisted in a registry.
 
-Pipeline (one Haiku call for the draft, one for the gameplan; ~45s):
+Pipeline (one frontier-model call for the draft, one for the gameplan; ~1-2 min):
   1. commander: given, or a random popular legendary creature (EDHREC rank);
   2. candidate pool: commander-legal cards inside the commander's colour
      identity, filtered by the bracket's rules (no game changers below
@@ -37,7 +37,9 @@ from fullpod_server.gameplan import entries_from_dck, get_or_generate
 from fullpod_server.xmage_cards import implemented_cards, is_implemented
 
 AI_DECKS_DIR = Path(os.environ.get("FULLPOD_AI_DECKS_DIR", str(Path.home() / ".fullpod" / "ai-decks")))
-DRAFT_MODEL = "claude-haiku-4-5"
+# Deck building is a one-time, cached call per deck and quality matters most
+# here (user decision 2026-09-15): frontier model by default. Pilots stay Haiku.
+DRAFT_MODEL = os.environ.get("FULLPOD_DRAFT_MODEL", "claude-opus-5")
 NONLAND_TARGET = 63
 LAND_TARGET = 36  # + commander = 100
 MAX_UTILITY_LANDS = 8
@@ -147,9 +149,9 @@ def build_draft_prompt(commander: dict, bracket: int, nonland: list[dict], lands
 def _default_generate(system: str, user: str, api_key: str) -> str:
     import anthropic
 
-    client = anthropic.Anthropic(api_key=api_key, max_retries=2, timeout=180)
+    client = anthropic.Anthropic(api_key=api_key, max_retries=2, timeout=300)
     response = client.messages.create(
-        model=DRAFT_MODEL, max_tokens=4000, system=system, messages=[{"role": "user", "content": user}]
+        model=DRAFT_MODEL, max_tokens=6000, system=system, messages=[{"role": "user", "content": user}]
     )
     return "".join(b.text for b in response.content if b.type == "text")
 

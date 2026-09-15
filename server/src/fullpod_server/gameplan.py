@@ -23,8 +23,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-GAMEPLAN_VERSION = 1
-GAMEPLAN_MODEL = "claude-haiku-4-5"
+# v2: plans are written by Sonnet (one-time per deck, cached; user decision
+# 2026-09-15 — pilots stay Haiku, the plan is where quality is cheap).
+GAMEPLAN_VERSION = 2
+GAMEPLAN_MODEL = os.environ.get("FULLPOD_GAMEPLAN_MODEL", "claude-sonnet-5")
 CACHE_DIR = Path(os.environ.get("FULLPOD_GAMEPLAN_DIR", str(Path.home() / ".fullpod" / "gameplans")))
 
 SECTIONS = [
@@ -105,10 +107,10 @@ def build_prompt(deck_name: str, entries: list[tuple[int, str]], lookup: Callabl
 def _default_generate(system: str, user: str, api_key: str) -> str:
     import anthropic
 
-    client = anthropic.Anthropic(api_key=api_key, max_retries=2, timeout=120)
+    client = anthropic.Anthropic(api_key=api_key, max_retries=2, timeout=240)
     response = client.messages.create(
         model=GAMEPLAN_MODEL,
-        max_tokens=2000,
+        max_tokens=2500,
         system=system,
         messages=[{"role": "user", "content": user}],
     )

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, listAIDecks, listDecks, saveDeck } from "./api";
-import type { AIDeckSummary, DeckSummary, Opponent } from "./types";
+import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, listAIDecks, listDecks, listPrecons, saveDeck } from "./api";
+import type { AIDeckSummary, DeckSummary, Opponent, Precon } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
 function opponentLabel(o: Opponent): string {
   if (o.type === "precon") return "a random precon";
+  if (o.type === "precon_deck") return `the precon ${o.name}`;
   if (o.type === "bracket") return `a bracket ${o.bracket} deck`;
   return o.name;
 }
@@ -15,17 +16,22 @@ export function Lobby({
   opponent,
   setOpponent,
   onPlay,
+  onPlayPrecon,
   onEdit,
   onNew,
 }: {
   opponent: Opponent;
   setOpponent: (o: Opponent) => void;
   onPlay: (deckId: string | null) => void;
+  onPlayPrecon: (preconId: string) => void;
   onEdit: (deckId: string) => void;
   onNew: () => void;
 }) {
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
+  const [precons, setPrecons] = useState<Precon[]>([]);
+  const [preconFilter, setPreconFilter] = useState("");
+  const [preconsOpen, setPreconsOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState("");
   const [pasteName, setPasteName] = useState("Pasted deck");
@@ -34,7 +40,7 @@ export function Lobby({
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
 
-  const refresh = () => Promise.all([listDecks().then(setDecks), listAIDecks().then(setAiDecks)]);
+  const refresh = () => Promise.all([listDecks().then(setDecks), listAIDecks().then(setAiDecks), listPrecons().then(setPrecons)]);
   useEffect(() => {
     void refresh();
   }, []);
@@ -119,7 +125,7 @@ export function Lobby({
           disabled={generating}
         />
         <button className="primary" disabled={generating} onClick={generate}>
-          {generating ? "Generating… (~45s)" : "Generate"}
+          {generating ? "Generating… (1–2 min)" : "Generate"}
         </button>
         {generating && <span className="spinner spinner-sm" />}
         {genError && <span className="gen-error">{genError}</span>}
@@ -154,6 +160,46 @@ export function Lobby({
               })}
             </div>
           ))}
+        </div>
+      )}
+
+      <h2 className="decks-title">
+        Precons · {precons.length}{" "}
+        <button className="link" onClick={() => setPreconsOpen((v) => !v)}>{preconsOpen ? "hide" : "show"}</button>
+      </h2>
+      {preconsOpen && (
+        <div className="precons">
+          <input placeholder="Filter precons…" value={preconFilter} onChange={(e) => setPreconFilter(e.target.value)} />
+          <div className="precon-list">
+            {precons
+              .filter((p) => !preconFilter || `${p.name} ${p.commander ?? ""} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
+              .map((p) => {
+                const selected = opponent.type === "precon_deck" && opponent.precon_id === p.precon_id;
+                return (
+                  <div key={p.precon_id} className={`precon ${selected ? "on" : ""}`}>
+                    <div className="ai-deck-main" title={p.strategy}>
+                      <div className="ai-deck-name">
+                        {p.name}
+                        <span className="pips">
+                          {[...p.colors].map((c) => (
+                            <span key={c} className="pip pip-sm" style={{ background: COLORS[c] ?? "#ccc" }} />
+                          ))}
+                        </span>
+                      </div>
+                      <div className="ai-deck-meta">{p.commander ? `★ ${p.commander}` : "no commander line"} · {p.card_count} cards</div>
+                    </div>
+                    <div className="precon-actions">
+                      <button className={selected ? "on" : ""} onClick={() => setOpponent({ type: "precon_deck", precon_id: p.precon_id, name: p.name })}>
+                        {selected ? "Opponent ✓" : "Opponent"}
+                      </button>
+                      <button className="primary" title={`Play this precon yourself vs ${opponentLabel(opponent)}`} onClick={() => onPlayPrecon(p.precon_id)}>
+                        Play it
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
         </div>
       )}
 
