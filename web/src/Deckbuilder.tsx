@@ -260,15 +260,20 @@ export function Deckbuilder({
                 const current = main.find((d) => d.name === picking.name);
                 const on = current?.set_code === p.set && current?.collector_number === p.collector_number;
                 return (
-                  <button
+                  // A div, not a <button>: Chrome won't grow a button to fit an
+                  // aspect-ratio image, so the thumbnails overflowed on phones.
+                  <div
                     key={`${p.set}-${p.collector_number}`}
+                    role="button"
+                    tabIndex={0}
                     className={`printing ${on ? "on" : ""}`}
                     title={`${p.set_name} (${p.set}) #${p.collector_number} · ${p.released_at}${p.artist ? ` · ${p.artist}` : ""}${p.digital ? " · digital" : ""}`}
                     onClick={() => { choosePrinting(picking.name, p); setPicking(null); }}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { choosePrinting(picking.name, p); setPicking(null); } }}
                   >
                     <CardImage src={p.image_small} name={`${p.set} ${p.collector_number}`} size="normal" />
                     <span className="printing-label">{p.set} {p.collector_number}{p.digital ? " ⓓ" : ""}{p.full_art ? " ★" : ""}</span>
-                  </button>
+                  </div>
                 );
               })}
             </div>

@@ -403,7 +403,8 @@ h1 { color: var(--accent); }
 .printing-badge.chosen { color: var(--accent-ink); border-color: var(--accent); }
 .printings { max-height: 90vh; max-height: 90dvh; }
 .printing-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; overflow-y: auto; min-height: 0; padding: 8px 2px; }
-.printing { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; background: var(--bg); }
+.printing { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.printing:hover, .printing:focus-visible { border-color: var(--accent); outline: none; }
 .printing.on { border-color: var(--accent); }
 .printing-label { font-size: 0.72rem; color: var(--muted); }
 @media (max-width: 760px) { .printing-grid { grid-template-columns: repeat(3, 1fr); } .printing .card-normal { width: 100%; height: auto; aspect-ratio: 488 / 680; } }
