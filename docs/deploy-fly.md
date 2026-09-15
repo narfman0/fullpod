@@ -81,6 +81,13 @@ idle pool + 1 game with heaps capped and is the cheapest thing that works.
 | Tigris (replay backups, optional) | usage-billed, pennies at our volume |
 | Managed Postgres | $38/mo — **not using** |
 
+**Billing is per second of started time at the provisioned size**, so with
+auto-stop the real number is running-hours × size: 45 h/month of evening
+play on the 8 GB machine ≈ $2.66 (+ $1.80 volume/rootfs) — see
+`hosting-options.md` for the full friends-group model and the GCP
+comparison. The warm pool does not change the running cost; it only adds
+≈ 1 GB of RAM headroom to the size you pick.
+
 Compute is the small number. A weekend of play at 4 Haiku pilots/table is
 still dominated by API spend (today's ledger: ~$3.5/day of heavy dev use
 with a 90% cache hit rate), which per-user budgets bound.
