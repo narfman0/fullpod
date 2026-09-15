@@ -45,7 +45,8 @@ export type ServerMessage =
   | { type: "event"; event: GameEvent }
   | { type: "error"; message: string }
   | { type: "seat"; seat: string | null; human_seats: string[] }
-  | { type: "stops"; full_control: boolean; applied: boolean };
+  | { type: "stops"; full_control: boolean; applied: boolean }
+  | { type: "pong" };
 
 /** A table (pod) as the join page sees it. */
 export interface TableSeat {

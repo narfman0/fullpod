@@ -152,6 +152,7 @@ def test_dropped_seat_is_auto_answered_after_grace(tmp_path, monkeypatch):
     with TestClient(app) as client:
         game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
         game = app.state.registry.get(game_id)
+        game.human_seats = ["You", "P2"]  # a table: others are waiting on this seat
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             req = _recv_until(ws, "decision.requested")
             assert game.connections.get("You") == 1
@@ -209,6 +210,7 @@ def test_abandoned_game_is_aborted(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DISCONNECT_GRACE_S", 0.1)
     app = create_app()
     app.state.registry.abandon_after = 0.3
+    app.state.registry.abandon_after_solo = 0.3
     with TestClient(app) as client:
         game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
         game = app.state.registry.get(game_id)
@@ -220,3 +222,28 @@ def test_abandoned_game_is_aborted(tmp_path, monkeypatch):
             time.sleep(0.05)
         assert app.state.registry.get(game_id) is None
         assert any(e.type == "game.finished" and "Abandoned" in str(e.data.get("result")) for e in game.stream.snapshot())
+
+
+def test_solo_game_pauses_instead_of_auto_passing(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.DISCONNECT_GRACE_S", 0.1)
+    app = create_app()
+    with TestClient(app) as client:
+        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        game = app.state.registry.get(game_id)
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            req = _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "ping"}))
+            for _ in range(20):
+                if json.loads(ws.receive_text()).get("type") == "pong":
+                    break
+            else:
+                raise AssertionError("no pong")
+        time.sleep(0.6)
+        assert game.solo and "You" in game.absent
+        # nothing was answered for us: the decision is still pending
+        assert not any(e.type == "decision.taken" for e in game.stream.snapshot())
+        assert game.router.pending_for("You") == [req["data"]["request_id"]]
+        client.delete(f"/api/games/{game_id}")

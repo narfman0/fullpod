@@ -858,6 +858,8 @@ def create_app() -> FastAPI:
                         await ws.send_text(
                             json.dumps({"type": "error", "message": "decision already answered, unknown, or not yours"})
                         )
+                elif msg.get("type") == "ping":
+                    await ws.send_text(json.dumps({"type": "pong"}))
                 elif msg.get("type") == "undo":
                     # Undo = answer our pending decision with the rollback marker;
                     # the driver turns it into the engine's rollback request.

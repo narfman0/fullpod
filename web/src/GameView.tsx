@@ -48,7 +48,7 @@ function prettyContext(ctx: string | undefined, youName: string | undefined): st
 const ON_BOARD = new Set(["priority", "attackers", "blockers", "target", "mana"]);
 
 export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: string; onExit: () => void }) {
-  const { events, connection, sendDecision, sendStops, sendUndo, mySeat, humanSeats } = useGameSocket(gameId);
+  const { events, connection, gone, sendDecision, sendStops, sendUndo, mySeat, humanSeats } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -365,7 +365,20 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
             ↶ Undo
           </button>
         )}
-        <span className={`conn conn-${connection}`}>{connection}</span>
+        <span
+          className={`conn conn-${connection}`}
+          title={
+            connection === "open"
+              ? "Connected to the game"
+              : connection === "reconnecting"
+                ? "Connection dropped (backgrounded phone or flaky wifi) — retrying; the game waits for you"
+                : connection === "gone"
+                  ? (gone ?? "This game is over")
+                  : "Connecting…"
+          }
+        >
+          {connection === "open" ? "● live" : connection === "reconnecting" ? "↻ reconnecting…" : connection === "gone" ? "○ offline" : "connecting…"}
+        </span>
       </header>
 
       <section className="table">
@@ -394,6 +407,11 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
           <div className="finished">
             {String(events.find((e) => e.type === "game.finished")?.data.result ?? "Game over")}.{" "}
             <button onClick={onExit}>Back to lobby</button>
+          </div>
+        )}
+        {!finished && connection === "gone" && (
+          <div className="finished">
+            {gone ?? "This game is no longer available."} <button onClick={onExit}>Back to lobby</button>
           </div>
         )}
       </section>

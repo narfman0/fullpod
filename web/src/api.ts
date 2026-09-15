@@ -140,7 +140,9 @@ export async function abortGame(gameId: string): Promise<void> {
   await fetch(`/api/games/${gameId}`, { method: "DELETE" });
 }
 
-export type ConnectionState = "connecting" | "open" | "closed";
+/** open = live; reconnecting = dropped (backgrounded phone, flaky wifi) and retrying;
+ *  gone = the server no longer has this game (it restarted) — nothing to retry. */
+export type ConnectionState = "connecting" | "open" | "reconnecting" | "gone";
 
 /** Subscribe to a game's event stream; returns events, connection state, and a sender. */
 export function useGameSocket(gameId: string | null) {
@@ -152,25 +154,50 @@ export function useGameSocket(gameId: string | null) {
   const socketRef = useRef<WebSocket | null>(null);
   const lastSeqRef = useRef<number>(-1);
   const finishedRef = useRef(false);
+  const [gone, setGone] = useState<string | null>(null);
 
   useEffect(() => {
     if (gameId === null) return;
     let disposed = false;
     let socket: WebSocket;
     let backoff = 1500;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let lastPong = 0;
 
+    const stopHeartbeat = () => {
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = null;
+    };
     const connect = () => {
+      retry = null;
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const since = lastSeqRef.current + 1;
       socket = new WebSocket(`${proto}://${location.host}/ws/games/${gameId}?since=${since}`);
       socketRef.current = socket;
-      setConnection("connecting");
+      setConnection((c) => (c === "open" || c === "connecting" ? "connecting" : "reconnecting"));
       socket.onopen = () => {
         backoff = 1500;
+        lastPong = Date.now();
         setConnection("open");
+        // Mobile radios drop sockets silently: ping every 15 s and treat two
+        // missed pongs as dead so we reconnect instead of looking "open".
+        stopHeartbeat();
+        heartbeat = setInterval(() => {
+          if (socket.readyState !== WebSocket.OPEN) return;
+          if (Date.now() - lastPong > 40000) {
+            socket.close();
+            return;
+          }
+          socket.send(JSON.stringify({ type: "ping" }));
+        }, 15000);
       };
       socket.onmessage = (raw) => {
         const msg = JSON.parse(raw.data) as ServerMessage;
+        if (msg.type === "pong") {
+          lastPong = Date.now();
+          return;
+        }
         if (msg.type === "seat") {
           setMySeat(msg.seat);
           setHumanSeats(msg.human_seats);
@@ -184,17 +211,48 @@ export function useGameSocket(gameId: string | null) {
           );
         }
       };
-      socket.onclose = () => {
-        setConnection("closed");
-        // A finished game (or one the server no longer knows) is not coming back.
-        if (disposed || finishedRef.current) return;
-        setTimeout(connect, backoff);
+      socket.onclose = (ev) => {
+        stopHeartbeat();
+        if (disposed) return;
+        // 4004: the server doesn't have this game any more (it restarted, or the
+        // game was cleaned up). Retrying can't help — say so instead of "closed".
+        if (ev.code === 4004 || ev.code === 4403) {
+          setGone(ev.code === 4004 ? "The server no longer has this game — it was restarted or the game was removed." : "You're not seated at this game.");
+          setConnection("gone");
+          return;
+        }
+        // A finished game is not coming back either.
+        if (finishedRef.current) {
+          setConnection("gone");
+          return;
+        }
+        setConnection("reconnecting");
+        retry = setTimeout(connect, backoff);
         backoff = Math.min(backoff * 2, 15000);
       };
     };
+    // Coming back to the tab: reconnect right away instead of waiting out the backoff.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || disposed || finishedRef.current) return;
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "ping" }));
+        return;
+      }
+      if (retry) {
+        clearTimeout(retry);
+        backoff = 1500;
+        connect();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
     connect();
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
+      stopHeartbeat();
+      if (retry) clearTimeout(retry);
       socket.close();
     };
   }, [gameId]);
@@ -215,7 +273,7 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "undo", turns }));
   }, []);
 
-  return { events, connection, sendDecision, sendStops, sendUndo, mySeat, humanSeats };
+  return { events, connection, gone, sendDecision, sendStops, sendUndo, mySeat, humanSeats };
 }
 
 // ---- tables (pods) ----

@@ -60,6 +60,7 @@ export function Lobby({
   onLogout,
   onTable,
   onReplay,
+  onRejoin,
   playerName,
   setPlayerName,
   onNewGame,
@@ -72,6 +73,7 @@ export function Lobby({
   onLogout?: () => void;
   onTable?: (code: string) => void;
   onReplay?: (gameId: string) => void;
+  onRejoin?: (gameId: string) => void;
   playerName: string;
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
@@ -275,7 +277,7 @@ export function Lobby({
 
           <h2 className="decks-title">Recent games</h2>
           {games.length === 0 && <p className="muted">No games yet — ▶ New game picks your deck and opponents.</p>}
-          <GameList games={games.slice(0, 8)} onReplay={onReplay} />
+          <GameList games={games.slice(0, 8)} onReplay={onReplay} onRejoin={onRejoin} />
         </section>
       )}
 
@@ -403,7 +405,7 @@ export function Lobby({
         <section className="tab-panel" role="tabpanel">
           <h2 className="decks-title">All games · {games.length}</h2>
           {games.length === 0 && <p className="muted">Nothing yet.</p>}
-          <GameList games={games} onReplay={onReplay} onDelete={async (id) => { await deleteHistory(id); await refresh(); }} showSpend={llm} />
+          <GameList games={games} onReplay={onReplay} onRejoin={onRejoin} onDelete={async (id) => { await deleteHistory(id); await refresh(); }} showSpend={llm} />
         </section>
       )}
 
@@ -428,7 +430,7 @@ function fmtDuration(s: number | null | undefined): string {
   return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
 
-function GameList({ games, onReplay, onDelete, showSpend }: { games: GameSummary[]; onReplay?: (id: string) => void; onDelete?: (id: string) => Promise<void>; showSpend?: boolean }) {
+function GameList({ games, onReplay, onRejoin, onDelete, showSpend }: { games: GameSummary[]; onReplay?: (id: string) => void; onRejoin?: (id: string) => void; onDelete?: (id: string) => Promise<void>; showSpend?: boolean }) {
   return (
     <ul className="recent-games">
       {games.map((g) => {
@@ -462,6 +464,7 @@ function GameList({ games, onReplay, onDelete, showSpend }: { games: GameSummary
               </div>
             </div>
             <div className="recent-actions">
+              {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id)}>Replay</button>}
               {onDelete && !g.live && <button className="x" title="Delete this game's logs" onClick={() => onDelete(g.game_id)}>×</button>}
             </div>

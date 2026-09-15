@@ -47,10 +47,17 @@ class Game:
         if task is not None:
             task.cancel()
 
+    @property
+    def solo(self) -> bool:
+        """One human at the table: nobody waits on a dropped phone but its owner."""
+        return len(self.human_seats) <= 1
+
     def seat_disconnected(self, seat: str, grace: float, label: str | None = None) -> None:
-        """Last socket for a seat closed: after `grace` seconds, answer that seat's
-        decisions with the safe default until it reconnects, so a dropped phone
-        doesn't freeze the table (docs/multiplayer-pods.md)."""
+        """Last socket for a seat closed. At a table (2+ humans): after `grace`
+        seconds answer that seat's decisions with the safe default until it
+        reconnects, so a dropped phone doesn't freeze the others. Solo games
+        just pause (the AI only moves when you answer) and are freed after
+        `abandon_after` if nobody comes back."""
         self.connections[seat] = max(0, self.connections.get(seat, 0) - 1)
         if self.connections[seat] > 0 or seat in self.absent:
             return
@@ -62,15 +69,17 @@ class Game:
         return bool(self.human_seats) and all(self.connections.get(s, 0) == 0 for s in self.human_seats)
 
     async def _auto_answer(self, seat: str, grace: float, label: str) -> None:
-        await asyncio.sleep(grace)
-        await self.stream.append("engine.message", {"text": f"{label} lost connection — passing for them until they're back"})
         gone_since = asyncio.get_running_loop().time()
+        if not self.solo:
+            await asyncio.sleep(grace)
+            await self.stream.append("engine.message", {"text": f"{label} lost connection — passing for them until they're back"})
         try:
             while self.task is not None and not self.task.done():
-                for rid in self.router.pending_for(seat):
-                    choice = self.router.safe_default(rid)
-                    if choice is not None:
-                        self.router.answer(rid, choice, seat=seat)
+                if not self.solo:
+                    for rid in self.router.pending_for(seat):
+                        choice = self.router.safe_default(rid)
+                        if choice is not None:
+                            self.router.answer(rid, choice, seat=seat)
                 if self.everyone_gone() and asyncio.get_running_loop().time() - gone_since > self.abandon_after and self.on_abandoned is not None:
                     logger.info("game %s abandoned by every human seat; aborting", self.game_id)
                     asyncio.create_task(self.on_abandoned())  # type: ignore[operator]
@@ -114,6 +123,8 @@ class GameRegistry:
     # (after the per-seat auto-pass grace), so a closed tab can't leave pilots
     # spending money on an empty table.
     abandon_after: float = float(__import__("os").environ.get("FULLPOD_ABANDON_S", "600"))
+    # Solo games only pause while you're away; they're freed after this long.
+    abandon_after_solo: float = float(__import__("os").environ.get("FULLPOD_ABANDON_SOLO_S", "3600"))
 
     def create(
         self,
@@ -134,7 +145,7 @@ class GameRegistry:
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
         game.seat_people_map = {"You": host_person, **{f"P{i}": g.get("person") for i, g in enumerate(guests or [], start=2)}}
         game.human_seats = list(game.seat_people_map)
-        game.abandon_after = self.abandon_after
+        game.abandon_after = self.abandon_after if len(game.human_seats) > 1 else self.abandon_after_solo
         game.on_abandoned = lambda: self.abort(game_id, reason="Abandoned — everyone left the table")
 
         if mode == "demo":

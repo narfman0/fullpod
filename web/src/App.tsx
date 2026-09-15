@@ -21,7 +21,18 @@ type View =
 type Wizard = null | { initial?: Partial<GameSetup> };
 
 export default function App() {
-  const [view, setView] = useState<View>({ screen: "lobby" });
+  const [view, setViewState] = useState<View>({ screen: "lobby" });
+  // Remember the open game per tab so a phone that reloads the page (Safari
+  // does this to backgrounded tabs) lands back on the board, not the lobby.
+  const setView = (v: View) => {
+    setViewState(v);
+    try {
+      if (v.screen === "game") sessionStorage.setItem("fullpod.game", JSON.stringify({ gameId: v.gameId, deckId: v.deckId }));
+      else sessionStorage.removeItem("fullpod.game");
+    } catch {
+      /* ignore */
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<Wizard>(null);
   // Server feature switches (FULLPOD_LLM=off hides every LLM control).
@@ -34,6 +45,19 @@ export default function App() {
       .then((m) => setMe(m ?? false))
       .catch(() => setMe(false));
     if (window.location.hash.startsWith("#admin")) setView({ screen: "admin" });
+    try {
+      const saved = sessionStorage.getItem("fullpod.game");
+      if (saved) {
+        const { gameId, deckId } = JSON.parse(saved);
+        // Only if the server still has it; otherwise forget it.
+        fetch(`/api/games/${gameId}/events`).then((r) => {
+          if (r.ok) setView({ screen: "game", gameId, deckId });
+          else sessionStorage.removeItem("fullpod.game");
+        }).catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
     const openFromHash = () => {
       const t = window.location.hash.match(/^#t\/([A-Za-z0-9]{6})/);
       if (t) setView({ screen: "table", code: t[1].toUpperCase() });
@@ -140,6 +164,7 @@ export default function App() {
         onAdmin={() => { window.location.hash = "#admin"; setView({ screen: "admin" }); }}
         onTable={(code) => { window.location.hash = `#t/${code}`; setView({ screen: "table", code }); }}
         onReplay={(gameId) => setView({ screen: "replay", gameId })}
+        onRejoin={(gameId) => setView({ screen: "game", gameId })}
         onLogout={async () => { await logout(); setMe(false); }}
         playerName={playerName}
         setPlayerName={savePlayerName}

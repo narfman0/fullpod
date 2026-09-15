@@ -130,6 +130,34 @@ tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
 - The CPU's choices don't appear as `decision.taken` (the engine decides
   server-side, no callback) — only its actions show in the log.
 
+## Investigate: unsupported cards (Sol Ring, Grave Titan, Reanimate…)
+Reported 2026-09-15: some staples show up as unsupported / don't work in
+play. Find out where the gap is — (a) `xmage_cards.py` derives the
+"implemented" set from `Mage.Sets/src/**/SetCardInfo("…")`, which can miss
+cards whose class lives under a different set folder or whose name has
+special characters; (b) the engine's card DB in the image/dev box may be
+stale vs the sources; (c) the deck `.dck` line format (`[SET:NUM]`) may
+name a printing XMage doesn't have even though the card exists. Repro with
+those three cards: check `implemented_cards()`, grep `Mage.Sets` for the
+class, load a 100-card test deck with them and read the bridge/observer
+logs for "card not found". Then: report unsupported cards in the deckbuilder
+(a badge on the tile + a warning in validation) and let the generator's
+filter use the same source of truth.
+
+## Connection badge / "closed" mid-game — INVESTIGATED & FIXED (2026-09-15)
+The top-right badge was the raw websocket state. "closed" mid-game had two
+causes: (1) my dev-server restarts aborting live games ("Server shut down
+(dev restart)" in History) — the restart script now refuses while
+`games_running > 0`; (2) phones backgrounding the browser drop the socket,
+and the new disconnect grace (added earlier today) auto-passed a solo
+player's decisions after 90 s. Now: solo games just pause while you're away
+(freed after `FULLPOD_ABANDON_SOLO_S`, 60 min); tables keep the 90 s
+auto-pass. Client: badge reads "● live / ↻ reconnecting… / ○ offline" with
+tooltips, a 15 s heartbeat catches silently dead mobile sockets, coming
+back to the tab reconnects at once, and a server that no longer has the
+game (4004) shows "The server no longer has this game — Back to lobby"
+instead of retrying forever.
+
 ## Plans: free = XMage AI, pro = LLM within budgets — DONE (2026-09-15)
 Per-account `plan` (`free` | `pro`; owner always pro). New accounts are
 always free (no override). Free accounts: LLM seats → 403, deck
