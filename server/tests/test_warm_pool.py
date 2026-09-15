@@ -1,0 +1,61 @@
+"""Warm pool bookkeeping with fake spawners (no JVMs)."""
+
+import asyncio
+from pathlib import Path
+
+from fullpod_server.xmage_launch import WarmPool
+
+
+class FakeProc:
+    def __init__(self):
+        self.returncode = None
+
+
+class FakeObs:
+    def __init__(self, n):
+        self.n = n
+        self.proc = FakeProc()
+        self.alive = True
+
+
+async def _pool(tmp_path):
+    pool = WarmPool("h", 1, tmp_path, {}, size=1)
+    spawned = {"obs": 0, "bridge": 0}
+
+    async def fake_obs():
+        spawned["obs"] += 1
+        await asyncio.sleep(0)
+        return FakeObs(spawned["obs"])
+
+    async def fake_bridge():
+        spawned["bridge"] += 1
+        await asyncio.sleep(0)
+        return FakeObs(spawned["bridge"])
+
+    pool.spawn_observer = fake_obs  # type: ignore[method-assign]
+    pool.spawn_bridge = fake_bridge  # type: ignore[method-assign]
+    return pool, spawned
+
+
+async def test_acquire_uses_warm_and_refills(tmp_path: Path):
+    pool, spawned = await _pool(tmp_path)
+    pool.start()
+    await asyncio.sleep(0.01)
+    assert len(pool.observers) == 1 and len(pool.bridges) == 1 and spawned == {"obs": 1, "bridge": 1}
+    obs = await pool.acquire_observer()
+    assert obs.n == 1  # the pre-warmed one
+    await asyncio.sleep(0.01)
+    assert len(pool.observers) == 1 and spawned["obs"] == 2  # refilled behind it
+    dead = pool.observers[0]
+    dead.proc.returncode = 1  # a crashed warm process is skipped, not handed out
+    dead.alive = False
+    obs2 = await pool.acquire_observer()
+    assert obs2.n == 3 and obs2 is not dead
+
+
+async def test_empty_pool_spawns_on_demand(tmp_path: Path):
+    pool, spawned = await _pool(tmp_path)
+    bridge = await pool.acquire_bridge()
+    assert bridge.n == 1 and spawned["bridge"] == 1
+    await asyncio.sleep(0.01)
+    assert spawned["bridge"] == 2 and len(pool.bridges) == 1

@@ -301,7 +301,9 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
   const buttonPanel = pending && !onBoard && (
     <div className="decision">
       {ctx && <div className="action-ctx">{ctx}</div>}
-      <div className="decision-message">{pending.message.replace(/^\[[^\]]*\]\s*/, "")}</div>
+      <div className="decision-message">
+        {pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")}
+      </div>
       <div className="decision-options">
         {pending.options.map((o) => (
           <button key={o.id} title={o.detail} onClick={() => answer(o.id)}>

@@ -10,6 +10,7 @@ server boot + its card-DB load from every game after the first.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -163,6 +164,29 @@ def free_port(start: int) -> int:
     raise RuntimeError("no free port")
 
 
+async def ensure_display(data_dir: Path) -> asyncio.subprocess.Process | None:
+    """Headless box: start one shared Xvfb and export DISPLAY for every child
+    JVM (observers need a display). One server instead of xvfb-run per JVM,
+    which leaked an Xvfb every time a wrapper was killed."""
+    import shutil
+
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return None
+    xvfb = shutil.which("Xvfb")
+    if xvfb is None:
+        return None
+    display = f":{200 + os.getpid() % 700}"  # per-server display number
+    data_dir.mkdir(parents=True, exist_ok=True)
+    proc = await asyncio.create_subprocess_exec(
+        xvfb, display, "-screen", "0", "1920x1080x24", "-nolisten", "tcp",
+        stdout=(data_dir / "xvfb.log").open("ab"), stderr=asyncio.subprocess.STDOUT, start_new_session=True,
+    )
+    await asyncio.sleep(0.8)
+    os.environ["DISPLAY"] = display
+    logger.info("Shared Xvfb on %s", display)
+    return proc
+
+
 class XMageServer:
     """One long-lived XMage server, shared by all games (started at app startup)."""
 
@@ -172,6 +196,8 @@ class XMageServer:
         self.port = 0
         self._proc: asyncio.subprocess.Process | None = None
         self._log = None
+        self.pool: WarmPool | None = None
+        self._xvfb: asyncio.subprocess.Process | None = None
 
     @property
     def running(self) -> bool:
@@ -197,8 +223,16 @@ class XMageServer:
         )
         await wait_port(self.host, self.port, 300)
         logger.info("Shared XMage server ready on port %d", self.port)
+        self._xvfb = await ensure_display(self.data_dir)
+        if WARM_POOL:
+            self.pool = WarmPool(self.host, self.port, self.data_dir / "warm", _mage_env())
+            self.pool.start()
 
     async def stop(self) -> None:
+        if self.pool is not None:
+            await self.pool.stop()
+        if self._xvfb is not None and self._xvfb.returncode is None:
+            self._xvfb.terminate()
         if self._proc is not None and self._proc.returncode is None:
             try:
                 os.killpg(os.getpgid(self._proc.pid), 15)
@@ -206,3 +240,211 @@ class XMageServer:
                 pass
         if self._log is not None:
             self._log.close()
+
+
+# ---------------------------------------------------------------------------
+# Warm pool: pre-started observer + human-bridge JVMs so a new game doesn't pay
+# their boot + card-DB load (~13s + ~5s). The observer runs in keepAlive mode
+# (tables created by a JSON line on stdin, readiness via its health server);
+# the bridge in keepAlive mode joins a table on demand via the join_table MCP
+# tool. Each warm process serves exactly one game; the pool refills itself.
+# ---------------------------------------------------------------------------
+
+WARM_POOL = os.environ.get("FULLPOD_WARM_POOL", "1") != "0"
+
+
+class WarmObserver:
+    def __init__(self, proc: asyncio.subprocess.Process, health_port: int, username: str, log_path: Path):
+        self.proc = proc
+        self.health_port = health_port
+        self.username = username
+        self.log_path = log_path
+
+    @property
+    def alive(self) -> bool:
+        return self.proc.returncode is None
+
+    async def wait_ready(self, timeout: float = 180) -> None:
+        import httpx
+
+        # The health server binds during JVM startup; wait for the socket, then
+        # long-poll until the lobby (server connection) is initialized.
+        await wait_port("127.0.0.1", self.health_port, timeout)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout + 5, read=timeout + 5)) as client:
+            r = await client.get(f"http://127.0.0.1:{self.health_port}/health", params={"timeout": int(timeout)})
+            assert r.status_code == 200, f"warm observer not ready: {r.text}"
+
+    async def create_table(self, game_dir: Path, players_config: dict, timeout: float = 240) -> str:
+        """Ask the observer to create + auto-start a table; returns its id."""
+        import httpx
+
+        assert self.proc.stdin is not None
+        cmd = json.dumps({"gameDir": str(game_dir), "playersConfig": players_config})
+        self.proc.stdin.write((cmd + "\n").encode())
+        await self.proc.stdin.drain()
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout + 5, read=timeout + 5)) as client:
+            r = await client.post(
+                f"http://127.0.0.1:{self.health_port}/wait-for-ready",
+                json={"gameDir": str(game_dir), "timeout": int(timeout)},
+            )
+            body = r.json()
+            assert body.get("ready") and body.get("tableId"), f"observer table creation failed: {body}"
+            return str(body["tableId"])
+
+
+class WarmBridge:
+    def __init__(self, proc: asyncio.subprocess.Process, mcp_port: int, username: str, log_path: Path):
+        self.proc = proc
+        self.mcp_port = mcp_port
+        self.username = username
+        self.log_path = log_path
+
+    @property
+    def alive(self) -> bool:
+        return self.proc.returncode is None
+
+    async def wait_ready(self, timeout: float = 180) -> None:
+        await wait_port("127.0.0.1", self.mcp_port, timeout)
+
+
+class WarmPool:
+    """One idle observer and one idle human bridge, replaced as they're used."""
+
+    def __init__(self, host: str, port: int, data_dir: Path, env: dict, *, size: int = 1):
+        self.host, self.port = host, port
+        self.data_dir = data_dir
+        self.env = env
+        self.size = size
+        self.observers: list[WarmObserver] = []
+        self.bridges: list[WarmBridge] = []
+        self._tasks: set[asyncio.Task] = set()
+        self._n = 0
+
+    # ---- spawning ----
+
+    def _tag(self) -> str:
+        self._n += 1
+        return f"{self._n:03d}-{os.urandom(2).hex()}"
+
+    def _log(self, name: str):
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        return (self.data_dir / f"{name}.log").open("ab")
+
+    async def spawn_observer(self) -> WarmObserver:
+        from fullpod_server.xmage_game import XMageGame  # xvfb wrapper
+
+        tag = self._tag()
+        username = f"spec-{tag}"
+        health_port = free_port(19600)
+        # No xmage.aiPuppeteer.autoStart here: in keepAlive mode tables come
+        # from stdin commands; auto-start would build a default 4-bot table
+        # from a missing config and exit (seen: "AI puppeteer decks not found").
+        props = {
+            "sun.java2d.xrender": "true",
+            "xmage.observer.noWindow": "true",
+            "xmage.observer.keepAlive": "true",
+            "xmage.observer.healthPort": str(health_port),
+            "xmage.aiPuppeteer.autoConnect": "true",
+            "xmage.aiPuppeteer.disableWhatsNew": "true",
+            "xmage.aiPuppeteer.server": self.host,
+            "xmage.aiPuppeteer.port": str(self.port),
+            "xmage.aiPuppeteer.user": username,
+            "xmage.aiPuppeteer.password": "",
+        }
+        env = dict(self.env)
+        env.update(
+            {
+                "XMAGE_AI_PUPPETEER": "1",
+                "XMAGE_AI_PUPPETEER_USER": username,
+                "XMAGE_AI_PUPPETEER_PASSWORD": "",
+                "XMAGE_AI_PUPPETEER_SERVER": self.host,
+                "XMAGE_AI_PUPPETEER_PORT": str(self.port),
+                "XMAGE_AI_PUPPETEER_DISABLE_WHATS_NEW": "1",
+            }
+        )
+        cmd = XMageGame._maybe_xvfb(java_cmd("Mage.Client.Observer", "mage.client.observer.ObserverMain", props, max_heap="1536m"))
+        log_path = self.data_dir / f"observer-{tag}.log"
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, cwd=str(MAGE_ROOT / "Mage.Client.Observer"), env=env,
+            stdin=asyncio.subprocess.PIPE, stdout=self._log(f"observer-{tag}"), stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+        obs = WarmObserver(proc, health_port, username, log_path)
+        await obs.wait_ready()
+        logger.info("Warm observer %s ready (health %d)", username, health_port)
+        return obs
+
+    async def spawn_bridge(self) -> WarmBridge:
+        tag = self._tag()
+        username = f"You-{tag}"
+        mcp_port = free_port(19100)
+        props = {
+            "xmage.bridge.server": self.host,
+            "xmage.bridge.port": str(self.port),
+            "xmage.bridge.mcpPort": str(mcp_port),
+            "xmage.bridge.username": username,
+            "xmage.bridge.keepAlive": "true",
+            "xmage.bridge.maxInteractionsPerTurn": "500",
+        }
+        cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", props, max_heap="512m")
+        log_path = self.data_dir / f"bridge-{tag}.log"
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, cwd=str(MAGE_ROOT / "Mage.Client.Bridge"), env=self.env,
+            stdin=asyncio.subprocess.PIPE, stdout=self._log(f"bridge-{tag}"), stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+        bridge = WarmBridge(proc, mcp_port, username, log_path)
+        await bridge.wait_ready()
+        logger.info("Warm bridge %s ready (mcp %d)", username, mcp_port)
+        return bridge
+
+    # ---- pool bookkeeping (spawners injectable for tests) ----
+
+    def _track(self, coro) -> asyncio.Task:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def _fill_observer(self) -> None:
+        try:
+            self.observers.append(await self.spawn_observer())
+        except Exception:
+            logger.exception("warm observer spawn failed")
+
+    async def _fill_bridge(self) -> None:
+        try:
+            self.bridges.append(await self.spawn_bridge())
+        except Exception:
+            logger.exception("warm bridge spawn failed")
+
+    def start(self) -> None:
+        """Begin filling the pool in the background."""
+        for _ in range(self.size):
+            self._track(self._fill_observer())
+            self._track(self._fill_bridge())
+
+    async def acquire_observer(self) -> WarmObserver:
+        """A ready observer (spawned on demand if the pool is empty); refills behind it."""
+        self.observers = [o for o in self.observers if o.alive]
+        obs = self.observers.pop(0) if self.observers else await self.spawn_observer()
+        self._track(self._fill_observer())
+        return obs
+
+    async def acquire_bridge(self) -> WarmBridge:
+        self.bridges = [b for b in self.bridges if b.alive]
+        bridge = self.bridges.pop(0) if self.bridges else await self.spawn_bridge()
+        self._track(self._fill_bridge())
+        return bridge
+
+    async def stop(self) -> None:
+        for task in list(self._tasks):
+            task.cancel()
+        for proc in [o.proc for o in self.observers] + [b.proc for b in self.bridges]:
+            if proc.returncode is None:
+                try:
+                    os.killpg(os.getpgid(proc.pid), 15)
+                except ProcessLookupError:
+                    pass
+        self.observers.clear()
+        self.bridges.clear()

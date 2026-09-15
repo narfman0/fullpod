@@ -77,25 +77,25 @@ observer's players list carries all seats; `game.created.format` says
   estimate) — not done; seats default to random precon.
 - Multiplayer mode: greyed out pending the pods task.
 
-## Always-hot engine: cut game start from ~25s (+ plan time) to seconds
-Today a game pays: observer JVM + two bridge JVMs each loading the card DB
-(~10s), the AI pilot's bridge via `mvn exec:java` (Maven in the hot path),
-and — on a cache miss — the gameplan (Sonnet, 30–60s) and, for an empty
-bracket, an Opus deck draft (~2 min). Targets:
-- **Warm pool** (docs/phase1: "#3"): keep 1 observer + 2 bridge JVMs (card
-  DB pre-loaded, `keepAlive`) idle on the shared engine; a new game joins
-  them to a fresh table via the bridge's `join_table` / stdin command instead
-  of spawning. Refill the pool in the background after each game. The
-  bridge already supports keepAlive after game (`setKeepAliveAfterGame`).
-- **Pilot bridge without Maven** (DONE 2026-09-15): the pilot's bridge JVM
-  launches from the server's cached classpath (`MAGEBENCH_BRIDGE_CLASSPATH`,
-  a mage-bench patch: `bridge_launch_command`) instead of `mvn exec:java`.
-- **Pre-warm content**: gameplans for all precons and registry decks at
-  startup (background, cached), and keep ≥1 generated deck per bracket so
-  `ai_bracket` never generates inline. Opus drafts in the background after a
-  bracket is used.
-- **Measure** (DONE): "Table ready in Ns" engine.message with
-  `setup_seconds` on every game; goal < 8s with a warm pool.
+## Always-hot engine — DONE (2026-09-15): 21–24s → 6–7s to first decision
+`xmage_launch.WarmPool`: one idle **observer** (keepAlive mode: table
+created by a JSON line on stdin, readiness + table id via its health
+server) and one idle **human bridge** (keepAlive mode: `join_table` MCP
+call) are pre-started at boot and replaced in the background as games take
+them (`FULLPOD_WARM_POOL=0` disables; cold path kept). The AI pilots' bridge
+JVMs launch from the cached classpath instead of `mvn exec:java`. One
+shared **Xvfb** per server (`DISPLAY` exported to children) instead of
+`xvfb-run` per JVM, which leaked an X server on every kill. Every game logs
+"Table ready in Ns". Measured: 7s, 6s (1v1, cached plan); 3-player also
+verified on the warm path.
+- Remaining cost is the pilots' own bridge JVMs (~5s: card DB load). Warm
+  pilot bridges would need the pilot to start in keepAlive and accept a
+  join command (`--table-id` later) — a bigger mage-bench patch.
+- Gameplan generation on a cache miss still adds 30–60s (Sonnet). Pre-warm:
+  `make gameplans` for precons; generated decks get theirs at creation.
+- Pool size 1: two players starting games within ~15s of each other means
+  the second waits for a fresh spawn (~13s). `WarmPool(size=2)` when pods
+  arrive.
 
 ## Friends & multiplayer: pods of humans + AIs
 The engine already runs Commander Free-for-All with N seats (the observer's

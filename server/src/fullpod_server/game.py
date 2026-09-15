@@ -83,6 +83,7 @@ class GameRegistry:
                 card_index=self.cards,
                 ai_decks=list(ai_decks or [None]),
                 player_name=player_name,
+                pool=getattr(self.xmage_server, "pool", None),
             )
         else:
             raise ValueError(f"unknown game mode: {mode!r}")

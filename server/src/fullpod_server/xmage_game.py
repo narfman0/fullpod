@@ -154,6 +154,8 @@ class XMageGame:
     ai_seats: list[AISeat] = field(default_factory=list)
     # Human display name (lobby setting); the seat id stays "You".
     player_name: str | None = None
+    # Warm pool (pre-started observer + human bridge); None = spawn cold.
+    pool: object | None = None
     procs: list[asyncio.subprocess.Process] = field(default_factory=list)
     bridge: BridgeClient | None = None
     human_user: str = "You"
@@ -204,8 +206,15 @@ class XMageGame:
         # can't collide with this one (duplicate usernames kick each other on
         # the shared server). Display labels stay clean via _display.
         suffix = self.game_dir.name[:6]
-        self.human_user = f"You-{suffix}"
         started = asyncio.get_running_loop().time()
+        # Warm observer + bridge: take them now so the pool refills while we
+        # prepare decks and gameplans. The bridge's username is the human seat.
+        warm_obs = warm_bridge = None
+        if self.pool is not None:
+            warm_obs = await self.pool.acquire_observer()  # type: ignore[attr-defined]
+            warm_bridge = await self.pool.acquire_bridge()  # type: ignore[attr-defined]
+            self.procs.extend([warm_obs.proc, warm_bridge.proc])
+        self.human_user = warm_bridge.username if warm_bridge else f"You-{suffix}"
 
         # Seats: the human + 1-3 AIs. Unspecified AI decks are distinct random precons.
         specs: list[dict | None] = list(self.ai_decks) or [self.ai_deck]
@@ -281,6 +290,85 @@ class XMageGame:
                 "deckType": "Variant Magic - Freeform Commander",
             }
         )
+        if warm_obs is not None:
+            # Warm path: the observer is already connected; one stdin command
+            # creates and auto-starts the table.
+            table_id: str | None = await warm_obs.create_table(self.game_dir, json.loads(players_config))
+            with contextlib.suppress(OSError):
+                (self.game_dir / "observer.log").symlink_to(warm_obs.log_path)
+        else:
+            table_id = await self._spawn_observer(env, host, port, suffix, players_config)
+        await stream.append("engine.message", {"text": "Table up. Seating players…"})
+        # Human bridge joins in parallel with the pilots starting up.
+        join_task = None
+        if warm_bridge is not None:
+            join_bridge = BridgeClient(warm_bridge.mcp_port)
+            join_task = asyncio.create_task(
+                join_bridge.call("join_table", {"deck_path": str(human_dck), "table_id": table_id})
+            )
+
+
+        # AI pilots (each spawns its own bridge JVM via the magebench CLI). Pinned
+        # to this game's table_id so they never join a stale table on the shared
+        # server (that regressed startup to ~4 min). The bridge JVM launches from
+        # our cached classpath instead of `mvn exec:java` (Maven boot every game).
+        pilot_env = dict(env)
+        pilot_env["MAGEBENCH_BRIDGE_CLASSPATH"] = compute_classpath("Mage.Client.Bridge")
+        for a in self.ai_seats:
+            ai_pilot_cmd = [
+                str(MAGE_ROOT / ".venv" / "bin" / "python"), "-m", "magebench.pilot.pilot",
+                "--server", host, "--port", str(port),
+                "--username", a.user, "--project-root", str(MAGE_ROOT), "--deck", str(a.dck),
+                "--model", "claude-haiku-4-5", "--provider", "anthropic",
+                "--game-dir", str(self.game_dir), "--cache-control", '{"type": "ephemeral"}',
+            ]
+            if table_id:
+                ai_pilot_cmd += ["--table-id", table_id]
+            if a.prompt_path is not None:
+                ai_pilot_cmd += ["--system-prompt", a.prompt_path.read_text()]
+            await self._spawn(f"ai-pilot-{a.seat}", ai_pilot_cmd, MAGE_ROOT, pilot_env)
+
+        if warm_bridge is not None and join_task is not None:
+            joined = await join_task  # blocks until the observer starts the game
+            assert joined.get("joined"), f"warm bridge failed to join: {joined}"
+            with contextlib.suppress(OSError):
+                (self.game_dir / "human-bridge.log").symlink_to(warm_bridge.log_path)
+            self.bridge = BridgeClient(warm_bridge.mcp_port)
+        else:
+            # Human bridge: direct java -cp, pinned to this game's table_id.
+            bridge_props = {
+                "xmage.bridge.server": host,
+                "xmage.bridge.port": str(port),
+                "xmage.bridge.mcpPort": str(mcp_port),
+                "xmage.bridge.username": self.human_user,
+                "xmage.bridge.deck": str(human_dck),
+                "xmage.bridge.maxInteractionsPerTurn": "500",
+            }
+            if table_id:
+                bridge_props["xmage.bridge.tableId"] = table_id
+            bridge_cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", bridge_props, max_heap="512m")
+            await self._spawn("human-bridge", bridge_cmd, MAGE_ROOT / "Mage.Client.Bridge", env)
+            await wait_port(host, mcp_port, 240)
+            self.bridge = BridgeClient(mcp_port)
+
+        tails = [asyncio.create_task(self._tail_engine_events()), *(asyncio.create_task(self._tail_pilot_log(a)) for a in self.ai_seats)]
+        final: dict | None = None
+        self._started = started
+        try:
+            final = await self._human_loop()
+        finally:
+            for t in tails:
+                t.cancel()
+            # The bridge reports game over before the engine's game_end line is
+            # tailed; drain once more so the winner reaches the stream, and fall
+            # back to the bridge's result if the engine never wrote one.
+            with contextlib.suppress(Exception):
+                await self._drain_engine_events()
+            if final is not None and not self._finished:
+                await self._emit_finished_from_bridge(final)
+
+    async def _spawn_observer(self, env: dict, host: str, port: int, suffix: str, players_config: str) -> str | None:
+        """Cold path: spawn a fresh observer that creates the table; returns its id."""
         # Unique observer username too: two concurrent games whose observers
         # both log in as "spectator" kick each other off the shared server.
         spectator = f"spec-{suffix}"
@@ -314,60 +402,7 @@ class XMageGame:
             max_heap="1536m",
         )
         await self._spawn("observer", self._maybe_xvfb(observer_cmd), MAGE_ROOT / "Mage.Client.Observer", observer_env)
-        table_id = await self._await_table_id()
-        await stream.append("engine.message", {"text": "Table up. Seating players…"})
-
-        # AI pilots (each spawns its own bridge JVM via the magebench CLI). Pinned
-        # to this game's table_id so they never join a stale table on the shared
-        # server (that regressed startup to ~4 min). The bridge JVM launches from
-        # our cached classpath instead of `mvn exec:java` (Maven boot every game).
-        pilot_env = dict(env)
-        pilot_env["MAGEBENCH_BRIDGE_CLASSPATH"] = compute_classpath("Mage.Client.Bridge")
-        for a in self.ai_seats:
-            ai_pilot_cmd = [
-                str(MAGE_ROOT / ".venv" / "bin" / "python"), "-m", "magebench.pilot.pilot",
-                "--server", host, "--port", str(port),
-                "--username", a.user, "--project-root", str(MAGE_ROOT), "--deck", str(a.dck),
-                "--model", "claude-haiku-4-5", "--provider", "anthropic",
-                "--game-dir", str(self.game_dir), "--cache-control", '{"type": "ephemeral"}',
-            ]
-            if table_id:
-                ai_pilot_cmd += ["--table-id", table_id]
-            if a.prompt_path is not None:
-                ai_pilot_cmd += ["--system-prompt", a.prompt_path.read_text()]
-            await self._spawn(f"ai-pilot-{a.seat}", ai_pilot_cmd, MAGE_ROOT, pilot_env)
-
-        # Human bridge: direct java -cp, pinned to this game's table_id.
-        bridge_props = {
-            "xmage.bridge.server": host,
-            "xmage.bridge.port": str(port),
-            "xmage.bridge.mcpPort": str(mcp_port),
-            "xmage.bridge.username": self.human_user,
-            "xmage.bridge.deck": str(human_dck),
-            "xmage.bridge.maxInteractionsPerTurn": "500",
-        }
-        if table_id:
-            bridge_props["xmage.bridge.tableId"] = table_id
-        bridge_cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", bridge_props, max_heap="512m")
-        await self._spawn("human-bridge", bridge_cmd, MAGE_ROOT / "Mage.Client.Bridge", env)
-        await wait_port(host, mcp_port, 240)
-        self.bridge = BridgeClient(mcp_port)
-
-        tails = [asyncio.create_task(self._tail_engine_events()), *(asyncio.create_task(self._tail_pilot_log(a)) for a in self.ai_seats)]
-        final: dict | None = None
-        self._started = started
-        try:
-            final = await self._human_loop()
-        finally:
-            for t in tails:
-                t.cancel()
-            # The bridge reports game over before the engine's game_end line is
-            # tailed; drain once more so the winner reaches the stream, and fall
-            # back to the bridge's result if the engine never wrote one.
-            with contextlib.suppress(Exception):
-                await self._drain_engine_events()
-            if final is not None and not self._finished:
-                await self._emit_finished_from_bridge(final)
+        return await self._await_table_id()
 
     async def _await_table_id(self) -> str | None:
         """Wait for the observer to create the table; return its id from the log."""
