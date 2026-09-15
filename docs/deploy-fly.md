@@ -35,6 +35,12 @@ Time to first decision today: ~7 s with the warm pool (engine match start
 to be 2–3× slower on Fly shared vCPUs — measure in the container with
 `podman run --cpus 4 --memory 8g` before choosing a size.
 
+**Container (measured 2026-09-15, podman, `--memory 8g --cpus 4`, `FULLPOD_LLM=off`):**
+image 2.0 GB; cold start → engine + pool ready in **20 s** (H2 card DB and
+the card index are pre-built in the image); first board of a CPU game
+9.8 s after "Start"; RSS during that game **1.64 GB**. `make image` /
+`make image-run`.
+
 ## 2. Design
 
 **One machine, one image, one volume.** The split into `web` + `engine`

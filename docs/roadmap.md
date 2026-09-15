@@ -27,6 +27,15 @@ Independent:
    Deckbuilder follow-ups, bracket-3 synergy weighting, per-blocker legal attackers
 ```
 
+## Progress (2026-09-15)
+
+Done: Batch 0 (LLM-off mode), Batch 1 (storage layer SQLite/Postgres,
+FULLPOD_HOME, hygiene, Dockerfile + fly.toml, podman-verified image),
+Batch 2 (accounts/magic links/allowlist/budgets/admin; tables + N-human
+driver + per-seat websocket + disconnect grace), Batch 3 (history + replay,
+undo, abandoned-game abort). Remaining: Batch 4 quality follow-ups and
+save/resume route B; deploy stays blocked on B1.
+
 ## Unblocked now (in order)
 
 1. Prod hygiene set (deploy-fly.md §5–6 step 1).
