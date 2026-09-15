@@ -10,16 +10,13 @@ kill_timeout = 60
 
 [env]
   FULLPOD_HOME = "/data"
-  FULLPOD_LLM = "off"          # flip to "on" + `fly secrets set ANTHROPIC_API_KEY=…` for LLM pilots
+  # LLM pilots switch on by themselves once `fly secrets set ANTHROPIC_API_KEY=…` is done.
   FULLPOD_WARM_AI_BRIDGES = "1"
   FULLPOD_AUTH = "on"
   FULLPOD_OWNER_EMAIL = "narfman0@gmail.com"
   FULLPOD_PUBLIC_URL = "https://fullpod-dev.fly.dev"
-  # DEV ONLY: an allowlisted requester gets their magic link back in the
-  # response, so signing in is one click instead of couriering the link. This
-  # drops proof of email possession — knowing an allowlisted address is enough
-  # to sign in as that person. This is why it lives here and not in fly.toml.
-  FULLPOD_DEV_LOGIN = "1"
+  # Sign-in shortcuts are feature flags now (Admin page → "Open sign-in"),
+  # persisted on the volume; nothing to set here.
 
 [[mounts]]
   source = "fullpod_data"

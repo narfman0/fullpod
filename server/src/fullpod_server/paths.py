@@ -21,3 +21,8 @@ def under(env_var: str, *parts: str) -> Path:
 def repo_root() -> Path:
     """The checkout (server/ lives one level under it); prod images set FULLPOD_MAGE_ROOT instead."""
     return Path(__file__).resolve().parents[3]
+
+
+def mage_root() -> Path:
+    """The mage-bench checkout (`FULLPOD_MAGE_ROOT`, else engine/mage-bench in the repo)."""
+    return Path(os.environ.get("FULLPOD_MAGE_ROOT", str(repo_root() / "engine" / "mage-bench")))

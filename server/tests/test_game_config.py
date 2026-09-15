@@ -40,9 +40,9 @@ def test_cpu_flag_per_opponent(monkeypatch):
 
 
 def test_llm_off_forces_cpu_seats(monkeypatch):
-    monkeypatch.setenv("FULLPOD_LLM", "off")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     cfg = normalize_game_config({"opponents": [{"ai_deck_id": "x", "cpu": False}, {"bracket": 3}]})
     assert [o["cpu"] for o in cfg["opponents"]] == [True, True]
-    monkeypatch.setenv("FULLPOD_LLM", "on")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     cfg = normalize_game_config({"opponents": [{"ai_deck_id": "x", "cpu": False}]})
     assert cfg["opponents"][0]["cpu"] is False

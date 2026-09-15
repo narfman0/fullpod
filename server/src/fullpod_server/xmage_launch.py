@@ -18,12 +18,12 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from fullpod_server.features import llm_enabled
-from fullpod_server.paths import repo_root, under
+from fullpod_server.features import anthropic_api_key, dotenv_values, llm_enabled
+from fullpod_server.paths import mage_root, repo_root, under
 
 logger = logging.getLogger(__name__)
 
-MAGE_ROOT = Path(os.environ.get("FULLPOD_MAGE_ROOT", str(repo_root() / "engine" / "mage-bench")))
+MAGE_ROOT = mage_root()
 MAVEN_BIN = Path(os.environ.get("FULLPOD_MAVEN_BIN", str(repo_root() / "tools" / "maven" / "bin")))
 CACHE_DIR = under("FULLPOD_CLASSPATH_DIR", "classpath")
 # JVM heap ceilings (RSS is well under these; lower them on a small machine).
@@ -38,15 +38,13 @@ _reactor_cache: dict[Path, dict[str, Path]] = {}
 
 
 def _mage_env() -> dict[str, str]:
+    """Environment for engine subprocesses: ours, plus the dev `.env` defaults;
+    the Anthropic key is whatever `features.anthropic_api_key()` resolved to."""
     env = dict(os.environ)
     env["PATH"] = f"{MAVEN_BIN}:{env['PATH']}"
-    dotenv = MAGE_ROOT / ".env"
-    if dotenv.exists():
-        for line in dotenv.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, _, value = line.partition("=")
-                env.setdefault(key.strip(), value.strip().strip("\"'"))
+    for key, value in dotenv_values(MAGE_ROOT / ".env").items():
+        env.setdefault(key, value)
+    env["ANTHROPIC_API_KEY"] = anthropic_api_key()
     return env
 
 

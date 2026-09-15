@@ -80,8 +80,7 @@ RUN url="$(curl -fsS -A 'fullpod/0.1 (+https://github.com/narfman0/fullpod)' htt
  && rm -rf /tmp/oracle.jsonl /tmp/seedhome
 ENV FULLPOD_HOME=/data \
     FULLPOD_CARD_DB=/opt/fullpod/seed/cards.sqlite3 \
-    FULLPOD_XMAGE_CARDS=/opt/fullpod/seed/xmage-cards.txt \
-    FULLPOD_LLM=off
+    FULLPOD_XMAGE_CARDS=/opt/fullpod/seed/xmage-cards.txt
 EXPOSE 8484
 HEALTHCHECK --interval=30s --timeout=5s --start-period=180s CMD curl -fsS http://127.0.0.1:8484/healthz || exit 1
 CMD ["/opt/fullpod/server/.venv/bin/uvicorn", "fullpod_server.app:app", "--host", "0.0.0.0", "--port", "8484"]

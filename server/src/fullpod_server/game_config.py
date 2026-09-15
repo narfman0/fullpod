@@ -47,7 +47,7 @@ def normalize_game_config(config: dict | None) -> dict:
             assert o["bracket"] in range(1, 6), "bracket must be 1-5"
         o["cpu"] = bool(o["cpu"]) if "cpu" in o else DEFAULT_CPU
         if not llm_enabled():
-            o["cpu"] = True  # FULLPOD_LLM=off: XMage's AI pilots every opponent
+            o["cpu"] = True  # no Anthropic key: XMage's AI pilots every opponent
 
     player_name = str(config.get("player_name") or "").strip()[:24] or None
     return {"mode": config.get("mode"), "seat": seat, "opponents": opponents, "player_name": player_name}

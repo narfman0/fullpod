@@ -35,7 +35,7 @@ Time to first decision today: ~7 s with the warm pool (engine match start
 to be 2–3× slower on Fly shared vCPUs — measure in the container with
 `podman run --cpus 4 --memory 8g` before choosing a size.
 
-**Container (measured 2026-09-15, podman, `--memory 8g --cpus 4`, `FULLPOD_LLM=off`):**
+**Container (measured 2026-09-15, podman, `--memory 8g --cpus 4`, no `ANTHROPIC_API_KEY`):**
 image 2.0 GB; cold start → engine + pool ready in **20 s** (H2 card DB and
 the card index are pre-built in the image); first board of a CPU game
 9.8 s after "Start"; RSS during that game **1.64 GB**. `make image` /
@@ -203,13 +203,12 @@ Security (needed before any public URL):
 (`fullpod-dev`), deployed with `fly deploy -c fly.dev.toml`. Same machine
 shape, volume and checks — the only differences are `app`,
 `FULLPOD_PUBLIC_URL` (magic links are built from it, so it must track the app
-name) and `FULLPOD_DEV_LOGIN`.
+name).
 
-`FULLPOD_DEV_LOGIN=1` makes the server hand an allowlisted requester their own
-magic link in the HTTP response, so dev sign-in is one click instead of
-couriering the link out of the logs. It drops proof of email possession:
-knowing an allowlisted address becomes enough to sign in as that person. It
-lives only in `fly.dev.toml` so a prod deploy cannot pick it up by accident.
+Sign-in shortcuts are no longer env vars: the owner flips the **Open sign-in**
+feature flag on the Admin page (`docs/soft-launch-auth.md` § Feature flags).
+It is persisted per app on the volume, so the dev box can keep it on while
+prod never has it.
 
 ## 6. Order of work
 

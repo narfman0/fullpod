@@ -202,10 +202,10 @@ def compose_system_prompt(default_prompt: str, deck_name: str, plan: str) -> str
 def main(argv: list[str]) -> int:
     """Pre-generate plans for precon JSON files ({"name", "cards": [dck lines]})."""
     from fullpod_server.card_data import CardIndex
-    from fullpod_server.xmage_launch import _mage_env
+    from fullpod_server.features import anthropic_api_key
 
-    api_key = _mage_env().get("ANTHROPIC_API_KEY", "")
-    assert api_key, "ANTHROPIC_API_KEY required (spike/mage-bench/.env)"
+    api_key = anthropic_api_key()
+    assert api_key, "ANTHROPIC_API_KEY required (env or engine/mage-bench/.env)"
     index = CardIndex()
     index.build()
     for arg in argv:

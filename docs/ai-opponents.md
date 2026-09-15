@@ -30,7 +30,7 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
   seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side
   (no callback), so they show as log actions, not `decision.taken`.
 
-With `FULLPOD_LLM` off every opponent is coerced to the CPU pilot
+Without an `ANTHROPIC_API_KEY` every opponent is coerced to the CPU pilot
 (`normalize_game_config`) — see `game-runtime.md` § Features.
 
 ## Gameplans

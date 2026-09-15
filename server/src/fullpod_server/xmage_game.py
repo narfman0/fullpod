@@ -70,7 +70,7 @@ def _mage_env_with_key(required: bool = True) -> dict[str, str]:
 
     env = _mage_env()
     if required:
-        assert env.get("ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY required (spike/mage-bench/.env)"
+        assert env.get("ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY required for LLM seats (env or engine/mage-bench/.env)"
     return env
 
 

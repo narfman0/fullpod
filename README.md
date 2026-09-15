@@ -45,7 +45,8 @@ pip install --user uv
 make engine            # = engine/setup-engine.sh
 # 2. Card data: the server reads ~/workspace/mtg/oracle-cards.jsonl (Scryfall
 #    oracle bulk). Point FULLPOD_ORACLE_JSONL at your own copy if elsewhere.
-# 3. API key for AI pilots:
+# 3. API key for LLM pilots (optional — without it every opponent is XMage's
+#    free built-in AI). Export ANTHROPIC_API_KEY, or on a dev box:
 echo 'ANTHROPIC_API_KEY=sk-ant-...' > engine/mage-bench/.env
 # 4. Server + web client (see Makefile below):
 make setup && make server   # then open http://localhost:8484

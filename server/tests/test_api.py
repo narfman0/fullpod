@@ -124,7 +124,7 @@ def test_status_and_llm_off_gating(client, monkeypatch):
     s = client.get("/api/status").json()
     assert s["features"]["llm"] is True and s["features"]["auth"] is False and s["engine"] == "off" and s["games_running"] == 0
     assert client.get("/healthz").status_code == 200  # engine intentionally off → healthy
-    monkeypatch.setenv("FULLPOD_LLM", "off")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     assert client.get("/api/status").json()["features"]["llm"] is False
     r = client.post("/api/ai-decks", json={"bracket": 2})
     assert r.status_code == 503 and "disabled" in r.json()["detail"]

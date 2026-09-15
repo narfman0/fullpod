@@ -10,14 +10,13 @@ kill_timeout = 60
 
 [env]
   FULLPOD_HOME = "/data"
-  FULLPOD_LLM = "off"          # flip to "on" + `fly secrets set ANTHROPIC_API_KEY=…` for LLM pilots
+  # LLM pilots switch on by themselves once `fly secrets set ANTHROPIC_API_KEY=…` is done.
   FULLPOD_WARM_AI_BRIDGES = "1"
   # Without these the public URL is open to anyone (auth.py defaults AUTH to off).
   FULLPOD_AUTH = "on"
   FULLPOD_OWNER_EMAIL = "narfman0@gmail.com"
   FULLPOD_PUBLIC_URL = "https://fullpod.fly.dev"   # magic links are built from this; keep in sync with `app`
   # Allowlist is owner-managed from the #admin page; FULLPOD_ALLOWLIST seeds it.
-  # NOTE: no FULLPOD_DEV_LOGIN here, deliberately — see fly.dev.toml.
 
 [[mounts]]
   source = "fullpod_data"
