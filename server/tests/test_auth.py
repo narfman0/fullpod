@@ -4,6 +4,7 @@ import json
 import time
 
 import pytest
+from helpers import make_app
 from starlette.testclient import TestClient
 
 from fullpod_server.auth import (
@@ -11,9 +12,7 @@ from fullpod_server.auth import (
     MagicLinks,
     PasteSender,
     UserStore,
-    make_anon_cookie,
     make_cookie,
-    read_anon_cookie,
     read_cookie,
     reset_secret_cache,
 )
@@ -39,8 +38,6 @@ def test_session_cookie_round_trip_and_tamper(secret_env):
     assert read_cookie(c, now=1000.0 + 91 * 86400) is None  # expired
     assert read_cookie(c[:-1] + ("0" if c[-1] != "0" else "1"), now=2000.0) is None  # forged
     assert read_cookie("garbage") is None and read_cookie(None) is None
-    a = make_anon_cookie()
-    assert read_anon_cookie(a) == a.split(".")[0] and read_anon_cookie("x.y") is None
 
 
 def test_users_allowlist_and_magic_link_flow(tmp_path, monkeypatch, secret_env):
@@ -101,10 +98,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'home' / 'fullpod.sqlite3'}")
     monkeypatch.setenv("FULLPOD_MTG_DECKS", str(tmp_path / "none"))
     monkeypatch.setenv("FULLPOD_SECRET", "test-secret")
-    monkeypatch.setenv("FULLPOD_AUTH", "on")
     monkeypatch.setenv("FULLPOD_OWNER_EMAIL", "owner@example.com")
     monkeypatch.setenv("FULLPOD_ALLOWLIST", "friend@example.com")
-    monkeypatch.setenv("FULLPOD_GAME_MODE", "demo")
     reset_secret_cache()
     import importlib
 
@@ -116,7 +111,7 @@ def client(tmp_path, monkeypatch):
     import fullpod_server.app as appmod
 
     importlib.reload(appmod)
-    with TestClient(appmod.create_app()) as c:
+    with TestClient(make_app()) as c:
         yield c
     reset_secret_cache()
 
@@ -141,8 +136,7 @@ def test_api_requires_session_and_scopes_data(client):
 
     _login(client, "friend@example.com")
     me = client.get("/api/me").json()
-    assert me["role"] == "friend" and me["auth"] is True and me["budget"]["daily_usd"] == 2.0 and me["client_id"]
-    assert "fp_anon" in client.cookies
+    assert me["role"] == "friend" and me["budget"]["daily_usd"] == 2.0
     client.post("/api/me", json={"name": "Pat"})
     assert client.get("/api/me").json()["name"] == "Pat"
     deck = client.post("/api/decks", json={"paste": "1 Sol Ring", "name": "Pat's"}).json()
@@ -194,7 +188,7 @@ def test_per_user_budget_blocks_llm_games_only(client, monkeypatch):
     for _ in range(3):
         ledger().record("pilot", "claude-haiku-4-5", input_tokens=1_000_000, user=me["user_id"])  # $1 each
     assert client.get("/api/me").json()["budget"]["today_usd"] >= 2.0
-    r = client.post("/api/games", json={"mode": "xmage", "opponents": [{"cpu": False}]})
+    r = client.post("/api/games", json={"opponents": [{"cpu": False}]})
     assert r.status_code == 402 and "daily budget" in r.json()["detail"]
     # maintenance is a feature flag the owner flips from the Admin page
     assert client.post("/api/admin/flags/maintenance", json={"enabled": True}).status_code == 403
@@ -222,13 +216,18 @@ def test_open_signin_flag_signs_in_without_a_link(client):
     assert me["email"] == "stranger@example.com" and me["role"] == "friend"
 
 
+def test_owner_email_is_required_to_start(monkeypatch):
+    monkeypatch.setenv("FULLPOD_OWNER_EMAIL", "")
+    with pytest.raises(RuntimeError, match="FULLPOD_OWNER_EMAIL"):
+        make_app()
+
+
 def test_expired_link_redirects_to_login(client):
     r = client.get("/auth/verify?token=bogus", follow_redirects=False)
     assert r.status_code == 302 and "error=expired" in r.headers["location"]
 
 
-def test_auth_off_is_the_owner(tmp_path, monkeypatch):
-    monkeypatch.setenv("FULLPOD_AUTH", "off")
+def test_owner_row_and_touch(tmp_path, monkeypatch):
     monkeypatch.setenv("FULLPOD_SECRET", "s")
     reset_secret_cache()
     db = SqliteStore(tmp_path / "db.sqlite3")
@@ -246,7 +245,7 @@ def test_free_plan_gets_xmage_ai_only(client, monkeypatch):
     me = client.get("/api/me").json()
     assert me["plan"] == "free" and me["llm_allowed"] is False
     # LLM seats and generation are refused for the free plan; CPU games work.
-    r = client.post("/api/games", json={"mode": "xmage", "opponents": [{"cpu": False}]})
+    r = client.post("/api/games", json={"opponents": [{"cpu": False}]})
     assert r.status_code == 403 and "paid plan" in r.json()["detail"]
     assert client.post("/api/ai-decks", json={"bracket": 2}).status_code == 403
     t = client.post("/api/tables", json={"name": "F"}).json()
@@ -269,5 +268,5 @@ def test_free_plan_gets_xmage_ai_only(client, monkeypatch):
     client.cookies.update(friend_cookies)
     me = client.get("/api/me").json()
     assert me["plan"] == "pro" and me["llm_allowed"] is True
-    # pro is still bounded by the per-user budget (no spend yet → allowed past the plan gate; demo mode game)
+    # pro is still bounded by the per-user budget (no spend yet → allowed past the plan gate; scripted game)
     assert client.post("/api/games", json={"opponents": [{"cpu": False}]}).status_code == 200

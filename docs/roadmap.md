@@ -12,7 +12,7 @@ not).
 FULLPOD_HOME + path audit + classpath w/o Maven + /healthz + /api/status + bounded shutdown + orphan sweep
    └─► Dockerfile + fly.toml + podman parity run (CPU game end-to-end in the container)
          └─► [BLOCKED: fly auth login, first deploy, secrets] ─► auto-stop tuning ─► custom domain [BLOCKED: domain]
-Identity primitive (users + signed cookie; auth=off implicit owner; anon cookie)
+Identity primitive (users + signed cookie)
    ├─► Magic links (paste sender) + login screen + middleware + WS check
    │     ├─► Allowlist + admin page + per-user budgets
    │     │     └─► Resend sender [BLOCKED: sending domain] ─► invite friends [BLOCKED: emails, deploy]

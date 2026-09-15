@@ -10,13 +10,11 @@ is accepted as an alias for one opponent.
 
 from __future__ import annotations
 
-import os
-
 from fullpod_server.features import llm_enabled
 
 MAX_OPPONENTS = 3
-# Dev boxes: FULLPOD_DEFAULT_OPPONENT=cpu makes unspecified seats XMage's built-in AI (free).
-DEFAULT_CPU = os.environ.get("FULLPOD_DEFAULT_OPPONENT", "").lower() == "cpu"
+# An unspecified seat is XMage's built-in AI (free); LLM pilots are opt-in per seat.
+DEFAULT_CPU = True
 
 
 def normalize_game_config(config: dict | None) -> dict:
@@ -50,4 +48,4 @@ def normalize_game_config(config: dict | None) -> dict:
             o["cpu"] = True  # no Anthropic key: XMage's AI pilots every opponent
 
     player_name = str(config.get("player_name") or "").strip()[:24] or None
-    return {"mode": config.get("mode"), "seat": seat, "opponents": opponents, "player_name": player_name}
+    return {"seat": seat, "opponents": opponents, "player_name": player_name}

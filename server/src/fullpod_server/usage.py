@@ -18,10 +18,10 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fullpod_server.paths import under
+from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
 
-LEDGER_PATH = under("FULLPOD_USAGE_LOG", "usage.jsonl")  # legacy JSONL, imported once
+LEDGER_PATH = data_path("usage.jsonl")  # legacy JSONL, imported once
 USAGE_LOG = "usage"
 DAILY_BUDGET_USD = float(os.environ["FULLPOD_DAILY_BUDGET_USD"]) if os.environ.get("FULLPOD_DAILY_BUDGET_USD") else None
 

@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web server dev demo test engine image image-run
+.PHONY: setup web server dev test engine image image-run
 
 engine:           ## clone our mage-bench fork @ engine/mage-bench.pin, uv sync, mvn build
 	engine/setup-engine.sh
@@ -23,14 +23,11 @@ test:
 gameplans:
 	cd server && uv run python -m fullpod_server.gameplan ../engine/mage-bench/data/decks/commander/*.json
 
-# Real games: needs a built engine/mage-bench + ANTHROPIC_API_KEY (README step 1-3).
+# Needs a built engine/mage-bench (README step 1) and FULLPOD_OWNER_EMAIL (your
+# account; the first sign-in link is printed in the log). ANTHROPIC_API_KEY
+# turns LLM opponents on; without it every opponent is XMage's free AI.
 server: web
 	cd server && uv run uvicorn fullpod_server.app:app --host $(HOST) --port $(PORT)
-
-# No Java engine: instant scripted demo game, for UI work / testing from a phone.
-demo: web
-	cd server && FULLPOD_GAME_MODE=demo FULLPOD_START_ENGINE=0 \
-		uv run uvicorn fullpod_server.app:app --host $(HOST) --port $(PORT)
 
 # Vite dev server with HMR (also reachable on the LAN), proxying API to :8484.
 dev:
@@ -45,4 +42,4 @@ image:
 	podman build --build-arg MAGE_PIN=$$(cat engine/mage-bench.pin) -t $(IMAGE) .
 
 image-run:
-	podman run --rm -it -p 8484:8484 -v fullpod-data:/data --memory 8g --cpus 4 $(IMAGE)
+	podman run --rm -it -p 8484:8484 -v fullpod-data:/data --memory 8g --cpus 4 -e FULLPOD_OWNER_EMAIL $(IMAGE)

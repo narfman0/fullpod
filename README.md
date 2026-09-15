@@ -45,26 +45,28 @@ pip install --user uv
 make engine            # = engine/setup-engine.sh
 # 2. Card data: the server reads ~/workspace/mtg/oracle-cards.jsonl (Scryfall
 #    oracle bulk). Point FULLPOD_ORACLE_JSONL at your own copy if elsewhere.
-# 3. API key for LLM pilots (optional — without it every opponent is XMage's
+# 3. Your account: sign-in is always required, and this address is the owner.
+#    The first sign-in link is printed in the server log (no mail setup needed);
+#    afterwards flip "Open sign-in" on the Admin page so testers can just type
+#    an email.
+export FULLPOD_OWNER_EMAIL=you@example.com
+# 4. API key for LLM pilots (optional — without it every opponent is XMage's
 #    free built-in AI). Export ANTHROPIC_API_KEY, or on a dev box:
 echo 'ANTHROPIC_API_KEY=sk-ant-...' > engine/mage-bench/.env
-# 4. Server + web client (see Makefile below):
+# 5. Server + web client (see Makefile below):
 make setup && make server   # then open http://localhost:8484
 ```
 
 ### Dev shortcuts (Makefile)
 
-Steps 4–5 (and a no-engine mode) are wrapped in the root `Makefile`; every
+Step 5 is wrapped in the root `Makefile`; every
 target binds `0.0.0.0:8484` so a phone on the same LAN can hit
 `http://<this-machine's-ip>:8484` (override with `HOST=`/`PORT=`).
 
 ```bash
 make engine   # clone+patch+build the XMage harness (step 1 above); safe to re-run
 make setup    # uv sync + npm install (needs engine/mage-bench cloned for the path dep)
-make demo     # build web + run the server WITHOUT the Java engine: instant scripted
-              #   demo game (FULLPOD_GAME_MODE=demo FULLPOD_START_ENGINE=0) — good
-              #   for UI work and phone testing
-make server   # build web + run with the real XMage engine (steps 1–3 done)
+make server   # build web + run with the XMage engine (steps 1–4 done)
 make dev      # Vite dev server with HMR on the LAN, proxying /api + /ws to :8484
 make test     # server pytest
 ```
@@ -73,9 +75,7 @@ AI opponents: the lobby can play a random precon, a generated deck at
 bracket 1–5 (generated on first use, then reused), or a specific generated
 deck; generated decks and their gameplans are persisted under `~/.fullpod/`.
 
-The client never picks the game mode — the server does (`FULLPOD_GAME_MODE`,
-default `xmage`), so the same build works on a box without the engine. The UI
-is responsive: under ~760px the deckbuilder becomes Search/Deck tabs and the
+The UI is responsive: under ~760px the deckbuilder becomes Search/Deck tabs and the
 game log becomes a collapsible drawer under the board.
 
 ## Status (2026-09-15) — playable, on your phone

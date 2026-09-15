@@ -1,8 +1,9 @@
-"""Tables: model + HTTP flow with two people (two anon cookies) and a CPU seat."""
+"""Tables: model + HTTP flow with two people (two accounts) and a CPU seat."""
 
 import json
 
 import pytest
+from helpers import make_app, sign_in
 from starlette.testclient import TestClient
 
 from fullpod_server.storage import SqliteStore
@@ -57,7 +58,6 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'home' / 'fullpod.sqlite3'}")
     monkeypatch.setenv("FULLPOD_MTG_DECKS", str(tmp_path / "none"))
     monkeypatch.setenv("FULLPOD_SECRET", "test-secret")
-    monkeypatch.setenv("FULLPOD_GAME_MODE", "demo")
     from fullpod_server.auth import reset_secret_cache
 
     reset_secret_cache()
@@ -71,13 +71,14 @@ def client(tmp_path, monkeypatch):
     import fullpod_server.app as appmod
 
     importlib.reload(appmod)
-    with TestClient(appmod.create_app()) as c:
+    with TestClient(make_app()) as c:
+        sign_in(c)  # the owner; tests switch to other accounts explicitly
         yield c
     reset_secret_cache()
 
 
 def test_table_http_flow_two_people(client):
-    # Person A (host): the anon cookie is minted by /api/me.
+    # Person A (host) is the owner.
     a = client.get("/api/me").json()
     a_cookies = dict(client.cookies)
     t = client.post("/api/tables", json={"name": "Alice", "seats": 3}).json()
@@ -85,10 +86,11 @@ def test_table_http_flow_two_people(client):
     assert t["you_are_host"] and t["seats"][0]["name"] == "Alice"
     assert client.get("/api/tables").json()["tables"][0]["code"] == code
 
-    # Person B on another browser.
+    # Person B on another browser, another account.
     client.cookies.clear()
+    sign_in(client, "bob@example.com")
     b = client.get("/api/me").json()
-    assert b["client_id"] != a["client_id"]
+    assert b["user_id"] != a["user_id"]
     v = client.post(f"/api/tables/{code}/join", json={"name": "Bob"}).json()
     assert [s["name"] for s in v["seats"]] == ["Alice", "Bob"] and v["seats"][1]["you"] and not v["you_are_host"]
     assert client.post(f"/api/tables/{code}/start").status_code == 403  # not host
@@ -99,7 +101,7 @@ def test_table_http_flow_two_people(client):
     assert v["seats"][1]["ready"]
     b_cookies = dict(client.cookies)
 
-    # Back to A: add a CPU seat, ready up, start (demo mode → a demo game with 2 human seats).
+    # Back to A: add a CPU seat, ready up, start (scripted driver → a game with 2 human seats).
     client.cookies.clear()
     client.cookies.update(a_cookies)
     v = client.post(f"/api/tables/{code}/ai", json={"cpu": True}).json()

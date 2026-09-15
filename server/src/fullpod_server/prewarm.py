@@ -2,7 +2,7 @@
 generated (Mage.Server/db/). Used at image build time: a cold container
 would otherwise spend ~a minute importing 30k cards on every start.
 
-    FULLPOD_HOME=/tmp/seedhome FULLPOD_WARM_POOL=0 python -m fullpod_server.prewarm
+    FULLPOD_HOME=/tmp/seedhome python -m fullpod_server.prewarm
 """
 
 from __future__ import annotations
@@ -11,13 +11,13 @@ import asyncio
 import logging
 import sys
 
-from fullpod_server.paths import under
+from fullpod_server.paths import data_path
 from fullpod_server.xmage_launch import MAGE_ROOT, XMageServer
 
 
 async def main() -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
-    server = XMageServer(data_dir=under("FULLPOD_ENGINE_DIR", "engine"))
+    server = XMageServer(data_dir=data_path("engine"), pool=False)
     await server.start()
     await server.stop()
     db = MAGE_ROOT / "Mage.Server" / "db" / "cards.h2.mv.db"

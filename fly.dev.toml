@@ -12,7 +12,6 @@ kill_timeout = 60
   FULLPOD_HOME = "/data"
   # LLM pilots switch on by themselves once `fly secrets set ANTHROPIC_API_KEY=…` is done.
   FULLPOD_WARM_AI_BRIDGES = "1"
-  FULLPOD_AUTH = "on"
   FULLPOD_OWNER_EMAIL = "narfman0@gmail.com"
   FULLPOD_PUBLIC_URL = "https://fullpod-dev.fly.dev"
   # Sign-in shortcuts are feature flags now (Admin page → "Open sign-in"),

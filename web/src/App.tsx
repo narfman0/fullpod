@@ -75,7 +75,7 @@ export default function App() {
   };
   // With accounts on, the display name lives on the account, not the browser.
   useEffect(() => {
-    if (me && me.auth && me.name) setPlayerName(me.name);
+    if (me && me.name) setPlayerName(me.name);
   }, [me]);
   const [playerName, setPlayerName] = useState<string>(() => {
     try {
@@ -91,15 +91,13 @@ export default function App() {
     } catch {
       /* per-viewer convenience only */
     }
-    if (me && me.auth) void renameMe(name).catch(() => {});
+    if (me) void renameMe(name).catch(() => {});
   };
 
   // The wizard produces {seat, opponents}; the server resolves decks and
   // generates a bracket deck when that bracket has none yet.
   const startGame = async (setup: GameSetup) => {
     setError(null);
-    // Game mode (xmage vs demo) is the server's call (FULLPOD_GAME_MODE),
-    // so a dev box without the Java engine can still play the demo game.
     const gameId = await createGame({ ...setupToConfig(setup), ...(playerName.trim() ? { player_name: playerName.trim() } : {}) });
     setWizard(null);
     setView({ screen: "game", gameId, deckId: setup.seat.kind === "deck" ? setup.seat.deck_id : undefined });

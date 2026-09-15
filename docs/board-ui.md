@@ -26,7 +26,7 @@ Tabs (URL hash `#play|#decks|#ai|#history` wins, then `localStorage`
 
 The New game wizard is a sheet reachable from any tab; the deckbuilder is
 its own screen. A Login screen, account bar and the owner Admin page
-(`#admin`) appear when auth is on (`soft-launch-auth.md`).
+(`#admin`) (`soft-launch-auth.md`).
 
 ## Table layout
 

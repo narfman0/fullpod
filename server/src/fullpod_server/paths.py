@@ -1,6 +1,7 @@
 """One root for everything the server persists: `FULLPOD_HOME` (default
-`~/.fullpod`). Read at call time so tests and deploys can point it anywhere;
-per-store `FULLPOD_*_DIR` overrides still win when set."""
+`~/.fullpod`), read at call time so tests and deploys can point it anywhere.
+Only the read-only inputs that a prod image seeds elsewhere (card DB, oracle
+bulk, engine card list) keep their own override."""
 
 from __future__ import annotations
 
@@ -12,8 +13,12 @@ def home() -> Path:
     return Path(os.environ.get("FULLPOD_HOME", "~/.fullpod")).expanduser()
 
 
+def data_path(*parts: str) -> Path:
+    return home().joinpath(*parts)
+
+
 def under(env_var: str, *parts: str) -> Path:
-    """`$env_var` if set, else `$FULLPOD_HOME/<parts>`."""
+    """`$env_var` if set, else `$FULLPOD_HOME/<parts>` — for seedable inputs only."""
     override = os.environ.get(env_var)
     return Path(override).expanduser() if override else home().joinpath(*parts)
 

@@ -141,6 +141,36 @@ ours, the rest go through the OpenAI-compatible client).
 - Tests: a fake provider; provider selection; the LLM-off path unchanged
   when no provider has a key.
 
+## Share replays: follow people, public game history
+
+Goal: a finished game is something you can show someone. Users can follow
+each other; following someone shows their game history and lets you open
+their replays. History is public by default and can be made private.
+
+- **Visibility per account**: `history_visibility: public | private`
+  (default public), on the account bar / a small settings sheet; plus a
+  per-game override (hide one game). Private = only the participants and
+  the owner see it. Nothing changes for what the ledger records.
+- **Follow**: `POST/DELETE /api/users/{id}/follow`; a "People" tab (or a
+  section of History) listing who you follow with their recent games; find
+  people by display name or by the seat labels in games you played
+  together ("follow" next to a name in History/Replay). No approval step —
+  following is a bookmark, and privacy is the account's setting.
+- **Replay links**: `GET /api/games/{id}/events` already serves finished
+  games; make the client route `#replay/<game_id>` shareable — it works for
+  anyone signed in who may see that game (participant, follower of a
+  public-history participant, or owner). Later, an optional unlisted
+  token link for people outside the app (`?share=<token>`, revocable) —
+  decide when there is a host with strangers on it.
+- **History for others**: `GET /api/users/{id}/games` honouring visibility;
+  reuse `history.py` summaries; the replay viewer's POV selector defaults
+  to that person's seat.
+- Data: `follows` collection (`{follower, followee, created}`), a
+  `history_visibility` field on users, `hidden: true` on a game summary.
+- Tests: visibility matrix (participant / follower / stranger / owner ×
+  public / private / hidden); follow/unfollow idempotence.
+- Out of scope: comments, likes, notifications, public (signed-out) pages.
+
 ## Follow-ups carried over (grouped)
 
 **AI opponents** (`docs/ai-opponents.md`)

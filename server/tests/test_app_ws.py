@@ -1,11 +1,10 @@
-"""End-to-end websocket tests over the scripted demo game."""
+"""End-to-end websocket tests over the scripted driver (tests/scripted_game.py)."""
 
 import json
 
 import pytest
+from helpers import make_app, sign_in
 from starlette.testclient import TestClient
-
-from fullpod_server.app import create_app
 
 
 def _recv_until(ws, event_type: str, limit: int = 50) -> dict:
@@ -22,9 +21,10 @@ def _recv_until(ws, event_type: str, limit: int = 50) -> dict:
 
 def test_demo_game_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    app = create_app()
+    app = make_app()
     with TestClient(app) as client:
-        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
 
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             created = _recv_until(ws, "game.created")
@@ -48,9 +48,10 @@ def test_demo_game_end_to_end(tmp_path, monkeypatch):
 
 def test_reconnect_catches_up_from_since(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    app = create_app()
+    app = make_app()
     with TestClient(app) as client:
-        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
 
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             req = _recv_until(ws, "decision.requested")
@@ -71,7 +72,7 @@ def test_reconnect_catches_up_from_since(tmp_path, monkeypatch):
 
 def test_unknown_game_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    app = create_app()
+    app = make_app()
     from starlette.websockets import WebSocketDisconnect
 
     with (
@@ -84,9 +85,10 @@ def test_unknown_game_rejected(tmp_path, monkeypatch):
 
 def test_double_answer_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    app = create_app()
+    app = make_app()
     with TestClient(app) as client:
-        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             req = _recv_until(ws, "decision.requested")
             rid = req["data"]["request_id"]
@@ -103,9 +105,10 @@ def test_double_answer_rejected(tmp_path, monkeypatch):
 
 def test_abort_stops_game_and_emits_finished(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    app = create_app()
+    app = make_app()
     with TestClient(app) as client:
-        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             _recv_until(ws, "decision.requested")  # demo is now blocked on the human
             assert client.delete(f"/api/games/{game_id}").json() == {"aborted": game_id}
@@ -118,9 +121,10 @@ def test_abort_stops_game_and_emits_finished(tmp_path, monkeypatch):
 
 def test_stops_message_is_acknowledged_and_demo_ignores_it(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    app = create_app()
+    app = make_app()
     with TestClient(app) as client:
-        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             _recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "stops", "full_control": True}))
@@ -148,9 +152,10 @@ def test_dropped_seat_is_auto_answered_after_grace(tmp_path, monkeypatch):
 
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     monkeypatch.setattr("fullpod_server.app.DISCONNECT_GRACE_S", 0.2)
-    app = create_app()
+    app = make_app()
     with TestClient(app) as client:
-        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
         game = app.state.registry.get(game_id)
         game.human_seats = ["You", "P2"]  # a table: others are waiting on this seat
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
@@ -183,9 +188,10 @@ def test_dropped_seat_is_auto_answered_after_grace(tmp_path, monkeypatch):
 
 def test_undo_message_answers_pending_with_marker(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    app = create_app()
+    app = make_app()
     with TestClient(app) as client:
-        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             req = _recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "undo", "turns": 0}))
@@ -208,11 +214,12 @@ def test_abandoned_game_is_aborted(tmp_path, monkeypatch):
 
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     monkeypatch.setattr("fullpod_server.app.DISCONNECT_GRACE_S", 0.1)
-    app = create_app()
+    app = make_app()
     app.state.registry.abandon_after = 0.3
     app.state.registry.abandon_after_solo = 0.3
     with TestClient(app) as client:
-        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
         game = app.state.registry.get(game_id)
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             _recv_until(ws, "decision.requested")
@@ -229,9 +236,10 @@ def test_solo_game_pauses_instead_of_auto_passing(tmp_path, monkeypatch):
 
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     monkeypatch.setattr("fullpod_server.app.DISCONNECT_GRACE_S", 0.1)
-    app = create_app()
+    app = make_app()
     with TestClient(app) as client:
-        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
         game = app.state.registry.get(game_id)
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             req = _recv_until(ws, "decision.requested")

@@ -24,7 +24,6 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from fullpod_server.auth import (
-    ANON_COOKIE,
     OWNER_ID,
     SESSION_COOKIE,
     SESSION_DAYS,
@@ -33,10 +32,8 @@ from fullpod_server.auth import (
     MagicLinks,
     PasteSender,
     UserStore,
-    auth_enabled,
-    make_anon_cookie,
     make_cookie,
-    read_anon_cookie,
+    owner_email,
     read_cookie,
     user_budgets,
 )
@@ -61,7 +58,7 @@ from fullpod_server.history import (
     spend_by_game,
     summarize_game,
 )
-from fullpod_server.paths import under
+from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
 from fullpod_server.printings import PrintingsCache, resolve_printing_images
 from fullpod_server.sweep import sweep_orphans
@@ -70,21 +67,19 @@ from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
 
-DATA_DIR = under("FULLPOD_DATA_DIR", "games")
+DATA_DIR = data_path("games")
 WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
-# Real XMage games by default; set FULLPOD_GAME_MODE=demo for the instant
-# scripted UI-development game.
-DEFAULT_MODE = os.environ.get("FULLPOD_GAME_MODE", "xmage")
-# Start the shared XMage engine daemon on boot unless explicitly disabled
-# (demo-only / test runs set FULLPOD_START_ENGINE=0).
-START_ENGINE = os.environ.get("FULLPOD_START_ENGINE", "1") != "0"
 # A seat whose last websocket dropped gets its decisions auto-passed after this
 # many seconds, until it reconnects (tables: a dropped phone can't freeze the pod).
 DISCONNECT_GRACE_S = float(os.environ.get("FULLPOD_DISCONNECT_GRACE_S", "90"))
 
 
-def create_app() -> FastAPI:
+def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
+    """`engine=False` + `driver_factory` are for tests: no JVM, a scripted driver."""
+    if not owner_email():
+        raise RuntimeError("FULLPOD_OWNER_EMAIL is required: the owner account (sign in with it first; the magic link is in the log)")
     registry = GameRegistry(data_dir=DATA_DIR)
+    registry.driver_factory = driver_factory
     cards = CardIndex()
     decks = DeckStore()
     ai_decks_store = AIDeckStore()
@@ -110,11 +105,11 @@ def create_app() -> FastAPI:
             imported = await asyncio.to_thread(decks.import_user_mtg_decks)
             if imported:
                 logger.info("Imported %d decks from ~/workspace/mtg/decks", imported)
-        if START_ENGINE:
+        if engine:
             from fullpod_server.xmage_launch import XMageServer
 
             await asyncio.to_thread(sweep_orphans)
-            server = XMageServer(data_dir=under("FULLPOD_ENGINE_DIR", "engine"))
+            server = XMageServer(data_dir=data_path("engine"))
             registry.xmage_server = server
             # Boot the engine in the background: uvicorn must listen within a
             # couple of seconds (Fly's proxy gives up on a cold machine after
@@ -158,17 +153,13 @@ def create_app() -> FastAPI:
     PUBLIC_API = ("/api/auth/", "/api/status", "/healthz")
 
     def _identity_from_cookies(cookies: dict) -> Identity | None:
-        """None = not signed in (auth on). Auth off = the implicit owner."""
-        client_id = read_anon_cookie(cookies.get(ANON_COOKIE)) or ""
-        if auth_enabled():
-            user_id = read_cookie(cookies.get(SESSION_COOKIE))
-            user = users.get(user_id) if user_id else None
-            if user is None:
-                return None
-            users.touch(user_id)
-            return Identity(user_id=user["user_id"], name=user.get("name") or "", role=user.get("role", "friend"), email=user.get("email", ""), client_id=client_id, plan=user.get("plan") or ("pro" if user.get("role") == "owner" else "free"))
-        owner = users.get(OWNER_ID) or users.ensure_owner()
-        return Identity(user_id=OWNER_ID, name=owner.get("name") or "", role="owner", email=owner.get("email", ""), client_id=client_id)
+        """None = not signed in."""
+        user_id = read_cookie(cookies.get(SESSION_COOKIE))
+        user = users.get(user_id) if user_id else None
+        if user is None:
+            return None
+        users.touch(user_id)
+        return Identity(user_id=user["user_id"], name=user.get("name") or "", role=user.get("role", "friend"), email=user.get("email", ""), plan=user.get("plan") or ("pro" if user.get("role") == "owner" else "free"))
 
     def identity(request: Request) -> Identity:
         ident = _identity_from_cookies(request.cookies)
@@ -194,7 +185,7 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def require_session(request: Request, call_next):
         path = request.url.path
-        if auth_enabled() and path.startswith("/api/") and not path.startswith(PUBLIC_API) and _identity_from_cookies(request.cookies) is None:
+        if path.startswith("/api/") and not path.startswith(PUBLIC_API) and _identity_from_cookies(request.cookies) is None:
             return JSONResponse({"detail": "sign in required"}, status_code=401)
         return await call_next(request)
 
@@ -216,19 +207,11 @@ def create_app() -> FastAPI:
             "name": ident.name,
             "role": ident.role,
             "email": ident.email,
-            "client_id": ident.client_id,
-            "auth": auth_enabled(),
             "budget": None if ident.is_owner else {"daily_usd": daily, "monthly_usd": monthly, **spend},
             "plan": "owner" if ident.is_owner else ident.plan,
             "llm_allowed": _llm_allowed(ident),
         }
-        resp = JSONResponse(body)
-        if not ident.client_id:
-            cid = make_anon_cookie()
-            body["client_id"] = cid.split(".")[0]
-            resp = JSONResponse(body)
-            _set_cookie(resp, ANON_COOKIE, cid, request, 365)
-        return resp
+        return JSONResponse(body)
 
     @app.post("/api/me")
     async def rename_me(payload: dict, ident: Identity = Depends(identity)) -> JSONResponse:
@@ -237,8 +220,6 @@ def create_app() -> FastAPI:
 
     @app.post("/api/auth/request")
     async def auth_request(payload: dict, request: Request) -> JSONResponse:
-        if not auth_enabled():
-            return JSONResponse({"ok": True, "auth": False})
         ip = request.client.host if request.client else "?"
         email = str(payload.get("email") or "")
         if flags.enabled("open_signin"):
@@ -252,7 +233,7 @@ def create_app() -> FastAPI:
 
     @app.get("/auth/verify")
     async def auth_verify(token: str, request: Request) -> Response:
-        email = links.verify(token) if auth_enabled() else None
+        email = links.verify(token)
         if not email:
             return RedirectResponse("/#login?error=expired", status_code=302)
         user = users.upsert_by_email(email)
@@ -322,35 +303,34 @@ def create_app() -> FastAPI:
     # ---- Status / health ----
     def _status() -> dict:
         server = registry.xmage_server
-        if not START_ENGINE:
-            engine = "off"
+        if not engine:
+            engine_state = "off"
         elif server is not None and getattr(server, "starting", False):
-            engine = "warming"  # the lifespan is booting it in the background
+            engine_state = "warming"  # the lifespan is booting it in the background
         elif server is None or not getattr(server, "running", False):
-            engine = "down"
+            engine_state = "down"
         else:
             pool = getattr(server, "pool", None)
-            engine = "ready" if pool is None or pool.ready else "warming"
+            engine_state = "ready" if pool is None or pool.ready else "warming"
         running = sum(1 for g in registry.games.values() if g.task is None or not g.task.done())
         return {
-            "features": {**features(), "auth": auth_enabled(), **flags.public()},
-            "engine": engine,
+            "features": {**features(), **flags.public()},
+            "engine": engine_state,
             "games_running": running,
-            "mode": DEFAULT_MODE,
         }
 
     async def _await_engine(timeout: float = 150.0) -> None:
         """Hold a game-start request while the engine finishes booting (cold
         wake after auto-stop) instead of bouncing it: the client's "Starting…"
         becomes the wait. 503 only if it is down or takes far too long."""
-        if not START_ENGINE:
+        if not engine:
             return
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
-            engine = _status()["engine"]
-            if engine == "ready":
+            state = _status()["engine"]
+            if state == "ready":
                 return
-            if engine == "down":
+            if state == "down":
                 raise HTTPException(503, "The game engine is down — a restart is on its way; try again shortly")
             if asyncio.get_running_loop().time() > deadline:
                 raise HTTPException(503, "The game engine is taking unusually long to warm up — try again in a minute")
@@ -582,11 +562,9 @@ def create_app() -> FastAPI:
             cfg = normalize_game_config(config)
         except AssertionError as exc:
             raise HTTPException(400, str(exc)) from exc
-        mode = cfg["mode"] or DEFAULT_MODE
-        if mode == "xmage":
-            await _await_engine()
+        await _await_engine()
         has_llm_seat = any(not o.get("cpu") for o in cfg["opponents"])
-        if mode == "xmage" and has_llm_seat:
+        if has_llm_seat:
             _require_llm(ident)
             _check_budget(ident)
         elif maintenance():
@@ -639,7 +617,6 @@ def create_app() -> FastAPI:
             ai_decks.append(deck)
 
         game = registry.create(
-            mode=mode,
             human_deck_dck=deck_dck,
             human_deck_name=deck_name,
             ai_decks=ai_decks,
@@ -648,13 +625,12 @@ def create_app() -> FastAPI:
             host_person=_person(ident),
         )
         return JSONResponse(
-            {"game_id": game.game_id, "mode": mode, "ai_decks": [(d or {}).get("name") for d in ai_decks]}
+            {"game_id": game.game_id, "ai_decks": [(d or {}).get("name") for d in ai_decks]}
         )
 
     def _person(ident: Identity) -> str:
-        """Who is sitting: the account when auth is on, else the per-browser client id
-        (so two phones on the LAN are two people at a table)."""
-        return ident.user_id if auth_enabled() else (ident.client_id or ident.user_id)
+        """Who is sitting at a table seat: the account."""
+        return ident.user_id
 
     def _my_seat(game, ident: Identity) -> str | None:
         people = game.seat_people()
@@ -663,7 +639,7 @@ def create_app() -> FastAPI:
             if person and person == me:
                 return seat
         if not any(people.values()) and game.owner in (None, ident.user_id):
-            return "You"  # demo / legacy games: the owner is the human
+            return "You"  # legacy games without seat people: the owner is the human
         return None
 
     def _may_touch(game, ident: Identity) -> bool:
@@ -841,7 +817,6 @@ def create_app() -> FastAPI:
         tables.mark_starting(t)
         try:
             game = registry.create(
-                mode=DEFAULT_MODE,
                 human_deck_dck=host_dck,
                 human_deck_name=host_deck_name,
                 ai_decks=ai_decks,

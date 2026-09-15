@@ -19,13 +19,13 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from fullpod_server.features import anthropic_api_key, dotenv_values, llm_enabled
-from fullpod_server.paths import mage_root, repo_root, under
+from fullpod_server.paths import data_path, mage_root, repo_root
 
 logger = logging.getLogger(__name__)
 
 MAGE_ROOT = mage_root()
 MAVEN_BIN = Path(os.environ.get("FULLPOD_MAVEN_BIN", str(repo_root() / "tools" / "maven" / "bin")))
-CACHE_DIR = under("FULLPOD_CLASSPATH_DIR", "classpath")
+CACHE_DIR = data_path("classpath")
 # JVM heap ceilings (RSS is well under these; lower them on a small machine).
 HEAP_SERVER = os.environ.get("FULLPOD_JVM_HEAP_SERVER", "1024m")
 HEAP_OBSERVER = os.environ.get("FULLPOD_JVM_HEAP_OBSERVER", "1536m")
@@ -211,8 +211,9 @@ async def ensure_display(data_dir: Path) -> asyncio.subprocess.Process | None:
 class XMageServer:
     """One long-lived XMage server, shared by all games (started at app startup)."""
 
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, pool: bool = True):
         self.data_dir = data_dir
+        self.want_pool = pool  # prewarm boots the engine for its card DB only
         self.host = "127.0.0.1"
         self.port = 0
         self._proc: asyncio.subprocess.Process | None = None
@@ -258,7 +259,7 @@ class XMageServer:
         await wait_port(self.host, self.port, 300)
         logger.info("Shared XMage server ready on port %d", self.port)
         self._xvfb = await ensure_display(self.data_dir)
-        if WARM_POOL:
+        if self.want_pool:
             self.pool = WarmPool(self.host, self.port, self.data_dir / "warm", _mage_env())
             self.pool.start()
 
@@ -284,7 +285,6 @@ class XMageServer:
 # tool. Each warm process serves exactly one game; the pool refills itself.
 # ---------------------------------------------------------------------------
 
-WARM_POOL = os.environ.get("FULLPOD_WARM_POOL", "1") != "0"
 
 
 class WarmObserver:

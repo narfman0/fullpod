@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from helpers import make_app, sign_in
 from starlette.testclient import TestClient
 
 CARDS = [
@@ -23,8 +24,6 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("FULLPOD_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'home' / 'fullpod.sqlite3'}")
     monkeypatch.setenv("FULLPOD_MTG_DECKS", str(tmp_path / "none"))
-    monkeypatch.setenv("FULLPOD_ORPHAN_SWEEP", "0")
-    monkeypatch.setenv("FULLPOD_START_ENGINE", "0")
     # Reimport module-level singletons under the patched env.
     import importlib
 
@@ -36,7 +35,8 @@ def client(tmp_path, monkeypatch):
     import fullpod_server.app as appmod
 
     importlib.reload(appmod)
-    with TestClient(appmod.create_app()) as c:
+    with TestClient(make_app()) as c:
+        sign_in(c)
         yield c
 
 
@@ -89,14 +89,15 @@ def test_recent_games_and_deck_summary_fields(client):
 
 
 def test_create_game_with_unknown_deck_404(client):
-    assert client.post("/api/games", json={"mode": "xmage", "deck_id": "nope"}).status_code == 404
+    assert client.post("/api/games", json={"deck_id": "nope"}).status_code == 404
 
 
-def test_healthz_is_liveness_not_engine_readiness(client, monkeypatch):
+def test_healthz_is_liveness_not_engine_readiness(tmp_path, monkeypatch):
     """Warming must not fail the platform check; only a dead engine may."""
-    import fullpod_server.app as appmod
-
-    reg = client.app.state.registry
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app(engine=True)
+    client = TestClient(app)  # no lifespan → no JVM; the fake server below stands in
+    reg = app.state.registry
 
     class _Pool:
         def __init__(self, ready): self.ready = ready
@@ -104,7 +105,6 @@ def test_healthz_is_liveness_not_engine_readiness(client, monkeypatch):
     class _Server:
         def __init__(self, running, ready): self.running, self.pool = running, _Pool(ready)
 
-    monkeypatch.setattr(appmod, "START_ENGINE", True, raising=False)
     try:
         reg.xmage_server = _Server(running=True, ready=False)
         r = client.get("/healthz")
@@ -122,7 +122,7 @@ def test_healthz_is_liveness_not_engine_readiness(client, monkeypatch):
 
 def test_status_and_llm_off_gating(client, monkeypatch):
     s = client.get("/api/status").json()
-    assert s["features"]["llm"] is True and s["features"]["auth"] is False and s["engine"] == "off" and s["games_running"] == 0
+    assert s["features"]["llm"] is True and s["engine"] == "off" and s["games_running"] == 0
     assert client.get("/healthz").status_code == 200  # engine intentionally off → healthy
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     assert client.get("/api/status").json()["features"]["llm"] is False
@@ -134,7 +134,7 @@ def test_status_and_llm_off_gating(client, monkeypatch):
 
 
 def test_game_events_and_history_delete(client):
-    gid = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+    gid = client.post("/api/games", json={}).json()["game_id"]
     ev = client.get(f"/api/games/{gid}/events").json()["events"]
     assert ev and ev[0]["type"] == "game.created"
     assert client.delete(f"/api/games/{gid}/history").status_code == 409  # still running
@@ -153,18 +153,19 @@ def test_parse_deck_text_round_trip(client):
     assert r["commanders"] == ["Sol Ring"] and r["unknown"] == ["Nope Card"]
 
 
-def test_game_start_waits_for_a_warming_engine(client, monkeypatch):
+def test_game_start_waits_for_a_warming_engine(tmp_path, monkeypatch):
     """A cold box holds the start request until the engine is ready instead of 503ing."""
-    import fullpod_server.app as appmod
 
     class FakeServer:
         running = True
         starting = True
         pool = None
 
-    monkeypatch.setattr(appmod, "START_ENGINE", True)
-    monkeypatch.setattr(appmod, "DEFAULT_MODE", "demo")  # creation itself stays demo
-    registry = client.app.state.registry
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app(engine=True)  # "has an engine" — but no lifespan-booted JVM: we inject a fake
+    client = TestClient(app)  # no `with`: skipping the lifespan skips the real engine boot
+    sign_in(client)
+    registry = app.state.registry
     registry.xmage_server = FakeServer()
     assert client.get("/api/status").json()["engine"] == "warming"
     import threading
@@ -178,7 +179,7 @@ def test_game_start_waits_for_a_warming_engine(client, monkeypatch):
     t0 = time.time()
     # The registry can't create a real xmage game here; the waiting happens before that.
     try:
-        r = client.post("/api/games", json={"mode": "xmage"})
+        r = client.post("/api/games", json={})
         assert r.status_code != 503 or "warming" not in r.json().get("detail", "")
     except AttributeError:
         pass  # FakeServer isn't a real engine; creation failed after the wait, which is what we measure

@@ -20,11 +20,12 @@ cookies; `httpx` sends email through Resend's HTTP API when enabled).
 - Allowlist: `FULLPOD_ALLOWLIST` (comma-separated emails) ∪
   `$FULLPOD_HOME/auth/allowlist.json` (owner-editable). Owner =
   `FULLPOD_OWNER_EMAIL`; the owner is always allowed and gets `role: owner`.
-- Modes: `FULLPOD_AUTH=off` (default; today's LAN behaviour — one implicit
-  owner account, everything attributed to it, no login screen) and
-  `FULLPOD_AUTH=on` (hosted). Existing local data (decks, ledger rows with
-  `user: anon` or the display name) migrates to the owner on first boot with
-  auth on.
+- Sign-in is always required (decision 2026-09-15: the original design had
+  an auth-off LAN mode with an implicit owner and a per-browser anonymous
+  cookie; both were removed — one identity model, and the `open_signin`
+  flag covers the LAN convenience). `FULLPOD_OWNER_EMAIL` is required to
+  start. Existing local data (decks, ledger rows with `user: anon` or the
+  display name) migrated to the owner.
 
 ## Endpoints
 
@@ -43,8 +44,8 @@ cookies; `httpx` sends email through Resend's HTTP API when enabled).
   `GET /api/admin/users` (per-user spend table from the ledger),
   `GET /api/admin/requests` (access requests).
 
-Senders (`FULLPOD_MAIL=paste|resend`):
-- `paste` (default): the link is written to the server log and to the
+Senders (Resend whenever `RESEND_API_KEY` is set, else paste):
+- `paste`: the link is written to the server log and to the
   owner's pending-links page; the owner sends it by text/Discord. Zero
   external dependencies — this is how the first 3–5 friends get in.
 - `resend`: `POST https://api.resend.com/emails` with `RESEND_API_KEY`,
@@ -89,21 +90,22 @@ Senders (`FULLPOD_MAIL=paste|resend`):
 
 ## As built (2026-09-15)
 
-`auth.py`. `FULLPOD_AUTH=on` gates `/api/*` and the game websocket on an
-HMAC `fp_session` cookie (`/api/auth/*`, `/api/status`, `/healthz` are
-public). Magic links: `POST /api/auth/request` → `GET /auth/verify`,
+`auth.py`. `/api/*` and the game websocket need an HMAC `fp_session`
+cookie (`/api/auth/*`, `/api/status`, `/healthz` are public); there is no
+auth-off mode. Magic links: `POST /api/auth/request` → `GET /auth/verify`,
 15-minute single-use hashed tokens, rate-limited; sender `paste` (link in
-the log + owner admin page) or `resend` (`FULLPOD_MAIL=resend`,
-`RESEND_API_KEY`, `FULLPOD_MAIL_FROM`). Allowlist =
+the log + owner admin page), or Resend whenever `RESEND_API_KEY` is set
+(`FULLPOD_MAIL_FROM` for the from-address). Allowlist =
 `FULLPOD_ALLOWLIST` ∪ the owner-managed list; `FULLPOD_OWNER_EMAIL` is the
 owner. Decks and games are per account (legacy data → owner). Budgets:
 `FULLPOD_USER_DAILY_BUDGET_USD` (2) / `FULLPOD_USER_MONTHLY_BUDGET_USD`
 (20) → 402 for LLM games and generation only; owner uncapped.
 Client: Login screen, account
 bar (sign out), owner Admin page (`#admin`: pending links, allowlist,
-people + spend, access requests, plan toggle), personal budget pill. Auth
-off = LAN behaviour (implicit owner) plus a per-browser `fp_anon` id so
-tables can seat two phones. Plans (free/pro) are in `game-runtime.md`.
+people + spend, access requests, plan toggle), personal budget pill.
+Bootstrapping a fresh box: the owner requests a link, copies it from the
+server log, then turns on `open_signin` for everyone else. Plans
+(free/pro) are in `game-runtime.md`.
 
 ## Feature flags (2026-09-15)
 

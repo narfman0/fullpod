@@ -67,7 +67,7 @@ COPY --from=web /w/dist /opt/fullpod/web/dist
 # classes on the classpath, a free port, Xvfb): otherwise every cold start
 # pays ~a minute of card import. The DB lands in Mage.Server/db inside the
 # image; the throwaway FULLPOD_HOME is discarded.
-RUN FULLPOD_HOME=/tmp/seedhome FULLPOD_WARM_POOL=0 server/.venv/bin/python -m fullpod_server.prewarm \
+RUN FULLPOD_HOME=/tmp/seedhome server/.venv/bin/python -m fullpod_server.prewarm \
  && rm -rf /tmp/seedhome
 # Card index from Scryfall's oracle bulk file (built once here, read-only at runtime).
 RUN url="$(curl -fsS -A 'fullpod/0.1 (+https://github.com/narfman0/fullpod)' https://api.scryfall.com/bulk-data \

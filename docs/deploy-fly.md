@@ -149,7 +149,8 @@ Config (all env, one root):
   path from it; today each module hardcodes `Path.home() / ".fullpod" / …`
   (`app.py`, `decks.py`, `deck_gen.py`, `gameplan.py`, `printings.py`,
   `usage.py`, `card_data.py`, `xmage_cards.py`, `xmage_launch.py`).
-  Existing `FULLPOD_*_DIR` overrides keep working.
+  (Per-store `FULLPOD_*_DIR` overrides were later removed — `FULLPOD_HOME`
+  is the only root; `docs/configuration.md`.)
 - Drop dev-box defaults that leak into prod: `FULLPOD_ORACLE_JSONL` →
   `~/workspace/mtg/oracle-cards.jsonl` (build-time only in prod),
   `FULLPOD_MTG_DECKS` (optional import dir), `FULLPOD_MAGE_ROOT` →

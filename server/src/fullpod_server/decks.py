@@ -16,11 +16,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from fullpod_server.card_data import CardIndex
-from fullpod_server.paths import under
+from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
 
 # Legacy per-deck JSON files (imported once into the document store).
-DECKS_DIR = under("FULLPOD_DECKS_DIR", "decks")
+DECKS_DIR = data_path("decks")
 # Optional one-time import of plain-text decklists from a folder.
 USER_MTG_DECKS = Path(os.environ.get("FULLPOD_MTG_DECKS", str(Path.home() / "workspace/mtg/decks")))
 COLLECTION = "decks"

@@ -25,9 +25,9 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
   `game-runtime.md`).
 - **XMage AI (free)** — the observer seats a `type: "cpu"` player with the
   chosen deck: no gameplan, pilot, bridge or ledger entry. API:
-  `opponents[].cpu: true`; `FULLPOD_DEFAULT_OPPONENT=cpu` makes it the
-  default on dev boxes; lobby "Free practice" = random precon vs a CPU
-  seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side
+  `opponents[].cpu: true`, and it is the default for any seat that doesn't
+  say otherwise (LLM pilots are opt-in per seat); lobby "Free practice" =
+  random precon vs a CPU seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side
   (no callback), so they show as log actions, not `decision.taken`.
 
 Without an `ANTHROPIC_API_KEY` every opponent is coerced to the CPU pilot

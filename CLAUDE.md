@@ -45,4 +45,5 @@ Design records for what is built: `docs/README.md`. Open work only: `TODO.md`
   by `make engine`; add to PATH for manual mvn). Build the engine:
   `cd engine/mage-bench && PATH="$PWD/../../tools/maven/bin:$HOME/.local/bin:$PATH" make build`
   or just `make engine` from the root (idempotent clone+patch+build).
-- Free smoke test, no API keys: `make run` (2 CPU Jumpstart duel).
+- Free smoke test, no API keys: `make server` with `FULLPOD_OWNER_EMAIL` set,
+  then "Free practice" (you vs XMage's AI). Env rules: `docs/configuration.md`.

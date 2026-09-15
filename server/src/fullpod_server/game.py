@@ -1,10 +1,7 @@
 """Game lifecycle: a Game owns its event stream, decision router, and driver task.
 
-Drivers produce the game. Two kinds:
-  - ScriptedDemoGame: no engine; walks a small script of events and human
-    decisions. Exists so the client and websocket layer can be developed and
-    end-to-end tested in milliseconds.
-  - XMage-backed driver (xmage_game.py): the real thing.
+The driver (xmage_game.XMageGame) produces the game; `GameRegistry.driver_factory`
+lets tests substitute a scripted one (tests/scripted_game.py).
 """
 
 from __future__ import annotations
@@ -15,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fullpod_server.decisions import DecisionOption, DecisionRouter
+from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 
 logger = logging.getLogger(__name__)
@@ -117,6 +114,7 @@ class Game:
 class GameRegistry:
     data_dir: Path
     xmage_server: object | None = None  # XMageServer, injected at app startup
+    driver_factory: object | None = None  # tests: (stream, router, **kw) -> driver, instead of XMageGame
     cards: object | None = None  # CardIndex, for AI gameplan generation
     games: dict[str, Game] = field(default_factory=dict)
     # Seconds every human seat may be disconnected before the game is aborted
@@ -128,7 +126,6 @@ class GameRegistry:
 
     def create(
         self,
-        mode: str = "demo",
         human_deck_dck: str | None = None,
         human_deck_name: str | None = None,
         ai_decks: list[dict | None] | None = None,
@@ -148,9 +145,9 @@ class GameRegistry:
         game.abandon_after = self.abandon_after if len(game.human_seats) > 1 else self.abandon_after_solo
         game.on_abandoned = lambda: self.abort(game_id, reason="Abandoned — everyone left the table")
 
-        if mode == "demo":
-            driver = ScriptedDemoGame(stream, router, owner=owner)
-        elif mode == "xmage":
+        if self.driver_factory is not None:
+            driver = self.driver_factory(stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=list(guests or []))  # type: ignore[operator]
+        else:
             from fullpod_server.xmage_game import XMageGame
 
             assert self.xmage_server is not None, "shared XMage server not started"
@@ -169,8 +166,6 @@ class GameRegistry:
                 guests=list(guests or []),
                 pool=getattr(self.xmage_server, "pool", None),
             )
-        else:
-            raise ValueError(f"unknown game mode: {mode!r}")
 
         game.driver = driver
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
@@ -213,74 +208,3 @@ async def _run_driver(driver, stream: EventStream) -> None:
         logger.exception("game driver crashed")
         await stream.append("error", {"message": f"{type(exc).__name__}: {exc}"})
         raise
-
-
-@dataclass
-class ScriptedDemoGame:
-    """Tiny fake game exercising every event type the client renders."""
-
-    stream: EventStream
-    router: DecisionRouter
-    owner: str | None = None
-
-    async def run(self) -> None:
-        # Same human seat label as the XMage driver so the client (which only
-        # surfaces decisions addressed to "You") can play the demo.
-        you = "You"
-        await self.stream.append("game.created", {"players": [you, "Haiku Rival"], "mode": "demo", "owner": self.owner})
-        await self.stream.append("seat.joined", {"deck": "Your Deck"}, seat=you)
-        await self.stream.append("seat.joined", {"deck": "Evasive Maneuvers"}, seat="Haiku Rival")
-        await self.stream.append("engine.message", {"text": f"Turn 1 — {you}"})
-
-        keep = await self.router.ask(
-            you,
-            "Keep this hand? (Island, Island, Plains, Azorius Charm, Wall of Denial, Sun Titan, Mulldrifter)",
-            [DecisionOption("yes", "Keep"), DecisionOption("no", "Mulligan")],
-        )
-        await self.stream.append("engine.message", {"text": f"You chose to {'keep' if keep == 'yes' else 'mulligan'}."})
-        # A small board so the visual table renders without the engine.
-        hand = ["Island", "Island", "Plains", "Azorius Charm", "Wall of Denial", "Sun Titan", "Mulldrifter"]
-        await self.stream.append(
-            "board.state",
-            {
-                "board": [
-                    {
-                        "name": "Haiku Rival",
-                        "life": 40,
-                        "hand_size": 7,
-                        "library_size": 92,
-                        "battlefield": [{"name": "Sol Ring", "tapped": True}],
-                    },
-                    {
-                        "name": you,
-                        "life": 40,
-                        "is_you": True,
-                        "is_active": True,
-                        "library_size": 92,
-                        "hand": [{"name": n} for n in hand],
-                        "battlefield": [{"name": "Mulldrifter", "power": "2", "toughness": "2"}],
-                    },
-                ],
-                "game_seq": 1,
-            },
-        )
-
-        await self.stream.append("ai.thinking", {}, seat="Haiku Rival")
-        await asyncio.sleep(0.05)
-        await self.stream.append(
-            "decision.taken",
-            {"request_id": "demo-ai-1", "choice": "yes", "label": "Keep", "rationale": "Three lands and a curve — easy keep."},
-            seat="Haiku Rival",
-        )
-
-        play = await self.router.ask(
-            you,
-            "Precombat main. What do you play?",
-            [
-                DecisionOption("p1", "Play Island"),
-                DecisionOption("p2", "Cast Azorius Charm", "Instant — {W}{U}"),
-                DecisionOption("no", "Pass priority"),
-            ],
-        )
-        await self.stream.append("engine.message", {"text": f"Resolved your choice ({play})."})
-        await self.stream.append("game.finished", {"result": "Demo complete — the pipes work."})

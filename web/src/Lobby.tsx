@@ -409,7 +409,7 @@ export function Lobby({
         </section>
       )}
 
-      {me && me.auth && (
+      {me && (
         <div className="account-bar">
           <span>Signed in as {me.email || me.name || me.user_id}{me.role === "owner" ? " · owner" : ""}</span>
           {me.role === "owner" && onAdmin && <button className="link" onClick={onAdmin}>Admin</button>}

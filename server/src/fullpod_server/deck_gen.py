@@ -39,11 +39,11 @@ from fullpod_server.brackets import (
 from fullpod_server.card_data import CardIndex
 from fullpod_server.decks import Deck, DeckCard, to_dck, validate
 from fullpod_server.gameplan import entries_from_dck, get_or_generate
-from fullpod_server.paths import under
+from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
 from fullpod_server.xmage_cards import implemented_cards, is_implemented
 
-AI_DECKS_DIR = under("FULLPOD_AI_DECKS_DIR", "ai-decks")  # legacy JSON files, imported once
+AI_DECKS_DIR = data_path("ai-decks")  # legacy JSON files, imported once
 AI_COLLECTION = "ai_decks"
 # Deck building is a one-time, cached call per deck and quality matters most
 # here (user decision 2026-09-15): frontier model by default. Pilots stay Haiku.

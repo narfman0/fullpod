@@ -8,12 +8,11 @@ mostly server plumbing plus per-seat privacy.
 
 ## Identity for tables
 
-Tables need to know who is who across phones. Use the auth session from
-the soft-launch design when it is on; when auth is off (LAN/Tailscale),
-mint an **anonymous identity cookie** (`fp_anon = <id>.<hmac>`, display
-name from the lobby field) so multiplayer on the LAN works before email
-login exists. Both produce the same `Identity {user_id, name}` object for
-the rest of the server.
+Tables need to know who is who across phones: the auth session
+(`Identity {user_id, name}`). (The original design also had an anonymous
+per-browser cookie for an auth-off LAN mode; both were removed 2026-09-15 —
+sign-in is always on, and the `open_signin` flag makes a LAN phone a
+one-field sign-in.)
 
 ## Table model and lifecycle
 
@@ -89,7 +88,7 @@ smart stops, and `board.state` carries `seat`. The game websocket tells
 the client its seat, forwards other humans' boards with hands stripped,
 turns their decisions into `decision.waiting` markers ("Waiting for
 Bob…"), and only accepts answers for the caller's seat. Identity = the
-account when auth is on, else the per-browser anon cookie. Disconnect
+account. Disconnect
 grace (`FULLPOD_DISCONNECT_GRACE_S`, 90 s) auto-passes a dropped seat;
 abandonment rules are in `game-runtime.md`. Replays offer a point of view
 per seat. Verified with two headless browsers + a CPU seat: each saw its

@@ -227,7 +227,6 @@ export interface Features {
   llm: boolean;
   /** The server has LLM opponents but this account's plan doesn't: show the option grayed out. */
   llmLocked?: boolean;
-  auth?: boolean;
   maintenance?: boolean;
   /** Feature flag: an email on the sign-in screen creates the account and signs in at once. */
   open_signin?: boolean;
@@ -250,8 +249,6 @@ export interface Me {
   name: string;
   role: "owner" | "friend";
   email: string;
-  client_id: string;
-  auth: boolean;
   budget: null | { daily_usd: number | null; monthly_usd: number | null; today_usd: number; month_usd: number };
   plan: "free" | "pro" | "owner";
   llm_allowed: boolean;
@@ -274,7 +271,6 @@ export interface ServerStatus {
   features: Features;
   engine: "ready" | "warming" | "down" | "off";
   games_running: number;
-  mode: string;
 }
 
 export interface UsageSummary {

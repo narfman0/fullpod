@@ -1,7 +1,7 @@
 """Startup sweep of engine processes orphaned by a previous server (a crash,
 a `kill -9`, an IDE restart). They keep ports and a GB of RAM each. Our
 children run in their own sessions, so after the parent dies they are
-re-parented and still match by command line. Disable with FULLPOD_ORPHAN_SWEEP=0."""
+re-parented and still match by command line."""
 
 from __future__ import annotations
 
@@ -43,8 +43,6 @@ def find_orphans(proc_root: Path = Path("/proc"), me: int | None = None) -> list
 
 
 def sweep_orphans() -> int:
-    if os.environ.get("FULLPOD_ORPHAN_SWEEP", "1") == "0":
-        return 0
     orphans = find_orphans()
     for pid, cmd in orphans:
         marker = next(m for m in MARKERS if m in cmd)

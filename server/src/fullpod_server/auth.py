@@ -1,18 +1,15 @@
 """Accounts, sessions, magic links, allowlist (design: docs/soft-launch-auth.md).
 
-Modes (`FULLPOD_AUTH`):
-  off (default) — the LAN behaviour: one implicit owner account; every request
-                  is the owner. A per-browser `fp_anon` cookie still gives each
-                  phone a distinct *client id* for tables/pods.
-  on            — hosted: `/api/*` needs a signed `fp_session` cookie minted by
-                  a magic link (`POST /api/auth/request` → `GET /auth/verify`),
-                  or minted directly when the `open_signin` feature flag is on
-                  (flags.py — owner-toggled from the Admin page).
+Always on: `/api/*` and the game websocket need a signed `fp_session` cookie,
+minted by a magic link (`POST /api/auth/request` → `GET /auth/verify`) or
+directly when the `open_signin` feature flag is on (flags.py — owner-toggled
+from the Admin page). `FULLPOD_OWNER_EMAIL` names the owner and is required
+to start.
 
 Everything is stdlib: HMAC-SHA256 signatures with `FULLPOD_SECRET` (generated
 into `$FULLPOD_HOME/secret` when unset), tokens stored hashed in the document
 store, senders `paste` (link goes to the log + the owner's admin page) or
-`resend` (HTTP API).
+`resend` (used whenever `RESEND_API_KEY` is set).
 """
 
 from __future__ import annotations
@@ -37,14 +34,9 @@ USERS = "users"
 AUTH = "auth"  # docs: allowlist, tokens, pending
 REQUESTS_LOG = "access_requests"
 SESSION_COOKIE = "fp_session"
-ANON_COOKIE = "fp_anon"
 SESSION_DAYS = 90
 TOKEN_MINUTES = 15
 OWNER_ID = "owner"
-
-
-def auth_enabled() -> bool:
-    return os.environ.get("FULLPOD_AUTH", "off").strip().lower() in ("on", "1", "true", "yes")
 
 
 def owner_email() -> str:
@@ -60,7 +52,6 @@ class Identity:
     name: str
     role: str  # owner | friend
     email: str = ""
-    client_id: str = ""  # per-browser id (anon cookie); seats at tables hang off this
     plan: str = "pro"  # free = XMage AI only; pro = LLM opponents + generation (within budgets)
 
     @property
@@ -125,18 +116,6 @@ def read_cookie(value: str | None, now: float | None = None) -> str | None:
     return user_id
 
 
-def make_anon_cookie() -> str:
-    cid = secrets.token_urlsafe(12)
-    return f"{cid}.{sign('anon.' + cid)}"
-
-
-def read_anon_cookie(value: str | None) -> str | None:
-    if not value or value.count(".") != 1:
-        return None
-    cid, sig = value.split(".")
-    return cid if hmac.compare_digest(sig, sign("anon." + cid)) else None
-
-
 # ---------- users ----------
 
 
@@ -173,7 +152,7 @@ class UserStore:
         return user
 
     def ensure_owner(self) -> dict:
-        """The implicit owner account (auth off, and the owner's row when on)."""
+        """The owner's row, keyed by FULLPOD_OWNER_EMAIL."""
         user = self.get(OWNER_ID)
         if user is None:
             user = {"user_id": OWNER_ID, "email": owner_email(), "name": "", "role": "owner", "created": time.time()}
@@ -361,10 +340,9 @@ class ResendSender(Sender):
 
 
 def make_sender(store: DocumentStore) -> Sender:
-    mode = os.environ.get("FULLPOD_MAIL", "paste").lower()
-    if mode == "resend":
-        key = os.environ.get("RESEND_API_KEY", "")
-        assert key, "FULLPOD_MAIL=resend needs RESEND_API_KEY"
+    """Resend whenever its key is configured; otherwise the owner couriers links."""
+    key = os.environ.get("RESEND_API_KEY", "").strip()
+    if key:
         return ResendSender(key, os.environ.get("FULLPOD_MAIL_FROM", "Full Pod <login@fullpod.local>"))
     return PasteSender(store)
 

@@ -1,0 +1,66 @@
+# Configuration — every environment variable (2026-09-15)
+
+Rule: an environment variable is for what is fixed at deploy time — keys,
+paths, sizes. Anything an operator flips while the server runs is a
+**feature flag** (`flags.py`, Admin page). Anything inferable is inferred:
+LLM opponents exist iff a key is configured, Resend is used iff its key is
+set, sign-in is always required, the engine always starts, an unspecified
+opponent seat is always XMage's free AI.
+
+Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
+`FULLPOD_DEV_LOGIN`, `FULLPOD_MAINTENANCE`, `FULLPOD_MAIL`,
+`FULLPOD_GAME_MODE` (+ the scripted demo game, now a test driver),
+`FULLPOD_START_ENGINE`, `FULLPOD_WARM_POOL`, `FULLPOD_ORPHAN_SWEEP`,
+`FULLPOD_DEFAULT_OPPONENT`, `FULLPOD_DATA_DIR`, `FULLPOD_DECKS_DIR`,
+`FULLPOD_AI_DECKS_DIR`, `FULLPOD_GAMEPLAN_DIR`, `FULLPOD_USAGE_LOG`,
+`FULLPOD_CLASSPATH_DIR`, `FULLPOD_ENGINE_DIR`.
+
+## Required
+
+| variable | meaning |
+|---|---|
+| `FULLPOD_OWNER_EMAIL` | the owner account; the server refuses to start without it. First sign-in: request a link, copy it from the log. |
+
+## Keys (presence switches the feature on)
+
+| variable | effect when set |
+|---|---|
+| `ANTHROPIC_API_KEY` | LLM opponents, deck generation, gameplans. Env wins; `""` forces off; unset falls back to `engine/mage-bench/.env` on a dev box. |
+| `RESEND_API_KEY` | magic links are emailed through Resend instead of couriered from the log/Admin page. `FULLPOD_MAIL_FROM` sets the from-address. |
+| `FULLPOD_SECRET` | HMAC secret for cookies/tokens; generated into `$FULLPOD_HOME/secret` when unset. |
+
+## Paths and storage
+
+| variable | default | notes |
+|---|---|---|
+| `FULLPOD_HOME` | `~/.fullpod` | the one root for everything persisted (games, decks, gameplans, ai-decks, classpath cache, engine dir, usage ledger, secret) |
+| `FULLPOD_DB_URL` | `sqlite:///$FULLPOD_HOME/fullpod.sqlite3` | the document store (Postgres URL works) |
+| `FULLPOD_MAGE_ROOT` | `<repo>/engine/mage-bench` | the engine checkout (prod image sets it) |
+| `FULLPOD_MAVEN_BIN` | `<repo>/tools/maven/bin` | only needed to build the classpath cache |
+| `FULLPOD_ORACLE_JSONL` | `$FULLPOD_HOME/oracle-cards.jsonl` (dev: `~/workspace/mtg/…`) | Scryfall oracle bulk; read-only input |
+| `FULLPOD_CARD_DB` | `$FULLPOD_HOME/cards.sqlite3` | card index; the image seeds it read-only |
+| `FULLPOD_XMAGE_CARDS` | `$FULLPOD_HOME/xmage-cards.txt` | engine-implemented card list; seeded likewise |
+| `FULLPOD_MTG_DECKS` | `~/workspace/mtg/decks` | dev-box decklists auto-imported at startup |
+| `FULLPOD_PUBLIC_URL` | request host | magic links are built from it; must track the app name on Fly |
+
+## Sizing and timing
+
+| variable | default |
+|---|---|
+| `FULLPOD_WARM_AI_BRIDGES` | 2 keepAlive pilot bridges (0 disables; forced 0 without an LLM key) |
+| `FULLPOD_JVM_HEAP_SERVER` / `_OBSERVER` / `_BRIDGE` | JVM heap ceilings |
+| `FULLPOD_DISCONNECT_GRACE_S` | 90 — a dropped table seat auto-passes after this |
+| `FULLPOD_ABANDON_S` / `FULLPOD_ABANDON_SOLO_S` | 600 / 3600 — abort when every human is gone this long |
+
+## Money and access
+
+| variable | default |
+|---|---|
+| `FULLPOD_DAILY_BUDGET_USD` | global hard cap; new LLM games/generation 402 past it |
+| `FULLPOD_USER_DAILY_BUDGET_USD` / `FULLPOD_USER_MONTHLY_BUDGET_USD` | 2 / 20 per pro user; owner uncapped |
+| `FULLPOD_ALLOWLIST` | comma-separated emails seeding the owner-managed allowlist |
+| `FULLPOD_GAMEPLAN_MODEL` / `FULLPOD_DRAFT_MODEL` | Sonnet / Opus (one-time cached generation) |
+
+## Feature flags (Admin page, not env)
+
+`open_signin`, `maintenance` — see `soft-launch-auth.md` § Feature flags.

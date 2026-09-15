@@ -38,8 +38,8 @@ Pilot bridge JVMs launch from a cached classpath (keyed by engine version)
 instead of `mvn exec:java`. One shared **Xvfb** per server (`DISPLAY`
 exported to children) replaces `xvfb-run` per JVM, which leaked an X server
 on every kill. Ports come from a per-pool cursor (concurrent `free_port`
-calls handed the human's port to an AI seat once). `FULLPOD_WARM_POOL=0`
-disables the pool; the cold path is kept.
+calls handed the human's port to an AI seat once). The image-build
+prewarm boots the engine without the pool (`XMageServer(pool=False)`).
 
 Measured on the dev box: table 0.7 s → pilot attached+joined 1.5 s →
 engine match start ~3.4 s → first decision **6–8 s** (was 21–24 s). The
@@ -53,7 +53,7 @@ On Fly (shared-cpu, iad): first HTTP 200 in 5 s after a cold wake, engine
 
 - `GET /healthz` — liveness only (200 unless the engine is `down`).
 - `GET /api/status` — `{features:{llm, auth, maintenance, open_signin}, engine:
-  ready|warming|down|off, games_running, mode}`. Public (no auth).
+  ready|warming|down|off, games_running}`. Public (no auth).
 - Game creation on a not-yet-ready engine is **held** (`_await_engine`, up
   to 150 s) rather than bounced; the wizard/table show "Warming up… starts
   automatically". 503 only when down or far too slow.
@@ -76,7 +76,7 @@ unlimited. Pro: LLM allowed within the per-user budgets
 (`cost-and-usage.md`). `/api/me` reports `plan` + `llm_allowed`; the client
 shows the LLM option **greyed with a lock** rather than hidden, plus a plan
 note on the AI tab. The owner flips plans on the Admin page
-(`POST /api/admin/users/{id}/plan`). Auth off (LAN) = owner = pro.
+(`POST /api/admin/users/{id}/plan`).
 
 ## Decisions in play
 
