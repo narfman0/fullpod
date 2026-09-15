@@ -165,10 +165,16 @@ def test_api_requires_session_and_scopes_data(client):
 
 
 def test_per_user_budget_blocks_llm_games_only(client, monkeypatch):
-    monkeypatch.setenv("FULLPOD_DEFAULT_PLAN", "pro")  # budgets apply to accounts that can spend
     _login(client, "friend@example.com")
     me = client.get("/api/me").json()
-    assert me["plan"] == "pro"
+    friend_cookies = dict(client.cookies)
+    # budgets apply to accounts that can spend: the owner upgrades the friend to pro
+    client.cookies.clear()
+    _login(client, "owner@example.com")
+    assert client.post(f"/api/admin/users/{me['user_id']}/plan", json={"plan": "pro"}).json()["plan"] == "pro"
+    client.cookies.clear()
+    client.cookies.update(friend_cookies)
+    assert client.get("/api/me").json()["plan"] == "pro"
     from fullpod_server.usage import ledger
 
     for _ in range(3):

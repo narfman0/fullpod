@@ -56,12 +56,6 @@ def maintenance() -> bool:
 PLANS = ("free", "pro")
 
 
-def default_plan() -> str:
-    """Plan new accounts start on (`FULLPOD_DEFAULT_PLAN`, default free)."""
-    p = os.environ.get("FULLPOD_DEFAULT_PLAN", "free").strip().lower()
-    return p if p in PLANS else "free"
-
-
 @dataclass(frozen=True)
 class Identity:
     user_id: str
@@ -171,7 +165,7 @@ class UserStore:
                 "email": email,
                 "name": email.split("@")[0][:24],
                 "role": role or ("owner" if email == owner_email() else "friend"),
-                "plan": "pro" if email == owner_email() else default_plan(),
+                "plan": "pro" if email == owner_email() else "free",  # everyone starts free; the owner upgrades
                 "created": time.time(),
             }
         user["last_seen"] = time.time()

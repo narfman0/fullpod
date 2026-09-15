@@ -123,15 +123,15 @@ tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
   server-side, no callback) — only its actions show in the log.
 
 ## Plans: free = XMage AI, pro = LLM within budgets — DONE (2026-09-15)
-Per-account `plan` (`free` | `pro`; owner always pro). New accounts get
-`FULLPOD_DEFAULT_PLAN` (free). Free accounts: LLM seats → 403, deck
+Per-account `plan` (`free` | `pro`; owner always pro). New accounts are
+always free (no override). Free accounts: LLM seats → 403, deck
 generation → 403, table "+ LLM seat" → 403; XMage-AI games unlimited. Pro:
 LLM allowed, bounded by the per-user budgets. `/api/me` reports `plan` +
 `llm_allowed`; the client shows the LLM pilot option **grayed with a lock**
 (wizard, table host controls) and a plan note on the AI tab instead of
 hiding it. Owner flips plans on the Admin page (`POST
 /api/admin/users/{id}/plan`). Auth off (LAN) = owner = pro. Prod recipe:
-`FULLPOD_LLM=on` + key, `FULLPOD_DEFAULT_PLAN=free` → everyone sees the
+`FULLPOD_LLM=on` + key → everyone sees the
 option locked until upgraded. Follow-ups: plan tiers with their own budget
 caps (today one cap for all pro users), self-serve upgrade/payment.
 
