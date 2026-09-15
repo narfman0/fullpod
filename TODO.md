@@ -320,6 +320,23 @@ server patch), a replay mode in the human driver and the pilot
 gives spectate/replay and undo-to-any-point. Serialization (route A) is the
 fallback if a card's unseeded randomness breaks determinism.
 
+## Lobby: split the main page into tabs — Play · Your decks · AI opponents
+The lobby is one long scroll (name, actions, AI-deck generator + list, 97
+precons, your decks). Split it into three tabs (URL hash so the back
+button and reloads land on the same tab; phone-friendly tab bar at the top,
+remembered in localStorage):
+- **Play**: your name, the usage pill, ▶ New game / Quick game, and a
+  "Recent games" list (from `~/.fullpod/games` — opponent, result, turns,
+  when; later the Resume card from the save/resume task).
+- **Your decks**: the deck grid (Play / Edit / Delete), + New deck, Paste a
+  decklist; each card shows commander, count, bracket estimate, colours.
+- **AI opponents**: the generate box, generated decks grouped by bracket
+  (with delete, and "vs it" opening the wizard), and the precons list with
+  its filter ("vs it" / "Play it"). Precons and generated decks are the two
+  sections of this tab.
+The New game wizard stays a sheet reachable from any tab; the deckbuilder
+stays its own screen.
+
 ## QoL: auto-tap the right colour when paying for a spell
 Reported 2026-09-15: casting a spell asks you to tap a land; on a dual land
 the engine then asks "Pick a mana color" (`GAME_CHOOSE_CHOICE`, shown as a
