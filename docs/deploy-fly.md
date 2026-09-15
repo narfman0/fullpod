@@ -190,6 +190,20 @@ Security (needed before any public URL):
 - Websockets go through `[http_service]` as normal (Fly proxies WS);
   concurrency `type = "connections"`, `hard_limit` ≈ 100.
 
+## 5b. Two Fly configs (2026-09-15)
+
+`fly.toml` is prod (`fullpod`); `fly.dev.toml` is the dev box
+(`fullpod-dev`), deployed with `fly deploy -c fly.dev.toml`. Same machine
+shape, volume and checks — the only differences are `app`,
+`FULLPOD_PUBLIC_URL` (magic links are built from it, so it must track the app
+name) and `FULLPOD_DEV_LOGIN`.
+
+`FULLPOD_DEV_LOGIN=1` makes the server hand an allowlisted requester their own
+magic link in the HTTP response, so dev sign-in is one click instead of
+couriering the link out of the logs. It drops proof of email possession:
+knowing an allowlisted address becomes enough to sign in as that person. It
+lives only in `fly.dev.toml` so a prod deploy cannot pick it up by accident.
+
 ## 6. Order of work
 
 1. `FULLPOD_HOME` + path audit + classpath-without-Maven + `/healthz` +

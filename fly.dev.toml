@@ -1,0 +1,49 @@
+# Fly.io config for the DEV box: `fly deploy -c fly.dev.toml`. Prod is fly.toml.
+# Same machine shape; the difference is the app name and the sign-in shortcut.
+app = "fullpod-dev"
+primary_region = "iad"
+kill_signal = "SIGINT"
+kill_timeout = 60
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  FULLPOD_HOME = "/data"
+  FULLPOD_LLM = "off"          # flip to "on" + `fly secrets set ANTHROPIC_API_KEY=…` for LLM pilots
+  FULLPOD_WARM_AI_BRIDGES = "1"
+  FULLPOD_AUTH = "on"
+  FULLPOD_OWNER_EMAIL = "narfman0@gmail.com"
+  FULLPOD_PUBLIC_URL = "https://fullpod-dev.fly.dev"
+  # DEV ONLY: an allowlisted requester gets their magic link back in the
+  # response, so signing in is one click instead of couriering the link. This
+  # drops proof of email possession — knowing an allowlisted address is enough
+  # to sign in as that person. This is why it lives here and not in fly.toml.
+  FULLPOD_DEV_LOGIN = "1"
+
+[[mounts]]
+  source = "fullpod_data"
+  destination = "/data"
+  initial_size = "10gb"
+
+[http_service]
+  internal_port = 8484
+  force_https = true
+  auto_stop_machines = "stop"   # try "suspend" once it's stable: resumes with the pool warm
+  auto_start_machines = true
+  min_machines_running = 0
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 50
+    hard_limit = 100
+
+[[http_service.checks]]
+  grace_period = "180s"
+  interval = "30s"
+  timeout = "5s"
+  method = "GET"
+  path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-4x"
+  memory = "8gb"
