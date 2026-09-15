@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web server dev test lint fmt check engine image image-run
+.PHONY: setup web server dev test lint fmt check engine data image image-run
 
 engine:           ## clone our mage-bench fork @ engine/mage-bench.pin, uv sync, mvn build
 	engine/setup-engine.sh
@@ -11,6 +11,13 @@ engine:           ## clone our mage-bench fork @ engine/mage-bench.pin, uv sync,
 setup:            ## deps for server + web (engine build is separate, see README)
 	cd server && uv sync
 	cd web && npm install
+
+# Derived data, none of it committed: the engine's implemented-card list (from
+# the checkout), flavor-name aliases (~550 printings from Scryfall), and the
+# card index (from the oracle bulk at FULLPOD_ORACLE_JSONL). Idempotent; add
+# FORCE=--force to rebuild regardless. The image runs the same module.
+data:             ## build the derived data artifacts into ~/.fullpod
+	cd server && uv run python -m fullpod_server.preprocess $(FORCE)
 
 web:              ## build the React client into web/dist (served by the server)
 	cd web && npm run build

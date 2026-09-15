@@ -23,11 +23,14 @@ under another name — "Widow-Making Infiltrator" is Dauthi Voidwalker in
 Marvel Universe (MAR 63). Scryfall keeps `flavor_name` at the *printing*
 level, so it exists in the default-cards bulk and never in oracle-cards,
 which is what this index is built from; decklist sites export the flavor
-name, so a pasted list can carry names no oracle row has. 554 of them ship
-as `data/flavor_names.json` (`scripts/gen_flavor_names.py` regenerates it
-from the Scryfall API, or from a local default-cards dump with `--bulk`);
-544 resolve against the current oracle file, and none collide with a real
-card or face name. `get()` resolves a flavor name to its real card, keeps
+name, so a pasted list can carry names no oracle row has. ~550 of them are
+**generated, never committed** (`python -m fullpod_server.preprocess
+flavor-names`, from the Scryfall API or a local default-cards dump with
+`--bulk`): the file is a compilation of other companies' trademarks, and it
+goes stale with every crossover set. 544 of the 554 resolve against the
+current oracle file, and none collide with a real card or face name. With no
+alias file the index simply has no aliases — flavor names then report as
+unknown names, which is the pre-existing behaviour. `get()` resolves a flavor name to its real card, keeps
 that printing's set/collector number (so the pasted art is what shows) and
 returns `flavor_name` alongside. Real names always win the lookup.
 

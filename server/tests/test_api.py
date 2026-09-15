@@ -52,6 +52,16 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("FULLPOD_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'home' / 'fullpod.sqlite3'}")
     monkeypatch.setenv("FULLPOD_MTG_DECKS", str(tmp_path / "none"))
+    flavor = tmp_path / "flavor-names.json"
+    flavor.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "aliases": {"Widow-Making Infiltrator": {"name": "Dauthi Voidwalker", "set": "MAR", "number": "63"}},
+            }
+        )
+    )
+    monkeypatch.setenv("FULLPOD_FLAVOR_NAMES", str(flavor))
     # Reimport module-level singletons under the patched env.
     import importlib
 
@@ -130,8 +140,9 @@ def test_create_game_rejects_a_deck_with_an_unknown_card_name(client):
 
 
 def test_pasted_flavor_name_is_saved_as_the_real_card(client, monkeypatch):
-    """End-to-end over the shipped alias file: decklist sites export flavor
-    names, which no oracle row has."""
+    """End-to-end over the HTTP layer: decklist sites export flavor names,
+    which no oracle row has (the fixture's alias file stands in for the one
+    `preprocess.py` generates)."""
     import fullpod_server.app as appmod
 
     monkeypatch.setattr(appmod, "resolve_printing_images", lambda wanted: {})

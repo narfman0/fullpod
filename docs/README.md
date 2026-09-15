@@ -8,6 +8,8 @@ the product plan is the artifact linked from `../CLAUDE.md`.
 
 - `decks.md` — card index, import/validation, bracket estimate,
   deckbuilder (card view, bulk edit, printings), engine-supported cards.
+- `derived-data.md` — what is derived from Scryfall and the engine
+  checkout, the one-derivation-per-artifact rule, staleness and provenance.
 - `ai-opponents.md` — pilots (LLM vs XMage CPU), gameplans, generated
   decks by bracket, precons, naming, pilot error visibility.
 - `game-runtime.md` — game creation, always-hot engine and timings,

@@ -1,0 +1,130 @@
+r"""Tests for the derived-data build (`preprocess.py`).
+
+The regression that motivates this file: the image used to re-derive the
+engine-card list with a shell grep, and it drifted from `xmage_cards.py`. Java
+escapes quotes inside string literals, so `SetCardInfo("Henzie \"Toolbox\"
+Torre", …)` came out of the grep as `Henzie \` — six real cards went missing
+from the deployed card list, and a deployed box refused decks containing them.
+"""
+
+import json
+import re
+import subprocess
+
+from fullpod_server import preprocess
+from fullpod_server.xmage_cards import implemented_cards
+
+# One set file, with the three shapes that broke the shell derivation: a plain
+# name, escaped quotes inside a name, and a name that starts with a quote.
+SET_JAVA = """package mage.sets;
+
+public class TestSet extends ExpansionSet {
+    private TestSet() {
+        cards.add(new SetCardInfo("Sol Ring", 1, Rarity.UNCOMMON, mage.cards.s.SolRing.class));
+        cards.add(new SetCardInfo("Henzie \\"Toolbox\\" Torre", 2, Rarity.MYTHIC, mage.cards.h.Henzie.class));
+        cards.add(new SetCardInfo("\\"Ach! Hans, Run!\\"", 3, Rarity.RARE, mage.cards.a.AchHansRun.class));
+    }
+}
+"""
+
+# What Dockerfile:41 used to run, verbatim.
+SHELL_DERIVATION = r"""grep -rhoP 'SetCardInfo\("\K[^"]+' "$1" | sort -u"""
+
+
+def _mage_root(tmp_path):
+    sets = tmp_path / "Mage.Sets" / "src" / "mage" / "sets"
+    sets.mkdir(parents=True)
+    (sets / "TestSet.java").write_text(SET_JAVA)
+    return tmp_path
+
+
+def test_escaped_quotes_survive_the_derivation(tmp_path, monkeypatch):
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(_mage_root(tmp_path)))
+    names = implemented_cards(cache=tmp_path / "xmage-cards.txt", force=True)
+    assert names == frozenset({"Sol Ring", 'Henzie "Toolbox" Torre', '"Ach! Hans, Run!"'})
+
+
+def test_the_shell_derivation_the_image_used_would_not(tmp_path, monkeypatch):
+    """Pin the bug itself: if someone reintroduces the grep, this says why not."""
+    root = _mage_root(tmp_path)
+    out = subprocess.run(
+        ["sh", "-c", SHELL_DERIVATION, "sh", str(root / "Mage.Sets" / "src" / "mage" / "sets")],
+        capture_output=True,
+        text=True,
+    )
+    shell_names = set(out.stdout.splitlines())
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(root))
+    real_names = implemented_cards(cache=tmp_path / "xmage-cards.txt", force=True)
+    assert 'Henzie "Toolbox" Torre' in real_names and 'Henzie "Toolbox" Torre' not in shell_names
+    assert real_names - shell_names  # the grep loses names; the Python does not
+
+
+def test_engine_cards_writes_the_artifact_and_its_provenance(tmp_path, monkeypatch):
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(_mage_root(tmp_path)))
+    out = tmp_path / "seed" / "xmage-cards.txt"
+    assert preprocess.engine_cards(out, force=True) == 0
+    assert 'Henzie "Toolbox" Torre' in out.read_text().splitlines()
+    meta = json.loads((tmp_path / "seed" / "xmage-cards.meta.json").read_text())
+    assert meta["rows"] == 3 and meta["source"] == str(tmp_path)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", meta["built_at"])
+
+
+def test_engine_cards_without_sources_is_an_error_not_an_empty_list(tmp_path, monkeypatch):
+    """Silently seeding an empty list would refuse every deck in the image."""
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path / "nothing"))
+    assert preprocess.engine_cards(tmp_path / "xmage-cards.txt", force=True) == 1
+
+
+# ---- flavor names ----
+
+PRINTINGS = [
+    {
+        "name": "Dauthi Voidwalker",
+        "flavor_name": "Widow-Making Infiltrator",
+        "set": "mar",
+        "collector_number": "63",
+        "released_at": "2026-06-26",
+    },
+    # An older printing of the same flavor name: the newest one must win.
+    {
+        "name": "Dauthi Voidwalker",
+        "flavor_name": "Widow-Making Infiltrator",
+        "set": "old",
+        "collector_number": "1",
+        "released_at": "2020-01-01",
+    },
+    # A card with no flavor name, and one whose flavor name IS a real card's
+    # name — indexing that would shadow the real card.
+    {"name": "Sol Ring", "set": "ltr", "collector_number": "1", "released_at": "2023-06-23"},
+    {
+        "name": "Lightning Bolt",
+        "flavor_name": "Sol Ring",
+        "set": "sld",
+        "collector_number": "2",
+        "released_at": "2024-01-01",
+    },
+]
+
+
+def test_build_flavor_aliases_prefers_the_newest_printing_and_never_shadows():
+    aliases = preprocess.build_flavor_aliases(PRINTINGS)["aliases"]
+    assert aliases["Widow-Making Infiltrator"] == {"name": "Dauthi Voidwalker", "set": "MAR", "number": "63"}
+    assert "Sol Ring" not in aliases
+
+
+def test_flavor_names_from_a_stub_api_writes_the_artifact_and_provenance(tmp_path):
+    pages = [{"data": PRINTINGS[:2], "next_page": "page2"}, {"data": PRINTINGS[2:]}]
+    out = tmp_path / "flavor-names.json"
+    assert preprocess.flavor_names(out, force=True, fetch=lambda url: pages.pop(0)) == 0
+    assert json.loads(out.read_text())["aliases"]["Widow-Making Infiltrator"]["name"] == "Dauthi Voidwalker"
+    meta = json.loads((tmp_path / "flavor-names.meta.json").read_text())
+    assert meta["rows"] == 1 and meta["source"] == "scryfall:has:flavorname"
+
+
+def test_flavor_names_does_not_refetch_an_existing_file(tmp_path):
+    def boom(url):
+        raise AssertionError("should not have fetched")
+
+    out = tmp_path / "flavor-names.json"
+    out.write_text('{"version": 1, "aliases": {}}')
+    assert preprocess.flavor_names(out, fetch=boom) == 0

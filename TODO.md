@@ -242,54 +242,33 @@ check` runs exactly what CI runs. Everything below is unstarted.
   calls (one `post()` helper); no Scryfall attribution line in the lobby
   footer, which `docs/deploy-fly.md` §2 asks for.
 
-## Derived data has no pre-process stage
+## Derived data: what is still open
 
-Nine artifacts are derived from four upstreams (Scryfall bulk, the engine
-checkout's Java sources, the Anthropic API, the engine's own H2 import),
-and each invented its own trigger, location and staleness rule: card index
-(SQLite, mtime + `PRAGMA user_version`), engine-implemented names (text
-file, mtime + header version), flavor-name aliases (checked-in JSON, no
-freshness signal at all), printings (document store, 7-day TTL), gameplans
-(store, hashed by decklist), AI decks (store, kept forever), precons
-(parsed per process, in-memory), the JVM classpath (`~/.fullpod/classpath`),
-the engine H2 card DB (built into the image by `prewarm.py`). Nothing
-records where an artifact came from or when, so nothing can answer "is this
-stale?" or "which oracle file produced this?".
+Landed 2026-09-15 (design record: `docs/derived-data.md`): one entry point
+(`python -m fullpod_server.preprocess`, `make data`) builds the three seeded
+artifacts; the image calls it instead of re-deriving the engine card list
+with a shell grep, which had silently dropped six real cards (`Henzie
+"Toolbox" Torre` among them) from every deployed box; `flavor-names.json`
+is generated, not committed; each artifact writes a `.meta.json` with its
+upstream, row count and build time; a seeded card index whose schema
+predates the running code now logs an error naming the fix.
 
-- **Live prod bug, found while writing this**: `Dockerfile:41` reimplements
-  `xmage_cards.implemented_cards()` as a shell grep, and it has drifted.
-  The regex can't handle Java's escaped quotes, so the image's card list is
-  missing six real cards — `Henzie "Toolbox" Torre`, `Kongming, "Sleeping
-  Dragon"`, `Pang Tong, "Young Phoenix"`, `Miles "Tails" Prower`, `"Name
-  Sticker" Goblin`, `"Ach! Hans, Run!"` — and carries five truncated
-  entries (`Henzie \`). A deployed box refuses any deck containing one with
-  422 "The game engine doesn't have … Swap them out", for cards XMage
-  implements fine. It also skips the hidden-mutate subtraction (a no-op at
-  the current pin, not at the next one). Fix by calling the Python, not by
-  patching the grep — the duplication is the bug.
-- **Staleness rules that outrank each other wrongly**: `CardIndex.
-  _needs_rebuild` (`card_data.py:128`) returns False when the oracle file
-  is gone *before* it checks the schema version, which is correct for prod
-  (the image deletes the bulk) but means a schema bump against a seeded DB
-  silently yields a DB without the new table — `get()` then raises
-  `no such table: aliases` instead of returning None. Today the `COPY
-  server/src` layer busts the Docker cache so it can't happen; that is luck,
-  not design. Decide: version the seed artifact and fail loudly on
-  mismatch, or make readers degrade.
-- **No provenance**: write a small manifest next to each artifact (source
-  URL/path, source mtime or bulk id, generator version, row count, built
-  at) and surface it on `/api/status` or the admin health panel. It is also
-  what tells us when `flavor_names.json` (554 aliases, 544 of which resolve
-  against the current oracle file) has fallen behind a new Universes Beyond
-  set — right now nothing would ever say so.
-- **One entry point**: `python -m fullpod_server.preprocess [--force]
-  [artifact...]` that builds every derived artifact, used by the Dockerfile,
-  by `make`, and by a CI freshness check. Each artifact declares upstream,
-  output, version and a `stale()` rule; the seedable ones (card index,
-  engine names) run at image build, the lazy ones (printings, gameplans)
-  keep their runtime path but register the same metadata.
-- Cheap first step, no new abstraction: delete the Dockerfile grep, call
-  `implemented_cards()`, and add a test that the two derivations agree.
+- **Nothing consumes the provenance.** The `.meta.json` files exist and no
+  code reads them. Surface them on `/api/status` or the admin health panel
+  (artifact, upstream, rows, age) so a stale seed is visible without
+  shelling into the box, and consider a CI check that fails when the alias
+  file is older than the newest set in the oracle bulk.
+- **The lazy artifacts are still unmodelled**: printings (7-day TTL),
+  gameplans (decklist hash), AI decks (kept forever), the engine H2 DB
+  (image build). They don't belong in the build step, but they have no
+  eviction, no size bound and no provenance either. Decide whether they
+  want the same manifest treatment or an explicit "these are caches" rule.
+- **Curated card-name tables still live in source**: `brackets.py`
+  (mass land denial, extra turns), `deck_gen.py` (`FAST_MANA`),
+  `precons.py` (`KNOWN_COMMANDERS`). Same class of checked-in card data as
+  the alias file was, much smaller, and each is a judgement call rather
+  than a pure derivation — so they may be *correct* as source. Worth a
+  decision either way rather than drift.
 
 ## Open source: how much of this can go public
 

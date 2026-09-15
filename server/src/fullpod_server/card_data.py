@@ -36,9 +36,10 @@ SCHEMA_VERSION = 4  # v4: flavor-name aliases (v3: face names for split/MDFC/adv
 # Flavor names ("Widow-Making Infiltrator" = Dauthi Voidwalker in Marvel
 # Universe) are a *printing* field: Scryfall puts them in default-cards, never
 # in the oracle-cards bulk this index is built from. Decklist sites export
-# them, so a pasted list can carry names no oracle row has. Regenerate with
-# `scripts/gen_flavor_names.py`.
-FLAVOR_NAMES_JSON = Path(__file__).parent / "data" / "flavor_names.json"
+# them, so a pasted list can carry names no oracle row has. Generated data, not
+# source — `python -m fullpod_server.preprocess flavor-names` (`make data`)
+# writes it; the index simply has no aliases until it does.
+FLAVOR_NAMES_JSON = under("FULLPOD_FLAVOR_NAMES", "flavor-names.json")
 
 
 def _flavor_aliases(path: Path = FLAVOR_NAMES_JSON) -> dict[str, dict]:
@@ -125,15 +126,30 @@ class CardIndex:
         # rows under concurrency (seen: a NULL color_identity that doesn't exist).
         self._local = threading.local()
 
+    def _schema_version(self) -> int:
+        with sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True) as conn:
+            return conn.execute("PRAGMA user_version").fetchone()[0]
+
     def _needs_rebuild(self) -> bool:
         if not self.db_path.exists():
             return True
         if not self.oracle_jsonl.exists():
-            return False  # keep the existing DB if the source is gone
+            # Keep the existing DB if the source is gone (prod: the image drops
+            # the bulk after seeding). Say so loudly if it predates this code —
+            # queries against a missing table are a much worse way to find out.
+            if self._schema_version() != SCHEMA_VERSION:
+                logger.error(
+                    "card index %s is schema v%d but this code expects v%d, and the oracle bulk (%s) is gone: "
+                    "rebuild the seed with `python -m fullpod_server.preprocess card-index`",
+                    self.db_path,
+                    self._schema_version(),
+                    SCHEMA_VERSION,
+                    self.oracle_jsonl,
+                )
+            return False
         if self.oracle_jsonl.stat().st_mtime > self.db_path.stat().st_mtime:
             return True
-        with sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True) as conn:
-            return conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION
+        return self._schema_version() != SCHEMA_VERSION
 
     def build(self, *, force: bool = False) -> None:
         """Build the SQLite index from the oracle JSONL if stale."""

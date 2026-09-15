@@ -35,12 +35,14 @@ RUN --mount=type=cache,target=/root/.m2 \
       | tr ':' '\n' | grep '^/root/.m2/' | grep -v '/org/mage/mage-sets/' | sort -u \
       | while read -r j; do d="/opt/m2/${j#/root/.m2/}"; mkdir -p "$(dirname "$d")"; cp "$j" "$d"; done \
  && sed -i 's#/root/.m2/#/opt/m2/#g' Mage.Server/target/classpath.txt Mage.Client.Observer/target/classpath.txt Mage.Client.Bridge/target/classpath.txt
-# Seed assets the server would otherwise derive from sources, then drop the
-# sources, jars and tests: the runtime needs target/classes + config + data.
-RUN mkdir -p /opt/fullpod/seed \
- && grep -rhoP 'SetCardInfo\("\K[^"]+' Mage.Sets/src/mage/sets/ | sort -u > /opt/fullpod/seed/xmage-cards.txt \
- && wc -l /opt/fullpod/seed/xmage-cards.txt \
- && find . -type d -name src -not -path './src' -prune -exec rm -rf {} + \
+# ---------- 2b. the shipped engine tree: sources, jars and tests dropped ----------
+# The runtime needs target/classes + config + data. The `engine` stage above
+# keeps its Java sources so the runtime stage can bind-mount them and derive the
+# implemented-card list with our own code (see `preprocess.py`) — deriving it
+# here, with a shell grep, is what silently dropped `Henzie "Toolbox" Torre`.
+FROM engine AS engine-slim
+WORKDIR /opt/fullpod/engine/mage-bench
+RUN find . -type d -name src -not -path './src' -prune -exec rm -rf {} + \
  && find . -path '*/target/*' \( -name '*.jar' -o -name 'test-classes' -o -name 'generated-sources' -o -name 'generated-test-sources' -o -name 'maven-status' -o -name 'maven-archiver' \) -prune -exec rm -rf {} + \
  && rm -rf .git website tmp deploy
 
@@ -54,9 +56,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xvfb fonts-dejavu-core libxext6 libxrender1 libxtst6 libxi6 libfreetype6 libfontconfig1 curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/fullpod
-COPY --from=engine /opt/fullpod/engine/mage-bench /opt/fullpod/engine/mage-bench
-COPY --from=engine /opt/m2 /opt/m2
-COPY --from=engine /opt/fullpod/seed /opt/fullpod/seed
+COPY --from=engine-slim /opt/fullpod/engine/mage-bench /opt/fullpod/engine/mage-bench
+COPY --from=engine-slim /opt/m2 /opt/m2
 # Python: the pilot harness venv (engine/mage-bench/.venv) and the server venv.
 RUN cd engine/mage-bench && uv sync --frozen --no-dev -q
 COPY server/pyproject.toml server/uv.lock server/README.md /opt/fullpod/server/
@@ -69,18 +70,31 @@ COPY --from=web /w/dist /opt/fullpod/web/dist
 # image; the throwaway FULLPOD_HOME is discarded.
 RUN FULLPOD_HOME=/tmp/seedhome server/.venv/bin/python -m fullpod_server.prewarm \
  && rm -rf /tmp/seedhome
-# Card index from Scryfall's oracle bulk file (built once here, read-only at runtime).
-RUN url="$(curl -fsS -A 'fullpod/0.1 (+https://github.com/narfman0/fullpod)' https://api.scryfall.com/bulk-data \
+# ---- derived data: one generator per artifact, all of it `preprocess.py` ----
+# Engine card list: bind-mount the unstripped engine stage and run the real
+# derivation (escaped quotes, hidden lists) rather than re-implementing it here.
+RUN --mount=type=bind,from=engine,source=/opt/fullpod/engine/mage-bench,target=/mnt/mage \
+    mkdir -p /opt/fullpod/seed \
+ && FULLPOD_HOME=/tmp/seedhome FULLPOD_MAGE_ROOT=/mnt/mage \
+    server/.venv/bin/python -m fullpod_server.preprocess engine-cards --force \
+      --out /opt/fullpod/seed/xmage-cards.txt
+# Flavor-name aliases (~550 Scryfall printings) and the card index from the
+# oracle bulk: both read-only at runtime, neither committed to the repo.
+RUN FULLPOD_HOME=/tmp/seedhome server/.venv/bin/python -m fullpod_server.preprocess flavor-names --force \
+      --out /opt/fullpod/seed/flavor-names.json \
+ && url="$(curl -fsS -A 'fullpod/0.1 (+https://github.com/narfman0/fullpod)' https://api.scryfall.com/bulk-data \
         | python3 -c 'import json,sys; print(next(d["jsonl_download_uri"] for d in json.load(sys.stdin)["data"] if d["type"]=="oracle_cards"))')" \
  && curl -fsSL -A 'fullpod/0.1 (+https://github.com/narfman0/fullpod)' "$url" -o /tmp/oracle.dl \
  && (gunzip -c /tmp/oracle.dl > /tmp/oracle.jsonl 2>/dev/null || mv /tmp/oracle.dl /tmp/oracle.jsonl) && rm -f /tmp/oracle.dl \
  && wc -l /tmp/oracle.jsonl \
- && FULLPOD_HOME=/tmp/seedhome FULLPOD_ORACLE_JSONL=/tmp/oracle.jsonl FULLPOD_CARD_DB=/opt/fullpod/seed/cards.sqlite3 \
-    server/.venv/bin/python -c 'from fullpod_server.card_data import CardIndex; CardIndex().build(); print("index built")' \
+ && FULLPOD_HOME=/tmp/seedhome FULLPOD_FLAVOR_NAMES=/opt/fullpod/seed/flavor-names.json \
+    server/.venv/bin/python -m fullpod_server.preprocess card-index --force \
+      --oracle /tmp/oracle.jsonl --out /opt/fullpod/seed/cards.sqlite3 \
  && rm -rf /tmp/oracle.jsonl /tmp/seedhome
 ENV FULLPOD_HOME=/data \
     FULLPOD_CARD_DB=/opt/fullpod/seed/cards.sqlite3 \
-    FULLPOD_XMAGE_CARDS=/opt/fullpod/seed/xmage-cards.txt
+    FULLPOD_XMAGE_CARDS=/opt/fullpod/seed/xmage-cards.txt \
+    FULLPOD_FLAVOR_NAMES=/opt/fullpod/seed/flavor-names.json
 EXPOSE 8484
 HEALTHCHECK --interval=30s --timeout=5s --start-period=180s CMD curl -fsS http://127.0.0.1:8484/healthz || exit 1
 CMD ["/opt/fullpod/server/.venv/bin/uvicorn", "fullpod_server.app:app", "--host", "0.0.0.0", "--port", "8484"]

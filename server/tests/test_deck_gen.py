@@ -395,7 +395,7 @@ def test_hidden_mutate_cards_are_not_implemented(tmp_path, monkeypatch):
         "public static final boolean HIDE_MUTATE_CARDS = true;\n"
         'public static final Set<String> MUTATE_CARD_NAMES = new HashSet<>(Arrays.asList(\n"Cubwarden",\n"Gemrazer"\n));\n'
     )
-    monkeypatch.setattr(xc, "MAGE_ROOT", root)
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(root))
     cache = tmp_path / "cards.txt"
     got = xc.implemented_cards(cache)
     assert got == frozenset({"Sol Ring", 'Kongming, "Sleeping Dragon"'})

@@ -38,6 +38,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_MAGE_ROOT` | `<repo>/engine/mage-bench` | the engine checkout (prod image sets it) |
 | `FULLPOD_MAVEN_BIN` | `<repo>/tools/maven/bin` | only needed to build the classpath cache |
 | `FULLPOD_ORACLE_JSONL` | `$FULLPOD_HOME/oracle-cards.jsonl` (dev: `~/workspace/mtg/…`) | Scryfall oracle bulk; read-only input |
+| `FULLPOD_FLAVOR_NAMES` | `$FULLPOD_HOME/flavor-names.json` | flavor-name aliases (`preprocess.py`); read-only input |
 | `FULLPOD_CARD_DB` | `$FULLPOD_HOME/cards.sqlite3` | card index; the image seeds it read-only |
 | `FULLPOD_XMAGE_CARDS` | `$FULLPOD_HOME/xmage-cards.txt` | engine-implemented card list; seeded likewise |
 | `FULLPOD_MTG_DECKS` | `~/workspace/mtg/decks` | dev-box decklists auto-imported at startup |

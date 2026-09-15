@@ -43,8 +43,10 @@ pip install --user uv
 #    engine/patches/mage-bench.patch, syncs its venv, downloads Maven into
 #    tools/maven and builds Java (~6 min first time). Idempotent.
 make engine            # = engine/setup-engine.sh
-# 2. Card data: the server reads ~/workspace/mtg/oracle-cards.jsonl (Scryfall
-#    oracle bulk). Point FULLPOD_ORACLE_JSONL at your own copy if elsewhere.
+# 2. Card data: point FULLPOD_ORACLE_JSONL at your copy of Scryfall's oracle
+#    bulk (the dev box keeps one under ~/workspace/), then build the derived
+#    artifacts — none of them are committed:
+make data              # = python -m fullpod_server.preprocess
 # 3. Your account: sign-in is always required, and this address is the owner.
 #    The first sign-in link is printed in the server log (no mail setup needed);
 #    afterwards flip "Open sign-in" on the Admin page so testers can just type
@@ -68,7 +70,8 @@ make engine   # clone+patch+build the XMage harness (step 1 above); safe to re-r
 make setup    # uv sync + npm install (needs engine/mage-bench cloned for the path dep)
 make server   # build web + run with the XMage engine (steps 1–4 done)
 make dev      # Vite dev server with HMR on the LAN, proxying /api + /ws to :8484
-make test     # server pytest (144 tests, ~7s; no engine checkout needed)
+make data     # derived data: engine card list, flavor-name aliases, card index
+make test     # server pytest (164 tests, ~7s; no engine checkout needed)
 make lint     # ruff check + ruff format --check
 make check    # both — this is exactly what CI runs
 ```
