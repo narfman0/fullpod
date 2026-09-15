@@ -1,0 +1,194 @@
+import { useEffect, useState } from "react";
+import { listDecks, listPrecons, tables, useTable } from "./api";
+import type { DeckSummary, Features, Precon, TableView } from "./types";
+
+/** The table (pod) screen: code to share, seats, your deck + ready, host controls. */
+export function PodTable({
+  code,
+  features,
+  playerName,
+  onPlay,
+  onClose,
+}: {
+  code: string;
+  features: Features;
+  playerName: string;
+  onPlay: (gameId: string, deckId?: string) => void;
+  onClose: () => void;
+}) {
+  const { table, error } = useTable(code);
+  const [decks, setDecks] = useState<DeckSummary[]>([]);
+  const [precons, setPrecons] = useState<Precon[]>([]);
+  const [precon, setPrecon] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
+
+  useEffect(() => {
+    listDecks().then(setDecks).catch(() => {});
+    listPrecons().then(setPrecons).catch(() => {});
+  }, []);
+
+  const me = table?.seats.find((s) => s.you) ?? null;
+  const myDeckId = me?.deck?.kind === "deck" ? me.deck.deck_id : undefined;
+
+  // Not seated yet (opened a shared link): join with the lobby name.
+  useEffect(() => {
+    if (!table || me || table.status !== "open" || busy) return;
+    setBusy("join");
+    tables
+      .join(code, playerName)
+      .catch((e) => setJoinError(String(e)))
+      .finally(() => setBusy(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [table?.table_id, me?.seat]);
+
+  // The host started the game: everyone goes to the board.
+  useEffect(() => {
+    if (table?.status === "playing" && table.game_id) onPlay(table.game_id, myDeckId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [table?.status, table?.game_id]);
+
+  const act = async (what: string, fn: () => Promise<TableView | unknown>) => {
+    setBusy(what);
+    setJoinError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setJoinError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const shareUrl = `${location.origin}/#t/${code}`;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      window.prompt("Share this link:", shareUrl);
+    }
+  };
+
+  if (error) return <main className="lobby"><p className="gen-error">{error}</p><button onClick={onClose}>← Lobby</button></main>;
+  if (!table) return <main className="lobby"><p className="muted">Loading table…</p></main>;
+
+  const humans = table.seats.filter((s) => s.kind === "human");
+  const full = table.seats.length >= table.size;
+
+  return (
+    <main className="lobby pod">
+      <div className="lobby-head">
+        <button className="link" onClick={onClose}>← Lobby</button>
+        <h1>Table <span className="pod-code">{table.code}</span></h1>
+        <p className="muted">
+          Friends join with the code (Play → Join a table) or this link.{" "}
+          <button className="link" onClick={copy}>{copied ? "copied ✓" : "copy link"}</button>
+        </p>
+      </div>
+
+      {joinError && <div className="gen-error">{joinError}</div>}
+      {table.status === "starting" && <div className="engine-pill">Starting the game…</div>}
+
+      <h2 className="decks-title">Seats · {table.seats.length} of {table.size}</h2>
+      <ul className="recent-games">
+        {table.seats.map((s) => (
+          <li key={s.seat} className={`recent-game seat-row ${s.you ? "seat-you" : ""}`}>
+            <div className="recent-main">
+              <div className="recent-seats">
+                {s.name}
+                {s.is_host && <span className="badge">host</span>}
+                {s.you && <span className="badge badge-live">you</span>}
+                {s.kind === "cpu" && <span className="badge">XMage AI</span>}
+                {s.kind === "ai" && <span className="badge">LLM pilot</span>}
+              </div>
+              <div className="recent-meta muted">
+                {s.deck_label ?? (s.kind === "human" ? "no deck yet" : "random precon")}
+                {s.kind === "human" ? (s.ready ? " · ready ✓" : " · not ready") : ""}
+              </div>
+            </div>
+            {table.you_are_host && s.kind !== "human" && table.status === "open" && (
+              <button className="x" title="Remove this seat" onClick={() => act("rm", () => tables.removeSeat(code, s.seat))}>×</button>
+            )}
+          </li>
+        ))}
+        {Array.from({ length: Math.max(0, table.size - table.seats.length) }).map((_, i) => (
+          <li key={`empty-${i}`} className="recent-game seat-row seat-empty muted">open seat</li>
+        ))}
+      </ul>
+
+      {me && table.status === "open" && (
+        <>
+          <h2 className="decks-title">Your deck</h2>
+          <div className="opp-options">
+            <button className={me.deck?.kind === "random" || !me.deck ? "on" : ""} onClick={() => act("deck", () => tables.seat(code, { kind: "random" }, playerName))}>
+              Random precon
+            </button>
+            {decks.map((d) => (
+              <button key={d.deck_id} className={me.deck?.deck_id === d.deck_id ? "on" : ""} onClick={() => act("deck", () => tables.seat(code, { kind: "deck", deck_id: d.deck_id }, playerName))}>
+                {d.name}
+              </button>
+            ))}
+          </div>
+          <div className="gen-box">
+            <input list="pod-precons" placeholder="…or a precon by name" value={precon} onChange={(e) => setPrecon(e.target.value)} />
+            <datalist id="pod-precons">
+              {precons.map((p) => (
+                <option key={p.precon_id} value={p.name} />
+              ))}
+            </datalist>
+            <button
+              disabled={!precons.some((p) => p.name === precon)}
+              onClick={() => {
+                const p = precons.find((x) => x.name === precon);
+                if (p) void act("deck", () => tables.seat(code, { kind: "precon", precon_id: p.precon_id }, playerName));
+              }}
+            >
+              Use precon
+            </button>
+          </div>
+          <div className="lobby-actions">
+            <button className={me.ready ? "" : "primary"} disabled={busy !== null} onClick={() => act("ready", () => tables.ready(code, !me.ready))}>
+              {me.ready ? "Not ready" : "I'm ready"}
+            </button>
+            <button className="ghost" disabled={busy !== null} onClick={() => act("leave", async () => { await tables.leave(code); onClose(); })}>
+              Leave table
+            </button>
+          </div>
+        </>
+      )}
+
+      {table.you_are_host && table.status === "open" && (
+        <>
+          <h2 className="decks-title">Host</h2>
+          <div className="lobby-actions">
+            <span className="muted">Seats:</span>
+            {[2, 3, 4].map((n) => (
+              <button key={n} className={table.size === n ? "on" : ""} disabled={n < table.seats.length} onClick={() => act("size", () => tables.resize(code, n))}>
+                {n}
+              </button>
+            ))}
+          </div>
+          <div className="lobby-actions">
+            <button disabled={full || busy !== null} onClick={() => act("ai", () => tables.addAI(code, true))}>+ XMage AI seat (free)</button>
+            {features.llm && (
+              <button disabled={full || busy !== null} title="Claude Haiku pilot — costs API tokens" onClick={() => act("ai", () => tables.addAI(code, false))}>
+                + LLM pilot seat
+              </button>
+            )}
+          </div>
+          <div className="lobby-actions">
+            <button className="primary" disabled={table.can_start !== null || busy !== null} title={table.can_start ?? "Start the game"} onClick={() => act("start", () => tables.start(code))}>
+              {busy === "start" ? "Starting…" : "Start game"}
+            </button>
+            {table.can_start && <span className="muted">{table.can_start}</span>}
+          </div>
+          {humans.length < 2 && table.seats.length < 2 && <p className="muted">Waiting for a friend to join, or add an AI seat.</p>}
+        </>
+      )}
+      {!table.you_are_host && table.status === "open" && me?.ready && <p className="muted">Ready. Waiting for the host to start…</p>}
+    </main>
+  );
+}

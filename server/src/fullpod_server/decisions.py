@@ -38,6 +38,8 @@ class DecisionOption:
 class DecisionRouter:
     stream: EventStream
     _pending: dict[str, asyncio.Future[str]] = field(default_factory=dict)
+    _seats: dict[str, str] = field(default_factory=dict)
+    _options: dict[str, list[DecisionOption]] = field(default_factory=dict)
 
     async def ask(
         self,
@@ -59,6 +61,8 @@ class DecisionRouter:
         request_id = uuid.uuid4().hex
         future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future
+        self._seats[request_id] = seat
+        self._options[request_id] = list(options)
         await self.stream.append(
             "decision.requested",
             {
@@ -73,6 +77,8 @@ class DecisionRouter:
             choice = await (asyncio.wait_for(future, timeout) if timeout else future)
         finally:
             self._pending.pop(request_id, None)
+            self._seats.pop(request_id, None)
+            self._options.pop(request_id, None)
         label = next((o.label for o in options if o.id == choice), None)
         if label is None and labeler is not None:
             label = labeler(choice)
@@ -85,10 +91,30 @@ class DecisionRouter:
         )
         return choice
 
-    def answer(self, request_id: str, choice: str) -> bool:
-        """Resolve a pending decision. Returns False for unknown/already-answered."""
+    def answer(self, request_id: str, choice: str, seat: str | None = None) -> bool:
+        """Resolve a pending decision. Returns False for unknown/already-answered,
+        or when `seat` is given and the request belongs to another seat."""
         future = self._pending.get(request_id)
         if future is None or future.done():
             return False
+        if seat is not None and self._seats.get(request_id) != seat:
+            return False
         future.set_result(choice)
         return True
+
+    def pending_for(self, seat: str) -> list[str]:
+        return [rid for rid, s in self._seats.items() if s == seat and not self._pending[rid].done()]
+
+    def safe_default(self, request_id: str) -> str | None:
+        """The do-nothing answer for a pending decision: decline/pass/no blocks,
+        else the first option. Used for a seat whose player has dropped."""
+        options = self._options.get(request_id)
+        if not options:
+            return None
+        for o in options:
+            if o.id == "no":
+                return o.id
+        for o in options:
+            if "pass" in o.label.lower() or "decline" in o.label.lower() or "no " in o.label.lower():
+                return o.id
+        return options[0].id

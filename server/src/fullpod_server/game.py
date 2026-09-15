@@ -29,15 +29,61 @@ class Game:
     task: asyncio.Task | None = None
     driver: object | None = None
     owner: str | None = None
+    # seat id -> person id for the human seats, known at creation (before the
+    # driver has emitted game.created) so a websocket can be mapped at once.
+    seat_people_map: dict[str, str | None] = field(default_factory=dict)
+    human_seats: list[str] = field(default_factory=lambda: ["You"])
+    # Seats whose player dropped: seat -> the auto-answer task (cancelled on reconnect).
+    absent: dict[str, asyncio.Task] = field(default_factory=dict)
+    connections: dict[str, int] = field(default_factory=dict)
 
-    def set_full_control(self, on: bool) -> bool:
-        """Live stops toggle; drivers without the setting (demo) ignore it."""
+    def seat_connected(self, seat: str) -> None:
+        self.connections[seat] = self.connections.get(seat, 0) + 1
+        task = self.absent.pop(seat, None)
+        if task is not None:
+            task.cancel()
+
+    def seat_disconnected(self, seat: str, grace: float, label: str | None = None) -> None:
+        """Last socket for a seat closed: after `grace` seconds, answer that seat's
+        decisions with the safe default until it reconnects, so a dropped phone
+        doesn't freeze the table (docs/multiplayer-pods.md)."""
+        self.connections[seat] = max(0, self.connections.get(seat, 0) - 1)
+        if self.connections[seat] > 0 or seat in self.absent:
+            return
+        if self.task is None or self.task.done():
+            return
+        self.absent[seat] = asyncio.create_task(self._auto_answer(seat, grace, label or seat), name=f"absent-{seat}")
+
+    async def _auto_answer(self, seat: str, grace: float, label: str) -> None:
+        await asyncio.sleep(grace)
+        await self.stream.append("engine.message", {"text": f"{label} lost connection — passing for them until they're back"})
+        try:
+            while self.task is not None and not self.task.done():
+                for rid in self.router.pending_for(seat):
+                    choice = self.router.safe_default(rid)
+                    if choice is not None:
+                        self.router.answer(rid, choice, seat=seat)
+                await asyncio.sleep(1.0)
+        finally:
+            self.absent.pop(seat, None)
+
+    def set_full_control(self, on: bool, seat: str | None = None) -> bool:
+        """Live stops toggle (per seat at a table); drivers without the setting (demo) ignore it."""
         if self.driver is None or not hasattr(self.driver, "full_control"):
             return False
-        self.driver.full_control = on  # type: ignore[attr-defined]
+        if seat and hasattr(self.driver, "full_control_by_seat"):
+            self.driver.full_control_by_seat[seat] = on  # type: ignore[attr-defined]
+        else:
+            self.driver.full_control = on  # type: ignore[attr-defined]
         return True
 
+    def seat_people(self) -> dict[str, str | None]:
+        """seat id -> person id for the human seats."""
+        return dict(self.seat_people_map)
+
     async def shutdown(self) -> None:
+        for t in list(self.absent.values()):
+            t.cancel()
         if self.task is not None and not self.task.done():
             self.task.cancel()
             try:
@@ -61,6 +107,8 @@ class GameRegistry:
         ai_decks: list[dict | None] | None = None,
         player_name: str | None = None,
         owner: str | None = None,
+        host_person: str | None = None,
+        guests: list[dict] | None = None,
     ) -> Game:
         game_id = uuid.uuid4().hex[:12]
         game_dir = self.data_dir / game_id
@@ -68,6 +116,8 @@ class GameRegistry:
         stream = EventStream(jsonl_path=game_dir / "events.jsonl")
         router = DecisionRouter(stream=stream)
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
+        game.seat_people_map = {"You": host_person, **{f"P{i}": g.get("person") for i, g in enumerate(guests or [], start=2)}}
+        game.human_seats = list(game.seat_people_map)
 
         if mode == "demo":
             driver = ScriptedDemoGame(stream, router, owner=owner)
@@ -83,9 +133,11 @@ class GameRegistry:
                 human_deck_dck=human_deck_dck,
                 human_deck_name=human_deck_name,
                 card_index=self.cards,
-                ai_decks=list(ai_decks or [None]),
+                ai_decks=list(ai_decks) if ai_decks is not None else [None],
                 player_name=player_name,
                 owner=owner,
+                host_person=host_person,
+                guests=list(guests or []),
                 pool=getattr(self.xmage_server, "pool", None),
             )
         else:

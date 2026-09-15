@@ -97,6 +97,17 @@ class AISeat:
     cpu: bool = False  # XMage's built-in AI: no LLM pilot, no gameplan, no bridge
 
 
+@dataclass
+class HumanSeat:
+    seat: str  # stream seat id: "You" for the host, "P2".. for guests at a table
+    user: str  # engine username (the bridge's login)
+    dck: Path
+    label: str
+    person: str | None = None  # who sits here (account or anon client id)
+    warm_bridge: object | None = None
+    bridge: BridgeClient | None = None
+
+
 def commander_of(deck: dict) -> str | None:
     """Commander name from a deck record's dck lines ("SB: 1 [SET:NUM] Name")."""
     for line in deck.get("cards") or []:
@@ -164,6 +175,12 @@ class XMageGame:
     # Human display name (lobby setting); the seat id stays "You".
     player_name: str | None = None
     owner: str | None = None  # account the game (and its spend) belongs to
+    host_person: str | None = None  # person id of the "You" seat (websocket → seat mapping)
+    # Extra human seats at a table: [{person, name, dck, deck_name}] (docs/multiplayer-pods.md).
+    guests: list[dict] = field(default_factory=list)
+    human_seats: list[HumanSeat] = field(default_factory=list)
+    # Per-seat smart-stops override (None = the game default `full_control`).
+    full_control_by_seat: dict[str, bool] = field(default_factory=dict)
     # Warm pool (pre-started observer + human bridge); None = spawn cold.
     pool: object | None = None
     procs: list[asyncio.subprocess.Process] = field(default_factory=list)
@@ -179,7 +196,7 @@ class XMageGame:
     _started: float = 0.0
 
     async def run(self) -> None:
-        specs_preview = list(self.ai_decks) or [self.ai_deck]
+        specs_preview = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
         needs_key = any(not (d and d.get("cpu")) for d in specs_preview)
         env = _mage_env_with_key(required=needs_key)
         rng = random.Random()
@@ -227,10 +244,17 @@ class XMageGame:
             warm_bridge = await self.pool.acquire_bridge()  # type: ignore[attr-defined]
             self.procs.extend([warm_obs.proc, warm_bridge.proc])
         self.human_user = warm_bridge.username if warm_bridge else f"You-{suffix}"
+        guest_bridges: list = []
+        for _ in self.guests:
+            gb = await self.pool.acquire_bridge() if self.pool is not None else None  # type: ignore[attr-defined]
+            if gb is not None:
+                self.procs.append(gb.proc)
+            guest_bridges.append(gb)
 
         # Seats: the human + 1-3 AIs. Unspecified AI decks are distinct random precons.
-        specs: list[dict | None] = list(self.ai_decks) or [self.ai_deck]
-        assert 1 <= len(specs) <= 3, f"1-3 AI seats, got {len(specs)}"
+        specs: list[dict | None] = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
+        assert 0 <= len(specs) <= 3, f"0-3 AI seats, got {len(specs)}"
+        assert len(specs) + len(self.guests) >= 1, "a game needs at least two seats"
         lookup = getattr(self.card_index, "get", None)
         randoms = _pick_decks(rng, 1 + sum(1 for d in specs if d is None or not d.get("cards")), lookup)
         human_deck = randoms.pop()
@@ -253,13 +277,20 @@ class XMageGame:
                     cpu=cpu,
                 )
             )
-        self.ai_user = self.ai_seats[0].user  # 1v1 alias
+        self.ai_user = self.ai_seats[0].user if self.ai_seats else "AI"  # 1v1 alias
 
         # Display labels: engine usernames -> what people see. The AI is named
         # after its commander; the human after their chosen name.
         human_label = (self.player_name or "").strip()[:24] or HUMAN_SEAT
-        self._display = {self.human_user: human_label, **{a.user: a.label for a in self.ai_seats}}
-        seat_labels = {HUMAN_SEAT: human_label, **{a.seat: a.label for a in self.ai_seats}}
+        guest_seats: list[HumanSeat] = []
+        for i, (g, gb) in enumerate(zip(self.guests, guest_bridges, strict=True), start=2):
+            g_user = gb.username if gb else f"P{i}-{suffix}"
+            g_dck = self.game_dir / f"guest{i}.dck"
+            g_dck.write_text(g["dck"])
+            guest_seats.append(HumanSeat(seat=f"P{i}", user=g_user, dck=g_dck, label=(g.get("name") or f"Player {i}")[:24], person=g.get("person"), warm_bridge=gb))
+        self._display = {self.human_user: human_label, **{h.user: h.label for h in guest_seats}, **{a.user: a.label for a in self.ai_seats}}
+        seat_labels = {HUMAN_SEAT: human_label, **{h.seat: h.label for h in guest_seats}, **{a.seat: a.label for a in self.ai_seats}}
+        seat_people = {HUMAN_SEAT: self.host_person, **{h.seat: h.person for h in guest_seats}}
         # Use the player's chosen deck if provided, else a random precon.
         if self.human_deck_dck:
             human_name = self.human_deck_name or "Your deck"
@@ -271,19 +302,23 @@ class XMageGame:
             human_dck = _write_dck(self.game_dir, human_deck["name"], human_deck["cards"])
             human_strategy = human_deck.get("strategy", "")
 
-        n_players = 1 + len(self.ai_seats)
+        n_players = 1 + len(guest_seats) + len(self.ai_seats)
         await stream.append(
             "game.created",
             {
-                "players": [HUMAN_SEAT, *(a.seat for a in self.ai_seats)],
+                "players": [HUMAN_SEAT, *(h.seat for h in guest_seats), *(a.seat for a in self.ai_seats)],
                 "mode": "xmage",
                 "format": "Commander (1v1)" if n_players == 2 else f"Commander ({n_players} players)",
                 "seat_labels": seat_labels,
                 "display": dict(self._display),
                 "owner": self.owner,
+                "seat_people": seat_people,
+                "human_seats": [HUMAN_SEAT, *(h.seat for h in guest_seats)],
             },
         )
         await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
+        for h, g in zip(guest_seats, self.guests, strict=True):
+            await stream.append("seat.joined", {"deck": g.get("deck_name") or "Their deck", "strategy": ""}, seat=h.seat)
         for a in self.ai_seats:
             await stream.append(
                 "seat.joined",
@@ -306,6 +341,7 @@ class XMageGame:
             {
                 "players": [
                     {"type": "pilot", "name": self.human_user, "deck": str(human_dck)},
+                    *({"type": "pilot", "name": h.user, "deck": str(h.dck)} for h in guest_seats),
                     *({"type": "cpu" if a.cpu else "pilot", "name": a.user, "deck": str(a.dck)} for a in self.ai_seats),
                 ],
                 "gameType": "Commander Free For All",
@@ -328,6 +364,25 @@ class XMageGame:
             join_task = asyncio.create_task(
                 join_bridge.call("join_table", {"deck_path": str(human_dck), "table_id": table_id})
             )
+        guest_joins: list[asyncio.Task] = []
+        for h in guest_seats:
+            if h.warm_bridge is not None:
+                guest_joins.append(asyncio.create_task(BridgeClient(h.warm_bridge.mcp_port).call("join_table", {"deck_path": str(h.dck), "table_id": table_id})))  # type: ignore[attr-defined]
+            else:
+                # Cold path: a bridge JVM per guest, pinned to this table.
+                g_port = free_port(19300 + 10 * len(guest_joins) + 1)
+                g_props = {
+                    "xmage.bridge.server": host,
+                    "xmage.bridge.port": str(port),
+                    "xmage.bridge.mcpPort": str(g_port),
+                    "xmage.bridge.username": h.user,
+                    "xmage.bridge.deck": str(h.dck),
+                    "xmage.bridge.maxInteractionsPerTurn": "500",
+                    **({"xmage.bridge.tableId": table_id} if table_id else {}),
+                }
+                await self._spawn(f"guest-bridge-{h.seat}", java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", g_props, max_heap=HEAP_BRIDGE), MAGE_ROOT / "Mage.Client.Bridge", env)
+                h.bridge = BridgeClient(g_port)
+                guest_joins.append(asyncio.create_task(wait_port(host, g_port, 240)))
 
 
         # AI pilots (each spawns its own bridge JVM via the magebench CLI). Pinned
@@ -377,12 +432,18 @@ class XMageGame:
             await self._spawn("human-bridge", bridge_cmd, MAGE_ROOT / "Mage.Client.Bridge", env)
             await wait_port(host, mcp_port, 240)
             self.bridge = BridgeClient(mcp_port)
+        for h, jt in zip(guest_seats, guest_joins, strict=True):
+            joined = await jt
+            if h.warm_bridge is not None:
+                assert (joined or {}).get("joined"), f"guest bridge {h.seat} failed to join: {joined}"
+                h.bridge = BridgeClient(h.warm_bridge.mcp_port)  # type: ignore[attr-defined]
+        self.human_seats = [HumanSeat(seat=HUMAN_SEAT, user=self.human_user, dck=human_dck, label=human_label, person=self.host_person, bridge=self.bridge), *guest_seats]
 
         tails = [asyncio.create_task(self._tail_engine_events()), *(asyncio.create_task(self._tail_pilot_log(a)) for a in llm_seats)]
         final: dict | None = None
         self._started = started
         try:
-            final = await self._human_loop()
+            final = await self._human_loops()
         finally:
             for t in tails:
                 t.cancel()
@@ -594,49 +655,72 @@ class XMageGame:
                 },
             )
 
-    async def _human_loop(self) -> dict:
-        """Drive the human seat until the game ends; returns the final bridge result."""
-        assert self.bridge is not None
-        result = await self.bridge.call("pass_priority", {})
-        # Startup metric for the always-hot-engine work: created -> first decision.
-        elapsed = asyncio.get_running_loop().time() - self._started
-        await self.stream.append("engine.message", {"text": f"Table ready in {elapsed:.0f}s", "setup_seconds": round(elapsed, 1)})
+    def stops_for(self, seat: str) -> bool:
+        return self.full_control_by_seat.get(seat, self.full_control)
+
+    async def _human_loops(self) -> dict:
+        """One loop per human seat; the game is over when any of them sees it."""
+        tasks = [asyncio.create_task(self._human_loop(h), name=f"seat-{h.seat}") for h in self.human_seats]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            first = next(iter(done))
+            return first.result()
+        finally:
+            for t in tasks:
+                t.cancel()
+            for t in tasks:
+                with contextlib.suppress(BaseException):
+                    await t
+
+    async def _human_loop(self, h: HumanSeat) -> dict:
+        """Drive one human seat until the game ends; returns the final bridge result."""
+        assert h.bridge is not None
+        bridge = h.bridge
+        result = await bridge.call("pass_priority", {})
+        if h.seat == HUMAN_SEAT:
+            # Startup metric for the always-hot-engine work: created -> first decision.
+            elapsed = asyncio.get_running_loop().time() - self._started
+            await self.stream.append("engine.message", {"text": f"Table ready in {elapsed:.0f}s", "setup_seconds": round(elapsed, 1)})
         while True:
             if is_game_over(result):
                 return result
             if not result.get("action_pending"):
-                result = await self.bridge.call("pass_priority", {})
+                result = await bridge.call("pass_priority", {})
                 continue
 
             board = result.get("board")
             if board:
-                await self.stream.append("board.state", {"board": board, "game_seq": result.get("game_seq")})
+                await self.stream.append("board.state", {"board": board, "game_seq": result.get("game_seq")}, seat=h.seat)
             # "Play instants and activated abilities?" with nothing castable:
             # answer it here so the player isn't asked at every step of every
             # turn. The board above still refreshes on each of these stops.
-            if is_empty_priority_window(result) or should_auto_pass(result, self.human_user, self.full_control):
-                result = await self.bridge.call("choose_action", {"choice": "no"})
+            if is_empty_priority_window(result) or should_auto_pass(result, h.user, self.stops_for(h.seat)):
+                result = await bridge.call("choose_action", {"choice": "no"})
                 continue
             choice = await self.router.ask(
-                HUMAN_SEAT,
+                h.seat,
                 summarize_decision(result),
                 options_for(result),
                 meta=decision_meta(result),
                 labeler=label_for_choice,
             )
-            result = await self.bridge.call("choose_action", action_args_for(choice))
+            result = await bridge.call("choose_action", action_args_for(choice))
             if result.get("error"):
                 note = f"Engine rejected that: {result['error']}"
                 if result.get("retryable"):
-                    await self.stream.append("engine.message", {"text": note})
-                    result = await self.bridge.call("get_action_choices", {})
+                    await self.stream.append("engine.message", {"text": note}, seat=h.seat)
+                    result = await bridge.call("get_action_choices", {})
                 else:
-                    await self.stream.append("error", {"message": note})
-                    result = await self.bridge.call("pass_priority", {})
+                    await self.stream.append("error", {"message": note}, seat=h.seat)
+                    result = await bridge.call("pass_priority", {})
 
     async def _cleanup(self) -> None:
         if self.bridge is not None:
             await self.bridge.close()
+        for h in self.human_seats:
+            if h.bridge is not None and h.bridge is not self.bridge:
+                with contextlib.suppress(Exception):
+                    await h.bridge.close()
         for proc in self.procs:
             if proc.returncode is None:
                 try:

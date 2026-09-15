@@ -264,7 +264,22 @@ dollar attributed to a real person.
   auto-logged-in) → allowlist + per-user budget → deploy (Fly task) → invite
   the first 3–5 emails → then the pods task can use the same identities.
 
-## Friends & multiplayer — DESIGNED (2026-09-15), see docs/multiplayer-pods.md
+## Friends & multiplayer — TABLES + N-HUMAN DRIVER DONE (2026-09-15)
+Shipped (`tables.py`, docs/multiplayer-pods.md): `POST /api/tables` (host),
+join by 6-char code or `#t/CODE` link, seat/ready/leave, host adds XMage-AI
+or LLM seats, resizes 2–4, starts; live join page over `/ws/tables/{code}`.
+Driver runs one warm bridge + `_human_loop` per human seat (`HumanSeat`,
+seats "You", "P2"…), per-seat smart stops, `board.state` carries `seat`;
+the game websocket tells the client its seat, forwards other humans'
+boards hands-stripped, turns their decisions into `decision.waiting`
+markers ("Waiting for Bob…"), and only accepts answers for the caller's
+seat. Identity = account when auth is on, else the per-browser anon cookie
+(two phones on the LAN are two seats). Disconnect grace
+(`FULLPOD_DISCONNECT_GRACE_S`, 90 s): a dropped seat's decisions get the
+safe default until it reconnects. Verified with two headless browsers +
+a CPU seat: both saw their own hands, decisions routed per seat.
+Remaining: QR code on the join page, spectator link, hosted play (deploy).
+
 Tables + join codes, one warm bridge + `_human_loop` per human, per-seat
 board streams, seat-mapped websocket. Original notes follow.
 The engine already runs Commander Free-for-All with N seats (the observer's

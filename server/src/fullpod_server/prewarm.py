@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-from pathlib import Path
 
 from fullpod_server.paths import under
 from fullpod_server.xmage_launch import MAGE_ROOT, XMageServer

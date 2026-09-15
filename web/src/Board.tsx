@@ -209,11 +209,18 @@ function FocusBoard({
   );
 }
 
-export function latestBoard(events: GameEvent[]): BoardPlayer[] | null {
+export function latestBoard(events: GameEvent[], seat?: string | null): BoardPlayer[] | null {
+  // Prefer the latest board seen from our own seat (it carries our hand);
+  // fall back to any seat's (hands stripped) so a table renders before our
+  // first priority stop.
+  let any: BoardPlayer[] | null = null;
   for (let i = events.length - 1; i >= 0; i--) {
-    if (events[i].type === "board.state") return events[i].data.board as BoardPlayer[];
+    const e = events[i];
+    if (e.type !== "board.state") continue;
+    if (seat === undefined || e.seat === seat || (e.seat === undefined && seat === "You")) return e.data.board as BoardPlayer[];
+    if (any === null) any = e.data.board as BoardPlayer[];
   }
-  return null;
+  return any;
 }
 
 /**

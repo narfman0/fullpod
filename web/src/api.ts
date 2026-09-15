@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AdminUser, AIDeckSummary, Card, Deck, DeckSummary, GameEvent, GameSummary, Me, Precon, Printing, ServerMessage, ServerStatus, UsageSummary } from "./types";
+import type { AdminUser, AIDeckSummary, Card, Deck, DeckSummary, GameEvent, GameSummary, Me, Precon, Printing, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -131,6 +131,9 @@ export type ConnectionState = "connecting" | "open" | "closed";
 export function useGameSocket(gameId: string | null) {
   const [events, setEvents] = useState<GameEvent[]>([]);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
+  // Which seat this browser plays (null = spectator); the server says on connect.
+  const [mySeat, setMySeat] = useState<string | null | undefined>(undefined);
+  const [humanSeats, setHumanSeats] = useState<string[]>(["You"]);
   const socketRef = useRef<WebSocket | null>(null);
   const lastSeqRef = useRef<number>(-1);
   const finishedRef = useRef(false);
@@ -153,6 +156,11 @@ export function useGameSocket(gameId: string | null) {
       };
       socket.onmessage = (raw) => {
         const msg = JSON.parse(raw.data) as ServerMessage;
+        if (msg.type === "seat") {
+          setMySeat(msg.seat);
+          setHumanSeats(msg.human_seats);
+          return;
+        }
         if (msg.type === "event") {
           lastSeqRef.current = msg.event.seq;
           if (msg.event.type === "game.finished") finishedRef.current = true;
@@ -186,5 +194,56 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "stops", full_control: fullControl }));
   }, []);
 
-  return { events, connection, sendDecision, sendStops };
+  return { events, connection, sendDecision, sendStops, mySeat, humanSeats };
+}
+
+// ---- tables (pods) ----
+const post = (url: string, body?: unknown) =>
+  fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+
+export const tables = {
+  mine: async (): Promise<TableView[]> => (await jsonOrThrow(await fetch("/api/tables"))).tables,
+  create: async (name: string, seats: number): Promise<TableView> => jsonOrThrow(await post("/api/tables", { name, seats })),
+  get: async (code: string): Promise<TableView> => jsonOrThrow(await fetch(`/api/tables/${encodeURIComponent(code)}`)),
+  join: async (code: string, name: string): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/join`, { name })),
+  leave: async (code: string): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/leave`)),
+  seat: async (code: string, deck: unknown, name?: string): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/seat`, { deck, name })),
+  ready: async (code: string, ready: boolean): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/ready`, { ready })),
+  addAI: async (code: string, cpu: boolean, deck?: unknown): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/ai`, { cpu, deck })),
+  removeSeat: async (code: string, seat: string): Promise<TableView> => jsonOrThrow(await fetch(`/api/tables/${encodeURIComponent(code)}/seats/${seat}`, { method: "DELETE" })),
+  resize: async (code: string, size: number): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/size`, { size })),
+  start: async (code: string): Promise<TableView & { game_id: string }> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/start`)),
+};
+
+/** Live table view over the table websocket (falls back to polling if it closes). */
+export function useTable(code: string | null) {
+  const [table, setTable] = useState<TableView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!code) return;
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let poll: ReturnType<typeof setInterval> | null = null;
+    const refresh = () => tables.get(code).then((t) => !disposed && setTable(t)).catch((e) => !disposed && setError(String(e)));
+    void refresh();
+    const connect = () => {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      socket = new WebSocket(`${proto}://${location.host}/ws/tables/${encodeURIComponent(code)}`);
+      socket.onmessage = (raw) => {
+        const msg = JSON.parse(raw.data);
+        if (msg.type === "table") setTable(msg.table);
+      };
+      socket.onclose = () => {
+        if (disposed) return;
+        if (!poll) poll = setInterval(refresh, 3000);
+      };
+    };
+    connect();
+    return () => {
+      disposed = true;
+      socket?.close();
+      if (poll) clearInterval(poll);
+    };
+  }, [code]);
+  return { table, error, refresh: () => code && tables.get(code).then(setTable) };
 }

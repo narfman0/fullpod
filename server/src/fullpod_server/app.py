@@ -60,6 +60,7 @@ from fullpod_server.paths import under
 from fullpod_server.precons import PreconStore
 from fullpod_server.printings import PrintingsCache, resolve_printing_images
 from fullpod_server.sweep import sweep_orphans
+from fullpod_server.tables import TableStore, public_view
 from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
@@ -72,6 +73,9 @@ DEFAULT_MODE = os.environ.get("FULLPOD_GAME_MODE", "xmage")
 # Start the shared XMage engine daemon on boot unless explicitly disabled
 # (demo-only / test runs set FULLPOD_START_ENGINE=0).
 START_ENGINE = os.environ.get("FULLPOD_START_ENGINE", "1") != "0"
+# A seat whose last websocket dropped gets its decisions auto-passed after this
+# many seconds, until it reconnects (tables: a dropped phone can't freeze the pod).
+DISCONNECT_GRACE_S = float(os.environ.get("FULLPOD_DISCONNECT_GRACE_S", "90"))
 
 
 def create_app() -> FastAPI:
@@ -84,6 +88,7 @@ def create_app() -> FastAPI:
     users = UserStore()
     allowlist = Allowlist()
     links = MagicLinks()
+    tables = TableStore()
     registry.cards = cards
 
     @asynccontextmanager
@@ -503,13 +508,29 @@ def create_app() -> FastAPI:
             ai_decks=ai_decks,
             player_name=cfg["player_name"] or (ident.name or None),
             owner=ident.user_id,
+            host_person=_person(ident),
         )
         return JSONResponse(
             {"game_id": game.game_id, "mode": mode, "ai_decks": [(d or {}).get("name") for d in ai_decks]}
         )
 
+    def _person(ident: Identity) -> str:
+        """Who is sitting: the account when auth is on, else the per-browser client id
+        (so two phones on the LAN are two people at a table)."""
+        return ident.user_id if auth_enabled() else (ident.client_id or ident.user_id)
+
+    def _my_seat(game, ident: Identity) -> str | None:
+        people = game.seat_people()
+        me = _person(ident)
+        for seat, person in people.items():
+            if person and person == me:
+                return seat
+        if not any(people.values()) and game.owner in (None, ident.user_id):
+            return "You"  # demo / legacy games: the owner is the human
+        return None
+
     def _may_touch(game, ident: Identity) -> bool:
-        return ident.is_owner or game.owner in (None, ident.user_id)
+        return ident.is_owner or game.owner in (None, ident.user_id) or _my_seat(game, ident) is not None
 
     @app.delete("/api/games/{game_id}")
     async def abort_game(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
@@ -519,6 +540,192 @@ def create_app() -> FastAPI:
             raise HTTPException(404, "unknown game")
         await registry.abort(game_id)
         return JSONResponse({"aborted": game_id})
+
+    # ---- Tables (pods): host, join by code, ready up, start ----
+    def _table_or_404(code: str) -> dict:
+        t = tables.by_code(code)
+        if t is None:
+            raise HTTPException(404, "no open table with that code")
+        return t
+
+    def _table_response(t: dict, ident: Identity) -> JSONResponse:
+        return JSONResponse(public_view(t, _person(ident)))
+
+    def _mutate(fn, *args):
+        try:
+            return fn(*args)
+        except AssertionError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/tables")
+    async def my_tables(ident: Identity = Depends(identity)) -> JSONResponse:
+        me = _person(ident)
+        return JSONResponse({"tables": [public_view(t, me) for t in tables.open_for(me)]})
+
+    @app.post("/api/tables")
+    async def create_table(payload: dict | None = None, ident: Identity = Depends(identity)) -> JSONResponse:
+        payload = payload or {}
+        name = str(payload.get("name") or ident.name or "Host")[:24]
+        t = tables.create(_person(ident), name, int(payload.get("seats") or 2))
+        return _table_response(t, ident)
+
+    @app.get("/api/tables/{code}")
+    async def get_table(code: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        return _table_response(_table_or_404(code), ident)
+
+    @app.post("/api/tables/{code}/join")
+    async def join_table(code: str, payload: dict | None = None, ident: Identity = Depends(identity)) -> JSONResponse:
+        payload = payload or {}
+        name = str(payload.get("name") or ident.name or "")[:24]
+        return _table_response(_mutate(tables.join, _table_or_404(code), _person(ident), name), ident)
+
+    @app.post("/api/tables/{code}/leave")
+    async def leave_table(code: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        return _table_response(_mutate(tables.leave, _table_or_404(code), _person(ident)), ident)
+
+    @app.post("/api/tables/{code}/seat")
+    async def table_seat(code: str, payload: dict, ident: Identity = Depends(identity)) -> JSONResponse:
+        """Pick your deck: {deck: {kind: deck|precon|random, deck_id|precon_id}, name?}."""
+        deck = payload.get("deck")
+        if deck:
+            deck = _resolve_seat_deck(dict(deck), ident)
+        return _table_response(_mutate(tables.set_deck, _table_or_404(code), _person(ident), deck, payload.get("name")), ident)
+
+    @app.post("/api/tables/{code}/ready")
+    async def table_ready(code: str, payload: dict | None = None, ident: Identity = Depends(identity)) -> JSONResponse:
+        ready = bool((payload or {}).get("ready", True))
+        return _table_response(_mutate(tables.set_ready, _table_or_404(code), _person(ident), ready), ident)
+
+    @app.post("/api/tables/{code}/ai")
+    async def table_add_ai(code: str, payload: dict | None = None, ident: Identity = Depends(identity)) -> JSONResponse:
+        payload = payload or {}
+        cpu = bool(payload.get("cpu", not llm_enabled())) or not llm_enabled()
+        deck = payload.get("deck")
+        if deck:
+            deck = {"kind": deck.get("kind", "random"), "precon_id": deck.get("precon_id"), "ai_deck_id": deck.get("ai_deck_id"), "bracket": deck.get("bracket"), "label": deck.get("label") or "AI deck"}
+        return _table_response(_mutate(tables.add_ai, _table_or_404(code), _person(ident), cpu, deck), ident)
+
+    @app.delete("/api/tables/{code}/seats/{seat_id}")
+    async def table_remove_seat(code: str, seat_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        return _table_response(_mutate(tables.remove_seat, _table_or_404(code), _person(ident), seat_id), ident)
+
+    @app.post("/api/tables/{code}/size")
+    async def table_resize(code: str, payload: dict, ident: Identity = Depends(identity)) -> JSONResponse:
+        return _table_response(_mutate(tables.resize, _table_or_404(code), _person(ident), int(payload.get("size") or 2)), ident)
+
+    def _resolve_seat_deck(deck: dict, ident: Identity) -> dict:
+        """A table seat's deck choice, validated for ownership; keeps a label for the join page."""
+        kind = deck.get("kind") or ("deck" if deck.get("deck_id") else "precon" if deck.get("precon_id") else "random")
+        if kind == "deck":
+            d = _own_deck(str(deck["deck_id"]), ident)
+            return {"kind": "deck", "deck_id": d.deck_id, "label": d.name}
+        if kind == "precon":
+            p = precons.get(str(deck["precon_id"]), cards.get)
+            if p is None:
+                raise HTTPException(404, "precon not found")
+            return {"kind": "precon", "precon_id": deck["precon_id"], "label": p["name"]}
+        return {"kind": "random", "label": "Random precon"}
+
+    def _dck_for_human(deck: dict | None, rng: random.Random) -> tuple[str | None, str | None]:
+        """(dck text, deck name) for a human seat; None = the driver picks a random precon."""
+        if not deck or deck.get("kind") == "random":
+            return None, None
+        if deck.get("kind") == "deck":
+            d = decks.get(deck["deck_id"])
+            if d is None:
+                raise HTTPException(404, "deck not found")
+            return to_dck(d, cards), d.name
+        p = precons.get(deck["precon_id"], cards.get)
+        if p is None:
+            raise HTTPException(404, "precon not found")
+        return "\n".join(p["cards"]) + "\n", p["name"]
+
+    @app.post("/api/tables/{code}/start")
+    async def start_table(code: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        t = _table_or_404(code)
+        if t["host"] != _person(ident):
+            raise HTTPException(403, "only the host starts the game")
+        why = tables.can_start(t)
+        if why:
+            raise HTTPException(409, why)
+        humans = [s for s in t["seats"] if s["kind"] == "human"]
+        ai_seats = [s for s in t["seats"] if s["kind"] != "human"]
+        if any(s["kind"] == "ai" for s in ai_seats):
+            _check_budget(ident)
+        elif maintenance():
+            raise HTTPException(503, "Full Pod is in maintenance mode — back soon")
+        rng = random.Random()
+        host_seat = next(s for s in humans if s["person"] == t["host"])
+        host_dck, host_deck_name = _dck_for_human(host_seat.get("deck"), rng)
+        guests = []
+        for s in humans:
+            if s is host_seat:
+                continue
+            dck, name = _dck_for_human(s.get("deck"), rng)
+            if dck is None:
+                # Random precon for a guest: pick now so the driver's own random
+                # pick (host + AI seats) can't collide with it.
+                p = precons.get(rng.choice(precons.ids()), cards.get)
+                dck, name = "\n".join(p["cards"]) + "\n", p["name"]
+            guests.append({"person": s["person"], "name": s["name"], "dck": dck, "deck_name": name})
+        ai_decks: list[dict | None] = []
+        for s in ai_seats:
+            d = s.get("deck") or {}
+            deck: dict | None = None
+            if d.get("precon_id"):
+                deck = precons.get(d["precon_id"], cards.get)
+            elif d.get("ai_deck_id"):
+                rec = ai_decks_store.get(d["ai_deck_id"])
+                deck = as_engine_deck(rec) if rec else None
+            elif d.get("bracket"):
+                rec = ai_decks_store.random_for_bracket(int(d["bracket"]), rng)
+                deck = as_engine_deck(rec) if rec else None
+            if s["kind"] == "cpu" or not llm_enabled():
+                deck = {**(deck or {}), "cpu": True}
+            ai_decks.append(deck)
+        if not ai_decks and len(humans) < 2:
+            raise HTTPException(409, "need at least two seats")
+        tables.mark_starting(t)
+        try:
+            game = registry.create(
+                mode=DEFAULT_MODE,
+                human_deck_dck=host_dck,
+                human_deck_name=host_deck_name,
+                ai_decks=ai_decks,
+                player_name=host_seat["name"],
+                owner=ident.user_id,
+                host_person=t["host"],
+                guests=guests,
+            )
+        except Exception:
+            tables.reopen(t)
+            raise
+        tables.mark_playing(t, game.game_id)
+        return JSONResponse({"game_id": game.game_id, **public_view(t, _person(ident))})
+
+    @app.websocket("/ws/tables/{code}")
+    async def table_socket(ws: WebSocket, code: str) -> None:
+        """Live table view for the join page: pushes the public view on every change."""
+        t = tables.by_code(code)
+        ident = _identity_from_cookies(ws.cookies)
+        if t is None or ident is None:
+            await ws.close(code=4004, reason="unknown table")
+            return
+        await ws.accept()
+        me = _person(ident)
+        q = tables.hub.subscribe(t["table_id"])
+        try:
+            await ws.send_text(json.dumps({"type": "table", "table": public_view(t, me)}))
+            while True:
+                doc = await q.get()
+                full = tables.get(t["table_id"]) or t
+                await ws.send_text(json.dumps({"type": "table", "table": public_view(full, me)}))
+                if full.get("status") in ("playing", "done"):
+                    break
+        except WebSocketDisconnect:
+            pass
+        finally:
+            tables.hub.unsubscribe(t["table_id"], q)
 
     @app.websocket("/ws/games/{game_id}")
     async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
@@ -534,10 +741,37 @@ def create_app() -> FastAPI:
             await ws.close(code=4403, reason="not your game")
             return
         await ws.accept()
+        my_seat = _my_seat(game, ident)
+        human_seats: list[str] = list(game.human_seats)
+        # Tell the client which seat it is (None = spectator); the client keys
+        # its hand/decisions off this instead of assuming "You".
+        await ws.send_text(json.dumps({"type": "seat", "seat": my_seat, "human_seats": human_seats}))
+        if my_seat is not None:
+            game.seat_connected(my_seat)
+
+        def visible(event) -> dict | None:
+            """Per-seat privacy: your own board (with your hand) and your own
+            decisions; other humans' boards are dropped (spectators get the
+            first human's board with hands stripped) and their decisions become
+            a 'waiting for <seat>' marker."""
+            d = event.to_dict()
+            if event.seat is None or event.seat == my_seat or event.seat not in human_seats:
+                return d
+            if event.type == "board.state":
+                # Another human's view: keep it (the table state is public) but
+                # strip hands and the is_you flag; the client prefers its own
+                # seat's boards and uses these only until one arrives.
+                board = [{**p, "hand": [], "is_you": False} for p in (event.data.get("board") or [])]
+                return {**d, "data": {**event.data, "board": board}}
+            if event.type == "decision.requested":
+                return {**d, "type": "decision.waiting", "data": {"seat": event.seat, "kind": event.data.get("kind"), "request_id": event.data.get("request_id")}}
+            return d
 
         async def pump_events() -> None:
             async for event in game.stream.subscribe(since_seq=since):
-                await ws.send_text(json.dumps({"type": "event", "event": event.to_dict()}))
+                out = visible(event)
+                if out is not None:
+                    await ws.send_text(json.dumps({"type": "event", "event": out}))
 
         pump = asyncio.create_task(pump_events())
         try:
@@ -545,13 +779,13 @@ def create_app() -> FastAPI:
                 raw = await ws.receive_text()
                 msg = json.loads(raw)
                 if msg.get("type") == "decision":
-                    ok = game.router.answer(str(msg["request_id"]), str(msg["choice"]))
+                    ok = my_seat is not None and game.router.answer(str(msg["request_id"]), str(msg["choice"]), seat=my_seat)
                     if not ok:
                         await ws.send_text(
-                            json.dumps({"type": "error", "message": "decision already answered or unknown"})
+                            json.dumps({"type": "error", "message": "decision already answered, unknown, or not yours"})
                         )
                 elif msg.get("type") == "stops":
-                    applied = game.set_full_control(bool(msg.get("full_control")))
+                    applied = my_seat is not None and game.set_full_control(bool(msg.get("full_control")), seat=my_seat)
                     await ws.send_text(json.dumps({"type": "stops", "full_control": bool(msg.get("full_control")), "applied": applied}))
                 else:
                     await ws.send_text(json.dumps({"type": "error", "message": f"unknown message type: {msg.get('type')}"}))
@@ -561,6 +795,9 @@ def create_app() -> FastAPI:
             pump.cancel()
             with contextlib.suppress(BaseException):
                 await pump
+            if my_seat is not None:
+                label = next((e.data.get("seat_labels", {}).get(my_seat) for e in game.stream.snapshot() if e.type == "game.created"), None)
+                game.seat_disconnected(my_seat, DISCONNECT_GRACE_S, label)
 
     if WEB_DIST.exists():
         app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="web")

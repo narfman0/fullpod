@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck } from "./api";
+import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck, tables } from "./api";
 import type { GameSetup } from "./NewGame";
-import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, Precon, ServerStatus, UsageSummary } from "./types";
+import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, Precon, ServerStatus, TableView, UsageSummary } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
@@ -57,6 +57,7 @@ export function Lobby({
   me = null,
   onAdmin,
   onLogout,
+  onTable,
   playerName,
   setPlayerName,
   onNewGame,
@@ -67,6 +68,7 @@ export function Lobby({
   me?: Me | null;
   onAdmin?: () => void;
   onLogout?: () => void;
+  onTable?: (code: string) => void;
   playerName: string;
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
@@ -80,6 +82,9 @@ export function Lobby({
   const [games, setGames] = useState<GameSummary[]>([]);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
+  const [myTables, setMyTables] = useState<TableView[]>([]);
+  const [joinCode, setJoinCode] = useState("");
+  const [tableError, setTableError] = useState<string | null>(null);
   const llm = features.llm;
   const [preconFilter, setPreconFilter] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -125,6 +130,7 @@ export function Lobby({
       listGames().then(setGames).catch(() => {}),
       llm ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
       getStatus().then(setStatus).catch(() => {}),
+      tables.mine().then(setMyTables).catch(() => {}),
     ]);
   useEffect(() => {
     void refresh();
@@ -218,6 +224,50 @@ export function Lobby({
               <button className="ghost" title="You (random precon) vs a random precon" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Quick game</button>
             )}
           </div>
+
+          <h2 className="decks-title">Play with friends</h2>
+          <div className="lobby-actions pod-actions">
+            <button
+              onClick={async () => {
+                try {
+                  const t = await tables.create(playerName, 2);
+                  onTable?.(t.code);
+                } catch (e) {
+                  setTableError(String(e));
+                }
+              }}
+            >
+              Host a table
+            </button>
+            <form
+              className="join-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const code = joinCode.trim().toUpperCase();
+                if (code.length !== 6) return;
+                try {
+                  await tables.join(code, playerName);
+                  onTable?.(code);
+                } catch (err) {
+                  setTableError(String(err));
+                }
+              }}
+            >
+              <input className="code-input" placeholder="CODE" maxLength={6} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} />
+              <button disabled={joinCode.trim().length !== 6}>Join a table</button>
+            </form>
+            {tableError && <span className="gen-error">{tableError}</span>}
+          </div>
+          {myTables.length > 0 && (
+            <ul className="recent-games">
+              {myTables.map((t) => (
+                <li key={t.table_id} className="recent-game status-live" onClick={() => onTable?.(t.code)} style={{ cursor: "pointer" }}>
+                  <div className="recent-seats">Table {t.code} <span className="badge badge-live">{t.status}</span></div>
+                  <div className="recent-meta muted">{t.seats.map((s) => s.name).join(", ")} · {t.seats.length} of {t.size} seats</div>
+                </li>
+              ))}
+            </ul>
+          )}
 
           <h2 className="decks-title">Recent games</h2>
           {games.length === 0 && <p className="muted">No games yet — ▶ New game picks your deck and opponents.</p>}

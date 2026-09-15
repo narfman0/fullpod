@@ -12,6 +12,8 @@ def _recv_until(ws, event_type: str, limit: int = 50) -> dict:
     """Receive events until one of event_type arrives; return its event dict."""
     for _ in range(limit):
         msg = json.loads(ws.receive_text())
+        if msg["type"] == "seat":
+            continue  # the hello that names the caller's seat
         assert msg["type"] == "event", msg
         if msg["event"]["type"] == event_type:
             return msg["event"]
@@ -56,6 +58,7 @@ def test_reconnect_catches_up_from_since(tmp_path, monkeypatch):
 
         # Reconnect with since=last_seq: first event replayed is the request itself.
         with client.websocket_connect(f"/ws/games/{game_id}?since={last_seq}") as ws:
+            assert json.loads(ws.receive_text())["type"] == "seat"
             msg = json.loads(ws.receive_text())
             assert msg["event"]["seq"] == last_seq
             assert msg["event"]["type"] == "decision.requested"
@@ -138,3 +141,40 @@ def test_set_full_control_reaches_a_driver_with_the_setting():
     g = Game(game_id="x", stream=None, router=None, driver=SimpleNamespace(full_control=False))  # type: ignore[arg-type]
     assert g.set_full_control(True) is True
     assert g.driver.full_control is True  # type: ignore[attr-defined]
+
+
+def test_dropped_seat_is_auto_answered_after_grace(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.DISCONNECT_GRACE_S", 0.2)
+    app = create_app()
+    with TestClient(app) as client:
+        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        game = app.state.registry.get(game_id)
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            req = _recv_until(ws, "decision.requested")
+            assert game.connections.get("You") == 1
+        # The socket closed with a decision pending: the server notices…
+        for _ in range(100):
+            if game.connections.get("You") == 0:
+                break
+            time.sleep(0.02)
+        assert game.connections.get("You") == 0 and "You" in game.absent
+        # …and after the grace answers it for us (the demo's mulligan → "No").
+        for _ in range(100):
+            if any(e.type == "decision.taken" for e in game.stream.snapshot()):
+                break
+            time.sleep(0.05)
+        taken = next(e for e in game.stream.snapshot() if e.type == "decision.taken")
+        assert taken.data["request_id"] == req["data"]["request_id"]
+        assert any("lost connection" in str(e.data.get("text")) for e in game.stream.snapshot() if e.type == "engine.message")
+        # Reconnecting cancels the watcher.
+        with client.websocket_connect(f"/ws/games/{game_id}?since=0") as ws:
+            _recv_until(ws, "decision.taken", limit=200)
+            for _ in range(100):
+                if "You" not in game.absent:
+                    break
+                time.sleep(0.02)
+            assert "You" not in game.absent
+        client.delete(f"/api/games/{game_id}")

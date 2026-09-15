@@ -70,12 +70,14 @@ COPY --from=web /w/dist /opt/fullpod/web/dist
 RUN FULLPOD_HOME=/tmp/seedhome FULLPOD_WARM_POOL=0 server/.venv/bin/python -m fullpod_server.prewarm \
  && rm -rf /tmp/seedhome
 # Card index from Scryfall's oracle bulk file (built once here, read-only at runtime).
-RUN url="$(curl -fsS https://api.scryfall.com/bulk-data | python3 -c 'import json,sys; print(next(d["download_uri"] for d in json.load(sys.stdin)["data"] if d["type"]=="oracle_cards"))')" \
- && curl -fsSL "$url" -o /tmp/oracle.json \
- && python3 -c 'import json; cards=json.load(open("/tmp/oracle.json")); open("/tmp/oracle.jsonl","w").writelines(json.dumps(c)+"\n" for c in cards); print(len(cards), "cards")' \
+RUN url="$(curl -fsS -A 'fullpod/0.1 (+https://github.com/narfman0/fullpod)' https://api.scryfall.com/bulk-data \
+        | python3 -c 'import json,sys; print(next(d["jsonl_download_uri"] for d in json.load(sys.stdin)["data"] if d["type"]=="oracle_cards"))')" \
+ && curl -fsSL -A 'fullpod/0.1 (+https://github.com/narfman0/fullpod)' "$url" -o /tmp/oracle.dl \
+ && (gunzip -c /tmp/oracle.dl > /tmp/oracle.jsonl 2>/dev/null || mv /tmp/oracle.dl /tmp/oracle.jsonl) && rm -f /tmp/oracle.dl \
+ && wc -l /tmp/oracle.jsonl \
  && FULLPOD_HOME=/tmp/seedhome FULLPOD_ORACLE_JSONL=/tmp/oracle.jsonl FULLPOD_CARD_DB=/opt/fullpod/seed/cards.sqlite3 \
     server/.venv/bin/python -c 'from fullpod_server.card_data import CardIndex; CardIndex().build(); print("index built")' \
- && rm -rf /tmp/oracle.json /tmp/oracle.jsonl /tmp/seedhome
+ && rm -rf /tmp/oracle.jsonl /tmp/seedhome
 ENV FULLPOD_HOME=/data \
     FULLPOD_CARD_DB=/opt/fullpod/seed/cards.sqlite3 \
     FULLPOD_XMAGE_CARDS=/opt/fullpod/seed/xmage-cards.txt \

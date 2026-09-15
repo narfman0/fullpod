@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { abortGame, createGame, getMe, getStatus, logout, renameMe } from "./api";
 import { Admin } from "./Admin";
 import { Login } from "./Login";
+import { PodTable } from "./PodTable";
 import type { Features, Me } from "./types";
 import { NewGame, setupToConfig, type GameSetup } from "./NewGame";
 import { Deckbuilder } from "./Deckbuilder";
@@ -11,6 +12,7 @@ import { Lobby } from "./Lobby";
 type View =
   | { screen: "lobby" }
   | { screen: "admin" }
+  | { screen: "table"; code: string }
   | { screen: "deckbuilder"; deckId: string | null }
   | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
 
@@ -30,6 +32,13 @@ export default function App() {
       .then((m) => setMe(m ?? false))
       .catch(() => setMe(false));
     if (window.location.hash.startsWith("#admin")) setView({ screen: "admin" });
+    const openFromHash = () => {
+      const t = window.location.hash.match(/^#t\/([A-Za-z0-9]{6})/);
+      if (t) setView({ screen: "table", code: t[1].toUpperCase() });
+    };
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
   }, []);
   // With accounts on, the display name lives on the account, not the browser.
   useEffect(() => {
@@ -70,6 +79,18 @@ export default function App() {
     return <Login error={err} />;
   }
 
+  if (view.screen === "table") {
+    return (
+      <PodTable
+        code={view.code}
+        features={features}
+        playerName={playerName}
+        onPlay={(gameId, deckId) => setView({ screen: "game", gameId, deckId })}
+        onClose={() => { window.location.hash = "#play"; setView({ screen: "lobby" }); }}
+      />
+    );
+  }
+
   if (view.screen === "admin") {
     return <Admin onClose={() => { window.location.hash = "#play"; setView({ screen: "lobby" }); }} />;
   }
@@ -104,6 +125,7 @@ export default function App() {
         features={features}
         me={me || null}
         onAdmin={() => { window.location.hash = "#admin"; setView({ screen: "admin" }); }}
+        onTable={(code) => { window.location.hash = `#t/${code}`; setView({ screen: "table", code }); }}
         onLogout={async () => { await logout(); setMe(false); }}
         playerName={playerName}
         setPlayerName={savePlayerName}

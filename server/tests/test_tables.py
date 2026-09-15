@@ -1,0 +1,124 @@
+"""Tables: model + HTTP flow with two people (two anon cookies) and a CPU seat."""
+
+import json
+
+import pytest
+from starlette.testclient import TestClient
+
+from fullpod_server.storage import SqliteStore
+from fullpod_server.tables import TableStore, public_view
+
+CARDS = [
+    {"oracle_id": "o1", "name": "Sol Ring", "layout": "normal", "cmc": 1, "type_line": "Artifact",
+     "color_identity": [], "legalities": {"commander": "legal"}, "image_uris": {"normal": "img/sol"}},
+]
+
+
+def test_table_model(tmp_path):
+    ts = TableStore(SqliteStore(tmp_path / "db.sqlite3"))
+    t = ts.create("alice", "Alice", seats=3)
+    assert len(t["code"]) == 6 and t["seats"][0]["seat"] == "P1" and t["status"] == "open"
+    assert ts.can_start(t) == "need at least two seats"
+    t = ts.join(t, "bob", "Bob")
+    t = ts.join(t, "bob", "Bob")  # idempotent
+    assert [s["seat"] for s in t["seats"]] == ["P1", "P2"]
+    assert ts.can_start(t) == "everyone must be ready"
+    t = ts.set_deck(t, "bob", {"kind": "random", "label": "Random precon"})
+    t = ts.set_ready(t, "bob", True)
+    t = ts.set_ready(t, "alice", True)
+    assert ts.can_start(t) is None
+    t = ts.add_ai(t, "alice", True, None)
+    assert t["seats"][2]["kind"] == "cpu" and t["seats"][2]["ready"]
+    with pytest.raises(AssertionError):
+        ts.add_ai(t, "alice", True, None)  # full (size 3)
+    with pytest.raises(AssertionError):
+        ts.add_ai(t, "bob", True, None)  # not host
+    v = public_view(t, "bob")
+    assert v["seats"][1]["you"] and v["seats"][0]["is_host"] and v["seats"][1]["deck_label"] == "Random precon"
+    assert v["seats"][0]["deck"] is None  # others' deck choices stay private
+    assert not v["you_are_host"] and public_view(t, "alice")["you_are_host"]
+    t = ts.remove_seat(t, "alice", "P3")
+    assert len(t["seats"]) == 2
+    assert ts.by_code(t["code"].lower())["table_id"] == t["table_id"]
+    assert [x["table_id"] for x in ts.open_for("bob")] == [t["table_id"]]
+    t = ts.leave(t, "alice")  # host leaves → bob hosts, seats renumbered
+    assert t["host"] == "bob" and t["seats"][0]["seat"] == "P1"
+    t = ts.leave(t, "bob")
+    assert t["status"] == "done" and ts.by_code(t["code"]) is None
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    oracle = tmp_path / "oracle.jsonl"
+    oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
+    monkeypatch.setenv("FULLPOD_ORACLE_JSONL", str(oracle))
+    monkeypatch.setenv("FULLPOD_CARD_DB", str(tmp_path / "cards.sqlite3"))
+    monkeypatch.setenv("FULLPOD_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'home' / 'fullpod.sqlite3'}")
+    monkeypatch.setenv("FULLPOD_MTG_DECKS", str(tmp_path / "none"))
+    monkeypatch.setenv("FULLPOD_SECRET", "test-secret")
+    monkeypatch.setenv("FULLPOD_GAME_MODE", "demo")
+    from fullpod_server.auth import reset_secret_cache
+
+    reset_secret_cache()
+    import importlib
+
+    import fullpod_server.card_data as cd
+    import fullpod_server.decks as dk
+
+    importlib.reload(cd)
+    importlib.reload(dk)
+    import fullpod_server.app as appmod
+
+    importlib.reload(appmod)
+    with TestClient(appmod.create_app()) as c:
+        yield c
+    reset_secret_cache()
+
+
+def test_table_http_flow_two_people(client):
+    # Person A (host): the anon cookie is minted by /api/me.
+    a = client.get("/api/me").json()
+    a_cookies = dict(client.cookies)
+    t = client.post("/api/tables", json={"name": "Alice", "seats": 3}).json()
+    code = t["code"]
+    assert t["you_are_host"] and t["seats"][0]["name"] == "Alice"
+    assert client.get("/api/tables").json()["tables"][0]["code"] == code
+
+    # Person B on another browser.
+    client.cookies.clear()
+    b = client.get("/api/me").json()
+    assert b["client_id"] != a["client_id"]
+    v = client.post(f"/api/tables/{code}/join", json={"name": "Bob"}).json()
+    assert [s["name"] for s in v["seats"]] == ["Alice", "Bob"] and v["seats"][1]["you"] and not v["you_are_host"]
+    assert client.post(f"/api/tables/{code}/start").status_code == 403  # not host
+    assert client.post(f"/api/tables/{code}/ai", json={"cpu": True}).status_code == 409  # not host
+    v = client.post(f"/api/tables/{code}/seat", json={"deck": {"kind": "random"}}).json()
+    assert v["seats"][1]["deck_label"] == "Random precon"
+    v = client.post(f"/api/tables/{code}/ready", json={"ready": True}).json()
+    assert v["seats"][1]["ready"]
+    b_cookies = dict(client.cookies)
+
+    # Back to A: add a CPU seat, ready up, start (demo mode → a demo game with 2 human seats).
+    client.cookies.clear()
+    client.cookies.update(a_cookies)
+    v = client.post(f"/api/tables/{code}/ai", json={"cpu": True}).json()
+    assert v["seats"][2]["kind"] == "cpu" and v["can_start"] == "everyone must be ready"
+    assert client.post(f"/api/tables/{code}/start").status_code == 409
+    client.post(f"/api/tables/{code}/ready", json={"ready": True})
+    started = client.post(f"/api/tables/{code}/start").json()
+    assert started["status"] == "playing" and started["game_id"]
+    assert client.get(f"/api/tables/{code}").status_code == 200
+    # unknown code
+    assert client.get("/api/tables/ZZZZZZ").status_code == 404
+
+    # Both people can open the game socket; B is not the owner but sits at the table.
+    with client.websocket_connect(f"/ws/games/{started['game_id']}") as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "seat"
+    client.cookies.clear()
+    client.cookies.update(b_cookies)
+    with client.websocket_connect(f"/ws/games/{started['game_id']}") as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "seat"
+    client.delete(f"/api/games/{started['game_id']}")

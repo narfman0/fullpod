@@ -41,7 +41,33 @@ export interface DecisionRequest {
   stack?: string[];
 }
 
-export type ServerMessage = { type: "event"; event: GameEvent } | { type: "error"; message: string };
+export type ServerMessage =
+  | { type: "event"; event: GameEvent }
+  | { type: "error"; message: string }
+  | { type: "seat"; seat: string | null; human_seats: string[] }
+  | { type: "stops"; full_control: boolean; applied: boolean };
+
+/** A table (pod) as the join page sees it. */
+export interface TableSeat {
+  seat: string;
+  kind: "human" | "ai" | "cpu";
+  name: string;
+  ready: boolean;
+  is_host: boolean;
+  you: boolean;
+  deck_label: string | null;
+  deck: { kind: string; deck_id?: string; precon_id?: string; label?: string } | null;
+}
+export interface TableView {
+  table_id: string;
+  code: string;
+  status: "open" | "starting" | "playing" | "done";
+  size: number;
+  seats: TableSeat[];
+  game_id: string | null;
+  you_are_host: boolean;
+  can_start: string | null;
+}
 
 export interface Card {
   oracle_id: string;

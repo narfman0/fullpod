@@ -48,7 +48,10 @@ function prettyContext(ctx: string | undefined, youName: string | undefined): st
 const ON_BOARD = new Set(["priority", "attackers", "blockers", "target", "mana"]);
 
 export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: string; onExit: () => void }) {
-  const { events, connection, sendDecision, sendStops } = useGameSocket(gameId);
+  const { events, connection, sendDecision, sendStops, mySeat, humanSeats } = useGameSocket(gameId);
+  // Until the server names our seat, assume the classic single-human seat.
+  const seat = mySeat === undefined ? "You" : mySeat;
+  const spectator = seat === null;
   // Stops: smart = Arena-style (mains, blocks, EOT, non-empty stack); full = every window.
   const [fullControl, setFullControl] = useState(false);
   useEffect(() => {
@@ -67,7 +70,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   const [pendingBlocker, setPendingBlocker] = useState<string | null>(null);
   const [blocks, setBlocks] = useState<Map<string, string>>(new Map());
 
-  const rawBoard = useMemo(() => latestBoard(events), [events]);
+  const rawBoard = useMemo(() => latestBoard(events, seat), [events, seat]);
   // Display labels from game.created: engine usernames -> names, seat ids -> names.
   const labels = useMemo(() => {
     const created = events.find((e) => e.type === "game.created");
@@ -110,13 +113,23 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
     const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
     for (let i = events.length - 1; i >= 0; i--) {
       const e = events[i];
-      if (e.type === "decision.requested" && e.seat === "You") {
+      if (e.type === "decision.requested" && e.seat === seat) {
         const req = e.data as unknown as DecisionRequest;
         return answered.has(req.request_id) ? null : req;
       }
     }
     return null;
-  }, [events]);
+  }, [events, seat]);
+  // At a table: who the game is waiting on right now (other humans' unanswered decisions).
+  const waitingOn = useMemo(() => {
+    if (humanSeats.length < 2) return [] as string[];
+    const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
+    const open = new Map<string, string>();
+    for (const e of events) {
+      if (e.type === "decision.waiting" && e.data.request_id) open.set(String(e.data.request_id), String(e.data.seat));
+    }
+    return [...new Set([...open].filter(([rid]) => !answered.has(rid)).map(([, s]) => s))];
+  }, [events, humanSeats]);
 
   useEffect(() => {
     setSelected(new Set());
@@ -374,7 +387,11 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
       <div className="action-area">
         {actionBar}
         {buttonPanel}
-        {!pending && !status && !finished && <div className="waiting-bar muted">Waiting for the opponent…</div>}
+        {!pending && !status && !finished && (
+          <div className="waiting-bar muted">
+            {spectator ? "Spectating" : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…"}
+          </div>
+        )}
       </div>
 
       {!status && <HandDock you={board?.find((p) => p.is_you) ?? null} images={imageFor} marks={marks} handlers={handlers} />}

@@ -1,0 +1,213 @@
+"""Tables (pods): a host opens a table, friends join with a 6-character code,
+everyone picks a deck and readies up, the host adds AI/CPU seats and starts.
+Design: docs/multiplayer-pods.md.
+
+A table is a document (`tables` collection) plus an in-memory fan-out so the
+join page updates live. People are identified by `person_id` (the account
+when auth is on; the per-browser anon cookie on the LAN), so two phones at
+the same table are two seats even without email login.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+import time
+from dataclasses import dataclass, field
+
+from fullpod_server.storage import DocumentStore, default_store
+
+COLLECTION = "tables"
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
+MAX_SEATS = 4
+
+
+def new_code() -> str:
+    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+
+
+@dataclass
+class TableHub:
+    """Live subscribers per table (websockets on the join page)."""
+
+    _subs: dict[str, list[asyncio.Queue]] = field(default_factory=dict)
+
+    def subscribe(self, table_id: str) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue()
+        self._subs.setdefault(table_id, []).append(q)
+        return q
+
+    def unsubscribe(self, table_id: str, q: asyncio.Queue) -> None:
+        subs = self._subs.get(table_id, [])
+        if q in subs:
+            subs.remove(q)
+
+    def publish(self, table_id: str, doc: dict) -> None:
+        for q in self._subs.get(table_id, []):
+            q.put_nowait(doc)
+
+
+class TableStore:
+    def __init__(self, store: DocumentStore | None = None, hub: TableHub | None = None):
+        self.store = store or default_store()
+        self.hub = hub or TableHub()
+
+    # ---- lookup ----
+    def get(self, table_id: str) -> dict | None:
+        return self.store.get(COLLECTION, table_id)
+
+    def by_code(self, code: str) -> dict | None:
+        code = code.strip().upper()
+        return next((t for t in self.store.list(COLLECTION) if t.get("code") == code and t.get("status") != "done"), None)
+
+    def open_for(self, person_id: str) -> list[dict]:
+        """Tables this person sits at that haven't finished (lobby "your tables")."""
+        return [t for t in self.store.list(COLLECTION) if t.get("status") != "done" and any(s.get("person") == person_id for s in t["seats"])]
+
+    # ---- mutations (each persists + fans out) ----
+    def _save(self, t: dict) -> dict:
+        t["updated"] = time.time()
+        self.store.put(COLLECTION, t["table_id"], t)
+        self.hub.publish(t["table_id"], public_view(t))
+        return t
+
+    def create(self, host: str, host_name: str, seats: int = 2) -> dict:
+        seats = max(2, min(MAX_SEATS, int(seats)))
+        code = new_code()
+        while self.by_code(code):
+            code = new_code()
+        t = {
+            "table_id": secrets.token_hex(6),
+            "code": code,
+            "host": host,
+            "created": time.time(),
+            "status": "open",  # open | starting | playing | done
+            "size": seats,
+            "seats": [{"seat": "P1", "kind": "human", "person": host, "name": host_name or "Host", "deck": None, "ready": False}],
+            "game_id": None,
+        }
+        return self._save(t)
+
+    def join(self, t: dict, person: str, name: str) -> dict:
+        if any(s.get("person") == person for s in t["seats"]):
+            return t
+        assert t["status"] == "open", "the game already started"
+        assert len(t["seats"]) < t["size"], "table is full"
+        n = len(t["seats"]) + 1
+        t["seats"].append({"seat": f"P{n}", "kind": "human", "person": person, "name": name or f"Player {n}", "deck": None, "ready": False})
+        return self._save(t)
+
+    def leave(self, t: dict, person: str) -> dict:
+        assert t["status"] == "open", "the game already started"
+        t["seats"] = [s for s in t["seats"] if s.get("person") != person]
+        if not any(s["kind"] == "human" for s in t["seats"]):
+            t["status"] = "done"
+        elif t["host"] == person:
+            t["host"] = next(s["person"] for s in t["seats"] if s["kind"] == "human")
+        self._renumber(t)
+        return self._save(t)
+
+    def set_deck(self, t: dict, person: str, deck: dict | None, name: str | None = None) -> dict:
+        seat = self._seat_of(t, person)
+        assert seat is not None, "you are not at this table"
+        seat["deck"] = deck
+        seat["ready"] = False
+        if name:
+            seat["name"] = name[:24]
+        return self._save(t)
+
+    def set_ready(self, t: dict, person: str, ready: bool) -> dict:
+        seat = self._seat_of(t, person)
+        assert seat is not None, "you are not at this table"
+        seat["ready"] = bool(ready)
+        return self._save(t)
+
+    def add_ai(self, t: dict, host: str, cpu: bool, deck: dict | None) -> dict:
+        assert t["host"] == host, "only the host adds AI seats"
+        assert t["status"] == "open", "the game already started"
+        assert len(t["seats"]) < t["size"], "table is full"
+        n = len(t["seats"]) + 1
+        t["seats"].append({"seat": f"P{n}", "kind": "cpu" if cpu else "ai", "person": None, "name": "XMage AI" if cpu else "LLM pilot", "deck": deck, "ready": True})
+        return self._save(t)
+
+    def remove_seat(self, t: dict, host: str, seat_id: str) -> dict:
+        assert t["host"] == host, "only the host removes seats"
+        t["seats"] = [s for s in t["seats"] if not (s["seat"] == seat_id and s["kind"] != "human")]
+        self._renumber(t)
+        return self._save(t)
+
+    def resize(self, t: dict, host: str, size: int) -> dict:
+        assert t["host"] == host, "only the host resizes"
+        t["size"] = max(max(2, len(t["seats"])), min(MAX_SEATS, int(size)))
+        return self._save(t)
+
+    @staticmethod
+    def can_start(t: dict) -> str | None:
+        """None when startable, else the reason."""
+        humans = [s for s in t["seats"] if s["kind"] == "human"]
+        if t["status"] != "open":
+            return "already started"
+        if len(t["seats"]) < 2:
+            return "need at least two seats"
+        if not all(s["ready"] for s in humans):
+            return "everyone must be ready"
+        return None
+
+    def mark_starting(self, t: dict) -> dict:
+        t["status"] = "starting"
+        return self._save(t)
+
+    def mark_playing(self, t: dict, game_id: str) -> dict:
+        t["status"] = "playing"
+        t["game_id"] = game_id
+        return self._save(t)
+
+    def mark_done(self, t: dict) -> dict:
+        t["status"] = "done"
+        return self._save(t)
+
+    def reopen(self, t: dict) -> dict:
+        """A start that failed: back to open so people can retry."""
+        t["status"] = "open"
+        t["game_id"] = None
+        return self._save(t)
+
+    # ---- helpers ----
+    @staticmethod
+    def _seat_of(t: dict, person: str) -> dict | None:
+        return next((s for s in t["seats"] if s.get("person") == person), None)
+
+    @staticmethod
+    def _renumber(t: dict) -> None:
+        for i, s in enumerate(t["seats"], start=1):
+            s["seat"] = f"P{i}"
+
+
+def public_view(t: dict, person: str | None = None) -> dict:
+    """What the join page sees: no deck contents, and only your own deck choice."""
+    seats = []
+    for s in t["seats"]:
+        mine = person is not None and s.get("person") == person
+        deck = s.get("deck")
+        seats.append(
+            {
+                "seat": s["seat"],
+                "kind": s["kind"],
+                "name": s["name"],
+                "ready": s["ready"],
+                "is_host": s.get("person") == t["host"] and s["kind"] == "human",
+                "you": mine,
+                "deck_label": (deck or {}).get("label") if deck else None,
+                "deck": deck if (mine or s["kind"] != "human") else None,
+            }
+        )
+    return {
+        "table_id": t["table_id"],
+        "code": t["code"],
+        "status": t["status"],
+        "size": t["size"],
+        "seats": seats,
+        "game_id": t.get("game_id"),
+        "you_are_host": person is not None and t["host"] == person,
+        "can_start": TableStore.can_start(t),
+    }
