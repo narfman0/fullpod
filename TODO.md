@@ -141,6 +141,35 @@ ours, the rest go through the OpenAI-compatible client).
 - Tests: a fake provider; provider selection; the LLM-off path unchanged
   when no provider has a key.
 
+## Drive a game without a browser: client library, smoke test, API doc
+
+Goal: exercise features by script — host a game, seat opponents, play to
+turn N unattended — so a feature can be tested and regression-tested
+without tapping through the UI, and so golden decks can be validated in
+bulk.
+
+Decision (2026-09-15): no HTTP mirror of the play actions. The websocket
+(`/ws/games/{id}`: `decision`, `stops`, `undo`, `ping`; the `seat` hello
+and `decision.waiting` markers) already carries everything the client
+can do; a script speaks it directly. The value is in the client, the
+smoke test and the doc, not in new endpoints.
+
+- **`fullpod_server/client.py`** (importable + a tiny CLI): sign in
+  (`open_signin` on → `POST /api/auth/request` returns the cookie),
+  create a game or host a table, connect the websocket, loop on
+  `decision.requested` for my seat with a pluggable policy (pass / first
+  option / random legal / scripted list), stop at turn N or game end;
+  returns the event stream. Handles reconnect with `?since=`.
+- **`make smoke`**: end-to-end against a live engine — CPU game reaches
+  turn 3 in < N s with no `error` events; run on every engine pin bump.
+  Golden-opponents validation reuses it (each deck: one game, unattended).
+- **`docs/api.md`**: every HTTP endpoint by area, the websocket message
+  shapes (both directions), and one transcript: host a table, seat a CPU,
+  play to turn 3.
+- Two small server gaps: `GET /api/games/{id}` (seats, labels, my seat,
+  status, turn, last seq — today derived client-side from the stream) and
+  `?since=<seq>` on `GET /api/games/{id}/events` for cheap resume.
+
 ## Share replays: follow people, public game history
 
 Goal: a finished game is something you can show someone. Users can follow
