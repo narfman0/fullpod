@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web server dev demo test engine
+.PHONY: setup web server dev demo test engine image image-run
 
 engine:           ## clone mage-bench @ pin, apply spike/patches, uv sync, mvn build
 	spike/setup-engine.sh
@@ -35,3 +35,14 @@ demo: web
 # Vite dev server with HMR (also reachable on the LAN), proxying API to :8484.
 dev:
 	cd web && npm run dev -- --host
+
+# Container image (podman; docker works the same). Cold build ≈ 15–25 min
+# (XMage maven build + Scryfall bulk download); the maven cache mount makes
+# rebuilds fast. `make image-run` plays on http://localhost:8484 with LLM off
+# and a persistent named volume for /data.
+IMAGE ?= localhost/fullpod:dev
+image:
+	podman build -t $(IMAGE) .
+
+image-run:
+	podman run --rm -it -p 8484:8484 -v fullpod-data:/data --memory 8g --cpus 4 $(IMAGE)

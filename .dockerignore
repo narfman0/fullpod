@@ -1,0 +1,14 @@
+.git
+**/node_modules
+web/dist
+web/tsconfig.tsbuildinfo
+spike/mage-bench
+tools
+**/.venv
+**/__pycache__
+**/*.log
+**/.env
+server/*.egg-info
+docs
+*.md
+!server/README.md
