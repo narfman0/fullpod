@@ -110,12 +110,7 @@ export interface Precon {
   card_count: number;
 }
 
-/** How to pick the AI's deck for a game. */
-export type Opponent =
-  | { type: "precon" }
-  | { type: "precon_deck"; precon_id: string; name: string }
-  | { type: "bracket"; bracket: number }
-  | { type: "ai_deck"; deck_id: string; name: string };
+
 
 export interface Deck extends DeckSummary {
   mainboard: DeckCard[];

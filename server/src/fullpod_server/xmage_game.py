@@ -62,13 +62,24 @@ def _mage_env_with_key() -> dict[str, str]:
     return env
 
 
-def _pick_decks(rng: random.Random) -> tuple[dict, dict]:
-    """Two distinct commander precons: (human, ai) registry entries."""
+def _pick_decks(rng: random.Random, n: int = 2) -> list[dict]:
+    """n distinct commander precons (Commander lists only: they carry an SB: commander line)."""
     deck_dir = MAGE_ROOT / "data" / "decks" / "commander"
     paths = sorted(deck_dir.glob("*.json"))
-    assert len(paths) >= 2, f"need at least two commander decks in {deck_dir}"
-    human_path, ai_path = rng.sample(paths, 2)
-    return json.loads(human_path.read_text()), json.loads(ai_path.read_text())
+    decks = [json.loads(p.read_text()) for p in paths]
+    decks = [d for d in decks if any(str(c).startswith("SB:") for c in d.get("cards", []))] or decks
+    assert len(decks) >= n, f"need at least {n} commander decks in {deck_dir}"
+    return rng.sample(decks, n)
+
+
+@dataclass
+class AISeat:
+    seat: str  # stream seat id, "AI-1"
+    user: str  # engine username, "AI1-<gid>"
+    deck: dict
+    dck: Path
+    label: str
+    prompt_path: Path | None = None
 
 
 def commander_of(deck: dict) -> str | None:
@@ -130,8 +141,11 @@ class XMageGame:
     human_deck_name: str | None = None
     # Card index (oracle text) for gameplan generation; None = pilot plays without a plan.
     card_index: object | None = None
-    # AI seat deck override ({name, strategy, cards}); None = random precon.
+    # AI seats: deck records ({name, strategy, cards}); None entries = random
+    # precon (distinct). `ai_deck` is the 1v1 alias. 1-3 AI seats.
     ai_deck: dict | None = None
+    ai_decks: list[dict | None] = field(default_factory=list)
+    ai_seats: list[AISeat] = field(default_factory=list)
     # Human display name (lobby setting); the seat id stays "You".
     player_name: str | None = None
     procs: list[asyncio.subprocess.Process] = field(default_factory=list)
@@ -185,17 +199,32 @@ class XMageGame:
         # the shared server). Display labels stay clean via _display.
         suffix = self.game_dir.name[:6]
         self.human_user = f"You-{suffix}"
-        self.ai_user = f"AI-{suffix}"
         started = asyncio.get_running_loop().time()
 
-        human_deck, ai_deck = _pick_decks(rng)
-        if self.ai_deck is not None:
-            ai_deck = self.ai_deck
+        # Seats: the human + 1-3 AIs. Unspecified AI decks are distinct random precons.
+        specs: list[dict | None] = list(self.ai_decks) or [self.ai_deck]
+        assert 1 <= len(specs) <= 3, f"1-3 AI seats, got {len(specs)}"
+        randoms = _pick_decks(rng, 1 + sum(1 for d in specs if d is None))
+        human_deck = randoms.pop()
+        self.ai_seats = []
+        for i, spec in enumerate(specs, start=1):
+            deck = spec if spec is not None else randoms.pop()
+            self.ai_seats.append(
+                AISeat(
+                    seat=f"AI-{i}",
+                    user=f"AI{i}-{suffix}",
+                    deck=deck,
+                    dck=_write_dck(self.game_dir, f"ai{i}-{deck['name']}", deck["cards"]),
+                    label=ai_label(deck),
+                )
+            )
+        self.ai_user = self.ai_seats[0].user  # 1v1 alias
+
         # Display labels: engine usernames -> what people see. The AI is named
         # after its commander; the human after their chosen name.
         human_label = (self.player_name or "").strip()[:24] or HUMAN_SEAT
-        self._display = {self.human_user: human_label, self.ai_user: ai_label(ai_deck)}
-        seat_labels = {HUMAN_SEAT: human_label, AI_SEAT: ai_label(ai_deck)}
+        self._display = {self.human_user: human_label, **{a.user: a.label for a in self.ai_seats}}
+        seat_labels = {HUMAN_SEAT: human_label, **{a.seat: a.label for a in self.ai_seats}}
         # Use the player's chosen deck if provided, else a random precon.
         if self.human_deck_dck:
             human_name = self.human_deck_name or "Your deck"
@@ -206,47 +235,32 @@ class XMageGame:
             human_name = human_deck["name"]
             human_dck = _write_dck(self.game_dir, human_deck["name"], human_deck["cards"])
             human_strategy = human_deck.get("strategy", "")
-        ai_dck = _write_dck(self.game_dir, ai_deck["name"], ai_deck["cards"])
 
+        n_players = 1 + len(self.ai_seats)
         await stream.append(
             "game.created",
             {
-                "players": [HUMAN_SEAT, AI_SEAT],
+                "players": [HUMAN_SEAT, *(a.seat for a in self.ai_seats)],
                 "mode": "xmage",
-                "format": "Commander (1v1)",
+                "format": "Commander (1v1)" if n_players == 2 else f"Commander ({n_players} players)",
                 "seat_labels": seat_labels,
                 "display": dict(self._display),
             },
         )
         await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
-        await stream.append(
-            "seat.joined",
-            {"deck": ai_deck["name"], "strategy": ai_deck.get("strategy", ""), "ai_deck_id": ai_deck.get("ai_deck_id")},
-            seat=AI_SEAT,
-        )
+        for a in self.ai_seats:
+            await stream.append(
+                "seat.joined",
+                {"deck": a.deck["name"], "strategy": a.deck.get("strategy", ""), "ai_deck_id": a.deck.get("ai_deck_id")},
+                seat=a.seat,
+            )
 
-        # The AI's gameplan: cached per decklist, generated once (one Haiku call).
-        # It becomes the pilot's system prompt suffix — the cached stable prefix.
-        system_prompt_path: Path | None = None
+        # Each AI's gameplan: cached per decklist, generated once. It becomes the
+        # pilot's system prompt suffix — the cached stable prefix. In parallel.
         if self.card_index is not None:
-            await stream.append("engine.message", {"text": f"Preparing the AI's gameplan for {ai_deck['name']}…"})
-            try:
-                entries = entries_from_dck(ai_deck["cards"])
-                plan = await asyncio.to_thread(
-                    get_or_generate, ai_deck["name"], entries, self.card_index.get, env["ANTHROPIC_API_KEY"]  # type: ignore[attr-defined]
-                )
-                default_prompt = (MAGE_ROOT / "puppeteer" / "prompts" / "default.md").read_text()
-                system_prompt_path = self.game_dir / "ai-system-prompt.md"
-                system_prompt_path.write_text(compose_system_prompt(default_prompt, ai_deck["name"], plan["plan"]))
-                await stream.append(
-                    "ai.gameplan",
-                    {"deck": ai_deck["name"], "hash": plan["hash"], "cached": plan["cached"], "plan": plan["plan"]},
-                    seat=AI_SEAT,
-                )
-            except Exception as exc:  # the game is the product: play on without a plan, loudly
-                logger.exception("gameplan generation failed")
-                await stream.append("error", {"message": f"AI gameplan unavailable ({type(exc).__name__}: {exc}); the AI plays without one"})
-                system_prompt_path = None
+            names = ", ".join(a.deck["name"] for a in self.ai_seats)
+            await stream.append("engine.message", {"text": f"Preparing the AI gameplan{'s' if len(self.ai_seats) > 1 else ''} for {names}…"})
+            await asyncio.gather(*(self._prepare_gameplan(a, env) for a in self.ai_seats))
         await stream.append("engine.message", {"text": "Creating table on the shared engine…"})
 
         # Observer: creates the table + writes the engine event stream. Headless
@@ -255,7 +269,7 @@ class XMageGame:
             {
                 "players": [
                     {"type": "pilot", "name": self.human_user, "deck": str(human_dck)},
-                    {"type": "pilot", "name": self.ai_user, "deck": str(ai_dck)},
+                    *({"type": "pilot", "name": a.user, "deck": str(a.dck)} for a in self.ai_seats),
                 ],
                 "gameType": "Commander Free For All",
                 "deckType": "Variant Magic - Freeform Commander",
@@ -297,21 +311,22 @@ class XMageGame:
         table_id = await self._await_table_id()
         await stream.append("engine.message", {"text": "Table up. Seating players…"})
 
-        # AI pilot (spawns its own bridge JVM via the magebench CLI). Pin it to
-        # this game's table_id so it never joins a stale table on the shared
+        # AI pilots (each spawns its own bridge JVM via the magebench CLI). Pinned
+        # to this game's table_id so they never join a stale table on the shared
         # server (that regressed startup to ~4 min).
-        ai_pilot_cmd = [
-            str(MAGE_ROOT / ".venv" / "bin" / "python"), "-m", "magebench.pilot.pilot",
-            "--server", host, "--port", str(port),
-            "--username", self.ai_user, "--project-root", str(MAGE_ROOT), "--deck", str(ai_dck),
-            "--model", "claude-haiku-4-5", "--provider", "anthropic",
-            "--game-dir", str(self.game_dir), "--cache-control", '{"type": "ephemeral"}',
-        ]
-        if table_id:
-            ai_pilot_cmd += ["--table-id", table_id]
-        if system_prompt_path is not None:
-            ai_pilot_cmd += ["--system-prompt", system_prompt_path.read_text()]
-        await self._spawn("ai-pilot", ai_pilot_cmd, MAGE_ROOT, env)
+        for a in self.ai_seats:
+            ai_pilot_cmd = [
+                str(MAGE_ROOT / ".venv" / "bin" / "python"), "-m", "magebench.pilot.pilot",
+                "--server", host, "--port", str(port),
+                "--username", a.user, "--project-root", str(MAGE_ROOT), "--deck", str(a.dck),
+                "--model", "claude-haiku-4-5", "--provider", "anthropic",
+                "--game-dir", str(self.game_dir), "--cache-control", '{"type": "ephemeral"}',
+            ]
+            if table_id:
+                ai_pilot_cmd += ["--table-id", table_id]
+            if a.prompt_path is not None:
+                ai_pilot_cmd += ["--system-prompt", a.prompt_path.read_text()]
+            await self._spawn(f"ai-pilot-{a.seat}", ai_pilot_cmd, MAGE_ROOT, env)
 
         # Human bridge: direct java -cp, pinned to this game's table_id.
         bridge_props = {
@@ -329,7 +344,7 @@ class XMageGame:
         await wait_port(host, mcp_port, 240)
         self.bridge = BridgeClient(mcp_port)
 
-        tails = [asyncio.create_task(self._tail_engine_events()), asyncio.create_task(self._tail_pilot_log())]
+        tails = [asyncio.create_task(self._tail_engine_events()), *(asyncio.create_task(self._tail_pilot_log(a)) for a in self.ai_seats)]
         final: dict | None = None
         self._started = started
         try:
@@ -406,10 +421,33 @@ class XMageGame:
         self._finished = True
         await self.stream.append("game.finished", {"result": text, "source": "bridge"})
 
-    async def _tail_pilot_log(self) -> None:
-        """Surface the AI pilot's LLM failures in the game log. A silently
+    async def _prepare_gameplan(self, seat: AISeat, env: dict) -> None:
+        """Generate/load this seat's gameplan into a system-prompt file; loud but non-fatal."""
+        deck = seat.deck
+        try:
+            entries = entries_from_dck(deck["cards"])
+            plan = await asyncio.to_thread(
+                get_or_generate, deck["name"], entries, self.card_index.get, env["ANTHROPIC_API_KEY"]  # type: ignore[attr-defined]
+            )
+            default_prompt = (MAGE_ROOT / "puppeteer" / "prompts" / "default.md").read_text()
+            seat.prompt_path = self.game_dir / f"{seat.seat}-system-prompt.md"
+            seat.prompt_path.write_text(compose_system_prompt(default_prompt, deck["name"], plan["plan"]))
+            await self.stream.append(
+                "ai.gameplan",
+                {"deck": deck["name"], "hash": plan["hash"], "cached": plan["cached"], "plan": plan["plan"]},
+                seat=seat.seat,
+            )
+        except Exception as exc:  # the game is the product: play on without a plan, loudly
+            logger.exception("gameplan generation failed")
+            await self.stream.append(
+                "error", {"message": f"{seat.label}: gameplan unavailable ({type(exc).__name__}: {exc}); the AI plays without one"}
+            )
+            seat.prompt_path = None
+
+    async def _tail_pilot_log(self, seat: AISeat) -> None:
+        """Surface an AI pilot's LLM failures in the game log. A silently
         failing pilot just passes every turn and looks like bad play."""
-        path = self.game_dir / f"{self.ai_user}_llm.jsonl"
+        path = self.game_dir / f"{seat.user}_llm.jsonl"
         offset = 0
         errors = 0
         while True:
@@ -430,13 +468,13 @@ class XMageGame:
                         if errors == 1 or errors % 10 == 0:
                             msg = str(raw.get("error_message", ""))[:200]
                             await self.stream.append(
-                                "error", {"message": f"AI pilot LLM error #{errors}: {raw.get('error_type')}: {msg}"}
+                                "error", {"message": f"{seat.label}: LLM error #{errors}: {raw.get('error_type')}: {msg}"}
                             )
                     elif etype == "permanent_llm_failure":
-                        await self.stream.append("error", {"message": f"AI pilot gave up: {raw.get('reason')}"})
+                        await self.stream.append("error", {"message": f"{seat.label} gave up: {raw.get('reason')}"})
                     elif etype == "auto_pilot_mode":
                         await self.stream.append(
-                            "error", {"message": f"AI pilot switched to autopilot (passing everything): {raw.get('reason')}"}
+                            "error", {"message": f"{seat.label} switched to autopilot (passing everything): {raw.get('reason')}"}
                         )
             await asyncio.sleep(2)
 
@@ -447,13 +485,14 @@ class XMageGame:
             await self.stream.append("engine.message", {"text": f"— Turn {raw.get('turn')} ({actor}) —", "game_seq": raw.get("seq")})
         elif etype == "game_action":
             await self.stream.append("engine.message", {"text": raw.get("message", ""), "game_seq": raw.get("seq")})
-        elif etype == "decision" and raw.get("player") == self.ai_user:
+        elif etype == "decision" and raw.get("player") in {a.user for a in self.ai_seats}:
+            seat = next(a.seat for a in self.ai_seats if a.user == raw.get("player"))
             response = raw.get("response") or {}
             label = response.get("name") or response.get("value") or response.get("type")
             await self.stream.append(
                 "decision.taken",
                 {"request_id": f"engine-{raw.get('seq')}", "choice": str(label), "label": str(label)},
-                seat=AI_SEAT,
+                seat=seat,
             )
         elif etype == "game_end":
             if self._finished:

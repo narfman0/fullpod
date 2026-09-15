@@ -352,3 +352,32 @@ h1 { color: var(--accent); }
   .precon-actions { width: 100%; }
   .precon-actions button { flex: 1; min-height: 36px; }
 }
+
+/* ---------- New game wizard ---------- */
+.wizard { max-height: 92vh; max-height: 92dvh; }
+.wizard-steps { display: flex; gap: 6px; margin-bottom: 10px; }
+.wizard-step { flex: 1; font-size: 0.85rem; }
+.wizard-step.on { border-color: var(--accent); color: var(--accent-ink); }
+.wizard-body { overflow-y: auto; min-height: 0; flex: 1; }
+.wizard-pane { display: flex; flex-direction: column; gap: 8px; }
+.choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; }
+.choice.on { border-color: var(--accent); }
+.choice:disabled { opacity: 0.5; }
+.opp-count { display: flex; gap: 6px; align-items: center; }
+.opp-count button { min-width: 44px; }
+.opp-count button.on, .opp-options button.on { border-color: var(--accent); color: var(--accent-ink); }
+.opp-seat { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.opp-seat .zone-label { margin: 0 0 6px; }
+.opp-options { display: flex; gap: 6px; flex-wrap: wrap; }
+.opp-options button { padding: 5px 10px; font-size: 0.85rem; }
+.wizard-hint { font-size: 0.78rem; }
+.wizard-foot { display: flex; gap: 10px; align-items: center; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 8px; flex-wrap: wrap; }
+.wizard-summary { flex: 1 1 200px; font-size: 0.85rem; }
+.picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.picker-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: 55vh; }
+.picker-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; }
+.picker-name { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+@media (max-width: 760px) {
+  .opp-options button { flex: 1 1 28%; min-height: 36px; }
+  .wizard-foot .primary { flex: 1 1 100%; }
+}

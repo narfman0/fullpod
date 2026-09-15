@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, Opponent, Precon, ServerMessage } from "./types";
+import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, Precon, ServerMessage } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -60,13 +60,6 @@ export async function generateAIDeck(bracket: number, commander?: string): Promi
 
 export async function deleteAIDeck(deckId: string): Promise<void> {
   await fetch(`/api/ai-decks/${deckId}`, { method: "DELETE" });
-}
-
-export function opponentConfig(opponent: Opponent): Record<string, unknown> {
-  if (opponent.type === "precon_deck") return { precon_id: opponent.precon_id };
-  if (opponent.type === "bracket") return { ai_bracket: opponent.bracket };
-  if (opponent.type === "ai_deck") return { ai_deck_id: opponent.deck_id };
-  return {};
 }
 
 export async function createGame(config: Record<string, unknown> = {}): Promise<string> {

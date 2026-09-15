@@ -26,6 +26,7 @@ from fullpod_server.decks import (
     validate,
 )
 from fullpod_server.game import GameRegistry
+from fullpod_server.game_config import normalize_game_config
 from fullpod_server.precons import PreconStore
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ def create_app() -> FastAPI:
     registry = GameRegistry(data_dir=DATA_DIR)
     cards = CardIndex()
     decks = DeckStore()
-    ai_decks = AIDeckStore()
+    ai_decks_store = AIDeckStore()
     precons = PreconStore()
     registry.cards = cards
 
@@ -137,11 +138,11 @@ def create_app() -> FastAPI:
 
     @app.get("/api/ai-decks")
     async def list_ai_decks() -> JSONResponse:
-        return JSONResponse({"decks": ai_decks.list()})
+        return JSONResponse({"decks": ai_decks_store.list()})
 
     @app.get("/api/ai-decks/{deck_id}")
     async def get_ai_deck(deck_id: str) -> JSONResponse:
-        record = ai_decks.get(deck_id)
+        record = ai_decks_store.get(deck_id)
         if record is None:
             raise HTTPException(404, "AI deck not found")
         return JSONResponse(record)
@@ -158,62 +159,73 @@ def create_app() -> FastAPI:
             raise HTTPException(404, f"unknown commander: {commander}")
         key = _api_key()
         try:
-            record = await asyncio.to_thread(generate_ai_deck, cards, bracket, api_key=key, commander=commander, store=ai_decks)
+            record = await asyncio.to_thread(generate_ai_deck, cards, bracket, api_key=key, commander=commander, store=ai_decks_store)
         except AssertionError as exc:
             raise HTTPException(422, f"generation failed: {exc}") from exc
         return JSONResponse(record)
 
     @app.delete("/api/ai-decks/{deck_id}")
     async def delete_ai_deck(deck_id: str) -> JSONResponse:
-        return JSONResponse({"deleted": ai_decks.delete(deck_id)})
+        return JSONResponse({"deleted": ai_decks_store.delete(deck_id)})
 
     # ---- Games ----
     @app.post("/api/games")
     async def create_game(config: dict | None = None) -> JSONResponse:
-        config = config or {}
-        mode = config.get("mode", DEFAULT_MODE)
-        deck_id = config.get("deck_id")
+        try:
+            cfg = normalize_game_config(config)
+        except AssertionError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        mode = cfg["mode"] or DEFAULT_MODE
+
+        # Your seat: one of your decks, a bundled precon, or a random precon.
         deck_dck: str | None = None
         deck_name: str | None = None
-        if deck_id:
-            deck = decks.get(deck_id)
+        seat = cfg["seat"]
+        if seat.get("deck_id"):
+            deck = decks.get(seat["deck_id"])
             if deck is None:
                 raise HTTPException(404, "deck not found")
             deck_dck = to_dck(deck, cards)
             deck_name = deck.name
-        elif config.get("human_precon_id"):
-            precon = precons.get(str(config["human_precon_id"]))
+        elif seat.get("precon_id"):
+            precon = precons.get(seat["precon_id"])
             if precon is None:
                 raise HTTPException(404, "precon not found")
             deck_dck = "\n".join(precon["cards"]) + "\n"
             deck_name = precon["name"]
-        # Opponent: an explicit registry deck, a random registry deck of a
-        # bracket (generating one if that bracket is empty), or a random precon.
-        ai_deck: dict | None = None
-        ai_deck_id = config.get("ai_deck_id")
-        ai_bracket = config.get("ai_bracket")
-        if config.get("precon_id"):
-            ai_deck = precons.get(str(config["precon_id"]))
-            if ai_deck is None:
-                raise HTTPException(404, "precon not found")
-        elif ai_deck_id:
-            record = ai_decks.get(ai_deck_id)
-            if record is None:
-                raise HTTPException(404, "AI deck not found")
-            ai_deck = as_engine_deck(record)
-        elif ai_bracket is not None:
-            bracket = int(ai_bracket)
-            if bracket not in range(1, 6):
-                raise HTTPException(400, "ai_bracket must be 1-5")
-            record = ai_decks.random_for_bracket(bracket, random.Random())
-            if record is None:
-                record = await asyncio.to_thread(generate_ai_deck, cards, bracket, api_key=_api_key(), store=ai_decks)
-            ai_deck = as_engine_deck(record)
-        player_name = str(config.get("player_name") or "").strip()[:24] or None
+
+        # Opponents: a precon, a registry deck, a random registry deck of a
+        # bracket (generated if that bracket is empty), or a random precon (None).
+        ai_decks: list[dict | None] = []
+        for o in cfg["opponents"]:
+            if o.get("precon_id"):
+                rec = precons.get(o["precon_id"])
+                if rec is None:
+                    raise HTTPException(404, f"precon not found: {o['precon_id']}")
+                ai_decks.append(rec)
+            elif o.get("ai_deck_id"):
+                rec = ai_decks_store.get(o["ai_deck_id"])
+                if rec is None:
+                    raise HTTPException(404, f"AI deck not found: {o['ai_deck_id']}")
+                ai_decks.append(as_engine_deck(rec))
+            elif o.get("bracket"):
+                rec = ai_decks_store.random_for_bracket(o["bracket"], random.Random())
+                if rec is None:
+                    rec = await asyncio.to_thread(generate_ai_deck, cards, o["bracket"], api_key=_api_key(), store=ai_decks_store)
+                ai_decks.append(as_engine_deck(rec))
+            else:
+                ai_decks.append(None)
+
         game = registry.create(
-            mode=mode, human_deck_dck=deck_dck, human_deck_name=deck_name, ai_deck=ai_deck, player_name=player_name
+            mode=mode,
+            human_deck_dck=deck_dck,
+            human_deck_name=deck_name,
+            ai_decks=ai_decks,
+            player_name=cfg["player_name"],
         )
-        return JSONResponse({"game_id": game.game_id, "mode": mode, "ai_deck": (ai_deck or {}).get("name")})
+        return JSONResponse(
+            {"game_id": game.game_id, "mode": mode, "ai_decks": [(d or {}).get("name") for d in ai_decks]}
+        )
 
     @app.delete("/api/games/{game_id}")
     async def abort_game(game_id: str) -> JSONResponse:

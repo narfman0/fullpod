@@ -1,33 +1,21 @@
 import { useEffect, useState } from "react";
 import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, listAIDecks, listDecks, listPrecons, saveDeck } from "./api";
-import type { AIDeckSummary, DeckSummary, Opponent, Precon } from "./types";
+import type { GameSetup } from "./NewGame";
+import type { AIDeckSummary, DeckSummary, Precon } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
-function opponentLabel(o: Opponent): string {
-  if (o.type === "precon") return "a random precon";
-  if (o.type === "precon_deck") return `the precon ${o.name}`;
-  if (o.type === "bracket") return `a bracket ${o.bracket} deck`;
-  return o.name;
-}
-
 export function Lobby({
-  opponent,
-  setOpponent,
   playerName,
   setPlayerName,
-  onPlay,
-  onPlayPrecon,
+  onNewGame,
   onEdit,
   onNew,
 }: {
-  opponent: Opponent;
-  setOpponent: (o: Opponent) => void;
   playerName: string;
   setPlayerName: (name: string) => void;
-  onPlay: (deckId: string | null) => void;
-  onPlayPrecon: (preconId: string) => void;
+  onNewGame: (initial?: Partial<GameSetup>) => void;
   onEdit: (deckId: string) => void;
   onNew: () => void;
 }) {
@@ -61,9 +49,8 @@ export function Lobby({
     setGenerating(true);
     setGenError(null);
     try {
-      const d = await generateAIDeck(genBracket, genCommander.trim() || undefined);
+      await generateAIDeck(genBracket, genCommander.trim() || undefined);
       await refresh();
-      setOpponent({ type: "ai_deck", deck_id: d.deck_id, name: d.name });
     } catch (e) {
       setGenError(String(e));
     } finally {
@@ -85,9 +72,10 @@ export function Lobby({
       </div>
 
       <div className="lobby-actions">
-        <button className="primary" onClick={onNew}>+ New deck</button>
+        <button className="primary" onClick={() => onNewGame()}>▶ New game</button>
+        <button onClick={onNew}>+ New deck</button>
         <button onClick={() => setPasteOpen((v) => !v)}>Paste a decklist</button>
-        <button className="ghost" onClick={() => onPlay(null)}>Quick game (random precon for you)</button>
+        <button className="ghost" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random" }] })}>Quick game</button>
       </div>
 
       {pasteOpen && (
@@ -103,22 +91,8 @@ export function Lobby({
         </div>
       )}
 
-      <h2 className="decks-title">Opponent</h2>
-      <p className="muted opp-current">Play buttons start a game against <b>{opponentLabel(opponent)}</b>.</p>
-      <div className="opp-picker">
-        <button className={opponent.type === "precon" ? "on" : ""} onClick={() => setOpponent({ type: "precon" })}>Random precon</button>
-        {[1, 2, 3, 4, 5].map((b) => (
-          <button
-            key={b}
-            className={opponent.type === "bracket" && opponent.bracket === b ? "on" : ""}
-            title={`${BRACKETS[b]} — a random generated deck at this bracket (generated on first use)`}
-            onClick={() => setOpponent({ type: "bracket", bracket: b })}
-          >
-            Bracket {b}
-          </button>
-        ))}
-      </div>
-
+      <h2 className="decks-title">AI decks</h2>
+      <p className="muted opp-current">Generated opponents, kept forever. Pick them in New game → Opponents → Generated…</p>
       <div className="gen-box">
         <span className="muted">Generate a new AI deck:</span>
         <select value={genBracket} onChange={(e) => setGenBracket(Number(e.target.value))} disabled={generating}>
@@ -145,10 +119,9 @@ export function Lobby({
             <div key={b} className="ai-bracket">
               <div className="zone-label">Bracket {b} · {BRACKETS[b]} · {ds.length}</div>
               {ds.map((d) => {
-                const selected = opponent.type === "ai_deck" && opponent.deck_id === d.deck_id;
                 return (
-                  <div key={d.deck_id} className={`ai-deck ${selected ? "on" : ""}`}>
-                    <div className="ai-deck-main" onClick={() => setOpponent({ type: "ai_deck", deck_id: d.deck_id, name: d.name })}>
+                  <div key={d.deck_id} className="ai-deck">
+                    <div className="ai-deck-main" onClick={() => onNewGame({ opponents: [{ kind: "ai_deck", deck_id: d.deck_id, name: d.name }] })} title="New game against this deck">
                       <div className="ai-deck-name">
                         {d.name}
                         <span className="pips">
@@ -162,7 +135,7 @@ export function Lobby({
                         {d.estimate && d.estimate.bracket !== d.bracket ? ` · est. bracket ${d.estimate.bracket}` : ""}
                       </div>
                     </div>
-                    <button className="x" title="Delete this AI deck" onClick={async () => { await deleteAIDeck(d.deck_id); if (selected) setOpponent({ type: "precon" }); await refresh(); }}>×</button>
+                    <button className="x" title="Delete this AI deck" onClick={async () => { await deleteAIDeck(d.deck_id); await refresh(); }}>×</button>
                   </div>
                 );
               })}
@@ -182,9 +155,8 @@ export function Lobby({
             {precons
               .filter((p) => !preconFilter || `${p.name} ${p.commander ?? ""} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
               .map((p) => {
-                const selected = opponent.type === "precon_deck" && opponent.precon_id === p.precon_id;
                 return (
-                  <div key={p.precon_id} className={`precon ${selected ? "on" : ""}`}>
+                  <div key={p.precon_id} className="precon">
                     <div className="ai-deck-main" title={p.strategy}>
                       <div className="ai-deck-name">
                         {p.name}
@@ -197,10 +169,10 @@ export function Lobby({
                       <div className="ai-deck-meta">{p.commander ? `★ ${p.commander}` : "no commander line"} · {p.card_count} cards</div>
                     </div>
                     <div className="precon-actions">
-                      <button className={selected ? "on" : ""} onClick={() => setOpponent({ type: "precon_deck", precon_id: p.precon_id, name: p.name })}>
-                        {selected ? "Opponent ✓" : "Opponent"}
+                      <button title="New game against this precon" onClick={() => onNewGame({ opponents: [{ kind: "precon", precon_id: p.precon_id, name: p.name }] })}>
+                        vs it
                       </button>
-                      <button className="primary" title={`Play this precon yourself vs ${opponentLabel(opponent)}`} onClick={() => onPlayPrecon(p.precon_id)}>
+                      <button className="primary" title="New game piloting this precon" onClick={() => onNewGame({ seat: { kind: "precon", precon_id: p.precon_id, name: p.name } })}>
                         Play it
                       </button>
                     </div>
@@ -220,7 +192,7 @@ export function Lobby({
               {d.commanders[0] ?? "no commander"} · {d.card_count} cards
             </div>
             <div className="deck-card-actions">
-              <button className="primary" onClick={() => onPlay(d.deck_id)}>Play</button>
+              <button className="primary" onClick={() => onNewGame({ seat: { kind: "deck", deck_id: d.deck_id, name: d.name } })}>Play</button>
               <button onClick={() => onEdit(d.deck_id)}>Edit</button>
               <button className="x" onClick={async () => { await deleteDeck(d.deck_id); refresh(); }}>Delete</button>
             </div>

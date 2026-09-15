@@ -57,7 +57,7 @@ class GameRegistry:
         mode: str = "demo",
         human_deck_dck: str | None = None,
         human_deck_name: str | None = None,
-        ai_deck: dict | None = None,
+        ai_decks: list[dict | None] | None = None,
         player_name: str | None = None,
     ) -> Game:
         game_id = uuid.uuid4().hex[:12]
@@ -81,7 +81,7 @@ class GameRegistry:
                 human_deck_dck=human_deck_dck,
                 human_deck_name=human_deck_name,
                 card_index=self.cards,
-                ai_deck=ai_deck,
+                ai_decks=list(ai_decks or [None]),
                 player_name=player_name,
             )
         else:

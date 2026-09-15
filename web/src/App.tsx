@@ -1,19 +1,21 @@
 import { useState } from "react";
-import { abortGame, createGame, opponentConfig } from "./api";
+import { abortGame, createGame } from "./api";
+import { NewGame, setupToConfig, type GameSetup } from "./NewGame";
 import { Deckbuilder } from "./Deckbuilder";
 import { GameView } from "./GameView";
 import { Lobby } from "./Lobby";
-import type { Opponent } from "./types";
 
 type View =
   | { screen: "lobby" }
   | { screen: "deckbuilder"; deckId: string | null }
   | { screen: "game"; gameId: string; starting?: boolean };
 
+type Wizard = null | { initial?: Partial<GameSetup> };
+
 export default function App() {
   const [view, setView] = useState<View>({ screen: "lobby" });
   const [error, setError] = useState<string | null>(null);
-  const [opponent, setOpponent] = useState<Opponent>({ type: "precon" });
+  const [wizard, setWizard] = useState<Wizard>(null);
   const [playerName, setPlayerName] = useState<string>(() => {
     try {
       return localStorage.getItem("fullpod.playerName") ?? "";
@@ -30,18 +32,15 @@ export default function App() {
     }
   };
 
-  // Your seat: one of your decks (deck_id), a bundled precon (human_precon_id), or a random precon.
-  const startGame = async (deckId: string | null, humanPreconId?: string) => {
+  // The wizard produces {seat, opponents}; the server resolves decks and
+  // generates a bracket deck when that bracket has none yet.
+  const startGame = async (setup: GameSetup) => {
     setError(null);
-    try {
-      // Game mode (xmage vs demo) is the server's call (FULLPOD_GAME_MODE),
-      // so a dev box without the Java engine can still play the demo game.
-      const seat = deckId ? { deck_id: deckId } : humanPreconId ? { human_precon_id: humanPreconId } : {};
-      const gameId = await createGame({ ...seat, ...opponentConfig(opponent), ...(playerName.trim() ? { player_name: playerName.trim() } : {}) });
-      setView({ screen: "game", gameId });
-    } catch (e) {
-      setError(String(e));
-    }
+    // Game mode (xmage vs demo) is the server's call (FULLPOD_GAME_MODE),
+    // so a dev box without the Java engine can still play the demo game.
+    const gameId = await createGame({ ...setupToConfig(setup), ...(playerName.trim() ? { player_name: playerName.trim() } : {}) });
+    setWizard(null);
+    setView({ screen: "game", gameId });
   };
 
   if (view.screen === "game") {
@@ -61,7 +60,7 @@ export default function App() {
       <Deckbuilder
         deckId={view.deckId}
         onClose={() => setView({ screen: "lobby" })}
-        onPlay={(deckId) => startGame(deckId)}
+        onPlay={(deckId) => setWizard({ initial: { seat: { kind: "deck", deck_id: deckId, name: "your deck" } } })}
       />
     );
   }
@@ -70,15 +69,13 @@ export default function App() {
     <>
       {error && <div className="toast-error" onClick={() => setError(null)}>{error}</div>}
       <Lobby
-        opponent={opponent}
-        setOpponent={setOpponent}
         playerName={playerName}
         setPlayerName={savePlayerName}
-        onPlay={startGame}
-        onPlayPrecon={(preconId) => startGame(null, preconId)}
+        onNewGame={(initial) => setWizard({ initial })}
         onEdit={(deckId) => setView({ screen: "deckbuilder", deckId })}
         onNew={() => setView({ screen: "deckbuilder", deckId: null })}
       />
+      {wizard && <NewGame initial={wizard.initial} onStart={startGame} onClose={() => setWizard(null)} />}
     </>
   );
 }

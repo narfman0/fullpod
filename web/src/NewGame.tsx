@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useState } from "react";
+import { listAIDecks, listDecks, listPrecons } from "./api";
+import type { AIDeckSummary, DeckSummary, Precon } from "./types";
+
+const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
+const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
+
+/** Your seat. */
+export type SeatChoice = { kind: "deck"; deck_id: string; name: string } | { kind: "precon"; precon_id: string; name: string } | { kind: "random" };
+/** One AI opponent seat. */
+export type OpponentChoice =
+  | { kind: "random" }
+  | { kind: "bracket"; bracket: number }
+  | { kind: "ai_deck"; deck_id: string; name: string }
+  | { kind: "precon"; precon_id: string; name: string };
+
+export interface GameSetup {
+  mode: "single" | "multi";
+  seat: SeatChoice;
+  opponents: OpponentChoice[];
+}
+
+export function setupToConfig(s: GameSetup): Record<string, unknown> {
+  const seat = s.seat.kind === "deck" ? { deck_id: s.seat.deck_id } : s.seat.kind === "precon" ? { precon_id: s.seat.precon_id } : {};
+  const opponents = s.opponents.map((o) =>
+    o.kind === "bracket" ? { bracket: o.bracket } : o.kind === "ai_deck" ? { ai_deck_id: o.deck_id } : o.kind === "precon" ? { precon_id: o.precon_id } : {},
+  );
+  return { seat, opponents };
+}
+
+function Pips({ colors }: { colors: string }) {
+  return (
+    <span className="pips">
+      {[...colors].map((c) => (
+        <span key={c} className="pip pip-sm" style={{ background: COLORS[c] ?? "#ccc" }} />
+      ))}
+    </span>
+  );
+}
+
+function seatLabel(s: SeatChoice): string {
+  return s.kind === "random" ? "a random precon" : s.name;
+}
+
+function opponentLabel(o: OpponentChoice): string {
+  if (o.kind === "random") return "Random precon";
+  if (o.kind === "bracket") return `Bracket ${o.bracket} · ${BRACKETS[o.bracket]}`;
+  return o.name;
+}
+
+/** Pick a precon from the list with a filter. */
+function PreconPicker({ precons, onPick }: { precons: Precon[]; onPick: (p: Precon) => void }) {
+  const [q, setQ] = useState("");
+  const rows = precons.filter((p) => p.commander && (!q || `${p.name} ${p.commander}`.toLowerCase().includes(q.toLowerCase())));
+  return (
+    <div className="picker">
+      <input autoFocus={window.matchMedia("(min-width: 761px)").matches} placeholder="Filter precons…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="picker-list">
+        {rows.slice(0, 60).map((p) => (
+          <button key={p.precon_id} className="picker-row" onClick={() => onPick(p)}>
+            <span className="picker-name">{p.name} <Pips colors={p.colors} /></span>
+            <span className="muted">★ {p.commander}</span>
+          </button>
+        ))}
+        {rows.length === 0 && <div className="muted">No precons match.</div>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * New game wizard: mode → your deck → opponents → start.
+ * Everything is a plain choice object; the server resolves decks and generates
+ * a bracket deck when a bracket has none yet.
+ */
+export function NewGame({
+  initial,
+  onStart,
+  onClose,
+}: {
+  initial?: Partial<GameSetup>;
+  onStart: (setup: GameSetup) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [step, setStep] = useState<1 | 2 | 3>(initial?.seat ? 3 : 1);
+  const [mode, setMode] = useState<"single" | "multi">(initial?.mode ?? "single");
+  const [seat, setSeat] = useState<SeatChoice>(initial?.seat ?? { kind: "random" });
+  const [opponents, setOpponents] = useState<OpponentChoice[]>(initial?.opponents ?? [{ kind: "random" }]);
+  const [decks, setDecks] = useState<DeckSummary[]>([]);
+  const [precons, setPrecons] = useState<Precon[]>([]);
+  const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
+  const [picking, setPicking] = useState<null | { for: "seat" } | { for: "opp"; i: number; what: "precon" | "ai_deck" }>(null);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    listDecks().then(setDecks);
+    listPrecons().then(setPrecons);
+    listAIDecks().then(setAiDecks);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const byBracket = useMemo(() => {
+    const m = new Map<number, AIDeckSummary[]>();
+    for (const d of aiDecks) m.set(d.bracket, [...(m.get(d.bracket) ?? []), d]);
+    return m;
+  }, [aiDecks]);
+
+  const setOpp = (i: number, o: OpponentChoice) => setOpponents((prev) => prev.map((x, j) => (j === i ? o : x)));
+
+  const start = async () => {
+    setStarting(true);
+    setError(null);
+    try {
+      await onStart({ mode, seat, opponents });
+    } catch (e) {
+      setError(String(e));
+      setStarting(false);
+    }
+  };
+
+  const summary = `${seatLabel(seat)} vs ${opponents.map(opponentLabel).join(", ")}`;
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet wizard" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="New game">
+        <div className="sheet-grip" />
+        <div className="wizard-steps">
+          {(["Mode", "Your deck", "Opponents"] as const).map((label, i) => (
+            <button key={label} className={`wizard-step ${step === i + 1 ? "on" : ""}`} onClick={() => setStep((i + 1) as 1 | 2 | 3)}>
+              {i + 1}. {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="wizard-body">
+          {step === 1 && (
+            <div className="wizard-pane">
+              <button className={`choice ${mode === "single" ? "on" : ""}`} onClick={() => { setMode("single"); setStep(2); }}>
+                <b>Single player</b>
+                <span className="muted">You vs 1–3 AI pilots</span>
+              </button>
+              <button className="choice" disabled title="Coming soon — see the friends & multiplayer task">
+                <b>Multiplayer</b>
+                <span className="muted">Invite friends to a table (coming soon)</span>
+              </button>
+            </div>
+          )}
+
+          {step === 2 && !picking && (
+            <div className="wizard-pane">
+              <div className="zone-label">Your decks</div>
+              {decks.map((d) => (
+                <button key={d.deck_id} className={`choice ${seat.kind === "deck" && seat.deck_id === d.deck_id ? "on" : ""}`} onClick={() => { setSeat({ kind: "deck", deck_id: d.deck_id, name: d.name }); setStep(3); }}>
+                  <b>{d.name}</b>
+                  <span className="muted">{d.commanders[0] ?? "no commander"} · {d.card_count} cards</span>
+                </button>
+              ))}
+              {decks.length === 0 && <div className="muted">No decks yet — build one in the lobby, or pick a precon.</div>}
+              <div className="zone-label">Or</div>
+              <button className={`choice ${seat.kind === "precon" ? "on" : ""}`} onClick={() => setPicking({ for: "seat" })}>
+                <b>{seat.kind === "precon" ? seat.name : "A precon"}</b>
+                <span className="muted">Pick one of the {precons.length} bundled decks</span>
+              </button>
+              <button className={`choice ${seat.kind === "random" ? "on" : ""}`} onClick={() => { setSeat({ kind: "random" }); setStep(3); }}>
+                <b>Random precon</b>
+                <span className="muted">Surprise me</span>
+              </button>
+            </div>
+          )}
+          {step === 2 && picking?.for === "seat" && (
+            <PreconPicker precons={precons} onPick={(p) => { setSeat({ kind: "precon", precon_id: p.precon_id, name: p.name }); setPicking(null); setStep(3); }} />
+          )}
+
+          {step === 3 && !picking && (
+            <div className="wizard-pane">
+              <div className="opp-count">
+                <span className="muted">AI opponents</span>
+                {[1, 2, 3].map((n) => (
+                  <button key={n} className={opponents.length === n ? "on" : ""} onClick={() => setOpponents((prev) => (prev.length >= n ? prev.slice(0, n) : [...prev, ...Array(n - prev.length).fill({ kind: "random" })]))}>
+                    {n}
+                  </button>
+                ))}
+              </div>
+              {opponents.map((o, i) => (
+                <div key={i} className="opp-seat">
+                  <div className="zone-label">Seat {i + 1} · {opponentLabel(o)}</div>
+                  <div className="opp-options">
+                    <button className={o.kind === "random" ? "on" : ""} onClick={() => setOpp(i, { kind: "random" })}>Random precon</button>
+                    {[1, 2, 3, 4, 5].map((b) => (
+                      <button
+                        key={b}
+                        className={o.kind === "bracket" && o.bracket === b ? "on" : ""}
+                        title={byBracket.get(b)?.length ? `${byBracket.get(b)!.length} generated deck(s) at this bracket` : "No deck at this bracket yet — one will be generated (Opus, ~2 min)"}
+                        onClick={() => setOpp(i, { kind: "bracket", bracket: b })}
+                      >
+                        B{b}{byBracket.get(b)?.length ? "" : " ✦"}
+                      </button>
+                    ))}
+                    <button className={o.kind === "precon" ? "on" : ""} onClick={() => setPicking({ for: "opp", i, what: "precon" })}>Precon…</button>
+                    {aiDecks.length > 0 && (
+                      <button className={o.kind === "ai_deck" ? "on" : ""} onClick={() => setPicking({ for: "opp", i, what: "ai_deck" })}>Generated…</button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <div className="muted wizard-hint">✦ = no generated deck at that bracket yet; starting will generate one first.</div>
+            </div>
+          )}
+          {step === 3 && picking?.for === "opp" && picking.what === "precon" && (
+            <PreconPicker precons={precons} onPick={(p) => { setOpp(picking.i, { kind: "precon", precon_id: p.precon_id, name: p.name }); setPicking(null); }} />
+          )}
+          {step === 3 && picking?.for === "opp" && picking.what === "ai_deck" && (
+            <div className="picker">
+              <div className="picker-list">
+                {aiDecks.map((d) => (
+                  <button key={d.deck_id} className="picker-row" onClick={() => { setOpp(picking.i, { kind: "ai_deck", deck_id: d.deck_id, name: d.name }); setPicking(null); }}>
+                    <span className="picker-name">{d.name} <Pips colors={d.colors} /></span>
+                    <span className="muted">★ {d.commander} · bracket {d.bracket}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="wizard-foot">
+          {picking ? (
+            <button onClick={() => setPicking(null)}>← Back</button>
+          ) : (
+            <>
+              <span className="muted wizard-summary">{summary}</span>
+              {error && <span className="gen-error">{error}</span>}
+              <button className="primary" disabled={starting || step < 3} onClick={start}>
+                {starting ? "Starting…" : "Start game"}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -61,25 +61,21 @@ precons. Tests: `tests/test_gameplan.py`.
   claims it can't back — or a Sonnet pass for the cached plan only (one call
   per deck, not per game; policy-compatible) would tighten it.
 
-## Game creation flow: mode → your deck → opponents (not either/or)
-Today the lobby conflates the two seats: the "Opponent" picker is a global
-setting, "Play" on a deck uses it implicitly, and "Play it" on a precon plays
-the precon *instead of* your deck. Replace with an explicit **New game**
-flow (a sheet/wizard, works on the phone):
-1. **Mode**: Single player (you vs AIs) or Multiplayer (friends — see the
-   pods task; disabled until it exists).
-2. **Your deck**: one of your decks, a precon, or "random precon". Show the
-   bracket estimate next to it.
-3. **Opponents**: how many AI players (1–3), and per seat: random precon /
-   bracket 1–5 (generated or existing) / a specific generated deck / a
-   specific precon. "Match my bracket" default fills seats with the same
-   bracket as your deck's estimate.
-4. Start → the setup spinner shows each seat being prepared (deck, plan).
-Server: `POST /api/games` takes `{seat: {...}, opponents: [{...}, ...]}`;
-the 1v1 driver becomes N-seat (the observer's players config is already a
-list; one pilot per AI seat). Keep the old flat params as aliases for a
-release. Lobby "Play" buttons open the wizard pre-filled with that deck; the
-Precons list loses "Play it" in favour of being pickable in step 2/3.
+## Game creation flow — DONE (2026-09-15): New game wizard + N-seat driver
+`NewGame.tsx`: Mode (single; multiplayer disabled until pods exist) → Your
+deck (your decks / a precon / random) → Opponents (1–3 AI seats, each random
+precon / bracket 1–5 / a specific precon / a generated deck; ✦ marks a
+bracket with no deck yet, which generates on start) → Start. Lobby "Play",
+"Quick game", AI-deck rows and precon "vs it / Play it" all open the wizard
+pre-filled. `POST /api/games {seat, opponents[], player_name}` (flat params
+kept as aliases; `game_config.normalize_game_config`). The driver seats
+1–3 AIs: per-seat engine usernames (`AI1-<gid>`), decks, gameplans
+(generated in parallel), pilots, and log tails; seat ids `AI-1..3`; the
+observer's players list carries all seats; `game.created.format` says
+"Commander (N players)".
+- "Match my bracket" default (fill seats with the bracket of your deck's
+  estimate) — not done; seats default to random precon.
+- Multiplayer mode: greyed out pending the pods task.
 
 ## Always-hot engine: cut game start from ~25s (+ plan time) to seconds
 Today a game pays: observer JVM + two bridge JVMs each loading the card DB
