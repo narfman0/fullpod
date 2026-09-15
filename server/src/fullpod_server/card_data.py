@@ -21,6 +21,9 @@ ORACLE_JSONL = Path(
 )
 DB_PATH = Path(os.environ.get("FULLPOD_CARD_DB", str(Path.home() / ".fullpod" / "cards.sqlite3")))
 
+# Bump when the table layout changes; a mismatched DB is rebuilt on startup.
+SCHEMA_VERSION = 2
+
 # Layout types we skip (tokens, art cards, etc. aren't deckbuildable).
 _SKIP_LAYOUTS = {"token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar"}
 
@@ -48,6 +51,9 @@ def _card_row(card: dict) -> tuple | None:
         image.get("small") or image.get("normal") or "",
         (card.get("set") or "").upper(),
         card.get("collector_number") or "",
+        1 if card.get("game_changer") else 0,
+        int(card["edhrec_rank"]) if card.get("edhrec_rank") is not None else None,
+        json.dumps(card.get("keywords") or []),
     )
 
 
@@ -64,7 +70,10 @@ class CardIndex:
             return True
         if not self.oracle_jsonl.exists():
             return False  # keep the existing DB if the source is gone
-        return self.oracle_jsonl.stat().st_mtime > self.db_path.stat().st_mtime
+        if self.oracle_jsonl.stat().st_mtime > self.db_path.stat().st_mtime:
+            return True
+        with sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True) as conn:
+            return conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION
 
     def build(self, *, force: bool = False) -> None:
         """Build the SQLite index from the oracle JSONL if stale."""
@@ -81,12 +90,15 @@ class CardIndex:
                 oracle_id TEXT PRIMARY KEY, name TEXT NOT NULL, mana_cost TEXT,
                 cmc REAL, type_line TEXT, oracle_text TEXT, color_identity TEXT,
                 commander_legal TEXT, image TEXT, image_small TEXT,
-                set_code TEXT, collector_number TEXT
+                set_code TEXT, collector_number TEXT,
+                game_changer INTEGER NOT NULL DEFAULT 0, edhrec_rank INTEGER, keywords TEXT
             );
             CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, content='');
             CREATE INDEX idx_name_nocase ON cards(name COLLATE NOCASE);
+            CREATE INDEX idx_rank ON cards(edhrec_rank);
             """
         )
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         rows, count = [], 0
         with open(self.oracle_jsonl) as f:
             for line in f:
@@ -109,7 +121,7 @@ class CardIndex:
     @staticmethod
     def _flush(conn: sqlite3.Connection, rows: list[tuple]) -> int:
         conn.executemany(
-            "INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows
+            "INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows
         )
         # FTS rowid tracks cards.rowid via name; keep it simple: reinsert names.
         conn.executemany(
@@ -144,6 +156,9 @@ class CardIndex:
             "image_small": row["image_small"],
             "set_code": row["set_code"],
             "collector_number": row["collector_number"],
+            "game_changer": bool(row["game_changer"]),
+            "edhrec_rank": row["edhrec_rank"],
+            "keywords": json.loads(row["keywords"] or "[]"),
         }
 
     def get(self, name: str) -> dict | None:
@@ -171,4 +186,27 @@ class CardIndex:
                 "SELECT * FROM cards WHERE name LIKE ? COLLATE NOCASE ORDER BY name LIMIT ?",
                 (f"%{query}%", limit),
             ).fetchall()
+        return [self._to_dict(r) for r in rows]
+
+    # ---- pools for deck generation ----
+
+    def commander_legal_by_rank(self, limit: int = 4000) -> list[dict]:
+        """Commander-legal cards by EDHREC popularity (most popular first)."""
+        rows = self.conn.execute(
+            "SELECT * FROM cards WHERE commander_legal = 'legal' AND edhrec_rank IS NOT NULL "
+            "ORDER BY edhrec_rank LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [self._to_dict(r) for r in rows]
+
+    def legendary_creatures_by_rank(self, limit: int = 400) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT * FROM cards WHERE commander_legal = 'legal' AND edhrec_rank IS NOT NULL "
+            "AND type_line LIKE 'Legendary%' AND type_line LIKE '%Creature%' ORDER BY edhrec_rank LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [self._to_dict(r) for r in rows]
+
+    def game_changers(self) -> list[dict]:
+        rows = self.conn.execute("SELECT * FROM cards WHERE game_changer = 1 ORDER BY edhrec_rank").fetchall()
         return [self._to_dict(r) for r in rows]

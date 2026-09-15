@@ -152,8 +152,12 @@ def validate(deck: Deck, index: CardIndex) -> dict:
         identity.update(ci)
         if deck.commanders and not ci.issubset(commander_identity):
             off_identity.append(dc.name)
+    from fullpod_server.brackets import estimate_bracket
+
     warnings: list[str] = []
     total = deck.card_count()
+    entries = [(dc.count, dc.name) for dc in deck.mainboard] + [(1, c) for c in deck.commanders]
+    bracket = estimate_bracket(entries, index.get)
     if deck.commanders and total != 100:
         warnings.append(f"Commander decks are 100 cards; this has {total}.")
     if off_identity:
@@ -165,6 +169,7 @@ def validate(deck: Deck, index: CardIndex) -> dict:
         "off_identity": off_identity,
         "color_identity": sorted(commander_identity or identity),
         "warnings": warnings,
+        "bracket": bracket,
     }
 
 

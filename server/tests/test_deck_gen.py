@@ -1,0 +1,231 @@
+"""Bracket estimate + AI deck generation (fake LLM, tiny card index, no network)."""
+
+import json
+import random
+
+import pytest
+
+from fullpod_server.brackets import allowed_in_bracket, estimate_bracket, is_tutor
+from fullpod_server.card_data import CardIndex
+from fullpod_server.deck_gen import (
+    LAND_TARGET,
+    NONLAND_TARGET,
+    AIDeckStore,
+    as_engine_deck,
+    assemble,
+    candidate_pool,
+    generate_ai_deck,
+    parse_draft,
+    pick_commander,
+)
+from fullpod_server.gameplan import SECTIONS
+
+
+def _card(name, type_line, ci, rank, *, cost="{1}", text="", gc=False, legal="legal"):
+    return {
+        "oracle_id": f"o-{name}", "name": name, "layout": "normal", "cmc": 1, "type_line": type_line,
+        "oracle_text": text, "mana_cost": cost, "color_identity": ci, "edhrec_rank": rank,
+        "game_changer": gc, "legalities": {"commander": legal}, "image_uris": {"normal": "img"},
+        "set": "tst", "collector_number": str(rank),
+    }
+
+
+def _cards():
+    cards = [
+        _card("Meren of Clan Nel Toth", "Legendary Creature — Human Shaman", ["B", "G"], 50, cost="{2}{B}{G}"),
+        _card("Krenko, Mob Boss", "Legendary Creature — Goblin Warrior", ["R"], 60, cost="{2}{R}{R}"),
+        _card("Sol Ring", "Artifact", [], 1, text="{T}: Add {C}{C}."),
+        _card("Demonic Tutor", "Sorcery", ["B"], 5, cost="{1}{B}", text="Search your library for a card, put it into your hand, then shuffle.", gc=True),
+        _card("Rhystic Study", "Enchantment", ["U"], 6, cost="{2}{U}", gc=True),
+        _card("Armageddon", "Sorcery", ["W"], 400, cost="{3}{W}", text="Destroy all lands."),
+        _card("Time Warp", "Sorcery", ["U"], 300, cost="{3}{U}{U}", text="Target player takes an extra turn after this one."),
+        _card("Command Tower", "Land", [], 2, cost="", text="{T}: Add one mana of any color in your commander's color identity."),
+        _card("Swamp", "Basic Land — Swamp", ["B"], 9999, cost=""),
+        _card("Forest", "Basic Land — Forest", ["G"], 9999, cost=""),
+        _card("Rampant Growth", "Sorcery", ["G"], 30, cost="{1}{G}", text="Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."),
+        _card("Illegal Card", "Sorcery", ["B"], 3, legal="not_legal"),
+    ]
+    # Bulk filler in B/G so a 63-card nonland pool exists.
+    for i in range(90):
+        col = ["B", "G", "B", "G"][i % 4]
+        cards.append(_card(f"Filler {i}", "Creature — Beast", [col], 100 + i, cost=f"{{{col}}}{{{col}}}" if i % 3 else f"{{2}}{{{col}}}"))
+    for i in range(6):
+        cards.append(_card(f"Utility Land {i}", "Land", [], 200 + i, cost=""))
+    return cards
+
+
+@pytest.fixture
+def index(tmp_path):
+    oracle = tmp_path / "oracle.jsonl"
+    oracle.write_text("\n".join(json.dumps(c) for c in _cards()) + "\n")
+    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", oracle_jsonl=oracle)
+    idx.build()
+    return idx
+
+
+# ---- brackets ----
+
+def test_index_exposes_game_changer_and_rank(index):
+    assert index.get("Demonic Tutor")["game_changer"] is True
+    assert index.get("Sol Ring")["game_changer"] is False
+    assert index.get("Sol Ring")["edhrec_rank"] == 1
+    assert [c["name"] for c in index.game_changers()] == ["Demonic Tutor", "Rhystic Study"]
+    assert index.legendary_creatures_by_rank(10)[0]["name"] == "Meren of Clan Nel Toth"
+    assert "Illegal Card" not in {c["name"] for c in index.commander_legal_by_rank(1000)}
+
+
+def test_tutor_detection_ignores_basic_land_search(index):
+    assert is_tutor(index.get("Demonic Tutor"))
+    assert not is_tutor(index.get("Rampant Growth"))
+    assert not is_tutor(None)
+
+
+def test_estimate_bracket_rules(index):
+    base = [(1, "Sol Ring"), (1, "Filler 1"), (1, "Meren of Clan Nel Toth")]
+    assert estimate_bracket(base, index.get)["bracket"] == 1
+    assert estimate_bracket(base + [(1, "Demonic Tutor")], index.get)["bracket"] == 3
+    e = estimate_bracket(base + [(1, "Demonic Tutor"), (1, "Rhystic Study")], index.get)
+    assert e["bracket"] == 3 and e["game_changers"] == ["Demonic Tutor", "Rhystic Study"]
+    assert estimate_bracket(base + [(1, "Armageddon")], index.get)["bracket"] == 4
+    assert estimate_bracket(base + [(1, "Time Warp")], index.get)["bracket"] == 3
+    assert estimate_bracket(base + [(1, "Time Warp"), (1, "Time Warp")], index.get)["bracket"] == 4
+
+
+def test_allowed_in_bracket(index):
+    gc = index.get("Demonic Tutor")
+    assert not allowed_in_bracket(gc, 2) and allowed_in_bracket(gc, 3)
+    mld = index.get("Armageddon")
+    assert not allowed_in_bracket(mld, 3) and allowed_in_bracket(mld, 4)
+    et = index.get("Time Warp")
+    assert not allowed_in_bracket(et, 2) and allowed_in_bracket(et, 3)
+
+
+# ---- generation ----
+
+def test_candidate_pool_respects_identity_and_bracket(index):
+    nonland, lands = candidate_pool(index, {"B", "G"}, 2)
+    names = {c["name"] for c in nonland}
+    assert "Sol Ring" in names and "Filler 0" in names
+    assert "Rhystic Study" not in names  # blue
+    assert "Demonic Tutor" not in names  # game changer, bracket 2
+    assert "Illegal Card" not in names
+    assert "Swamp" not in {c["name"] for c in lands} and "Command Tower" in {c["name"] for c in lands}
+    nonland3, _ = candidate_pool(index, {"B", "G"}, 3)
+    assert "Demonic Tutor" in {c["name"] for c in nonland3}
+
+
+def test_pick_commander_explicit_and_random(index):
+    rng = random.Random(1)
+    assert pick_commander(index, rng, "Krenko, Mob Boss")["name"] == "Krenko, Mob Boss"
+    assert pick_commander(index, rng)["type_line"].startswith("Legendary")
+    with pytest.raises(AssertionError):
+        pick_commander(index, rng, "Nope")
+
+
+def test_parse_draft_tolerates_fences():
+    text = 'Here you go:\n```json\n{"name": "X", "nonland": ["A"], "lands": []}\n```'
+    assert parse_draft(text)["nonland"] == ["A"]
+    with pytest.raises(AssertionError):
+        parse_draft("no json here")
+
+
+def test_assemble_drops_hallucinations_fills_and_builds_mana_base(index):
+    cmd = index.get("Meren of Clan Nel Toth")
+    nonland, lands = candidate_pool(index, {"B", "G"}, 3)
+    draft = {"name": "D", "nonland": ["Sol Ring", "Made Up Card", "Sol Ring", "Filler 3"], "lands": ["Utility Land 0", "Nonexistent Land"]}
+    entries, info = assemble(cmd, draft, nonland, lands, 3, random.Random(0))
+    assert "Made Up Card" in info["dropped"] and "Sol Ring" in info["dropped"]  # the duplicate
+    total = sum(c for c, _ in entries)
+    assert total == 100
+    names = [n for _, n in entries]
+    assert names.count("Meren of Clan Nel Toth") == 1
+    assert "Utility Land 0" in names and "Command Tower" in names
+    basics = {n: c for c, n in entries if n in ("Swamp", "Forest")}
+    assert sum(basics.values()) == LAND_TARGET - len(info["utility_lands"])
+    assert set(basics) == {"Swamp", "Forest"}
+    nonland_count = sum(c for c, n in entries if n not in basics and n not in info["utility_lands"] and n != cmd["name"])
+    assert nonland_count == NONLAND_TARGET
+    # bracket 3 tops up to its game-changer target (pool has one in B/G)
+    assert info["game_changers"] == ["Demonic Tutor"]
+
+
+def test_assemble_trims_game_changers_over_budget(index):
+    cmd = index.get("Meren of Clan Nel Toth")
+    nonland, lands = candidate_pool(index, {"B", "G"}, 2)
+    draft = {"name": "D", "nonland": ["Demonic Tutor", "Filler 1"], "lands": []}
+    entries, info = assemble(cmd, draft, nonland, lands, 2, random.Random(0))
+    assert "Demonic Tutor" in info["dropped"] or "Demonic Tutor" not in [n for _, n in entries]
+    assert info["game_changers"] == []
+
+
+GOOD_PLAN = "\n".join(f"## {s}\ntext" for s in SECTIONS)
+
+
+def test_generate_ai_deck_persists_record_with_plan(index, tmp_path):
+    def fake_draft(system, user, key):
+        assert "Meren of Clan Nel Toth" in user and "bracket 2" in system
+        return json.dumps({"name": "Graveyard Grinders", "archetype": "aristocrats", "nonland": ["Sol Ring", "Filler 2"], "lands": ["Utility Land 1"]})
+
+    def fake_plan(system, user, key):
+        return GOOD_PLAN
+
+    store = AIDeckStore(tmp_path / "ai")
+    from fullpod_server import gameplan as gp
+
+    # Point the gameplan cache at tmp so the test never touches ~/.fullpod.
+    orig = gp.CACHE_DIR
+    gp.CACHE_DIR = tmp_path / "plans"
+    try:
+        rec = generate_ai_deck(index, 2, api_key="k", commander="Meren of Clan Nel Toth", rng=random.Random(0),
+                               generate=fake_draft, plan_generate=fake_plan, store=store, engine_cards=False)
+    finally:
+        gp.CACHE_DIR = orig
+    assert rec["name"] == "Graveyard Grinders" and rec["bracket"] == 2 and rec["colors"] == "BG"
+    assert sum(c["count"] for c in rec["cards"]) == 100
+    assert rec["estimate"]["bracket"] <= 2 and rec["gameplan_hash"]
+    assert "SB: 1 [TST:50] Meren of Clan Nel Toth" in rec["dck"]
+    # persisted + listable + usable by the engine driver
+    assert store.get(rec["deck_id"])["name"] == "Graveyard Grinders"
+    assert store.list()[0]["deck_id"] == rec["deck_id"]
+    assert store.random_for_bracket(2, random.Random(0))["deck_id"] == rec["deck_id"]
+    assert store.random_for_bracket(4, random.Random(0)) is None
+    eng = as_engine_deck(rec)
+    assert eng["name"] == "Graveyard Grinders" and eng["ai_deck_id"] == rec["deck_id"]
+    assert all(not ln.startswith("NAME:") for ln in eng["cards"]) and len(eng["cards"]) == len(rec["cards"])
+
+
+def test_pool_and_commander_filtered_by_engine_support(index):
+    impl = frozenset({"Meren of Clan Nel Toth", "Sol Ring", "Command Tower", "Swamp", "Forest"} | {f"Filler {i}" for i in range(80)})
+    nonland, lands = candidate_pool(index, {"B", "G"}, 3, implemented=impl)
+    names = {c["name"] for c in nonland}
+    assert "Filler 85" not in names and "Demonic Tutor" not in names and "Sol Ring" in names
+    assert {c["name"] for c in lands} == {"Command Tower"}
+    assert pick_commander(index, random.Random(0), implemented=impl)["name"] == "Meren of Clan Nel Toth"
+    with pytest.raises(AssertionError):
+        pick_commander(index, random.Random(0), "Krenko, Mob Boss", implemented=impl)
+    # None = no engine sources known (tests/demo): no filtering
+    assert "Filler 85" in {c["name"] for c in candidate_pool(index, {"B", "G"}, 3, implemented=None)[0]}
+
+
+def test_game_changer_lands_count_against_the_budget(index, tmp_path):
+    # Make a game-changer land visible to the pool.
+    import json as _json
+    cards = _cards() + [_card("Ancient Tomb", "Land", [], 4, cost="", text="{T}: Add {C}{C}. Ancient Tomb deals 2 damage to you.", gc=True)]
+    oracle = tmp_path / "o2.jsonl"; oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
+    idx = CardIndex(db_path=tmp_path / "c2.sqlite3", oracle_jsonl=oracle); idx.build()
+    cmd = idx.get("Meren of Clan Nel Toth")
+    nonland, lands = candidate_pool(idx, {"B", "G"}, 3)
+    assert "Ancient Tomb" in {c["name"] for c in lands}
+    # Bracket 3 allows 3: Demonic Tutor (topped up) + Ancient Tomb fit.
+    entries, info = assemble(cmd, {"name": "D", "nonland": ["Sol Ring"], "lands": ["Ancient Tomb"]}, nonland, lands, 3, random.Random(0))
+    assert set(info["game_changers"]) == {"Demonic Tutor", "Ancient Tomb"}
+    assert estimate_bracket(entries, idx.get)["bracket"] == 3
+    # With the budget already spent, a GC land is dropped rather than pushing the deck up a bracket.
+    from fullpod_server import brackets
+    orig = brackets.BRACKET_RULES[3]["max_game_changers"]
+    brackets.BRACKET_RULES[3]["max_game_changers"] = 1
+    try:
+        entries, info = assemble(cmd, {"name": "D", "nonland": ["Demonic Tutor"], "lands": ["Ancient Tomb"]}, nonland, lands, 3, random.Random(0))
+    finally:
+        brackets.BRACKET_RULES[3]["max_game_changers"] = orig
+    assert "Ancient Tomb" in info["dropped"] and info["game_changers"] == ["Demonic Tutor"]

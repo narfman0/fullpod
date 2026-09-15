@@ -70,6 +70,7 @@ h1 { color: var(--accent); }
 .db-tabs { display: none; }
 .deck-name { flex: 0 1 260px; font-size: 1rem; font-weight: 600; }
 .count-pill { color: var(--muted); font-size: 0.85rem; }
+.bracket-pill { color: var(--accent-ink); cursor: help; }
 .colors { display: flex; gap: 4px; margin-right: auto; }
 .pip { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 99px; color: #221; font-size: 0.75rem; font-weight: 700; }
 .db-body { flex: 1; display: grid; grid-template-columns: 420px 1fr; overflow: hidden; }
@@ -305,4 +306,27 @@ h1 { color: var(--accent); }
   .hand-dock { padding: 4px 10px calc(6px + env(safe-area-inset-bottom)); }
   .hand-row .card-small { width: 64px; height: 89px; }
   .my-board { padding: 8px 10px; }
+}
+
+/* ---------- Lobby: opponent picker + AI decks ---------- */
+.opp-current { margin: 0 0 8px; }
+.opp-picker { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.opp-picker button.on, .ai-deck.on { border-color: var(--accent); color: var(--accent-ink); }
+.gen-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+.gen-box select { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: inherit; }
+.gen-box input { flex: 1 1 220px; }
+.gen-error { color: var(--bad); font-size: 0.85rem; flex-basis: 100%; }
+.spinner-sm { width: 18px; height: 18px; border-width: 2px; margin: 0; }
+.ai-decks { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.ai-bracket .zone-label { margin: 0 0 6px; }
+.ai-deck { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; }
+.ai-deck-main { flex: 1; min-width: 0; cursor: pointer; }
+.ai-deck-name { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.ai-deck-meta { color: var(--muted); font-size: 0.82rem; }
+.pips { display: inline-flex; gap: 3px; }
+.pip-sm { width: 12px; height: 12px; }
+@media (max-width: 760px) {
+  .opp-picker button { flex: 1 1 30%; }
+  .gen-box input { flex-basis: 100%; }
+  .gen-box button { flex: 1 1 auto; }
 }

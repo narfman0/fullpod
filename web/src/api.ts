@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Card, Deck, DeckSummary, GameEvent, ServerMessage } from "./types";
+import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, Opponent, ServerMessage } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -37,6 +37,31 @@ export async function saveDeck(payload: Partial<Deck> & { paste?: string }): Pro
 
 export async function deleteDeck(deckId: string): Promise<void> {
   await fetch(`/api/decks/${deckId}`, { method: "DELETE" });
+}
+
+export async function listAIDecks(): Promise<AIDeckSummary[]> {
+  return (await jsonOrThrow(await fetch("/api/ai-decks"))).decks;
+}
+
+/** Generate one AI deck at a bracket (~45s: draft + gameplan). Persisted server-side. */
+export async function generateAIDeck(bracket: number, commander?: string): Promise<AIDeckSummary> {
+  return jsonOrThrow(
+    await fetch("/api/ai-decks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bracket, commander: commander || undefined }),
+    }),
+  );
+}
+
+export async function deleteAIDeck(deckId: string): Promise<void> {
+  await fetch(`/api/ai-decks/${deckId}`, { method: "DELETE" });
+}
+
+export function opponentConfig(opponent: Opponent): Record<string, unknown> {
+  if (opponent.type === "bracket") return { ai_bracket: opponent.bracket };
+  if (opponent.type === "ai_deck") return { ai_deck_id: opponent.deck_id };
+  return {};
 }
 
 export async function createGame(config: Record<string, unknown> = {}): Promise<string> {

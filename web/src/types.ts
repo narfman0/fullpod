@@ -68,6 +68,16 @@ export interface DeckSummary {
   commanders: string[];
 }
 
+export interface BracketEstimate {
+  bracket: number;
+  label: string;
+  game_changers: string[];
+  mass_land_denial: string[];
+  extra_turns: string[];
+  tutors: string[];
+  reasons: string[];
+}
+
 export interface DeckValidation {
   ok: boolean;
   card_count: number;
@@ -75,7 +85,23 @@ export interface DeckValidation {
   off_identity: string[];
   color_identity: string[];
   warnings: string[];
+  bracket?: BracketEstimate;
 }
+
+/** A generated AI opponent deck (registry summary). */
+export interface AIDeckSummary {
+  deck_id: string;
+  name: string;
+  commander: string;
+  bracket: number;
+  archetype: string;
+  colors: string;
+  created: number;
+  estimate?: BracketEstimate;
+}
+
+/** How to pick the AI's deck for a game. */
+export type Opponent = { type: "precon" } | { type: "bracket"; bracket: number } | { type: "ai_deck"; deck_id: string; name: string };
 
 export interface Deck extends DeckSummary {
   mainboard: DeckCard[];

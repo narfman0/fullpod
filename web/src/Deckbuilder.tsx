@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getDeck, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
-import type { Card, Deck, DeckCard } from "./types";
+import type { BracketEstimate, Card, Deck, DeckCard } from "./types";
 
 const PIP: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 
@@ -41,6 +41,7 @@ export function Deckbuilder({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Card[]>([]);
   const [savedId, setSavedId] = useState<string | null>(deckId);
+  const [bracket, setBracket] = useState<BracketEstimate | null>(null);
   const [busy, setBusy] = useState(false);
   // Narrow screens show one panel at a time (CSS ignores this on desktop).
   const [tab, setTab] = useState<"search" | "deck">("search");
@@ -54,6 +55,7 @@ export function Deckbuilder({
       setMain(d.mainboard);
       setCommanders(d.commanders);
       setSavedId(d.deck_id);
+      setBracket(d.validation?.bracket ?? null);
       const names = [...d.mainboard.map((c) => c.name), ...d.commanders];
       const info = new Map<string, Card>();
       const found = await Promise.all(names.slice(0, 400).map((n) => searchCards(n).then((r) => r[0]).catch(() => null)));
@@ -99,6 +101,7 @@ export function Deckbuilder({
     try {
       const saved = await saveDeck({ deck_id: savedId ?? undefined, name, mainboard: main, commanders });
       setSavedId(saved.deck_id);
+      setBracket(saved.validation?.bracket ?? null);
       return saved.deck_id;
     } finally {
       setBusy(false);
@@ -110,7 +113,14 @@ export function Deckbuilder({
       <header className="db-header">
         <button className="link db-back" onClick={onClose}>← Decks</button>
         <input className="deck-name" value={name} onChange={(e) => setName(e.target.value)} />
-        <span className="count-pill">{total} cards</span>
+        <span className="count-pill">
+          {total} cards
+          {bracket && (
+            <span className="bracket-pill" title={bracket.reasons.join("; ")}>
+              {" "}· bracket {bracket.bracket} ({bracket.label}) · {bracket.game_changers.length} GC
+            </span>
+          )}
+        </span>
         <div className="colors">
           {Object.entries(colorCounts).map(([c, n]) => (
             <span key={c} className="pip" style={{ background: PIP[c] ?? "#ccc" }}>{n}</span>

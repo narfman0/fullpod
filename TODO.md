@@ -1,43 +1,36 @@
 # Full Pod — TODO
 
-## Deckbuilder: mana curve + bracket estimate
-Add to the deckbuilder (`web/src/Deckbuilder.tsx`), Moxfield-style:
+## Deckbuilder: bracket estimate DONE (2026-09-15); mana curve still open
+`brackets.py`: estimate from Game Changers (Scryfall `game_changer` flag, now
+in the card index with `edhrec_rank` and `keywords`), curated mass-land-denial
+and extra-turn lists, and tutor detection; surfaced in `validate()` and shown
+in the deckbuilder header ("bracket 3 (Upgraded) · 2 GC", hover for reasons).
+- Still open: the mana-curve histogram (client-side from `cardInfo`).
+- Not detected: 2-card infinite combos (needs Commander Spellbook data).
 
-- **Mana curve** — histogram of nonland cards by CMC (0,1,2,3,4,5,6,7+).
-  Data is already available: the card index stores `cmc` and `type_line`
-  (skip cards whose type_line contains "Land"). Can compute client-side from
-  the deckbuilder's `cardInfo` map, or server-side for consistency.
-
-- **Commander bracket estimate (WotC brackets 1–5)** — primary signal is the
-  count of Game Changers in the deck.
-  - **Key find:** the Scryfall oracle data already has a `game_changer: true`
-    boolean per card (verified: Rhystic Study → true, Sol Ring → false). So
-    store that flag in the card index (`card_data.py`) instead of hardcoding
-    the ~48-card list — it stays current with the user's `sync_cards.py`.
-  - v1 heuristic (from the plan's bracket research): 0 GC → likely 1–2,
-    1–3 GC → bracket 3 (Upgraded, max 3 GC), 4+ GC → bracket 4+. Refine later
-    with mass-land-denial / extra-turn-chain / early-2-card-combo detection
-    (Commander Spellbook data) per the official beta framework.
-  - Suggested shape: a server module `brackets.py` (Game Changers count from
-    the index flag + heuristics), surfaced in `validate()` and/or a
-    `POST /api/decks/estimate` endpoint the builder calls (debounced) so the
-    bracket + curve update live as you edit. Add unit tests.
-
-## AI deck registry: generate decks by bracket (1–5)
-Per the plan (AI decks = registry of decklist + cached gameplan), add a
-generator that produces a legal 100-card Commander deck for a requested
-bracket and archetype, and a way to pick bracket in the lobby.
-- Bracket signal is the same as the deckbuilder estimate (see above): Game
-  Changers count from the `game_changer` flag in the card index; 1–2 = none,
-  3 = ≤3, 4–5 = unbounded + combos/fast mana/MLD. Enforce on output, don't
-  just hope: validate the generated list with `validate()` + the bracket
-  estimator and regenerate/repair if it misses.
-- Generation: LLM (Haiku, per policy) drafts from a candidate pool the server
-  pre-filters by color identity + bracket rules (EDHREC data is already in
-  `~/workspace/mtg/edhrec` for commander staples); server fills lands/curve
-  deterministically. Cache by (commander, bracket, version) in the registry
-  next to the gameplan.
-- Precons stay the bracket-2 baseline (`spike/mage-bench/data/decks/commander`).
+## AI decks by bracket — DONE (2026-09-15), follow-ups
+`deck_gen.py` + `GET/POST/DELETE /api/ai-decks`: commander (given or a
+random popular legend) → candidate pool (identity, bracket rules, XMage-
+implemented cards only — 93 of the top 6k EDHREC cards aren't in the engine)
+→ Haiku drafts 63 nonland + utility lands from the pool → server assembles
+(drops hallucinations, enforces the game-changer budget incl. GC lands like
+Ancient Tomb, fills by popularity, basics by pip weight), validates, estimates
+the bracket, generates the gameplan, and persists to `~/.fullpod/ai-decks/`.
+Lobby: opponent picker (precon / bracket 1–5 / a specific generated deck),
+"Generate" box, list per bracket. `POST /api/games {ai_bracket}` reuses a
+random deck of that bracket or generates one when the bracket is empty.
+Verified: a bracket-3 Aurelia deck generated in 24s, loaded in the engine,
+and the AI played it with its gameplan.
+- Bracket "feel": Haiku over-picks fast mana for bracket 3 (the budget trims
+  it, but the residue is still stapley). Pool shaping per bracket — cap fast
+  mana rocks/tutors at 3 and below, bias toward synergy cards over staples
+  by down-weighting the top-200 EDHREC cards — would help.
+- Bracket 5 (cEDH) is "bracket 4 with more game changers"; real cEDH needs
+  combo knowledge the generator doesn't have.
+- Generation is synchronous (~25–45s). Fine on LAN; make it a job with
+  progress if it ever runs remotely.
+- Regenerate/refresh: a deck's estimate is recomputed only by hand; rerun
+  `estimate_bracket` on load if the rules change (bump a version).
 
 ## AI gameplan — DONE (2026-09-14), follow-ups
 `server/src/fullpod_server/gameplan.py`: one Haiku call per decklist (cached

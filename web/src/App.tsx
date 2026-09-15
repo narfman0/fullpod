@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { abortGame, createGame } from "./api";
+import { abortGame, createGame, opponentConfig } from "./api";
 import { Deckbuilder } from "./Deckbuilder";
 import { GameView } from "./GameView";
 import { Lobby } from "./Lobby";
+import type { Opponent } from "./types";
 
 type View =
   | { screen: "lobby" }
@@ -12,13 +13,14 @@ type View =
 export default function App() {
   const [view, setView] = useState<View>({ screen: "lobby" });
   const [error, setError] = useState<string | null>(null);
+  const [opponent, setOpponent] = useState<Opponent>({ type: "precon" });
 
   const startGame = async (deckId: string | null) => {
     setError(null);
     try {
       // Game mode (xmage vs demo) is the server's call (FULLPOD_GAME_MODE),
       // so a dev box without the Java engine can still play the demo game.
-      const gameId = await createGame(deckId ? { deck_id: deckId } : {});
+      const gameId = await createGame({ ...(deckId ? { deck_id: deckId } : {}), ...opponentConfig(opponent) });
       setView({ screen: "game", gameId });
     } catch (e) {
       setError(String(e));
@@ -51,6 +53,8 @@ export default function App() {
     <>
       {error && <div className="toast-error" onClick={() => setError(null)}>{error}</div>}
       <Lobby
+        opponent={opponent}
+        setOpponent={setOpponent}
         onPlay={startGame}
         onEdit={(deckId) => setView({ screen: "deckbuilder", deckId })}
         onNew={() => setView({ screen: "deckbuilder", deckId: null })}

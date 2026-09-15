@@ -114,6 +114,8 @@ class XMageGame:
     human_deck_name: str | None = None
     # Card index (oracle text) for gameplan generation; None = pilot plays without a plan.
     card_index: object | None = None
+    # AI seat deck override ({name, strategy, cards}); None = random precon.
+    ai_deck: dict | None = None
     procs: list[asyncio.subprocess.Process] = field(default_factory=list)
     bridge: BridgeClient | None = None
     human_user: str = "You"
@@ -166,6 +168,8 @@ class XMageGame:
         self._display = {self.human_user: HUMAN_SEAT, self.ai_user: AI_SEAT}
 
         human_deck, ai_deck = _pick_decks(rng)
+        if self.ai_deck is not None:
+            ai_deck = self.ai_deck
         # Use the player's chosen deck if provided, else a random precon.
         if self.human_deck_dck:
             human_name = self.human_deck_name or "Your deck"
@@ -183,7 +187,11 @@ class XMageGame:
             {"players": [HUMAN_SEAT, AI_SEAT], "mode": "xmage", "format": "Commander (1v1)"},
         )
         await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
-        await stream.append("seat.joined", {"deck": ai_deck["name"], "strategy": ai_deck.get("strategy", "")}, seat=AI_SEAT)
+        await stream.append(
+            "seat.joined",
+            {"deck": ai_deck["name"], "strategy": ai_deck.get("strategy", ""), "ai_deck_id": ai_deck.get("ai_deck_id")},
+            seat=AI_SEAT,
+        )
 
         # The AI's gameplan: cached per decklist, generated once (one Haiku call).
         # It becomes the pilot's system prompt suffix — the cached stable prefix.

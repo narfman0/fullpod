@@ -68,6 +68,10 @@ make dev      # Vite dev server with HMR on the LAN, proxying /api + /ws to :848
 make test     # server pytest
 ```
 
+AI opponents: the lobby can play a random precon, a generated deck at
+bracket 1–5 (generated on first use, then reused), or a specific generated
+deck; generated decks and their gameplans are persisted under `~/.fullpod/`.
+
 The client never picks the game mode — the server does (`FULLPOD_GAME_MODE`,
 default `xmage`), so the same build works on a box without the engine. The UI
 is responsive: under ~760px the deckbuilder becomes Search/Deck tabs and the
