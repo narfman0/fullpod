@@ -55,7 +55,12 @@ from fullpod_server.features import features, llm_enabled
 from fullpod_server.game import GameRegistry
 from fullpod_server.game_config import normalize_game_config
 from fullpod_server.gameplan import import_legacy_plans
-from fullpod_server.history import delete_game_dir, list_games, spend_by_game, summarize_game
+from fullpod_server.history import (
+    delete_game_dir,
+    list_games,
+    spend_by_game,
+    summarize_game,
+)
 from fullpod_server.paths import under
 from fullpod_server.precons import PreconStore
 from fullpod_server.printings import PrintingsCache, resolve_printing_images
@@ -818,6 +823,14 @@ def create_app() -> FastAPI:
                         await ws.send_text(
                             json.dumps({"type": "error", "message": "decision already answered, unknown, or not yours"})
                         )
+                elif msg.get("type") == "undo":
+                    # Undo = answer our pending decision with the rollback marker;
+                    # the driver turns it into the engine's rollback request.
+                    turns = max(0, min(3, int(msg.get("turns") or 0)))
+                    pending = game.router.pending_for(my_seat) if my_seat else []
+                    ok = bool(pending) and game.router.answer(pending[0], f"__undo__:{turns}", seat=my_seat)
+                    if not ok:
+                        await ws.send_text(json.dumps({"type": "error", "message": "Undo needs a pending decision (wait for your priority)"}))
                 elif msg.get("type") == "stops":
                     applied = my_seat is not None and game.set_full_control(bool(msg.get("full_control")), seat=my_seat)
                     await ws.send_text(json.dumps({"type": "stops", "full_control": bool(msg.get("full_control")), "applied": applied}))

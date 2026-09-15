@@ -202,7 +202,13 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "stops", full_control: fullControl }));
   }, []);
 
-  return { events, connection, sendDecision, sendStops, mySeat, humanSeats };
+  /** Undo: roll back to the start of this turn (0) or the previous one (1). Needs a pending decision. */
+  const sendUndo = useCallback((turns: number) => {
+    const s = socketRef.current;
+    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "undo", turns }));
+  }, []);
+
+  return { events, connection, sendDecision, sendStops, sendUndo, mySeat, humanSeats };
 }
 
 // ---- tables (pods) ----

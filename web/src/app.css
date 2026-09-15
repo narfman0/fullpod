@@ -480,3 +480,4 @@ h1 { color: var(--accent); }
 .replay .topbar { border-bottom: 1px solid var(--line); }
 .replay .board { flex: 1 1 auto; overflow-y: auto; padding: 8px 12px; }
 .replay-controls select { width: auto; }
+.game header .undo:disabled { opacity: 0.4; cursor: default; }

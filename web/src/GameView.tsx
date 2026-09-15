@@ -48,7 +48,7 @@ function prettyContext(ctx: string | undefined, youName: string | undefined): st
 const ON_BOARD = new Set(["priority", "attackers", "blockers", "target", "mana"]);
 
 export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: string; onExit: () => void }) {
-  const { events, connection, sendDecision, sendStops, mySeat, humanSeats } = useGameSocket(gameId);
+  const { events, connection, sendDecision, sendStops, sendUndo, mySeat, humanSeats } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -351,6 +351,20 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
         >
           {fullControl ? "Full control" : "Smart stops"}
         </button>
+        {!spectator && !finished && (
+          <button
+            className="link undo"
+            disabled={!pending}
+            title={pending ? "Roll the game back to the start of this turn (long-press: the previous turn)" : "Undo is available while the game waits on you"}
+            onClick={() => sendUndo(0)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              sendUndo(1);
+            }}
+          >
+            ↶ Undo
+          </button>
+        )}
         <span className={`conn conn-${connection}`}>{connection}</span>
       </header>
 

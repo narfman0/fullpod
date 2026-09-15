@@ -1,3 +1,19 @@
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeCallbackHandler.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeCallbackHandler.java
+index 0be8fb20..1a2ac71f 100644
+--- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeCallbackHandler.java
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeCallbackHandler.java
+@@ -650,6 +650,11 @@ public class BridgeCallbackHandler {
+         return mcpActionApi.concede();
+     }
+ 
++    /** Undo: roll the game back N turns (0 = to the start of the current turn). */
++    public String requestRollback(int turns) {
++        return mcpActionApi.requestRollback(turns);
++    }
++
+     /**
+      * Pass priority. Without until: passes once and returns. With until set to a
+      * step name (upkeep, draw, etc.): client-side yield that auto-passes until
 diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeClient.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeClient.java
 index 053b121e..6b1b31f9 100644
 --- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeClient.java
@@ -34,6 +50,85 @@ index 053b121e..6b1b31f9 100644
                  DeckCardInfo cardInfo = new DeckCardInfo(
                      cardName, cardNumber, setCode, count
                  );
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/McpServer.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/McpServer.java
+index 0c08ae78..a529d45a 100644
+--- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/McpServer.java
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/McpServer.java
+@@ -43,6 +43,7 @@ public class McpServer {
+         GetActionChoicesTool.class,
+         ChooseActionTool.class,
+         ConcedeTool.class,
++        RollbackTurnsTool.class,
+     };
+ 
+     /** Additional tools only available in keepAlive (multi-game) mode. */
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/mcp/BridgeMcpActionApi.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/mcp/BridgeMcpActionApi.java
+index 66254a48..37e4341b 100644
+--- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/mcp/BridgeMcpActionApi.java
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/mcp/BridgeMcpActionApi.java
+@@ -77,6 +77,10 @@ public final class BridgeMcpActionApi {
+         return processor.submit(BridgeCommand.of(() -> actionCommandService.sendChatMessage(message)));
+     }
+ 
++    public String requestRollback(int turns) {
++        return processor.submit(BridgeCommand.of(() -> actionCommandService.requestRollback(turns)));
++    }
++
+     public boolean concede() {
+         BridgeConcedeFlow flow = processor.submit(BridgeCommand.of(actionCommandService::startConcedeFlow));
+         try {
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeActionCommandService.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeActionCommandService.java
+index 7cf5e5fb..e81ef074 100644
+--- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeActionCommandService.java
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeActionCommandService.java
+@@ -120,6 +120,25 @@ public final class BridgeActionCommandService {
+         return null;
+     }
+ 
++    /**
++     * Ask the server to roll the game back {@code turns} turns (0 = start of the
++     * current turn). XMage only honours the request while this player holds
++     * priority, and every other human-type player must grant permission (our
++     * bridges auto-grant, see handleUserRequestDialog). Returns null on success
++     * or a reason string.
++     */
++    public String requestRollback(int turns) {
++        var gameId = processorState.gameState().currentGameId();
++        if (gameId == null) {
++            return "no active game";
++        }
++        logger.info("[" + username + "] Requesting rollback of " + turns + " turn(s) in game " + gameId);
++        if (!sessionSupplier.get().sendPlayerAction(mage.constants.PlayerAction.ROLLBACK_TURNS, gameId, Integer.valueOf(turns))) {
++            return "server rejected the rollback request";
++        }
++        return null;
++    }
++
+     public BridgeConcedeFlow startConcedeFlow() {
+         return concedeFlowManager.startPendingFlow();
+     }
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeCallbackProcessorService.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeCallbackProcessorService.java
+index 61cc4250..e38b9961 100644
+--- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeCallbackProcessorService.java
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeCallbackProcessorService.java
+@@ -379,6 +379,17 @@ public final class BridgeCallbackProcessorService
+             );
+             return;
+         }
++        if (request.getButton1Action() == mage.constants.PlayerAction.ADD_PERMISSION_TO_ROLLBACK_TURN) {
++            // Undo at a Full Pod table is by the table's host/seat, not by vote:
++            // every bridge (pilot or human) grants rollback requests.
++            logger.info("[" + username + "] Auto-granting rollback request from " + request.getRelatedUserName());
++            sessionSupplier.get().sendPlayerAction(
++                mage.constants.PlayerAction.ADD_PERMISSION_TO_ROLLBACK_TURN,
++                request.getGameId(),
++                null
++            );
++            return;
++        }
+         logger.debug("[" + username + "] Ignoring user request dialog: " + request.getTitle());
+     }
+ 
 diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeDecisionFlowService.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeDecisionFlowService.java
 index 28381fb7..f77cb0db 100644
 --- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeDecisionFlowService.java
@@ -261,6 +356,54 @@ index 00000000..e2b5d1b4
 +            return offered.iterator().next(); // generic-only remainder: any colour pays it
 +        }
 +        return null;
++    }
++}
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/tools/RollbackTurnsTool.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/tools/RollbackTurnsTool.java
+new file mode 100644
+index 00000000..57438a16
+--- /dev/null
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/tools/RollbackTurnsTool.java
+@@ -0,0 +1,42 @@
++package mage.client.bridge.tools;
++
++import java.util.List;
++import java.util.Map;
++
++import mage.client.bridge.BridgeCallbackHandler;
++
++import static mage.client.bridge.tools.McpToolRegistry.example;
++import static mage.client.bridge.tools.McpToolRegistry.json;
++
++/** Undo: ask the server to roll the game back to the start of a turn. */
++public class RollbackTurnsTool {
++
++    public static class Result {
++        @ResultField(description = "Whether the rollback request was sent (the server applies it once every other player grants it)")
++        public Boolean success;
++        @ResultField(description = "Why the request was not sent, when success is false")
++        public String error;
++    }
++
++    @Tool(
++        name = "rollback_turns",
++        description = "Roll the game back to the start of a turn: 0 = the current turn, 1 = the previous turn (undo). "
++            + "Only works while you hold priority; other players must allow it (Full Pod bridges do automatically)."
++    )
++    public static Result execute(
++            BridgeCallbackHandler handler,
++            @Param(description = "How many turns back: 0 = start of the current turn, 1 = previous turn, …") Integer turns) {
++        int n = turns == null ? 0 : Math.max(0, turns);
++        String error = handler.requestRollback(n);
++        var result = new Result();
++        result.success = error == null;
++        result.error = error;
++        return result;
++    }
++
++    public static List<Map<String, Object>> examples() {
++        return List.of(
++            example("Success", json("success", true)),
++            example("No game", json("success", false, "error", "no active game")));
 +    }
 +}
 diff --git a/Mage.Client.Bridge/src/test/java/mage/client/bridge/processor/ManaColorChooserTest.java b/Mage.Client.Bridge/src/test/java/mage/client/bridge/processor/ManaColorChooserTest.java

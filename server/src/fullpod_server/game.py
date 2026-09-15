@@ -36,6 +36,10 @@ class Game:
     # Seats whose player dropped: seat -> the auto-answer task (cancelled on reconnect).
     absent: dict[str, asyncio.Task] = field(default_factory=dict)
     connections: dict[str, int] = field(default_factory=dict)
+    # Called when every human seat has been gone for the abandon window; the
+    # registry installs it (aborts the game so pilots stop spending).
+    on_abandoned: object | None = None
+    abandon_after: float = 600.0
 
     def seat_connected(self, seat: str) -> None:
         self.connections[seat] = self.connections.get(seat, 0) + 1
@@ -54,15 +58,23 @@ class Game:
             return
         self.absent[seat] = asyncio.create_task(self._auto_answer(seat, grace, label or seat), name=f"absent-{seat}")
 
+    def everyone_gone(self) -> bool:
+        return bool(self.human_seats) and all(self.connections.get(s, 0) == 0 for s in self.human_seats)
+
     async def _auto_answer(self, seat: str, grace: float, label: str) -> None:
         await asyncio.sleep(grace)
         await self.stream.append("engine.message", {"text": f"{label} lost connection — passing for them until they're back"})
+        gone_since = asyncio.get_running_loop().time()
         try:
             while self.task is not None and not self.task.done():
                 for rid in self.router.pending_for(seat):
                     choice = self.router.safe_default(rid)
                     if choice is not None:
                         self.router.answer(rid, choice, seat=seat)
+                if self.everyone_gone() and asyncio.get_running_loop().time() - gone_since > self.abandon_after and self.on_abandoned is not None:
+                    logger.info("game %s abandoned by every human seat; aborting", self.game_id)
+                    asyncio.create_task(self.on_abandoned())  # type: ignore[operator]
+                    return
                 await asyncio.sleep(1.0)
         finally:
             self.absent.pop(seat, None)
@@ -98,6 +110,10 @@ class GameRegistry:
     xmage_server: object | None = None  # XMageServer, injected at app startup
     cards: object | None = None  # CardIndex, for AI gameplan generation
     games: dict[str, Game] = field(default_factory=dict)
+    # Seconds every human seat may be disconnected before the game is aborted
+    # (after the per-seat auto-pass grace), so a closed tab can't leave pilots
+    # spending money on an empty table.
+    abandon_after: float = float(__import__("os").environ.get("FULLPOD_ABANDON_S", "600"))
 
     def create(
         self,
@@ -118,6 +134,8 @@ class GameRegistry:
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
         game.seat_people_map = {"You": host_person, **{f"P{i}": g.get("person") for i, g in enumerate(guests or [], start=2)}}
         game.human_seats = list(game.seat_people_map)
+        game.abandon_after = self.abandon_after
+        game.on_abandoned = lambda: self.abort(game_id, reason="Abandoned — everyone left the table")
 
         if mode == "demo":
             driver = ScriptedDemoGame(stream, router, owner=owner)

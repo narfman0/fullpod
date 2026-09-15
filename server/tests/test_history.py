@@ -1,7 +1,12 @@
 import json
 from pathlib import Path
 
-from fullpod_server.history import delete_game_dir, list_games, spend_by_game, summarize_game
+from fullpod_server.history import (
+    delete_game_dir,
+    list_games,
+    spend_by_game,
+    summarize_game,
+)
 
 
 def _write(d: Path, events: list[dict]) -> None:

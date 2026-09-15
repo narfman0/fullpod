@@ -520,7 +520,26 @@ labelled with its commander (else deck name). `game.created` carries
 client relabels the board, log, targets and turn context. Seat ids in the
 event stream stay "You" / "Haiku Rival" (stable for the protocol).
 
-## Undo — SCOPED (2026-09-15)
+## Undo — DONE (2026-09-15)
+Bridge (patch): `rollback_turns(turns)` MCP tool → `PlayerAction.ROLLBACK_TURNS`;
+every bridge auto-grants `ADD_PERMISSION_TO_ROLLBACK_TURN` (CPU seats are
+never asked). Server: websocket `{type:"undo", turns}` answers the caller's
+pending decision with `__undo__:N`; the driver calls the tool, waits 1.5 s
+and resyncs via `get_action_choices`. Client: "↶ Undo" in the game header
+(tap = start of this turn, right-click/long-press = previous turn), enabled
+while the game waits on you. Verified in a CPU game: land played (hand 8→7),
+undo → hand 8, engine log "Rolling back to start of turn 2". Note: XMage
+only honours the request while you hold priority; other prompts get
+"You can only request a rollback if you have priority." in the log.
+
+## Lifecycle: abandoned games — DONE (2026-09-15)
+Per-seat disconnect grace (`FULLPOD_DISCONNECT_GRACE_S`, 90 s) auto-passes a
+dropped seat; when every human seat has been gone for `FULLPOD_ABANDON_S`
+(600 s) the game is aborted ("Abandoned — everyone left the table") so a
+closed tab can't leave LLM pilots spending on an empty table. Startup
+sweep of orphaned engine JVMs shipped with the storage layer.
+
+## Undo — original scoping notes
 XMage supports it: `PlayerAction.ROLLBACK_TURNS` (GameController.java:571)
 rolls back N turns once every other player grants
 `ADD_PERMISSION_TO_ROLLBACK_TURN` (requests go to sessions via

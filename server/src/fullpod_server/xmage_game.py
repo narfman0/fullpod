@@ -702,8 +702,19 @@ class XMageGame:
                 summarize_decision(result),
                 options_for(result),
                 meta=decision_meta(result),
-                labeler=label_for_choice,
+                labeler=lambda c: ("Undo (to the start of this turn)" if c == "__undo__:0" else "Undo (to the start of last turn)" if c.startswith("__undo__") else label_for_choice(c)),
             )
+            if choice.startswith("__undo__:"):
+                # Undo: XMage rolls the game back to a turn start once the other
+                # bridges grant it (they auto-grant; CPU seats aren't asked). The
+                # engine then re-asks whatever comes first; resync from there.
+                turns = int(choice.split(":", 1)[1] or 0)
+                rb = await bridge.call("rollback_turns", {"turns": turns})
+                if not rb.get("success"):
+                    await self.stream.append("engine.message", {"text": f"Undo not possible: {rb.get('error') or 'engine declined'}"}, seat=h.seat)
+                await asyncio.sleep(1.5)
+                result = await bridge.call("get_action_choices", {})
+                continue
             result = await bridge.call("choose_action", action_args_for(choice))
             if result.get("error"):
                 note = f"Engine rejected that: {result['error']}"

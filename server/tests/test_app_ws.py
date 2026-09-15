@@ -178,3 +178,45 @@ def test_dropped_seat_is_auto_answered_after_grace(tmp_path, monkeypatch):
                 time.sleep(0.02)
             assert "You" not in game.absent
         client.delete(f"/api/games/{game_id}")
+
+
+def test_undo_message_answers_pending_with_marker(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = create_app()
+    with TestClient(app) as client:
+        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            req = _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "undo", "turns": 0}))
+            taken = _recv_until(ws, "decision.taken")
+            assert taken["data"]["request_id"] == req["data"]["request_id"] and taken["data"]["choice"] == "__undo__:0"
+            # nothing pending now → the next undo is refused
+            ws.send_text(json.dumps({"type": "undo", "turns": 0}))
+            for _ in range(50):
+                msg = json.loads(ws.receive_text())
+                if msg["type"] == "error":
+                    assert "pending" in msg["message"]
+                    break
+            else:
+                raise AssertionError("no error for undo without a pending decision")
+        client.delete(f"/api/games/{game_id}")
+
+
+def test_abandoned_game_is_aborted(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.DISCONNECT_GRACE_S", 0.1)
+    app = create_app()
+    app.state.registry.abandon_after = 0.3
+    with TestClient(app) as client:
+        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        game = app.state.registry.get(game_id)
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            _recv_until(ws, "decision.requested")
+        for _ in range(200):
+            if app.state.registry.get(game_id) is None:
+                break
+            time.sleep(0.05)
+        assert app.state.registry.get(game_id) is None
+        assert any(e.type == "game.finished" and "Abandoned" in str(e.data.get("result")) for e in game.stream.snapshot())
