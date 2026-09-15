@@ -108,9 +108,16 @@ class GameRegistry:
             await game.stream.append("game.finished", {"result": reason, "aborted": True})
         return True
 
-    async def shutdown_all(self) -> None:
-        for game_id in list(self.games):
-            await self.abort(game_id, reason="Server shut down (dev restart) — start a new game")
+    async def shutdown_all(self, timeout: float = 20.0) -> None:
+        """Bounded: a wedged driver must not hold the process past the host's kill grace."""
+        async def _all() -> None:
+            for game_id in list(self.games):
+                await self.abort(game_id, reason="Server shut down (dev restart) — start a new game")
+
+        try:
+            await asyncio.wait_for(_all(), timeout)
+        except TimeoutError:
+            logger.warning("shutdown_all: %d game(s) still open after %.0fs; leaving them", len(self.games), timeout)
 
 
 async def _run_driver(driver, stream: EventStream) -> None:

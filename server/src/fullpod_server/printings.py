@@ -9,16 +9,14 @@ Legal posture unchanged: we store Scryfall image URLs and hotlink at runtime.
 from __future__ import annotations
 
 import json
-import os
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from pathlib import Path
 
-CACHE_DIR = Path(
-    os.environ.get("FULLPOD_PRINTINGS_DIR", str(Path.home() / ".fullpod" / "printings"))
-)
+from fullpod_server.storage import DocumentStore, default_store
+
+PRINTINGS_COLLECTION = "printings"
 CACHE_TTL = 7 * 86400
 USER_AGENT = "fullpod/0.1 (+https://github.com/narfman0/fullpod)"
 SEARCH = "https://api.scryfall.com/cards/search"
@@ -75,11 +73,11 @@ def fetch_printings(
 class PrintingsCache:
     def __init__(
         self,
-        cache_dir: Path = CACHE_DIR,
+        store: DocumentStore | None = None,
         fetch: Callable[[str], dict] = _fetch_json,
         ttl: float = CACHE_TTL,
     ):
-        self.cache_dir = cache_dir
+        self.store = store or default_store()
         self.fetch = fetch
         self.ttl = ttl
 
@@ -87,12 +85,11 @@ class PrintingsCache:
         assert oracle_id and all(ch.isalnum() or ch == "-" for ch in oracle_id), (
             "bad oracle id"
         )
-        path = self.cache_dir / f"{oracle_id}.json"
-        if path.exists() and time.time() - path.stat().st_mtime < self.ttl:
-            return json.loads(path.read_text())
+        doc = self.store.get(PRINTINGS_COLLECTION, oracle_id)
+        if doc and time.time() - float(doc.get("fetched", 0)) < self.ttl:
+            return doc["rows"]
         rows = fetch_printings(oracle_id, self.fetch)
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(rows))
+        self.store.put(PRINTINGS_COLLECTION, oracle_id, {"fetched": time.time(), "rows": rows})
         return rows
 
 

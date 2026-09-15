@@ -39,9 +39,12 @@ from fullpod_server.brackets import (
 from fullpod_server.card_data import CardIndex
 from fullpod_server.decks import Deck, DeckCard, to_dck, validate
 from fullpod_server.gameplan import entries_from_dck, get_or_generate
+from fullpod_server.paths import under
+from fullpod_server.storage import DocumentStore, default_store
 from fullpod_server.xmage_cards import implemented_cards, is_implemented
 
-AI_DECKS_DIR = Path(os.environ.get("FULLPOD_AI_DECKS_DIR", str(Path.home() / ".fullpod" / "ai-decks")))
+AI_DECKS_DIR = under("FULLPOD_AI_DECKS_DIR", "ai-decks")  # legacy JSON files, imported once
+AI_COLLECTION = "ai_decks"
 # Deck building is a one-time, cached call per deck and quality matters most
 # here (user decision 2026-09-15): frontier model by default. Pilots stay Haiku.
 DRAFT_MODEL = os.environ.get("FULLPOD_DRAFT_MODEL", "claude-opus-5")
@@ -313,36 +316,37 @@ def entries_to_deck(name: str, commander: str, entries: list[tuple[int, str]]) -
 
 
 class AIDeckStore:
-    """Registry of generated AI decks (JSON files)."""
+    """Registry of generated AI decks (document collection `ai_decks`)."""
 
-    def __init__(self, decks_dir: Path = AI_DECKS_DIR):
-        self.decks_dir = decks_dir
-        self.decks_dir.mkdir(parents=True, exist_ok=True)
-
-    def _path(self, deck_id: str) -> Path:
-        return self.decks_dir / f"{deck_id}.json"
+    def __init__(self, store: DocumentStore | None = None):
+        self.store = store or default_store()
 
     def save(self, deck: dict) -> dict:
-        self._path(deck["deck_id"]).write_text(json.dumps(deck, indent=2))
+        self.store.put(AI_COLLECTION, deck["deck_id"], deck)
         return deck
 
     def get(self, deck_id: str) -> dict | None:
-        path = self._path(deck_id)
-        return json.loads(path.read_text()) if path.exists() else None
+        return self.store.get(AI_COLLECTION, deck_id)
 
     def list(self) -> list[dict]:
         out = []
-        for path in sorted(self.decks_dir.glob("*.json")):
-            d = json.loads(path.read_text())
+        for d in self.store.list(AI_COLLECTION):
             out.append({k: d.get(k) for k in ("deck_id", "name", "commander", "bracket", "archetype", "colors", "created", "estimate")})
         return sorted(out, key=lambda d: d.get("created") or 0, reverse=True)
 
     def delete(self, deck_id: str) -> bool:
-        path = self._path(deck_id)
-        if path.exists():
-            path.unlink()
-            return True
-        return False
+        return self.store.delete(AI_COLLECTION, deck_id)
+
+    def import_legacy_files(self, decks_dir: Path = AI_DECKS_DIR) -> int:
+        if not decks_dir.exists() or self.store.count(AI_COLLECTION):
+            return 0
+        n = 0
+        for path in sorted(decks_dir.glob("*.json")):
+            d = json.loads(path.read_text())
+            if d.get("deck_id"):
+                self.store.put(AI_COLLECTION, d["deck_id"], d)
+                n += 1
+        return n
 
     def random_for_bracket(self, bracket: int, rng: random.Random) -> dict | None:
         candidates = [d for d in self.list() if d.get("bracket") == bracket]
@@ -360,6 +364,7 @@ def generate_ai_deck(
     plan_generate: Callable[[str, str, str], str] | None = None,
     store: AIDeckStore | None = None,
     engine_cards: bool = True,
+    plan_store: DocumentStore | None = None,
 ) -> dict:
     """Generate, validate, plan, and persist one AI deck. Returns the registry record.
     `engine_cards=False` skips the XMage-implemented filter (tests / demo mode)."""
@@ -381,7 +386,9 @@ def generate_ai_deck(
     estimate = estimate_bracket(entries, index.get)
 
     dck = to_dck(deck, index)
-    plan_kwargs = {"generate": plan_generate} if plan_generate else {}
+    plan_kwargs: dict = {"generate": plan_generate} if plan_generate else {}
+    if plan_store is not None:
+        plan_kwargs["store"] = plan_store
     plan = get_or_generate(deck.name, entries_from_dck(dck.splitlines()), index.get, api_key, **plan_kwargs)
 
     record = {

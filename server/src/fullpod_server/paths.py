@@ -1,0 +1,23 @@
+"""One root for everything the server persists: `FULLPOD_HOME` (default
+`~/.fullpod`). Read at call time so tests and deploys can point it anywhere;
+per-store `FULLPOD_*_DIR` overrides still win when set."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+
+def home() -> Path:
+    return Path(os.environ.get("FULLPOD_HOME", "~/.fullpod")).expanduser()
+
+
+def under(env_var: str, *parts: str) -> Path:
+    """`$env_var` if set, else `$FULLPOD_HOME/<parts>`."""
+    override = os.environ.get(env_var)
+    return Path(override).expanduser() if override else home().joinpath(*parts)
+
+
+def repo_root() -> Path:
+    """The checkout (server/ lives one level under it); prod images set FULLPOD_MAGE_ROOT instead."""
+    return Path(__file__).resolve().parents[3]

@@ -10,14 +10,20 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from fullpod_server.card_data import CardIndex
+from fullpod_server.paths import under
+from fullpod_server.storage import DocumentStore, default_store
 
-DECKS_DIR = Path(os.environ.get("FULLPOD_DECKS_DIR", str(Path.home() / ".fullpod" / "decks")))
+# Legacy per-deck JSON files (imported once into the document store).
+DECKS_DIR = under("FULLPOD_DECKS_DIR", "decks")
+# Optional one-time import of plain-text decklists from a folder.
 USER_MTG_DECKS = Path(os.environ.get("FULLPOD_MTG_DECKS", str(Path.home() / "workspace/mtg/decks")))
+COLLECTION = "decks"
 
 # "2 Sol Ring", "2x Sol Ring", "1 Sol Ring (CMM) 391", "1 Sol Ring (CMM) 391 *F*",
 # "SB: 1 [C13:186] Derevi". Moxfield's "(SET) NUM" is kept as the chosen printing.
@@ -223,48 +229,53 @@ def to_dck(deck: Deck, index: CardIndex) -> str:
 
 
 class DeckStore:
-    def __init__(self, decks_dir: Path = DECKS_DIR):
-        self.decks_dir = decks_dir
-        self.decks_dir.mkdir(parents=True, exist_ok=True)
+    """User decks in the document store (collection `decks`)."""
+
+    def __init__(self, store: DocumentStore | None = None):
+        self.store = store or default_store()
         self._analysis: dict[str, tuple[float, dict]] = {}
 
-    def _path(self, deck_id: str) -> Path:
-        return self.decks_dir / f"{deck_id}.json"
-
     def save(self, deck: Deck) -> Deck:
-        self._path(deck.deck_id).write_text(json.dumps(deck.to_dict(), indent=2))
+        doc = {**deck.to_dict(), "updated": time.time()}
+        self.store.put(COLLECTION, deck.deck_id, doc)
         return deck
 
     def get(self, deck_id: str) -> Deck | None:
-        path = self._path(deck_id)
-        if not path.exists():
-            return None
-        return Deck.from_dict(json.loads(path.read_text()))
+        data = self.store.get(COLLECTION, deck_id)
+        return Deck.from_dict(data) if data else None
 
     def list(self, index: CardIndex | None = None) -> list[dict]:
         """Lobby summaries. With a card index, adds colour identity and the
-        bracket estimate (cached per file mtime — the estimate walks 100 cards)."""
+        bracket estimate (cached per `updated` stamp — the estimate walks 100 cards)."""
         out = []
-        for path in sorted(self.decks_dir.glob("*.json")):
-            data = json.loads(path.read_text())
+        for data in self.store.list(COLLECTION):
             row = {"deck_id": data["deck_id"], "name": data["name"], "card_count": data.get("card_count", 0), "commanders": data.get("commanders", [])}
             if index is not None:
-                mtime = path.stat().st_mtime
+                stamp = float(data.get("updated") or 0)
                 cached = self._analysis.get(data["deck_id"])
-                if cached is None or cached[0] != mtime:
+                if cached is None or cached[0] != stamp:
                     v = validate(Deck.from_dict(data), index)
-                    cached = (mtime, {"colors": "".join(c for c in "WUBRG" if c in v["color_identity"]), "bracket": v["bracket"]["bracket"]})
+                    cached = (stamp, {"colors": "".join(c for c in "WUBRG" if c in v["color_identity"]), "bracket": v["bracket"]["bracket"]})
                     self._analysis[data["deck_id"]] = cached
                 row.update(cached[1])
             out.append(row)
         return out
 
     def delete(self, deck_id: str) -> bool:
-        path = self._path(deck_id)
-        if path.exists():
-            path.unlink()
-            return True
-        return False
+        self._analysis.pop(deck_id, None)
+        return self.store.delete(COLLECTION, deck_id)
+
+    def import_legacy_files(self, decks_dir: Path = DECKS_DIR) -> int:
+        """One-time import of the pre-storage-layer `decks/*.json` files (kept on disk)."""
+        if not decks_dir.exists() or self.store.count(COLLECTION):
+            return 0
+        n = 0
+        for path in sorted(decks_dir.glob("*.json")):
+            data = json.loads(path.read_text())
+            if data.get("deck_id"):
+                self.store.put(COLLECTION, data["deck_id"], {**data, "updated": path.stat().st_mtime})
+                n += 1
+        return n
 
     def import_user_mtg_decks(self) -> int:
         """One-time import of ~/workspace/mtg/decks/*.txt (idempotent by name)."""

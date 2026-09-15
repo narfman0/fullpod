@@ -9,13 +9,13 @@ in Mage.Sets) and cached; rebuilt when the sources are newer than the cache.
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
+from fullpod_server.paths import under
 from fullpod_server.xmage_launch import MAGE_ROOT
 
-CACHE = Path(os.environ.get("FULLPOD_XMAGE_CARDS", str(Path.home() / ".fullpod" / "xmage-cards.txt")))
+CACHE = under("FULLPOD_XMAGE_CARDS", "xmage-cards.txt")
 _SET_CARD = re.compile(r'SetCardInfo\("([^"]+)"')
 
 

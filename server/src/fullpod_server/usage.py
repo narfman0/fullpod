@@ -18,7 +18,11 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-LEDGER_PATH = Path(os.environ.get("FULLPOD_USAGE_LOG", str(Path.home() / ".fullpod" / "usage.jsonl")))
+from fullpod_server.paths import under
+from fullpod_server.storage import DocumentStore, default_store
+
+LEDGER_PATH = under("FULLPOD_USAGE_LOG", "usage.jsonl")  # legacy JSONL, imported once
+USAGE_LOG = "usage"
 DAILY_BUDGET_USD = float(os.environ["FULLPOD_DAILY_BUDGET_USD"]) if os.environ.get("FULLPOD_DAILY_BUDGET_USD") else None
 
 PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
@@ -51,10 +55,22 @@ def estimate_usd(model: str, input_tokens: int, output_tokens: int, cache_read: 
 
 
 class UsageLedger:
-    def __init__(self, path: Path = LEDGER_PATH, daily_budget_usd: float | None = DAILY_BUDGET_USD):
-        self.path = path
+    def __init__(self, store: DocumentStore | None = None, daily_budget_usd: float | None = DAILY_BUDGET_USD):
+        self.store = store or default_store()
         self.daily_budget_usd = daily_budget_usd
         self._lock = threading.Lock()
+
+    def import_legacy_file(self, path: Path = LEDGER_PATH) -> int:
+        if not path.exists() or self.store.rows(USAGE_LOG):
+            return 0
+        n = 0
+        for line in path.read_text().splitlines():
+            try:
+                self.store.append(USAGE_LOG, json.loads(line))
+                n += 1
+            except ValueError:
+                continue
+        return n
 
     def record(
         self,
@@ -85,9 +101,7 @@ class UsageLedger:
             "seat": seat,
         }
         with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a") as f:
-                f.write(json.dumps(row) + "\n")
+            self.store.append(USAGE_LOG, row)
         return row
 
     def record_anthropic(self, kind: str, model: str, usage: object, **attrs) -> dict:
@@ -103,15 +117,7 @@ class UsageLedger:
         )
 
     def rows(self) -> list[dict]:
-        if not self.path.exists():
-            return []
-        out = []
-        for line in self.path.read_text().splitlines():
-            try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-        return out
+        return self.store.rows(USAGE_LOG)
 
     def summary(self, now: float | None = None) -> dict:
         now = now or time.time()

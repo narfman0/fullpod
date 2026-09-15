@@ -27,7 +27,11 @@ from pathlib import Path
 # 2026-09-15 — pilots stay Haiku, the plan is where quality is cheap).
 GAMEPLAN_VERSION = 3  # v3: cite-only-listed-cards + no invented combos rules
 GAMEPLAN_MODEL = os.environ.get("FULLPOD_GAMEPLAN_MODEL", "claude-sonnet-5")
-CACHE_DIR = Path(os.environ.get("FULLPOD_GAMEPLAN_DIR", str(Path.home() / ".fullpod" / "gameplans")))
+from fullpod_server.paths import under
+from fullpod_server.storage import DocumentStore, default_store
+
+CACHE_DIR = under("FULLPOD_GAMEPLAN_DIR", "gameplans")  # legacy JSON files, imported once
+PLAN_COLLECTION = "gameplans"
 
 SECTIONS = [
     "Deck identity",
@@ -139,17 +143,15 @@ def get_or_generate(
     lookup: Callable[[str], dict | None],
     api_key: str,
     *,
-    cache_dir: Path = CACHE_DIR,
+    store: DocumentStore | None = None,
     generate: Callable[[str, str, str], str] = _default_generate,
 ) -> dict:
     """Return {"plan", "hash", "cached", "model", "deck_name"}; generates + caches on a miss."""
+    store = store or default_store()
     h = deck_hash(entries)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    path = cache_dir / f"{h}.json"
-    if path.exists():
-        data = json.loads(path.read_text())
-        if data.get("version") == GAMEPLAN_VERSION and data.get("plan"):
-            return {**data, "cached": True}
+    data = store.get(PLAN_COLLECTION, h)
+    if data and data.get("version") == GAMEPLAN_VERSION and data.get("plan"):
+        return {**data, "cached": True}
     system, user = build_prompt(deck_name, entries, lookup)
     plan = generate(system, user, api_key)
     missing = validate_plan(plan)
@@ -164,8 +166,25 @@ def get_or_generate(
         "created": time.time(),
         "plan": plan,
     }
-    path.write_text(json.dumps(data, indent=2))
+    store.put(PLAN_COLLECTION, h, data)
     return {**data, "cached": False}
+
+
+def import_legacy_plans(store: DocumentStore | None = None, cache_dir: Path = CACHE_DIR) -> int:
+    """One-time import of `gameplans/<hash>.json` files into the store."""
+    store = store or default_store()
+    if not cache_dir.exists() or store.count(PLAN_COLLECTION):
+        return 0
+    n = 0
+    for path in sorted(cache_dir.glob("*.json")):
+        try:
+            data = json.loads(path.read_text())
+        except ValueError:
+            continue
+        if data.get("hash") and data.get("plan"):
+            store.put(PLAN_COLLECTION, data["hash"], data)
+            n += 1
+    return n
 
 
 def compose_system_prompt(default_prompt: str, deck_name: str, plan: str) -> str:

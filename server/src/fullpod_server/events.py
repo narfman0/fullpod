@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,8 @@ class EventStream:
         async with self._lock:
             event = Event(seq=len(self._events), ts=time.time(), type=type, data=data, seat=seat)
             self._events.append(event)
+            if type in ("game.created", "game.finished", "error"):
+                logger.info("%s %s", type, json.dumps(data, separators=(",", ":"))[:600])
             if self.jsonl_path is not None:
                 line = json.dumps(event.to_dict(), separators=(",", ":")) + "\n"
                 await asyncio.to_thread(self._append_line, line)

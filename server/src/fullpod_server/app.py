@@ -28,14 +28,17 @@ from fullpod_server.decks import (
 from fullpod_server.features import features, llm_enabled
 from fullpod_server.game import GameRegistry
 from fullpod_server.game_config import normalize_game_config
+from fullpod_server.gameplan import import_legacy_plans
 from fullpod_server.history import list_games
+from fullpod_server.paths import under
 from fullpod_server.precons import PreconStore
 from fullpod_server.printings import PrintingsCache, resolve_printing_images
+from fullpod_server.sweep import sweep_orphans
 from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
 
-DATA_DIR = Path(os.environ.get("FULLPOD_DATA_DIR", str(Path.home() / ".fullpod" / "games")))
+DATA_DIR = under("FULLPOD_DATA_DIR", "games")
 WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 # Real XMage games by default; set FULLPOD_GAME_MODE=demo for the instant
 # scripted UI-development game.
@@ -58,6 +61,7 @@ def create_app() -> FastAPI:
     async def lifespan(app: FastAPI):
         # Build the card index and import the user's decks (both cheap/idempotent).
         await asyncio.to_thread(cards.build)
+        await asyncio.to_thread(_import_legacy)
         with contextlib.suppress(Exception):
             imported = await asyncio.to_thread(decks.import_user_mtg_decks)
             if imported:
@@ -65,7 +69,8 @@ def create_app() -> FastAPI:
         if START_ENGINE:
             from fullpod_server.xmage_launch import XMageServer
 
-            server = XMageServer(data_dir=DATA_DIR.parent / "engine")
+            await asyncio.to_thread(sweep_orphans)
+            server = XMageServer(data_dir=under("FULLPOD_ENGINE_DIR", "engine"))
             await server.start()
             registry.xmage_server = server
             try:
@@ -78,6 +83,17 @@ def create_app() -> FastAPI:
                 yield
             finally:
                 await registry.shutdown_all()
+
+    def _import_legacy() -> None:
+        """Pre-storage-layer files → the document store, once (files are kept)."""
+        n = {
+            "decks": decks.import_legacy_files(),
+            "ai_decks": ai_decks_store.import_legacy_files(),
+            "gameplans": import_legacy_plans(),
+            "usage": ledger().import_legacy_file(),
+        }
+        if any(n.values()):
+            logger.info("Imported legacy files into the document store: %s", n)
 
     app = FastAPI(title="Full Pod", lifespan=lifespan)
     app.state.registry = registry

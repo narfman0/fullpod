@@ -20,8 +20,10 @@ def client(tmp_path, monkeypatch):
     oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
     monkeypatch.setenv("FULLPOD_ORACLE_JSONL", str(oracle))
     monkeypatch.setenv("FULLPOD_CARD_DB", str(tmp_path / "cards.sqlite3"))
-    monkeypatch.setenv("FULLPOD_DECKS_DIR", str(tmp_path / "decks"))
+    monkeypatch.setenv("FULLPOD_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'home' / 'fullpod.sqlite3'}")
     monkeypatch.setenv("FULLPOD_MTG_DECKS", str(tmp_path / "none"))
+    monkeypatch.setenv("FULLPOD_ORPHAN_SWEEP", "0")
     monkeypatch.setenv("FULLPOD_START_ENGINE", "0")
     # Reimport module-level singletons under the patched env.
     import importlib

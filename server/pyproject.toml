@@ -34,3 +34,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fullpod_server"]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]

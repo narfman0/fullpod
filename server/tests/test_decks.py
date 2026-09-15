@@ -13,6 +13,7 @@ from fullpod_server.decks import (
     to_dck,
     validate,
 )
+from fullpod_server.storage import SqliteStore
 
 CARDS = [
     {"oracle_id": "o1", "name": "Sol Ring", "layout": "normal", "cmc": 1, "type_line": "Artifact",
@@ -96,7 +97,7 @@ def test_to_dck_format(index):
 
 
 def test_store_round_trip_and_list_delete(tmp_path):
-    store = DeckStore(decks_dir=tmp_path / "decks")
+    store = DeckStore(SqliteStore(tmp_path / "db.sqlite3"))
     deck = store.save(Deck(name="Test", mainboard=[DeckCard("Sol Ring", 1)]))
     assert store.get(deck.deck_id).name == "Test"
     listing = store.list()
@@ -110,8 +111,18 @@ def test_import_user_mtg_decks(tmp_path, monkeypatch):
     src.mkdir()
     (src / "krenko.txt").write_text("1 Sol Ring\n1 Lightning Bolt\n\n1 Krenko, Mob Boss")
     monkeypatch.setattr("fullpod_server.decks.USER_MTG_DECKS", src)
-    store = DeckStore(decks_dir=tmp_path / "decks")
+    store = DeckStore(SqliteStore(tmp_path / "db.sqlite3"))
     assert store.import_user_mtg_decks() == 1
     assert store.import_user_mtg_decks() == 0  # idempotent
     names = [d["name"] for d in store.list()]
     assert "Krenko" in names
+
+
+def test_legacy_files_import_once(tmp_path):
+    legacy = tmp_path / "decks"
+    legacy.mkdir()
+    (legacy / "abc.json").write_text(json.dumps({"deck_id": "abc", "name": "Old", "mainboard": [{"name": "Sol Ring", "count": 1}], "commanders": [], "card_count": 1}))
+    store = DeckStore(SqliteStore(tmp_path / "db.sqlite3"))
+    assert store.import_legacy_files(legacy) == 1
+    assert store.get("abc").name == "Old"
+    assert store.import_legacy_files(legacy) == 0  # collection populated → no re-import

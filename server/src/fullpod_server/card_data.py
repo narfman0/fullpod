@@ -10,17 +10,25 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 import threading
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-ORACLE_JSONL = Path(
-    os.environ.get("FULLPOD_ORACLE_JSONL", str(Path.home() / "workspace/mtg/oracle-cards.jsonl"))
-)
-DB_PATH = Path(os.environ.get("FULLPOD_CARD_DB", str(Path.home() / ".fullpod" / "cards.sqlite3")))
+from fullpod_server.paths import under
+
+
+def _default_oracle() -> Path:
+    # Scryfall's oracle-cards bulk file: under FULLPOD_HOME in prod images; the
+    # dev box keeps a copy in ~/workspace/mtg.
+    candidate = under("FULLPOD_ORACLE_JSONL", "oracle-cards.jsonl")
+    legacy = Path.home() / "workspace/mtg/oracle-cards.jsonl"
+    return candidate if candidate.exists() or not legacy.exists() else legacy
+
+
+ORACLE_JSONL = _default_oracle()
+DB_PATH = under("FULLPOD_CARD_DB", "cards.sqlite3")
 
 # Bump when the table layout changes; a mismatched DB is rebuilt on startup.
 SCHEMA_VERSION = 3  # v3: face-name aliases for split/MDFC/transform/adventure cards

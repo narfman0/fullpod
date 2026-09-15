@@ -1,7 +1,7 @@
-import json
 
 from fullpod_server.decks import Deck, DeckCard, parse_decklist, to_dck
 from fullpod_server.printings import PrintingsCache, fetch_printings
+from fullpod_server.storage import SqliteStore
 
 
 def _page(cards, has_more=False, next_page=None):
@@ -34,10 +34,11 @@ def test_cache_hits_disk_and_rejects_bad_ids(tmp_path):
         n["calls"] += 1
         return _page([_card("cmm", "391", "2023-08-04")])
 
-    cache = PrintingsCache(tmp_path, fetch)
+    db = SqliteStore(tmp_path / "db.sqlite3")
+    cache = PrintingsCache(db, fetch)
     assert cache.get("o-1")[0]["set"] == "CMM"
     assert cache.get("o-1")[0]["set"] == "CMM" and n["calls"] == 1
-    assert json.loads((tmp_path / "o-1.json").read_text())[0]["set"] == "CMM"
+    assert db.get("printings", "o-1")["rows"][0]["set"] == "CMM"
     import pytest
 
     with pytest.raises(AssertionError):

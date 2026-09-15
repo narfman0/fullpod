@@ -1,6 +1,5 @@
 """Gameplan generation: parsing, hashing, caching, prompt composition. No network."""
 
-import json
 
 from fullpod_server.gameplan import (
     GAMEPLAN_VERSION,
@@ -12,6 +11,7 @@ from fullpod_server.gameplan import (
     get_or_generate,
     validate_plan,
 )
+from fullpod_server.storage import SqliteStore
 
 CARDS = {
     "Sol Ring": {"mana_cost": "{1}", "type_line": "Artifact", "oracle_text": "{T}: Add {C}{C}."},
@@ -58,13 +58,13 @@ def test_get_or_generate_caches_by_hash(tmp_path):
         return GOOD_PLAN
 
     entries = [(1, "Sol Ring"), (1, "Demonic Tutor")]
-    first = get_or_generate("D", entries, lookup, "key", cache_dir=tmp_path, generate=fake_generate)
+    first = get_or_generate("D", entries, lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate)
     assert first["cached"] is False and first["plan"] == GOOD_PLAN
-    second = get_or_generate("D", list(reversed(entries)), lookup, "key", cache_dir=tmp_path, generate=fake_generate)
+    second = get_or_generate("D", list(reversed(entries)), lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate)
     assert second["cached"] is True and second["hash"] == first["hash"]
     assert len(calls) == 1
-    on_disk = json.loads((tmp_path / f"{first['hash']}.json").read_text())
-    assert on_disk["version"] == GAMEPLAN_VERSION and on_disk["deck_name"] == "D"
+    stored = SqliteStore(tmp_path / "db.sqlite3").get("gameplans", first["hash"])
+    assert stored["version"] == GAMEPLAN_VERSION and stored["deck_name"] == "D"
 
 
 def test_get_or_generate_retries_once_when_sections_missing(tmp_path):
@@ -75,7 +75,7 @@ def test_get_or_generate_retries_once_when_sections_missing(tmp_path):
         prompts.append(user)
         return next(answers)
 
-    result = get_or_generate("D", [(1, "Sol Ring")], lookup, "key", cache_dir=tmp_path, generate=fake_generate)
+    result = get_or_generate("D", [(1, "Sol Ring")], lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate)
     assert result["plan"] == GOOD_PLAN
     assert len(prompts) == 2 and "omitted these headings" in prompts[1]
 

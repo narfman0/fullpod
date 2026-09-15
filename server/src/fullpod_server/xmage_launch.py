@@ -19,12 +19,17 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from fullpod_server.features import llm_enabled
+from fullpod_server.paths import repo_root, under
 
 logger = logging.getLogger(__name__)
 
-MAGE_ROOT = Path(os.environ.get("FULLPOD_MAGE_ROOT", str(Path.home() / "workspace/fullpod/spike/mage-bench")))
-MAVEN_BIN = Path(os.environ.get("FULLPOD_MAVEN_BIN", str(Path.home() / "workspace/fullpod/tools/maven/bin")))
-CACHE_DIR = Path(os.environ.get("FULLPOD_DATA_DIR", str(Path.home() / ".fullpod" / "games"))).parent / "classpath"
+MAGE_ROOT = Path(os.environ.get("FULLPOD_MAGE_ROOT", str(repo_root() / "spike" / "mage-bench")))
+MAVEN_BIN = Path(os.environ.get("FULLPOD_MAVEN_BIN", str(repo_root() / "tools" / "maven" / "bin")))
+CACHE_DIR = under("FULLPOD_CLASSPATH_DIR", "classpath")
+# JVM heap ceilings (RSS is well under these; lower them on a small machine).
+HEAP_SERVER = os.environ.get("FULLPOD_JVM_HEAP_SERVER", "1024m")
+HEAP_OBSERVER = os.environ.get("FULLPOD_JVM_HEAP_OBSERVER", "1536m")
+HEAP_BRIDGE = os.environ.get("FULLPOD_JVM_HEAP_BRIDGE", "512m")
 JVM_OPENS = "--add-opens=java.base/java.io=ALL-UNNAMED"
 SERVER_IDLE_SECONDS = 3600  # override XMage's 300s human auto-concede
 
@@ -100,6 +105,9 @@ def compute_classpath(module: str) -> str:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cache_file = CACHE_DIR / f"{module}.deps.txt"
     module_dir = MAGE_ROOT / module
+    shipped = module_dir / "target" / "classpath.txt"  # written at image build time: no Maven at runtime
+    if not cache_file.exists() and shipped.exists():
+        cache_file.write_text(shipped.read_text())
     if not cache_file.exists():
         out_file = module_dir / "target" / "classpath.txt"
         result = subprocess.run(
@@ -133,6 +141,7 @@ def write_server_config(dest: Path, port: int) -> Path:
     assert server is not None, "config.xml missing <server>"
     server.set("port", str(port))
     server.set("secondaryBindPort", str(port + 8))
+    server.set("serverAddress", "127.0.0.1")  # only our own bridges/observers talk to the engine
     server.set("maxSecondsIdle", str(SERVER_IDLE_SECONDS))
     dest.parent.mkdir(parents=True, exist_ok=True)
     tree.write(dest)
@@ -215,7 +224,7 @@ class XMageServer:
             "Mage.Server",
             "mage.server.Main",
             {"xmage.config.path": str(config)},
-            max_heap="1024m",
+            max_heap=HEAP_SERVER,
         )
         self._log = (self.data_dir / "xmage-server.log").open("ab")
         logger.info("Starting shared XMage server on port %d", self.port)
@@ -374,7 +383,7 @@ class WarmPool:
                 "XMAGE_AI_PUPPETEER_DISABLE_WHATS_NEW": "1",
             }
         )
-        cmd = XMageGame._maybe_xvfb(java_cmd("Mage.Client.Observer", "mage.client.observer.ObserverMain", props, max_heap="1536m"))
+        cmd = XMageGame._maybe_xvfb(java_cmd("Mage.Client.Observer", "mage.client.observer.ObserverMain", props, max_heap=HEAP_OBSERVER))
         log_path = self.data_dir / f"observer-{tag}.log"
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=str(MAGE_ROOT / "Mage.Client.Observer"), env=env,
@@ -398,7 +407,7 @@ class WarmPool:
             "xmage.bridge.keepAlive": "true",
             "xmage.bridge.maxInteractionsPerTurn": "500",
         }
-        cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", props, max_heap="512m")
+        cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", props, max_heap=HEAP_BRIDGE)
         log_path = self.data_dir / f"bridge-{tag}.log"
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=str(MAGE_ROOT / "Mage.Client.Bridge"), env=self.env,

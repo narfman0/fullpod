@@ -177,17 +177,12 @@ def test_generate_ai_deck_persists_record_with_plan(index, tmp_path):
     def fake_plan(system, user, key):
         return GOOD_PLAN
 
-    store = AIDeckStore(tmp_path / "ai")
-    from fullpod_server import gameplan as gp
+    from fullpod_server.storage import SqliteStore
 
-    # Point the gameplan cache at tmp so the test never touches ~/.fullpod.
-    orig = gp.CACHE_DIR
-    gp.CACHE_DIR = tmp_path / "plans"
-    try:
-        rec = generate_ai_deck(index, 2, api_key="k", commander="Meren of Clan Nel Toth", rng=random.Random(0),
-                               generate=fake_draft, plan_generate=fake_plan, store=store, engine_cards=False)
-    finally:
-        gp.CACHE_DIR = orig
+    db = SqliteStore(tmp_path / "db.sqlite3")
+    store = AIDeckStore(db)
+    rec = generate_ai_deck(index, 2, api_key="k", commander="Meren of Clan Nel Toth", rng=random.Random(0),
+                           generate=fake_draft, plan_generate=fake_plan, store=store, engine_cards=False, plan_store=db)
     assert rec["name"] == "Graveyard Grinders" and rec["bracket"] == 2 and rec["colors"] == "BG"
     assert sum(c["count"] for c in rec["cards"]) == 100
     assert rec["estimate"]["bracket"] <= 2 and rec["gameplan_hash"]

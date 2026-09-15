@@ -41,6 +41,7 @@ from fullpod_server.bridge_protocol import (
 )
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
+from fullpod_server.features import llm_enabled
 from fullpod_server.gameplan import (
     compose_system_prompt,
     entries_from_dck,
@@ -48,14 +49,14 @@ from fullpod_server.gameplan import (
 )
 from fullpod_server.usage import ledger
 from fullpod_server.xmage_launch import (
+    HEAP_BRIDGE,
+    HEAP_OBSERVER,
     MAGE_ROOT,
     compute_classpath,
     free_port,
     java_cmd,
     wait_port,
 )
-
-from fullpod_server.features import llm_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -370,7 +371,7 @@ class XMageGame:
             }
             if table_id:
                 bridge_props["xmage.bridge.tableId"] = table_id
-            bridge_cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", bridge_props, max_heap="512m")
+            bridge_cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", bridge_props, max_heap=HEAP_BRIDGE)
             await self._spawn("human-bridge", bridge_cmd, MAGE_ROOT / "Mage.Client.Bridge", env)
             await wait_port(host, mcp_port, 240)
             self.bridge = BridgeClient(mcp_port)
@@ -423,7 +424,7 @@ class XMageGame:
                 "xmage.aiPuppeteer.password": "",
                 "xmage.observer.gameDir": str(self.game_dir),
             },
-            max_heap="1536m",
+            max_heap=HEAP_OBSERVER,
         )
         await self._spawn("observer", self._maybe_xvfb(observer_cmd), MAGE_ROOT / "Mage.Client.Observer", observer_env)
         return await self._await_table_id()
