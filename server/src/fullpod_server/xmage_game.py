@@ -69,14 +69,16 @@ def _mage_env_with_key() -> dict[str, str]:
     return env
 
 
-def _pick_decks(rng: random.Random, n: int = 2) -> list[dict]:
-    """n distinct commander precons (Commander lists only: they carry an SB: commander line)."""
-    deck_dir = MAGE_ROOT / "data" / "decks" / "commander"
-    paths = sorted(deck_dir.glob("*.json"))
-    decks = [json.loads(p.read_text()) for p in paths]
-    decks = [d for d in decks if any(str(c).startswith("SB:") for c in d.get("cards", []))] or decks
-    assert len(decks) >= n, f"need at least {n} commander decks in {deck_dir}"
-    return rng.sample(decks, n)
+def _pick_decks(rng: random.Random, n: int = 2, lookup=None) -> list[dict]:
+    """n distinct precons, each with its commander on an SB: line (PreconStore
+    infers it for the lists that keep the commander in the mainboard)."""
+    from fullpod_server.precons import PreconStore
+
+    store = PreconStore()
+    ids = store.ids()
+    assert len(ids) >= n, f"need at least {n} precons in {store.precon_dir}"
+    decks = [store.get(i, lookup) for i in rng.sample(ids, n)]
+    return [d for d in decks if d is not None]
 
 
 @dataclass
@@ -221,7 +223,8 @@ class XMageGame:
         # Seats: the human + 1-3 AIs. Unspecified AI decks are distinct random precons.
         specs: list[dict | None] = list(self.ai_decks) or [self.ai_deck]
         assert 1 <= len(specs) <= 3, f"1-3 AI seats, got {len(specs)}"
-        randoms = _pick_decks(rng, 1 + sum(1 for d in specs if d is None))
+        lookup = getattr(self.card_index, "get", None)
+        randoms = _pick_decks(rng, 1 + sum(1 for d in specs if d is None), lookup)
         human_deck = randoms.pop()
         self.ai_seats = []
         for i, spec in enumerate(specs, start=1):

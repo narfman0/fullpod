@@ -51,7 +51,7 @@ function opponentLabel(o: OpponentChoice): string {
 /** Pick a precon from the list with a filter. */
 function PreconPicker({ precons, onPick }: { precons: Precon[]; onPick: (p: Precon) => void }) {
   const [q, setQ] = useState("");
-  const rows = precons.filter((p) => p.commander && (!q || `${p.name} ${p.commander}`.toLowerCase().includes(q.toLowerCase())));
+  const rows = precons.filter((p) => !q || `${p.name} ${p.commander ?? ""}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="picker">
       <input autoFocus={window.matchMedia("(min-width: 761px)").matches} placeholder="Filter precons…" value={q} onChange={(e) => setQ(e.target.value)} />

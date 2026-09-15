@@ -36,9 +36,16 @@ and the AI played it with its gameplan.
   all 97 (~97 Sonnet calls) if the first-game wait is annoying.
 - Generation is synchronous (~2 min with Opus). Fine on LAN; make it a job
   with progress if it ever runs remotely.
-- Precons: listed in the lobby (`GET /api/precons`) with "Opponent" and
-  "Play it" per deck; 22 of the 97 files have no `SB:` commander line
-  (non-Commander lists in that folder) and show "no commander line".
+- Precons: all 97 listed with a commander (2026-09-15). 22 lists keep the
+  commander in the mainboard instead of an `SB:` line — they were shown as
+  "no commander line" and, worse, played with an EMPTY command zone.
+  `precons.py` now resolves the face commander (curated table for the 22;
+  generic fallback = the legendary printed in a commander-product set with
+  the lowest collector number — right for 19/22, wrong where a backup
+  commander is numbered lower: DSC/WOC/CMM) and moves it onto an `SB:` line
+  when a precon is loaded for either seat. Random precons draw from all 97.
+  Note: two file names carry wrong colour suffixes ("Peace Offering (GW)"
+  is Bant, "Blood Rites (RWB)" has no red commander) — display only.
 - Regenerate/refresh: a deck's estimate is recomputed only by hand; rerun
   `estimate_bracket` on load if the rules change (bump a version).
 

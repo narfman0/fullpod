@@ -234,7 +234,7 @@ def create_app() -> FastAPI:
             deck_dck = to_dck(deck, cards)
             deck_name = deck.name
         elif seat.get("precon_id"):
-            precon = precons.get(seat["precon_id"])
+            precon = precons.get(seat["precon_id"], cards.get)
             if precon is None:
                 raise HTTPException(404, "precon not found")
             deck_dck = "\n".join(precon["cards"]) + "\n"
@@ -245,7 +245,7 @@ def create_app() -> FastAPI:
         ai_decks: list[dict | None] = []
         for o in cfg["opponents"]:
             if o.get("precon_id"):
-                rec = precons.get(o["precon_id"])
+                rec = precons.get(o["precon_id"], cards.get)
                 if rec is None:
                     raise HTTPException(404, f"precon not found: {o['precon_id']}")
                 ai_decks.append(rec)

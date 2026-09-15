@@ -126,6 +126,7 @@ export interface Precon {
   precon_id: string;
   name: string;
   commander: string | null;
+  commander_inferred?: boolean;
   strategy: string;
   colors: string;
   card_count: number;

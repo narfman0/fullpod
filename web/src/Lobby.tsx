@@ -179,7 +179,7 @@ export function Lobby({
                           ))}
                         </span>
                       </div>
-                      <div className="ai-deck-meta">{p.commander ? `★ ${p.commander}` : "no commander line"} · {p.card_count} cards</div>
+                      <div className="ai-deck-meta">{p.commander ? `★ ${p.commander}` : "commander unknown"} · {p.card_count} cards</div>
                     </div>
                     <div className="precon-actions">
                       <button title="New game against this precon" onClick={() => onNewGame({ opponents: [{ kind: "precon", precon_id: p.precon_id, name: p.name }] })}>
