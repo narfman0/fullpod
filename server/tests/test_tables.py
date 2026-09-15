@@ -64,7 +64,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("FULLPOD_CARD_DB", str(tmp_path / "cards.sqlite3"))
     monkeypatch.setenv("FULLPOD_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'home' / 'fullpod.sqlite3'}")
-    monkeypatch.setenv("FULLPOD_MTG_DECKS", str(tmp_path / "none"))
+    monkeypatch.setenv("FULLPOD_IMPORT_DECKS", str(tmp_path / "none"))
     monkeypatch.setenv("FULLPOD_SECRET", "test-secret")
     from fullpod_server.auth import reset_secret_cache
 

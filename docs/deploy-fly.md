@@ -153,7 +153,7 @@ Config (all env, one root):
   is the only root; `docs/configuration.md`.)
 - Drop dev-box defaults that leak into prod: `FULLPOD_ORACLE_JSONL` →
   `~/workspace/mtg/oracle-cards.jsonl` (build-time only in prod),
-  `FULLPOD_MTG_DECKS` (optional import dir), `FULLPOD_MAGE_ROOT` →
+  `FULLPOD_IMPORT_DECKS` (optional import dir), `FULLPOD_MAGE_ROOT` →
   `~/workspace/fullpod/engine/mage-bench` (make it relative to the repo, or
   env), `FULLPOD_MAVEN_BIN`.
 - `compute_classpath` must not need Maven at runtime: if

@@ -22,7 +22,11 @@ from fullpod_server.storage import DocumentStore, default_store
 # Legacy per-deck JSON files (imported once into the document store).
 DECKS_DIR = data_path("decks")
 # Optional one-time import of plain-text decklists from a folder.
-USER_MTG_DECKS = Path(os.environ.get("FULLPOD_MTG_DECKS", str(Path.home() / "workspace/mtg/decks")))
+# `FULLPOD_MTG_DECKS` is the old name, still honoured for existing dev boxes.
+_IMPORT_DECKS_DEFAULT = str(Path.home() / "workspace/mtg/decks")
+USER_DECK_IMPORT_DIR = Path(
+    os.environ.get("FULLPOD_IMPORT_DECKS") or os.environ.get("FULLPOD_MTG_DECKS") or _IMPORT_DECKS_DEFAULT
+)
 COLLECTION = "decks"
 
 # "2 Sol Ring", "2x Sol Ring", "1 Sol Ring (CMM) 391", "1 Sol Ring (CMM) 391 *F*",
@@ -372,11 +376,11 @@ class DeckStore:
 
     def import_user_mtg_decks(self) -> int:
         """One-time import of ~/workspace/mtg/decks/*.txt (idempotent by name)."""
-        if not USER_MTG_DECKS.exists():
+        if not USER_DECK_IMPORT_DIR.exists():
             return 0
         existing = {d["name"] for d in self.list()}
         imported = 0
-        for path in sorted(USER_MTG_DECKS.glob("*.txt")):
+        for path in sorted(USER_DECK_IMPORT_DIR.glob("*.txt")):
             name = path.stem.capitalize()
             if name in existing:
                 continue

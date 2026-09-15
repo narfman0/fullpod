@@ -1,7 +1,7 @@
 # Full Pod
 
-Import your real Commander deck and play a rules-enforced game in the browser
-against 1–3 AI opponents that actually pilot their decks.
+Import your 100-card singleton deck and play a rules-enforced game in the
+browser against 1–3 AI opponents that actually pilot their decks.
 
 **Working domain:** fullpod.gg (tentative)
 **Plan:** https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e01-95875e118beb
@@ -101,7 +101,7 @@ gameplan, **~6–7s to first decision** with the warm engine pool. Details:
   tap blocker then attacker, tap targets; hold any card to read it. Smart
   priority stops (toggle "Full control" for every window).
 - **Opponents**: LLM pilots (Haiku + gameplan) or XMage's built-in AI (free,
-  unlimited — "Free practice"); 97 bundled precons; generated decks by WotC bracket 1–5
+  unlimited — "Free practice"); 97 bundled precons; generated decks by bracket 1–5
   (Opus drafts, validated, persisted in `~/.fullpod/ai-decks`); every AI deck
   gets a cached Sonnet gameplan; the AI seat is named after its commander.
 - **Deckbuilder**: search, bracket estimate (Game Changers), mana curve,
@@ -135,6 +135,6 @@ board). ~100 server tests.
 
 ## Legal posture (short version)
 
-Gameplay and card data stay free; no WotC marks, trade dress, or bundled card
-images (Scryfall-hotlinked at runtime only); Fan Content disclaimer everywhere;
+Gameplay and card data stay free; no publisher marks, trade dress, or bundled
+card images (Scryfall-hotlinked at runtime only); Fan Content disclaimer everywhere;
 play feature kept separable from deck tools. Full checklist in the plan, §07.

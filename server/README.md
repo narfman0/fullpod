@@ -1,6 +1,6 @@
 # Full Pod server
 
-FastAPI game server: rules-enforced Magic with a human seat (you) and LLM
+FastAPI game server: rules-enforced games with a human seat (you) and LLM
 opponents, everything flowing through an append-only event stream.
 
 ## Run

@@ -221,7 +221,7 @@ def test_import_user_mtg_decks(tmp_path, monkeypatch):
     src = tmp_path / "mtg-decks"
     src.mkdir()
     (src / "krenko.txt").write_text("1 Sol Ring\n1 Lightning Bolt\n\n1 Krenko, Mob Boss")
-    monkeypatch.setattr("fullpod_server.decks.USER_MTG_DECKS", src)
+    monkeypatch.setattr("fullpod_server.decks.USER_DECK_IMPORT_DIR", src)
     store = DeckStore(SqliteStore(tmp_path / "db.sqlite3"))
     assert store.import_user_mtg_decks() == 1
     assert store.import_user_mtg_decks() == 0  # idempotent
