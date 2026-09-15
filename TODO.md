@@ -39,6 +39,34 @@ bracket and archetype, and a way to pick bracket in the lobby.
   next to the gameplan.
 - Precons stay the bracket-2 baseline (`spike/mage-bench/data/decks/commander`).
 
+## Give the AI a gameplan: pick the right cards, tutor for its engine
+Today the pilot knows nothing about its deck: `xmage_game.py` only writes the
+precon's one-line `strategy` into the event stream and launches the pilot
+without `--system-prompt`, so Haiku sees the deck one castable card at a time.
+The plan's registry design (decklist + generated, cached gameplan) is the fix:
+- **Gameplan generation** (one-time per decklist hash, cached in the registry,
+  versioned): from the decklist + oracle text, generate a compact plan —
+  win conditions, the engine/key pieces and what enables them, mulligan
+  guide (what a keepable hand needs), curve priorities by turn, what to
+  tutor for and when (e.g. "Demonic Tutor → Sol Ring turn 1–2, else the
+  missing combo half"), what to hold up / counter, and what NOT to do
+  (don't fire the wrath while ahead). Bounded (~1–2k tokens) so it lives in
+  the cached stable prefix.
+- **Inject it**: pass the plan as the pilot's `--system-prompt` (or a
+  `--gameplan` file appended to the default prompt) so it's in the prompt
+  prefix and cached across the whole game. Same for precons — generate once
+  and store next to `data/decks/commander/*.json`.
+- **Tutor/search decisions**: these show up as "choose a card from library"
+  choices with a long option list; the plan's "tutor targets" section is
+  what makes them good. Check the invalid-action rate and choice quality on
+  those specifically (log a `decision.tutor` tag from `bridge_protocol`).
+- **Card-choice quality**: with the plan in place, also feed the pilot a
+  short "cards in hand + why they matter" glossary from the plan (piece
+  roles: ramp / engine / payoff / interaction) so it sequences correctly.
+- Model policy still Haiku-only; the gameplan is where cheap models get most
+  of their lift, so measure before/after on the same precon matchup (turns to
+  first engine piece, tutor hit rate, game length).
+
 ## Interactive board: play cards directly, not via popups
 Today every engine decision is a button list in the `.decision` panel. Make
 the board itself the input surface, driven by the same `decision.requested`
