@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1.7
 # Full Pod: one image runs the API + static client, the XMage engine, Xvfb,
 # and the warm pool. Build: `make image` (podman). See docs/deploy-fly.md.
-# Our mage-bench fork, branch fullpod, at the commit in engine/mage-bench.pin
-# (pass --build-arg MAGE_PIN=$(cat engine/mage-bench.pin) — the Makefile does).
-ARG MAGE_PIN=fullpod
+# Our mage-bench fork, branch fullpod, at the commit in engine/mage-bench.pin,
+# read from the build context so `fly deploy` and `make image` ship the same
+# engine. --build-arg MAGE_PIN=<ref> overrides it (a branch tip, a test commit).
+ARG MAGE_PIN=
 
 # ---------- 1. web client ----------
 FROM docker.io/library/node:22-alpine AS web
@@ -18,8 +19,9 @@ FROM docker.io/library/maven:3.9-eclipse-temurin-25 AS engine
 ARG MAGE_PIN
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/fullpod/engine
+COPY engine/mage-bench.pin ./mage-bench.pin
 RUN git clone --filter=blob:none --branch fullpod https://github.com/narfman0/mage-bench mage-bench \
- && git -C mage-bench checkout -q "$MAGE_PIN"
+ && git -C mage-bench checkout -q "${MAGE_PIN:-$(cat mage-bench.pin)}"
 WORKDIR /opt/fullpod/engine/mage-bench
 # Build everything, precompute the three runtime classpaths (no Maven in the
 # image), and copy only the jars they reference into /opt/m2. Reactor jars

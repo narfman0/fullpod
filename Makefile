@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web server dev test lint fmt check engine data image image-run
+.PHONY: setup web server dev test lint fmt check engine data image image-run deploy deploy-prod
 
 engine:           ## clone our mage-bench fork @ engine/mage-bench.pin, uv sync, mvn build
 	engine/setup-engine.sh
@@ -54,7 +54,16 @@ dev:
 # and a persistent named volume for /data.
 IMAGE ?= localhost/fullpod:dev
 image:
-	podman build --build-arg MAGE_PIN=$$(cat engine/mage-bench.pin) -t $(IMAGE) .
+	podman build -t $(IMAGE) .
 
 image-run:
 	podman run --rm -it -p 8484:8484 -v fullpod-data:/data --memory 8g --cpus 4 -e FULLPOD_OWNER_EMAIL $(IMAGE)
+
+# Deploy to Fly (remote build, then wait for /healthz). `deploy` is the dev
+# box (fly.dev.toml); prod is explicit — "no prod deploy yet" is the decision
+# in force (TODO.md). Needs `fly auth login` once. See ./deploy.sh --help.
+deploy:
+	./deploy.sh dev
+
+deploy-prod:
+	./deploy.sh prod

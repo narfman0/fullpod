@@ -201,7 +201,11 @@ Security (needed before any public URL):
 ## 5b. Two Fly configs (2026-09-15)
 
 `fly.toml` is prod (`fullpod`); `fly.dev.toml` is the dev box
-(`fullpod-dev`), deployed with `fly deploy -c fly.dev.toml`. Same machine
+(`fullpod-dev`). `make deploy` (= `./deploy.sh dev`) is the whole routine:
+preflight (`fly auth whoami`, dirty-tree warning), `fly deploy -c fly.dev.toml
+--remote-only --ha=false`, then poll `/healthz` until 200. `make deploy-prod`
+asks first. The Dockerfile reads `engine/mage-bench.pin` from the build
+context, so a bare `fly deploy` ships the pinned engine too. Same machine
 shape, volume and checks — the only differences are `app`,
 `FULLPOD_PUBLIC_URL` (magic links are built from it, so it must track the app
 name).
