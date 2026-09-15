@@ -79,7 +79,11 @@ def _fetch_json(url: str) -> dict:
 def flavor_cards_from_api(fetch: Callable[[str], dict] | None = None) -> list[dict]:
     """Every printing with a flavor name (~550 cards, 4 requests)."""
     fetch = fetch or _fetch_json  # resolved here, so a test's stub is never bypassed
-    query = {"q": "has:flavorname", "unique": "prints", "order": "released"}
+    # `include:multilingual` because search defaults to English and a flavor name
+    # can be printed in another language ("Godzilla, König der Monster"): without
+    # it this path yields 29 fewer aliases than the --bulk path, and the two
+    # paths of one generator disagreeing is the bug this module exists to kill.
+    query = {"q": "has:flavorname include:multilingual", "unique": "prints", "order": "released"}
     url = f"{SCRYFALL_SEARCH}?{urllib.parse.urlencode(query)}"
     out: list[dict] = []
     while url:
@@ -90,7 +94,10 @@ def flavor_cards_from_api(fetch: Callable[[str], dict] | None = None) -> list[di
 
 
 def flavor_cards_from_bulk(path: Path) -> list[dict]:
-    """The same rows from a local Scryfall default-cards/all-cards dump."""
+    """The same rows from a local Scryfall default-cards/all-cards dump. A dump
+    is a snapshot: the one vendored in the engine checkout still calls Void
+    Beckoner's flavor name "Spacegodzilla, Void Invader" (Scryfall renamed it to
+    "…, Death Corona") and misspells "Luca Stadium". Prefer the API."""
     out = []
     with open(path) as f:
         for line in f:
@@ -105,10 +112,13 @@ def flavor_cards_from_bulk(path: Path) -> list[dict]:
 def build_flavor_aliases(cards: list[dict]) -> dict:
     """{flavor name: {name, set, number}}, newest printing wins. A flavor name
     that is also a real card's name is dropped — the index must never shadow a
-    real name with an alias."""
+    real name with an alias. Ties break on set and collector number so the same
+    input always produces the same file (multilingual rows share a date)."""
     aliases: dict[str, dict] = {}
     real_names = {c["name"] for c in cards if c.get("name")}
-    for card in sorted(cards, key=lambda c: c.get("released_at") or ""):
+    for card in sorted(
+        cards, key=lambda c: (c.get("released_at") or "", c.get("set") or "", c.get("collector_number") or "")
+    ):
         flavor, name = card.get("flavor_name"), card.get("name")
         if not flavor or not name or flavor == name or flavor in real_names:
             continue
