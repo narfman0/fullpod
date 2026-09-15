@@ -53,6 +53,15 @@ def maintenance() -> bool:
     return os.environ.get("FULLPOD_MAINTENANCE", "0").strip().lower() in ("1", "on", "true", "yes")
 
 
+PLANS = ("free", "pro")
+
+
+def default_plan() -> str:
+    """Plan new accounts start on (`FULLPOD_DEFAULT_PLAN`, default free)."""
+    p = os.environ.get("FULLPOD_DEFAULT_PLAN", "free").strip().lower()
+    return p if p in PLANS else "free"
+
+
 @dataclass(frozen=True)
 class Identity:
     user_id: str
@@ -60,10 +69,16 @@ class Identity:
     role: str  # owner | friend
     email: str = ""
     client_id: str = ""  # per-browser id (anon cookie); seats at tables hang off this
+    plan: str = "pro"  # free = XMage AI only; pro = LLM opponents + generation (within budgets)
 
     @property
     def is_owner(self) -> bool:
         return self.role == "owner"
+
+    @property
+    def llm_plan(self) -> bool:
+        """Whether this account's plan includes LLM opponents (server switch aside)."""
+        return self.is_owner or self.plan == "pro"
 
 
 # ---------- signing ----------
@@ -156,6 +171,7 @@ class UserStore:
                 "email": email,
                 "name": email.split("@")[0][:24],
                 "role": role or ("owner" if email == owner_email() else "friend"),
+                "plan": "pro" if email == owner_email() else default_plan(),
                 "created": time.time(),
             }
         user["last_seen"] = time.time()
@@ -173,6 +189,15 @@ class UserStore:
         elif owner_email() and user.get("email") != owner_email():
             user["email"] = owner_email()
             self.store.put(USERS, OWNER_ID, user)
+        return user
+
+    def set_plan(self, user_id: str, plan: str) -> dict | None:
+        assert plan in PLANS, f"plan must be one of {PLANS}"
+        user = self.get(user_id)
+        if user is None:
+            return None
+        user["plan"] = plan
+        self.store.put(USERS, user_id, user)
         return user
 
     def rename(self, user_id: str, name: str) -> dict | None:

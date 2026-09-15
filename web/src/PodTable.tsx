@@ -173,9 +173,13 @@ export function PodTable({
           </div>
           <div className="lobby-actions">
             <button disabled={full || busy !== null} onClick={() => act("ai", () => tables.addAI(code, true))}>+ XMage AI seat (free)</button>
-            {features.llm && (
-              <button disabled={full || busy !== null} title="Claude Haiku pilot — costs API tokens" onClick={() => act("ai", () => tables.addAI(code, false))}>
-                + LLM pilot seat
+            {(features.llm || features.llmLocked) && (
+              <button
+                disabled={full || busy !== null || !!features.llmLocked}
+                title={features.llmLocked ? "LLM opponents are part of the paid plan — ask the host" : "Claude Haiku pilot — costs API tokens"}
+                onClick={() => act("ai", () => tables.addAI(code, false))}
+              >
+                + LLM pilot seat{features.llmLocked ? " 🔒" : ""}
               </button>
             )}
           </div>

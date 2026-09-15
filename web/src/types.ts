@@ -220,7 +220,10 @@ export interface BoardPlayer {
 }
 
 export interface Features {
+  /** LLM opponents usable by this account (server switch AND plan). */
   llm: boolean;
+  /** The server has LLM opponents but this account's plan doesn't: show the option grayed out. */
+  llmLocked?: boolean;
   auth?: boolean;
   maintenance?: boolean;
 }
@@ -233,6 +236,8 @@ export interface Me {
   client_id: string;
   auth: boolean;
   budget: null | { daily_usd: number | null; monthly_usd: number | null; today_usd: number; month_usd: number };
+  plan: "free" | "pro" | "owner";
+  llm_allowed: boolean;
 }
 
 export interface AdminUser {
@@ -240,6 +245,7 @@ export interface AdminUser {
   email: string;
   name: string;
   role: string;
+  plan?: string;
   created: number;
   last_seen?: number;
   total_usd: number;

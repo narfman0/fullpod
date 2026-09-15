@@ -84,7 +84,7 @@ export function Admin({ onClose }: { onClose: () => void }) {
       <div className="table-scroll">
         <table className="admin-table">
           <thead>
-            <tr><th>name</th><th>email</th><th>role</th><th>today</th><th>month</th><th>all time</th><th>last seen</th></tr>
+            <tr><th>name</th><th>email</th><th>role</th><th>plan</th><th>today</th><th>month</th><th>all time</th><th>last seen</th></tr>
           </thead>
           <tbody>
             {users.map((u) => (
@@ -92,6 +92,22 @@ export function Admin({ onClose }: { onClose: () => void }) {
                 <td>{u.name || <span className="muted">—</span>}</td>
                 <td>{u.email || <span className="muted">—</span>}</td>
                 <td>{u.role}</td>
+                <td>
+                  {u.role === "owner" ? (
+                    "owner"
+                  ) : (
+                    <button
+                      className="link"
+                      title={u.plan === "pro" ? "Pro: LLM opponents + deck generation within budgets. Tap to downgrade." : "Free: XMage AI only. Tap to upgrade."}
+                      onClick={async () => {
+                        await admin.setPlan(u.user_id, u.plan === "pro" ? "free" : "pro");
+                        await refresh();
+                      }}
+                    >
+                      {u.plan === "pro" ? "pro ✓" : "free"}
+                    </button>
+                  )}
+                </td>
                 <td>${u.today_usd.toFixed(2)}</td>
                 <td>${u.month_usd.toFixed(2)}</td>
                 <td>${u.total_usd.toFixed(2)}</td>

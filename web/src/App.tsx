@@ -42,6 +42,13 @@ export default function App() {
     window.addEventListener("hashchange", openFromHash);
     return () => window.removeEventListener("hashchange", openFromHash);
   }, []);
+  // What this account may use: the server's switch AND the account's plan.
+  // llmLocked = the server could, the plan can't → the option shows grayed out.
+  const effective: Features = {
+    ...features,
+    llm: features.llm && (me ? me.llm_allowed : true),
+    llmLocked: features.llm && !!me && !me.llm_allowed,
+  };
   // With accounts on, the display name lives on the account, not the browser.
   useEffect(() => {
     if (me && me.auth && me.name) setPlayerName(me.name);
@@ -89,7 +96,7 @@ export default function App() {
     return (
       <PodTable
         code={view.code}
-        features={features}
+        features={effective}
         playerName={playerName}
         onPlay={(gameId, deckId) => setView({ screen: "game", gameId, deckId })}
         onClose={() => { window.location.hash = "#play"; setView({ screen: "lobby" }); }}
@@ -128,7 +135,7 @@ export default function App() {
     <>
       {error && <div className="toast-error" onClick={() => setError(null)}>{error}</div>}
       <Lobby
-        features={features}
+        features={effective}
         me={me || null}
         onAdmin={() => { window.location.hash = "#admin"; setView({ screen: "admin" }); }}
         onTable={(code) => { window.location.hash = `#t/${code}`; setView({ screen: "table", code }); }}
@@ -140,7 +147,7 @@ export default function App() {
         onEdit={(deckId) => setView({ screen: "deckbuilder", deckId })}
         onNew={() => setView({ screen: "deckbuilder", deckId: null })}
       />
-      {wizard && <NewGame features={features} initial={wizard.initial} onStart={startGame} onClose={() => setWizard(null)} />}
+      {wizard && <NewGame features={effective} initial={wizard.initial} onStart={startGame} onClose={() => setWizard(null)} />}
     </>
   );
 }

@@ -165,8 +165,10 @@ def test_api_requires_session_and_scopes_data(client):
 
 
 def test_per_user_budget_blocks_llm_games_only(client, monkeypatch):
+    monkeypatch.setenv("FULLPOD_DEFAULT_PLAN", "pro")  # budgets apply to accounts that can spend
     _login(client, "friend@example.com")
     me = client.get("/api/me").json()
+    assert me["plan"] == "pro"
     from fullpod_server.usage import ledger
 
     for _ in range(3):
@@ -196,3 +198,35 @@ def test_auth_off_is_the_owner(tmp_path, monkeypatch):
     users.touch("owner")
     assert (users.get("owner").get("last_seen") or 0) >= t0 - 1
     reset_secret_cache()
+
+
+def test_free_plan_gets_xmage_ai_only(client, monkeypatch):
+    _login(client, "friend@example.com")
+    me = client.get("/api/me").json()
+    assert me["plan"] == "free" and me["llm_allowed"] is False
+    # LLM seats and generation are refused for the free plan; CPU games work.
+    r = client.post("/api/games", json={"mode": "xmage", "opponents": [{"cpu": False}]})
+    assert r.status_code == 403 and "paid plan" in r.json()["detail"]
+    assert client.post("/api/ai-decks", json={"bracket": 2}).status_code == 403
+    t = client.post("/api/tables", json={"name": "F"}).json()
+    assert client.post(f"/api/tables/{t['code']}/ai", json={"cpu": False}).status_code == 403
+    assert client.post(f"/api/tables/{t['code']}/ai", json={}).json()["seats"][1]["kind"] == "cpu"  # default = free plan's option
+    gid = client.post("/api/games", json={"opponents": [{"cpu": True}]}).json()["game_id"]
+    client.delete(f"/api/games/{gid}")
+    friend_id = me["user_id"]
+    friend_cookies = dict(client.cookies)
+
+    client.cookies.clear()
+    _login(client, "owner@example.com")
+    owner = client.get("/api/me").json()
+    assert owner["plan"] == "owner" and owner["llm_allowed"] is True
+    assert client.post(f"/api/admin/users/{friend_id}/plan", json={"plan": "gold"}).status_code == 400
+    assert client.post(f"/api/admin/users/{friend_id}/plan", json={"plan": "pro"}).json()["plan"] == "pro"
+    assert next(u for u in client.get("/api/admin/users").json()["users"] if u["user_id"] == friend_id)["plan"] == "pro"
+
+    client.cookies.clear()
+    client.cookies.update(friend_cookies)
+    me = client.get("/api/me").json()
+    assert me["plan"] == "pro" and me["llm_allowed"] is True
+    # pro is still bounded by the per-user budget (no spend yet → allowed past the plan gate; demo mode game)
+    assert client.post("/api/games", json={"opponents": [{"cpu": False}]}).status_code == 200

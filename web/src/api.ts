@@ -76,6 +76,9 @@ export const admin = {
   pending: async (): Promise<{ links: { email: string; link: string; ts: number }[]; sender: string }> => jsonOrThrow(await fetch("/api/admin/pending-links")),
   users: async (): Promise<AdminUser[]> => (await jsonOrThrow(await fetch("/api/admin/users"))).users,
   requests: async (): Promise<{ email: string; ip: string; ts: number }[]> => (await jsonOrThrow(await fetch("/api/admin/requests"))).requests,
+  setPlan: async (userId: string, plan: string): Promise<void> => {
+    await jsonOrThrow(await fetch(`/api/admin/users/${encodeURIComponent(userId)}/plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan }) }));
+  },
 };
 
 export async function getStatus(): Promise<ServerStatus> {

@@ -86,6 +86,7 @@ export function NewGame({
   onClose: () => void;
 }) {
   const llm = features.llm;
+  const llmLocked = !!features.llmLocked;
   const [step, setStep] = useState<1 | 2 | 3>(initial?.seat ? 3 : 1);
   const [mode, setMode] = useState<"single" | "multi">(initial?.mode ?? "single");
   const [seat, setSeat] = useState<SeatChoice>(initial?.seat ?? { kind: "random" });
@@ -214,10 +215,17 @@ export function NewGame({
               {opponents.map((o, i) => (
                 <div key={i} className="opp-seat">
                   <div className="zone-label">Seat {i + 1} · {opponentLabel(o, llm)}</div>
-                  {llm && (
+                  {(llm || llmLocked) && (
                     <div className="opp-options opp-pilot">
                       <span className="muted">Pilot:</span>
-                      <button className={!o.cpu ? "on" : ""} title="Claude Haiku pilot with a per-deck gameplan (costs API tokens)" onClick={() => setCpu(i, false)}>LLM</button>
+                      <button
+                        className={!o.cpu ? "on" : ""}
+                        disabled={llmLocked}
+                        title={llmLocked ? "LLM opponents are part of the paid plan — ask the host" : "Claude Haiku pilot with a per-deck gameplan (costs API tokens)"}
+                        onClick={() => setCpu(i, false)}
+                      >
+                        LLM{llmLocked ? " 🔒" : ""}
+                      </button>
                       <button className={o.cpu ? "on" : ""} title="XMage's built-in computer player — free, instant, weaker" onClick={() => setCpu(i, true)}>XMage AI (free)</button>
                     </div>
                   )}

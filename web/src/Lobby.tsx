@@ -89,6 +89,7 @@ export function Lobby({
   const [joinCode, setJoinCode] = useState("");
   const [tableError, setTableError] = useState<string | null>(null);
   const llm = features.llm;
+  const llmLocked = !!features.llmLocked;
   const [preconFilter, setPreconFilter] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState("");
@@ -322,6 +323,7 @@ export function Lobby({
         <section className="tab-panel" role="tabpanel">
           <h2 className="decks-title">Generated decks</h2>
           <p className="muted opp-current">{llm ? "Drafted by Opus at a chosen bracket, kept forever. Tap one to play against it." : "Drafted earlier by bracket; XMage's AI pilots them. Tap one to play against it."}</p>
+          {llmLocked && <p className="muted plan-note">🔒 LLM opponents and deck generation are part of the paid plan — ask the host to upgrade your account.</p>}
           {llm && (
           <div className="gen-box">
             <span className="muted">Generate a new AI deck:</span>

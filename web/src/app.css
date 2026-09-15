@@ -482,3 +482,5 @@ h1 { color: var(--accent); }
 .replay-controls select { width: auto; }
 .game header .undo:disabled { opacity: 0.4; cursor: default; }
 .deck-warnings { color: var(--bad); font-size: 0.8rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
+.opp-pilot button:disabled { opacity: 0.45; cursor: not-allowed; }
+.plan-note { font-size: 0.85rem; }

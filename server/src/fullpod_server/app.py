@@ -152,7 +152,7 @@ def create_app() -> FastAPI:
             if user is None:
                 return None
             users.touch(user_id)
-            return Identity(user_id=user["user_id"], name=user.get("name") or "", role=user.get("role", "friend"), email=user.get("email", ""), client_id=client_id)
+            return Identity(user_id=user["user_id"], name=user.get("name") or "", role=user.get("role", "friend"), email=user.get("email", ""), client_id=client_id, plan=user.get("plan") or ("pro" if user.get("role") == "owner" else "free"))
         owner = users.get(OWNER_ID) or users.ensure_owner()
         return Identity(user_id=OWNER_ID, name=owner.get("name") or "", role="owner", email=owner.get("email", ""), client_id=client_id)
 
@@ -161,6 +161,16 @@ def create_app() -> FastAPI:
         if ident is None:
             raise HTTPException(401, "sign in required")
         return ident
+
+    def _llm_allowed(ident: Identity) -> bool:
+        """LLM opponents/generation for this account: the server switch AND the plan."""
+        return llm_enabled() and ident.llm_plan
+
+    def _require_llm(ident: Identity) -> None:
+        if not llm_enabled():
+            raise HTTPException(503, "LLM opponents are disabled on this server (FULLPOD_LLM=off)")
+        if not ident.llm_plan:
+            raise HTTPException(403, "LLM opponents are part of the paid plan — ask the host to upgrade your account")
 
     def owner_only(ident: Identity = Depends(identity)) -> Identity:
         if not ident.is_owner:
@@ -195,6 +205,8 @@ def create_app() -> FastAPI:
             "client_id": ident.client_id,
             "auth": auth_enabled(),
             "budget": None if ident.is_owner else {"daily_usd": daily, "monthly_usd": monthly, **spend},
+            "plan": "owner" if ident.is_owner else ident.plan,
+            "llm_allowed": _llm_allowed(ident),
         }
         resp = JSONResponse(body)
         if not ident.client_id:
@@ -248,6 +260,17 @@ def create_app() -> FastAPI:
     async def admin_disallow(email: str, _: Identity = Depends(owner_only)) -> JSONResponse:
         return JSONResponse({"emails": allowlist.remove(email)})
 
+    @app.post("/api/admin/users/{user_id}/plan")
+    async def admin_set_plan(user_id: str, payload: dict, _: Identity = Depends(owner_only)) -> JSONResponse:
+        plan = str(payload.get("plan") or "").lower()
+        try:
+            user = users.set_plan(user_id, plan)
+        except AssertionError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if user is None:
+            raise HTTPException(404, "unknown user")
+        return JSONResponse({"user_id": user_id, "plan": user["plan"]})
+
     @app.get("/api/admin/pending-links")
     async def admin_pending(_: Identity = Depends(owner_only)) -> JSONResponse:
         sender = links.sender
@@ -256,7 +279,7 @@ def create_app() -> FastAPI:
     @app.get("/api/admin/users")
     async def admin_users(_: Identity = Depends(owner_only)) -> JSONResponse:
         spend = (await asyncio.to_thread(ledger().summary))["by_user"] if llm_enabled() else {}
-        rows = [{**u, "total_usd": spend.get(u["user_id"], 0.0), **ledger().user_summary(u["user_id"])} for u in users.list()]
+        rows = [{**u, "plan": u.get("plan") or ("pro" if u.get("role") == "owner" else "free"), "total_usd": spend.get(u["user_id"], 0.0), **ledger().user_summary(u["user_id"])} for u in users.list()]
         return JSONResponse({"users": rows})
 
     @app.get("/api/admin/requests")
@@ -427,8 +450,7 @@ def create_app() -> FastAPI:
         commander = payload.get("commander") or None
         if commander and cards.get(commander) is None:
             raise HTTPException(404, f"unknown commander: {commander}")
-        if not llm_enabled():
-            raise HTTPException(503, "LLM opponents are disabled on this server (FULLPOD_LLM=off); deck generation needs them")
+        _require_llm(ident)
         key = _api_key()
         _check_budget(ident)
         try:
@@ -493,6 +515,7 @@ def create_app() -> FastAPI:
         mode = cfg["mode"] or DEFAULT_MODE
         has_llm_seat = any(not o.get("cpu") for o in cfg["opponents"])
         if mode == "xmage" and has_llm_seat:
+            _require_llm(ident)
             _check_budget(ident)
         elif maintenance():
             raise HTTPException(503, "Full Pod is in maintenance mode — back soon")
@@ -638,7 +661,9 @@ def create_app() -> FastAPI:
     @app.post("/api/tables/{code}/ai")
     async def table_add_ai(code: str, payload: dict | None = None, ident: Identity = Depends(identity)) -> JSONResponse:
         payload = payload or {}
-        cpu = bool(payload.get("cpu", not llm_enabled())) or not llm_enabled()
+        cpu = bool(payload.get("cpu", not _llm_allowed(ident))) or not llm_enabled()
+        if not cpu:
+            _require_llm(ident)
         deck = payload.get("deck")
         if deck:
             deck = {"kind": deck.get("kind", "random"), "precon_id": deck.get("precon_id"), "ai_deck_id": deck.get("ai_deck_id"), "bracket": deck.get("bracket"), "label": deck.get("label") or "AI deck"}
