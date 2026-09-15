@@ -209,15 +209,6 @@ client job type-checks), and a hermetic suite (precons come from
 `server/tests/data/mage-root`, so no engine checkout is needed). `make
 check` runs exactly what CI runs. Everything below is unstarted.
 
-- **Two AI-deck resolvers that disagree** — a real bug, and it sits on the
-  path a guest uses. `POST /api/games` (`app.py:655-680`) 404s on a missing
-  precon or AI deck and generates a deck when a bracket is empty;
-  `POST /api/tables/{code}/start` (`app.py:874-888`) silently falls back to
-  `None` — a random precon — in all three cases. Pick bracket 4 at a table
-  with nothing cached and your opponent quietly becomes a random precon,
-  with nothing in the UI saying so. Fix: one
-  `_resolve_ai_deck(spec, *, rng, strict)` used by both, plus a test that
-  pins the two paths to the same behaviour.
 - `create_app()` is 983 lines holding 49 routes as closures over shared
   locals (`app.py` is 1046 lines). Nothing is importable or testable in
   isolation, and it grows with every feature. Split into `APIRouter`
@@ -234,8 +225,8 @@ check` runs exactly what CI runs. Everything below is unstarted.
   maintained by hand in parallel with the server. Start with the
   state-changing routes (game creation, deck save, table ops).
 - LLM-permission policy lives in three shapes: the `flags.py` feature flag,
-  `_require_llm` at seat-add time, and the `cpu` coercion inside both
-  resolvers above. Fold into one rule when those merge.
+  `_require_llm` at seat-add time, and the `cpu` coercion each caller of
+  `_resolve_ai_deck` computes. Fold into one rule.
 - Smaller: two identity idioms in `app.py` (`Depends(identity)` 25×,
   `_identity_from_cookies` 6× — standardise on the dependency);
   `web/src/api.ts` repeats method/headers/`JSON.stringify` across 35 fetch

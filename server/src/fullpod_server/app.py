@@ -618,6 +618,41 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         _history_visible(game_id, ident)
         return JSONResponse({"deleted": await asyncio.to_thread(delete_game_dir, registry.data_dir, game_id)})
 
+    async def _resolve_ai_deck(spec: dict | None, *, rng: random.Random, cpu: bool) -> dict | None:
+        """An AI seat's engine deck from its spec: a precon, a registry deck, a
+        random registry deck of a bracket (generated when that bracket is empty),
+        or None — a random precon, picked by the driver. Both game-creation paths
+        (`POST /api/games` and a table start) go through here so a missing id or
+        an empty bracket is an error on both, never a silent random precon."""
+        spec = spec or {}
+        deck: dict | None = None
+        if spec.get("precon_id"):
+            deck = precons.get(spec["precon_id"], cards.get)
+            if deck is None:
+                raise HTTPException(404, f"precon not found: {spec['precon_id']}")
+        elif spec.get("ai_deck_id"):
+            rec = ai_decks_store.get(spec["ai_deck_id"])
+            if rec is None:
+                raise HTTPException(404, f"AI deck not found: {spec['ai_deck_id']}")
+            deck = as_engine_deck(rec)
+        elif spec.get("bracket"):
+            bracket = int(spec["bracket"])
+            rec = ai_decks_store.random_for_bracket(bracket, rng)
+            if rec is None:
+                if not llm_enabled():
+                    raise HTTPException(
+                        503,
+                        f"no generated deck at bracket {bracket} and generation is disabled (no ANTHROPIC_API_KEY)",
+                    )
+                rec = await asyncio.to_thread(
+                    generate_ai_deck, cards, bracket, api_key=_api_key(), store=ai_decks_store
+                )
+            deck = as_engine_deck(rec)
+        if cpu:
+            # XMage's built-in AI pilots this seat: no LLM, no gameplan, no pilot process.
+            deck = {**(deck or {}), "cpu": True}
+        return deck
+
     @app.post("/api/games")
     async def create_game(config: dict | None = None, ident: Identity = Depends(identity)) -> JSONResponse:
         try:
@@ -664,38 +699,8 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             deck_dck = "\n".join(precon["cards"]) + "\n"
             deck_name = precon["name"]
 
-        # Opponents: a precon, a registry deck, a random registry deck of a
-        # bracket (generated if that bracket is empty), or a random precon (None).
-        ai_decks: list[dict | None] = []
-        for o in cfg["opponents"]:
-            deck: dict | None
-            if o.get("precon_id"):
-                deck = precons.get(o["precon_id"], cards.get)
-                if deck is None:
-                    raise HTTPException(404, f"precon not found: {o['precon_id']}")
-            elif o.get("ai_deck_id"):
-                rec = ai_decks_store.get(o["ai_deck_id"])
-                if rec is None:
-                    raise HTTPException(404, f"AI deck not found: {o['ai_deck_id']}")
-                deck = as_engine_deck(rec)
-            elif o.get("bracket"):
-                rec = ai_decks_store.random_for_bracket(o["bracket"], random.Random())
-                if rec is None:
-                    if not llm_enabled():
-                        raise HTTPException(
-                            503,
-                            f"no generated deck at bracket {o['bracket']} and generation is disabled (no ANTHROPIC_API_KEY)",
-                        )
-                    rec = await asyncio.to_thread(
-                        generate_ai_deck, cards, o["bracket"], api_key=_api_key(), store=ai_decks_store
-                    )
-                deck = as_engine_deck(rec)
-            else:
-                deck = None
-            if o.get("cpu"):
-                # XMage's built-in AI pilots this seat: no LLM, no gameplan, no pilot process.
-                deck = {**(deck or {}), "cpu": True}
-            ai_decks.append(deck)
+        rng = random.Random()
+        ai_decks = [await _resolve_ai_deck(o, rng=rng, cpu=bool(o.get("cpu"))) for o in cfg["opponents"]]
 
         game = registry.create(
             human_deck_dck=deck_dck,
@@ -885,21 +890,10 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                 p = precons.get(rng.choice(precons.ids()), cards.get)
                 dck, name = "\n".join(p["cards"]) + "\n", p["name"]
             guests.append({"person": s["person"], "name": s["name"], "dck": dck, "deck_name": name})
-        ai_decks: list[dict | None] = []
-        for s in ai_seats:
-            d = s.get("deck") or {}
-            deck: dict | None = None
-            if d.get("precon_id"):
-                deck = precons.get(d["precon_id"], cards.get)
-            elif d.get("ai_deck_id"):
-                rec = ai_decks_store.get(d["ai_deck_id"])
-                deck = as_engine_deck(rec) if rec else None
-            elif d.get("bracket"):
-                rec = ai_decks_store.random_for_bracket(int(d["bracket"]), rng)
-                deck = as_engine_deck(rec) if rec else None
-            if s["kind"] == "cpu" or not llm_enabled():
-                deck = {**(deck or {}), "cpu": True}
-            ai_decks.append(deck)
+        ai_decks = [
+            await _resolve_ai_deck(s.get("deck"), rng=rng, cpu=s["kind"] == "cpu" or not llm_enabled())
+            for s in ai_seats
+        ]
         if not ai_decks and len(humans) < 2:
             raise HTTPException(409, "need at least two seats")
         await _await_engine()
