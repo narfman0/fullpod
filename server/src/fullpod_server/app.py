@@ -310,8 +310,18 @@ def create_app() -> FastAPI:
 
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
+        """Liveness for the platform check, not engine readiness.
+
+        200 while the pool is still filling ("warming"): the app serves the
+        lobby fine, and the client polls /api/status for the "Warming up the
+        engine…" pill. Failing the check during warmup only makes the proxy
+        serve errors to a box that is coming up — and Fly clamps our 180s
+        grace period to 60s, which a cold start can get close to. 503 is
+        reserved for "down": the engine process is gone, which a restart may
+        actually fix.
+        """
         s = _status()
-        return JSONResponse(s, status_code=200 if s["engine"] in ("ready", "off") else 503)
+        return JSONResponse(s, status_code=503 if s["engine"] == "down" else 200)
 
     # ---- Cards ----
     @app.get("/api/cards/search")

@@ -92,6 +92,34 @@ def test_create_game_with_unknown_deck_404(client):
     assert client.post("/api/games", json={"mode": "xmage", "deck_id": "nope"}).status_code == 404
 
 
+def test_healthz_is_liveness_not_engine_readiness(client, monkeypatch):
+    """Warming must not fail the platform check; only a dead engine may."""
+    import fullpod_server.app as appmod
+
+    reg = client.app.state.registry
+
+    class _Pool:
+        def __init__(self, ready): self.ready = ready
+
+    class _Server:
+        def __init__(self, running, ready): self.running, self.pool = running, _Pool(ready)
+
+    monkeypatch.setattr(appmod, "START_ENGINE", True, raising=False)
+    try:
+        reg.xmage_server = _Server(running=True, ready=False)
+        r = client.get("/healthz")
+        assert r.status_code == 200 and r.json()["engine"] == "warming"
+
+        reg.xmage_server = _Server(running=True, ready=True)
+        assert client.get("/healthz").status_code == 200
+
+        reg.xmage_server = None  # engine gone: a restart might fix it
+        r = client.get("/healthz")
+        assert r.status_code == 503 and r.json()["engine"] == "down"
+    finally:
+        reg.xmage_server = None
+
+
 def test_status_and_llm_off_gating(client, monkeypatch):
     s = client.get("/api/status").json()
     assert s["features"]["llm"] is True and s["features"]["auth"] is False and s["engine"] == "off" and s["games_running"] == 0

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Fresh-clone setup for the XMage engine harness: clone mage-bench at the
-# pinned upstream commit, apply our patches, sync its Python venv, build Java.
-# Idempotent: re-running re-applies only if the tree is clean/unpatched.
+# Fresh-clone setup for the XMage engine harness: clone our mage-bench fork at
+# the pin in mage-bench.pin, sync its Python venv, build Java. There are no
+# patches to apply any more — our changes are commits on the `fullpod` branch.
+# Idempotent: re-running only re-checks-out when HEAD differs from the pin.
 #
 #   engine/setup-engine.sh            # everything
 #   engine/setup-engine.sh --no-build # skip the ~6 min Maven build
