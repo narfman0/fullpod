@@ -217,6 +217,47 @@ game never started). Remaining: abort on last websocket disconnect after a
 grace period (closing the tab still orphans), and a startup sweep of stale
 `ObserverMain`/`magebench.pilot`/`BridgeClient` processes from a crashed server.
 
+## Investigate: save / persist game state and resume later
+Can a game in progress be put down and picked up (later, or after a server
+restart)? What exists today: the append-only event stream (our log,
+decisions, board snapshots) is persisted per game — enough to *replay* and
+to *reconnect* to a live game, but not to resume the engine. The engine's
+own state lives in the XMage server JVM; per-game JVMs (observer, bridges,
+pilot) die with the server.
+- Engine side: XMage has game state persistence? Check `mage.server.game`
+  for save/load (there's a `GameSessionPlayer`/`Game.copy()` used for AI
+  simulation, and "reconnect" support for clients, but no documented
+  save-to-disk of a `Game`). Options: (a) Java serialization of the `Game`
+  object (XMage games are `Serializable` for the AI's `copy()`) written to
+  disk on each priority stop and reloaded into a fresh table; (b) replay-
+  based resume: re-run the recorded decision sequence from the seed against
+  a fresh game with the same decklists and the same RNG seed — XMage's RNG
+  (`RandomUtil`) is seedable; deterministic replay works if every random
+  choice is seeded and every decision (both seats, incl. the AI's) is
+  replayed. (b) reuses our event stream; (a) is faster but fragile across
+  engine versions.
+- Product side: "Save & quit" / auto-save on leave; a "Resume" card in the
+  lobby with turn, life totals, and the opponent; the AI's context (its
+  prompt history) would be rebuilt from the state summary — the pilot
+  already handles context resets.
+- Also covers: surviving a dev restart mid-game (today: aborted).
+
+## [low] Token and cost tracking per user (budget guard)
+Every game costs API money (pilot decisions, one-time plans, Opus drafts).
+Before friends can start games (pods task), each user needs a budget.
+- Track: per LLM call — model, input/cached/output tokens, USD (Anthropic
+  price table by model), attributed to a user and a game. The pilot already
+  logs usage per call (`*_llm.jsonl` with cached tokens); the server can
+  tail it (like the error tail) and sum into `~/.fullpod/usage.jsonl` +
+  a per-user ledger. Deck drafts and gameplans log their own usage.
+- Limits: per-user daily/monthly USD cap (config), soft warning at 80%,
+  hard stop: refuse new games / generation with a clear message; existing
+  game finishes on autopilot (the pilot's auto-pass mode) rather than dying.
+- UI: a small "today: $0.42" in the lobby header; admin page listing users.
+- Levers that reduce cost first: Haiku pilots (policy), prompt caching (done),
+  smart stops, warm-pool reuse; alert if cache hit rate drops (regression
+  detector for the caching patches).
+
 ## [low] Player name + AI named after its commander
 - Let the player set a display name (lobby setting, persisted in
   `~/.fullpod/settings.json` or localStorage → sent with `POST /api/games`).
