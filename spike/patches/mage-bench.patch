@@ -1,0 +1,874 @@
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeClient.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeClient.java
+index 053b121e..6b1b31f9 100644
+--- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeClient.java
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/BridgeClient.java
+@@ -2,6 +2,8 @@ package mage.client.bridge;
+ 
+ import mage.cards.decks.DeckCardInfo;
+ import mage.cards.decks.DeckCardLists;
++import mage.cards.repository.CardInfo;
++import mage.cards.repository.CardRepository;
+ import mage.cards.repository.CardScanner;
+ import mage.constants.TableState;
+ import mage.players.PlayerType;
+@@ -382,6 +384,22 @@ public class BridgeClient {
+                 String cardNumber = matcher.group(4);
+                 String cardName = matcher.group(5).trim();
+ 
++                // External decklists (Moxfield/Scryfall) carry the newest
++                // printing, which XMage often lacks, and the server resolves
++                // strictly by (set, number). Re-resolve by NAME so the deck
++                // still loads with a printing the engine knows.
++                if (CardRepository.instance.findCard(setCode, cardNumber) == null) {
++                    CardInfo byName = CardRepository.instance.findCard(cardName);
++                    if (byName != null) {
++                        logger.info("Deck line " + lineNumber + ": " + cardName + " " + setCode + ":" + cardNumber
++                            + " unknown to engine; using " + byName.getSetCode() + ":" + byName.getCardNumber());
++                        setCode = byName.getSetCode();
++                        cardNumber = byName.getCardNumber();
++                    } else {
++                        logger.warn("Deck line " + lineNumber + ": no printing of '" + cardName + "' known to engine");
++                    }
++                }
++
+                 DeckCardInfo cardInfo = new DeckCardInfo(
+                     cardName, cardNumber, setCode, count
+                 );
+diff --git a/pyproject.toml b/pyproject.toml
+index 8cabd45f..4a0801ac 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -7,6 +7,7 @@ dependencies = [
+     "psutil>=5.9.0",
+     "mcp>=1.28.0",
+     "openai>=2.44.0",
++    "anthropic>=1.5.0",
+     "google-api-python-client>=2.197.0",
+     "google-auth-oauthlib>=1.4.0",
+     "google-auth-httplib2>=0.4.0",
+diff --git a/src/magebench/pilot/anthropic_native.py b/src/magebench/pilot/anthropic_native.py
+new file mode 100644
+index 00000000..bec83eda
+--- /dev/null
++++ b/src/magebench/pilot/anthropic_native.py
+@@ -0,0 +1,267 @@
++"""Native Anthropic Messages API adapter behind the pilot's OpenAI-style client.
++
++Anthropic's OpenAI-compatible endpoint silently drops ``cache_control``
++markers (measured: $25.75/game with 0 cached tokens), so for
++``provider="anthropic"`` the pilot talks to the Messages API directly. This
++class exposes only the slice of ``AsyncOpenAI`` the pilot loop uses —
++``client.chat.completions.create(...)`` — and returns genuine
++``openai.types.chat.ChatCompletion`` objects, so the loop, cost tracking and
++trace logging are untouched. Errors are re-raised as ``OpenAIError`` so the
++loop's existing recovery path handles them.
++"""
++
++from __future__ import annotations
++
++import json
++from typing import Protocol
++
++import anthropic
++from openai import OpenAIError
++from openai.types.chat import ChatCompletion
++
++from magebench.common.log import get_logger
++
++logger = get_logger(__name__)
++
++
++class AnthropicNativeError(OpenAIError):
++    """An Anthropic API failure, surfaced through the pilot's OpenAIError path."""
++
++
++def _text_blocks(content: str | list | None) -> list[dict]:
++    """OpenAI message content (str or parts) -> Anthropic text blocks, keeping cache_control."""
++    if content is None:
++        return []
++    if isinstance(content, str):
++        return [{"type": "text", "text": content}] if content else []
++    blocks: list[dict] = []
++    for part in content:
++        if not isinstance(part, dict) or part.get("type") != "text":
++            continue
++        block: dict = {"type": "text", "text": part["text"]}
++        if part.get("cache_control"):
++            block["cache_control"] = part["cache_control"]
++        blocks.append(block)
++    return blocks
++
++
++def _message_cache_control(msg: dict) -> dict | None:
++    """A cache_control marker placed on the message or on any of its content parts."""
++    marker = msg.get("cache_control")
++    if isinstance(marker, dict):
++        return marker
++    content = msg.get("content")
++    if isinstance(content, list):
++        for part in content:
++            if isinstance(part, dict) and isinstance(part.get("cache_control"), dict):
++                return dict(part["cache_control"])
++    return None
++
++
++def _mark_last(blocks: list[dict], cache_control: dict | None) -> list[dict]:
++    if cache_control and blocks:
++        blocks[-1] = {**blocks[-1], "cache_control": cache_control}
++    return blocks
++
++
++def convert_messages(messages: list[dict]) -> tuple[list[dict], list[dict]]:
++    """OpenAI chat messages -> (system blocks, Anthropic messages).
++
++    - ``system`` messages become the top-level ``system`` param.
++    - ``assistant`` messages with ``tool_calls`` become text + ``tool_use`` blocks.
++    - ``tool`` results become ``tool_result`` blocks inside a ``user`` message;
++      consecutive results are merged into one message, as the API requires.
++    - Any ``cache_control`` marker on a message/part lands on that message's
++      final block (the API caches the prefix up to and including that block).
++    """
++    system: list[dict] = []
++    out: list[dict] = []
++
++    def append(role: str, blocks: list[dict]) -> None:
++        if not blocks:
++            return
++        if out and out[-1]["role"] == role:
++            out[-1]["content"].extend(blocks)
++        else:
++            out.append({"role": role, "content": blocks})
++
++    for msg in messages:
++        role = msg.get("role")
++        cc = _message_cache_control(msg)
++        if role == "system":
++            system.extend(_mark_last(_text_blocks(msg.get("content")), cc))
++        elif role == "user":
++            append("user", _mark_last(_text_blocks(msg.get("content")), cc))
++        elif role == "assistant":
++            blocks = _text_blocks(msg.get("content"))
++            tool_calls = msg.get("tool_calls")
++            for call in tool_calls if tool_calls is not None else []:
++                fn = call["function"]
++                # The pilot already validated these arguments as JSON before recording them.
++                args = json.loads(fn["arguments"]) if fn["arguments"] else {}
++                blocks.append({"type": "tool_use", "id": call["id"], "name": fn["name"], "input": args})
++            append("assistant", _mark_last(blocks, cc))
++        elif role == "tool":
++            content = msg.get("content")
++            result_content: str | list[dict] = content if isinstance(content, str) else _text_blocks(content)
++            block: dict = {"type": "tool_result", "tool_use_id": msg["tool_call_id"], "content": result_content}
++            if cc:
++                block["cache_control"] = cc
++            append("user", [block])
++        else:
++            raise ValueError(f"unsupported message role: {role!r}")
++
++    # The API rejects a conversation that doesn't start with a user turn.
++    if out and out[0]["role"] != "user":
++        out.insert(0, {"role": "user", "content": [{"type": "text", "text": "(begin)"}]})
++    return system, out
++
++
++def convert_tools(tools: list[dict] | None) -> list[dict]:
++    """OpenAI function tools -> Anthropic tool definitions."""
++    converted: list[dict] = []
++    for tool in tools if tools is not None else []:
++        fn = tool["function"]
++        converted.append({"name": fn["name"], "description": fn["description"], "input_schema": fn["parameters"]})
++    return converted
++
++
++def convert_tool_choice(tool_choice: str | dict | None) -> dict | None:
++    if tool_choice in (None, "auto"):
++        return {"type": "auto"} if tool_choice == "auto" else None
++    if tool_choice == "required":
++        return {"type": "any"}
++    if tool_choice == "none":
++        return None
++    if isinstance(tool_choice, dict):
++        return {"type": "tool", "name": tool_choice["function"]["name"]}
++    raise ValueError(f"unsupported tool_choice: {tool_choice!r}")
++
++
++class _UsageLike(Protocol):
++    input_tokens: int
++    output_tokens: int
++    cache_read_input_tokens: int | None
++    cache_creation_input_tokens: int | None
++
++
++class _MessageLike(Protocol):
++    """The slice of ``anthropic.types.Message`` we read (duck-typed for tests)."""
++
++    id: str
++    stop_reason: str | None
++    content: list  # text / tool_use blocks
++    usage: _UsageLike
++
++
++# A non-streaming response always carries a stop_reason; unknown ones crash loudly.
++_STOP_REASONS = {
++    "end_turn": "stop",
++    "stop_sequence": "stop",
++    "max_tokens": "length",
++    "tool_use": "tool_calls",
++    "pause_turn": "stop",
++    "refusal": "content_filter",
++}
++
++
++def to_chat_completion(response: _MessageLike, model: str) -> ChatCompletion:
++    """Anthropic Message -> OpenAI ChatCompletion (with cached-token details)."""
++    text_parts: list[str] = []
++    tool_calls: list[dict] = []
++    for block in response.content:
++        if block.type == "text":
++            text_parts.append(block.text)
++        elif block.type == "tool_use":
++            tool_calls.append(
++                {
++                    "id": block.id,
++                    "type": "function",
++                    "function": {"name": block.name, "arguments": json.dumps(block.input)},
++                }
++            )
++    assert response.stop_reason is not None, f"response {response.id} has no stop_reason"
++    message: dict = {"role": "assistant", "content": "".join(text_parts) if text_parts else None}
++    if tool_calls:
++        message["tool_calls"] = tool_calls
++
++    usage = response.usage
++    # The API omits the cache buckets (None) when no caching happened.
++    cache_read = usage.cache_read_input_tokens if usage.cache_read_input_tokens is not None else 0
++    cache_write = usage.cache_creation_input_tokens if usage.cache_creation_input_tokens is not None else 0
++    # OpenAI semantics: prompt_tokens is the whole prompt, cached_tokens the
++    # subset served from cache. Anthropic reports the uncached remainder as
++    # input_tokens, so add the cache buckets back.
++    prompt_tokens = usage.input_tokens + cache_read + cache_write
++    completion_tokens = usage.output_tokens
++    payload = {
++        "id": response.id,
++        "object": "chat.completion",
++        "created": 0,
++        "model": model,
++        "choices": [
++            {
++                "index": 0,
++                "message": message,
++                "finish_reason": _STOP_REASONS[response.stop_reason],
++            }
++        ],
++        "usage": {
++            "prompt_tokens": prompt_tokens,
++            "completion_tokens": completion_tokens,
++            "total_tokens": prompt_tokens + completion_tokens,
++            "prompt_tokens_details": {"cached_tokens": cache_read},
++            # Not an OpenAI field; kept for cost analysis of cache writes.
++            "cache_creation_input_tokens": cache_write,
++        },
++    }
++    return ChatCompletion.model_validate(payload)
++
++
++class _Completions:
++    def __init__(self, client: anthropic.AsyncAnthropic):
++        self._client = client
++
++    async def create(
++        self,
++        *,
++        model: str,
++        messages: list[dict],
++        tools: list[dict] | None = None,
++        tool_choice: str | dict | None = None,
++        max_tokens: int | None = None,
++        extra_body: dict | None = None,  # OpenRouter-only knobs; ignored here
++    ) -> ChatCompletion:
++        del extra_body
++        system, converted_messages = convert_messages(messages)
++        request: dict = {
++            "model": model,
++            "messages": converted_messages,
++            "max_tokens": max_tokens or 1024,
++        }
++        if system:
++            request["system"] = system
++        converted_tools = convert_tools(tools)
++        if converted_tools:
++            request["tools"] = converted_tools
++            choice = convert_tool_choice(tool_choice)
++            if choice:
++                request["tool_choice"] = choice
++        try:
++            response = await self._client.messages.create(**request)
++        except anthropic.APIError as exc:
++            raise AnthropicNativeError(f"{type(exc).__name__}: {exc}") from exc
++        return to_chat_completion(response, model)
++
++
++class _Chat:
++    def __init__(self, client: anthropic.AsyncAnthropic):
++        self.completions = _Completions(client)
++
++
++class AnthropicNativeClient:
++    """Drop-in for the ``AsyncOpenAI`` surface used by the pilot loop."""
++
++    def __init__(self, api_key: str, timeout: float, max_retries: int = 1):
++        self._client = anthropic.AsyncAnthropic(api_key=api_key, timeout=timeout, max_retries=max_retries)
++        self.chat = _Chat(self._client)
+diff --git a/src/magebench/pilot/pilot.py b/src/magebench/pilot/pilot.py
+index 831905b2..a5115f83 100644
+--- a/src/magebench/pilot/pilot.py
++++ b/src/magebench/pilot/pilot.py
+@@ -24,6 +24,7 @@ from magebench.common.llm_cost import (
+ )
+ from magebench.common.log import get_logger, log_error, setup_logging
+ from magebench.game.game_log import GameLogWriter
++from magebench.pilot.anthropic_native import AnthropicNativeClient
+ from magebench.pilot.auto_pass import auto_pass_loop
+ from magebench.pilot.bridge_transport import build_bridge_launch_args, spawn_bridge_http
+ from magebench.pilot.pilot_bridge import (
+@@ -47,11 +48,10 @@ from magebench.pilot.pilot_recovery import (
+     _recover_from_stall as _recover_from_stall_impl,
+ )
+ from magebench.pilot.pilot_rendering import (
+-    CONTEXT_RECENT_COUNT,
+-    RENDER_INTERVAL,
+     _fetch_state_summary,
+     _find_cache_breakpoint_idx,
+     _with_cache_control,
++    context_recent_start,
+     render_context,
+     render_for_pilot,
+ )
+@@ -199,18 +199,17 @@ async def _build_loop_messages(
+     cache_control: dict | None,
+ ) -> list[dict]:
+     """Render the next LLM request from the current history."""
+-    if len(state.history) > CONTEXT_RECENT_COUNT:
+-        state.render_counter += 1
+-        if not state.state_summary or state.render_counter % RENDER_INTERVAL == 0:
++    recent_start = context_recent_start(len(state.history))
++    if recent_start > 0:
++        if not state.state_summary or recent_start != state.summary_chunk_start:
+             state.state_summary = await _fetch_state_summary(session)
+-            state.render_counter = 0
++            state.summary_chunk_start = recent_start
+         messages = render_context(state.history, system_prompt, state.state_summary, cache_control)
+         state.cache_breakpoint_idx = _find_cache_breakpoint_idx(messages)
+         return messages
+ 
+     messages = render_context(state.history, system_prompt, state.state_summary, cache_control)
+     state.cache_breakpoint_idx = len(messages) - 1 if messages else None
+-    state.render_counter = 0
+     return messages
+ 
+ 
+@@ -219,14 +218,20 @@ def _mark_tail_cache_breakpoint(
+     state: PilotLoopState,
+     cache_control: dict | None,
+ ) -> None:
+-    """Mark the end of the stable prompt prefix for providers that cache it."""
++    """Mark cache breakpoints: the stable-prefix marker AND the true tail.
++
++    With the tail marked, the next call (whose prompt extends this one) reads
++    everything up to here from cache and only writes its delta. Together with
++    the system prompt that's 3 of the 4 breakpoints providers allow.
++    """
+     if not cache_control or len(messages) <= 1:
+         return
+ 
+-    tail_idx = state.cache_breakpoint_idx if state.cache_breakpoint_idx is not None else len(messages) - 1
+-    marked = _with_cache_control(messages[tail_idx], cache_control)
+-    if marked is not messages[tail_idx]:
+-        messages[tail_idx] = marked
++    prefix_idx = state.cache_breakpoint_idx if state.cache_breakpoint_idx is not None else len(messages) - 1
++    for idx in {prefix_idx, len(messages) - 1}:
++        marked = _with_cache_control(messages[idx], cache_control)
++        if marked is not messages[idx]:
++            messages[idx] = marked
+ 
+ 
+ def _build_assistant_tool_message(message: _AssistantMessageLike) -> dict:
+@@ -497,7 +502,7 @@ async def _prefetch_first_action(session: ClientSession) -> str:
+ 
+ async def run_pilot_loop(
+     session: ClientSession,
+-    client: AsyncOpenAI,
++    client: AsyncOpenAI | AnthropicNativeClient,
+     model: str,
+     system_prompt: str,
+     tools: list[dict],
+@@ -778,6 +783,7 @@ async def run_pilot(
+     ignore_providers: list[str] | None = None,
+     provider_order: list[str] | None = None,
+     cache_control: dict | None = None,
++    table_id: str | None = None,
+ ) -> None:
+     """Run the pilot client."""
+     base_url = llm_base_url(provider)
+@@ -800,12 +806,21 @@ async def run_pilot(
+         )
+         assert provider_order is None, f"provider_order requires provider={DEFAULT_LLM_PROVIDER!r}, got {provider!r}"
+ 
+-    llm_client = AsyncOpenAI(
+-        api_key=api_key,
+-        base_url=base_url,
+-        timeout=LLM_REQUEST_TIMEOUT_SECS + 5,
+-        max_retries=1,
+-    )
++    llm_client: AsyncOpenAI | AnthropicNativeClient
++    if provider == "anthropic":
++        # Native Messages API: the OpenAI-compat endpoint drops cache_control.
++        llm_client = AnthropicNativeClient(
++            api_key=api_key,
++            timeout=LLM_REQUEST_TIMEOUT_SECS + 5,
++            max_retries=1,
++        )
++    else:
++        llm_client = AsyncOpenAI(
++            api_key=api_key,
++            base_url=base_url,
++            timeout=LLM_REQUEST_TIMEOUT_SECS + 5,
++            max_retries=1,
++        )
+ 
+     launch_args = build_bridge_launch_args(
+         server=server,
+@@ -813,6 +828,7 @@ async def run_pilot(
+         username=username,
+         deck_path=deck_path,
+         heap_size_mb=512,
++        table_id=table_id,
+         error_log_path=game_dir / f"{username}_errors.log" if game_dir else None,
+         bridge_log_path=game_dir / f"{username}_bridge.jsonl" if game_dir else None,
+         max_interactions_per_turn=max_interactions_per_turn,
+@@ -924,6 +940,11 @@ def main() -> int:
+         default="",
+         help="JSON cache_control config for prompt caching",
+     )
++    parser.add_argument(
++        "--table-id",
++        default="",
++        help="Pin the bridge to this table UUID on a shared server (default: first joinable table)",
++    )
+     args = parser.parse_args()
+ 
+     if args.project_root:
+@@ -986,6 +1007,7 @@ def main() -> int:
+                 ignore_providers=ignore_providers,
+                 provider_order=provider_order,
+                 cache_control=cache_control,
++                table_id=args.table_id or None,
+             )
+         )
+     except KeyboardInterrupt:
+diff --git a/src/magebench/pilot/pilot_rendering.py b/src/magebench/pilot/pilot_rendering.py
+index e06a29f5..8a80c7e1 100644
+--- a/src/magebench/pilot/pilot_rendering.py
++++ b/src/magebench/pilot/pilot_rendering.py
+@@ -20,7 +20,12 @@ from magebench.pilot.tool_error import ToolExecutionError
+ CONTEXT_RECENT_COUNT = 40
+ CONTEXT_SUMMARY_COUNT = 20
+ TOOL_SUMMARY_TRIGGER_CHARS = 200
+-RENDER_INTERVAL = 5
++# The full-fidelity window only advances in CONTEXT_CHUNK steps (and the state
++# summary only refreshes at those boundaries), so the rendered prompt prefix is
++# byte-stable between calls and provider prompt caching actually hits. A
++# per-message sliding window churned the prefix every call (measured: 5% cache
++# hits, caching cost more than no caching).
++CONTEXT_CHUNK = 20
+ 
+ _CACHE_BREAKPOINT_MARKER = "All cards listed are playable right now."
+ 
+@@ -272,6 +277,18 @@ def _find_cache_breakpoint_idx(messages: list[dict]) -> int:
+     return len(messages) - 1
+ 
+ 
++def context_recent_start(history_len: int) -> int:
++    """Index where the full-fidelity window starts; 0 means "render everything".
++
++    Quantised to CONTEXT_CHUNK so the window holds CONTEXT_RECENT_COUNT to
++    CONTEXT_RECENT_COUNT + CONTEXT_CHUNK - 1 messages and only moves every
++    CONTEXT_CHUNK appends.
++    """
++    if history_len <= CONTEXT_RECENT_COUNT:
++        return 0
++    return (history_len - CONTEXT_RECENT_COUNT) // CONTEXT_CHUNK * CONTEXT_CHUNK
++
++
+ def render_context(
+     history: list[dict],
+     system_prompt: str,
+@@ -296,11 +313,11 @@ def render_context(
+     else:
+         messages = [{"role": "system", "content": system_prompt}]
+ 
+-    if len(history) <= CONTEXT_RECENT_COUNT:
++    recent_start = context_recent_start(len(history))
++    if recent_start == 0:
+         messages.extend(history)
+         return messages
+ 
+-    recent_start = len(history) - CONTEXT_RECENT_COUNT
+     while recent_start > 0 and history[recent_start].get("role") == "tool":
+         recent_start -= 1
+ 
+diff --git a/src/magebench/pilot/pilot_state.py b/src/magebench/pilot/pilot_state.py
+index c9b48aad..48babac5 100644
+--- a/src/magebench/pilot/pilot_state.py
++++ b/src/magebench/pilot/pilot_state.py
+@@ -56,7 +56,9 @@ class PilotLoopState:
+     last_chat_turn: int = 0
+     seen_oracle_cards: set[str] = field(default_factory=set)
+     cache_breakpoint_idx: int | None = None
+-    render_counter: int = 0
++    # Window start the current state_summary was fetched for; refreshed only
++    # when the window advances so the cached prefix stays stable.
++    summary_chunk_start: int = -1
+ 
+ 
+ @dataclass
+@@ -73,7 +75,7 @@ def _reset_render_cache(state: PilotLoopState) -> None:
+     """Drop cached prompt metadata after a context reset."""
+     state.state_summary = ""
+     state.cache_breakpoint_idx = None
+-    state.render_counter = 0
++    state.summary_chunk_start = -1
+ 
+ 
+ def reset_context(
+diff --git a/tests/test_anthropic_native.py b/tests/test_anthropic_native.py
+new file mode 100644
+index 00000000..e96c0a29
+--- /dev/null
++++ b/tests/test_anthropic_native.py
+@@ -0,0 +1,161 @@
++"""Tests for the native Anthropic adapter (OpenAI-shaped in, OpenAI-shaped out)."""
++
++import json
++from types import SimpleNamespace
++
++import pytest
++from openai import OpenAIError
++
++from magebench.pilot.anthropic_native import (
++    AnthropicNativeError,
++    convert_messages,
++    convert_tool_choice,
++    convert_tools,
++    to_chat_completion,
++)
++
++CC = {"type": "ephemeral"}
++
++
++def test_system_message_becomes_system_param_with_cache_control() -> None:
++    system, messages = convert_messages(
++        [
++            {"role": "system", "content": [{"type": "text", "text": "rules", "cache_control": CC}]},
++            {"role": "user", "content": "go"},
++        ]
++    )
++    assert system == [{"type": "text", "text": "rules", "cache_control": CC}]
++    assert messages == [{"role": "user", "content": [{"type": "text", "text": "go"}]}]
++
++
++def test_assistant_tool_calls_become_tool_use_blocks() -> None:
++    _, messages = convert_messages(
++        [
++            {"role": "user", "content": "go"},
++            {
++                "role": "assistant",
++                "content": "thinking",
++                "tool_calls": [
++                    {"id": "call_1", "type": "function", "function": {"name": "pass_priority", "arguments": "{}"}}
++                ],
++            },
++        ]
++    )
++    assert messages[1] == {
++        "role": "assistant",
++        "content": [
++            {"type": "text", "text": "thinking"},
++            {"type": "tool_use", "id": "call_1", "name": "pass_priority", "input": {}},
++        ],
++    }
++
++
++def test_consecutive_tool_results_merge_into_one_user_message() -> None:
++    _, messages = convert_messages(
++        [
++            {"role": "user", "content": "go"},
++            {
++                "role": "assistant",
++                "content": None,
++                "tool_calls": [
++                    {"id": "a", "type": "function", "function": {"name": "x", "arguments": "{}"}},
++                    {"id": "b", "type": "function", "function": {"name": "y", "arguments": "{}"}},
++                ],
++            },
++            {"role": "tool", "tool_call_id": "a", "content": "ra"},
++            {"role": "tool", "tool_call_id": "b", "content": [{"type": "text", "text": "rb", "cache_control": CC}]},
++        ]
++    )
++    assert messages[-1]["role"] == "user"
++    results = messages[-1]["content"]
++    assert [r["tool_use_id"] for r in results] == ["a", "b"]
++    assert results[0] == {"type": "tool_result", "tool_use_id": "a", "content": "ra"}
++    # A marker inside a tool result lands on that tool_result block.
++    assert results[1]["cache_control"] == CC
++
++
++def test_cache_control_marks_last_block_of_marked_user_message() -> None:
++    _, messages = convert_messages(
++        [
++            {
++                "role": "user",
++                "content": [{"type": "text", "text": "a"}, {"type": "text", "text": "b", "cache_control": CC}],
++            }
++        ]
++    )
++    blocks = messages[0]["content"]
++    assert "cache_control" not in blocks[0]
++    assert blocks[1]["cache_control"] == CC
++
++
++def test_conversation_is_forced_to_start_with_user_turn() -> None:
++    _, messages = convert_messages([{"role": "assistant", "content": "hi"}])
++    assert messages[0]["role"] == "user"
++    assert messages[1]["role"] == "assistant"
++
++
++def test_tools_and_tool_choice_conversion() -> None:
++    tools = convert_tools(
++        [{"type": "function", "function": {"name": "f", "description": "d", "parameters": {"type": "object"}}}]
++    )
++    assert tools == [{"name": "f", "description": "d", "input_schema": {"type": "object"}}]
++    assert convert_tool_choice("auto") == {"type": "auto"}
++    assert convert_tool_choice("required") == {"type": "any"}
++    assert convert_tool_choice({"type": "function", "function": {"name": "f"}}) == {"type": "tool", "name": "f"}
++    assert convert_tool_choice("none") is None
++
++
++def _fake_response(**usage: int) -> SimpleNamespace:
++    return SimpleNamespace(
++        id="msg_1",
++        stop_reason="tool_use",
++        content=[
++            SimpleNamespace(type="text", text="I'll pass."),
++            SimpleNamespace(type="tool_use", id="toolu_1", name="pass_priority", input={"n": 1}),
++        ],
++        usage=SimpleNamespace(
++            **{
++                "input_tokens": 10,
++                "output_tokens": 5,
++                "cache_read_input_tokens": None,
++                "cache_creation_input_tokens": None,
++                **usage,
++            }
++        ),
++    )
++
++
++def test_response_maps_to_chat_completion_with_cached_tokens() -> None:
++    completion = to_chat_completion(
++        _fake_response(cache_read_input_tokens=4000, cache_creation_input_tokens=100), "claude-haiku-4-5"
++    )
++    choice = completion.choices[0]
++    assert choice.finish_reason == "tool_calls"
++    assert choice.message.content == "I'll pass."
++    assert choice.message.tool_calls is not None
++    call = choice.message.tool_calls[0]
++    assert (call.id, call.function.name, json.loads(call.function.arguments)) == ("toolu_1", "pass_priority", {"n": 1})
++    assert completion.usage is not None
++    assert completion.usage.prompt_tokens == 10 + 4000 + 100
++    assert completion.usage.completion_tokens == 5
++    assert completion.usage.prompt_tokens_details is not None
++    assert completion.usage.prompt_tokens_details.cached_tokens == 4000
++    # The pilot's trace log dumps the whole response.
++    assert completion.model_dump()["usage"]["prompt_tokens"] == 4110
++
++
++def test_stop_reason_max_tokens_maps_to_length() -> None:
++    resp = _fake_response()
++    resp.stop_reason = "max_tokens"
++    resp.content = [SimpleNamespace(type="text", text="trunc")]
++    completion = to_chat_completion(resp, "m")
++    assert completion.choices[0].finish_reason == "length"
++    assert completion.choices[0].message.tool_calls is None
++    assert completion.usage is not None
++    assert completion.usage.prompt_tokens_details is not None
++    assert completion.usage.prompt_tokens_details.cached_tokens == 0
++
++
++def test_native_error_is_an_openai_error() -> None:
++    with pytest.raises(OpenAIError):
++        raise AnthropicNativeError("boom")
+diff --git a/tests/test_context_cache_stability.py b/tests/test_context_cache_stability.py
+new file mode 100644
+index 00000000..03306b7e
+--- /dev/null
++++ b/tests/test_context_cache_stability.py
+@@ -0,0 +1,103 @@
++"""The rendered prompt prefix must stay byte-stable between calls so prompt caching hits."""
++
++import json
++from unittest.mock import AsyncMock, MagicMock, patch
++
++import pytest
++
++from magebench.pilot.pilot import _build_loop_messages, _mark_tail_cache_breakpoint
++from magebench.pilot.pilot_rendering import (
++    CONTEXT_CHUNK,
++    CONTEXT_RECENT_COUNT,
++    context_recent_start,
++    render_context,
++)
++from magebench.pilot.pilot_state import PilotLoopState
++
++SYSTEM_PROMPT = "You are a pilot."
++CC = {"type": "ephemeral"}
++
++
++def _pair(i: int) -> list[dict]:
++    return [
++        {
++            "role": "assistant",
++            "content": None,
++            "tool_calls": [
++                {"id": f"c{i}", "type": "function", "function": {"name": "pass_priority", "arguments": "{}"}}
++            ],
++        },
++        {"role": "tool", "tool_call_id": f"c{i}", "content": json.dumps({"i": i, "action_pending": False})},
++    ]
++
++
++def _history(n_pairs: int) -> list[dict]:
++    history: list[dict] = [{"role": "user", "content": "Begin."}]
++    for i in range(n_pairs):
++        history.extend(_pair(i))
++    return history
++
++
++def test_recent_start_advances_only_in_chunks() -> None:
++    assert context_recent_start(CONTEXT_RECENT_COUNT) == 0
++    assert context_recent_start(CONTEXT_RECENT_COUNT + 1) == 0
++    assert context_recent_start(CONTEXT_RECENT_COUNT + CONTEXT_CHUNK - 1) == 0
++    assert context_recent_start(CONTEXT_RECENT_COUNT + CONTEXT_CHUNK) == CONTEXT_CHUNK
++    assert context_recent_start(CONTEXT_RECENT_COUNT + 2 * CONTEXT_CHUNK + 3) == 2 * CONTEXT_CHUNK
++
++
++def test_appending_within_a_chunk_keeps_the_rendered_prefix_identical() -> None:
++    history = _history(40)  # 81 messages: past the first chunk boundary
++    before = render_context(history, SYSTEM_PROMPT, "S", CC)
++    history.extend(_pair(99))
++    after = render_context(history, SYSTEM_PROMPT, "S", CC)
++    assert after[: len(before)] == before
++    assert len(after) == len(before) + 2
++
++
++@pytest.mark.asyncio
++async def test_state_summary_refreshes_only_at_chunk_boundaries() -> None:
++    history = _history(30)  # 61 messages -> window start 20
++    state = PilotLoopState(history=history)
++    session = MagicMock()
++    with patch("magebench.pilot.pilot._fetch_state_summary", new_callable=AsyncMock, return_value="S") as fetch:
++        first = await _build_loop_messages(state, session, SYSTEM_PROMPT, CC)
++        assert fetch.await_count == 1
++        # Many calls inside the same chunk: no refetch, and the prefix is unchanged.
++        for i in range(8):
++            state.history.extend(_pair(100 + i))
++            nxt = await _build_loop_messages(state, session, SYSTEM_PROMPT, CC)
++            assert nxt[: len(first)] == first
++        assert fetch.await_count == 1
++        # Cross the next boundary: exactly one refetch.
++        while context_recent_start(len(state.history)) == 20:
++            state.history.extend(_pair(200 + len(state.history)))
++        await _build_loop_messages(state, session, SYSTEM_PROMPT, CC)
++        assert fetch.await_count == 2
++
++
++@pytest.mark.asyncio
++async def test_tail_breakpoint_marks_last_message_and_prefix_marker() -> None:
++    state = PilotLoopState(history=_history(30))
++    with patch("magebench.pilot.pilot._fetch_state_summary", new_callable=AsyncMock, return_value="S"):
++        messages = await _build_loop_messages(state, MagicMock(), SYSTEM_PROMPT, CC)
++    _mark_tail_cache_breakpoint(messages, state, CC)
++
++    def marked(msg: dict) -> bool:
++        content = msg.get("content")
++        return isinstance(content, list) and any(b.get("cache_control") == CC for b in content if isinstance(b, dict))
++
++    assert marked(messages[0])  # system
++    assert state.cache_breakpoint_idx is not None
++    assert marked(messages[state.cache_breakpoint_idx])  # stable-prefix marker
++    assert marked(messages[-1])  # true tail
++    assert sum(marked(m) for m in messages) == 3, "must stay within the 4-breakpoint limit"
++
++
++def test_short_history_tail_breakpoint_marks_only_system_and_tail() -> None:
++    state = PilotLoopState(history=_history(3))
++    messages = render_context(state.history, SYSTEM_PROMPT, "", CC)
++    state.cache_breakpoint_idx = len(messages) - 1
++    _mark_tail_cache_breakpoint(messages, state, CC)
++    tail = messages[-1]["content"]
++    assert isinstance(tail, list) and tail[-1]["cache_control"] == CC
+diff --git a/tests/test_pilot_context.py b/tests/test_pilot_context.py
+index 8d0265c6..2ef2b871 100644
+--- a/tests/test_pilot_context.py
++++ b/tests/test_pilot_context.py
+@@ -10,9 +10,9 @@ from magebench.pilot.pilot import (
+     _mark_tail_cache_breakpoint,
+ )
+ from magebench.pilot.pilot_rendering import (
++    CONTEXT_CHUNK,
+     CONTEXT_RECENT_COUNT,
+     CONTEXT_SUMMARY_COUNT,
+-    RENDER_INTERVAL,
+     TOOL_SUMMARY_TRIGGER_CHARS,
+     _find_tool_name,
+     _summarize_tool_result,
+@@ -461,7 +461,7 @@ def test_render_preserves_recent_full():
+ 
+ def test_render_includes_state_summary():
+     """State bridge message should be present after summarised section, before recent."""
+-    history = _make_history(CONTEXT_RECENT_COUNT + 5)
++    history = _make_history(CONTEXT_RECENT_COUNT + CONTEXT_CHUNK + 5)
+     messages = render_context(history, SYSTEM_PROMPT, STATE_SUMMARY)
+     # Find the state bridge by content
+     bridge = None
+@@ -640,10 +640,10 @@ async def test_build_loop_messages_matches_fresh_render_after_history_growth():
+     assert fetch.await_count == 1
+ 
+ 
+-def test_render_interval_constant():
+-    """RENDER_INTERVAL should be a positive integer."""
+-    assert isinstance(RENDER_INTERVAL, int)
+-    assert RENDER_INTERVAL > 0
++def test_context_chunk_constant():
++    """CONTEXT_CHUNK should be a positive integer."""
++    assert isinstance(CONTEXT_CHUNK, int)
++    assert CONTEXT_CHUNK > 0
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -895,10 +895,14 @@ async def test_long_history_tail_breakpoint_marks_state_bridge():
+ 
+     original_last = messages[-1]
+     _mark_tail_cache_breakpoint(messages, state, cc)
+-    assert messages[-1] == original_last
+     bridge_content = messages[bridge_idx]["content"]
+     assert isinstance(bridge_content, list)
+     assert any(block.get("cache_control") == cc for block in bridge_content if isinstance(block, dict))
++    # The true tail is marked too, so the next call reads this whole prompt from cache.
++    tail_content = messages[-1]["content"]
++    assert isinstance(tail_content, list)
++    assert any(block.get("cache_control") == cc for block in tail_content if isinstance(block, dict))
++    assert original_last["content"] == history[-1]["content"], "history must not be mutated"
+ 
+ 
+ def test_short_history_tail_breakpoint():

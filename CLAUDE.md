@@ -29,10 +29,13 @@ Full plan (keep in sync): https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e0
 
 - `spike/mage-bench` is a throwaway clone (gitignored) — upstream is
   github.com/GregorStocks/mage-bench. Learn from it and fork deliberately later;
-  don't accumulate product code inside it.
+  don't accumulate product code inside it. Our changes to it live ONLY in
+  `spike/patches/mage-bench.patch`: after editing anything under
+  `spike/mage-bench`, regenerate the patch (recipe in `spike/README.md`) and
+  commit it — an unexported edit is lost on the next fresh clone.
 - Java: system JDK 25 (`java-25-openjdk-devel`) works — the project compiles
-  with `--release 21`. Maven is project-local at `tools/maven/bin` (add to
-  PATH). `tools/jdk` (Temurin 21) exists as a pinned fallback; only set
-  JAVA_HOME to it if JDK 25 ever causes a build/runtime problem. Build spike:
+  with `--release 21`. Maven is project-local at `tools/maven/bin` (installed
+  by `make engine`; add to PATH for manual mvn). Build spike:
   `cd spike/mage-bench && PATH="$PWD/../../tools/maven/bin:$HOME/.local/bin:$PATH" make build`
+  or just `make engine` from the root (idempotent clone+patch+build).
 - Free smoke test, no API keys: `make run` (2 CPU Jumpstart duel).

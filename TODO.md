@@ -23,6 +23,14 @@ Add to the deckbuilder (`web/src/Deckbuilder.tsx`), Moxfield-style:
     `POST /api/decks/estimate` endpoint the builder calls (debounced) so the
     bracket + curve update live as you edit. Add unit tests.
 
+## Game lifecycle: abort / orphan processes
+"Leave game" in the client doesn't stop the game: the observer, AI pilot and
+both bridge JVMs keep running (and the pilot keeps making paid LLM calls)
+until the server exits. Add `DELETE /api/games/{id}` (or abort on last
+websocket disconnect after a grace period) that runs `XMageGame._cleanup`, and
+have the lobby's Leave button call it. Also worth a startup sweep of stale
+`ObserverMain`/`magebench.pilot`/`BridgeClient` processes from a crashed server.
+
 ## (backlog — from docs/phase1-shipped.md)
 - Animations / motion polish on the board.
 - Undo (needs the bridge rollback patch scoped in the integration notes).

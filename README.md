@@ -36,19 +36,19 @@ This repo is Full Pod's own code. The XMage + LLM-pilot engine harness
 it up alongside:
 
 ```bash
-# 1. Engine harness (GregorStocks/mage-bench, MIT) + our patches (spike/README.md)
-git clone --depth 1 https://github.com/GregorStocks/mage-bench spike/mage-bench
-# reapply the patches listed in spike/README.md, then build it:
-#   (needs a JDK 21+ and Maven; see spike/README.md for the exact commands)
+# 0. System deps (Fedora): JDK + Xvfb (the headless observer needs a display)
+sudo dnf install java-25-openjdk-devel xorg-x11-server-Xvfb
+pip install --user uv
+# 1. Engine harness: clones GregorStocks/mage-bench at a pinned commit, applies
+#    spike/patches/mage-bench.patch, syncs its venv, downloads Maven into
+#    tools/maven and builds Java (~6 min first time). Idempotent.
+make engine            # = spike/setup-engine.sh
 # 2. Card data: the server reads ~/workspace/mtg/oracle-cards.jsonl (Scryfall
 #    oracle bulk). Point FULLPOD_ORACLE_JSONL at your own copy if elsewhere.
 # 3. API key for AI pilots:
 echo 'ANTHROPIC_API_KEY=sk-ant-...' > spike/mage-bench/.env
-
-# 4. Server (boots the shared engine + card index + deck import at startup):
-cd server && uv sync && uv run uvicorn fullpod_server.app:app --port 8484
-# 5. Web client:
-cd web && npm install && npm run build   # then open http://localhost:8484
+# 4. Server + web client (see Makefile below):
+make setup && make server   # then open http://localhost:8484
 ```
 
 ### Dev shortcuts (Makefile)
@@ -58,6 +58,7 @@ target binds `0.0.0.0:8484` so a phone on the same LAN can hit
 `http://<this-machine's-ip>:8484` (override with `HOST=`/`PORT=`).
 
 ```bash
+make engine   # clone+patch+build the XMage harness (step 1 above); safe to re-run
 make setup    # uv sync + npm install (needs spike/mage-bench cloned for the path dep)
 make demo     # build web + run the server WITHOUT the Java engine: instant scripted
               #   demo game (FULLPOD_GAME_MODE=demo FULLPOD_START_ENGINE=0) — good

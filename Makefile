@@ -3,7 +3,10 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web server dev demo test
+.PHONY: setup web server dev demo test engine
+
+engine:           ## clone mage-bench @ pin, apply spike/patches, uv sync, mvn build
+	spike/setup-engine.sh
 
 setup:            ## deps for server + web (engine build is separate, see README)
 	cd server && uv sync
