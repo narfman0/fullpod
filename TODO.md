@@ -111,6 +111,85 @@ verified on the warm path.
   the second waits for a fresh spawn (~13s). `WarmPool(size=2)` when pods
   arrive.
 
+## Investigate: deploying to Fly.io (or similar) — design, cost, 12-factor
+Today everything runs on one dev box: uvicorn + the XMage engine JVM + a warm
+pool of observer/bridge JVMs + per-game pilots, with state in `~/.fullpod`
+and the 30k-card XMage tree checked out beside it. Work out what a hosted
+fullpod.gg looks like before the pods task needs it.
+
+**System design (proposal to validate)**
+- Two services: `web` (FastAPI + static client; stateless; small) and
+  `engine` (one XMage server + warm pool + per-game observer/bridge/pilot
+  processes; big, stateful, needs a JDK and ~4–8 GB RAM; one Fly machine
+  with a persistent volume for game logs). Start with a single machine
+  running both (Fly `[[processes]]`) and split when there's more than one
+  engine. The engine is single-tenant per machine: N concurrent games ≈
+  N × (observer 1.5 GB heap + bridges 0.5 GB each + pilots) — size the
+  machine from the pool config, not from CPU.
+- Persistent state → not the filesystem: decks, AI decks, gameplans,
+  printings cache, usage ledger, game event streams. Options: Fly Postgres
+  / LiteFS / Tigris (S3) for blobs; the code already funnels everything
+  through small stores (`DeckStore`, `AIDeckStore`, `PrintingsCache`,
+  `UsageLedger`, `EventStream` JSONL) — give each a backend interface
+  (filesystem today, DB/S3 in prod). Game dirs can stay on a volume and be
+  shipped to S3 on game end (replays).
+- Card index: build `cards.sqlite3` in the image (from the oracle bulk at
+  build time) — read-only at runtime; the XMage card DB (H2) likewise
+  pre-warmed in the image so the engine boots in seconds.
+- Networking: the client talks only to `web` (HTTP + websockets); `web` →
+  `engine` over Fly private networking (the JSON-RPC bridge ports, health
+  ports, and the XMage 17171 port must NOT be public — today the engine
+  binds 0.0.0.0). Websockets need `fly.toml` `[http_service]` with
+  `auto_stop_machines = "off"` for the engine (games run for an hour) and
+  sticky sessions or a single web instance.
+
+**Minimizing cost**
+- Biggest levers are API spend, not compute: Haiku pilots, prompt caching
+  (verify the 90% hit rate survives the deploy — cache is per-model, keys
+  the prefix; nothing changes), smart stops, warm-pool reuse, per-user
+  budgets (usage ledger already; enforce per account once accounts exist).
+- Compute: scale the engine machine to zero when idle (Fly auto-stop with a
+  long idle timeout; first game after idle pays the ~15s boot + warm pool)
+  or keep one small always-on `web` and start the engine machine on demand
+  from `POST /api/games` (Fly Machines API); a 4–8 GB shared-cpu machine
+  is ~$20–40/mo always-on, near $0 stopped. Warm pool size = 1 idle each.
+- Bandwidth: card images are Scryfall hotlinks (free for us); the client is
+  ~160 kB.
+- One engine machine per region is enough for a friends group; multi-engine
+  scheduling is a later problem.
+
+**12-factor / prod hygiene we don't have yet**
+- Config: everything via env (`FULLPOD_*` mostly exists; API key, ports,
+  paths, model names, budget, pool sizes) — audit for remaining hardcoded
+  paths (`~/workspace/mtg/oracle-cards.jsonl`, `MAGE_ROOT`, `tools/maven`).
+- Build: a Dockerfile that (1) builds the web client, (2) builds the XMage
+  tree from `make engine` (cache the Maven layer; ~6 min), (3) builds the
+  card index; multi-stage so the runtime image has JDK + Python + the
+  built classes only. `compute_classpath` must work without Maven at
+  runtime (precompute the classpath files into the image).
+- Processes: uvicorn as PID 1 is fine; child JVMs need proper signal
+  handling on shutdown (we kill process groups; Fly sends SIGINT then
+  SIGKILL after 5s — raise `kill_timeout`). Xvfb inside the container
+  (or run the observer with `-Djava.awt.headless`? it needs a display;
+  keep Xvfb in the image).
+- Logs to stdout (per-game logs currently to files — keep files on the
+  volume, tee structured events to stdout); health endpoint (`/healthz`:
+  engine up + pool ready); metrics: games started, time-to-first-decision,
+  cache hit rate, $/game (the ledger has them).
+- Secrets: `ANTHROPIC_API_KEY` via Fly secrets (today `spike/mage-bench/
+  .env`); per-user keys later if friends bring their own.
+- Auth: nothing today — the LAN is the auth. Hosted needs the identity
+  piece from the pods task (magic link) and rate limits on the generation
+  endpoints (they spend money). CORS/CSRF are non-issues (same origin).
+- Backups: the stores above; game replays to S3; the AI deck registry is
+  the only thing that's expensive to regenerate.
+- Legal posture unchanged in prod: no bundled card art, Scryfall hotlinks;
+  add a Scryfall attribution line and respect their rate limits
+  (printings + collection calls are cached).
+- Order: Dockerfile + env audit (local `docker run` parity) → Fly single
+  machine with a volume → secrets/health/logging → auto-stop → split
+  web/engine when needed.
+
 ## Friends & multiplayer: pods of humans + AIs
 The engine already runs Commander Free-for-All with N seats (the observer's
 players config is a list); the product loop is 1v1 only. Wanted: invite
