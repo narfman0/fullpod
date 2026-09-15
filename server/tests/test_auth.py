@@ -77,6 +77,23 @@ def test_users_allowlist_and_magic_link_flow(tmp_path, monkeypatch, secret_env):
     assert users.rename(u["user_id"], "  Bob the Builder of very long names ")["name"] == "Bob the Builder of very"
 
 
+def test_dev_login_echoes_the_link_only_when_enabled(tmp_path, monkeypatch, secret_env):
+    """FULLPOD_DEV_LOGIN hands an allowlisted requester their own link back."""
+    monkeypatch.setenv("FULLPOD_ALLOWLIST", "friend@example.com")
+    db = SqliteStore(tmp_path / "db.sqlite3")
+    allow = Allowlist(db)
+    links = MagicLinks(db, PasteSender(db))
+
+    monkeypatch.delenv("FULLPOD_DEV_LOGIN", raising=False)
+    assert "link" not in links.request("friend@example.com", "1.1.1.1", "http://h", allow)
+
+    monkeypatch.setenv("FULLPOD_DEV_LOGIN", "1")
+    r = links.request("friend@example.com", "1.1.1.1", "http://h", allow)
+    assert links.verify(r["link"].split("token=")[1]) == "friend@example.com"
+    # still no link (and no token) for anyone off the list
+    assert links.request("x@y.z", "1.1.1.1", "http://h", allow) == {"ok": True}
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     oracle = tmp_path / "oracle.jsonl"

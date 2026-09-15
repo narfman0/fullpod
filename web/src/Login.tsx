@@ -7,6 +7,9 @@ export function Login({ error }: { error?: string | null }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   const [how, setHow] = useState<string | undefined>();
+  // FULLPOD_DEV_LOGIN: the server hands an allowlisted requester their own
+  // link back, so dev sign-in is one click instead of a courier.
+  const [link, setLink] = useState<string | undefined>();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -15,6 +18,7 @@ export function Login({ error }: { error?: string | null }) {
     try {
       const r = await requestLink(email.trim());
       setHow(r.sent);
+      setLink(r.link);
       setState("sent");
     } catch {
       setState("failed");
@@ -38,11 +42,20 @@ export function Login({ error }: { error?: string | null }) {
         </form>
       ) : (
         <div className="login-sent">
+          {link ? (
+            <p>
+              You're on the list.{" "}
+              <a className="primary login-now" href={link}>
+                Sign in now →
+              </a>
+            </p>
+          ) : (
           <p>
             {how === "resend"
               ? "If that address is on the list, a sign-in link is on its way — it works for 15 minutes."
               : "If that address is on the list, the host has your sign-in link and will send it to you — it works for 15 minutes."}
           </p>
+          )}
           <button className="ghost" onClick={() => setState("idle")}>Use a different email</button>
         </div>
       )}

@@ -64,7 +64,7 @@ export async function renameMe(name: string): Promise<void> {
   await jsonOrThrow(await fetch("/api/me", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }));
 }
 
-export async function requestLink(email: string): Promise<{ ok: boolean; sent?: string; limited?: boolean }> {
+export async function requestLink(email: string): Promise<{ ok: boolean; sent?: string; limited?: boolean; link?: string }> {
   return jsonOrThrow(await fetch("/api/auth/request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }));
 }
 

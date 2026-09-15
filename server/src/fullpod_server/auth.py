@@ -45,6 +45,14 @@ def auth_enabled() -> bool:
     return os.environ.get("FULLPOD_AUTH", "off").strip().lower() in ("on", "1", "true", "yes")
 
 
+def dev_login() -> bool:
+    """Dev shortcut: hand the magic link straight back to an allowlisted
+    requester so no one has to courier it. The allowlist becomes the only
+    gate — knowing an allowed address is then enough to sign in as them, so
+    this must stay off wherever that matters."""
+    return os.environ.get("FULLPOD_DEV_LOGIN", "").strip().lower() in ("on", "1", "true", "yes")
+
+
 def owner_email() -> str:
     return os.environ.get("FULLPOD_OWNER_EMAIL", "").strip().lower()
 
@@ -274,7 +282,10 @@ class MagicLinks:
         self.store.put(AUTH, f"token:{_h(raw)}", {"email": email, "expires": time.time() + TOKEN_MINUTES * 60, "used": False, "created": time.time()})
         link = f"{public_url.rstrip('/')}/auth/verify?token={raw}"
         self.sender.send(email, link)
-        return {"ok": True, "sent": self.sender.kind}
+        out = {"ok": True, "sent": self.sender.kind}
+        if dev_login() and self.sender.kind == "paste":
+            out["link"] = link
+        return out
 
     def verify(self, raw: str) -> str | None:
         """Email for a valid token (burning it), else None."""
