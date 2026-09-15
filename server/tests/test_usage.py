@@ -46,3 +46,16 @@ def test_record_anthropic_shape(tmp_path):
     led = UsageLedger(tmp_path / "u.jsonl")
     r = led.record_anthropic("deck_draft", "claude-opus-5", SimpleNamespace(input_tokens=100, output_tokens=10, cache_read_input_tokens=None, cache_creation_input_tokens=50))
     assert r["input_tokens"] == 100 and r["cache_read"] == 0 and r["cache_write"] == 50 and r["usd"] > 0
+
+
+def test_cache_hit_rate_and_warning(tmp_path):
+    led = UsageLedger(tmp_path / "u.jsonl")
+    for _ in range(25):
+        led.record("pilot", "claude-haiku-4-5", input_tokens=900, cache_read=100, output_tokens=10)
+    s = led.summary()
+    assert abs(s["cache_hit_rate"] - 0.1) < 1e-6 and s["cache_warning"] is True
+    led2 = UsageLedger(tmp_path / "v.jsonl")
+    led2.record("pilot", "claude-haiku-4-5", input_tokens=100, cache_read=900)
+    s2 = led2.summary()
+    assert abs(s2["cache_hit_rate"] - 0.9) < 1e-6 and s2["cache_warning"] is False  # too few calls to warn
+    assert UsageLedger(tmp_path / "w.jsonl").summary()["cache_hit_rate"] is None

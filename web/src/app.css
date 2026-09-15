@@ -383,3 +383,17 @@ h1 { color: var(--accent); }
   .opp-options button { flex: 1 1 28%; min-height: 36px; }
   .wizard-foot .primary { flex: 1 1 100%; }
 }
+
+/* Landscape phones / short screens: opponents take the left and right edges
+   (a true ring) instead of a top row, so my board keeps its height. */
+@media (max-height: 520px) and (min-width: 640px) {
+  .table-ring { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); grid-template-areas: "left mine right"; gap: 10px; }
+  .ring { display: contents; }
+  .ring > .seat:nth-child(odd) { grid-area: left; }
+  .ring > .seat:nth-child(even) { grid-area: right; }
+  .ring-3 > .seat:nth-child(2) { grid-area: right; margin-top: 0; }
+  .ring-3 > .seat:nth-child(3) { grid-area: left; align-self: end; }
+  .ring-3 > .seat:nth-child(1) { margin-top: 0; }
+  .my-board { grid-area: mine; }
+  .hand-row .card-small { width: 56px; height: 78px; }
+}

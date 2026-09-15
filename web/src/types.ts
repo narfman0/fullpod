@@ -151,6 +151,8 @@ export interface BoardPlayer {
 }
 
 export interface UsageSummary {
+  cache_hit_rate: number | null;
+  cache_warning: boolean;
   today_usd: number;
   month_usd: number;
   total_usd: number;
