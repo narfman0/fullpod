@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { searchCards, useGameSocket } from "./api";
+import { getCardByName, useGameSocket } from "./api";
 import { Board } from "./Board";
 import type { BoardPlayer, Card, DecisionRequest, GameEvent } from "./types";
 
@@ -36,6 +36,8 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
   const { events, connection, sendDecision } = useGameSocket(gameId);
   const logRef = useRef<HTMLOListElement>(null);
   const [cardImages, setCardImages] = useState<Map<string, string>>(new Map());
+  // On narrow screens the log is a collapsible drawer under the board.
+  const [showLog, setShowLog] = useState(true);
 
   // Lazily fetch images for card names that appear on the board.
   useEffect(() => {
@@ -46,7 +48,7 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
     const missing = [...names].filter((n) => !cardImages.has(n));
     if (!missing.length) return;
     let live = true;
-    Promise.all(missing.map((n) => searchCards(n).then((r) => [n, r[0]?.image] as const).catch(() => [n, undefined] as const))).then(
+    Promise.all(missing.map((n) => getCardByName(n).then((c) => [n, c.image] as const).catch(() => [n, undefined] as const))).then(
       (pairs) => {
         if (!live) return;
         setCardImages((prev) => {
@@ -83,10 +85,13 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
   const imageFor = (name: string) => cardImages.get(name);
 
   return (
-    <div className="game">
+    <div className={`game ${showLog ? "" : "log-hidden"}`}>
       <header>
         <h1>Full Pod</h1>
         <button className="link" onClick={onExit}>Leave game</button>
+        <button className="link log-toggle" onClick={() => setShowLog((v) => !v)}>
+          {showLog ? "Hide log" : "Show log"}
+        </button>
         <span className={`conn conn-${connection}`}>{connection}</span>
       </header>
 

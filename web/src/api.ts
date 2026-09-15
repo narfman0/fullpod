@@ -12,6 +12,11 @@ export async function searchCards(q: string): Promise<Card[]> {
   return body.cards;
 }
 
+/** Exact-name lookup (the board only knows card names). */
+export async function getCardByName(name: string): Promise<Card> {
+  return jsonOrThrow(await fetch(`/api/cards/by-name/${encodeURIComponent(name)}`));
+}
+
 export async function listDecks(): Promise<DeckSummary[]> {
   return (await jsonOrThrow(await fetch("/api/decks"))).decks;
 }

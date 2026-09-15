@@ -42,6 +42,8 @@ export function Deckbuilder({
   const [results, setResults] = useState<Card[]>([]);
   const [savedId, setSavedId] = useState<string | null>(deckId);
   const [busy, setBusy] = useState(false);
+  // Narrow screens show one panel at a time (CSS ignores this on desktop).
+  const [tab, setTab] = useState<"search" | "deck">("search");
   const debounced = useDebounced(query, 250);
 
   // Load an existing deck for editing.
@@ -104,9 +106,9 @@ export function Deckbuilder({
   };
 
   return (
-    <div className="deckbuilder">
+    <div className={`deckbuilder tab-${tab}`}>
       <header className="db-header">
-        <button className="link" onClick={onClose}>← Decks</button>
+        <button className="link db-back" onClick={onClose}>← Decks</button>
         <input className="deck-name" value={name} onChange={(e) => setName(e.target.value)} />
         <span className="count-pill">{total} cards</span>
         <div className="colors">
@@ -114,15 +116,19 @@ export function Deckbuilder({
             <span key={c} className="pip" style={{ background: PIP[c] ?? "#ccc" }}>{n}</span>
           ))}
         </div>
-        <button disabled={busy} onClick={persist}>{busy ? "Saving…" : "Save"}</button>
-        <button className="primary" disabled={busy || total === 0} onClick={async () => onPlay(await persist())}>
+        <button className="db-save" disabled={busy} onClick={persist}>{busy ? "Saving…" : "Save"}</button>
+        <button className="primary db-play" disabled={busy || total === 0} onClick={async () => onPlay(await persist())}>
           Save &amp; Play
         </button>
+        <div className="db-tabs">
+          <button className={tab === "search" ? "on" : ""} onClick={() => setTab("search")}>Search</button>
+          <button className={tab === "deck" ? "on" : ""} onClick={() => setTab("deck")}>Deck ({total})</button>
+        </div>
       </header>
 
       <div className="db-body">
         <section className="db-search">
-          <input autoFocus placeholder="Search cards…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input autoFocus={window.matchMedia("(min-width: 761px)").matches} placeholder="Search cards…" value={query} onChange={(e) => setQuery(e.target.value)} />
           <div className="search-results">
             {results.map((c) => (
               <div key={c.oracle_id} className="result">

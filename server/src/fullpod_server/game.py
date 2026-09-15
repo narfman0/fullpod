@@ -100,17 +100,46 @@ class ScriptedDemoGame:
     router: DecisionRouter
 
     async def run(self) -> None:
-        await self.stream.append("game.created", {"players": ["human", "Haiku Rival"], "mode": "demo"})
-        await self.stream.append("seat.joined", {"deck": "Your Deck"}, seat="human")
+        # Same human seat label as the XMage driver so the client (which only
+        # surfaces decisions addressed to "You") can play the demo.
+        you = "You"
+        await self.stream.append("game.created", {"players": [you, "Haiku Rival"], "mode": "demo"})
+        await self.stream.append("seat.joined", {"deck": "Your Deck"}, seat=you)
         await self.stream.append("seat.joined", {"deck": "Evasive Maneuvers"}, seat="Haiku Rival")
-        await self.stream.append("engine.message", {"text": "Turn 1 — human"})
+        await self.stream.append("engine.message", {"text": f"Turn 1 — {you}"})
 
         keep = await self.router.ask(
-            "human",
+            you,
             "Keep this hand? (Island, Island, Plains, Azorius Charm, Wall of Denial, Sun Titan, Mulldrifter)",
             [DecisionOption("yes", "Keep"), DecisionOption("no", "Mulligan")],
         )
         await self.stream.append("engine.message", {"text": f"You chose to {'keep' if keep == 'yes' else 'mulligan'}."})
+        # A small board so the visual table renders without the engine.
+        hand = ["Island", "Island", "Plains", "Azorius Charm", "Wall of Denial", "Sun Titan", "Mulldrifter"]
+        await self.stream.append(
+            "board.state",
+            {
+                "board": [
+                    {
+                        "name": "Haiku Rival",
+                        "life": 40,
+                        "hand_size": 7,
+                        "library_size": 92,
+                        "battlefield": [{"name": "Sol Ring", "tapped": True}],
+                    },
+                    {
+                        "name": you,
+                        "life": 40,
+                        "is_you": True,
+                        "is_active": True,
+                        "library_size": 92,
+                        "hand": [{"name": n} for n in hand],
+                        "battlefield": [{"name": "Mulldrifter", "power": "2", "toughness": "2"}],
+                    },
+                ],
+                "game_seq": 1,
+            },
+        )
 
         await self.stream.append("ai.thinking", {}, seat="Haiku Rival")
         await asyncio.sleep(0.05)
@@ -121,7 +150,7 @@ class ScriptedDemoGame:
         )
 
         play = await self.router.ask(
-            "human",
+            you,
             "Precombat main. What do you play?",
             [
                 DecisionOption("p1", "Play Island"),

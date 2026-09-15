@@ -51,6 +51,27 @@ cd server && uv sync && uv run uvicorn fullpod_server.app:app --port 8484
 cd web && npm install && npm run build   # then open http://localhost:8484
 ```
 
+### Dev shortcuts (Makefile)
+
+Steps 4–5 (and a no-engine mode) are wrapped in the root `Makefile`; every
+target binds `0.0.0.0:8484` so a phone on the same LAN can hit
+`http://<this-machine's-ip>:8484` (override with `HOST=`/`PORT=`).
+
+```bash
+make setup    # uv sync + npm install (needs spike/mage-bench cloned for the path dep)
+make demo     # build web + run the server WITHOUT the Java engine: instant scripted
+              #   demo game (FULLPOD_GAME_MODE=demo FULLPOD_START_ENGINE=0) — good
+              #   for UI work and phone testing
+make server   # build web + run with the real XMage engine (steps 1–3 done)
+make dev      # Vite dev server with HMR on the LAN, proxying /api + /ws to :8484
+make test     # server pytest
+```
+
+The client never picks the game mode — the server does (`FULLPOD_GAME_MODE`,
+default `xmage`), so the same build works on a box without the engine. The UI
+is responsive: under ~760px the deckbuilder becomes Search/Deck tabs and the
+game log becomes a collapsible drawer under the board.
+
 ## Phase 1 status (2026-09-14) — playable
 
 Full loop WORKS: build/import a deck (Moxfield-style) → save → start a game with

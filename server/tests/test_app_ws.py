@@ -26,10 +26,10 @@ def test_demo_game_end_to_end(tmp_path, monkeypatch):
 
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             created = _recv_until(ws, "game.created")
-            assert created["data"]["players"] == ["human", "Haiku Rival"]
+            assert created["data"]["players"] == ["You", "Haiku Rival"]
 
             req = _recv_until(ws, "decision.requested")
-            assert req["seat"] == "human"
+            assert req["seat"] == "You"
             options = {o["id"] for o in req["data"]["options"]}
             assert options == {"yes", "no"}
             ws.send_text(json.dumps({"type": "decision", "request_id": req["data"]["request_id"], "choice": "yes"}))

@@ -16,7 +16,9 @@ export default function App() {
   const startGame = async (deckId: string | null) => {
     setError(null);
     try {
-      const gameId = await createGame(deckId ? { mode: "xmage", deck_id: deckId } : { mode: "xmage" });
+      // Game mode (xmage vs demo) is the server's call (FULLPOD_GAME_MODE),
+      // so a dev box without the Java engine can still play the demo game.
+      const gameId = await createGame(deckId ? { deck_id: deckId } : {});
       setView({ screen: "game", gameId });
     } catch (e) {
       setError(String(e));
