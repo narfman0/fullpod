@@ -77,13 +77,31 @@ default `xmage`), so the same build works on a box without the engine. The UI
 is responsive: under ~760px the deckbuilder becomes Search/Deck tabs and the
 game log becomes a collapsible drawer under the board.
 
-## Phase 1 status (2026-09-14) — playable
+## Status (2026-09-15) — playable, on your phone
 
-Full loop WORKS: build/import a deck (Moxfield-style) → save → start a game with
-YOUR deck → play on a visual board vs a Haiku AI pilot, ~22s startup. `server/`
-(FastAPI + event stream + card/deck services + XMage driver), `web/` (React:
-lobby, deckbuilder, board). 40 server tests green. See `docs/phase1-shipped.md`.
-Next: animations, undo, fuller deck validation.
+Full loop WORKS: build/import a deck (Moxfield-style, choose printings) → **New game**
+wizard (your deck · 1–3 AI opponents: precons, generated decks by bracket 1–5,
+or random) → play on a ring-table board vs Haiku pilots that follow a per-deck
+gameplan, **~6–7s to first decision** with the warm engine pool. Details:
+
+- **Board**: opponents as seat tiles in a ring, your board below, hand docked at
+  the bottom; tap glowing cards to cast/play, tap creatures + "Attack with N",
+  tap blocker then attacker, tap targets; hold any card to read it. Smart
+  priority stops (toggle "Full control" for every window).
+- **Opponents**: 97 bundled precons; generated decks by WotC bracket 1–5
+  (Opus drafts, validated, persisted in `~/.fullpod/ai-decks`); every AI deck
+  gets a cached Sonnet gameplan; the AI seat is named after its commander.
+- **Deckbuilder**: search, bracket estimate (Game Changers), mana curve,
+  per-card printing picker (Scryfall, cached).
+- **Ops**: `Table ready in Ns` per game; `GET /api/usage` cost ledger with a
+  daily budget (`FULLPOD_DAILY_BUDGET_USD`); `Leave game` aborts and kills the
+  per-game processes; server restarts abort games honestly.
+- `docs/save-resume.md` — investigation + recommendation for resuming games.
+- `TODO.md` — what's next (friends & multiplayer, save/resume, undo, …).
+
+`server/`: FastAPI + event stream + card/deck/precon/AI-deck services + XMage
+driver (N-seat) + warm pool. `web/`: React (lobby, wizard, deckbuilder, ring
+board). ~100 server tests.
 
 ## Phase 0 status
 
