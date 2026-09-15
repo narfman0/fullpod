@@ -234,6 +234,9 @@ def assemble(
         card = land_by_name.get(name)
         if card is None or name in seen or len(utility) >= MAX_UTILITY_LANDS:
             continue
+        if name == "Command Tower" and len(identity) <= 1:
+            dropped.append(name)  # a worse basic in mono-colour
+            continue
         if card.get("game_changer"):
             if gc_used >= rules["max_game_changers"]:
                 dropped.append(name)

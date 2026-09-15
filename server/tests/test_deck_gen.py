@@ -149,6 +149,14 @@ def test_assemble_drops_hallucinations_fills_and_builds_mana_base(index):
     assert info["game_changers"] == ["Demonic Tutor"]
 
 
+def test_command_tower_skipped_in_mono_colour(index):
+    cmd = index.get("Krenko, Mob Boss")
+    nonland, lands = candidate_pool(index, {"R"}, 2)
+    entries, info = assemble(cmd, {"name": "D", "nonland": ["Sol Ring"], "lands": ["Command Tower"]}, nonland, lands, 2, random.Random(0))
+    assert "Command Tower" in info["dropped"] and "Command Tower" not in [n for _, n in entries]
+    assert sum(c for c, n in entries if n == "Mountain") == LAND_TARGET
+
+
 def test_assemble_trims_game_changers_over_budget(index):
     cmd = index.get("Meren of Clan Nel Toth")
     nonland, lands = candidate_pool(index, {"B", "G"}, 2)
