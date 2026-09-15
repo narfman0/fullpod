@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck } from "./api";
+import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck } from "./api";
 import type { GameSetup } from "./NewGame";
-import type { AIDeckSummary, DeckSummary, GameSummary, Precon, UsageSummary } from "./types";
+import type { AIDeckSummary, DeckSummary, Features, GameSummary, Precon, ServerStatus, UsageSummary } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
@@ -53,12 +53,14 @@ function when(ts: number | null): string {
 }
 
 export function Lobby({
+  features = { llm: true },
   playerName,
   setPlayerName,
   onNewGame,
   onEdit,
   onNew,
 }: {
+  features?: Features;
   playerName: string;
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
@@ -71,6 +73,8 @@ export function Lobby({
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [games, setGames] = useState<GameSummary[]>([]);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [status, setStatus] = useState<ServerStatus | null>(null);
+  const llm = features.llm;
   const [preconFilter, setPreconFilter] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState("");
@@ -113,11 +117,19 @@ export function Lobby({
       listAIDecks().then(setAiDecks),
       listPrecons().then(setPrecons),
       listGames().then(setGames).catch(() => {}),
-      getUsage().then(setUsage).catch(() => {}),
+      llm ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
+      getStatus().then(setStatus).catch(() => {}),
     ]);
   useEffect(() => {
     void refresh();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [llm]);
+  // While the engine warms (after an idle stop on a hosted box), poll until it's ready.
+  useEffect(() => {
+    if (!status || status.engine === "ready" || status.engine === "off") return;
+    const t = setInterval(() => getStatus().then(setStatus).catch(() => {}), 4000);
+    return () => clearInterval(t);
+  }, [status]);
 
   const importPaste = async () => {
     const d = await saveDeck({ paste, name: pasteName });
@@ -166,7 +178,12 @@ export function Lobby({
               <span className="muted">Your name</span>
               <input value={playerName} maxLength={24} placeholder="You" onChange={(e) => setPlayerName(e.target.value)} />
             </label>
-            {usage && (
+            {status && status.engine !== "ready" && status.engine !== "off" && (
+              <span className={`engine-pill engine-${status.engine}`}>
+                {status.engine === "warming" ? "Warming up the engine…" : "Engine is down"}
+              </span>
+            )}
+            {llm && usage && (
               <span
                 className={`usage-pill ${usage.over_budget ? "over" : usage.budget_warning ? "warn" : ""}`}
                 title={`month $${usage.month_usd.toFixed(2)} · all time $${usage.total_usd.toFixed(2)} · ${usage.calls} calls · ${Object.entries(usage.by_kind).map(([k, v]) => `${k} $${v.toFixed(2)}`).join(", ")}`}
@@ -181,8 +198,14 @@ export function Lobby({
 
           <div className="lobby-actions">
             <button className="primary" onClick={() => onNewGame()}>▶ New game</button>
-            <button className="ghost" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random" }] })}>Quick game</button>
-            <button className="ghost" title="You (random precon) vs XMage's built-in AI — free, no LLM" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Free practice</button>
+            {llm ? (
+              <>
+                <button className="ghost" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random" }] })}>Quick game</button>
+                <button className="ghost" title="You (random precon) vs XMage's built-in AI — free, no LLM" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Free practice</button>
+              </>
+            ) : (
+              <button className="ghost" title="You (random precon) vs a random precon" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Quick game</button>
+            )}
           </div>
 
           <h2 className="decks-title">Recent games</h2>
@@ -266,7 +289,8 @@ export function Lobby({
       {tab === "ai" && (
         <section className="tab-panel" role="tabpanel">
           <h2 className="decks-title">Generated decks</h2>
-          <p className="muted opp-current">Drafted by Opus at a chosen bracket, kept forever. Tap one to play against it.</p>
+          <p className="muted opp-current">{llm ? "Drafted by Opus at a chosen bracket, kept forever. Tap one to play against it." : "Drafted earlier by bracket; XMage's AI pilots them. Tap one to play against it."}</p>
+          {llm && (
           <div className="gen-box">
             <span className="muted">Generate a new AI deck:</span>
             <select value={genBracket} onChange={(e) => setGenBracket(Number(e.target.value))} disabled={generating}>
@@ -286,6 +310,7 @@ export function Lobby({
             {generating && <span className="spinner spinner-sm" />}
             {genError && <span className="gen-error">{genError}</span>}
           </div>
+          )}
 
           {byBracket.length > 0 && (
             <div className="ai-decks">

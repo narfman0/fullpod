@@ -18,6 +18,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from fullpod_server.features import llm_enabled
+
 logger = logging.getLogger(__name__)
 
 MAGE_ROOT = Path(os.environ.get("FULLPOD_MAGE_ROOT", str(Path.home() / "workspace/fullpod/spike/mage-bench")))
@@ -318,7 +320,7 @@ class WarmPool:
         self.observers: list[WarmObserver] = []
         self.bridges: list[WarmBridge] = []
         self.ai_bridges: list[WarmBridge] = []
-        self.ai_size = int(os.environ.get("FULLPOD_WARM_AI_BRIDGES", "2"))
+        self.ai_size = int(os.environ.get("FULLPOD_WARM_AI_BRIDGES", "2")) if llm_enabled() else 0
         self._tasks: set[asyncio.Task] = set()
         self._n = 0
         # Concurrent spawns must not all pick the same "free" port before any
@@ -441,6 +443,11 @@ class WarmPool:
             self._track(self._fill_bridge())
         for _ in range(self.ai_size):
             self._track(self._fill_ai_bridge())
+
+    @property
+    def ready(self) -> bool:
+        """A game can start without waiting on a spawn."""
+        return any(o.alive for o in self.observers) and any(b.alive for b in self.bridges)
 
     async def acquire_observer(self) -> WarmObserver:
         """A ready observer (spawned on demand if the pool is empty); refills behind it."""

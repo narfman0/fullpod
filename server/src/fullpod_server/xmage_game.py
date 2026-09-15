@@ -55,17 +55,20 @@ from fullpod_server.xmage_launch import (
     wait_port,
 )
 
+from fullpod_server.features import llm_enabled
+
 logger = logging.getLogger(__name__)
 
 HUMAN_SEAT = "You"
 AI_SEAT = "Haiku Rival"
 
 
-def _mage_env_with_key() -> dict[str, str]:
+def _mage_env_with_key(required: bool = True) -> dict[str, str]:
     from fullpod_server.xmage_launch import _mage_env
 
     env = _mage_env()
-    assert env.get("ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY required (spike/mage-bench/.env)"
+    if required:
+        assert env.get("ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY required (spike/mage-bench/.env)"
     return env
 
 
@@ -174,7 +177,9 @@ class XMageGame:
     _started: float = 0.0
 
     async def run(self) -> None:
-        env = _mage_env_with_key()
+        specs_preview = list(self.ai_decks) or [self.ai_deck]
+        needs_key = any(not (d and d.get("cpu")) for d in specs_preview)
+        env = _mage_env_with_key(required=needs_key)
         rng = random.Random()
         try:
             await self._run(env, rng)
@@ -241,7 +246,7 @@ class XMageGame:
                     user=wb.username if wb else (f"CPU{i}-{suffix}" if cpu else f"AI{i}-{suffix}"),
                     deck=deck,
                     dck=_write_dck(self.game_dir, f"ai{i}-{deck['name']}", deck["cards"]),
-                    label=ai_label(deck) + (" (CPU)" if cpu else ""),
+                    label=ai_label(deck) + (" (CPU)" if cpu and llm_enabled() else ""),
                     warm_bridge=wb,
                     cpu=cpu,
                 )

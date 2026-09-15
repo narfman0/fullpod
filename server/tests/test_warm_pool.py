@@ -83,3 +83,10 @@ async def test_ai_bridges_are_pooled_separately(tmp_path: Path):
     b = await pool.acquire_ai_bridge()
     await asyncio.sleep(0.01)
     assert b is not None and len(pool.ai_bridges) == 2 and made.count("AI") == 3
+
+
+def test_llm_off_means_no_ai_bridges(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("FULLPOD_LLM", "off")
+    pool = WarmPool("h", 1, tmp_path, {}, size=1)
+    assert pool.ai_size == 0
+    assert pool.ready is False  # nothing spawned yet

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, GameSummary, Precon, Printing, ServerMessage, UsageSummary } from "./types";
+import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, GameSummary, Precon, Printing, ServerMessage, ServerStatus, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -46,6 +46,10 @@ export async function deleteDeck(deckId: string): Promise<void> {
 
 export async function listGames(limit = 20): Promise<GameSummary[]> {
   return (await jsonOrThrow(await fetch(`/api/games?limit=${limit}`))).games;
+}
+
+export async function getStatus(): Promise<ServerStatus> {
+  return jsonOrThrow(await fetch("/api/status"));
 }
 
 export async function getUsage(): Promise<UsageSummary> {

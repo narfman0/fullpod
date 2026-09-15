@@ -25,6 +25,7 @@ from fullpod_server.decks import (
     to_dck,
     validate,
 )
+from fullpod_server.features import features, llm_enabled
 from fullpod_server.game import GameRegistry
 from fullpod_server.game_config import normalize_game_config
 from fullpod_server.history import list_games
@@ -82,6 +83,28 @@ def create_app() -> FastAPI:
     app.state.registry = registry
     app.state.cards = cards
     app.state.decks = decks
+
+    # ---- Status / health ----
+    def _status() -> dict:
+        server = registry.xmage_server
+        if not START_ENGINE:
+            engine = "off"
+        elif server is None or not getattr(server, "running", False):
+            engine = "down"
+        else:
+            pool = getattr(server, "pool", None)
+            engine = "ready" if pool is None or pool.ready else "warming"
+        running = sum(1 for g in registry.games.values() if g.task is None or not g.task.done())
+        return {"features": features(), "engine": engine, "games_running": running, "mode": DEFAULT_MODE}
+
+    @app.get("/api/status")
+    async def status() -> JSONResponse:
+        return JSONResponse(_status())
+
+    @app.get("/healthz")
+    async def healthz() -> JSONResponse:
+        s = _status()
+        return JSONResponse(s, status_code=200 if s["engine"] in ("ready", "off") else 503)
 
     # ---- Cards ----
     @app.get("/api/cards/search")
@@ -158,6 +181,8 @@ def create_app() -> FastAPI:
         return JSONResponse(await asyncio.to_thread(ledger().summary))
 
     def _check_budget() -> None:
+        if not llm_enabled():
+            return  # nothing can spend
         summary = ledger().summary()
         if summary["over_budget"]:
             raise HTTPException(
@@ -201,6 +226,8 @@ def create_app() -> FastAPI:
         commander = payload.get("commander") or None
         if commander and cards.get(commander) is None:
             raise HTTPException(404, f"unknown commander: {commander}")
+        if not llm_enabled():
+            raise HTTPException(503, "LLM opponents are disabled on this server (FULLPOD_LLM=off); deck generation needs them")
         key = _api_key()
         _check_budget()
         try:
@@ -263,6 +290,8 @@ def create_app() -> FastAPI:
             elif o.get("bracket"):
                 rec = ai_decks_store.random_for_bracket(o["bracket"], random.Random())
                 if rec is None:
+                    if not llm_enabled():
+                        raise HTTPException(503, f"no generated deck at bracket {o['bracket']} and generation is disabled (FULLPOD_LLM=off)")
                     rec = await asyncio.to_thread(generate_ai_deck, cards, o["bracket"], api_key=_api_key(), store=ai_decks_store)
                 deck = as_engine_deck(rec)
             else:

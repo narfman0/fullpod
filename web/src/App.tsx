@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { abortGame, createGame } from "./api";
+import { useEffect, useState } from "react";
+import { abortGame, createGame, getStatus } from "./api";
+import type { Features } from "./types";
 import { NewGame, setupToConfig, type GameSetup } from "./NewGame";
 import { Deckbuilder } from "./Deckbuilder";
 import { GameView } from "./GameView";
@@ -16,6 +17,11 @@ export default function App() {
   const [view, setView] = useState<View>({ screen: "lobby" });
   const [error, setError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<Wizard>(null);
+  // Server feature switches (FULLPOD_LLM=off hides every LLM control).
+  const [features, setFeatures] = useState<Features>({ llm: true });
+  useEffect(() => {
+    getStatus().then((s) => setFeatures(s.features)).catch(() => {});
+  }, []);
   const [playerName, setPlayerName] = useState<string>(() => {
     try {
       return localStorage.getItem("fullpod.playerName") ?? "";
@@ -70,13 +76,14 @@ export default function App() {
     <>
       {error && <div className="toast-error" onClick={() => setError(null)}>{error}</div>}
       <Lobby
+        features={features}
         playerName={playerName}
         setPlayerName={savePlayerName}
         onNewGame={(initial) => setWizard({ initial })}
         onEdit={(deckId) => setView({ screen: "deckbuilder", deckId })}
         onNew={() => setView({ screen: "deckbuilder", deckId: null })}
       />
-      {wizard && <NewGame initial={wizard.initial} onStart={startGame} onClose={() => setWizard(null)} />}
+      {wizard && <NewGame features={features} initial={wizard.initial} onStart={startGame} onClose={() => setWizard(null)} />}
     </>
   );
 }

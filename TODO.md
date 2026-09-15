@@ -122,6 +122,18 @@ tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
 - The CPU's choices don't appear as `decision.taken` (the engine decides
   server-side, no callback) — only its actions show in the log.
 
+## LLM-off mode (`FULLPOD_LLM=off`) — DONE (2026-09-15)
+Deploy with LLM opponents disabled: `features.py` + `GET /api/status`
+(`{features:{llm}, engine: ready|warming|down|off, games_running}`) and
+`GET /healthz`. Off ⇒ every opponent coerced to XMage's AI
+(`normalize_game_config`), `POST /api/ai-decks` and on-the-fly bracket
+generation → 503, no budget checks, no warm AI bridges, no `(CPU)` suffix,
+and the Anthropic key is not required to boot or play. Client reads the
+flag: wizard hides the pilot toggle and ✦ hints (empty brackets disabled),
+lobby shows one Quick game, no usage pill, no generator; a "Warming up the
+engine…" pill polls `/api/status` while the engine isn't ready. Verified:
+server boots with 1 observer + 1 human bridge, CPU game in 6.8 s.
+
 ## Deploy to Fly.io — INVESTIGATED (2026-09-15), see docs/deploy-fly.md
 Decision: one machine + one volume, file stores stay, no Postgres; ~$22–43/mo
 always-on, ~$0 stopped; podman parity build first; deploy needs `fly auth

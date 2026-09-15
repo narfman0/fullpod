@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getDeck, listAIDecks, listDecks, listPrecons } from "./api";
-import type { AIDeckSummary, DeckSummary, Precon } from "./types";
+import type { AIDeckSummary, DeckSummary, Features, Precon } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
@@ -44,9 +44,9 @@ function seatLabel(s: SeatChoice): string {
   return s.kind === "random" ? "a random precon" : s.name;
 }
 
-function opponentLabel(o: OpponentChoice): string {
+function opponentLabel(o: OpponentChoice, llm = true): string {
   const deck = o.kind === "random" ? "Random precon" : o.kind === "bracket" ? `Bracket ${o.bracket} · ${BRACKETS[o.bracket]}` : o.name;
-  return o.cpu ? `${deck} (XMage AI)` : deck;
+  return o.cpu && llm ? `${deck} (XMage AI)` : deck;
 }
 
 /** Pick a precon from the list with a filter. */
@@ -75,18 +75,24 @@ function PreconPicker({ precons, onPick }: { precons: Precon[]; onPick: (p: Prec
  * a bracket deck when a bracket has none yet.
  */
 export function NewGame({
+  features = { llm: true },
   initial,
   onStart,
   onClose,
 }: {
+  features?: Features;
   initial?: Partial<GameSetup>;
   onStart: (setup: GameSetup) => Promise<void>;
   onClose: () => void;
 }) {
+  const llm = features.llm;
   const [step, setStep] = useState<1 | 2 | 3>(initial?.seat ? 3 : 1);
   const [mode, setMode] = useState<"single" | "multi">(initial?.mode ?? "single");
   const [seat, setSeat] = useState<SeatChoice>(initial?.seat ?? { kind: "random" });
-  const [opponents, setOpponents] = useState<OpponentChoice[]>(initial?.opponents ?? [{ kind: "random" }]);
+  // With LLM opponents off, every seat is XMage's AI (the server coerces this too).
+  const [opponents, setOpponents] = useState<OpponentChoice[]>(() =>
+    (initial?.opponents ?? [{ kind: "random" }]).map((o) => (llm ? o : { ...o, cpu: true })),
+  );
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
@@ -142,7 +148,7 @@ export function NewGame({
     }
   };
 
-  const summary = `${seatLabel(seat)} vs ${opponents.map(opponentLabel).join(", ")}`;
+  const summary = `${seatLabel(seat)} vs ${opponents.map((o) => opponentLabel(o, llm)).join(", ")}`;
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -200,29 +206,32 @@ export function NewGame({
               <div className="opp-count">
                 <span className="muted">AI opponents</span>
                 {[1, 2, 3].map((n) => (
-                  <button key={n} className={opponents.length === n ? "on" : ""} onClick={() => setOpponents((prev) => (prev.length >= n ? prev.slice(0, n) : [...prev, ...Array(n - prev.length).fill({ kind: "random" })]))}>
+                  <button key={n} className={opponents.length === n ? "on" : ""} onClick={() => setOpponents((prev) => (prev.length >= n ? prev.slice(0, n) : [...prev, ...Array(n - prev.length).fill({ kind: "random", cpu: !llm })]))}>
                     {n}
                   </button>
                 ))}
               </div>
               {opponents.map((o, i) => (
                 <div key={i} className="opp-seat">
-                  <div className="zone-label">Seat {i + 1} · {opponentLabel(o)}</div>
-                  <div className="opp-options opp-pilot">
-                    <span className="muted">Pilot:</span>
-                    <button className={!o.cpu ? "on" : ""} title="Claude Haiku pilot with a per-deck gameplan (costs API tokens)" onClick={() => setCpu(i, false)}>LLM</button>
-                    <button className={o.cpu ? "on" : ""} title="XMage's built-in computer player — free, instant, weaker" onClick={() => setCpu(i, true)}>XMage AI (free)</button>
-                  </div>
+                  <div className="zone-label">Seat {i + 1} · {opponentLabel(o, llm)}</div>
+                  {llm && (
+                    <div className="opp-options opp-pilot">
+                      <span className="muted">Pilot:</span>
+                      <button className={!o.cpu ? "on" : ""} title="Claude Haiku pilot with a per-deck gameplan (costs API tokens)" onClick={() => setCpu(i, false)}>LLM</button>
+                      <button className={o.cpu ? "on" : ""} title="XMage's built-in computer player — free, instant, weaker" onClick={() => setCpu(i, true)}>XMage AI (free)</button>
+                    </div>
+                  )}
                   <div className="opp-options">
                     <button className={o.kind === "random" ? "on" : ""} onClick={() => setOpp(i, { kind: "random" })}>Random precon</button>
                     {[1, 2, 3, 4, 5].map((b) => (
                       <button
                         key={b}
                         className={o.kind === "bracket" && o.bracket === b ? "on" : ""}
-                        title={byBracket.get(b)?.length ? `${byBracket.get(b)!.length} generated deck(s) at this bracket` : "No deck at this bracket yet — one will be generated (Opus, ~2 min)"}
+                        disabled={!llm && !byBracket.get(b)?.length}
+                        title={byBracket.get(b)?.length ? `${byBracket.get(b)!.length} generated deck(s) at this bracket` : llm ? "No deck at this bracket yet — one will be generated (Opus, ~2 min)" : "No generated deck at this bracket (generation is off on this server)"}
                         onClick={() => setOpp(i, { kind: "bracket", bracket: b })}
                       >
-                        B{b}{byBracket.get(b)?.length ? "" : " ✦"}
+                        B{b}{byBracket.get(b)?.length || !llm ? "" : " ✦"}
                       </button>
                     ))}
                     <button className={o.kind === "precon" ? "on" : ""} onClick={() => setPicking({ for: "opp", i, what: "precon" })}>Precon…</button>
@@ -232,7 +241,7 @@ export function NewGame({
                   </div>
                 </div>
               ))}
-              <div className="muted wizard-hint">✦ = no generated deck at that bracket yet; starting will generate one first.</div>
+              {llm && <div className="muted wizard-hint">✦ = no generated deck at that bracket yet; starting will generate one first.</div>}
             </div>
           )}
           {step === 3 && picking?.for === "opp" && picking.what === "precon" && (

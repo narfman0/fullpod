@@ -188,6 +188,17 @@ export interface BoardPlayer {
   commanders?: (string | { name: string })[];
 }
 
+export interface Features {
+  llm: boolean;
+}
+
+export interface ServerStatus {
+  features: Features;
+  engine: "ready" | "warming" | "down" | "off";
+  games_running: number;
+  mode: string;
+}
+
 export interface UsageSummary {
   cache_hit_rate: number | null;
   cache_warning: boolean;

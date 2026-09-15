@@ -37,3 +37,12 @@ def test_cpu_flag_per_opponent(monkeypatch):
     monkeypatch.setattr(gc, "DEFAULT_CPU", True)
     assert normalize_game_config({"deck_id": "d"})["opponents"] == [{"cpu": True}]
     assert normalize_game_config({"opponents": [{"cpu": False}]})["opponents"][0]["cpu"] is False
+
+
+def test_llm_off_forces_cpu_seats(monkeypatch):
+    monkeypatch.setenv("FULLPOD_LLM", "off")
+    cfg = normalize_game_config({"opponents": [{"ai_deck_id": "x", "cpu": False}, {"bracket": 3}]})
+    assert [o["cpu"] for o in cfg["opponents"]] == [True, True]
+    monkeypatch.setenv("FULLPOD_LLM", "on")
+    cfg = normalize_game_config({"opponents": [{"ai_deck_id": "x", "cpu": False}]})
+    assert cfg["opponents"][0]["cpu"] is False

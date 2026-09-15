@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import os
 
+from fullpod_server.features import llm_enabled
+
 MAX_OPPONENTS = 3
 # Dev boxes: FULLPOD_DEFAULT_OPPONENT=cpu makes unspecified seats XMage's built-in AI (free).
 DEFAULT_CPU = os.environ.get("FULLPOD_DEFAULT_OPPONENT", "").lower() == "cpu"
@@ -44,6 +46,8 @@ def normalize_game_config(config: dict | None) -> dict:
             o["bracket"] = int(o["bracket"])
             assert o["bracket"] in range(1, 6), "bracket must be 1-5"
         o["cpu"] = bool(o["cpu"]) if "cpu" in o else DEFAULT_CPU
+        if not llm_enabled():
+            o["cpu"] = True  # FULLPOD_LLM=off: XMage's AI pilots every opponent
 
     player_name = str(config.get("player_name") or "").strip()[:24] or None
     return {"mode": config.get("mode"), "seat": seat, "opponents": opponents, "player_name": player_name}
