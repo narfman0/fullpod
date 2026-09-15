@@ -141,6 +141,53 @@ ours, the rest go through the OpenAI-compatible client).
 - Tests: a fake provider; provider selection; the LLM-off path unchanged
   when no provider has a key.
 
+## Complete the API: host and play a game with no browser
+
+Goal: everything the web client can do is doable from `curl` / a small
+Python client, so a feature can be exercised (and scripted, and
+regression-tested) without tapping through the UI. Test-first: the API
+drives the tests; the client is just one consumer.
+
+Today: HTTP covers auth, decks, cards, AI decks, tables, game creation,
+events and history — but **playing** is websocket-only (`/ws/games/{id}`:
+`decision`, `stops`, `undo`, `ping`, the `seat` hello, `decision.waiting`
+markers) and tables push over `/ws/tables/{code}`. There is no way to
+answer a decision over HTTP, no polling for "what does the game want from
+me now", and the websocket protocol is documented only in `api.ts`.
+
+- **Play over HTTP** (websocket stays for the live client):
+  - `GET /api/games/{id}/events?since=<seq>&wait=<s>` — long-poll for new
+    events (already serves the stream; add `since` + a bounded wait).
+  - `GET /api/games/{id}/pending` — the caller's pending decision (message,
+    options with ids/refs/kinds, request id) or `{"waiting_on": seat}`.
+  - `POST /api/games/{id}/decision {request_id, choice}` — same validation
+    and routing as the websocket message; 409 if it is no longer pending.
+  - `POST /api/games/{id}/stops {full_control}` and
+    `POST /api/games/{id}/undo {turns}`.
+  - `GET /api/games/{id}` — summary: seats, labels, your seat, status,
+    turn, last seq.
+- **Tables over HTTP**: they already are; add `GET /api/tables/{code}`
+  `?wait=` long-poll so a script can wait for "everyone ready" / "playing".
+- **Everything else the client does that has no endpoint**: audit
+  `web/src/api.ts` + the websocket handlers against `app.py`; anything the
+  client computes from the stream that a script would need (my seat,
+  legal options for a decision, board summary) gets an endpoint or a
+  documented event.
+- **Auth for scripts**: with `open_signin` on, `POST /api/auth/request`
+  already returns the session cookie; document it. Long-lived personal
+  tokens (`Authorization: Bearer`) only if cookies prove annoying.
+- **Docs**: FastAPI's OpenAPI at `/docs` is on — make it accurate (models
+  for the decision/option shapes, tags per area) and write
+  `docs/api.md`: the websocket protocol and an end-to-end "host a table,
+  seat a CPU, play to turn 3" transcript in curl.
+- **Client library + smoke**: `server/src/fullpod_server/client.py` (or a
+  tiny `fullpod` CLI): sign in, create game, loop `pending → decision`
+  with a policy (first option / pass / random legal), until turn N; used
+  by an end-to-end smoke test against a live engine (`make smoke`) and by
+  the golden-opponents validation (play each deck once, unattended).
+- Tests: HTTP play against the scripted driver mirrors every websocket
+  test (decision, stops, undo, disconnect grace by not polling).
+
 ## Share replays: follow people, public game history
 
 Goal: a finished game is something you can show someone. Users can follow
