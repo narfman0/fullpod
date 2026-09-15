@@ -31,6 +31,15 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
     };
   }, [events]);
   const seatLabel = (seat?: string) => (seat ? labels.seats[seat] ?? seat : "");
+  // Point of view: any human seat that recorded boards (the host "You", or
+  // a guest "P2"… at a table). Defaults to the host; switchable.
+  const humanSeats = useMemo(() => {
+    const created = events?.find((e) => e.type === "game.created");
+    const listed = (created?.data.human_seats as string[] | undefined) ?? ["You"];
+    const withBoards = new Set(events?.filter((e) => e.type === "board.state").map((e) => e.seat ?? "You"));
+    return listed.filter((s) => withBoards.has(s));
+  }, [events]);
+  const [pov, setPov] = useState<string>("You");
 
   // Stops = every board snapshot from the host's seat ("You"), which is the
   // point of view the replay shows; each stop knows the turn it belongs to.
@@ -43,14 +52,14 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
         const m = String(e.data.text ?? "").match(/^— Turn (\d+)/);
         if (m) turn = Number(m[1]);
       }
-      if (e.type === "board.state" && (e.seat === undefined || e.seat === "You")) out.push({ index: i, turn, seq: e.seq });
+      if (e.type === "board.state" && (e.seat ?? "You") === pov) out.push({ index: i, turn, seq: e.seq });
     });
     return out;
-  }, [events]);
+  }, [events, pov]);
 
   const at = stops[Math.min(cursor, Math.max(0, stops.length - 1))];
   const upTo = useMemo(() => (events && at ? events.slice(0, at.index + 1) : []), [events, at]);
-  const rawBoard = useMemo(() => latestBoard(upTo, "You"), [upTo]);
+  const rawBoard = useMemo(() => latestBoard(upTo, pov), [upTo, pov]);
   const board = useMemo<BoardPlayer[] | null>(
     () => rawBoard?.map((p) => ({ ...p, name: labels.display[p.name] ?? p.name })) ?? null,
     [rawBoard, labels],
@@ -120,6 +129,13 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
         <button onClick={() => setCursor((c) => Math.min(stops.length - 1, c + 1))} disabled={cursor >= stops.length - 1}>›</button>
         <input type="range" min={0} max={stops.length - 1} value={cursor} onChange={(e) => setCursor(Number(e.target.value))} className="scrub" />
         <span className="muted replay-pos">T{at?.turn ?? 0} · {cursor + 1}/{stops.length}</span>
+        {humanSeats.length > 1 && (
+          <select value={pov} onChange={(e) => { setPov(e.target.value); setCursor(0); }} title="Whose view">
+            {humanSeats.map((s) => (
+              <option key={s} value={s}>{seatLabel(s)}'s view</option>
+            ))}
+          </select>
+        )}
         <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Speed">
           {[0.5, 1, 2, 4].map((s) => (
             <option key={s} value={s}>{s}×</option>

@@ -518,3 +518,24 @@ h1 { color: var(--accent); }
 }
 .tile-badge.tile-bad { top: auto; bottom: 4px; left: 4px; background: var(--bad); color: #201; font-size: 0.62rem; }
 .line-bad { color: var(--bad); }
+
+/* Card size on the board: one variable, set from the header slider (default 2 on desktop, 1 on phones). */
+.game { --card-scale: 1; }
+.game .bcard .card-normal { width: calc(104px * var(--card-scale)); height: calc(145px * var(--card-scale)); }
+.game .bcard .card-small { width: calc(68px * var(--card-scale)); height: calc(95px * var(--card-scale)); }
+.game .bcard-mini .card-small { width: calc(36px * var(--card-scale)); height: calc(50px * var(--card-scale)); }
+.game .hand-row .card-small { width: calc(68px * var(--card-scale)); height: calc(95px * var(--card-scale)); }
+.card-scale { display: inline-flex; align-items: center; gap: 4px; }
+.card-scale input[type="range"] { width: 90px; accent-color: var(--accent); }
+@media (max-width: 760px) {
+  .game .bcard .card-normal { width: calc(80px * var(--card-scale)); height: calc(112px * var(--card-scale)); }
+  .game .bcard .card-small { width: calc(58px * var(--card-scale)); height: calc(81px * var(--card-scale)); }
+  .game .bcard-mini .card-small { width: calc(30px * var(--card-scale)); height: calc(42px * var(--card-scale)); }
+  .game .hand-row .card-small { width: calc(64px * var(--card-scale)); height: calc(89px * var(--card-scale)); }
+  .card-scale input[type="range"] { width: 60px; }
+}
+@media (max-height: 520px) and (min-width: 640px) {
+  .game .hand-row .card-small { width: calc(56px * var(--card-scale)); height: calc(78px * var(--card-scale)); }
+}
+.pod-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 6px 0 14px; }
+.pod-qr img { background: #fff; border-radius: 8px; padding: 6px; width: 160px; height: 160px; }

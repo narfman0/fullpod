@@ -130,7 +130,30 @@ tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
 - The CPU's choices don't appear as `decision.taken` (the engine decides
   server-side, no callback) — only its actions show in the log.
 
-## AI names: always the display name, never the engine username
+## AI names everywhere — DONE (2026-09-15)
+`EventStream.rewrite` hook + `make_prettifier(display)` in the driver: every
+string in every event (log lines, decision messages/options/refs, board
+player names, results) has engine usernames replaced by display names
+before it is stored, except the `display`/`seat_people` maps themselves.
+Verified: a full CPU game's stream has no `Name-xxxx` outside `display`;
+the starting-player prompt lists "You" / "The Ur-Dragon (CPU)".
+
+## Desktop card size + slider — DONE (2026-09-15)
+`--card-scale` on `.game` (default 2 on ≥761px, 1 on phones; slider 0.75–3
+in the game header, remembered in `fullpod.cardScale`) scales hand, own
+board, focused board and ring minis. Checked at 1440px with 3 opponents:
+no overflow, log column intact.
+
+## Loose ends — DONE (2026-09-15)
+- Engine rejecting a deck at join ("Card not found - X - SET - N" in the
+  bridge log) now fails the game in ~2 s with the card named, instead of a
+  240 s timeout.
+- Replay: point-of-view selector for tables (host or any guest seat that
+  recorded boards).
+- Table join page shows a QR code (`GET /api/tables/{code}/qr.svg`, local
+  `qrcode` SVG; uses FULLPOD_PUBLIC_URL or the request host).
+
+## AI names: original report
 Reported 2026-09-15: places still show the engine login (`AI1-2d5933`,
 `CPU2-…`, `You-006-af5a`) instead of the commander-based label. Known
 leaks: engine log lines forwarded verbatim (`"You-002-1e44 puts Command
@@ -144,7 +167,7 @@ messages/option labels, target refs) before it hits the stream, so the
 client never sees a username; add a test that greps a whole game's events
 for the `-[0-9a-f]{4}` suffix pattern and finds nothing.
 
-## Desktop: bigger hand and board cards + a size slider
+## Desktop card size: original report
 Reported 2026-09-15: on desktop the hand and battlefield cards are small.
 Default to roughly 2× the current size on wide screens (keep the phone
 sizes), and add a card-size slider (in the game header next to Smart
@@ -670,10 +693,6 @@ drop pending decisions and the client re-syncs from the next board.state.
 
 ## Roadmap / dependency graph — see docs/roadmap.md (2026-09-15)
 
-## (backlog — from docs/phase1-shipped.md)
+## (backlog — from docs/phase1-shipped.md, pruned 2026-09-15)
 - Animations / motion polish on the board.
-- Undo (needs the bridge rollback patch scoped in the integration notes).
 - Board updates only on the human's priority — stream continuous updates.
-- Fuller deck validation (banlist, singleton beyond basics).
-- Warm-pool startup (#3): ~22s → single digits.
-- 3–4 player pods; AI deck registry + generated gameplans.

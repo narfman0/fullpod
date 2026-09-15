@@ -109,6 +109,38 @@ class HumanSeat:
     bridge: BridgeClient | None = None
 
 
+# Keys whose values are engine usernames on purpose (the client's own map,
+# the seat→person map): never rewrite inside these.
+_RAW_KEYS = frozenset({"display", "seat_people", "user", "username"})
+
+
+def make_prettifier(display: dict[str, str]):
+    """An EventStream rewrite that replaces engine usernames (`AI1-2d5933`,
+    `You-006-af5a`, `CPU2-…`) with display names in every string of an event,
+    so the log, prompts, option labels, board player names and results all
+    read the same. Longest names first so a prefix can't shadow a longer one."""
+    names = sorted((k for k in display if k and display[k] and display[k] != k), key=len, reverse=True)
+    if not names:
+        return lambda _t, d: d
+    pattern = re.compile("|".join(re.escape(n) for n in names))
+
+    def sub(s: str) -> str:
+        return pattern.sub(lambda m: display[m.group(0)], s) if s else s
+
+    def walk(v, key=None):
+        if key in _RAW_KEYS:
+            return v
+        if isinstance(v, str):
+            return sub(v)
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {k: walk(x, k) for k, x in v.items()}
+        return v
+
+    return lambda _t, d: walk(d)
+
+
 def commander_of(deck: dict) -> str | None:
     """Commander name from a deck record's dck lines ("SB: 1 [SET:NUM] Name")."""
     for line in deck.get("cards") or []:
@@ -290,6 +322,8 @@ class XMageGame:
             g_dck.write_text(g["dck"])
             guest_seats.append(HumanSeat(seat=f"P{i}", user=g_user, dck=g_dck, label=(g.get("name") or f"Player {i}")[:24], person=g.get("person"), warm_bridge=gb))
         self._display = {self.human_user: human_label, **{h.user: h.label for h in guest_seats}, **{a.user: a.label for a in self.ai_seats}}
+        # From here on nothing downstream sees an engine username.
+        self.stream.rewrite = make_prettifier(self._display)
         seat_labels = {HUMAN_SEAT: human_label, **{h.seat: h.label for h in guest_seats}, **{a.seat: a.label for a in self.ai_seats}}
         seat_people = {HUMAN_SEAT: self.host_person, **{h.seat: h.person for h in guest_seats}}
         # Use the player's chosen deck if provided, else a random precon.
@@ -412,7 +446,10 @@ class XMageGame:
             await self._spawn(f"ai-pilot-{a.seat}", ai_pilot_cmd, MAGE_ROOT, pilot_env)
 
         if warm_bridge is not None and join_task is not None:
-            joined = await join_task  # blocks until the observer starts the game
+            # Blocks until the observer starts the game — unless the engine is
+            # rejecting our deck ("Card not found - X - SET - N"), which the
+            # bridge retries forever; then fail fast with the card's name.
+            joined = await self._await_join(join_task, warm_bridge.log_path)
             assert joined.get("joined"), f"warm bridge failed to join: {joined}"
             with contextlib.suppress(OSError):
                 (self.game_dir / "human-bridge.log").symlink_to(warm_bridge.log_path)
@@ -507,6 +544,25 @@ class XMageGame:
             if asyncio.get_running_loop().time() > deadline:
                 raise TimeoutError("observer never created a table")
             await asyncio.sleep(1)
+
+    _CARD_NOT_FOUND = re.compile(r"Card not found - (.+?) - ([A-Z0-9]+) - (\S+) in deck")
+
+    async def _await_join(self, join_task: asyncio.Task, bridge_log: Path) -> dict:
+        """Await the bridge's join_table; watch its log meanwhile for a deck the
+        engine refuses, and abort with that message instead of a 4-minute timeout."""
+        while True:
+            done, _ = await asyncio.wait({join_task}, timeout=2.0)
+            if done:
+                return join_task.result()
+            text = await asyncio.to_thread(lambda: bridge_log.read_text(errors="replace") if bridge_log.exists() else "")
+            m = self._CARD_NOT_FOUND.search(text)
+            if m:
+                join_task.cancel()
+                card, set_code, number = m.group(1), m.group(2), m.group(3)
+                raise RuntimeError(
+                    f"The game engine doesn't have {card} ({set_code} {number}) — the deck can't load. "
+                    "Swap that card out (it may be unimplemented in XMage) and try again."
+                )
 
     async def _wait_for_log(self, name: str, needle: str, timeout: float) -> None:
         path = self.game_dir / name

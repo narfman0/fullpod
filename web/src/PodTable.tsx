@@ -89,6 +89,12 @@ export function PodTable({
         </p>
       </div>
 
+      {table.status === "open" && (
+        <div className="pod-qr">
+          <img src={`/api/tables/${encodeURIComponent(code)}/qr.svg`} alt={`QR code for table ${table.code}`} width={160} height={160} />
+          <span className="muted">Scan to join</span>
+        </div>
+      )}
       {joinError && <div className="gen-error">{joinError}</div>}
       {table.status === "starting" && <div className="engine-pill">Starting the game…</div>}
 

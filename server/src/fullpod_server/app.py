@@ -648,6 +648,19 @@ def create_app() -> FastAPI:
     async def get_table(code: str, ident: Identity = Depends(identity)) -> JSONResponse:
         return _table_response(_table_or_404(code), ident)
 
+    @app.get("/api/tables/{code}/qr.svg")
+    async def table_qr(code: str, request: Request, _: Identity = Depends(identity)) -> Response:
+        """QR for the join link (SVG, generated locally — no external service).
+        Points at FULLPOD_PUBLIC_URL when set, else the host this request came in
+        on (the LAN address a phone can reach)."""
+        t = _table_or_404(code)
+        import qrcode
+        import qrcode.image.svg
+
+        link = f"{_public_url(request)}/#t/{t['code']}"
+        img = qrcode.make(link, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2)
+        return Response(content=img.to_string(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
     @app.post("/api/tables/{code}/join")
     async def join_table(code: str, payload: dict | None = None, ident: Identity = Depends(identity)) -> JSONResponse:
         payload = payload or {}

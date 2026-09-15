@@ -16,7 +16,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -45,12 +45,18 @@ class EventStream:
     """Append-only event log with JSONL persistence and live fanout."""
 
     jsonl_path: Path | None = None
+    # Optional rewrite applied to every event's data before it is stored (the
+    # XMage driver uses it to replace engine usernames with display names, so
+    # nothing downstream — client, replay, history — ever sees `AI1-2d59…`).
+    rewrite: Callable[[str, dict], dict] | None = None
     _events: list[Event] = field(default_factory=list)
     _subscribers: list[asyncio.Queue] = field(default_factory=list)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def append(self, type: str, data: dict, seat: str | None = None) -> Event:
         """Append one event; persists and notifies subscribers before returning."""
+        if self.rewrite is not None:
+            data = self.rewrite(type, data)
         async with self._lock:
             event = Event(seq=len(self._events), ts=time.time(), type=type, data=data, seat=seat)
             self._events.append(event)

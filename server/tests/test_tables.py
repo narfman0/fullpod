@@ -122,3 +122,11 @@ def test_table_http_flow_two_people(client):
         hello = ws.receive_json()
         assert hello["type"] == "seat"
     client.delete(f"/api/games/{started['game_id']}")
+
+
+def test_table_qr_svg(client):
+    client.get("/api/me")
+    t = client.post("/api/tables", json={"name": "Q"}).json()
+    r = client.get(f"/api/tables/{t['code']}/qr.svg")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml") and b"<svg" in r.content
+    assert client.get("/api/tables/ZZZZZZ/qr.svg").status_code == 404

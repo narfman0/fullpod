@@ -3,6 +3,8 @@ a won game looked like a hang because the tail was cancelled before game_end).""
 
 import json
 
+import pytest
+
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.xmage_game import XMageGame
@@ -56,3 +58,53 @@ def test_ai_seat_named_after_commander():
     assert ai_label(deck) == "Derevi, Empyrial Tactician"
     assert ai_label({"name": "Animated Army (RG)", "cards": ["1 [X:1] Goblin Guide"]}) == "Animated Army (RG)"
     assert ai_label({"cards": []}) == "Haiku Rival"
+
+
+def test_prettifier_rewrites_usernames_everywhere_but_the_maps():
+    from fullpod_server.xmage_game import make_prettifier
+
+    pretty = make_prettifier({"You-006-af5a": "Jon", "AI1-2d5933": "Derevi, Empyrial Tactician", "CPU2-2d5933": "Sliver (CPU)", "AI1-2d5933x": "Longer"})
+    data = {
+        "text": "AI1-2d5933 casts Sol Ring; You-006-af5a's library is shuffled",
+        "options": [{"id": "idx:0", "label": "You-006-af5a", "ref": {"player": "You-006-af5a", "kind": "target"}}],
+        "board": [{"name": "CPU2-2d5933", "is_you": False, "hand": []}],
+        "display": {"You-006-af5a": "Jon"},
+        "seat_people": {"You": "abc"},
+        "winner": "AI1-2d5933x",
+        "n": 3,
+    }
+    out = pretty("engine.message", data)
+    assert out["text"] == "Derevi, Empyrial Tactician casts Sol Ring; Jon's library is shuffled"
+    assert out["options"][0]["label"] == "Jon" and out["options"][0]["ref"]["player"] == "Jon"
+    assert out["board"][0]["name"] == "Sliver (CPU)"
+    assert out["display"] == {"You-006-af5a": "Jon"} and out["seat_people"] == {"You": "abc"}  # maps stay raw
+    assert out["winner"] == "Longer" and out["n"] == 3  # longest match wins; non-strings untouched
+    assert make_prettifier({})("x", {"a": "AI1"}) == {"a": "AI1"}
+
+
+async def test_event_stream_rewrite_hook():
+    from fullpod_server.events import EventStream
+
+    s = EventStream()
+    s.rewrite = lambda t, d: {**d, "seen": t}
+    e = await s.append("engine.message", {"text": "hi"})
+    assert e.data == {"text": "hi", "seen": "engine.message"}
+
+
+async def test_await_join_fails_fast_on_card_not_found(tmp_path):
+    import asyncio
+
+    from fullpod_server.xmage_game import XMageGame
+
+    log = tmp_path / "bridge.log"
+    log.write_text("mage.MageException: Card not found - Cubwarden - IKO - 7 in deck Rinseri.\n")
+
+    async def never():
+        await asyncio.sleep(60)
+        return {"joined": True}
+
+    task = asyncio.create_task(never())
+    with pytest.raises(RuntimeError, match=r"doesn't have Cubwarden \(IKO 7\)"):
+        await XMageGame._await_join(XMageGame.__new__(XMageGame), task, log)
+    with pytest.raises(asyncio.CancelledError):
+        await task  # the join was cancelled, not left running

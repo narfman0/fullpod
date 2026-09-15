@@ -54,6 +54,25 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   const spectator = seat === null;
   // Stops: smart = Arena-style (mains, blocks, EOT, non-empty stack); full = every window.
   const [fullControl, setFullControl] = useState(false);
+  // Card size on the board/hand: 2× on wide screens by default (the phone
+  // sizes were tuned for 390px), adjustable with the header slider.
+  const [cardScale, setCardScale] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem("fullpod.cardScale");
+      if (saved) return Math.min(3, Math.max(0.75, Number(saved)));
+    } catch {
+      /* ignore */
+    }
+    return window.matchMedia("(min-width: 761px)").matches ? 2 : 1;
+  });
+  const saveCardScale = (v: number) => {
+    setCardScale(v);
+    try {
+      localStorage.setItem("fullpod.cardScale", String(v));
+    } catch {
+      /* ignore */
+    }
+  };
   useEffect(() => {
     if (connection === "open") sendStops(fullControl);
   }, [connection, fullControl, sendStops]);
@@ -344,7 +363,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   );
 
   return (
-    <div className={`game ${showLog ? "" : "log-hidden"}`}>
+    <div className={`game ${showLog ? "" : "log-hidden"}`} style={{ "--card-scale": cardScale } as React.CSSProperties}>
       <header>
         <h1>Full Pod</h1>
         <button className="link" onClick={onExit}>Leave game</button>
@@ -358,6 +377,10 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
         >
           {fullControl ? "Full control" : "Smart stops"}
         </button>
+        <label className="card-scale" title={`Card size ×${cardScale}`}>
+          <span className="muted">🃏</span>
+          <input type="range" min={0.75} max={3} step={0.25} value={cardScale} onChange={(e) => saveCardScale(Number(e.target.value))} />
+        </label>
         {!spectator && !finished && (
           <button
             className="link undo"
