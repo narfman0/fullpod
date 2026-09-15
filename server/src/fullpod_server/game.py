@@ -49,6 +49,7 @@ class Game:
 class GameRegistry:
     data_dir: Path
     xmage_server: object | None = None  # XMageServer, injected at app startup
+    cards: object | None = None  # CardIndex, for AI gameplan generation
     games: dict[str, Game] = field(default_factory=dict)
 
     def create(
@@ -77,6 +78,7 @@ class GameRegistry:
                 server_port=self.xmage_server.port,  # type: ignore[attr-defined]
                 human_deck_dck=human_deck_dck,
                 human_deck_name=human_deck_name,
+                card_index=self.cards,
             )
         else:
             raise ValueError(f"unknown game mode: {mode!r}")

@@ -41,6 +41,7 @@ def create_app() -> FastAPI:
     registry = GameRegistry(data_dir=DATA_DIR)
     cards = CardIndex()
     decks = DeckStore()
+    registry.cards = cards
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

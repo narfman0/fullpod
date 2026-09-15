@@ -18,6 +18,11 @@ web:              ## build the React client into web/dist (served by the server)
 test:
 	cd server && uv run pytest -q
 
+# Pre-generate AI gameplans for all precons (one Haiku call per deck, cached
+# in ~/.fullpod/gameplans; a game generates its own on a cache miss anyway).
+gameplans:
+	cd server && uv run python -m fullpod_server.gameplan ../spike/mage-bench/data/decks/commander/*.json
+
 # Real games: needs a built spike/mage-bench + ANTHROPIC_API_KEY (README step 1-3).
 server: web
 	cd server && uv run uvicorn fullpod_server.app:app --host $(HOST) --port $(PORT)

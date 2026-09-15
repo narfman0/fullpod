@@ -40,6 +40,11 @@ from fullpod_server.bridge_protocol import (
 )
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
+from fullpod_server.gameplan import (
+    compose_system_prompt,
+    entries_from_dck,
+    get_or_generate,
+)
 from fullpod_server.xmage_launch import MAGE_ROOT, free_port, java_cmd, wait_port
 
 logger = logging.getLogger(__name__)
@@ -107,6 +112,8 @@ class XMageGame:
     server_port: int
     human_deck_dck: str | None = None
     human_deck_name: str | None = None
+    # Card index (oracle text) for gameplan generation; None = pilot plays without a plan.
+    card_index: object | None = None
     procs: list[asyncio.subprocess.Process] = field(default_factory=list)
     bridge: BridgeClient | None = None
     human_user: str = "You"
@@ -177,6 +184,29 @@ class XMageGame:
         )
         await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
         await stream.append("seat.joined", {"deck": ai_deck["name"], "strategy": ai_deck.get("strategy", "")}, seat=AI_SEAT)
+
+        # The AI's gameplan: cached per decklist, generated once (one Haiku call).
+        # It becomes the pilot's system prompt suffix — the cached stable prefix.
+        system_prompt_path: Path | None = None
+        if self.card_index is not None:
+            await stream.append("engine.message", {"text": f"Preparing the AI's gameplan for {ai_deck['name']}…"})
+            try:
+                entries = entries_from_dck(ai_deck["cards"])
+                plan = await asyncio.to_thread(
+                    get_or_generate, ai_deck["name"], entries, self.card_index.get, env["ANTHROPIC_API_KEY"]  # type: ignore[attr-defined]
+                )
+                default_prompt = (MAGE_ROOT / "puppeteer" / "prompts" / "default.md").read_text()
+                system_prompt_path = self.game_dir / "ai-system-prompt.md"
+                system_prompt_path.write_text(compose_system_prompt(default_prompt, ai_deck["name"], plan["plan"]))
+                await stream.append(
+                    "ai.gameplan",
+                    {"deck": ai_deck["name"], "hash": plan["hash"], "cached": plan["cached"], "plan": plan["plan"]},
+                    seat=AI_SEAT,
+                )
+            except Exception as exc:  # the game is the product: play on without a plan, loudly
+                logger.exception("gameplan generation failed")
+                await stream.append("error", {"message": f"AI gameplan unavailable ({type(exc).__name__}: {exc}); the AI plays without one"})
+                system_prompt_path = None
         await stream.append("engine.message", {"text": "Creating table on the shared engine…"})
 
         # Observer: creates the table + writes the engine event stream. Headless
@@ -239,6 +269,8 @@ class XMageGame:
         ]
         if table_id:
             ai_pilot_cmd += ["--table-id", table_id]
+        if system_prompt_path is not None:
+            ai_pilot_cmd += ["--system-prompt", system_prompt_path.read_text()]
         await self._spawn("ai-pilot", ai_pilot_cmd, MAGE_ROOT, env)
 
         # Human bridge: direct java -cp, pinned to this game's table_id.
