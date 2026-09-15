@@ -69,7 +69,13 @@ def _choice_ref(choice: dict) -> dict | None:
     obj_id = choice.get("id")
     if not obj_id or kind in ("special", "pool_mana"):
         return None
-    return {"card": str(obj_id), "kind": str(kind or "target")}
+    ref = {"card": str(obj_id), "kind": str(kind or "target")}
+    # Declare blockers: the engine now says which attackers THIS blocker may
+    # legally block (same canBlock() it validates with), so the client can
+    # light up only legal pairings instead of learning after the fact.
+    if kind == "blocker" and isinstance(choice.get("can_block"), list):
+        ref["can_block"] = [str(x) for x in choice["can_block"]]
+    return ref
 
 
 def decision_kind(result: dict) -> str:

@@ -130,6 +130,24 @@ tables work (1 LLM + 1 CPU verified). The CPU seat is labelled
 - The CPU's choices don't appear as `decision.taken` (the engine decides
   server-side, no callback) — only its actions show in the log.
 
+## Engine: cherry-picks from the AlexSenko37 and ouhenio forks — DONE (2026-09-15)
+Both forks reviewed (Alex: LLM draft benchmark + site, 82 commits; ouhenio:
+RL corpus factory, 135). Taken onto `fullpod`, authorship kept:
+ouhenio — per-blocker legal attackers (`can_block` on blocker choices; the
+client now lights only legal pairings and refuses illegal taps), per-game
+RNG seed (`GameOptions.gameSeed`, also accepted by the keepAlive observer's
+create-table command → save/resume prerequisite), observer fixes for a
+second game in one JVM + per-bot AI skill + readiness for all-bot tables;
+Alex — mana auto-tap off-colour fix, LLM timeout no longer costs a move
+(retries first), malformed tool args reported to the model, ten harness
+faults (mana/counters/lands, decision-specific error text, choice-by-name,
+text-only-reply nudge). Left out: draft bot, websites, published games,
+export-schema changes, RL recorders, deterministic tie-break, their human
+seat, thinking capture. Verified: 1 318 Python tests, 112 bridge JUnit
+tests, live CPU game with `can_block` populated (a flyer's blocker list
+excluded the ground attacker). Engine RNG note: still one `Random` per
+JVM — concurrent games interleave; sequential games are reproducible.
+
 ## Engine: our mage-bench fork + XMage 1.4.61 — DONE (2026-09-15)
 `engine/mage-bench` (renamed from `spike/`) is now a checkout of
 github.com/narfman0/mage-bench, branch `fullpod`, pinned by

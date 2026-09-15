@@ -13,6 +13,7 @@ export interface OptionRef {
   card?: string; // bridge stable id, matches BoardCard.id
   player?: string; // player name (targets)
   kind: string; // cast | land | activate | attacker | blocker | target | permanent | card | tap_source | mana_source
+  can_block?: string[]; // blockers: attacker ids this creature may legally block (engine-computed)
 }
 
 export interface DecisionOption {

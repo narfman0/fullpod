@@ -242,6 +242,8 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
           }
           if (incoming.has(id) && pendingBlocker) {
             const blocker = pendingBlocker;
+            const legal = refMap.get(blocker)?.ref?.can_block;
+            if (legal && !legal.includes(id)) return; // engine says this pairing is illegal
             setBlocks((prev) => new Map(prev).set(blocker, id));
             setPendingBlocker(null);
           }
@@ -255,7 +257,12 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   const marks = useMemo<CardMarks>(() => {
     if (!onBoard) return NO_MARKS;
     const actionable = new Set(refMap.keys());
-    if (kind === "blockers" && pendingBlocker) for (const id of incoming) actionable.add(id);
+    if (kind === "blockers" && pendingBlocker) {
+      // Only the attackers this blocker may legally block light up (when the
+      // engine tells us); otherwise every incoming attacker, as before.
+      const legal = refMap.get(pendingBlocker)?.ref?.can_block;
+      for (const id of incoming) if (!legal || legal.includes(id)) actionable.add(id);
+    }
     const attacking = new Set<string>(pending?.already_attacking ?? []);
     if (kind === "blockers") for (const id of incoming) attacking.add(id);
     return {
