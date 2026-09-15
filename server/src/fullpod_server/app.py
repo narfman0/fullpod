@@ -43,6 +43,7 @@ from fullpod_server.decks import (
     Deck,
     DeckCard,
     DeckStore,
+    canonicalize,
     parse_decklist,
     to_dck,
     validate,
@@ -456,6 +457,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         Chosen printings survive a round trip ("1 Sol Ring (CMM) 391"), and new
         ones get their art resolved. Unknown names are reported, not dropped."""
         deck = parse_decklist(str(payload.get("text") or ""), name="edit")
+        await asyncio.to_thread(canonicalize, deck, cards)
         await asyncio.to_thread(_fill_printing_images, deck)
         unknown = [dc.name for dc in deck.mainboard if cards.get(dc.name) is None] + [
             c for c in deck.commanders if cards.get(c) is None
@@ -470,6 +472,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             _own_deck(str(payload["deck_id"]), ident)  # can't overwrite someone else's
         if "paste" in payload:
             deck = parse_decklist(payload["paste"], name=payload.get("name", "Imported deck"))
+            await asyncio.to_thread(canonicalize, deck, cards)
             await asyncio.to_thread(_fill_printing_images, deck)
         else:
             deck = Deck(
@@ -635,7 +638,18 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         seat = cfg["seat"]
         if seat.get("deck_id"):
             deck = _own_deck(seat["deck_id"], ident)
-            bad = validate(deck, cards).get("unsupported") or []
+            check = validate(deck, cards)
+            # Names the index can't resolve at all (a typo, or a flavor name from
+            # a deck saved before we knew them) reach XMage as a placeholder
+            # printing it rejects mid-launch. Stop here, with the names.
+            missing = check.get("unresolved") or []
+            if missing:
+                raise HTTPException(
+                    422,
+                    f"{len(missing)} card name(s) in this deck aren't cards we know: "
+                    f"{', '.join(missing[:8])}{'…' if len(missing) > 8 else ''}. Check the spelling to play.",
+                )
+            bad = check.get("unsupported") or []
             if bad:
                 raise HTTPException(
                     422,

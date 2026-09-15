@@ -18,6 +18,18 @@ CARDS = [
         "image_uris": {"normal": "img/sol"},
     },
     {
+        "oracle_id": "o3",
+        "name": "Dauthi Voidwalker",
+        "layout": "normal",
+        "cmc": 2,
+        "type_line": "Creature — Dauthi Rogue",
+        "color_identity": ["B"],
+        "legalities": {"commander": "legal"},
+        "set": "mh2",
+        "collector_number": "86",
+        "image_uris": {"normal": "img/dauthi"},
+    },
+    {
         "oracle_id": "o2",
         "name": "Lightning Bolt",
         "layout": "normal",
@@ -106,6 +118,29 @@ def test_recent_games_and_deck_summary_fields(client):
 
 def test_create_game_with_unknown_deck_404(client):
     assert client.post("/api/games", json={"deck_id": "nope"}).status_code == 404
+
+
+def test_create_game_rejects_a_deck_with_an_unknown_card_name(client):
+    """Unknown names used to reach XMage as a placeholder printing and blow up
+    mid-launch ("Card not found ... PLST ... in deck"). Fail at creation instead."""
+    deck_id = client.post("/api/decks", json={"paste": "1 Sol Ring\n1 Widow-Making Assassin"}).json()["deck_id"]
+    r = client.post("/api/games", json={"deck_id": deck_id})
+    assert r.status_code == 422
+    assert "Widow-Making Assassin" in r.json()["detail"]
+
+
+def test_pasted_flavor_name_is_saved_as_the_real_card(client, monkeypatch):
+    """End-to-end over the shipped alias file: decklist sites export flavor
+    names, which no oracle row has."""
+    import fullpod_server.app as appmod
+
+    monkeypatch.setattr(appmod, "resolve_printing_images", lambda wanted: {})
+    body = client.post("/api/decks", json={"paste": "1 Widow-Making Infiltrator", "name": "Flavor"}).json()
+    card = body["mainboard"][0]
+    assert card["name"] == "Dauthi Voidwalker"
+    # The printing the flavor name belongs to, so the board shows that art.
+    assert (card["set_code"], card["collector_number"]) == ("MAR", "63")
+    assert body["validation"]["unresolved"] == []
 
 
 def test_healthz_is_liveness_not_engine_readiness(tmp_path, monkeypatch):

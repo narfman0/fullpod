@@ -18,6 +18,19 @@ legalities, set/collector number (for `.dck` export), `image_uris`
 face's text, cost and image (`full_name` + `face` in the response), so
 `/api/cards/by-name/Murkwater Pathway` returns the back-face art.
 
+**Flavor names** (schema v4): a Universes Beyond printing can print a card
+under another name — "Widow-Making Infiltrator" is Dauthi Voidwalker in
+Marvel Universe (MAR 63). Scryfall keeps `flavor_name` at the *printing*
+level, so it exists in the default-cards bulk and never in oracle-cards,
+which is what this index is built from; decklist sites export the flavor
+name, so a pasted list can carry names no oracle row has. 554 of them ship
+as `data/flavor_names.json` (`scripts/gen_flavor_names.py` regenerates it
+from the Scryfall API, or from a local default-cards dump with `--bulk`);
+544 resolve against the current oracle file, and none collide with a real
+card or face name. `get()` resolves a flavor name to its real card, keeps
+that printing's set/collector number (so the pasted art is what shows) and
+returns `flavor_name` alongside. Real names always win the lookup.
+
 Endpoints: `GET /api/cards/search`, `GET /api/cards/by-name/{name}`,
 `GET /api/cards/{oracle_id}/printings`.
 
@@ -27,7 +40,12 @@ Endpoints: `GET /api/cards/search`, `GET /api/cards/by-name/{name}`,
 the Moxfield `.txt` layout: mainboard, blank line, commander). Moxfield's
 `(SET) NUM` and `*F*` suffixes are kept as the chosen printing.
 `validate()` checks 100 cards, commander colour identity, unresolved names,
-engine-unsupported cards (below) and returns the bracket estimate. Decks
+engine-unsupported cards (below) and returns the bracket estimate. Import
+and save run `canonicalize()` first: flavor names become the names XMage
+knows, adopting that printing when the line didn't choose one. Everything
+downstream of the index — the engine-implemented check, the `.dck` writer
+— uses the resolved `card["name"]`, never what the user typed, so a deck
+saved before the alias file existed still exports correctly. Decks
 persist per account through `DeckStore`; export is XMage `.dck` in the
 `1 [SET:NUM] Name` form the engine parser requires (the bridge falls back
 to name resolution when the engine lacks that printing).
@@ -78,8 +96,12 @@ answers "Card not found" for them (cache v3; names with escaped quotes
 such as `Kongming, "Sleeping Dragon"` are handled). `validate()` reports
 `unsupported`; `POST /api/games` refuses a deck containing one (422 "The
 game engine doesn't have … Swap them out") instead of hanging at
-"Seating players…". As a second line of defence a "Card not found" line
-in the bridge log fails the game within ~2 s with the card named.
+"Seating players…". It refuses `unresolved` names the same way (422, with
+the names) — those used to render as the placeholder printing `[PLST:1]`,
+which the engine rejects mid-launch. As a second line of defence a "Card
+not found" line in the bridge log fails the game within ~2 s with the card
+named. Both lists are badged per card in the deckbuilder ("⚠ no engine",
+"⚠ unknown card") and reported in `warnings`.
 
 Why this matters: the original symptom was a deck hanging for 240 s at
 seating with no hint; the engine's H2 DB has 88 288 cards / 30 917 names,

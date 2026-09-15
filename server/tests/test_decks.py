@@ -9,6 +9,7 @@ from fullpod_server.decks import (
     Deck,
     DeckCard,
     DeckStore,
+    canonicalize,
     parse_decklist,
     to_dck,
     validate,
@@ -47,6 +48,18 @@ CARDS = [
         "image_uris": {"normal": "x"},
     },
     {
+        "oracle_id": "o5",
+        "name": "Dauthi Voidwalker",
+        "layout": "normal",
+        "cmc": 2,
+        "type_line": "Creature — Dauthi Rogue",
+        "color_identity": ["B"],
+        "legalities": {"commander": "legal"},
+        "set": "mh2",
+        "collector_number": "86",
+        "image_uris": {"normal": "x"},
+    },
+    {
         "oracle_id": "o4",
         "name": "Lightning Bolt",
         "layout": "normal",
@@ -63,7 +76,16 @@ CARDS = [
 def index(tmp_path):
     oracle = tmp_path / "oracle.jsonl"
     oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
-    idx = CardIndex(db_path=tmp_path / "c.sqlite3", oracle_jsonl=oracle)
+    flavor = tmp_path / "flavor_names.json"
+    flavor.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "aliases": {"Widow-Making Infiltrator": {"name": "Dauthi Voidwalker", "set": "MAR", "number": "63"}},
+            }
+        )
+    )
+    idx = CardIndex(db_path=tmp_path / "c.sqlite3", oracle_jsonl=oracle, flavor_names=flavor)
     idx.build()
     return idx
 
@@ -127,6 +149,62 @@ def test_to_dck_format(index):
     # so the fallback PLST:1 is used.
     assert "2 [PLST:1] Sol Ring" in dck
     assert "SB: 1 [PLST:1] Derevi, Empyrial Tactician" in dck
+
+
+def test_to_dck_uses_the_engine_name_for_a_flavor_name(index):
+    """A deck saved before canonicalization still holds the flavor name; the
+    .dck must carry the name XMage knows or the engine refuses the whole deck."""
+    deck = Deck(name="D", mainboard=[DeckCard("Widow-Making Infiltrator", 1)])
+    assert "1 [MAR:63] Dauthi Voidwalker" in to_dck(deck, index)
+
+
+def test_to_dck_keeps_a_chosen_printing_with_the_engine_name(index):
+    deck = Deck(name="D", mainboard=[DeckCard("Widow-Making Infiltrator", 1, set_code="MH2", collector_number="86")])
+    assert "1 [MH2:86] Dauthi Voidwalker" in to_dck(deck, index)
+
+
+def test_flavor_name_validates_as_the_real_card(index, monkeypatch):
+    """The engine's card list has real names only, so validating the flavor name
+    against it verbatim would report the card as missing from the engine."""
+    import fullpod_server.xmage_cards as xc
+
+    monkeypatch.setattr(xc, "implemented_cards", lambda: frozenset({"Dauthi Voidwalker", "Sol Ring"}))
+    deck = Deck(name="D", mainboard=[DeckCard("Widow-Making Infiltrator", 1), DeckCard("Sol Ring", 1)])
+    result = validate(deck, index)
+    assert result["unresolved"] == []
+    assert result["unsupported"] == []
+
+
+def test_canonicalize_rewrites_flavor_names_and_adopts_their_printing(index):
+    deck = Deck(
+        name="D",
+        commanders=["Widow-Making Infiltrator"],
+        mainboard=[DeckCard("Widow-Making Infiltrator", 1), DeckCard("Sol Ring", 1)],
+    )
+    canonicalize(deck, index)
+    assert deck.commanders == ["Dauthi Voidwalker"]
+    assert deck.mainboard[0].name == "Dauthi Voidwalker"
+    assert (deck.mainboard[0].set_code, deck.mainboard[0].collector_number) == ("MAR", "63")
+    assert deck.mainboard[1].name == "Sol Ring" and deck.mainboard[1].set_code is None
+
+
+def test_canonicalize_keeps_a_chosen_printing(index):
+    deck = Deck(name="D", mainboard=[DeckCard("Widow-Making Infiltrator", 1, set_code="MH2", collector_number="86")])
+    canonicalize(deck, index)
+    assert deck.mainboard[0].name == "Dauthi Voidwalker"
+    assert (deck.mainboard[0].set_code, deck.mainboard[0].collector_number) == ("MH2", "86")
+
+
+def test_canonicalize_leaves_unknown_names_for_validate_to_report(index):
+    deck = Deck(name="D", mainboard=[DeckCard("Not A Card", 1)])
+    canonicalize(deck, index)
+    assert deck.mainboard[0].name == "Not A Card"
+    assert validate(deck, index)["unresolved"] == ["Not A Card"]
+
+
+def test_validate_warns_about_unknown_names(index):
+    deck = Deck(name="D", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Not A Card", 1)])
+    assert any("Not A Card" in w for w in validate(deck, index)["warnings"])
 
 
 def test_store_round_trip_and_list_delete(tmp_path):

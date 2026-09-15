@@ -81,6 +81,7 @@ export function Deckbuilder({
       setBracket(d.validation?.bracket ?? null);
       setWarnings(d.validation?.warnings ?? []);
       setUnsupported(new Set(d.validation?.unsupported ?? []));
+      setUnknownNames(new Set(d.validation?.unresolved ?? []));
       const names = [...d.mainboard.map((c) => c.name), ...d.commanders];
       const info = new Map<string, Card>();
       const found = await Promise.all(names.slice(0, 400).map((n) => searchCards(n).then((r) => r[0]).catch(() => null)));
@@ -186,6 +187,8 @@ export function Deckbuilder({
   const [warnings, setWarnings] = useState<string[]>([]);
   // Cards the game engine can't load yet (validation); badged on tiles/lines.
   const [unsupported, setUnsupported] = useState<Set<string>>(new Set());
+  // Names no card matches at all (a typo): the game won't start with them.
+  const [unknownNames, setUnknownNames] = useState<Set<string>>(new Set());
   const persist = async (): Promise<string> => {
     setBusy(true);
     try {
@@ -194,6 +197,7 @@ export function Deckbuilder({
       setBracket(saved.validation?.bracket ?? null);
       setWarnings(saved.validation?.warnings ?? []);
       setUnsupported(new Set(saved.validation?.unsupported ?? []));
+      setUnknownNames(new Set(saved.validation?.unresolved ?? []));
       return saved.deck_id;
     } finally {
       setBusy(false);
@@ -309,6 +313,7 @@ export function Deckbuilder({
                       <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
                       {dc.count > 1 && <span className="tile-badge">×{dc.count}</span>}
                       {unsupported.has(dc.name) && <span className="tile-badge tile-bad" title="Not in the game engine yet — the deck won't load with it">⚠ no engine</span>}
+                      {unknownNames.has(dc.name) && <span className="tile-badge tile-bad" title="No card by this name — check the spelling; the game won't start with it">⚠ unknown card</span>}
                       {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
                     </div>
                   ))}
@@ -319,7 +324,7 @@ export function Deckbuilder({
                   <button className="step" onClick={() => changeCount(dc.name, -1)}>−</button>
                   <span className="line-count">{dc.count}</span>
                   <button className="step" onClick={() => changeCount(dc.name, +1)}>+</button>
-                  <span className="line-name" title={cardInfo.get(dc.name)?.type_line}>{dc.name}{unsupported.has(dc.name) && <span className="line-bad" title="Not in the game engine yet"> ⚠</span>}</span>
+                  <span className="line-name" title={cardInfo.get(dc.name)?.type_line}>{dc.name}{unsupported.has(dc.name) && <span className="line-bad" title="Not in the game engine yet"> ⚠</span>}{unknownNames.has(dc.name) && <span className="line-bad" title="No card by this name — check the spelling"> ⚠</span>}</span>
                   <button
                     className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
                     title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}

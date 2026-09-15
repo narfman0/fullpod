@@ -31,7 +31,23 @@ ORACLE_JSONL = _default_oracle()
 DB_PATH = under("FULLPOD_CARD_DB", "cards.sqlite3")
 
 # Bump when the table layout changes; a mismatched DB is rebuilt on startup.
-SCHEMA_VERSION = 3  # v3: face-name aliases for split/MDFC/transform/adventure cards
+SCHEMA_VERSION = 4  # v4: flavor-name aliases (v3: face names for split/MDFC/adventure cards)
+
+# Flavor names ("Widow-Making Infiltrator" = Dauthi Voidwalker in Marvel
+# Universe) are a *printing* field: Scryfall puts them in default-cards, never
+# in the oracle-cards bulk this index is built from. Decklist sites export
+# them, so a pasted list can carry names no oracle row has. Regenerate with
+# `scripts/gen_flavor_names.py`.
+FLAVOR_NAMES_JSON = Path(__file__).parent / "data" / "flavor_names.json"
+
+
+def _flavor_aliases(path: Path = FLAVOR_NAMES_JSON) -> dict[str, dict]:
+    """{flavor name: {"name", "set", "number"}}; empty if the file is missing."""
+    if not path.exists():
+        logger.warning("flavor-name aliases not found: %s", path)
+        return {}
+    return json.loads(path.read_text()).get("aliases") or {}
+
 
 # Layout types we skip (tokens, art cards, etc. aren't deckbuildable).
 _SKIP_LAYOUTS = {"token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar"}
@@ -98,9 +114,12 @@ def _card_row(card: dict) -> tuple | None:
 class CardIndex:
     """SQLite-backed card index with FTS search. Thread-safe for reads."""
 
-    def __init__(self, db_path: Path = DB_PATH, oracle_jsonl: Path = ORACLE_JSONL):
+    def __init__(
+        self, db_path: Path = DB_PATH, oracle_jsonl: Path = ORACLE_JSONL, flavor_names: Path = FLAVOR_NAMES_JSON
+    ):
         self.db_path = db_path
         self.oracle_jsonl = oracle_jsonl
+        self.flavor_names = flavor_names
         # One read-only connection per thread: a single sqlite3 connection shared
         # across threads (gameplan builds in to_thread + request handlers) garbles
         # rows under concurrency (seen: a NULL color_identity that doesn't exist).
@@ -142,6 +161,11 @@ class CardIndex:
                 mana_cost TEXT, type_line TEXT, oracle_text TEXT, image TEXT, image_small TEXT
             );
             CREATE INDEX idx_face_name ON faces(face_name COLLATE NOCASE);
+            CREATE TABLE aliases(
+                alias_name TEXT NOT NULL, oracle_id TEXT NOT NULL,
+                set_code TEXT, collector_number TEXT
+            );
+            CREATE INDEX idx_alias_name ON aliases(alias_name COLLATE NOCASE);
             """
         )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -162,6 +186,15 @@ class CardIndex:
                     rows = []
         count += self._flush(conn, rows)
         conn.executemany("INSERT INTO faces VALUES (?,?,?,?,?,?,?,?)", faces)
+        # Alias rows join by oracle name; a flavor name whose card isn't in the
+        # index (a card this oracle file predates) simply inserts nothing.
+        conn.executemany(
+            "INSERT INTO aliases SELECT ?, oracle_id, ?, ? FROM cards WHERE name = ? COLLATE NOCASE",
+            [
+                (alias, a.get("set") or "", a.get("number") or "", a["name"])
+                for alias, a in _flavor_aliases(self.flavor_names).items()
+            ],
+        )
         conn.commit()
         conn.close()
         tmp.replace(self.db_path)
@@ -211,9 +244,32 @@ class CardIndex:
             "keywords": json.loads(row["keywords"] or "[]"),
         }
 
+    def _alias(self, name: str) -> dict | None:
+        """A flavor name resolves to its real card, keeping the printing the
+        flavor name belongs to (the engine only knows the real name, so callers
+        must use `card["name"]`, not what the user typed)."""
+        row = self.conn.execute(
+            "SELECT a.alias_name, a.set_code AS alias_set, a.collector_number AS alias_number, c.* "
+            "FROM aliases a JOIN cards c ON c.oracle_id = a.oracle_id "
+            "WHERE a.alias_name = ? COLLATE NOCASE LIMIT 1",
+            (name,),
+        ).fetchone()
+        if not row:
+            return None
+        card = self._to_dict(row)
+        card.update(
+            {
+                "flavor_name": row["alias_name"],
+                "set_code": row["alias_set"] or card["set_code"],
+                "collector_number": row["alias_number"] or card["collector_number"],
+            }
+        )
+        return card
+
     def get(self, name: str) -> dict | None:
         """Card by exact name; a face name (split half, MDFC/transform back face,
-        adventure) resolves to its card with that face's text and image."""
+        adventure) resolves to its card with that face's text and image, and a
+        flavor name (`Widow-Making Infiltrator`) to the real card it prints."""
         row = self.conn.execute("SELECT * FROM cards WHERE name = ? COLLATE NOCASE LIMIT 1", (name,)).fetchone()
         if row:
             return self._to_dict(row)
@@ -223,7 +279,7 @@ class CardIndex:
             (name,),
         ).fetchone()
         if not face:
-            return None
+            return self._alias(name)
         card = self._to_dict(face)
         card.update(
             {

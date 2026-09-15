@@ -43,6 +43,20 @@ CARDS = [
         "legalities": {"commander": "legal"},
         "image_uris": {"normal": "https://img/derevi.jpg", "small": "https://img/derevi_s.jpg"},
     },
+    {
+        "oracle_id": "o-dauthi",
+        "name": "Dauthi Voidwalker",
+        "layout": "normal",
+        "mana_cost": "{B}{B}",
+        "cmc": 2,
+        "type_line": "Creature — Dauthi Rogue",
+        "oracle_text": "Shadow.",
+        "color_identity": ["B"],
+        "legalities": {"commander": "legal"},
+        "set": "mh2",
+        "collector_number": "86",
+        "image_uris": {"normal": "https://img/dauthi.jpg", "small": "https://img/dauthi_s.jpg"},
+    },
     {  # tokens must be skipped
         "oracle_id": "o-token",
         "name": "Goblin",
@@ -53,18 +67,55 @@ CARDS = [
 ]
 
 
+# "Widow-Making Infiltrator" is the Marvel Universe flavor name of Dauthi
+# Voidwalker: a printing-level Scryfall field that never reaches oracle-cards.
+FLAVOR_NAMES = {
+    "version": 1,
+    "aliases": {"Widow-Making Infiltrator": {"name": "Dauthi Voidwalker", "set": "MAR", "number": "63"}},
+}
+
+
 @pytest.fixture
 def index(tmp_path):
     oracle = tmp_path / "oracle.jsonl"
     oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
-    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", oracle_jsonl=oracle)
+    flavor = tmp_path / "flavor_names.json"
+    flavor.write_text(json.dumps(FLAVOR_NAMES))
+    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", oracle_jsonl=oracle, flavor_names=flavor)
     idx.build()
     return idx
 
 
 def test_build_skips_tokens(index):
-    assert index.count() == 3
+    assert index.count() == 4
     assert index.get("Goblin") is None
+
+
+def test_flavor_name_resolves_to_the_real_card_and_its_printing(index):
+    card = index.get("widow-making infiltrator")
+    assert card["name"] == "Dauthi Voidwalker"
+    assert card["flavor_name"] == "Widow-Making Infiltrator"
+    # The printing the flavor name belongs to, not the card's default (MH2 86).
+    assert (card["set_code"], card["collector_number"]) == ("MAR", "63")
+
+
+def test_real_names_are_not_shadowed_by_aliases(index):
+    card = index.get("Dauthi Voidwalker")
+    assert card["name"] == "Dauthi Voidwalker" and "flavor_name" not in card
+    assert (card["set_code"], card["collector_number"]) == ("MH2", "86")
+
+
+def test_unknown_name_is_still_unknown(index):
+    assert index.get("Widow-Making Assassin") is None
+
+
+def test_missing_flavor_file_is_not_fatal(tmp_path):
+    oracle = tmp_path / "oracle.jsonl"
+    oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
+    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", oracle_jsonl=oracle, flavor_names=tmp_path / "nope.json")
+    idx.build()
+    assert idx.get("Sol Ring")["name"] == "Sol Ring"
+    assert idx.get("Widow-Making Infiltrator") is None
 
 
 def test_get_is_case_insensitive(index):
@@ -93,7 +144,7 @@ def test_search_empty_returns_nothing(index):
 def test_rebuild_only_when_stale(index, tmp_path):
     # A second build without touching the source is a no-op (no exception, same count).
     index.build()
-    assert index.count() == 3
+    assert index.count() == 4
 
 
 def test_color_identity_and_legality_preserved(index):

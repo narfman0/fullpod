@@ -204,7 +204,8 @@ def validate(deck: Deck, index: CardIndex) -> dict:
             commander_identity.update(card["color_identity"])
             if card.get("commander_legal") == "banned":
                 banned.append(cmd)
-            if not is_implemented(cmd, engine):
+            # The engine knows real names only, never flavor names.
+            if not is_implemented(card["name"], engine):
                 unsupported.append(cmd)
     off_identity: list[str] = []
     duplicates: list[str] = []
@@ -221,7 +222,7 @@ def validate(deck: Deck, index: CardIndex) -> dict:
             banned.append(dc.name)
         if dc.count > _copies_allowed(card) or dc.name in deck.commanders:
             duplicates.append(dc.name)
-        if not is_implemented(dc.name, engine):
+        if not is_implemented(card["name"], engine):
             unsupported.append(dc.name)
     from fullpod_server.brackets import estimate_bracket
 
@@ -233,6 +234,8 @@ def validate(deck: Deck, index: CardIndex) -> dict:
         warnings.append(f"Commander decks are 100 cards; this has {total}.")
     if off_identity:
         warnings.append(f"{len(off_identity)} card(s) outside commander color identity.")
+    if unresolved:
+        warnings.append(f"Unknown card name(s) — check the spelling: {', '.join(unresolved)}.")
     if banned:
         warnings.append(f"Banned in Commander: {', '.join(banned)}.")
     if duplicates:
@@ -253,6 +256,29 @@ def validate(deck: Deck, index: CardIndex) -> dict:
     }
 
 
+def canonical_name(name: str, index: CardIndex) -> str:
+    """The name the engine knows, for a name a user may have typed under a
+    flavor name ("Widow-Making Infiltrator" -> "Dauthi Voidwalker"). Unknown
+    names come back unchanged — `validate` reports those."""
+    card = index.get(name)
+    return (card or {}).get("name") or name
+
+
+def canonicalize(deck: Deck, index: CardIndex) -> Deck:
+    """Rewrite flavor names in place to the names XMage has, adopting the
+    printing the flavor name belongs to when the deck didn't choose one (so the
+    board shows the art that was pasted, not the card's default printing)."""
+    for dc in deck.mainboard:
+        card = index.get(dc.name)
+        if not card or not card.get("flavor_name"):
+            continue
+        dc.name = card["name"]
+        if not dc.set_code:
+            dc.set_code, dc.collector_number = card["set_code"], card["collector_number"]
+    deck.commanders = [canonical_name(c, index) for c in deck.commanders]
+    return deck
+
+
 def to_dck(deck: Deck, index: CardIndex) -> str:
     """Render an XMage .dck. Uses set/collector from the index when available."""
     lines: list[str] = [f"NAME:{deck.name}"]
@@ -261,13 +287,18 @@ def to_dck(deck: Deck, index: CardIndex) -> str:
         # XMage's .dck parser REQUIRES the "COUNT [SET:NUM] Name" bracket form
         # (plain "COUNT Name" is rejected). Use the chosen printing when there
         # is one (the bridge falls back by name if the engine lacks it), else
-        # the index's default printing.
-        if chosen is not None and chosen.set_code and chosen.collector_number:
-            return f"{prefix}{count} [{chosen.set_code}:{chosen.collector_number}] {name}"
+        # the index's default printing. The name is always the index's — a deck
+        # saved before canonicalization can still hold a flavor name, which the
+        # engine would reject.
         card = index.get(name)
+        engine_name = (card or {}).get("name") or name
+        if chosen is not None and chosen.set_code and chosen.collector_number:
+            return f"{prefix}{count} [{chosen.set_code}:{chosen.collector_number}] {engine_name}"
+        # An unknown name still renders (callers validate first): a placeholder
+        # printing the engine rejects by name, which is the honest outcome.
         set_code = (card or {}).get("set_code") or "PLST"
         num = (card or {}).get("collector_number") or "1"
-        return f"{prefix}{count} [{set_code}:{num}] {name}"
+        return f"{prefix}{count} [{set_code}:{num}] {engine_name}"
 
     for dc in deck.mainboard:
         lines.append(dck_line(dc.name, dc.count, chosen=dc))
