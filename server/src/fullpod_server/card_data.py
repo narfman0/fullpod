@@ -14,9 +14,9 @@ import sqlite3
 import threading
 from pathlib import Path
 
-logger = logging.getLogger(__name__)
-
 from fullpod_server.paths import under
+
+logger = logging.getLogger(__name__)
 
 
 def _default_oracle() -> Path:

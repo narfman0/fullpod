@@ -214,8 +214,10 @@ def test_game_changer_lands_count_against_the_budget(index, tmp_path):
     # Make a game-changer land visible to the pool.
     import json as _json
     cards = _cards() + [_card("Ancient Tomb", "Land", [], 4, cost="", text="{T}: Add {C}{C}. Ancient Tomb deals 2 damage to you.", gc=True)]
-    oracle = tmp_path / "o2.jsonl"; oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
-    idx = CardIndex(db_path=tmp_path / "c2.sqlite3", oracle_jsonl=oracle); idx.build()
+    oracle = tmp_path / "o2.jsonl"
+    oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
+    idx = CardIndex(db_path=tmp_path / "c2.sqlite3", oracle_jsonl=oracle)
+    idx.build()
     cmd = idx.get("Meren of Clan Nel Toth")
     nonland, lands = candidate_pool(idx, {"B", "G"}, 3)
     assert "Ancient Tomb" in {c["name"] for c in lands}
@@ -239,8 +241,10 @@ def test_tutor_cap_enforced_for_low_brackets(index, tmp_path):
     cards = _cards() + [
         _card(f"Tutor {i}", "Sorcery", ["B"], 20 + i, cost="{B}", text="Search your library for a card, put it into your hand, then shuffle.") for i in range(5)
     ] + [_card("Mana Vault", "Artifact", [], 3, cost="{1}", text="{T}: Add {C}{C}{C}.")]
-    oracle = tmp_path / "o3.jsonl"; oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
-    idx = CardIndex(db_path=tmp_path / "c3.sqlite3", oracle_jsonl=oracle); idx.build()
+    oracle = tmp_path / "o3.jsonl"
+    oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
+    idx = CardIndex(db_path=tmp_path / "c3.sqlite3", oracle_jsonl=oracle)
+    idx.build()
     cmd = idx.get("Meren of Clan Nel Toth")
     nonland, lands = candidate_pool(idx, {"B", "G"}, 2)
     assert "Mana Vault" not in {c["name"] for c in nonland}  # fast mana kept out below bracket 4

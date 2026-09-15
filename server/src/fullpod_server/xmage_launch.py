@@ -10,6 +10,7 @@ server boot + its card-DB load from every game after the first.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -269,10 +270,8 @@ class XMageServer:
         if self._xvfb is not None and self._xvfb.returncode is None:
             self._xvfb.terminate()
         if self._proc is not None and self._proc.returncode is None:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(os.getpgid(self._proc.pid), 15)
-            except ProcessLookupError:
-                pass
         if self._log is not None:
             self._log.close()
 
@@ -506,10 +505,8 @@ class WarmPool:
             task.cancel()
         for proc in [o.proc for o in self.observers] + [b.proc for b in self.bridges + self.ai_bridges]:
             if proc.returncode is None:
-                try:
+                with contextlib.suppress(ProcessLookupError):
                     os.killpg(os.getpgid(proc.pid), 15)
-                except ProcessLookupError:
-                    pass
         self.observers.clear()
         self.bridges.clear()
         self.ai_bridges.clear()

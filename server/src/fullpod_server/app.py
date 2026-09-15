@@ -845,7 +845,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         try:
             await ws.send_text(json.dumps({"type": "table", "table": public_view(t, me)}))
             while True:
-                doc = await q.get()
+                await q.get()  # wake-up only; the fresh table is re-read below
                 full = tables.get(t["table_id"]) or t
                 await ws.send_text(json.dumps({"type": "table", "table": public_view(full, me)}))
                 if full.get("status") in ("playing", "done"):

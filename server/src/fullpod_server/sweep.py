@@ -5,6 +5,7 @@ re-parented and still match by command line."""
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import signal
@@ -47,8 +48,6 @@ def sweep_orphans() -> int:
     for pid, cmd in orphans:
         marker = next(m for m in MARKERS if m in cmd)
         logger.warning("killing orphaned engine process %d (%s)", pid, marker)
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
     return len(orphans)

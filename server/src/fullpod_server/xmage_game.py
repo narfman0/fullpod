@@ -801,8 +801,6 @@ class XMageGame:
                     await h.bridge.close()
         for proc in self.procs:
             if proc.returncode is None:
-                try:
+                with contextlib.suppress(ProcessLookupError):
                     os.killpg(os.getpgid(proc.pid), 15)
-                except ProcessLookupError:
-                    pass
         await asyncio.sleep(0)

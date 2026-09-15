@@ -23,12 +23,13 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from fullpod_server.paths import data_path
+from fullpod_server.storage import DocumentStore, default_store
+
 # v2: plans are written by Sonnet (one-time per deck, cached; user decision
 # 2026-09-15 — pilots stay Haiku, the plan is where quality is cheap).
 GAMEPLAN_VERSION = 3  # v3: cite-only-listed-cards + no invented combos rules
 GAMEPLAN_MODEL = os.environ.get("FULLPOD_GAMEPLAN_MODEL", "claude-sonnet-5")
-from fullpod_server.paths import data_path
-from fullpod_server.storage import DocumentStore, default_store
 
 CACHE_DIR = data_path("gameplans")  # legacy JSON files, imported once
 PLAN_COLLECTION = "gameplans"

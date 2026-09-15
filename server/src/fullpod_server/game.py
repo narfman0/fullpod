@@ -7,6 +7,7 @@ lets tests substitute a scripted one (tests/scripted_game.py).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -37,6 +38,9 @@ class Game:
     # registry installs it (aborts the game so pilots stop spending).
     on_abandoned: object | None = None
     abandon_after: float = 600.0
+    # Held so the abort task isn't garbage-collected mid-flight (the loop that
+    # starts it returns immediately, leaving no other reference).
+    abandon_task: asyncio.Task | None = None
 
     def seat_connected(self, seat: str) -> None:
         self.connections[seat] = self.connections.get(seat, 0) + 1
@@ -79,7 +83,7 @@ class Game:
                             self.router.answer(rid, choice, seat=seat)
                 if self.everyone_gone() and asyncio.get_running_loop().time() - gone_since > self.abandon_after and self.on_abandoned is not None:
                     logger.info("game %s abandoned by every human seat; aborting", self.game_id)
-                    asyncio.create_task(self.on_abandoned())  # type: ignore[operator]
+                    self.abandon_task = asyncio.create_task(self.on_abandoned())  # type: ignore[operator]
                     return
                 await asyncio.sleep(1.0)
         finally:
@@ -104,10 +108,8 @@ class Game:
             t.cancel()
         if self.task is not None and not self.task.done():
             self.task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self.task
-            except asyncio.CancelledError:
-                pass
 
 
 @dataclass

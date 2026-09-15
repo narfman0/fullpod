@@ -38,3 +38,18 @@ packages = ["src/fullpod_server"]
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2"]
+
+[tool.ruff]
+line-length = 120  # the codebase's own p99; the formatter wraps past it
+target-version = "py312"  # what the image ships (Dockerfile), not the dev box
+
+[tool.ruff.lint]
+# E501 is the formatter's job. B008 fires on every `Depends(...)` default,
+# which is how FastAPI is written — 32 of the 34 findings before this config.
+select = ["E", "F", "B", "UP", "I", "SIM", "RUF006"]
+# E501: the formatter's job. SIM108: its ternary is often the longer, worse
+# line (and drops the comment that explained the branch).
+ignore = ["E501", "SIM108"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body"]
