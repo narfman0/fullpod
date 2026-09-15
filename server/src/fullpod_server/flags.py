@@ -64,7 +64,12 @@ class FlagStore:
     def describe(self, key: str) -> dict:
         flag = _BY_KEY[key]
         doc = self.store.get(COLLECTION, key) or {}
-        return {**asdict(flag), "enabled": self.enabled(key), "updated": doc.get("updated"), "updated_by": doc.get("updated_by", "")}
+        return {
+            **asdict(flag),
+            "enabled": self.enabled(key),
+            "updated": doc.get("updated"),
+            "updated_by": doc.get("updated_by", ""),
+        }
 
     def list(self) -> list[dict]:
         return [self.describe(f.key) for f in FLAGS]

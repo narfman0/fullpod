@@ -75,7 +75,11 @@ class SqliteStore:
         return conn
 
     def get(self, collection: str, doc_id: str) -> dict | None:
-        row = self._conn().execute("SELECT body FROM documents WHERE collection=? AND id=?", (collection, doc_id)).fetchone()
+        row = (
+            self._conn()
+            .execute("SELECT body FROM documents WHERE collection=? AND id=?", (collection, doc_id))
+            .fetchone()
+        )
         return json.loads(row[0]) if row else None
 
     def put(self, collection: str, doc_id: str, doc: dict) -> None:
@@ -92,11 +96,15 @@ class SqliteStore:
             return cur.rowcount > 0
 
     def list(self, collection: str) -> list[dict]:
-        rows = self._conn().execute("SELECT body FROM documents WHERE collection=? ORDER BY id", (collection,)).fetchall()
+        rows = (
+            self._conn().execute("SELECT body FROM documents WHERE collection=? ORDER BY id", (collection,)).fetchall()
+        )
         return [json.loads(r[0]) for r in rows]
 
     def count(self, collection: str) -> int:
-        return int(self._conn().execute("SELECT COUNT(*) FROM documents WHERE collection=?", (collection,)).fetchone()[0])
+        return int(
+            self._conn().execute("SELECT COUNT(*) FROM documents WHERE collection=?", (collection,)).fetchone()[0]
+        )
 
     def append(self, log: str, row: dict) -> None:
         with self._write_lock:
@@ -137,7 +145,9 @@ class PostgresStore:
         try:
             import psycopg  # noqa: F401
         except ImportError as exc:  # pragma: no cover - depends on the optional group
-            raise RuntimeError("FULLPOD_DB_URL is postgresql:// but psycopg is not installed (uv sync --extra postgres)") from exc
+            raise RuntimeError(
+                "FULLPOD_DB_URL is postgresql:// but psycopg is not installed (uv sync --extra postgres)"
+            ) from exc
         self.url = url
         self._local = threading.local()
         with self._conn().cursor() as cur:
@@ -207,7 +217,7 @@ def default_db_url() -> str:
 def open_store(url: str | None = None) -> DocumentStore:
     url = url or default_db_url()
     if url.startswith("sqlite:///"):
-        return SqliteStore(Path(url[len("sqlite:///"):]))
+        return SqliteStore(Path(url[len("sqlite:///") :]))
     if url.startswith(("postgresql://", "postgres://")):
         return PostgresStore(url)
     raise ValueError(f"unsupported FULLPOD_DB_URL: {url}")

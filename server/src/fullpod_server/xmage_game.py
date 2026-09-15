@@ -249,7 +249,9 @@ class XMageGame:
         assert xvfb is not None, "headless: install xvfb (dnf install xorg-x11-server-Xvfb)"
         return [xvfb, "--auto-servernum", "--server-args=-screen 0 1920x1080x24", *args]
 
-    async def _spawn(self, name: str, args: list[str], cwd: Path, env: dict, maven_opts: str = "") -> asyncio.subprocess.Process:
+    async def _spawn(
+        self, name: str, args: list[str], cwd: Path, env: dict, maven_opts: str = ""
+    ) -> asyncio.subprocess.Process:
         spawn_env = dict(env)
         if maven_opts:
             spawn_env["MAVEN_OPTS"] = maven_opts
@@ -320,11 +322,28 @@ class XMageGame:
             g_user = gb.username if gb else f"P{i}-{suffix}"
             g_dck = self.game_dir / f"guest{i}.dck"
             g_dck.write_text(g["dck"])
-            guest_seats.append(HumanSeat(seat=f"P{i}", user=g_user, dck=g_dck, label=(g.get("name") or f"Player {i}")[:24], person=g.get("person"), warm_bridge=gb))
-        self._display = {self.human_user: human_label, **{h.user: h.label for h in guest_seats}, **{a.user: a.label for a in self.ai_seats}}
+            guest_seats.append(
+                HumanSeat(
+                    seat=f"P{i}",
+                    user=g_user,
+                    dck=g_dck,
+                    label=(g.get("name") or f"Player {i}")[:24],
+                    person=g.get("person"),
+                    warm_bridge=gb,
+                )
+            )
+        self._display = {
+            self.human_user: human_label,
+            **{h.user: h.label for h in guest_seats},
+            **{a.user: a.label for a in self.ai_seats},
+        }
         # From here on nothing downstream sees an engine username.
         self.stream.rewrite = make_prettifier(self._display)
-        seat_labels = {HUMAN_SEAT: human_label, **{h.seat: h.label for h in guest_seats}, **{a.seat: a.label for a in self.ai_seats}}
+        seat_labels = {
+            HUMAN_SEAT: human_label,
+            **{h.seat: h.label for h in guest_seats},
+            **{a.seat: a.label for a in self.ai_seats},
+        }
         seat_people = {HUMAN_SEAT: self.host_person, **{h.seat: h.person for h in guest_seats}}
         # Use the player's chosen deck if provided, else a random precon.
         if self.human_deck_dck:
@@ -353,11 +372,18 @@ class XMageGame:
         )
         await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
         for h, g in zip(guest_seats, self.guests, strict=True):
-            await stream.append("seat.joined", {"deck": g.get("deck_name") or "Their deck", "strategy": ""}, seat=h.seat)
+            await stream.append(
+                "seat.joined", {"deck": g.get("deck_name") or "Their deck", "strategy": ""}, seat=h.seat
+            )
         for a in self.ai_seats:
             await stream.append(
                 "seat.joined",
-                {"deck": a.deck["name"], "strategy": a.deck.get("strategy", ""), "ai_deck_id": a.deck.get("ai_deck_id"), "cpu": a.cpu},
+                {
+                    "deck": a.deck["name"],
+                    "strategy": a.deck.get("strategy", ""),
+                    "ai_deck_id": a.deck.get("ai_deck_id"),
+                    "cpu": a.cpu,
+                },
                 seat=a.seat,
             )
 
@@ -366,7 +392,9 @@ class XMageGame:
         llm_seats = [a for a in self.ai_seats if not a.cpu]
         if self.card_index is not None and llm_seats:
             names = ", ".join(a.deck["name"] for a in llm_seats)
-            await stream.append("engine.message", {"text": f"Preparing the AI gameplan{'s' if len(llm_seats) > 1 else ''} for {names}…"})
+            await stream.append(
+                "engine.message", {"text": f"Preparing the AI gameplan{'s' if len(llm_seats) > 1 else ''} for {names}…"}
+            )
             await asyncio.gather(*(self._prepare_gameplan(a, env) for a in llm_seats))
         await stream.append("engine.message", {"text": "Creating table on the shared engine…"})
 
@@ -402,7 +430,13 @@ class XMageGame:
         guest_joins: list[asyncio.Task] = []
         for h in guest_seats:
             if h.warm_bridge is not None:
-                guest_joins.append(asyncio.create_task(BridgeClient(h.warm_bridge.mcp_port).call("join_table", {"deck_path": str(h.dck), "table_id": table_id})))  # type: ignore[attr-defined]
+                guest_joins.append(
+                    asyncio.create_task(
+                        BridgeClient(h.warm_bridge.mcp_port).call(
+                            "join_table", {"deck_path": str(h.dck), "table_id": table_id}
+                        )
+                    )
+                )  # type: ignore[attr-defined]
             else:
                 # Cold path: a bridge JVM per guest, pinned to this table.
                 g_port = free_port(19300 + 10 * len(guest_joins) + 1)
@@ -415,10 +449,14 @@ class XMageGame:
                     "xmage.bridge.maxInteractionsPerTurn": "500",
                     **({"xmage.bridge.tableId": table_id} if table_id else {}),
                 }
-                await self._spawn(f"guest-bridge-{h.seat}", java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", g_props, max_heap=HEAP_BRIDGE), MAGE_ROOT / "Mage.Client.Bridge", env)
+                await self._spawn(
+                    f"guest-bridge-{h.seat}",
+                    java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", g_props, max_heap=HEAP_BRIDGE),
+                    MAGE_ROOT / "Mage.Client.Bridge",
+                    env,
+                )
                 h.bridge = BridgeClient(g_port)
                 guest_joins.append(asyncio.create_task(wait_port(host, g_port, 240)))
-
 
         # AI pilots (each spawns its own bridge JVM via the magebench CLI). Pinned
         # to this game's table_id so they never join a stale table on the shared
@@ -427,6 +465,8 @@ class XMageGame:
         pilot_env = dict(env)
         pilot_env["MAGEBENCH_BRIDGE_CLASSPATH"] = compute_classpath("Mage.Client.Bridge")
         for a in llm_seats:
+            # Grouped flag-with-value per line.
+            # fmt: off
             ai_pilot_cmd = [
                 str(MAGE_ROOT / ".venv" / "bin" / "python"), "-m", "magebench.pilot.pilot",
                 "--server", host, "--port", str(port),
@@ -434,6 +474,7 @@ class XMageGame:
                 "--model", "claude-haiku-4-5", "--provider", "anthropic",
                 "--game-dir", str(self.game_dir), "--cache-control", '{"type": "ephemeral"}',
             ]
+            # fmt: on
             if table_id:
                 ai_pilot_cmd += ["--table-id", table_id]
             if a.prompt_path is not None:
@@ -466,7 +507,9 @@ class XMageGame:
             }
             if table_id:
                 bridge_props["xmage.bridge.tableId"] = table_id
-            bridge_cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", bridge_props, max_heap=HEAP_BRIDGE)
+            bridge_cmd = java_cmd(
+                "Mage.Client.Bridge", "mage.client.bridge.BridgeClient", bridge_props, max_heap=HEAP_BRIDGE
+            )
             await self._spawn("human-bridge", bridge_cmd, MAGE_ROOT / "Mage.Client.Bridge", env)
             await wait_port(host, mcp_port, 240)
             self.bridge = BridgeClient(mcp_port)
@@ -475,9 +518,22 @@ class XMageGame:
             if h.warm_bridge is not None:
                 assert (joined or {}).get("joined"), f"guest bridge {h.seat} failed to join: {joined}"
                 h.bridge = BridgeClient(h.warm_bridge.mcp_port)  # type: ignore[attr-defined]
-        self.human_seats = [HumanSeat(seat=HUMAN_SEAT, user=self.human_user, dck=human_dck, label=human_label, person=self.host_person, bridge=self.bridge), *guest_seats]
+        self.human_seats = [
+            HumanSeat(
+                seat=HUMAN_SEAT,
+                user=self.human_user,
+                dck=human_dck,
+                label=human_label,
+                person=self.host_person,
+                bridge=self.bridge,
+            ),
+            *guest_seats,
+        ]
 
-        tails = [asyncio.create_task(self._tail_engine_events()), *(asyncio.create_task(self._tail_pilot_log(a)) for a in llm_seats)]
+        tails = [
+            asyncio.create_task(self._tail_engine_events()),
+            *(asyncio.create_task(self._tail_pilot_log(a)) for a in llm_seats),
+        ]
         final: dict | None = None
         self._started = started
         try:
@@ -554,7 +610,9 @@ class XMageGame:
             done, _ = await asyncio.wait({join_task}, timeout=2.0)
             if done:
                 return join_task.result()
-            text = await asyncio.to_thread(lambda: bridge_log.read_text(errors="replace") if bridge_log.exists() else "")
+            text = await asyncio.to_thread(
+                lambda: bridge_log.read_text(errors="replace") if bridge_log.exists() else ""
+            )
             m = self._CARD_NOT_FOUND.search(text)
             if m:
                 join_task.cancel()
@@ -616,7 +674,11 @@ class XMageGame:
         try:
             entries = entries_from_dck(deck["cards"])
             plan = await asyncio.to_thread(
-                get_or_generate, deck["name"], entries, self.card_index.get, env["ANTHROPIC_API_KEY"]  # type: ignore[attr-defined]
+                get_or_generate,
+                deck["name"],
+                entries,
+                self.card_index.get,
+                env["ANTHROPIC_API_KEY"],  # type: ignore[attr-defined]
             )
             default_prompt = (MAGE_ROOT / "puppeteer" / "prompts" / "default.md").read_text()
             seat.prompt_path = self.game_dir / f"{seat.seat}-system-prompt.md"
@@ -629,7 +691,10 @@ class XMageGame:
         except Exception as exc:  # the game is the product: play on without a plan, loudly
             logger.exception("gameplan generation failed")
             await self.stream.append(
-                "error", {"message": f"{seat.label}: gameplan unavailable ({type(exc).__name__}: {exc}); the AI plays without one"}
+                "error",
+                {
+                    "message": f"{seat.label}: gameplan unavailable ({type(exc).__name__}: {exc}); the AI plays without one"
+                },
             )
             seat.prompt_path = None
 
@@ -672,13 +737,17 @@ class XMageGame:
                         if errors == 1 or errors % 10 == 0:
                             msg = str(raw.get("error_message", ""))[:200]
                             await self.stream.append(
-                                "error", {"message": f"{seat.label}: LLM error #{errors}: {raw.get('error_type')}: {msg}"}
+                                "error",
+                                {"message": f"{seat.label}: LLM error #{errors}: {raw.get('error_type')}: {msg}"},
                             )
                     elif etype == "permanent_llm_failure":
                         await self.stream.append("error", {"message": f"{seat.label} gave up: {raw.get('reason')}"})
                     elif etype == "auto_pilot_mode":
                         await self.stream.append(
-                            "error", {"message": f"{seat.label} switched to autopilot (passing everything): {raw.get('reason')}"}
+                            "error",
+                            {
+                                "message": f"{seat.label} switched to autopilot (passing everything): {raw.get('reason')}"
+                            },
                         )
             await asyncio.sleep(2)
 
@@ -686,7 +755,9 @@ class XMageGame:
         etype = raw.get("type")
         if etype == "turn_change":
             actor = self._display.get(raw.get("active_player"), raw.get("active_player"))
-            await self.stream.append("engine.message", {"text": f"— Turn {raw.get('turn')} ({actor}) —", "game_seq": raw.get("seq")})
+            await self.stream.append(
+                "engine.message", {"text": f"— Turn {raw.get('turn')} ({actor}) —", "game_seq": raw.get("seq")}
+            )
         elif etype == "game_action":
             await self.stream.append("engine.message", {"text": raw.get("message", ""), "game_seq": raw.get("seq")})
         elif etype == "decision" and raw.get("player") in {a.user for a in self.ai_seats}:
@@ -737,7 +808,9 @@ class XMageGame:
         if h.seat == HUMAN_SEAT:
             # Startup metric for the always-hot-engine work: created -> first decision.
             elapsed = asyncio.get_running_loop().time() - self._started
-            await self.stream.append("engine.message", {"text": f"Table ready in {elapsed:.0f}s", "setup_seconds": round(elapsed, 1)})
+            await self.stream.append(
+                "engine.message", {"text": f"Table ready in {elapsed:.0f}s", "setup_seconds": round(elapsed, 1)}
+            )
         while True:
             if is_game_over(result):
                 return result
@@ -747,7 +820,9 @@ class XMageGame:
 
             board = result.get("board")
             if board:
-                await self.stream.append("board.state", {"board": board, "game_seq": result.get("game_seq")}, seat=h.seat)
+                await self.stream.append(
+                    "board.state", {"board": board, "game_seq": result.get("game_seq")}, seat=h.seat
+                )
             # "Play instants and activated abilities?" with nothing castable:
             # answer it here so the player isn't asked at every step of every
             # turn. The board above still refreshes on each of these stops.
@@ -759,7 +834,13 @@ class XMageGame:
                 summarize_decision(result),
                 options_for(result),
                 meta=decision_meta(result),
-                labeler=lambda c: ("Undo (to the start of this turn)" if c == "__undo__:0" else "Undo (to the start of last turn)" if c.startswith("__undo__") else label_for_choice(c)),
+                labeler=lambda c: (
+                    "Undo (to the start of this turn)"
+                    if c == "__undo__:0"
+                    else "Undo (to the start of last turn)"
+                    if c.startswith("__undo__")
+                    else label_for_choice(c)
+                ),
             )
             if choice.startswith("__undo__:"):
                 # Undo: XMage rolls the game back to a turn start once the other
@@ -768,7 +849,11 @@ class XMageGame:
                 turns = int(choice.split(":", 1)[1] or 0)
                 rb = await bridge.call("rollback_turns", {"turns": turns})
                 if not rb.get("success"):
-                    await self.stream.append("engine.message", {"text": f"Undo not possible: {rb.get('error') or 'engine declined'}"}, seat=h.seat)
+                    await self.stream.append(
+                        "engine.message",
+                        {"text": f"Undo not possible: {rb.get('error') or 'engine declined'}"},
+                        seat=h.seat,
+                    )
                 await asyncio.sleep(1.5)
                 result = await bridge.call("get_action_choices", {})
                 continue
@@ -776,11 +861,17 @@ class XMageGame:
             if choice.startswith("blk:") and not result.get("error"):
                 lost = unassigned_blocks(choice, result)
                 if lost:
-                    names = {c.get("id"): c.get("name") for p in (result.get("board") or []) for c in (p.get("battlefield") or [])}
+                    names = {
+                        c.get("id"): c.get("name")
+                        for p in (result.get("board") or [])
+                        for c in (p.get("battlefield") or [])
+                    }
                     for b_id, a_id in lost:
                         await self.stream.append(
                             "engine.message",
-                            {"text": f"{names.get(b_id, b_id)} can't block {names.get(a_id, a_id)} — the engine left it unassigned"},
+                            {
+                                "text": f"{names.get(b_id, b_id)} can't block {names.get(a_id, a_id)} — the engine left it unassigned"
+                            },
                             seat=h.seat,
                         )
             if result.get("error"):

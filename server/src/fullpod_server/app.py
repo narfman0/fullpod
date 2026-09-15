@@ -77,7 +77,9 @@ DISCONNECT_GRACE_S = float(os.environ.get("FULLPOD_DISCONNECT_GRACE_S", "90"))
 def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     """`engine=False` + `driver_factory` are for tests: no JVM, a scripted driver."""
     if not owner_email():
-        raise RuntimeError("FULLPOD_OWNER_EMAIL is required: the owner account (sign in with it first; the magic link is in the log)")
+        raise RuntimeError(
+            "FULLPOD_OWNER_EMAIL is required: the owner account (sign in with it first; the magic link is in the log)"
+        )
     registry = GameRegistry(data_dir=DATA_DIR)
     registry.driver_factory = driver_factory
     cards = CardIndex()
@@ -159,7 +161,13 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         if user is None:
             return None
         users.touch(user_id)
-        return Identity(user_id=user["user_id"], name=user.get("name") or "", role=user.get("role", "friend"), email=user.get("email", ""), plan=user.get("plan") or ("pro" if user.get("role") == "owner" else "free"))
+        return Identity(
+            user_id=user["user_id"],
+            name=user.get("name") or "",
+            role=user.get("role", "friend"),
+            email=user.get("email", ""),
+            plan=user.get("plan") or ("pro" if user.get("role") == "owner" else "free"),
+        )
 
     def identity(request: Request) -> Identity:
         ident = _identity_from_cookies(request.cookies)
@@ -185,15 +193,30 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     @app.middleware("http")
     async def require_session(request: Request, call_next):
         path = request.url.path
-        if path.startswith("/api/") and not path.startswith(PUBLIC_API) and _identity_from_cookies(request.cookies) is None:
+        if (
+            path.startswith("/api/")
+            and not path.startswith(PUBLIC_API)
+            and _identity_from_cookies(request.cookies) is None
+        ):
             return JSONResponse({"detail": "sign in required"}, status_code=401)
         return await call_next(request)
 
     def _public_url(request: Request) -> str:
-        return os.environ.get("FULLPOD_PUBLIC_URL") or f"{request.url.scheme}://{request.headers.get('host', request.url.netloc)}"
+        return (
+            os.environ.get("FULLPOD_PUBLIC_URL")
+            or f"{request.url.scheme}://{request.headers.get('host', request.url.netloc)}"
+        )
 
     def _set_cookie(resp: Response, name: str, value: str, request: Request, days: int) -> None:
-        resp.set_cookie(name, value, max_age=days * 86400, httponly=True, samesite="lax", secure=request.url.scheme == "https", path="/")
+        resp.set_cookie(
+            name,
+            value,
+            max_age=days * 86400,
+            httponly=True,
+            samesite="lax",
+            secure=request.url.scheme == "https",
+            path="/",
+        )
 
     @app.get("/api/me")
     async def me(request: Request) -> Response:
@@ -201,7 +224,11 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         if ident is None:
             raise HTTPException(401, "sign in required")
         daily, monthly = user_budgets()
-        spend = await asyncio.to_thread(ledger().user_summary, ident.user_id) if llm_enabled() else {"today_usd": 0.0, "month_usd": 0.0}
+        spend = (
+            await asyncio.to_thread(ledger().user_summary, ident.user_id)
+            if llm_enabled()
+            else {"today_usd": 0.0, "month_usd": 0.0}
+        )
         body = {
             "user_id": ident.user_id,
             "name": ident.name,
@@ -288,12 +315,22 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     @app.get("/api/admin/pending-links")
     async def admin_pending(_: Identity = Depends(owner_only)) -> JSONResponse:
         sender = links.sender
-        return JSONResponse({"links": sender.pending() if isinstance(sender, PasteSender) else [], "sender": sender.kind})
+        return JSONResponse(
+            {"links": sender.pending() if isinstance(sender, PasteSender) else [], "sender": sender.kind}
+        )
 
     @app.get("/api/admin/users")
     async def admin_users(_: Identity = Depends(owner_only)) -> JSONResponse:
         spend = (await asyncio.to_thread(ledger().summary))["by_user"] if llm_enabled() else {}
-        rows = [{**u, "plan": u.get("plan") or ("pro" if u.get("role") == "owner" else "free"), "total_usd": spend.get(u["user_id"], 0.0), **ledger().user_summary(u["user_id"])} for u in users.list()]
+        rows = [
+            {
+                **u,
+                "plan": u.get("plan") or ("pro" if u.get("role") == "owner" else "free"),
+                "total_usd": spend.get(u["user_id"], 0.0),
+                **ledger().user_summary(u["user_id"]),
+            }
+            for u in users.list()
+        ]
         return JSONResponse({"users": rows})
 
     @app.get("/api/admin/requests")
@@ -396,7 +433,11 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
 
     def _fill_printing_images(deck: Deck) -> None:
         """Cards pasted with "(SET) NUM" but no art yet: resolve images in bulk (best effort)."""
-        missing = [(c.set_code, c.collector_number) for c in deck.mainboard if c.set_code and c.collector_number and not c.image]
+        missing = [
+            (c.set_code, c.collector_number)
+            for c in deck.mainboard
+            if c.set_code and c.collector_number and not c.image
+        ]
         if not missing:
             return
         try:
@@ -416,8 +457,12 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         ones get their art resolved. Unknown names are reported, not dropped."""
         deck = parse_decklist(str(payload.get("text") or ""), name="edit")
         await asyncio.to_thread(_fill_printing_images, deck)
-        unknown = [dc.name for dc in deck.mainboard if cards.get(dc.name) is None] + [c for c in deck.commanders if cards.get(c) is None]
-        return JSONResponse({"mainboard": [c.to_dict() for c in deck.mainboard], "commanders": deck.commanders, "unknown": unknown})
+        unknown = [dc.name for dc in deck.mainboard if cards.get(dc.name) is None] + [
+            c for c in deck.commanders if cards.get(c) is None
+        ]
+        return JSONResponse(
+            {"mainboard": [c.to_dict() for c in deck.mainboard], "commanders": deck.commanders, "unknown": unknown}
+        )
 
     @app.post("/api/decks")
     async def save_deck(payload: dict, ident: Identity = Depends(identity)) -> JSONResponse:
@@ -463,9 +508,15 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             daily, monthly = user_budgets()
             mine = ledger().user_summary(ident.user_id)
             if daily is not None and mine["today_usd"] >= daily:
-                raise HTTPException(402, f"Your daily budget is used up (${mine['today_usd']:.2f} of ${daily:.2f}); free XMage-AI games still work.")
+                raise HTTPException(
+                    402,
+                    f"Your daily budget is used up (${mine['today_usd']:.2f} of ${daily:.2f}); free XMage-AI games still work.",
+                )
             if monthly is not None and mine["month_usd"] >= monthly:
-                raise HTTPException(402, f"Your monthly budget is used up (${mine['month_usd']:.2f} of ${monthly:.2f}); free XMage-AI games still work.")
+                raise HTTPException(
+                    402,
+                    f"Your monthly budget is used up (${mine['month_usd']:.2f} of ${monthly:.2f}); free XMage-AI games still work.",
+                )
 
     # ---- Precons (bundled decks, playable by either seat) ----
     @app.get("/api/precons")
@@ -504,7 +555,9 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         key = _api_key()
         _check_budget(ident)
         try:
-            record = await asyncio.to_thread(generate_ai_deck, cards, bracket, api_key=key, commander=commander, store=ai_decks_store)
+            record = await asyncio.to_thread(
+                generate_ai_deck, cards, bracket, api_key=key, commander=commander, store=ai_decks_store
+            )
         except AssertionError as exc:
             raise HTTPException(422, f"generation failed: {exc}") from exc
         record["created_by"] = ident.user_id
@@ -521,7 +574,13 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         live = {gid for gid, g in registry.games.items() if g.task is None or not g.task.done()}
         owner = None if ident.is_owner else ident.user_id
         spend = spend_by_game(ledger().rows()) if llm_enabled() else {}
-        return JSONResponse({"games": await asyncio.to_thread(list_games, registry.data_dir, max(1, min(limit, 100)), live, owner, spend)})
+        return JSONResponse(
+            {
+                "games": await asyncio.to_thread(
+                    list_games, registry.data_dir, max(1, min(limit, 100)), live, owner, spend
+                )
+            }
+        )
 
     def _history_visible(game_id: str, ident: Identity) -> dict:
         s = summarize_game(registry.data_dir / game_id)
@@ -578,7 +637,10 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             deck = _own_deck(seat["deck_id"], ident)
             bad = validate(deck, cards).get("unsupported") or []
             if bad:
-                raise HTTPException(422, f"The game engine doesn't have {len(bad)} card(s) in this deck yet: {', '.join(bad[:8])}{'…' if len(bad) > 8 else ''}. Swap them out to play.")
+                raise HTTPException(
+                    422,
+                    f"The game engine doesn't have {len(bad)} card(s) in this deck yet: {', '.join(bad[:8])}{'…' if len(bad) > 8 else ''}. Swap them out to play.",
+                )
             deck_dck = to_dck(deck, cards)
             deck_name = deck.name
         elif seat.get("precon_id"):
@@ -606,8 +668,13 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                 rec = ai_decks_store.random_for_bracket(o["bracket"], random.Random())
                 if rec is None:
                     if not llm_enabled():
-                        raise HTTPException(503, f"no generated deck at bracket {o['bracket']} and generation is disabled (no ANTHROPIC_API_KEY)")
-                    rec = await asyncio.to_thread(generate_ai_deck, cards, o["bracket"], api_key=_api_key(), store=ai_decks_store)
+                        raise HTTPException(
+                            503,
+                            f"no generated deck at bracket {o['bracket']} and generation is disabled (no ANTHROPIC_API_KEY)",
+                        )
+                    rec = await asyncio.to_thread(
+                        generate_ai_deck, cards, o["bracket"], api_key=_api_key(), store=ai_decks_store
+                    )
                 deck = as_engine_deck(rec)
             else:
                 deck = None
@@ -624,9 +691,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             owner=ident.user_id,
             host_person=_person(ident),
         )
-        return JSONResponse(
-            {"game_id": game.game_id, "ai_decks": [(d or {}).get("name") for d in ai_decks]}
-        )
+        return JSONResponse({"game_id": game.game_id, "ai_decks": [(d or {}).get("name") for d in ai_decks]})
 
     def _person(ident: Identity) -> str:
         """Who is sitting at a table seat: the account."""
@@ -715,7 +780,9 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         deck = payload.get("deck")
         if deck:
             deck = _resolve_seat_deck(dict(deck), ident)
-        return _table_response(_mutate(tables.set_deck, _table_or_404(code), _person(ident), deck, payload.get("name")), ident)
+        return _table_response(
+            _mutate(tables.set_deck, _table_or_404(code), _person(ident), deck, payload.get("name")), ident
+        )
 
     @app.post("/api/tables/{code}/ready")
     async def table_ready(code: str, payload: dict | None = None, ident: Identity = Depends(identity)) -> JSONResponse:
@@ -730,7 +797,13 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             _require_llm(ident)
         deck = payload.get("deck")
         if deck:
-            deck = {"kind": deck.get("kind", "random"), "precon_id": deck.get("precon_id"), "ai_deck_id": deck.get("ai_deck_id"), "bracket": deck.get("bracket"), "label": deck.get("label") or "AI deck"}
+            deck = {
+                "kind": deck.get("kind", "random"),
+                "precon_id": deck.get("precon_id"),
+                "ai_deck_id": deck.get("ai_deck_id"),
+                "bracket": deck.get("bracket"),
+                "label": deck.get("label") or "AI deck",
+            }
         return _table_response(_mutate(tables.add_ai, _table_or_404(code), _person(ident), cpu, deck), ident)
 
     @app.delete("/api/tables/{code}/seats/{seat_id}")
@@ -739,7 +812,9 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
 
     @app.post("/api/tables/{code}/size")
     async def table_resize(code: str, payload: dict, ident: Identity = Depends(identity)) -> JSONResponse:
-        return _table_response(_mutate(tables.resize, _table_or_404(code), _person(ident), int(payload.get("size") or 2)), ident)
+        return _table_response(
+            _mutate(tables.resize, _table_or_404(code), _person(ident), int(payload.get("size") or 2)), ident
+        )
 
     def _resolve_seat_deck(deck: dict, ident: Identity) -> dict:
         """A table seat's deck choice, validated for ownership; keeps a label for the join page."""
@@ -892,7 +967,15 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                 board = [{**p, "hand": [], "is_you": False} for p in (event.data.get("board") or [])]
                 return {**d, "data": {**event.data, "board": board}}
             if event.type == "decision.requested":
-                return {**d, "type": "decision.waiting", "data": {"seat": event.seat, "kind": event.data.get("kind"), "request_id": event.data.get("request_id")}}
+                return {
+                    **d,
+                    "type": "decision.waiting",
+                    "data": {
+                        "seat": event.seat,
+                        "kind": event.data.get("kind"),
+                        "request_id": event.data.get("request_id"),
+                    },
+                }
             return d
 
         async def pump_events() -> None:
@@ -907,7 +990,9 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                 raw = await ws.receive_text()
                 msg = json.loads(raw)
                 if msg.get("type") == "decision":
-                    ok = my_seat is not None and game.router.answer(str(msg["request_id"]), str(msg["choice"]), seat=my_seat)
+                    ok = my_seat is not None and game.router.answer(
+                        str(msg["request_id"]), str(msg["choice"]), seat=my_seat
+                    )
                     if not ok:
                         await ws.send_text(
                             json.dumps({"type": "error", "message": "decision already answered, unknown, or not yours"})
@@ -921,12 +1006,20 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                     pending = game.router.pending_for(my_seat) if my_seat else []
                     ok = bool(pending) and game.router.answer(pending[0], f"__undo__:{turns}", seat=my_seat)
                     if not ok:
-                        await ws.send_text(json.dumps({"type": "error", "message": "Undo needs a pending decision (wait for your priority)"}))
+                        await ws.send_text(
+                            json.dumps(
+                                {"type": "error", "message": "Undo needs a pending decision (wait for your priority)"}
+                            )
+                        )
                 elif msg.get("type") == "stops":
                     applied = my_seat is not None and game.set_full_control(bool(msg.get("full_control")), seat=my_seat)
-                    await ws.send_text(json.dumps({"type": "stops", "full_control": bool(msg.get("full_control")), "applied": applied}))
+                    await ws.send_text(
+                        json.dumps({"type": "stops", "full_control": bool(msg.get("full_control")), "applied": applied})
+                    )
                 else:
-                    await ws.send_text(json.dumps({"type": "error", "message": f"unknown message type: {msg.get('type')}"}))
+                    await ws.send_text(
+                        json.dumps({"type": "error", "message": f"unknown message type: {msg.get('type')}"})
+                    )
         except WebSocketDisconnect:
             pass
         finally:
@@ -934,7 +1027,14 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             with contextlib.suppress(BaseException):
                 await pump
             if my_seat is not None:
-                label = next((e.data.get("seat_labels", {}).get(my_seat) for e in game.stream.snapshot() if e.type == "game.created"), None)
+                label = next(
+                    (
+                        e.data.get("seat_labels", {}).get(my_seat)
+                        for e in game.stream.snapshot()
+                        if e.type == "game.created"
+                    ),
+                    None,
+                )
                 game.seat_disconnected(my_seat, DISCONNECT_GRACE_S, label)
 
     if WEB_DIST.exists():

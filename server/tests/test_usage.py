@@ -20,7 +20,16 @@ def test_estimate_prices_cache_buckets():
 
 def test_ledger_records_and_summarizes(tmp_path):
     led = UsageLedger(_db(tmp_path), daily_budget_usd=0.01)
-    r = led.record("pilot", "claude-haiku-4-5", input_tokens=200, cache_read=4000, output_tokens=50, user="bob", game_id="g1", seat="AI-1")
+    r = led.record(
+        "pilot",
+        "claude-haiku-4-5",
+        input_tokens=200,
+        cache_read=4000,
+        output_tokens=50,
+        user="bob",
+        game_id="g1",
+        seat="AI-1",
+    )
     assert r["priced"] and r["usd"] > 0
     led.record("gameplan", "claude-sonnet-5", input_tokens=10_000, output_tokens=1_200)
     led.record("weird", "mystery-model", input_tokens=5)
@@ -46,7 +55,13 @@ def test_record_anthropic_shape(tmp_path):
     from types import SimpleNamespace
 
     led = UsageLedger(_db(tmp_path, "u"))
-    r = led.record_anthropic("deck_draft", "claude-opus-5", SimpleNamespace(input_tokens=100, output_tokens=10, cache_read_input_tokens=None, cache_creation_input_tokens=50))
+    r = led.record_anthropic(
+        "deck_draft",
+        "claude-opus-5",
+        SimpleNamespace(
+            input_tokens=100, output_tokens=10, cache_read_input_tokens=None, cache_creation_input_tokens=50
+        ),
+    )
     assert r["input_tokens"] == 100 and r["cache_read"] == 0 and r["cache_write"] == 50 and r["usd"] > 0
 
 

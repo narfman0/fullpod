@@ -15,17 +15,37 @@ def _write(d: Path, events: list[dict]) -> None:
 
 
 def test_summarize_and_list(tmp_path: Path):
-    _write(tmp_path / "aaa", [
-        {"seq": 0, "ts": 100.0, "type": "game.created", "data": {"players": ["You", "AI-1"], "format": "Commander (1v1)", "seat_labels": {"You": "Jon", "AI-1": "Prossh (CPU)"}}},
-        {"seq": 1, "ts": 100.1, "type": "seat.joined", "seat": "You", "data": {"deck": "Arcane Maelstrom"}},
-        {"seq": 2, "ts": 100.2, "type": "seat.joined", "seat": "AI-1", "data": {"deck": "Power Hungry"}},
-        {"seq": 3, "ts": 101.0, "type": "engine.message", "data": {"text": "— Turn 1 (Jon) —"}},
-        {"seq": 4, "ts": 102.0, "type": "engine.message", "data": {"text": "— Turn 7 (Prossh) —"}},
-        {"seq": 5, "ts": 103.0, "type": "game.finished", "data": {"result": "Winner: Jon", "winner": "Jon"}},
-    ])
-    _write(tmp_path / "bbb", [
-        {"seq": 0, "ts": 200.0, "type": "game.created", "data": {"players": ["You"], "seat_labels": {"You": "You"}}},
-    ])
+    _write(
+        tmp_path / "aaa",
+        [
+            {
+                "seq": 0,
+                "ts": 100.0,
+                "type": "game.created",
+                "data": {
+                    "players": ["You", "AI-1"],
+                    "format": "Commander (1v1)",
+                    "seat_labels": {"You": "Jon", "AI-1": "Prossh (CPU)"},
+                },
+            },
+            {"seq": 1, "ts": 100.1, "type": "seat.joined", "seat": "You", "data": {"deck": "Arcane Maelstrom"}},
+            {"seq": 2, "ts": 100.2, "type": "seat.joined", "seat": "AI-1", "data": {"deck": "Power Hungry"}},
+            {"seq": 3, "ts": 101.0, "type": "engine.message", "data": {"text": "— Turn 1 (Jon) —"}},
+            {"seq": 4, "ts": 102.0, "type": "engine.message", "data": {"text": "— Turn 7 (Prossh) —"}},
+            {"seq": 5, "ts": 103.0, "type": "game.finished", "data": {"result": "Winner: Jon", "winner": "Jon"}},
+        ],
+    )
+    _write(
+        tmp_path / "bbb",
+        [
+            {
+                "seq": 0,
+                "ts": 200.0,
+                "type": "game.created",
+                "data": {"players": ["You"], "seat_labels": {"You": "You"}},
+            },
+        ],
+    )
     (tmp_path / "junk").mkdir()  # no events file: skipped
 
     s = summarize_game(tmp_path / "aaa")
@@ -51,16 +71,24 @@ def test_summary_cache_tracks_file_changes(tmp_path: Path):
     _write(d, [{"seq": 0, "ts": 1.0, "type": "game.created", "data": {"players": ["You"]}}])
     assert summarize_game(d)["finished"] is False
     with (d / "events.jsonl").open("a") as fh:
-        fh.write(json.dumps({"seq": 1, "ts": 2.0, "type": "game.finished", "data": {"result": "Aborted by player", "aborted": True}}) + "\n")
+        fh.write(
+            json.dumps(
+                {"seq": 1, "ts": 2.0, "type": "game.finished", "data": {"result": "Aborted by player", "aborted": True}}
+            )
+            + "\n"
+        )
     s = summarize_game(d)
     assert s["finished"] and s["aborted"] and s["result"] == "Aborted by player"
 
 
 def test_spend_and_delete(tmp_path: Path):
-    _write(tmp_path / "ddd", [
-        {"seq": 0, "ts": 100.0, "type": "game.created", "data": {"players": ["You"]}},
-        {"seq": 1, "ts": 160.0, "type": "game.finished", "data": {"result": "Winner: You", "winner": "You"}},
-    ])
+    _write(
+        tmp_path / "ddd",
+        [
+            {"seq": 0, "ts": 100.0, "type": "game.created", "data": {"players": ["You"]}},
+            {"seq": 1, "ts": 160.0, "type": "game.finished", "data": {"result": "Winner: You", "winner": "You"}},
+        ],
+    )
     rows = list_games(tmp_path, spend={"ddd": 0.1234})
     assert rows[0]["usd"] == 0.1234 and rows[0]["duration"] == 60
     assert spend_by_game([{"game_id": "a", "usd": 0.5}, {"game_id": "a", "usd": 0.25}, {"usd": 9}]) == {"a": 0.75}

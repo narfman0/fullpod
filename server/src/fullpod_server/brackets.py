@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+# Hand-gridded: one name per line would triple the length for no clarity.
+# fmt: off
 MASS_LAND_DENIAL = frozenset(
     {
         "Armageddon", "Ravages of War", "Catastrophe", "Decree of Annihilation", "Jokulhaups",
@@ -38,10 +40,13 @@ EXTRA_TURNS = frozenset(
         "Temporal Cascade", "Gonti's Aether Heart", "Stitch in Time",
     }
 )
+# fmt: on
 
 _TUTOR = re.compile(r"search your library for (?!a basic land)(?!up to \w+ basic land)", re.IGNORECASE)
 
 # What a generated deck may contain per requested bracket.
+# One line per bracket: a comparison table, read down the column.
+# fmt: off
 BRACKET_RULES: dict[int, dict] = {
     1: {"label": "Exhibition", "max_game_changers": 0, "mass_land_denial": False, "max_extra_turns": 0, "max_tutors": 1, "target_game_changers": 0},
     2: {"label": "Core", "max_game_changers": 0, "mass_land_denial": False, "max_extra_turns": 0, "max_tutors": 3, "target_game_changers": 0},
@@ -49,6 +54,7 @@ BRACKET_RULES: dict[int, dict] = {
     4: {"label": "Optimized", "max_game_changers": 99, "mass_land_denial": True, "max_extra_turns": 99, "max_tutors": 99, "target_game_changers": 5},
     5: {"label": "cEDH", "max_game_changers": 99, "mass_land_denial": True, "max_extra_turns": 99, "max_tutors": 99, "target_game_changers": 9},
 }
+# fmt: on
 
 
 def is_tutor(card: dict | None) -> bool:

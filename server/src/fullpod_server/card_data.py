@@ -51,11 +51,18 @@ def _face_rows(card: dict) -> list[tuple]:
         if not name or name == card.get("name"):
             continue
         img = face.get("image_uris") or top
-        rows.append((
-            name, card["oracle_id"], idx,
-            face.get("mana_cost") or "", face.get("type_line") or "", face.get("oracle_text") or "",
-            img.get("normal") or img.get("large") or "", img.get("small") or img.get("normal") or "",
-        ))
+        rows.append(
+            (
+                name,
+                card["oracle_id"],
+                idx,
+                face.get("mana_cost") or "",
+                face.get("type_line") or "",
+                face.get("oracle_text") or "",
+                img.get("normal") or img.get("large") or "",
+                img.get("small") or img.get("normal") or "",
+            )
+        )
     return rows
 
 
@@ -163,9 +170,7 @@ class CardIndex:
 
     @staticmethod
     def _flush(conn: sqlite3.Connection, rows: list[tuple]) -> int:
-        conn.executemany(
-            "INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows
-        )
+        conn.executemany("INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         # FTS rowid tracks cards.rowid via name; keep it simple: reinsert names.
         conn.executemany(
             "INSERT INTO cards_fts(rowid, name, type_line, oracle_text) "
@@ -209,9 +214,7 @@ class CardIndex:
     def get(self, name: str) -> dict | None:
         """Card by exact name; a face name (split half, MDFC/transform back face,
         adventure) resolves to its card with that face's text and image."""
-        row = self.conn.execute(
-            "SELECT * FROM cards WHERE name = ? COLLATE NOCASE LIMIT 1", (name,)
-        ).fetchone()
+        row = self.conn.execute("SELECT * FROM cards WHERE name = ? COLLATE NOCASE LIMIT 1", (name,)).fetchone()
         if row:
             return self._to_dict(row)
         face = self.conn.execute(

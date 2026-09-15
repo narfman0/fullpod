@@ -58,11 +58,17 @@ class TableStore:
 
     def by_code(self, code: str) -> dict | None:
         code = code.strip().upper()
-        return next((t for t in self.store.list(COLLECTION) if t.get("code") == code and t.get("status") != "done"), None)
+        return next(
+            (t for t in self.store.list(COLLECTION) if t.get("code") == code and t.get("status") != "done"), None
+        )
 
     def open_for(self, person_id: str) -> list[dict]:
         """Tables this person sits at that haven't finished (lobby "your tables")."""
-        return [t for t in self.store.list(COLLECTION) if t.get("status") != "done" and any(s.get("person") == person_id for s in t["seats"])]
+        return [
+            t
+            for t in self.store.list(COLLECTION)
+            if t.get("status") != "done" and any(s.get("person") == person_id for s in t["seats"])
+        ]
 
     # ---- mutations (each persists + fans out) ----
     def _save(self, t: dict) -> dict:
@@ -83,7 +89,16 @@ class TableStore:
             "created": time.time(),
             "status": "open",  # open | starting | playing | done
             "size": seats,
-            "seats": [{"seat": "P1", "kind": "human", "person": host, "name": host_name or "Host", "deck": None, "ready": False}],
+            "seats": [
+                {
+                    "seat": "P1",
+                    "kind": "human",
+                    "person": host,
+                    "name": host_name or "Host",
+                    "deck": None,
+                    "ready": False,
+                }
+            ],
             "game_id": None,
         }
         return self._save(t)
@@ -94,7 +109,16 @@ class TableStore:
         assert t["status"] == "open", "the game already started"
         assert len(t["seats"]) < t["size"], "table is full"
         n = len(t["seats"]) + 1
-        t["seats"].append({"seat": f"P{n}", "kind": "human", "person": person, "name": name or f"Player {n}", "deck": None, "ready": False})
+        t["seats"].append(
+            {
+                "seat": f"P{n}",
+                "kind": "human",
+                "person": person,
+                "name": name or f"Player {n}",
+                "deck": None,
+                "ready": False,
+            }
+        )
         return self._save(t)
 
     def leave(self, t: dict, person: str) -> dict:
@@ -127,7 +151,16 @@ class TableStore:
         assert t["status"] == "open", "the game already started"
         assert len(t["seats"]) < t["size"], "table is full"
         n = len(t["seats"]) + 1
-        t["seats"].append({"seat": f"P{n}", "kind": "cpu" if cpu else "ai", "person": None, "name": "XMage AI" if cpu else "LLM pilot", "deck": deck, "ready": True})
+        t["seats"].append(
+            {
+                "seat": f"P{n}",
+                "kind": "cpu" if cpu else "ai",
+                "person": None,
+                "name": "XMage AI" if cpu else "LLM pilot",
+                "deck": deck,
+                "ready": True,
+            }
+        )
         return self._save(t)
 
     def remove_seat(self, t: dict, host: str, seat_id: str) -> dict:

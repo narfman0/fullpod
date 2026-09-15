@@ -43,14 +43,19 @@ def price_for(model: str) -> tuple[float, float] | None:
     return None
 
 
-def estimate_usd(model: str, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0) -> float | None:
+def estimate_usd(
+    model: str, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0
+) -> float | None:
     """USD for one call; input_tokens is the UNCACHED remainder. None if the model is unpriced."""
     price = price_for(model)
     if price is None:
         return None
     inp, out = price
     return (
-        input_tokens * inp + cache_read * inp * CACHE_READ_MULT + cache_write * inp * CACHE_WRITE_MULT + output_tokens * out
+        input_tokens * inp
+        + cache_read * inp * CACHE_READ_MULT
+        + cache_write * inp * CACHE_WRITE_MULT
+        + output_tokens * out
     ) / 1_000_000
 
 

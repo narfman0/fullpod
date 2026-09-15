@@ -300,13 +300,24 @@ class DeckStore:
         for data in self.store.list(COLLECTION):
             if user_id is not None and (data.get("user_id") or "owner") != user_id:
                 continue
-            row = {"deck_id": data["deck_id"], "name": data["name"], "card_count": data.get("card_count", 0), "commanders": data.get("commanders", [])}
+            row = {
+                "deck_id": data["deck_id"],
+                "name": data["name"],
+                "card_count": data.get("card_count", 0),
+                "commanders": data.get("commanders", []),
+            }
             if index is not None:
                 stamp = float(data.get("updated") or 0)
                 cached = self._analysis.get(data["deck_id"])
                 if cached is None or cached[0] != stamp:
                     v = validate(Deck.from_dict(data), index)
-                    cached = (stamp, {"colors": "".join(c for c in "WUBRG" if c in v["color_identity"]), "bracket": v["bracket"]["bracket"]})
+                    cached = (
+                        stamp,
+                        {
+                            "colors": "".join(c for c in "WUBRG" if c in v["color_identity"]),
+                            "bracket": v["bracket"]["bracket"],
+                        },
+                    )
                     self._analysis[data["deck_id"]] = cached
                 row.update(cached[1])
             out.append(row)

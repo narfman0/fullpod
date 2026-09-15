@@ -94,7 +94,6 @@ def test_incoming_attackers_in_summary():
 # ---- on-board interaction: refs, kinds, auto-pass ----
 
 
-
 def test_priority_choices_carry_card_refs():
     result = {
         "action_type": "GAME_SELECT",
@@ -102,7 +101,13 @@ def test_priority_choices_carry_card_refs():
         "choices": [
             {"index": 0, "id": "p3", "name": "Lightning Bolt", "action": "cast", "mana_cost": "{R}"},
             {"index": 1, "id": "p7", "name": "Mountain", "action": "land"},
-            {"index": 2, "id": "p2", "name": "Sol Ring", "action": "activate", "playable_abilities": ["{T}: Add {C}{C}"]},
+            {
+                "index": 2,
+                "id": "p2",
+                "name": "Sol Ring",
+                "action": "activate",
+                "playable_abilities": ["{T}: Add {C}{C}"],
+            },
         ],
     }
     opts = options_for(result)
@@ -189,7 +194,11 @@ def test_kinds_for_button_decisions():
 
 
 def test_empty_priority_window_is_auto_passable():
-    empty = {"action_type": "GAME_SELECT", "response_type": "boolean", "message": "Play instants and activated abilities?"}
+    empty = {
+        "action_type": "GAME_SELECT",
+        "response_type": "boolean",
+        "message": "Play instants and activated abilities?",
+    }
     assert is_empty_priority_window(empty)
     # Anything with a real choice, a combat step, or a question is NOT auto-passed.
     assert not is_empty_priority_window({**empty, "choices": [{"index": 0, "id": "p1", "name": "Bolt"}]})
@@ -210,11 +219,12 @@ def test_blockers_round_trip_and_labels():
 # ---- stops: routine priority windows are auto-passed ----
 
 
-
-
 def test_parse_context_shapes():
     assert parse_context("T3 Precombat Main/Precombat Main (You-1a2b) YOUR_MAIN") == {
-        "turn": 3, "phase": "Precombat Main", "step": "Precombat Main", "active": "You-1a2b",
+        "turn": 3,
+        "phase": "Precombat Main",
+        "step": "Precombat Main",
+        "active": "You-1a2b",
     }
     assert parse_context("T4 Combat/Declare Attackers (AI-1a2b)")["step"] == "Declare Attackers"
     assert parse_context("T1 ()") == {"turn": 1, "phase": "", "step": "", "active": ""}
@@ -234,17 +244,23 @@ def _priority(step: str, active: str, **extra) -> dict:
 
 def test_your_turn_stops_at_mains_and_blocks_only():
     me = "You-1"
+    # Phases in turn order.
+    # fmt: off
     asks = {s for s in ("Upkeep", "Draw", "Precombat Main", "Begin Combat", "Declare Attackers", "Declare Blockers",
                         "Combat Damage", "End Combat", "Postcombat Main", "End Turn", "Cleanup")
             if not should_auto_pass(_priority(s, me), me)}
+    # fmt: on
     assert asks == {"Precombat Main", "Postcombat Main", "Declare Blockers"}
 
 
 def test_their_turn_stops_at_attackers_and_end_only():
     me = "You-1"
+    # Phases in turn order.
+    # fmt: off
     asks = {s for s in ("Upkeep", "Draw", "Precombat Main", "Begin Combat", "Declare Attackers", "Declare Blockers",
                         "Combat Damage", "End Combat", "Postcombat Main", "End Turn", "Cleanup")
             if not should_auto_pass(_priority(s, "AI-1"), me)}
+    # fmt: on
     assert asks == {"Declare Attackers", "End Turn"}
 
 
@@ -253,17 +269,21 @@ def test_never_auto_pass_with_stack_full_control_or_non_priority():
     assert not should_auto_pass(_priority("Upkeep", "AI-1", stack=[{"name": "Wrath of God"}]), me)
     assert not should_auto_pass(_priority("Upkeep", "AI-1"), me, full_control=True)
     assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "combat_phase": "declare_blockers"}, me)
-    assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "action_type": "GAME_TARGET", "response_type": "index"}, me)
+    assert not should_auto_pass(
+        {**_priority("Upkeep", "AI-1"), "action_type": "GAME_TARGET", "response_type": "index"}, me
+    )
     assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "context": None}, me)
 
 
 def test_unassigned_blocks_diffs_requested_pairs_against_combat():
     from fullpod_server.bridge_protocol import unassigned_blocks
 
-    result = {"combat": [
-        {"attackers": [{"id": "p1", "name": "Bird"}], "blockers": [{"id": "p5", "name": "Elf"}]},
-        {"attackers": [{"id": "p2", "name": "Bear"}]},
-    ]}
+    result = {
+        "combat": [
+            {"attackers": [{"id": "p1", "name": "Bird"}], "blockers": [{"id": "p5", "name": "Elf"}]},
+            {"attackers": [{"id": "p2", "name": "Bear"}]},
+        ]
+    }
     # p5 blocks p1 (kept); p6 wanted to block p2 but the engine dropped it
     assert unassigned_blocks("blk:p5:p1,p6:p2", result) == [("p6", "p2")]
     assert unassigned_blocks("blk:p5:p1", result) == []

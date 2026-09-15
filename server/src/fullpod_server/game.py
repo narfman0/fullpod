@@ -73,7 +73,9 @@ class Game:
         gone_since = asyncio.get_running_loop().time()
         if not self.solo:
             await asyncio.sleep(grace)
-            await self.stream.append("engine.message", {"text": f"{label} lost connection — passing for them until they're back"})
+            await self.stream.append(
+                "engine.message", {"text": f"{label} lost connection — passing for them until they're back"}
+            )
         try:
             while self.task is not None and not self.task.done():
                 if not self.solo:
@@ -81,7 +83,11 @@ class Game:
                         choice = self.router.safe_default(rid)
                         if choice is not None:
                             self.router.answer(rid, choice, seat=seat)
-                if self.everyone_gone() and asyncio.get_running_loop().time() - gone_since > self.abandon_after and self.on_abandoned is not None:
+                if (
+                    self.everyone_gone()
+                    and asyncio.get_running_loop().time() - gone_since > self.abandon_after
+                    and self.on_abandoned is not None
+                ):
                     logger.info("game %s abandoned by every human seat; aborting", self.game_id)
                     self.abandon_task = asyncio.create_task(self.on_abandoned())  # type: ignore[operator]
                     return
@@ -142,20 +148,27 @@ class GameRegistry:
         stream = EventStream(jsonl_path=game_dir / "events.jsonl")
         router = DecisionRouter(stream=stream)
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
-        game.seat_people_map = {"You": host_person, **{f"P{i}": g.get("person") for i, g in enumerate(guests or [], start=2)}}
+        game.seat_people_map = {
+            "You": host_person,
+            **{f"P{i}": g.get("person") for i, g in enumerate(guests or [], start=2)},
+        }
         game.human_seats = list(game.seat_people_map)
         game.abandon_after = self.abandon_after if len(game.human_seats) > 1 else self.abandon_after_solo
         game.on_abandoned = lambda: self.abort(game_id, reason="Abandoned — everyone left the table")
 
         if self.driver_factory is not None:
-            driver = self.driver_factory(stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=list(guests or []))  # type: ignore[operator]
+            driver = self.driver_factory(
+                stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=list(guests or [])
+            )  # type: ignore[operator]
         else:
             from fullpod_server.xmage_game import XMageGame
 
             assert self.xmage_server is not None, "shared XMage server not started"
             assert self.xmage_server.running, "shared XMage server is not running"  # type: ignore[attr-defined]
             driver = XMageGame(
-                stream, router, game_dir,
+                stream,
+                router,
+                game_dir,
                 server_host=self.xmage_server.host,  # type: ignore[attr-defined]
                 server_port=self.xmage_server.port,  # type: ignore[attr-defined]
                 human_deck_dck=human_deck_dck,
@@ -191,6 +204,7 @@ class GameRegistry:
 
     async def shutdown_all(self, timeout: float = 20.0) -> None:
         """Bounded: a wedged driver must not hold the process past the host's kill grace."""
+
         async def _all() -> None:
             for game_id in list(self.games):
                 await self.abort(game_id, reason="Server shut down (dev restart) — start a new game")

@@ -8,29 +8,47 @@ from fullpod_server.card_data import CardIndex
 
 CARDS = [
     {
-        "oracle_id": "o-sol-ring", "name": "Sol Ring", "layout": "normal",
-        "mana_cost": "{1}", "cmc": 1, "type_line": "Artifact",
-        "oracle_text": "{T}: Add {C}{C}.", "color_identity": [],
+        "oracle_id": "o-sol-ring",
+        "name": "Sol Ring",
+        "layout": "normal",
+        "mana_cost": "{1}",
+        "cmc": 1,
+        "type_line": "Artifact",
+        "oracle_text": "{T}: Add {C}{C}.",
+        "color_identity": [],
         "legalities": {"commander": "legal"},
         "image_uris": {"normal": "https://img/solring.jpg", "small": "https://img/solring_s.jpg"},
     },
     {
-        "oracle_id": "o-bolt", "name": "Lightning Bolt", "layout": "normal",
-        "mana_cost": "{R}", "cmc": 1, "type_line": "Instant",
+        "oracle_id": "o-bolt",
+        "name": "Lightning Bolt",
+        "layout": "normal",
+        "mana_cost": "{R}",
+        "cmc": 1,
+        "type_line": "Instant",
         "oracle_text": "Lightning Bolt deals 3 damage to any target.",
-        "color_identity": ["R"], "legalities": {"commander": "legal"},
+        "color_identity": ["R"],
+        "legalities": {"commander": "legal"},
         "image_uris": {"normal": "https://img/bolt.jpg", "small": "https://img/bolt_s.jpg"},
     },
     {
-        "oracle_id": "o-derevi", "name": "Derevi, Empyrial Tactician", "layout": "normal",
-        "mana_cost": "{1}{G}{W}{U}", "cmc": 4, "type_line": "Legendary Creature — Bird Wizard",
-        "oracle_text": "Flying.", "color_identity": ["G", "U", "W"],
+        "oracle_id": "o-derevi",
+        "name": "Derevi, Empyrial Tactician",
+        "layout": "normal",
+        "mana_cost": "{1}{G}{W}{U}",
+        "cmc": 4,
+        "type_line": "Legendary Creature — Bird Wizard",
+        "oracle_text": "Flying.",
+        "color_identity": ["G", "U", "W"],
         "legalities": {"commander": "legal"},
         "image_uris": {"normal": "https://img/derevi.jpg", "small": "https://img/derevi_s.jpg"},
     },
     {  # tokens must be skipped
-        "oracle_id": "o-token", "name": "Goblin", "layout": "token",
-        "type_line": "Token Creature — Goblin", "legalities": {"commander": "not_legal"},
+        "oracle_id": "o-token",
+        "name": "Goblin",
+        "layout": "token",
+        "type_line": "Token Creature — Goblin",
+        "legalities": {"commander": "not_legal"},
     },
 ]
 
@@ -92,8 +110,16 @@ def test_concurrent_lookups_from_many_threads_are_consistent(tmp_path):
     from fullpod_server.card_data import CardIndex
 
     cards = [
-        {"oracle_id": f"o{i}", "name": f"Card {i}", "layout": "normal", "cmc": 1, "type_line": "Instant",
-         "color_identity": ["R"], "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}}
+        {
+            "oracle_id": f"o{i}",
+            "name": f"Card {i}",
+            "layout": "normal",
+            "cmc": 1,
+            "type_line": "Instant",
+            "color_identity": ["R"],
+            "legalities": {"commander": "legal"},
+            "image_uris": {"normal": "x"},
+        }
         for i in range(200)
     ]
     oracle = tmp_path / "o.jsonl"
@@ -119,18 +145,55 @@ def test_face_names_resolve_to_their_card(tmp_path):
     from fullpod_server.card_data import CardIndex
 
     cards = [
-        {"oracle_id": "mdfc", "name": "Clearwater Pathway // Murkwater Pathway", "layout": "modal_dfc", "cmc": 0,
-         "type_line": "Land // Land", "color_identity": ["U", "B"], "legalities": {"commander": "legal"},
-         "card_faces": [
-             {"name": "Clearwater Pathway", "mana_cost": "", "type_line": "Land", "oracle_text": "{T}: Add {U}.", "image_uris": {"normal": "front.jpg", "small": "front-s.jpg"}},
-             {"name": "Murkwater Pathway", "mana_cost": "", "type_line": "Land", "oracle_text": "{T}: Add {B}.", "image_uris": {"normal": "back.jpg", "small": "back-s.jpg"}},
-         ]},
-        {"oracle_id": "split", "name": "Fire // Ice", "layout": "split", "cmc": 4, "type_line": "Instant // Instant",
-         "color_identity": ["U", "R"], "legalities": {"commander": "legal"}, "image_uris": {"normal": "fireice.jpg", "small": "fireice-s.jpg"},
-         "card_faces": [
-             {"name": "Fire", "mana_cost": "{1}{R}", "type_line": "Instant", "oracle_text": "Fire deals 2 damage divided."},
-             {"name": "Ice", "mana_cost": "{1}{U}", "type_line": "Instant", "oracle_text": "Tap target permanent. Draw a card."},
-         ]},
+        {
+            "oracle_id": "mdfc",
+            "name": "Clearwater Pathway // Murkwater Pathway",
+            "layout": "modal_dfc",
+            "cmc": 0,
+            "type_line": "Land // Land",
+            "color_identity": ["U", "B"],
+            "legalities": {"commander": "legal"},
+            "card_faces": [
+                {
+                    "name": "Clearwater Pathway",
+                    "mana_cost": "",
+                    "type_line": "Land",
+                    "oracle_text": "{T}: Add {U}.",
+                    "image_uris": {"normal": "front.jpg", "small": "front-s.jpg"},
+                },
+                {
+                    "name": "Murkwater Pathway",
+                    "mana_cost": "",
+                    "type_line": "Land",
+                    "oracle_text": "{T}: Add {B}.",
+                    "image_uris": {"normal": "back.jpg", "small": "back-s.jpg"},
+                },
+            ],
+        },
+        {
+            "oracle_id": "split",
+            "name": "Fire // Ice",
+            "layout": "split",
+            "cmc": 4,
+            "type_line": "Instant // Instant",
+            "color_identity": ["U", "R"],
+            "legalities": {"commander": "legal"},
+            "image_uris": {"normal": "fireice.jpg", "small": "fireice-s.jpg"},
+            "card_faces": [
+                {
+                    "name": "Fire",
+                    "mana_cost": "{1}{R}",
+                    "type_line": "Instant",
+                    "oracle_text": "Fire deals 2 damage divided.",
+                },
+                {
+                    "name": "Ice",
+                    "mana_cost": "{1}{U}",
+                    "type_line": "Instant",
+                    "oracle_text": "Tap target permanent. Draw a card.",
+                },
+            ],
+        },
     ]
     oracle = tmp_path / "o.jsonl"
     oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")

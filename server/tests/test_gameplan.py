@@ -1,6 +1,5 @@
 """Gameplan generation: parsing, hashing, caching, prompt composition. No network."""
 
-
 from fullpod_server.gameplan import (
     GAMEPLAN_VERSION,
     SECTIONS,
@@ -15,7 +14,11 @@ from fullpod_server.storage import SqliteStore
 
 CARDS = {
     "Sol Ring": {"mana_cost": "{1}", "type_line": "Artifact", "oracle_text": "{T}: Add {C}{C}."},
-    "Demonic Tutor": {"mana_cost": "{1}{B}", "type_line": "Sorcery", "oracle_text": "Search your library for a card, put it into your hand, then shuffle."},
+    "Demonic Tutor": {
+        "mana_cost": "{1}{B}",
+        "type_line": "Sorcery",
+        "oracle_text": "Search your library for a card, put it into your hand, then shuffle.",
+    },
 }
 lookup = CARDS.get
 
@@ -23,7 +26,14 @@ GOOD_PLAN = "\n".join(f"## {s}\ntext" for s in SECTIONS)
 
 
 def test_entries_from_dck_lines():
-    lines = ["NAME: X", "1 [C13:67] Wonder", "2 [M20:1] Plains", "SB: 1 [C13:100] Derevi, Empyrial Tactician", "", "# c"]
+    lines = [
+        "NAME: X",
+        "1 [C13:67] Wonder",
+        "2 [M20:1] Plains",
+        "SB: 1 [C13:100] Derevi, Empyrial Tactician",
+        "",
+        "# c",
+    ]
     assert entries_from_dck(lines) == [(1, "Wonder"), (2, "Plains"), (1, "Derevi, Empyrial Tactician")]
     assert entries_from_dck(["1 Sol Ring"]) == [(1, "Sol Ring")]
 
@@ -58,9 +68,13 @@ def test_get_or_generate_caches_by_hash(tmp_path):
         return GOOD_PLAN
 
     entries = [(1, "Sol Ring"), (1, "Demonic Tutor")]
-    first = get_or_generate("D", entries, lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate)
+    first = get_or_generate(
+        "D", entries, lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate
+    )
     assert first["cached"] is False and first["plan"] == GOOD_PLAN
-    second = get_or_generate("D", list(reversed(entries)), lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate)
+    second = get_or_generate(
+        "D", list(reversed(entries)), lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate
+    )
     assert second["cached"] is True and second["hash"] == first["hash"]
     assert len(calls) == 1
     stored = SqliteStore(tmp_path / "db.sqlite3").get("gameplans", first["hash"])
@@ -75,7 +89,9 @@ def test_get_or_generate_retries_once_when_sections_missing(tmp_path):
         prompts.append(user)
         return next(answers)
 
-    result = get_or_generate("D", [(1, "Sol Ring")], lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate)
+    result = get_or_generate(
+        "D", [(1, "Sol Ring")], lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate
+    )
     assert result["plan"] == GOOD_PLAN
     assert len(prompts) == 2 and "omitted these headings" in prompts[1]
 

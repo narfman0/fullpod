@@ -174,7 +174,9 @@ def test_dropped_seat_is_auto_answered_after_grace(tmp_path, monkeypatch):
             time.sleep(0.05)
         taken = next(e for e in game.stream.snapshot() if e.type == "decision.taken")
         assert taken.data["request_id"] == req["data"]["request_id"]
-        assert any("lost connection" in str(e.data.get("text")) for e in game.stream.snapshot() if e.type == "engine.message")
+        assert any(
+            "lost connection" in str(e.data.get("text")) for e in game.stream.snapshot() if e.type == "engine.message"
+        )
         # Reconnecting cancels the watcher.
         with client.websocket_connect(f"/ws/games/{game_id}?since=0") as ws:
             _recv_until(ws, "decision.taken", limit=200)
@@ -228,7 +230,9 @@ def test_abandoned_game_is_aborted(tmp_path, monkeypatch):
                 break
             time.sleep(0.05)
         assert app.state.registry.get(game_id) is None
-        assert any(e.type == "game.finished" and "Abandoned" in str(e.data.get("result")) for e in game.stream.snapshot())
+        assert any(
+            e.type == "game.finished" and "Abandoned" in str(e.data.get("result")) for e in game.stream.snapshot()
+        )
 
 
 def test_solo_game_pauses_instead_of_auto_passing(tmp_path, monkeypatch):

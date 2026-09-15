@@ -81,7 +81,9 @@ def _card_line(name: str, count: int, card: dict | None) -> str:
     return f"{head}: {text}" if text else head
 
 
-def build_prompt(deck_name: str, entries: list[tuple[int, str]], lookup: Callable[[str], dict | None]) -> tuple[str, str]:
+def build_prompt(
+    deck_name: str, entries: list[tuple[int, str]], lookup: Callable[[str], dict | None]
+) -> tuple[str, str]:
     """(system, user) messages for the plan generator."""
     lines = [_card_line(name, count, lookup(name)) for count, name in entries]
     system = (
@@ -158,7 +160,9 @@ def get_or_generate(
     missing = validate_plan(plan)
     if missing:
         # One retry with the omission spelled out; then take what we got.
-        plan = generate(system, user + "\n\nYour previous answer omitted these headings: " + ", ".join(missing), api_key)
+        plan = generate(
+            system, user + "\n\nYour previous answer omitted these headings: " + ", ".join(missing), api_key
+        )
     data = {
         "version": GAMEPLAN_VERSION,
         "hash": h,
@@ -213,7 +217,9 @@ def main(argv: list[str]) -> int:
         deck = json.loads(Path(arg).read_text())
         entries = entries_from_dck(deck["cards"])
         result = get_or_generate(deck["name"], entries, index.get, api_key)
-        print(f"{'cached ' if result['cached'] else 'generated'} {result['hash']}  {deck['name']}  ({len(result['plan'])} chars)")
+        print(
+            f"{'cached ' if result['cached'] else 'generated'} {result['hash']}  {deck['name']}  ({len(result['plan'])} chars)"
+        )
     return 0
 
 

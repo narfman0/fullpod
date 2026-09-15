@@ -7,11 +7,27 @@ from helpers import make_app, sign_in
 from starlette.testclient import TestClient
 
 CARDS = [
-    {"oracle_id": "o1", "name": "Sol Ring", "layout": "normal", "cmc": 1, "type_line": "Artifact",
-     "color_identity": [], "legalities": {"commander": "legal"}, "image_uris": {"normal": "img/sol"}},
-    {"oracle_id": "o2", "name": "Lightning Bolt", "layout": "normal", "cmc": 1, "type_line": "Instant",
-     "oracle_text": "deal 3 damage", "color_identity": ["R"],
-     "legalities": {"commander": "legal"}, "image_uris": {"normal": "img/bolt"}},
+    {
+        "oracle_id": "o1",
+        "name": "Sol Ring",
+        "layout": "normal",
+        "cmc": 1,
+        "type_line": "Artifact",
+        "color_identity": [],
+        "legalities": {"commander": "legal"},
+        "image_uris": {"normal": "img/sol"},
+    },
+    {
+        "oracle_id": "o2",
+        "name": "Lightning Bolt",
+        "layout": "normal",
+        "cmc": 1,
+        "type_line": "Instant",
+        "oracle_text": "deal 3 damage",
+        "color_identity": ["R"],
+        "legalities": {"commander": "legal"},
+        "image_uris": {"normal": "img/bolt"},
+    },
 ]
 
 
@@ -100,10 +116,12 @@ def test_healthz_is_liveness_not_engine_readiness(tmp_path, monkeypatch):
     reg = app.state.registry
 
     class _Pool:
-        def __init__(self, ready): self.ready = ready
+        def __init__(self, ready):
+            self.ready = ready
 
     class _Server:
-        def __init__(self, running, ready): self.running, self.pool = running, _Pool(ready)
+        def __init__(self, running, ready):
+            self.running, self.pool = running, _Pool(ready)
 
     try:
         reg.xmage_server = _Server(running=True, ready=False)
@@ -147,8 +165,14 @@ def test_game_events_and_history_delete(client):
 
 
 def test_parse_deck_text_round_trip(client):
-    r = client.post("/api/decks/parse", json={"text": "2 Sol Ring (CMM) 391\n1 Lightning Bolt\n1 Nope Card\n\n1 Sol Ring"}).json()
-    assert [(c["name"], c["count"]) for c in r["mainboard"]] == [("Sol Ring", 2), ("Lightning Bolt", 1), ("Nope Card", 1)]
+    r = client.post(
+        "/api/decks/parse", json={"text": "2 Sol Ring (CMM) 391\n1 Lightning Bolt\n1 Nope Card\n\n1 Sol Ring"}
+    ).json()
+    assert [(c["name"], c["count"]) for c in r["mainboard"]] == [
+        ("Sol Ring", 2),
+        ("Lightning Bolt", 1),
+        ("Nope Card", 1),
+    ]
     assert r["mainboard"][0]["set_code"] == "CMM" and r["mainboard"][0]["collector_number"] == "391"
     assert r["commanders"] == ["Sol Ring"] and r["unknown"] == ["Nope Card"]
 

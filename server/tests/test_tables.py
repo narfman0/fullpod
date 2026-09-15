@@ -10,8 +10,16 @@ from fullpod_server.storage import SqliteStore
 from fullpod_server.tables import TableStore, public_view
 
 CARDS = [
-    {"oracle_id": "o1", "name": "Sol Ring", "layout": "normal", "cmc": 1, "type_line": "Artifact",
-     "color_identity": [], "legalities": {"commander": "legal"}, "image_uris": {"normal": "img/sol"}},
+    {
+        "oracle_id": "o1",
+        "name": "Sol Ring",
+        "layout": "normal",
+        "cmc": 1,
+        "type_line": "Artifact",
+        "color_identity": [],
+        "legalities": {"commander": "legal"},
+        "image_uris": {"normal": "img/sol"},
+    },
 ]
 
 

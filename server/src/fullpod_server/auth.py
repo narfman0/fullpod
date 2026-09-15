@@ -248,7 +248,11 @@ class MagicLinks:
             self.store.append(REQUESTS_LOG, {"email": email, "ip": ip, "ts": time.time()})
             return {"ok": True}
         raw = secrets.token_urlsafe(32)
-        self.store.put(AUTH, f"token:{_h(raw)}", {"email": email, "expires": time.time() + TOKEN_MINUTES * 60, "used": False, "created": time.time()})
+        self.store.put(
+            AUTH,
+            f"token:{_h(raw)}",
+            {"email": email, "expires": time.time() + TOKEN_MINUTES * 60, "used": False, "created": time.time()},
+        )
         link = f"{public_url.rstrip('/')}/auth/verify?token={raw}"
         self.sender.send(email, link)
         return {"ok": True, "sent": self.sender.kind}

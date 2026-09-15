@@ -23,10 +23,20 @@ from fullpod_server.gameplan import SECTIONS
 
 def _card(name, type_line, ci, rank, *, cost="{1}", text="", gc=False, legal="legal"):
     return {
-        "oracle_id": f"o-{name}", "name": name, "layout": "normal", "cmc": 1, "type_line": type_line,
-        "oracle_text": text, "mana_cost": cost, "color_identity": ci, "edhrec_rank": rank,
-        "game_changer": gc, "legalities": {"commander": legal}, "image_uris": {"normal": "img"},
-        "set": "tst", "collector_number": str(rank),
+        "oracle_id": f"o-{name}",
+        "name": name,
+        "layout": "normal",
+        "cmc": 1,
+        "type_line": type_line,
+        "oracle_text": text,
+        "mana_cost": cost,
+        "color_identity": ci,
+        "edhrec_rank": rank,
+        "game_changer": gc,
+        "legalities": {"commander": legal},
+        "image_uris": {"normal": "img"},
+        "set": "tst",
+        "collector_number": str(rank),
     }
 
 
@@ -35,20 +45,57 @@ def _cards():
         _card("Meren of Clan Nel Toth", "Legendary Creature — Human Shaman", ["B", "G"], 50, cost="{2}{B}{G}"),
         _card("Krenko, Mob Boss", "Legendary Creature — Goblin Warrior", ["R"], 60, cost="{2}{R}{R}"),
         _card("Sol Ring", "Artifact", [], 1, text="{T}: Add {C}{C}."),
-        _card("Demonic Tutor", "Sorcery", ["B"], 5, cost="{1}{B}", text="Search your library for a card, put it into your hand, then shuffle.", gc=True),
+        _card(
+            "Demonic Tutor",
+            "Sorcery",
+            ["B"],
+            5,
+            cost="{1}{B}",
+            text="Search your library for a card, put it into your hand, then shuffle.",
+            gc=True,
+        ),
         _card("Rhystic Study", "Enchantment", ["U"], 6, cost="{2}{U}", gc=True),
         _card("Armageddon", "Sorcery", ["W"], 400, cost="{3}{W}", text="Destroy all lands."),
-        _card("Time Warp", "Sorcery", ["U"], 300, cost="{3}{U}{U}", text="Target player takes an extra turn after this one."),
-        _card("Command Tower", "Land", [], 2, cost="", text="{T}: Add one mana of any color in your commander's color identity."),
+        _card(
+            "Time Warp",
+            "Sorcery",
+            ["U"],
+            300,
+            cost="{3}{U}{U}",
+            text="Target player takes an extra turn after this one.",
+        ),
+        _card(
+            "Command Tower",
+            "Land",
+            [],
+            2,
+            cost="",
+            text="{T}: Add one mana of any color in your commander's color identity.",
+        ),
         _card("Swamp", "Basic Land — Swamp", ["B"], 9999, cost=""),
         _card("Forest", "Basic Land — Forest", ["G"], 9999, cost=""),
-        _card("Rampant Growth", "Sorcery", ["G"], 30, cost="{1}{G}", text="Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."),
+        _card(
+            "Rampant Growth",
+            "Sorcery",
+            ["G"],
+            30,
+            cost="{1}{G}",
+            text="Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
+        ),
         _card("Illegal Card", "Sorcery", ["B"], 3, legal="not_legal"),
     ]
     # Bulk filler in B/G so a 63-card nonland pool exists.
     for i in range(90):
         col = ["B", "G", "B", "G"][i % 4]
-        cards.append(_card(f"Filler {i}", "Creature — Beast", [col], 100 + i, cost=f"{{{col}}}{{{col}}}" if i % 3 else f"{{2}}{{{col}}}"))
+        cards.append(
+            _card(
+                f"Filler {i}",
+                "Creature — Beast",
+                [col],
+                100 + i,
+                cost=f"{{{col}}}{{{col}}}" if i % 3 else f"{{2}}{{{col}}}",
+            )
+        )
     for i in range(6):
         cards.append(_card(f"Utility Land {i}", "Land", [], 200 + i, cost=""))
     return cards
@@ -64,6 +111,7 @@ def index(tmp_path):
 
 
 # ---- brackets ----
+
 
 def test_index_exposes_game_changer_and_rank(index):
     assert index.get("Demonic Tutor")["game_changer"] is True
@@ -102,6 +150,7 @@ def test_allowed_in_bracket(index):
 
 # ---- generation ----
 
+
 def test_candidate_pool_respects_identity_and_bracket(index):
     nonland, lands = candidate_pool(index, {"B", "G"}, 2)
     names = {c["name"] for c in nonland}
@@ -132,7 +181,11 @@ def test_parse_draft_tolerates_fences():
 def test_assemble_drops_hallucinations_fills_and_builds_mana_base(index):
     cmd = index.get("Meren of Clan Nel Toth")
     nonland, lands = candidate_pool(index, {"B", "G"}, 3)
-    draft = {"name": "D", "nonland": ["Sol Ring", "Made Up Card", "Sol Ring", "Filler 3"], "lands": ["Utility Land 0", "Nonexistent Land"]}
+    draft = {
+        "name": "D",
+        "nonland": ["Sol Ring", "Made Up Card", "Sol Ring", "Filler 3"],
+        "lands": ["Utility Land 0", "Nonexistent Land"],
+    }
     entries, info = assemble(cmd, draft, nonland, lands, 3, random.Random(0))
     assert "Made Up Card" in info["dropped"] and "Sol Ring" in info["dropped"]  # the duplicate
     total = sum(c for c, _ in entries)
@@ -143,7 +196,9 @@ def test_assemble_drops_hallucinations_fills_and_builds_mana_base(index):
     basics = {n: c for c, n in entries if n in ("Swamp", "Forest")}
     assert sum(basics.values()) == LAND_TARGET - len(info["utility_lands"])
     assert set(basics) == {"Swamp", "Forest"}
-    nonland_count = sum(c for c, n in entries if n not in basics and n not in info["utility_lands"] and n != cmd["name"])
+    nonland_count = sum(
+        c for c, n in entries if n not in basics and n not in info["utility_lands"] and n != cmd["name"]
+    )
     assert nonland_count == NONLAND_TARGET
     # bracket 3 tops up to its game-changer target (pool has one in B/G)
     assert info["game_changers"] == ["Demonic Tutor"]
@@ -152,7 +207,9 @@ def test_assemble_drops_hallucinations_fills_and_builds_mana_base(index):
 def test_command_tower_skipped_in_mono_colour(index):
     cmd = index.get("Krenko, Mob Boss")
     nonland, lands = candidate_pool(index, {"R"}, 2)
-    entries, info = assemble(cmd, {"name": "D", "nonland": ["Sol Ring"], "lands": ["Command Tower"]}, nonland, lands, 2, random.Random(0))
+    entries, info = assemble(
+        cmd, {"name": "D", "nonland": ["Sol Ring"], "lands": ["Command Tower"]}, nonland, lands, 2, random.Random(0)
+    )
     assert "Command Tower" in info["dropped"] and "Command Tower" not in [n for _, n in entries]
     assert sum(c for c, n in entries if n == "Mountain") == LAND_TARGET
 
@@ -172,7 +229,14 @@ GOOD_PLAN = "\n".join(f"## {s}\ntext" for s in SECTIONS)
 def test_generate_ai_deck_persists_record_with_plan(index, tmp_path):
     def fake_draft(system, user, key):
         assert "Meren of Clan Nel Toth" in user and "bracket 2" in system
-        return json.dumps({"name": "Graveyard Grinders", "archetype": "aristocrats", "nonland": ["Sol Ring", "Filler 2"], "lands": ["Utility Land 1"]})
+        return json.dumps(
+            {
+                "name": "Graveyard Grinders",
+                "archetype": "aristocrats",
+                "nonland": ["Sol Ring", "Filler 2"],
+                "lands": ["Utility Land 1"],
+            }
+        )
 
     def fake_plan(system, user, key):
         return GOOD_PLAN
@@ -181,8 +245,18 @@ def test_generate_ai_deck_persists_record_with_plan(index, tmp_path):
 
     db = SqliteStore(tmp_path / "db.sqlite3")
     store = AIDeckStore(db)
-    rec = generate_ai_deck(index, 2, api_key="k", commander="Meren of Clan Nel Toth", rng=random.Random(0),
-                           generate=fake_draft, plan_generate=fake_plan, store=store, engine_cards=False, plan_store=db)
+    rec = generate_ai_deck(
+        index,
+        2,
+        api_key="k",
+        commander="Meren of Clan Nel Toth",
+        rng=random.Random(0),
+        generate=fake_draft,
+        plan_generate=fake_plan,
+        store=store,
+        engine_cards=False,
+        plan_store=db,
+    )
     assert rec["name"] == "Graveyard Grinders" and rec["bracket"] == 2 and rec["colors"] == "BG"
     assert sum(c["count"] for c in rec["cards"]) == 100
     assert rec["estimate"]["bracket"] <= 2 and rec["gameplan_hash"]
@@ -198,7 +272,9 @@ def test_generate_ai_deck_persists_record_with_plan(index, tmp_path):
 
 
 def test_pool_and_commander_filtered_by_engine_support(index):
-    impl = frozenset({"Meren of Clan Nel Toth", "Sol Ring", "Command Tower", "Swamp", "Forest"} | {f"Filler {i}" for i in range(80)})
+    impl = frozenset(
+        {"Meren of Clan Nel Toth", "Sol Ring", "Command Tower", "Swamp", "Forest"} | {f"Filler {i}" for i in range(80)}
+    )
     nonland, lands = candidate_pool(index, {"B", "G"}, 3, implemented=impl)
     names = {c["name"] for c in nonland}
     assert "Filler 85" not in names and "Demonic Tutor" not in names and "Sol Ring" in names
@@ -213,7 +289,12 @@ def test_pool_and_commander_filtered_by_engine_support(index):
 def test_game_changer_lands_count_against_the_budget(index, tmp_path):
     # Make a game-changer land visible to the pool.
     import json as _json
-    cards = _cards() + [_card("Ancient Tomb", "Land", [], 4, cost="", text="{T}: Add {C}{C}. Ancient Tomb deals 2 damage to you.", gc=True)]
+
+    cards = _cards() + [
+        _card(
+            "Ancient Tomb", "Land", [], 4, cost="", text="{T}: Add {C}{C}. Ancient Tomb deals 2 damage to you.", gc=True
+        )
+    ]
     oracle = tmp_path / "o2.jsonl"
     oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
     idx = CardIndex(db_path=tmp_path / "c2.sqlite3", oracle_jsonl=oracle)
@@ -222,15 +303,25 @@ def test_game_changer_lands_count_against_the_budget(index, tmp_path):
     nonland, lands = candidate_pool(idx, {"B", "G"}, 3)
     assert "Ancient Tomb" in {c["name"] for c in lands}
     # Bracket 3 allows 3: Demonic Tutor (topped up) + Ancient Tomb fit.
-    entries, info = assemble(cmd, {"name": "D", "nonland": ["Sol Ring"], "lands": ["Ancient Tomb"]}, nonland, lands, 3, random.Random(0))
+    entries, info = assemble(
+        cmd, {"name": "D", "nonland": ["Sol Ring"], "lands": ["Ancient Tomb"]}, nonland, lands, 3, random.Random(0)
+    )
     assert set(info["game_changers"]) == {"Demonic Tutor", "Ancient Tomb"}
     assert estimate_bracket(entries, idx.get)["bracket"] == 3
     # With the budget already spent, a GC land is dropped rather than pushing the deck up a bracket.
     from fullpod_server import brackets
+
     orig = brackets.BRACKET_RULES[3]["max_game_changers"]
     brackets.BRACKET_RULES[3]["max_game_changers"] = 1
     try:
-        entries, info = assemble(cmd, {"name": "D", "nonland": ["Demonic Tutor"], "lands": ["Ancient Tomb"]}, nonland, lands, 3, random.Random(0))
+        entries, info = assemble(
+            cmd,
+            {"name": "D", "nonland": ["Demonic Tutor"], "lands": ["Ancient Tomb"]},
+            nonland,
+            lands,
+            3,
+            random.Random(0),
+        )
     finally:
         brackets.BRACKET_RULES[3]["max_game_changers"] = orig
     assert "Ancient Tomb" in info["dropped"] and info["game_changers"] == ["Demonic Tutor"]
@@ -238,9 +329,22 @@ def test_game_changer_lands_count_against_the_budget(index, tmp_path):
 
 def test_tutor_cap_enforced_for_low_brackets(index, tmp_path):
     import json as _json
-    cards = _cards() + [
-        _card(f"Tutor {i}", "Sorcery", ["B"], 20 + i, cost="{B}", text="Search your library for a card, put it into your hand, then shuffle.") for i in range(5)
-    ] + [_card("Mana Vault", "Artifact", [], 3, cost="{1}", text="{T}: Add {C}{C}{C}.")]
+
+    cards = (
+        _cards()
+        + [
+            _card(
+                f"Tutor {i}",
+                "Sorcery",
+                ["B"],
+                20 + i,
+                cost="{B}",
+                text="Search your library for a card, put it into your hand, then shuffle.",
+            )
+            for i in range(5)
+        ]
+        + [_card("Mana Vault", "Artifact", [], 3, cost="{1}", text="{T}: Add {C}{C}{C}.")]
+    )
     oracle = tmp_path / "o3.jsonl"
     oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
     idx = CardIndex(db_path=tmp_path / "c3.sqlite3", oracle_jsonl=oracle)

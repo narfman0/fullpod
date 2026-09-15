@@ -70,7 +70,12 @@ class ScriptedDemoGame:
         await asyncio.sleep(0.05)
         await self.stream.append(
             "decision.taken",
-            {"request_id": "demo-ai-1", "choice": "yes", "label": "Keep", "rationale": "Three lands and a curve — easy keep."},
+            {
+                "request_id": "demo-ai-1",
+                "choice": "yes",
+                "label": "Keep",
+                "rationale": "Three lands and a curve — easy keep.",
+            },
             seat="Haiku Rival",
         )
 

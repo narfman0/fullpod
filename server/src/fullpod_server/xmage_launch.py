@@ -200,8 +200,16 @@ async def ensure_display(data_dir: Path) -> asyncio.subprocess.Process | None:
     display = f":{200 + os.getpid() % 700}"  # per-server display number
     data_dir.mkdir(parents=True, exist_ok=True)
     proc = await asyncio.create_subprocess_exec(
-        xvfb, display, "-screen", "0", "1920x1080x24", "-nolisten", "tcp",
-        stdout=(data_dir / "xvfb.log").open("ab"), stderr=asyncio.subprocess.STDOUT, start_new_session=True,
+        xvfb,
+        display,
+        "-screen",
+        "0",
+        "1920x1080x24",
+        "-nolisten",
+        "tcp",
+        stdout=(data_dir / "xvfb.log").open("ab"),
+        stderr=asyncio.subprocess.STDOUT,
+        start_new_session=True,
     )
     await asyncio.sleep(0.8)
     os.environ["DISPLAY"] = display
@@ -254,8 +262,12 @@ class XMageServer:
         self._log = (self.data_dir / "xmage-server.log").open("ab")
         logger.info("Starting shared XMage server on port %d", self.port)
         self._proc = await asyncio.create_subprocess_exec(
-            *cmd, cwd=str(MAGE_ROOT / "Mage.Server"), env=_mage_env(),
-            stdout=self._log, stderr=self._log, start_new_session=True,
+            *cmd,
+            cwd=str(MAGE_ROOT / "Mage.Server"),
+            env=_mage_env(),
+            stdout=self._log,
+            stderr=self._log,
+            start_new_session=True,
         )
         await wait_port(self.host, self.port, 300)
         logger.info("Shared XMage server ready on port %d", self.port)
@@ -283,7 +295,6 @@ class XMageServer:
 # the bridge in keepAlive mode joins a table on demand via the join_table MCP
 # tool. Each warm process serves exactly one game; the pool refills itself.
 # ---------------------------------------------------------------------------
-
 
 
 class WarmObserver:
@@ -405,11 +416,17 @@ class WarmPool:
                 "XMAGE_AI_PUPPETEER_DISABLE_WHATS_NEW": "1",
             }
         )
-        cmd = XMageGame._maybe_xvfb(java_cmd("Mage.Client.Observer", "mage.client.observer.ObserverMain", props, max_heap=HEAP_OBSERVER))
+        cmd = XMageGame._maybe_xvfb(
+            java_cmd("Mage.Client.Observer", "mage.client.observer.ObserverMain", props, max_heap=HEAP_OBSERVER)
+        )
         log_path = self.data_dir / f"observer-{tag}.log"
         proc = await asyncio.create_subprocess_exec(
-            *cmd, cwd=str(MAGE_ROOT / "Mage.Client.Observer"), env=env,
-            stdin=asyncio.subprocess.PIPE, stdout=self._log(f"observer-{tag}"), stderr=asyncio.subprocess.STDOUT,
+            *cmd,
+            cwd=str(MAGE_ROOT / "Mage.Client.Observer"),
+            env=env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=self._log(f"observer-{tag}"),
+            stderr=asyncio.subprocess.STDOUT,
             start_new_session=True,
         )
         obs = WarmObserver(proc, health_port, username, log_path)
@@ -432,8 +449,12 @@ class WarmPool:
         cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", props, max_heap=HEAP_BRIDGE)
         log_path = self.data_dir / f"bridge-{tag}.log"
         proc = await asyncio.create_subprocess_exec(
-            *cmd, cwd=str(MAGE_ROOT / "Mage.Client.Bridge"), env=self.env,
-            stdin=asyncio.subprocess.PIPE, stdout=self._log(f"bridge-{tag}"), stderr=asyncio.subprocess.STDOUT,
+            *cmd,
+            cwd=str(MAGE_ROOT / "Mage.Client.Bridge"),
+            env=self.env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=self._log(f"bridge-{tag}"),
+            stderr=asyncio.subprocess.STDOUT,
             start_new_session=True,
         )
         bridge = WarmBridge(proc, mcp_port, username, log_path)

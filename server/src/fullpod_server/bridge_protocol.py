@@ -54,7 +54,9 @@ def summarize_decision(result: dict) -> str:
 
 
 def _choice_label(choice: dict) -> str:
-    label = str(choice.get("name") or choice.get("description") or choice.get("text") or f"option {choice.get('index')}")
+    label = str(
+        choice.get("name") or choice.get("description") or choice.get("text") or f"option {choice.get('index')}"
+    )
     action = choice.get("action")
     cost = choice.get("mana_cost")
     suffix = " · ".join(str(x) for x in (action, cost) if x)

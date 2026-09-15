@@ -51,7 +51,9 @@ def _is_commander_card(card: dict) -> bool:
 def _is_commander_set(code: str) -> bool:
     """Commander-product set codes: OTC, ONC, DSC, LCC, WOC, BLC, BRC, DMC, CLB, CMM, MKC, TDC, NCC, ..."""
     code = code.upper()
-    return code in {"CMM", "CLB", "CMR", "C21", "C20", "C19", "C18", "C17", "C16"} or (len(code) == 3 and code.endswith("C"))
+    return code in {"CMM", "CLB", "CMR", "C21", "C20", "C19", "C18", "C17", "C16"} or (
+        len(code) == 3 and code.endswith("C")
+    )
 
 
 def infer_commander(cards: list[str], lookup) -> str | None:
@@ -143,7 +145,7 @@ class PreconStore:
             colors: set[str] = set()
             if commander and lookup is not None and (card := lookup(commander)):
                 colors = set(card.get("color_identity") or [])
-            elif (m := _SUFFIX_COLORS.search(data.get("name", ""))):
+            elif m := _SUFFIX_COLORS.search(data.get("name", "")):
                 colors = set(m.group(1)) - {"C"}
             elif lookup is not None:
                 for name in _card_names(cards)[:60]:

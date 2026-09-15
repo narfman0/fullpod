@@ -16,15 +16,46 @@ from fullpod_server.decks import (
 from fullpod_server.storage import SqliteStore
 
 CARDS = [
-    {"oracle_id": "o1", "name": "Sol Ring", "layout": "normal", "cmc": 1, "type_line": "Artifact",
-     "color_identity": [], "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}},
-    {"oracle_id": "o2", "name": "Island", "layout": "normal", "cmc": 0, "type_line": "Basic Land — Island",
-     "color_identity": [], "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}},
-    {"oracle_id": "o3", "name": "Derevi, Empyrial Tactician", "layout": "normal", "cmc": 4,
-     "type_line": "Legendary Creature", "color_identity": ["G", "U", "W"],
-     "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}},
-    {"oracle_id": "o4", "name": "Lightning Bolt", "layout": "normal", "cmc": 1, "type_line": "Instant",
-     "color_identity": ["R"], "legalities": {"commander": "legal"}, "image_uris": {"normal": "x"}},
+    {
+        "oracle_id": "o1",
+        "name": "Sol Ring",
+        "layout": "normal",
+        "cmc": 1,
+        "type_line": "Artifact",
+        "color_identity": [],
+        "legalities": {"commander": "legal"},
+        "image_uris": {"normal": "x"},
+    },
+    {
+        "oracle_id": "o2",
+        "name": "Island",
+        "layout": "normal",
+        "cmc": 0,
+        "type_line": "Basic Land — Island",
+        "color_identity": [],
+        "legalities": {"commander": "legal"},
+        "image_uris": {"normal": "x"},
+    },
+    {
+        "oracle_id": "o3",
+        "name": "Derevi, Empyrial Tactician",
+        "layout": "normal",
+        "cmc": 4,
+        "type_line": "Legendary Creature",
+        "color_identity": ["G", "U", "W"],
+        "legalities": {"commander": "legal"},
+        "image_uris": {"normal": "x"},
+    },
+    {
+        "oracle_id": "o4",
+        "name": "Lightning Bolt",
+        "layout": "normal",
+        "cmc": 1,
+        "type_line": "Instant",
+        "color_identity": ["R"],
+        "legalities": {"commander": "legal"},
+        "image_uris": {"normal": "x"},
+    },
 ]
 
 
@@ -80,7 +111,9 @@ def test_validate_flags_unresolved_and_off_identity(index):
 
 
 def test_validate_ok_for_mono_identity(index):
-    deck = Deck(name="D", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Sol Ring", 1), DeckCard("Island", 1)])
+    deck = Deck(
+        name="D", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Sol Ring", 1), DeckCard("Island", 1)]
+    )
     result = validate(deck, index)
     assert result["ok"]
     assert result["off_identity"] == []
@@ -121,7 +154,17 @@ def test_import_user_mtg_decks(tmp_path, monkeypatch):
 def test_legacy_files_import_once(tmp_path):
     legacy = tmp_path / "decks"
     legacy.mkdir()
-    (legacy / "abc.json").write_text(json.dumps({"deck_id": "abc", "name": "Old", "mainboard": [{"name": "Sol Ring", "count": 1}], "commanders": [], "card_count": 1}))
+    (legacy / "abc.json").write_text(
+        json.dumps(
+            {
+                "deck_id": "abc",
+                "name": "Old",
+                "mainboard": [{"name": "Sol Ring", "count": 1}],
+                "commanders": [],
+                "card_count": 1,
+            }
+        )
+    )
     store = DeckStore(SqliteStore(tmp_path / "db.sqlite3"))
     assert store.import_legacy_files(legacy) == 1
     assert store.get("abc").name == "Old"

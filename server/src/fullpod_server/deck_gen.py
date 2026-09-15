@@ -58,6 +58,8 @@ COMMANDER_POOL = 300
 BASIC_FOR_COLOR = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
 # Fast mana that isn't a Game Changer but still doesn't belong in brackets 1-2 (precon level)
 # (Sol Ring, Arcane Signet, signets/talismans stay: precon-level).
+# Hand-gridded: one name per line would triple the length for no clarity.
+# fmt: off
 FAST_MANA = frozenset(
     {
         "Mana Vault", "Grim Monolith", "Chrome Mox", "Mox Diamond", "Mox Opal", "Mox Amber", "Lotus Petal",
@@ -66,6 +68,7 @@ FAST_MANA = frozenset(
         "Ancient Tomb", "City of Traitors", "Gemstone Caverns", "Mana Crypt", "Jeweled Lotus",
     }
 )
+# fmt: on
 _PIP = re.compile(r"\{([WUBRG])(?:/[WUBRGP])?\}")
 
 
@@ -86,7 +89,8 @@ def pick_commander(
         assert is_implemented(name, implemented), f"{name} is not implemented in the XMage engine"
         return card
     pool = [
-        c for c in index.legendary_creatures_by_rank(COMMANDER_POOL)
+        c
+        for c in index.legendary_creatures_by_rank(COMMANDER_POOL)
         if c.get("color_identity") and is_implemented(c["name"], implemented)
     ]
     assert pool, "no legendary creatures in the card index"
@@ -148,8 +152,12 @@ def build_draft_prompt(commander: dict, bracket: int, nonland: list[dict], lands
         "Deck shape: exactly 63 nonland cards — roughly 10 ramp (rocks/dorks/land ramp), 8-10 card "
         "advantage, 8-10 interaction (removal/counters/wipes as fits the colours), the rest "
         "creatures/threats/synergy pieces on a sane curve. "
-        + (f"At most {staple_cap} cards tagged [STAPLE] (the format's most-played generic cards) — the rest must earn "
-           "their slot through synergy with the commander or the archetype. " if staple_cap is not None else "")
+        + (
+            f"At most {staple_cap} cards tagged [STAPLE] (the format's most-played generic cards) — the rest must earn "
+            "their slot through synergy with the commander or the archetype. "
+            if staple_cap is not None
+            else ""
+        )
         + "Then up to 6 nonbasic utility lands from "
         "the land pool; basics are added automatically.\n"
         + (
@@ -177,8 +185,10 @@ def build_draft_prompt(commander: dict, bracket: int, nonland: list[dict], lands
     user = (
         f"# Commander\n{commander['name']} {commander.get('mana_cost') or ''} — {commander['type_line']}: {cmd_text}\n"
         f"Colour identity: {''.join(commander['color_identity']) or 'colourless'}\n\n"
-        "# Candidate pool — nonland\n" + "\n".join(line(c) for c in nonland)
-        + "\n\n# Candidate pool — lands\n" + "\n".join(line(c) for c in lands)
+        "# Candidate pool — nonland\n"
+        + "\n".join(line(c) for c in nonland)
+        + "\n\n# Candidate pool — lands\n"
+        + "\n".join(line(c) for c in lands)
     )
     return system, user
 
@@ -248,7 +258,9 @@ def assemble(
     gcs = [c for c in picks if c.get("game_changer")]
     target = min(rules["target_game_changers"], len([c for c in nonland_pool if c.get("game_changer")]))
     if len(gcs) > rules["max_game_changers"]:
-        for c in sorted(gcs, key=lambda c: c.get("edhrec_rank") or 10**9, reverse=True)[: len(gcs) - rules["max_game_changers"]]:
+        for c in sorted(gcs, key=lambda c: c.get("edhrec_rank") or 10**9, reverse=True)[
+            : len(gcs) - rules["max_game_changers"]
+        ]:
             picks.remove(c)
             dropped.append(c["name"])
     elif len(gcs) < target:
@@ -275,7 +287,9 @@ def assemble(
     if staple_cap is not None:
         staples = [c for c in picks if is_staple(c)]
         if len(staples) > staple_cap:
-            for c in sorted(staples, key=lambda c: c.get("edhrec_rank") or 10**9, reverse=True)[: len(staples) - staple_cap]:
+            for c in sorted(staples, key=lambda c: c.get("edhrec_rank") or 10**9, reverse=True)[
+                : len(staples) - staple_cap
+            ]:
                 picks.remove(c)
                 dropped.append(c["name"])
                 seen.discard(c["name"])
@@ -283,7 +297,11 @@ def assemble(
     # staple caps): non-staples first at brackets 1–3, then whatever is left.
     tutor_count = len([c for c in picks if is_tutor(c)])
     staple_count = len([c for c in picks if is_staple(c)])
-    fill_order = nonland_pool if staple_cap is None else [c for c in nonland_pool if not is_staple(c)] + [c for c in nonland_pool if is_staple(c)]
+    fill_order = (
+        nonland_pool
+        if staple_cap is None
+        else [c for c in nonland_pool if not is_staple(c)] + [c for c in nonland_pool if is_staple(c)]
+    )
     for c in fill_order:
         if len(picks) >= NONLAND_TARGET:
             break
@@ -328,7 +346,12 @@ def assemble(
             gc_used += 1
         utility.append(card)
         seen.add(name)
-    if len(identity) > 1 and "Command Tower" in land_by_name and "Command Tower" not in seen and len(utility) < MAX_UTILITY_LANDS:
+    if (
+        len(identity) > 1
+        and "Command Tower" in land_by_name
+        and "Command Tower" not in seen
+        and len(utility) < MAX_UTILITY_LANDS
+    ):
         utility.append(land_by_name["Command Tower"])
         seen.add("Command Tower")
     basics_needed = LAND_TARGET - len(utility)
@@ -375,7 +398,12 @@ class AIDeckStore:
     def list(self) -> list[dict]:
         out = []
         for d in self.store.list(AI_COLLECTION):
-            out.append({k: d.get(k) for k in ("deck_id", "name", "commander", "bracket", "archetype", "colors", "created", "estimate")})
+            out.append(
+                {
+                    k: d.get(k)
+                    for k in ("deck_id", "name", "commander", "bracket", "archetype", "colors", "created", "estimate")
+                }
+            )
         return sorted(out, key=lambda d: d.get("created") or 0, reverse=True)
 
     def delete(self, deck_id: str) -> bool:

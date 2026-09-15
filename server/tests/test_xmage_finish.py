@@ -17,18 +17,22 @@ def _game(tmp_path):
     return game, stream
 
 
-
 async def test_drain_forwards_game_end_with_display_names(tmp_path):
     game, _ = _game(tmp_path)
     (tmp_path / "server_game_events.jsonl").write_text(
-        json.dumps({"seq": 1, "type": "game_action", "message": "AI-1 has lost the game."}) + "\n"
-        + json.dumps({"seq": 2, "type": "game_end", "winner": "You-1", "life_totals": {"You-1": 38, "AI-1": 13}}) + "\n"
+        json.dumps({"seq": 1, "type": "game_action", "message": "AI-1 has lost the game."})
+        + "\n"
+        + json.dumps({"seq": 2, "type": "game_end", "winner": "You-1", "life_totals": {"You-1": 38, "AI-1": 13}})
+        + "\n"
     )
     await game._drain_engine_events()
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     finished = [e for e in events if e["type"] == "game.finished"]
     assert len(finished) == 1
-    assert finished[0]["data"]["result"] == "Winner: You" and finished[0]["data"]["life_totals"] == {"You": 38, "Haiku Rival": 13}
+    assert finished[0]["data"]["result"] == "Winner: You" and finished[0]["data"]["life_totals"] == {
+        "You": 38,
+        "Haiku Rival": 13,
+    }
     assert game._finished is True
     # Draining again forwards nothing new (offset advanced), and a second game_end is ignored.
     await game._drain_engine_events()
@@ -63,7 +67,14 @@ def test_ai_seat_named_after_commander():
 def test_prettifier_rewrites_usernames_everywhere_but_the_maps():
     from fullpod_server.xmage_game import make_prettifier
 
-    pretty = make_prettifier({"You-006-af5a": "Jon", "AI1-2d5933": "Derevi, Empyrial Tactician", "CPU2-2d5933": "Sliver (CPU)", "AI1-2d5933x": "Longer"})
+    pretty = make_prettifier(
+        {
+            "You-006-af5a": "Jon",
+            "AI1-2d5933": "Derevi, Empyrial Tactician",
+            "CPU2-2d5933": "Sliver (CPU)",
+            "AI1-2d5933x": "Longer",
+        }
+    )
     data = {
         "text": "AI1-2d5933 casts Sol Ring; You-006-af5a's library is shuffled",
         "options": [{"id": "idx:0", "label": "You-006-af5a", "ref": {"player": "You-006-af5a", "kind": "target"}}],

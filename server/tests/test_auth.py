@@ -19,8 +19,16 @@ from fullpod_server.auth import (
 from fullpod_server.storage import SqliteStore
 
 CARDS = [
-    {"oracle_id": "o1", "name": "Sol Ring", "layout": "normal", "cmc": 1, "type_line": "Artifact",
-     "color_identity": [], "legalities": {"commander": "legal"}, "image_uris": {"normal": "img/sol"}},
+    {
+        "oracle_id": "o1",
+        "name": "Sol Ring",
+        "layout": "normal",
+        "cmc": 1,
+        "type_line": "Artifact",
+        "color_identity": [],
+        "legalities": {"commander": "legal"},
+        "image_uris": {"normal": "img/sol"},
+    },
 ]
 
 
@@ -250,7 +258,9 @@ def test_free_plan_gets_xmage_ai_only(client, monkeypatch):
     assert client.post("/api/ai-decks", json={"bracket": 2}).status_code == 403
     t = client.post("/api/tables", json={"name": "F"}).json()
     assert client.post(f"/api/tables/{t['code']}/ai", json={"cpu": False}).status_code == 403
-    assert client.post(f"/api/tables/{t['code']}/ai", json={}).json()["seats"][1]["kind"] == "cpu"  # default = free plan's option
+    assert (
+        client.post(f"/api/tables/{t['code']}/ai", json={}).json()["seats"][1]["kind"] == "cpu"
+    )  # default = free plan's option
     gid = client.post("/api/games", json={"opponents": [{"cpu": True}]}).json()["game_id"]
     client.delete(f"/api/games/{gid}")
     friend_id = me["user_id"]

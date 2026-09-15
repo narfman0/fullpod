@@ -25,9 +25,7 @@ COLLECTION = "https://api.scryfall.com/cards/collection"
 
 def _compact(card: dict) -> dict:
     faces = card.get("card_faces") or []
-    img = (
-        card.get("image_uris") or (faces[0].get("image_uris") if faces else None) or {}
-    )
+    img = card.get("image_uris") or (faces[0].get("image_uris") if faces else None) or {}
     return {
         "set": (card.get("set") or "").upper(),
         "collector_number": card.get("collector_number") or "",
@@ -55,9 +53,7 @@ def _fetch_json(url: str, body: dict | None = None) -> dict:
         return json.loads(resp.read().decode())
 
 
-def fetch_printings(
-    oracle_id: str, fetch: Callable[[str], dict] = _fetch_json
-) -> list[dict]:
+def fetch_printings(oracle_id: str, fetch: Callable[[str], dict] = _fetch_json) -> list[dict]:
     """All printings for an oracle id, newest first, following pagination."""
     url = f"{SEARCH}?{urllib.parse.urlencode({'q': f'oracleid:{oracle_id}', 'unique': 'prints', 'order': 'released', 'dir': 'desc'})}"
     out: list[dict] = []
@@ -82,9 +78,7 @@ class PrintingsCache:
         self.ttl = ttl
 
     def get(self, oracle_id: str) -> list[dict]:
-        assert oracle_id and all(ch.isalnum() or ch == "-" for ch in oracle_id), (
-            "bad oracle id"
-        )
+        assert oracle_id and all(ch.isalnum() or ch == "-" for ch in oracle_id), "bad oracle id"
         doc = self.store.get(PRINTINGS_COLLECTION, oracle_id)
         if doc and time.time() - float(doc.get("fetched", 0)) < self.ttl:
             return doc["rows"]
@@ -105,11 +99,7 @@ def resolve_printing_images(
         chunk = wanted[i : i + 75]
         page = fetch(
             COLLECTION,
-            {
-                "identifiers": [
-                    {"set": s.lower(), "collector_number": n} for s, n in chunk
-                ]
-            },
+            {"identifiers": [{"set": s.lower(), "collector_number": n} for s, n in chunk]},
         )
         for card in page.get("data", []):
             c = _compact(card)
