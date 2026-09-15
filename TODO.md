@@ -59,6 +59,51 @@ precons. Tests: `tests/test_gameplan.py`.
   claims it can't back — or a Sonnet pass for the cached plan only (one call
   per deck, not per game; policy-compatible) would tighten it.
 
+## Table layout — DONE (2026-09-14), follow-ups
+Shipped: my hand is a docked, horizontally scrolling row at the bottom (the
+action bar sits just above it); opponents are compact seat tiles in a ring
+across the top (1 = centre, 2 = side by side, 3 = left/top/right with the
+far seat raised); each tile shows name, life, commander, hand/library/gy
+counts and a miniature battlefield (mini card thumbs, capped at 12 with
+"+N", cards the pending decision refers to always shown). Tap a seat to
+focus it: that board at full size with graveyard/exile, other seats in a
+rail, "← Table" back. My own board can be focused the same way. Decisions
+work in every view (glow/tap by card id; player targets on the seat head).
+- Only exercised 1v1 (the driver is 1v1); the 3–4 seat ring CSS is untested
+  until pods exist.
+- Landscape phones: give the ring the left/right edges (true circle) instead
+  of the top row.
+- Attack animations toward the targeted seat (Phase-2 motion work).
+
+## Choose printings for your decks (Moxfield-style) and show them in play
+Investigate letting the deckbuilder pick a specific printing per card (set /
+collector number / art), persisted in the deck, and used for the card image
+on the board — not just in the builder.
+- Data: the card index is oracle-level (`oracle-cards.jsonl`, one row per
+  card). Printings need Scryfall's `default-cards` bulk (all printings, with
+  `set`, `collector_number`, `image_uris`, `frame_effects`, `promo`) — ~2GB
+  JSON; index only (oracle_id, set, number, image_uris, released_at, finishes)
+  into SQLite so a "printings of X" query is cheap. Or fetch printings lazily
+  per card via `https://api.scryfall.com/cards/search?q=oracleid:...&unique=prints`
+  and cache — cheaper to start with.
+- Deck model: `DeckCard` gains optional `set` + `collector_number` (Moxfield's
+  `.txt` export already carries `(SET) NUM` — parse and keep it on import).
+- Builder UI: a "printings" picker on a deck line (grid of art thumbnails).
+- In play: the bridge only knows card NAMES (and the engine's own set/number,
+  which is whatever XMage resolved — see the loadDeck name fallback). Map
+  board card name → the deck's chosen printing on the client (`cards` cache
+  keyed by name; prefer the deck's printing image when the name matches a
+  deck entry; opponents' cards keep the default printing). Tokens/copies
+  have no printing — fall back to default.
+- Legal posture unchanged: images stay Scryfall hotlinks at runtime.
+
+## Card images: MDFC / split back faces 404
+Seen in play: `/api/cards/by-name/Murkwater%20Pathway` → 404. The bridge
+reports back faces / halves by their own name, but the oracle index is keyed
+by the full "Front // Back" name. Index each face name (`card_faces[].name`)
+as an alias → the parent card, and pick the matching face's `image_uris`
+when the face is a back face (MDFC/transform/split).
+
 ## Interactive board — DONE (2026-09-14), follow-ups
 Shipped: press-and-hold any card (hand or battlefield, yours or theirs) for a
 reader sheet with full art + oracle/engine rules text + counters/tapped/sick
