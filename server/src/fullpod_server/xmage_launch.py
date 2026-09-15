@@ -218,6 +218,7 @@ class XMageServer:
         self.host = "127.0.0.1"
         self.port = 0
         self._proc: asyncio.subprocess.Process | None = None
+        self._starting = False
         self._log = None
         self.pool: WarmPool | None = None
         self._xvfb: asyncio.subprocess.Process | None = None
@@ -226,9 +227,21 @@ class XMageServer:
     def running(self) -> bool:
         return self._proc is not None and self._proc.returncode is None
 
+    @property
+    def starting(self) -> bool:
+        """start() has begun and hasn't reported ready yet (boot in progress)."""
+        return self._starting
+
     async def start(self) -> None:
         if self.running:
             return
+        self._starting = True
+        try:
+            await self._start()
+        finally:
+            self._starting = False
+
+    async def _start(self) -> None:
         self.port = free_port(17171)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         config = write_server_config(self.data_dir / "server_config.xml", self.port)

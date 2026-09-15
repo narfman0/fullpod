@@ -111,11 +111,21 @@ def create_app() -> FastAPI:
 
             await asyncio.to_thread(sweep_orphans)
             server = XMageServer(data_dir=under("FULLPOD_ENGINE_DIR", "engine"))
-            await server.start()
             registry.xmage_server = server
+            # Boot the engine in the background: uvicorn must listen within a
+            # couple of seconds (Fly's proxy gives up on a cold machine after
+            # ~8 s and serves 502s), while the JVM takes 30–45 s on shared CPU.
+            # Until it's up, /api/status says "warming" and game creation says
+            # 503; the lobby polls and shows the pill.
+            boot = asyncio.create_task(server.start(), name="engine-boot")
+            boot.add_done_callback(lambda t: t.exception() and logger.error("engine boot failed: %r", t.exception()))
             try:
                 yield
             finally:
+                if not boot.done():
+                    boot.cancel()
+                    with contextlib.suppress(BaseException):
+                        await boot
                 await registry.shutdown_all()
                 await server.stop()
         else:
@@ -291,6 +301,8 @@ def create_app() -> FastAPI:
         server = registry.xmage_server
         if not START_ENGINE:
             engine = "off"
+        elif server is not None and getattr(server, "starting", False):
+            engine = "warming"  # the lifespan is booting it in the background
         elif server is None or not getattr(server, "running", False):
             engine = "down"
         else:
@@ -533,6 +545,8 @@ def create_app() -> FastAPI:
         except AssertionError as exc:
             raise HTTPException(400, str(exc)) from exc
         mode = cfg["mode"] or DEFAULT_MODE
+        if mode == "xmage" and START_ENGINE and _status()["engine"] != "ready":
+            raise HTTPException(503, "The game engine is still warming up — try again in a moment")
         has_llm_seat = any(not o.get("cpu") for o in cfg["opponents"])
         if mode == "xmage" and has_llm_seat:
             _require_llm(ident)
