@@ -60,6 +60,26 @@ precons. Tests: `tests/test_gameplan.py`.
   claims it can't back — or a Sonnet pass for the cached plan only (one call
   per deck, not per game; policy-compatible) would tighten it.
 
+## Game creation flow: mode → your deck → opponents (not either/or)
+Today the lobby conflates the two seats: the "Opponent" picker is a global
+setting, "Play" on a deck uses it implicitly, and "Play it" on a precon plays
+the precon *instead of* your deck. Replace with an explicit **New game**
+flow (a sheet/wizard, works on the phone):
+1. **Mode**: Single player (you vs AIs) or Multiplayer (friends — see the
+   pods task; disabled until it exists).
+2. **Your deck**: one of your decks, a precon, or "random precon". Show the
+   bracket estimate next to it.
+3. **Opponents**: how many AI players (1–3), and per seat: random precon /
+   bracket 1–5 (generated or existing) / a specific generated deck / a
+   specific precon. "Match my bracket" default fills seats with the same
+   bracket as your deck's estimate.
+4. Start → the setup spinner shows each seat being prepared (deck, plan).
+Server: `POST /api/games` takes `{seat: {...}, opponents: [{...}, ...]}`;
+the 1v1 driver becomes N-seat (the observer's players config is already a
+list; one pilot per AI seat). Keep the old flat params as aliases for a
+release. Lobby "Play" buttons open the wizard pre-filled with that deck; the
+Precons list loses "Play it" in favour of being pickable in step 2/3.
+
 ## Always-hot engine: cut game start from ~25s (+ plan time) to seconds
 Today a game pays: observer JVM + two bridge JVMs each loading the card DB
 (~10s), the AI pilot's bridge via `mvn exec:java` (Maven in the hot path),
