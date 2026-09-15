@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getDeck, getPrintings, saveDeck, searchCards } from "./api";
+import { getDeck, getPrintings, parseDeckText, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
 import { ManaText } from "./ManaText";
 import type { BracketEstimate, Card, Deck, DeckCard, Printing } from "./types";
@@ -48,6 +48,26 @@ export function Deckbuilder({
   const [busy, setBusy] = useState(false);
   // Narrow screens show one panel at a time (CSS ignores this on desktop).
   const [tab, setTab] = useState<"search" | "deck">("search");
+  // Deck panel: card images (default) or the compact list; remembered per browser.
+  const [view, setView] = useState<"cards" | "list">(() => {
+    try {
+      return localStorage.getItem("fullpod.deckView") === "list" ? "list" : "cards";
+    } catch {
+      return "cards";
+    }
+  });
+  const switchView = (v: "cards" | "list") => {
+    setView(v);
+    try {
+      localStorage.setItem("fullpod.deckView", v);
+    } catch {
+      /* ignore */
+    }
+  };
+  // Bulk edit (Moxfield-style): the whole list as text, applied to the editor state.
+  const [bulk, setBulk] = useState<null | { text: string; busy: boolean; unknown: string[] }>(null);
+  // Tapped card tile: a sheet with count / art / remove / commander controls.
+  const [focusCard, setFocusCard] = useState<string | null>(null);
   const debounced = useDebounced(query, 250);
 
   // Load an existing deck for editing.
@@ -113,6 +133,34 @@ export function Deckbuilder({
     learn(c);
     setCommanders((prev) => (prev.includes(c.name) ? prev : [c.name]));
   };
+
+  const lineText = (d: DeckCard) => `${d.count} ${d.name}${d.set_code && d.collector_number ? ` (${d.set_code}) ${d.collector_number}` : ""}`;
+  const openBulk = () =>
+    setBulk({ text: [...main.map(lineText), ...(commanders.length ? ["", ...commanders.map((c) => `1 ${c}`)] : [])].join("\n"), busy: false, unknown: [] });
+  const applyBulk = async () => {
+    if (!bulk) return;
+    setBulk({ ...bulk, busy: true });
+    try {
+      const parsed = await parseDeckText(bulk.text);
+      // Keep chosen art for lines the text didn't re-specify.
+      const prevByName = new Map(main.map((d) => [d.name, d]));
+      const merged = parsed.mainboard.map((d) => (d.set_code ? d : { ...d, ...(prevByName.get(d.name)?.set_code ? { set_code: prevByName.get(d.name)!.set_code, collector_number: prevByName.get(d.name)!.collector_number, image: prevByName.get(d.name)!.image, image_small: prevByName.get(d.name)!.image_small } : {}) }));
+      setMain(merged);
+      setCommanders(parsed.commanders);
+      const names = [...merged.map((c) => c.name), ...parsed.commanders].filter((n) => !cardInfo.has(n));
+      const found = await Promise.all(names.slice(0, 400).map((n) => searchCards(n).then((r) => r.find((c) => c.name.toLowerCase() === n.toLowerCase()) ?? r[0]).catch(() => null)));
+      setCardInfo((m) => {
+        const next = new Map(m);
+        found.forEach((c) => c && next.set(c.name, c));
+        return next;
+      });
+      if (parsed.unknown.length) setBulk({ ...bulk, busy: false, unknown: parsed.unknown });
+      else setBulk(null);
+    } catch (e) {
+      setBulk({ ...bulk, busy: false, unknown: [String(e)] });
+    }
+  };
+  const imageFor = (dc: DeckCard) => dc.image_small ?? cardInfo.get(dc.name)?.image_small;
 
   const total = main.reduce((s, d) => s + d.count, 0) + commanders.length;
   // Mana curve of nonland cards by mana value (0…7+), from the cards we know about.
@@ -201,6 +249,13 @@ export function Deckbuilder({
         </section>
 
         <section className="db-list">
+          <div className="db-toolbar">
+            <div className="db-view">
+              <button className={view === "cards" ? "on" : ""} onClick={() => switchView("cards")}>Cards</button>
+              <button className={view === "list" ? "on" : ""} onClick={() => switchView("list")}>List</button>
+            </div>
+            <button className="link" onClick={openBulk} title="Edit the whole list as text, Moxfield-style">✎ Edit as text</button>
+          </div>
           {curve.known > 0 && (
             <div className="curve" title="Nonland cards by mana value">
               {curve.buckets.map((n, i) => (
@@ -220,19 +275,41 @@ export function Deckbuilder({
           {commanders.length > 0 && (
             <div className="type-group">
               <h3>Commander</h3>
-              {commanders.map((nm) => (
-                <div key={nm} className="deck-line">
-                  <span className="cmd-star">★</span>
-                  <span className="line-name">{nm}</span>
-                  <button className="x" onClick={() => setCommanders((p) => p.filter((c) => c !== nm))}>×</button>
+              {view === "cards" ? (
+                <div className="card-grid">
+                  {commanders.map((nm) => (
+                    <div key={nm} className="card-tile" role="button" tabIndex={0} onClick={() => setFocusCard(nm)} onKeyDown={(e) => e.key === "Enter" && setFocusCard(nm)}>
+                      <CardImage src={cardInfo.get(nm)?.image_small} name={nm} size="normal" />
+                      <span className="tile-badge tile-cmd">★</span>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              ) : (
+                commanders.map((nm) => (
+                  <div key={nm} className="deck-line">
+                    <span className="cmd-star">★</span>
+                    <span className="line-name">{nm}</span>
+                    <button className="x" onClick={() => setCommanders((p) => p.filter((c) => c !== nm))}>×</button>
+                  </div>
+                ))
+              )}
             </div>
           )}
           {groupByType(cardInfo, main).map(([type, cards]) => (
             <div key={type} className="type-group">
               <h3>{type} ({cards.reduce((s, d) => s + d.count, 0)})</h3>
-              {cards.map((dc) => (
+              {view === "cards" && (
+                <div className="card-grid">
+                  {cards.map((dc) => (
+                    <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocusCard(dc.name)} onKeyDown={(e) => e.key === "Enter" && setFocusCard(dc.name)}>
+                      <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
+                      {dc.count > 1 && <span className="tile-badge">×{dc.count}</span>}
+                      {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {view === "list" && cards.map((dc) => (
                 <div key={dc.name} className="deck-line">
                   <button className="step" onClick={() => changeCount(dc.name, -1)}>−</button>
                   <span className="line-count">{dc.count}</span>
@@ -249,9 +326,77 @@ export function Deckbuilder({
               ))}
             </div>
           ))}
-          {total === 0 && <p className="muted">Search on the left and add cards to build your deck.</p>}
+          {total === 0 && <p className="muted">Search on the left and add cards to build your deck — or ✎ Edit as text and paste a list.</p>}
         </section>
       </div>
+
+      {focusCard && (() => {
+        const dc = main.find((d) => d.name === focusCard);
+        const info = cardInfo.get(focusCard);
+        const isCmd = commanders.includes(focusCard);
+        return (
+          <div className="sheet-backdrop" onClick={() => setFocusCard(null)}>
+            <div className="sheet deck-card-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={focusCard}>
+              <div className="sheet-grip" />
+              <div className="sheet-body">
+                <CardImage src={dc?.image ?? info?.image} name={focusCard} size="large" />
+                <div className="sheet-text">
+                  <div className="sheet-title">
+                    <span className="sheet-name">{focusCard}</span>
+                    <span className="sheet-cost"><ManaText text={info?.mana_cost ?? ""} /></span>
+                  </div>
+                  <div className="muted sheet-type">{info?.type_line ?? ""}</div>
+                  {dc && (
+                    <div className="tile-actions">
+                      <button className="step" onClick={() => changeCount(dc.name, -1)}>−</button>
+                      <span className="line-count">{dc.count}</span>
+                      <button className="step" onClick={() => changeCount(dc.name, +1)}>+</button>
+                      <button onClick={() => { setFocusCard(null); openPrintings(dc.name); }}>{dc.set_code ? `Art: ${dc.set_code} ${dc.collector_number}` : "Choose art"}</button>
+                    </div>
+                  )}
+                  <div className="tile-actions">
+                    {info?.type_line.includes("Legendary") && !isCmd && (
+                      <button onClick={() => { setCommander(info); setFocusCard(null); }}>★ Make commander</button>
+                    )}
+                    {isCmd && <button onClick={() => { setCommanders((p) => p.filter((c) => c !== focusCard)); setFocusCard(null); }}>Remove as commander</button>}
+                    {dc && <button className="x" onClick={() => { setMain((p) => p.filter((d) => d.name !== dc.name)); setFocusCard(null); }}>Remove from deck</button>}
+                  </div>
+                  <div className="sheet-rules">
+                    {(info?.oracle_text ?? "").split("\n").filter(Boolean).map((line, i) => (
+                      <p key={i}><ManaText text={line} /></p>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <button className="sheet-close" onClick={() => setFocusCard(null)}>Close</button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {bulk && (
+        <div className="sheet-backdrop" onClick={() => !bulk.busy && setBulk(null)}>
+          <div className="sheet bulk-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Edit deck as text">
+            <div className="sheet-grip" />
+            <div className="sheet-title">
+              <span className="sheet-name">Edit as text</span>
+              <span className="muted">one card per line · blank line, then the commander</span>
+            </div>
+            <textarea
+              className="bulk-text"
+              value={bulk.text}
+              onChange={(e) => setBulk({ ...bulk, text: e.target.value })}
+              spellCheck={false}
+              placeholder={"1 Baleful Strix\n1 Sol Ring (CMM) 391\n…\n\n1 Your Commander"}
+            />
+            {bulk.unknown.length > 0 && <div className="gen-error">Not found: {bulk.unknown.join(", ")} — kept as typed; fix the spelling or remove them.</div>}
+            <div className="wizard-foot">
+              <button disabled={bulk.busy} onClick={() => setBulk(null)}>Cancel</button>
+              <button className="primary" disabled={bulk.busy} onClick={applyBulk}>{bulk.busy ? "Applying…" : "Apply"}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {picking && (
         <div className="sheet-backdrop" onClick={() => setPicking(null)}>

@@ -367,6 +367,16 @@ def create_app() -> FastAPI:
             if hit and not c.image:
                 c.image, c.image_small = hit
 
+    @app.post("/api/decks/parse")
+    async def parse_deck_text(payload: dict, ident: Identity = Depends(identity)) -> JSONResponse:
+        """Bulk edit: parse a pasted list into {mainboard, commanders} without saving.
+        Chosen printings survive a round trip ("1 Sol Ring (CMM) 391"), and new
+        ones get their art resolved. Unknown names are reported, not dropped."""
+        deck = parse_decklist(str(payload.get("text") or ""), name="edit")
+        await asyncio.to_thread(_fill_printing_images, deck)
+        unknown = [dc.name for dc in deck.mainboard if cards.get(dc.name) is None] + [c for c in deck.commanders if cards.get(c) is None]
+        return JSONResponse({"mainboard": [c.to_dict() for c in deck.mainboard], "commanders": deck.commanders, "unknown": unknown})
+
     @app.post("/api/decks")
     async def save_deck(payload: dict, ident: Identity = Depends(identity)) -> JSONResponse:
         if payload.get("deck_id"):

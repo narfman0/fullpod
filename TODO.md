@@ -1,6 +1,14 @@
 # Full Pod — TODO
 
-## Deckbuilder: bracket estimate + mana curve — DONE (2026-09-15)
+## Deckbuilder: card view + bulk text edit — DONE (2026-09-15)
+Deck panel shows card images in the type groups (count badge, chosen-set
+badge; tap a card for a sheet with −/+, art picker, remove, make
+commander, oracle text); "List" keeps the compact lines (choice remembered
+per browser). "✎ Edit as text" (Moxfield-style bulk edit): the whole list
+as `1 Name (SET) NUM` lines + blank line + commander; Apply parses via
+`POST /api/decks/parse` (no save), keeps chosen art for lines that didn't
+re-specify a printing, and flags unknown names instead of dropping them.
+
 `brackets.py`: estimate from Game Changers (Scryfall `game_changer` flag, now
 in the card index with `edhrec_rank` and `keywords`), curated mass-land-denial
 and extra-turn lists, and tutor detection; surfaced in `validate()` and shown

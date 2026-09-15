@@ -116,3 +116,10 @@ def test_game_events_and_history_delete(client):
     assert client.get("/api/games").json()["games"][0]["usd"] == 0.0
     assert client.delete(f"/api/games/{gid}/history").json()["deleted"] is True
     assert client.get(f"/api/games/{gid}/events").status_code == 404
+
+
+def test_parse_deck_text_round_trip(client):
+    r = client.post("/api/decks/parse", json={"text": "2 Sol Ring (CMM) 391\n1 Lightning Bolt\n1 Nope Card\n\n1 Sol Ring"}).json()
+    assert [(c["name"], c["count"]) for c in r["mainboard"]] == [("Sol Ring", 2), ("Lightning Bolt", 1), ("Nope Card", 1)]
+    assert r["mainboard"][0]["set_code"] == "CMM" and r["mainboard"][0]["collector_number"] == "391"
+    assert r["commanders"] == ["Sol Ring"] and r["unknown"] == ["Nope Card"]

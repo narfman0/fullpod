@@ -484,3 +484,22 @@ h1 { color: var(--accent); }
 .deck-warnings { color: var(--bad); font-size: 0.8rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
 .opp-pilot button:disabled { opacity: 0.45; cursor: not-allowed; }
 .plan-note { font-size: 0.85rem; }
+
+/* Deckbuilder: card grid + bulk edit */
+.db-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.db-view { display: flex; gap: 4px; }
+.db-view button { padding: 4px 10px; font-size: 0.85rem; }
+.db-view button.on { border-color: var(--accent); color: var(--accent-ink); }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin-bottom: 6px; }
+.card-tile { position: relative; cursor: pointer; border-radius: 6px; }
+.card-tile .card-img, .card-tile .card-fallback { width: 100%; height: auto; aspect-ratio: 63 / 88; object-fit: cover; }
+.card-tile:hover .card-img { outline: 2px solid var(--accent); }
+.tile-badge { position: absolute; top: 4px; left: 4px; background: rgba(0,0,0,0.8); color: #fff; font-size: 0.75rem; font-weight: 600; border-radius: 99px; padding: 1px 7px; }
+.tile-badge.tile-cmd { background: var(--accent); color: #221c0c; }
+.tile-set { position: absolute; bottom: 4px; right: 4px; background: rgba(0,0,0,0.7); color: var(--accent-ink); font-size: 0.62rem; border-radius: 4px; padding: 1px 5px; text-transform: uppercase; }
+.tile-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.bulk-sheet { max-height: 92dvh; display: flex; flex-direction: column; }
+.bulk-text { flex: 1 1 auto; min-height: 40vh; font-family: ui-monospace, monospace; font-size: 0.85rem; line-height: 1.4; resize: vertical; }
+@media (max-width: 600px) {
+  .card-grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+}

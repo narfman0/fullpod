@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AdminUser, AIDeckSummary, Card, Deck, DeckSummary, GameEvent, GameSummary, Me, Precon, Printing, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
+import type { AdminUser, AIDeckSummary, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, Me, Precon, Printing, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -38,6 +38,10 @@ export async function saveDeck(payload: Partial<Deck> & { paste?: string }): Pro
       body: JSON.stringify(payload),
     }),
   );
+}
+
+export async function parseDeckText(text: string): Promise<{ mainboard: DeckCard[]; commanders: string[]; unknown: string[] }> {
+  return jsonOrThrow(await fetch("/api/decks/parse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }));
 }
 
 export async function deleteDeck(deckId: string): Promise<void> {
