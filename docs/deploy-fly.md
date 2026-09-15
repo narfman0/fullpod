@@ -41,6 +41,13 @@ the card index are pre-built in the image); first board of a CPU game
 9.8 s after "Start"; RSS during that game **1.64 GB**. `make image` /
 `make image-run`.
 
+**fullpod-dev on Fly (measured 2026-09-15, shared-cpu machine, iad):**
+remote image build ≈ 7 min with warm layer cache; cold wake after
+auto-stop → first HTTP 200 in **5 s** (lobby renders, pill says "Warming up
+the engine…"), engine + pool ready **≈ 60 s** after the wake. Before the
+engine boot was moved off uvicorn's startup path the same wake was 45 s of
+502s. Engine boot stays ~4× slower than the dev box.
+
 ## 2. Design
 
 **One machine, one image, one volume.** The split into `web` + `engine`
