@@ -49,12 +49,17 @@ dev:
 	cd web && npm run dev -- --host
 
 # Container image (podman; docker works the same). Cold build ≈ 15–25 min
-# (XMage maven build + Scryfall bulk download); the maven cache mount makes
-# rebuilds fast. `make image-run` plays on http://localhost:8484 with LLM off
-# and a persistent named volume for /data.
+# (XMage maven build + Scryfall bulk download). Rebuilds are cheap because the
+# Dockerfile is ordered by how often each input changes — a client-only change
+# rebuilds the web stage and nothing else (docs/deploy-fly.md §5c). The oracle
+# bulk is its own stage and is never re-fetched on its own; pass
+# ORACLE_REFRESH=<anything new> to pull a fresher Scryfall dump.
+# `make image-run` plays on http://localhost:8484 with LLM off and a persistent
+# named volume for /data.
 IMAGE ?= localhost/fullpod:dev
+ORACLE_REFRESH ?=
 image:
-	podman build -t $(IMAGE) .
+	podman build $(if $(ORACLE_REFRESH),--build-arg ORACLE_REFRESH=$(ORACLE_REFRESH),) -t $(IMAGE) .
 
 image-run:
 	podman run --rm -it -p 8484:8484 -v fullpod-data:/data --memory 8g --cpus 4 -e FULLPOD_OWNER_EMAIL $(IMAGE)

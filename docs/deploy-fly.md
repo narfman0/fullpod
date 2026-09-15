@@ -215,6 +215,57 @@ feature flag on the Admin page (`docs/soft-launch-auth.md` § Feature flags).
 It is persisted per app on the volume, so the dev box can keep it on while
 prod never has it.
 
+## 5c. Image build: layer order is the whole optimisation (2026-09-15)
+
+The Dockerfile's step order is sorted by how often each input changes, so a
+deploy only redoes what actually moved. Fastest-changing input goes last:
+
+| input that changed | what rebuilds |
+|---|---|
+| `web/**` (most deploys) | the `web` stage + one small `COPY` |
+| `server/src/**` | server venv (project only), prewarm, the three seeds |
+| `server/uv.lock` | + the dependency install |
+| `engine/mage-bench.pin` | + the Maven build and the engine tree |
+| `ORACLE_REFRESH` | the bulk download, then the card index below it (an axis of its own, not a superset of the rows above) |
+
+The bug this replaced: `COPY --from=web /w/dist` sat *above* the prewarm and
+`preprocess` steps, so a one-line TypeScript change re-imported the 30k-card
+H2 database, re-downloaded ~200 MB of Scryfall oracle bulk, rebuilt the
+SQLite index, and pushed all of those fat layers to Fly's registry again —
+that is what made a warm-cache remote build ≈ 7 min. The client bundle is now
+the last thing copied in, and nothing above it reads it.
+
+Three rules that keep it that way:
+
+- **The client bundle is copied last.** Anything added after it must be
+  metadata only (`ENV`, `EXPOSE`, `HEALTHCHECK`, `CMD`).
+- **The oracle bulk has its own stage** (`oracle`), so no product code is in
+  its cache key. The card index bind-mounts it, so the bulk never lands in a
+  shipped layer. Scryfall republishes daily and nothing invalidates the stage
+  on its own — pull a fresher one with
+  `--build-arg ORACLE_REFRESH=<anything new>`, or bump the default in the
+  Dockerfile.
+- **Dependencies install before our own source.** `uv sync
+  --no-install-project` is keyed on `uv.lock` alone; the second `uv sync`
+  after `COPY server/src` installs only `fullpod-server`. Both use a
+  `/root/.cache/uv` cache mount (hence `UV_LINK_MODE=copy` per command —
+  keeping it off the base `ENV` line is deliberate, since changing that line
+  would invalidate the multi-GB engine `COPY`s below it).
+
+`prewarm` and the `preprocess` seeds genuinely import `fullpod_server`, so a
+Python edit still rebuilds them; BuildKit cannot know that a change to
+`game.py` does not affect `preprocess.py`. Narrowing that would mean copying
+a hand-listed subset of `server/src`, which would go stale silently — not
+worth it while the common case is a client edit.
+
+Measured locally (podman, engine layers warm, 2026-09-15): a bundle-altering
+TypeScript-only change rebuilds in **8 s** (36 of 37 steps cached); a full
+runtime rebuild is 1 m 26 s. The image also dropped from **2.04 GB to
+1.69 GB** — the `/root/.cache/uv` mount keeps uv's 352 MB wheel cache, which
+the old build baked into a shipped layer, out of the image, so the registry
+push and the cold pull on Fly both get smaller. The remote-builder time is
+not re-measured yet; the ≈ 7 min in §1 is the figure from before this change.
+
 ## 6. Order of work
 
 1. `FULLPOD_HOME` + path audit + classpath-without-Maven + `/healthz` +

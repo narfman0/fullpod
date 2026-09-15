@@ -7,23 +7,26 @@
 #      (the Dockerfile reads engine/mage-bench.pin from the build context)
 #   3. fly status, then poll https://<app>.fly.dev/healthz until 200
 #      (cold wake ≈ 5 s, engine + warm pool ready ≈ 60 s; grace is 180 s)
-# Flags: -y skips the dirty-tree prompt, --logs tails `fly logs` afterwards.
+# Flags: -y skips the dirty-tree prompt, --logs tails `fly logs` afterwards,
+#   --refresh-cards re-downloads the Scryfall oracle bulk (it is a cached stage
+#   of its own, so it is otherwise reused across deploys; docs/deploy-fly.md §5c).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-target=""; yes=0; logs=0
+target=""; yes=0; logs=0; refresh=0
 for a in "$@"; do
   case "$a" in
     dev|prod) target=$a ;;
     -y|--yes) yes=1 ;;
     --logs) logs=1 ;;
+    --refresh-cards) refresh=1 ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $a" >&2; usage 1 ;;
   esac
 done
-[ -n "$target" ] || { echo "usage: ./deploy.sh dev|prod [-y] [--logs]" >&2; exit 1; }
+[ -n "$target" ] || { echo "usage: ./deploy.sh dev|prod [-y] [--logs] [--refresh-cards]" >&2; exit 1; }
 
 case "$target" in
   dev)  cfg=fly.dev.toml ;;
@@ -54,7 +57,12 @@ fi
 echo "==> $app  ($cfg)  repo $(git rev-parse --short HEAD)  engine pin ${pin:0:12}"
 
 # 2. build + deploy. --ha=false: one machine, one volume (fly.toml [[mounts]]).
-fly deploy -c "$cfg" --remote-only --ha=false
+# Layer cache does the work here: with only client changes the remote builder
+# reuses the engine, the oracle bulk, the venvs and the seeds, and rebuilds the
+# web stage alone. --refresh-cards is the one knob that deliberately busts it.
+build_args=()
+[ "$refresh" = 1 ] && build_args+=(--build-arg "ORACLE_REFRESH=$(date -u +%Y%m%dT%H%M%SZ)")
+fly deploy -c "$cfg" --remote-only --ha=false "${build_args[@]}"
 
 # 3. wait for healthy
 fly status -c "$cfg"
