@@ -60,6 +60,51 @@ precons. Tests: `tests/test_gameplan.py`.
   claims it can't back — or a Sonnet pass for the cached plan only (one call
   per deck, not per game; policy-compatible) would tighten it.
 
+## Always-hot engine: cut game start from ~25s (+ plan time) to seconds
+Today a game pays: observer JVM + two bridge JVMs each loading the card DB
+(~10s), the AI pilot's bridge via `mvn exec:java` (Maven in the hot path),
+and — on a cache miss — the gameplan (Sonnet, 30–60s) and, for an empty
+bracket, an Opus deck draft (~2 min). Targets:
+- **Warm pool** (docs/phase1: "#3"): keep 1 observer + 2 bridge JVMs (card
+  DB pre-loaded, `keepAlive`) idle on the shared engine; a new game joins
+  them to a fresh table via the bridge's `join_table` / stdin command instead
+  of spawning. Refill the pool in the background after each game. The
+  bridge already supports keepAlive after game (`setKeepAliveAfterGame`).
+- **Pilot bridge without Maven**: launch the AI pilot's bridge with the
+  cached classpath (`xmage_launch.java_cmd`) like the human bridge — needs a
+  `--bridge-cmd` / prebuilt-classpath option in the pilot patch.
+- **Pre-warm content**: gameplans for all precons and registry decks at
+  startup (background, cached), and keep ≥1 generated deck per bracket so
+  `ai_bracket` never generates inline. Opus drafts in the background after a
+  bracket is used.
+- **Measure**: log "created → first decision" per game in the event stream
+  and show it in the setup spinner; goal < 8s with a warm pool.
+
+## Friends & multiplayer: pods of humans + AIs
+The engine already runs Commander Free-for-All with N seats (the observer's
+players config is a list); the product loop is 1v1 only. Wanted: invite
+friends to a table, mix human and AI seats (2–4 players), everyone on their
+own phone.
+- **Identity**: player display name (see the low-priority task) becomes a
+  real account-lite identity — a signed cookie / magic link, no passwords.
+  A table has an owner and a join code / link.
+- **Table lifecycle**: `POST /api/tables` (format, seats, AI fill), join via
+  code, ready-up, owner starts; the driver seats one human bridge per human
+  (each with its own MCP port and websocket routing — `DecisionRouter` keyed
+  by seat already) and one pilot per AI seat. Spectators get the stream
+  read-only.
+- **Turn flow for N players**: the ring layout handles 2–4 seats; decisions
+  route to the seat that owns them; "waiting for <player>" states; smart
+  stops per player; a reconnect/replacement path when a phone drops
+  (auto-pass after a grace period, or hand the seat to an AI).
+- **Remote play**: this needs HTTPS + a public host (fullpod.gg) or
+  Tailscale for friends; websocket keep-alives; rate limits on the
+  generation endpoints (they cost money).
+- **Cost**: AI seats × decisions — Haiku-only pilots and the cached prefix
+  matter even more with 3 pilots at a table.
+- Order: name/identity → tables + join codes on LAN/Tailscale (2 humans +
+  1 AI) → N-seat driver + ring UI → hosted.
+
 ## Table layout — DONE (2026-09-14), follow-ups
 Shipped: my hand is a docked, horizontally scrolling row at the bottom (the
 action bar sits just above it); opponents are compact seat tiles in a ring
