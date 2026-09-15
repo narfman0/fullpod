@@ -252,3 +252,19 @@ def test_tutor_cap_enforced_for_low_brackets(index, tmp_path):
     assert len(info1["tutors"]) == 1
     # the fill pass never sneaks tutors back in past the cap
     assert all(len(info["tutors"]) <= 3 for _ in [0])
+
+
+def test_staple_cap_prefers_synergy_at_low_brackets(index):
+    from fullpod_server.deck_gen import MAX_STAPLES, is_staple
+
+    nonland, lands = candidate_pool(index, {"B", "G"}, 3, None)
+    staples = [c["name"] for c in nonland if is_staple(c)]
+    # Draft nothing but staples: assembly trims to the cap and fills with non-staples when it can.
+    draft = {"name": "Staple Pile", "archetype": "x", "nonland": staples[:40], "lands": []}
+    entries, info = assemble(index.get("Meren of Clan Nel Toth"), draft, nonland, lands, 3, random.Random(0))
+    names = {n for _, n in entries}
+    kept_staples = [n for n in names if n in set(staples)]
+    non_staples_available = [c for c in nonland if not is_staple(c)]
+    if len(non_staples_available) >= 63 - MAX_STAPLES[3]:
+        assert len(kept_staples) <= MAX_STAPLES[3]
+    assert sum(c for c, _ in entries) == 100

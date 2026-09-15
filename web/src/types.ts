@@ -149,6 +149,8 @@ export interface DeckValidation {
   card_count: number;
   unresolved: string[];
   off_identity: string[];
+  banned?: string[];
+  duplicates?: string[];
   color_identity: string[];
   warnings: string[];
   bracket?: BracketEstimate;

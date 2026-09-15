@@ -59,6 +59,7 @@ export function Deckbuilder({
       setCommanders(d.commanders);
       setSavedId(d.deck_id);
       setBracket(d.validation?.bracket ?? null);
+      setWarnings(d.validation?.warnings ?? []);
       const names = [...d.mainboard.map((c) => c.name), ...d.commanders];
       const info = new Map<string, Card>();
       const found = await Promise.all(names.slice(0, 400).map((n) => searchCards(n).then((r) => r[0]).catch(() => null)));
@@ -133,12 +134,14 @@ export function Deckbuilder({
     return counts;
   }, [main, cardInfo]);
 
+  const [warnings, setWarnings] = useState<string[]>([]);
   const persist = async (): Promise<string> => {
     setBusy(true);
     try {
       const saved = await saveDeck({ deck_id: savedId ?? undefined, name, mainboard: main, commanders });
       setSavedId(saved.deck_id);
       setBracket(saved.validation?.bracket ?? null);
+      setWarnings(saved.validation?.warnings ?? []);
       return saved.deck_id;
     } finally {
       setBusy(false);
@@ -163,6 +166,9 @@ export function Deckbuilder({
             <span key={c} className="pip" style={{ background: PIP[c] ?? "#ccc" }}>{n}</span>
           ))}
         </div>
+        {warnings.length > 0 && (
+          <span className="deck-warnings" title={warnings.join("\n")}>⚠ {warnings.length === 1 ? warnings[0] : `${warnings.length} issues`}</span>
+        )}
         <button className="db-save" disabled={busy} onClick={persist}>{busy ? "Saving…" : "Save"}</button>
         <button className="primary db-play" disabled={busy || total === 0} onClick={async () => onPlay(await persist())}>
           Save &amp; Play

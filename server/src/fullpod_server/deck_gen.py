@@ -115,15 +115,29 @@ def candidate_pool(
     return nonland[:POOL_NONLAND], lands[:POOL_LANDS]
 
 
+# EDHREC rank at or under which a card counts as a generic staple (Sol Ring,
+# Swords, Rhystic Study…). Brackets 1–3 cap how many of them a deck runs so
+# the list reads as an archetype rather than a pile of the same 40 cards.
+STAPLE_RANK = 200
+MAX_STAPLES = {1: 8, 2: 12, 3: 16}
+
+
+def is_staple(card: dict) -> bool:
+    return (card.get("edhrec_rank") or 10**9) <= STAPLE_RANK and not _is_land(card)
+
+
 def build_draft_prompt(commander: dict, bracket: int, nonland: list[dict], lands: list[dict]) -> tuple[str, str]:
     rules = rules_for(bracket)
     gc_in_pool = [c["name"] for c in nonland if c.get("game_changer")]
+    staple_cap = MAX_STAPLES.get(bracket)
 
     def line(c: dict) -> str:
         text = (c.get("oracle_text") or "").replace("\n", " ")
         if len(text) > 140:
             text = text[:137] + "…"
         tag = " [GAME CHANGER]" if c.get("game_changer") else ""
+        if staple_cap is not None and is_staple(c):
+            tag += " [STAPLE]"
         return f"- {c['name']} {c.get('mana_cost') or ''} — {c['type_line']}{tag}: {text}"
 
     system = (
@@ -133,7 +147,10 @@ def build_draft_prompt(commander: dict, bracket: int, nonland: list[dict], lands
         "over raw power; a real archetype with a plan beats a pile of staples.\n\n"
         "Deck shape: exactly 63 nonland cards — roughly 10 ramp (rocks/dorks/land ramp), 8-10 card "
         "advantage, 8-10 interaction (removal/counters/wipes as fits the colours), the rest "
-        "creatures/threats/synergy pieces on a sane curve. Then up to 6 nonbasic utility lands from "
+        "creatures/threats/synergy pieces on a sane curve. "
+        + (f"At most {staple_cap} cards tagged [STAPLE] (the format's most-played generic cards) — the rest must earn "
+           "their slot through synergy with the commander or the archetype. " if staple_cap is not None else "")
+        + "Then up to 6 nonbasic utility lands from "
         "the land pool; basics are added automatically.\n"
         + (
             f"Game changers: include exactly {min(rules['target_game_changers'], len(gc_in_pool))} "
@@ -251,9 +268,23 @@ def assemble(
             seen.discard(c["name"])
             dropped.append(c["name"])
 
-    # Fill / trim nonland to the target by popularity (respecting the tutor cap).
+    # Staple cap (brackets 1–3): trim the least popular staples over the cap
+    # so the deck keeps its synergy picks, then fill the gap from the pool's
+    # non-staples first.
+    staple_cap = MAX_STAPLES.get(bracket)
+    if staple_cap is not None:
+        staples = [c for c in picks if is_staple(c)]
+        if len(staples) > staple_cap:
+            for c in sorted(staples, key=lambda c: c.get("edhrec_rank") or 10**9, reverse=True)[: len(staples) - staple_cap]:
+                picks.remove(c)
+                dropped.append(c["name"])
+                seen.discard(c["name"])
+    # Fill / trim nonland to the target by popularity (respecting the tutor and
+    # staple caps): non-staples first at brackets 1–3, then whatever is left.
     tutor_count = len([c for c in picks if is_tutor(c)])
-    for c in nonland_pool:
+    staple_count = len([c for c in picks if is_staple(c)])
+    fill_order = nonland_pool if staple_cap is None else [c for c in nonland_pool if not is_staple(c)] + [c for c in nonland_pool if is_staple(c)]
+    for c in fill_order:
         if len(picks) >= NONLAND_TARGET:
             break
         if c["name"] in seen or c["name"] in dropped:
@@ -262,6 +293,19 @@ def assemble(
             if tutor_count >= max_tutors:
                 continue
             tutor_count += 1
+        if staple_cap is not None and is_staple(c):
+            if staple_count >= staple_cap:
+                continue
+            staple_count += 1
+        picks.append(c)
+        seen.add(c["name"])
+    # A small pool (tests, narrow identities) may not reach the target without
+    # staples: deck size wins over the staple preference.
+    for c in nonland_pool:
+        if len(picks) >= NONLAND_TARGET:
+            break
+        if c["name"] in seen or c["name"] in dropped or (is_tutor(c) and tutor_count >= max_tutors):
+            continue
         picks.append(c)
         seen.add(c["name"])
     picks = picks[:NONLAND_TARGET]

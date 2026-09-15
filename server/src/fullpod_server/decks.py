@@ -166,18 +166,42 @@ class Resolution:
     unresolved: list[str]
 
 
+_ANY_NUMBER = re.compile(r"A deck can have any number of cards named", re.I)
+_UP_TO_N = re.compile(r"A deck can have up to (\w+) cards named", re.I)
+_WORDS = {"seven": 7, "nine": 9, "ten": 10, "twelve": 12}
+
+
+def _copies_allowed(card: dict) -> int:
+    """Singleton limit for a card: 1, N ("up to seven cards named"), or a big
+    number for basics and "any number of" cards."""
+    if "Basic" in (card.get("type_line") or ""):
+        return 10**6
+    text = card.get("oracle_text") or ""
+    if _ANY_NUMBER.search(text):
+        return 10**6
+    m = _UP_TO_N.search(text)
+    if m:
+        return _WORDS.get(m.group(1).lower(), 1)
+    return 1
+
+
 def validate(deck: Deck, index: CardIndex) -> dict:
-    """Commander-lite validation: resolvable names, color identity, size."""
+    """Commander validation: resolvable names, colour identity, size, the ban
+    list (Scryfall legality), singleton (with the 'any number' exceptions)."""
     unresolved: list[str] = []
     identity: set[str] = set()
     commander_identity: set[str] = set()
+    banned: list[str] = []
     for cmd in deck.commanders:
         card = index.get(cmd)
         if card is None:
             unresolved.append(cmd)
         else:
             commander_identity.update(card["color_identity"])
+            if card.get("commander_legal") == "banned":
+                banned.append(cmd)
     off_identity: list[str] = []
+    duplicates: list[str] = []
     for dc in deck.mainboard:
         card = index.get(dc.name)
         if card is None:
@@ -187,6 +211,10 @@ def validate(deck: Deck, index: CardIndex) -> dict:
         identity.update(ci)
         if deck.commanders and not ci.issubset(commander_identity):
             off_identity.append(dc.name)
+        if card.get("commander_legal") == "banned":
+            banned.append(dc.name)
+        if dc.count > _copies_allowed(card) or dc.name in deck.commanders:
+            duplicates.append(dc.name)
     from fullpod_server.brackets import estimate_bracket
 
     warnings: list[str] = []
@@ -197,11 +225,17 @@ def validate(deck: Deck, index: CardIndex) -> dict:
         warnings.append(f"Commander decks are 100 cards; this has {total}.")
     if off_identity:
         warnings.append(f"{len(off_identity)} card(s) outside commander color identity.")
+    if banned:
+        warnings.append(f"Banned in Commander: {', '.join(banned)}.")
+    if duplicates:
+        warnings.append(f"Not singleton: {', '.join(duplicates)}.")
     return {
         "ok": not unresolved,
         "card_count": total,
         "unresolved": unresolved,
         "off_identity": off_identity,
+        "banned": banned,
+        "duplicates": duplicates,
         "color_identity": sorted(commander_identity or identity),
         "warnings": warnings,
         "bracket": bracket,

@@ -481,3 +481,4 @@ h1 { color: var(--accent); }
 .replay .board { flex: 1 1 auto; overflow-y: auto; padding: 8px 12px; }
 .replay-controls select { width: auto; }
 .game header .undo:disabled { opacity: 0.4; cursor: default; }
+.deck-warnings { color: var(--bad); font-size: 0.8rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }

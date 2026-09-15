@@ -126,3 +126,12 @@ def test_legacy_files_import_once(tmp_path):
     assert store.import_legacy_files(legacy) == 1
     assert store.get("abc").name == "Old"
     assert store.import_legacy_files(legacy) == 0  # collection populated → no re-import
+
+
+def test_validate_flags_banned_and_non_singleton(index):
+    from fullpod_server.decks import DeckCard, validate
+
+    deck = Deck(name="T", mainboard=[DeckCard("Sol Ring", 2), DeckCard("Lightning Bolt", 1)], commanders=[])
+    v = validate(deck, index)
+    assert v["duplicates"] == ["Sol Ring"] and any("singleton" in w for w in v["warnings"])
+    assert v["banned"] == []
