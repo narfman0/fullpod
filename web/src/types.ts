@@ -149,3 +149,14 @@ export interface BoardPlayer {
   exile?: BoardCard[];
   commanders?: (string | { name: string })[];
 }
+
+export interface UsageSummary {
+  today_usd: number;
+  month_usd: number;
+  total_usd: number;
+  calls: number;
+  by_kind: Record<string, number>;
+  by_user: Record<string, number>;
+  daily_budget_usd: number | null;
+  over_budget: boolean;
+}

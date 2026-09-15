@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { listAIDecks, listDecks, listPrecons } from "./api";
+import { getDeck, listAIDecks, listDecks, listPrecons } from "./api";
 import type { AIDeckSummary, DeckSummary, Precon } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
@@ -111,6 +111,23 @@ export function NewGame({
   }, [aiDecks]);
 
   const setOpp = (i: number, o: OpponentChoice) => setOpponents((prev) => prev.map((x, j) => (j === i ? o : x)));
+
+  // "Match my bracket": picking one of your decks defaults still-random
+  // opponent seats to your deck's estimated bracket, when generated decks
+  // exist at that bracket (otherwise starting would trigger a 2-minute draft).
+  const [matched, setMatched] = useState<string | null>(null);
+  useEffect(() => {
+    if (seat.kind !== "deck" || matched === seat.deck_id) return;
+    const deckId = seat.deck_id;
+    getDeck(deckId)
+      .then((d) => {
+        const b = d.validation?.bracket?.bracket;
+        if (!b || !(byBracket.get(b)?.length)) return;
+        setOpponents((prev) => prev.map((o) => (o.kind === "random" ? { kind: "bracket", bracket: b } : o)));
+        setMatched(deckId);
+      })
+      .catch(() => {});
+  }, [seat, matched, byBracket]);
 
   const start = async () => {
     setStarting(true);

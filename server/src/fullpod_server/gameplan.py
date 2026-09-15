@@ -114,6 +114,9 @@ def _default_generate(system: str, user: str, api_key: str) -> str:
         system=system,
         messages=[{"role": "user", "content": user}],
     )
+    from fullpod_server.usage import ledger
+
+    ledger().record_anthropic("gameplan", GAMEPLAN_MODEL, response.usage)
     return "".join(block.text for block in response.content if block.type == "text").strip()
 
 

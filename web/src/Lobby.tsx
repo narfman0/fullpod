@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, listAIDecks, listDecks, listPrecons, saveDeck } from "./api";
+import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, getUsage, listAIDecks, listDecks, listPrecons, saveDeck } from "./api";
 import type { GameSetup } from "./NewGame";
-import type { AIDeckSummary, DeckSummary, Precon } from "./types";
+import type { AIDeckSummary, DeckSummary, Precon, UsageSummary } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
@@ -22,6 +22,7 @@ export function Lobby({
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [preconFilter, setPreconFilter] = useState("");
   const [preconsOpen, setPreconsOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -32,7 +33,8 @@ export function Lobby({
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
 
-  const refresh = () => Promise.all([listDecks().then(setDecks), listAIDecks().then(setAiDecks), listPrecons().then(setPrecons)]);
+  const refresh = () =>
+    Promise.all([listDecks().then(setDecks), listAIDecks().then(setAiDecks), listPrecons().then(setPrecons), getUsage().then(setUsage).catch(() => {})]);
   useEffect(() => {
     void refresh();
   }, []);
@@ -69,6 +71,15 @@ export function Lobby({
           <span className="muted">Your name</span>
           <input value={playerName} maxLength={24} placeholder="You" onChange={(e) => setPlayerName(e.target.value)} />
         </label>
+        {usage && (
+          <span
+            className={`usage-pill ${usage.over_budget ? "over" : ""}`}
+            title={`month $${usage.month_usd.toFixed(2)} · all time $${usage.total_usd.toFixed(2)} · ${usage.calls} calls · ${Object.entries(usage.by_kind).map(([k, v]) => `${k} $${v.toFixed(2)}`).join(", ")}`}
+          >
+            today ${usage.today_usd.toFixed(2)}
+            {usage.daily_budget_usd !== null ? ` of $${usage.daily_budget_usd.toFixed(2)}` : ""}
+          </span>
+        )}
       </div>
 
       <div className="lobby-actions">

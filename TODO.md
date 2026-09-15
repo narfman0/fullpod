@@ -228,21 +228,22 @@ server patch), a replay mode in the human driver and the pilot
 gives spectate/replay and undo-to-any-point. Serialization (route A) is the
 fallback if a card's unseeded randomness breaks determinism.
 
-## [low] Token and cost tracking per user (budget guard)
-Every game costs API money (pilot decisions, one-time plans, Opus drafts).
-Before friends can start games (pods task), each user needs a budget.
-- Track: per LLM call — model, input/cached/output tokens, USD (Anthropic
-  price table by model), attributed to a user and a game. The pilot already
-  logs usage per call (`*_llm.jsonl` with cached tokens); the server can
-  tail it (like the error tail) and sum into `~/.fullpod/usage.jsonl` +
-  a per-user ledger. Deck drafts and gameplans log their own usage.
-- Limits: per-user daily/monthly USD cap (config), soft warning at 80%,
-  hard stop: refuse new games / generation with a clear message; existing
-  game finishes on autopilot (the pilot's auto-pass mode) rather than dying.
-- UI: a small "today: $0.42" in the lobby header; admin page listing users.
-- Levers that reduce cost first: Haiku pilots (policy), prompt caching (done),
-  smart stops, warm-pool reuse; alert if cache hit rate drops (regression
-  detector for the caching patches).
+## Token and cost tracking — DONE (2026-09-15), per-user follow-ups
+`usage.py`: every LLM call is appended to `~/.fullpod/usage.jsonl` with
+tokens (input / cache read / cache write / output) and a USD estimate
+(Anthropic first-party rates; cache read 0.1x, write 1.25x): pilot decisions
+(from the pilot's llm log tail — cache writes aren't broken out there, so
+they're priced as input), gameplans (Sonnet) and deck drafts (Opus).
+`GET /api/usage` (today / month / total, by kind, by user); the lobby shows
+"today $x.xx". `FULLPOD_DAILY_BUDGET_USD` sets a hard cap: new games and
+generation return 402 once today's spend reaches it; running games finish.
+Measured: a short 1v1 ≈ $0.06 (29 Haiku calls, ~95% cache hits).
+- Attribution is the display name (until accounts): the AI seats' spend is
+  charged to the human who started the game.
+- Soft warning at 80% and per-user caps: once accounts exist (pods task).
+- Cache-hit-rate alert (regression detector for the caching patches): the
+  ledger has the numbers; add a check in `/api/usage` (rolling hit rate <
+  60% → warning) and surface it in the lobby pill.
 
 ## Player name + AI named after its commander — DONE (2026-09-15)
 Lobby "Your name" (localStorage, sent as `player_name`); the AI seat is

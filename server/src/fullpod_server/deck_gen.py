@@ -153,6 +153,9 @@ def _default_generate(system: str, user: str, api_key: str) -> str:
     response = client.messages.create(
         model=DRAFT_MODEL, max_tokens=6000, system=system, messages=[{"role": "user", "content": user}]
     )
+    from fullpod_server.usage import ledger
+
+    ledger().record_anthropic("deck_draft", DRAFT_MODEL, response.usage)
     return "".join(b.text for b in response.content if b.type == "text")
 
 

@@ -46,6 +46,7 @@ from fullpod_server.gameplan import (
     entries_from_dck,
     get_or_generate,
 )
+from fullpod_server.usage import ledger
 from fullpod_server.xmage_launch import (
     MAGE_ROOT,
     compute_classpath,
@@ -506,7 +507,22 @@ class XMageGame:
                     except json.JSONDecodeError:
                         continue
                     etype = raw.get("type")
-                    if etype == "llm_error":
+                    if etype == "llm_response" and raw.get("usage"):
+                        # The pilot logs prompt_tokens (whole prompt) and cached_tokens;
+                        # cache writes aren't broken out, so they're priced as input.
+                        u = raw["usage"]
+                        cached = int(u.get("cached_tokens") or 0)
+                        ledger().record(
+                            "pilot",
+                            str(raw.get("model") or "claude-haiku-4-5"),
+                            input_tokens=max(0, int(u.get("prompt_tokens") or 0) - cached),
+                            cache_read=cached,
+                            output_tokens=int(u.get("completion_tokens") or 0),
+                            user=self.player_name,
+                            game_id=self.game_dir.name,
+                            seat=seat.seat,
+                        )
+                    elif etype == "llm_error":
                         errors += 1
                         # First failure loudly, then every 10th so a broken pilot stays visible without flooding.
                         if errors == 1 or errors % 10 == 0:

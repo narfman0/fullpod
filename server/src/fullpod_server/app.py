@@ -28,6 +28,7 @@ from fullpod_server.decks import (
 from fullpod_server.game import GameRegistry
 from fullpod_server.game_config import normalize_game_config
 from fullpod_server.precons import PreconStore
+from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,20 @@ def create_app() -> FastAPI:
     async def delete_deck(deck_id: str) -> JSONResponse:
         return JSONResponse({"deleted": decks.delete(deck_id)})
 
+    # ---- Usage / budget ----
+    @app.get("/api/usage")
+    async def usage_summary() -> JSONResponse:
+        return JSONResponse(await asyncio.to_thread(ledger().summary))
+
+    def _check_budget() -> None:
+        summary = ledger().summary()
+        if summary["over_budget"]:
+            raise HTTPException(
+                402,
+                f"Daily budget reached (${summary['today_usd']:.2f} of ${summary['daily_budget_usd']:.2f}); "
+                "running games finish, new games and generation wait until tomorrow.",
+            )
+
     # ---- Precons (bundled decks, playable by either seat) ----
     @app.get("/api/precons")
     async def list_precons() -> JSONResponse:
@@ -158,6 +173,7 @@ def create_app() -> FastAPI:
         if commander and cards.get(commander) is None:
             raise HTTPException(404, f"unknown commander: {commander}")
         key = _api_key()
+        _check_budget()
         try:
             record = await asyncio.to_thread(generate_ai_deck, cards, bracket, api_key=key, commander=commander, store=ai_decks_store)
         except AssertionError as exc:
@@ -176,6 +192,8 @@ def create_app() -> FastAPI:
         except AssertionError as exc:
             raise HTTPException(400, str(exc)) from exc
         mode = cfg["mode"] or DEFAULT_MODE
+        if mode == "xmage":
+            _check_budget()
 
         # Your seat: one of your decks, a bundled precon, or a random precon.
         deck_dck: str | None = None

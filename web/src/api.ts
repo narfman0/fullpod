@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, Precon, ServerMessage } from "./types";
+import type { AIDeckSummary, Card, Deck, DeckSummary, GameEvent, Precon, ServerMessage, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -37,6 +37,10 @@ export async function saveDeck(payload: Partial<Deck> & { paste?: string }): Pro
 
 export async function deleteDeck(deckId: string): Promise<void> {
   await fetch(`/api/decks/${deckId}`, { method: "DELETE" });
+}
+
+export async function getUsage(): Promise<UsageSummary> {
+  return jsonOrThrow(await fetch("/api/usage"));
 }
 
 export async function listPrecons(): Promise<Precon[]> {
