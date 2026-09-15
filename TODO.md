@@ -242,6 +242,113 @@ check` runs exactly what CI runs. Everything below is unstarted.
   calls (one `post()` helper); no Scryfall attribution line in the lobby
   footer, which `docs/deploy-fly.md` §2 asks for.
 
+## Derived data has no pre-process stage
+
+Nine artifacts are derived from four upstreams (Scryfall bulk, the engine
+checkout's Java sources, the Anthropic API, the engine's own H2 import),
+and each invented its own trigger, location and staleness rule: card index
+(SQLite, mtime + `PRAGMA user_version`), engine-implemented names (text
+file, mtime + header version), flavor-name aliases (checked-in JSON, no
+freshness signal at all), printings (document store, 7-day TTL), gameplans
+(store, hashed by decklist), AI decks (store, kept forever), precons
+(parsed per process, in-memory), the JVM classpath (`~/.fullpod/classpath`),
+the engine H2 card DB (built into the image by `prewarm.py`). Nothing
+records where an artifact came from or when, so nothing can answer "is this
+stale?" or "which oracle file produced this?".
+
+- **Live prod bug, found while writing this**: `Dockerfile:41` reimplements
+  `xmage_cards.implemented_cards()` as a shell grep, and it has drifted.
+  The regex can't handle Java's escaped quotes, so the image's card list is
+  missing six real cards — `Henzie "Toolbox" Torre`, `Kongming, "Sleeping
+  Dragon"`, `Pang Tong, "Young Phoenix"`, `Miles "Tails" Prower`, `"Name
+  Sticker" Goblin`, `"Ach! Hans, Run!"` — and carries five truncated
+  entries (`Henzie \`). A deployed box refuses any deck containing one with
+  422 "The game engine doesn't have … Swap them out", for cards XMage
+  implements fine. It also skips the hidden-mutate subtraction (a no-op at
+  the current pin, not at the next one). Fix by calling the Python, not by
+  patching the grep — the duplication is the bug.
+- **Staleness rules that outrank each other wrongly**: `CardIndex.
+  _needs_rebuild` (`card_data.py:128`) returns False when the oracle file
+  is gone *before* it checks the schema version, which is correct for prod
+  (the image deletes the bulk) but means a schema bump against a seeded DB
+  silently yields a DB without the new table — `get()` then raises
+  `no such table: aliases` instead of returning None. Today the `COPY
+  server/src` layer busts the Docker cache so it can't happen; that is luck,
+  not design. Decide: version the seed artifact and fail loudly on
+  mismatch, or make readers degrade.
+- **No provenance**: write a small manifest next to each artifact (source
+  URL/path, source mtime or bulk id, generator version, row count, built
+  at) and surface it on `/api/status` or the admin health panel. It is also
+  what tells us when `flavor_names.json` (554 aliases, 544 of which resolve
+  against the current oracle file) has fallen behind a new Universes Beyond
+  set — right now nothing would ever say so.
+- **One entry point**: `python -m fullpod_server.preprocess [--force]
+  [artifact...]` that builds every derived artifact, used by the Dockerfile,
+  by `make`, and by a CI freshness check. Each artifact declares upstream,
+  output, version and a `stale()` rule; the seedable ones (card index,
+  engine names) run at image build, the lazy ones (printings, gameplans)
+  keep their runtime path but register the same metadata.
+- Cheap first step, no new abstraction: delete the Dockerfile grep, call
+  `implemented_cards()`, and add a test that the two derivations agree.
+
+## Open source: how much of this can go public
+
+Investigate, then decide — nothing here is committed to. The repo is
+private today (`gh repo view`: PRIVATE, no license) and the engine half is
+already public and MIT (`narfman0/mage-bench`, forked from XMage, both MIT),
+so the question is only about `server/`, `web/`, `docs/` and the checked-in
+data.
+
+What a scrub would have to cover, in rising order of difficulty:
+
+- **Mechanical**: 27 tracked lines carry personal or deployment identifiers
+  (`narfman0@gmail`, `/home/narfman0`, `~/workspace/mtg` paths baked into
+  `card_data.py`, `fullpod-dev`, the private `claude.ai/code/artifact` plan
+  link in `CLAUDE.md`). 85 commits, and a scan for `sk-ant-`, `re_`,
+  `FlyV1` and PEM headers across every blob in `--all` is clean, so no
+  history rewrite is needed — but re-scan before flipping the switch, and
+  rotate the cookie/magic-link secrets regardless.
+- **Third-party IP in checked-in data** — the real question, and the reason
+  to be careful rather than fast. `data/flavor_names.json` is 554 Universes
+  Beyond flavor names: 342 Secret Lair, plus Final Fantasy, Lord of the
+  Rings, Avatar, Marvel, Fallout, Warhammer. Card *names* are the "card data
+  free" side of the bright lines (`CLAUDE.md` §legal), but this file is a
+  curated compilation of other companies' trademarks — Disney, Paramount,
+  Games Workshop, Square Enix, Sega — which is a different posture from
+  shipping a script that fetches them. Same class, smaller: the curated
+  tables in `brackets.py` (mass land denial, extra turns), `deck_gen.py`
+  (`FAST_MANA`), `precons.py` (`KNOWN_COMMANDERS`, 22 WotC product names).
+  Safest shape: ship the *generators*, not the *generated* — a public repo
+  whose build step fetches from Scryfall, and a `.gitignore`d data dir. That
+  also fixes the provenance gap above, so the two tasks want doing together.
+- **Branding**: the bright lines forbid "MTG"/"Magic" in branding, and the
+  GitHub description today is "Rules-enforced MTG Commander vs AI
+  opponents". A public repo is branding. Decide the public name first.
+
+Pushback, because the case against is stronger than it looks:
+
+- **Timing is wrong.** "No prod deploy yet" is a decision in force; the
+  product has never been launched. Publishing first fixes the legal surface
+  and the name before either is decided, and invites a fork of something
+  that doesn't work end to end yet. Nothing about being public helps the
+  testing days.
+- **Splitting costs more than it returns.** One pinned external checkout
+  (`engine/mage-bench.pin`) already needs a documented refresh recipe
+  (`docs/engine-refresh.md`) and a per-change push-to-fork ritual. Two or
+  three repos means two or three pins, cross-repo CI, and a version matrix
+  for a one-person project. If anything goes public it should be one repo,
+  not a split — and the natural split (engine vs product) already exists.
+- **The prompts are the asset.** The gameplan and draft prompts are where
+  the Opus/Sonnet money goes. Publishing them is the one irreversible give.
+- **Deploy config should stay private either way**: `fly.toml`,
+  `fly.dev.toml`, `docs/deploy-fly.md` name the machine, volumes and sizing.
+
+Most defensible outcome, if the answer is yes: one public repo (server +
+web + docs, MIT), generated data excluded and fetched at build, deploy
+config and the plan link kept out, decided *after* launch and after the
+name. Cheapest useful step meanwhile: keep upstreaming the bridge fixes to
+mage-bench, which is already public and is where the reusable work is.
+
 ## Follow-ups carried over (grouped)
 
 **AI opponents** (`docs/ai-opponents.md`)
