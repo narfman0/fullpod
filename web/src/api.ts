@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AdminUser, AIDeckSummary, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, Me, Precon, Printing, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
+import type { AdminUser, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, Me, Precon, Printing, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -64,7 +64,8 @@ export async function renameMe(name: string): Promise<void> {
   await jsonOrThrow(await fetch("/api/me", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }));
 }
 
-export async function requestLink(email: string): Promise<{ ok: boolean; sent?: string; limited?: boolean; link?: string }> {
+/** Magic-link request; with the open_signin flag the server signs the browser in directly (`signed_in`). */
+export async function requestLink(email: string): Promise<{ ok: boolean; sent?: string; limited?: boolean; signed_in?: boolean }> {
   return jsonOrThrow(await fetch("/api/auth/request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }));
 }
 
@@ -73,6 +74,9 @@ export async function logout(): Promise<void> {
 }
 
 export const admin = {
+  flags: async (): Promise<FeatureFlag[]> => (await jsonOrThrow(await fetch("/api/admin/flags"))).flags,
+  setFlag: async (key: string, enabled: boolean): Promise<FeatureFlag> =>
+    jsonOrThrow(await fetch(`/api/admin/flags/${encodeURIComponent(key)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) })),
   allowlist: async (): Promise<string[]> => (await jsonOrThrow(await fetch("/api/admin/allowlist"))).emails,
   allow: async (email: string): Promise<string[]> =>
     (await jsonOrThrow(await fetch("/api/admin/allowlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }))).emails,

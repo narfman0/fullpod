@@ -229,6 +229,20 @@ export interface Features {
   llmLocked?: boolean;
   auth?: boolean;
   maintenance?: boolean;
+  /** Feature flag: an email on the sign-in screen creates the account and signs in at once. */
+  open_signin?: boolean;
+}
+
+/** An owner-toggled feature flag (server: flags.py). */
+export interface FeatureFlag {
+  key: string;
+  label: string;
+  description: string;
+  caution: string;
+  default: boolean;
+  enabled: boolean;
+  updated: number | null;
+  updated_by: string;
 }
 
 export interface Me {

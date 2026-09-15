@@ -77,21 +77,18 @@ def test_users_allowlist_and_magic_link_flow(tmp_path, monkeypatch, secret_env):
     assert users.rename(u["user_id"], "  Bob the Builder of very long names ")["name"] == "Bob the Builder of very"
 
 
-def test_dev_login_echoes_the_link_only_when_enabled(tmp_path, monkeypatch, secret_env):
-    """FULLPOD_DEV_LOGIN hands an allowlisted requester their own link back."""
-    monkeypatch.setenv("FULLPOD_ALLOWLIST", "friend@example.com")
+def test_open_signin_creates_the_account_and_allowlists_it(tmp_path, monkeypatch, secret_env):
+    monkeypatch.delenv("FULLPOD_ALLOWLIST", raising=False)
     db = SqliteStore(tmp_path / "db.sqlite3")
-    allow = Allowlist(db)
+    allow, users = Allowlist(db), UserStore(db)
     links = MagicLinks(db, PasteSender(db))
-
-    monkeypatch.delenv("FULLPOD_DEV_LOGIN", raising=False)
-    assert "link" not in links.request("friend@example.com", "1.1.1.1", "http://h", allow)
-
-    monkeypatch.setenv("FULLPOD_DEV_LOGIN", "1")
-    r = links.request("friend@example.com", "1.1.1.1", "http://h", allow)
-    assert links.verify(r["link"].split("token=")[1]) == "friend@example.com"
-    # still no link (and no token) for anyone off the list
-    assert links.request("x@y.z", "1.1.1.1", "http://h", allow) == {"ok": True}
+    assert links.open_signin("not-an-email", "1.1.1.1", allow, users) is None
+    user = links.open_signin("New@Example.com", "1.1.1.1", allow, users)
+    assert user["email"] == "new@example.com" and user["role"] == "friend" and user["plan"] == "free"
+    assert allow.allows("new@example.com")  # keeps working once the flag is off
+    assert links.open_signin("new@example.com", "1.1.1.1", allow, users)["user_id"] == user["user_id"]
+    # the request never made a magic-link token
+    assert not [k for k in db.list("auth") if k.get("expires")]
 
 
 @pytest.fixture
@@ -199,9 +196,30 @@ def test_per_user_budget_blocks_llm_games_only(client, monkeypatch):
     assert client.get("/api/me").json()["budget"]["today_usd"] >= 2.0
     r = client.post("/api/games", json={"mode": "xmage", "opponents": [{"cpu": False}]})
     assert r.status_code == 402 and "daily budget" in r.json()["detail"]
-    monkeypatch.setenv("FULLPOD_MAINTENANCE", "1")
+    # maintenance is a feature flag the owner flips from the Admin page
+    assert client.post("/api/admin/flags/maintenance", json={"enabled": True}).status_code == 403
+    client.cookies.clear()
+    _login(client, "owner@example.com")
+    assert client.post("/api/admin/flags/maintenance", json={"enabled": True}).json()["enabled"] is True
     assert client.post("/api/games", json={"opponents": [{"cpu": True}]}).status_code == 503
     assert client.get("/api/status").json()["features"]["maintenance"] is True
+    assert [f["key"] for f in client.get("/api/admin/flags").json()["flags"]] == ["open_signin", "maintenance"]
+    assert client.post("/api/admin/flags/nope", json={"enabled": True}).status_code == 404
+
+
+def test_open_signin_flag_signs_in_without_a_link(client):
+    assert client.get("/api/status").json()["features"]["open_signin"] is False
+    r = client.post("/api/auth/request", json={"email": "stranger@example.com"})
+    assert r.json() == {"ok": True} and client.get("/api/me").status_code == 401  # off the list: silently nothing
+    _login(client, "owner@example.com")
+    assert client.post("/api/admin/flags/open_signin", json={"enabled": True}).json()["enabled"] is True
+    client.cookies.clear()
+    assert client.get("/api/status").json()["features"]["open_signin"] is True
+    assert client.post("/api/auth/request", json={"email": "nope"}).status_code == 400
+    r = client.post("/api/auth/request", json={"email": "stranger@example.com"})
+    assert r.json()["signed_in"] is True and "fp_session" in r.cookies
+    me = client.get("/api/me").json()
+    assert me["email"] == "stranger@example.com" and me["role"] == "friend"
 
 
 def test_expired_link_redirects_to_login(client):

@@ -462,6 +462,10 @@ h1 { color: var(--accent); }
 .login-error { margin-bottom: 12px; }
 .login-foot { margin-top: 24px; }
 .admin-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.admin-flag { align-items: flex-start; }
+.admin-flag > div { min-width: 0; }
+.admin-flag .recent-meta { white-space: normal; }
+.admin-flag button { flex: 0 0 auto; min-width: 56px; }
 .table-scroll { overflow-x: auto; }
 .admin-table { border-collapse: collapse; font-size: 0.85rem; min-width: 560px; }
 .admin-table th, .admin-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }

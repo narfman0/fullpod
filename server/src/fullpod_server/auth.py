@@ -5,7 +5,9 @@ Modes (`FULLPOD_AUTH`):
                   is the owner. A per-browser `fp_anon` cookie still gives each
                   phone a distinct *client id* for tables/pods.
   on            — hosted: `/api/*` needs a signed `fp_session` cookie minted by
-                  a magic link (`POST /api/auth/request` → `GET /auth/verify`).
+                  a magic link (`POST /api/auth/request` → `GET /auth/verify`),
+                  or minted directly when the `open_signin` feature flag is on
+                  (flags.py — owner-toggled from the Admin page).
 
 Everything is stdlib: HMAC-SHA256 signatures with `FULLPOD_SECRET` (generated
 into `$FULLPOD_HOME/secret` when unset), tokens stored hashed in the document
@@ -45,20 +47,8 @@ def auth_enabled() -> bool:
     return os.environ.get("FULLPOD_AUTH", "off").strip().lower() in ("on", "1", "true", "yes")
 
 
-def dev_login() -> bool:
-    """Dev shortcut: hand the magic link straight back to an allowlisted
-    requester so no one has to courier it. The allowlist becomes the only
-    gate — knowing an allowed address is then enough to sign in as them, so
-    this must stay off wherever that matters."""
-    return os.environ.get("FULLPOD_DEV_LOGIN", "").strip().lower() in ("on", "1", "true", "yes")
-
-
 def owner_email() -> str:
     return os.environ.get("FULLPOD_OWNER_EMAIL", "").strip().lower()
-
-
-def maintenance() -> bool:
-    return os.environ.get("FULLPOD_MAINTENANCE", "0").strip().lower() in ("1", "on", "true", "yes")
 
 
 PLANS = ("free", "pro")
@@ -282,10 +272,21 @@ class MagicLinks:
         self.store.put(AUTH, f"token:{_h(raw)}", {"email": email, "expires": time.time() + TOKEN_MINUTES * 60, "used": False, "created": time.time()})
         link = f"{public_url.rstrip('/')}/auth/verify?token={raw}"
         self.sender.send(email, link)
-        out = {"ok": True, "sent": self.sender.kind}
-        if dev_login() and self.sender.kind == "paste":
-            out["link"] = link
-        return out
+        return {"ok": True, "sent": self.sender.kind}
+
+    def open_signin(self, email: str, ip: str, allowlist: Allowlist, users: UserStore) -> dict | None:
+        """The `open_signin` feature flag: create the account and treat the
+        email as verified. Rate-limited per IP like link requests; the address
+        joins the allowlist so it still works once the flag is off. None =
+        refused (bad address or limited)."""
+        email = email.strip().lower()
+        if not email or "@" not in email or self._limited(f"ip:{ip}", 20, 3600):
+            return None
+        if not allowlist.allows(email):
+            allowlist.add(email)
+        user = users.upsert_by_email(email)
+        logger.info("open sign-in: %s from %s", email, ip)
+        return user
 
     def verify(self, raw: str) -> str | None:
         """Email for a valid token (burning it), else None."""

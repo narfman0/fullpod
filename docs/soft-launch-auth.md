@@ -67,7 +67,7 @@ Senders (`FULLPOD_MAIL=paste|resend`):
   checks the user's caps before the global cap; 80% → warning pill, 100% →
   `402` on `POST /api/games` (LLM seats) and `POST /api/ai-decks`. CPU-only
   games are free and always allowed. The owner has no cap by default.
-- Kill switch: `FULLPOD_MAINTENANCE=1` → lobby loads read-only with a
+- Kill switch: the `maintenance` feature flag → lobby loads read-only with a
   banner; game creation returns `503`.
 
 ## Client
@@ -94,14 +94,37 @@ HMAC `fp_session` cookie (`/api/auth/*`, `/api/status`, `/healthz` are
 public). Magic links: `POST /api/auth/request` → `GET /auth/verify`,
 15-minute single-use hashed tokens, rate-limited; sender `paste` (link in
 the log + owner admin page) or `resend` (`FULLPOD_MAIL=resend`,
-`RESEND_API_KEY`, `FULLPOD_MAIL_FROM`); `FULLPOD_DEV_LOGIN` echoes the
-link to allowlisted requesters on dev boxes. Allowlist =
+`RESEND_API_KEY`, `FULLPOD_MAIL_FROM`). Allowlist =
 `FULLPOD_ALLOWLIST` ∪ the owner-managed list; `FULLPOD_OWNER_EMAIL` is the
 owner. Decks and games are per account (legacy data → owner). Budgets:
 `FULLPOD_USER_DAILY_BUDGET_USD` (2) / `FULLPOD_USER_MONTHLY_BUDGET_USD`
 (20) → 402 for LLM games and generation only; owner uncapped.
-`FULLPOD_MAINTENANCE=1` pauses new games. Client: Login screen, account
+Client: Login screen, account
 bar (sign out), owner Admin page (`#admin`: pending links, allowlist,
 people + spend, access requests, plan toggle), personal budget pill. Auth
 off = LAN behaviour (implicit owner) plus a per-browser `fp_anon` id so
 tables can seat two phones. Plans (free/pro) are in `game-runtime.md`.
+
+## Feature flags (2026-09-15)
+
+`flags.py`: booleans with a code default, persisted in the document store
+(collection `flags`), toggled by the owner on the Admin page
+(`GET/POST /api/admin/flags[/{key}]`), surfaced to the signed-out client via
+`GET /api/status.features`. Rule: environment variables are for what is fixed
+at deploy time (keys, paths, sizes); anything an operator wants to flip while
+the server runs is a flag. Registered today:
+
+- **`open_signin`** (default off) — an email on the sign-in screen creates
+  the account if new and signs the browser in at once: no verification
+  link, no allowlist check. The address is added to the allowlist so it
+  keeps working after the flag is switched off. Rate-limited per IP like
+  link requests. This replaces `FULLPOD_DEV_LOGIN` (which echoed the magic
+  link to allowlisted requesters — same trust model, one more click). It
+  drops proof of email possession, so it is for testing days on a private
+  URL; the Admin page says so in red.
+- **`maintenance`** (default off) — new games refused with "back soon",
+  running games finish, lobby banner. Replaces `FULLPOD_MAINTENANCE`.
+
+Why keep the allowlist at all: it is the invitation mechanism when
+`open_signin` is off (the real soft-launch flow), and the list of who has
+ever been let in.

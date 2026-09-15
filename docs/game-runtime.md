@@ -52,18 +52,21 @@ On Fly (shared-cpu, iad): first HTTP 200 in 5 s after a cold wake, engine
 ## Status, health, features
 
 - `GET /healthz` — liveness only (200 unless the engine is `down`).
-- `GET /api/status` — `{features:{llm, auth, maintenance}, engine:
+- `GET /api/status` — `{features:{llm, auth, maintenance, open_signin}, engine:
   ready|warming|down|off, games_running, mode}`. Public (no auth).
 - Game creation on a not-yet-ready engine is **held** (`_await_engine`, up
   to 150 s) rather than bounced; the wizard/table show "Warming up… starts
   automatically". 503 only when down or far too slow.
-- `features.py`: with `FULLPOD_LLM` off, every opponent is coerced to the
+- `features.py`: LLM features are on exactly when `ANTHROPIC_API_KEY` is
+  configured (env, or `engine/mage-bench/.env` on a dev box; set it to ""
+  to force off). Without a key every opponent is coerced to the
   CPU pilot, `POST /api/ai-decks` and on-the-fly bracket generation return
   503, no budget checks, no warm AI bridges, no "(CPU)" suffix, and the
   Anthropic key is not needed to boot or play. The client hides the pilot
   toggle, ✦ hints, the usage pill and the generator; a "Warming up the
   engine…" pill polls `/api/status`.
-- `FULLPOD_MAINTENANCE=1` pauses new games.
+- Owner-toggled feature flags (`flags.py`, Admin page): `maintenance`
+  pauses new games; `open_signin` is in `soft-launch-auth.md`.
 
 ## Plans: free = XMage AI, pro = LLM within budgets
 

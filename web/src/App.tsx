@@ -35,7 +35,7 @@ export default function App() {
   };
   const [error, setError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<Wizard>(null);
-  // Server feature switches (FULLPOD_LLM=off hides every LLM control).
+  // Server feature switches (no Anthropic key → every LLM control hidden) + owner flags.
   const [features, setFeatures] = useState<Features>({ llm: true });
   // Account: null while loading, false when auth is on and we're signed out.
   const [me, setMe] = useState<Me | null | false>(null);
@@ -109,7 +109,7 @@ export default function App() {
 
   if (me === false) {
     const err = new URLSearchParams(window.location.hash.replace(/^#login\??/, "")).get("error");
-    return <Login error={err} />;
+    return <Login error={err} open={!!features.open_signin} />;
   }
 
   if (view.screen === "replay") {

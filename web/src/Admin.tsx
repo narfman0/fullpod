@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { admin } from "./api";
-import type { AdminUser } from "./types";
+import type { AdminUser, FeatureFlag } from "./types";
 
-/** Owner-only: allowlist, pending magic links (paste sender), per-user spend, access requests. */
+/** Owner-only: feature flags, allowlist, pending magic links (paste sender), per-user spend, access requests. */
 export function Admin({ onClose }: { onClose: () => void }) {
+  const [flags, setFlags] = useState<FeatureFlag[]>([]);
   const [emails, setEmails] = useState<string[]>([]);
   const [newEmail, setNewEmail] = useState("");
   const [pending, setPending] = useState<{ email: string; link: string; ts: number }[]>([]);
@@ -14,6 +15,7 @@ export function Admin({ onClose }: { onClose: () => void }) {
 
   const refresh = () =>
     Promise.all([
+      admin.flags().then(setFlags),
       admin.allowlist().then(setEmails),
       admin.pending().then((p) => {
         setPending(p.links);
@@ -43,6 +45,34 @@ export function Admin({ onClose }: { onClose: () => void }) {
         <h1>Admin</h1>
         {error && <div className="gen-error">{error}</div>}
       </div>
+
+      <h2 className="decks-title">Feature flags</h2>
+      <ul className="recent-games">
+        {flags.map((f) => (
+          <li key={f.key} className="recent-game admin-row admin-flag">
+            <div>
+              <div className="recent-seats">{f.label}</div>
+              <div className="recent-meta muted">{f.description}</div>
+              {f.caution && <div className="recent-meta gen-error">{f.caution}</div>}
+              {f.updated && (
+                <div className="recent-meta muted">
+                  changed {new Date(f.updated * 1000).toLocaleString()}{f.updated_by ? ` by ${f.updated_by}` : ""}
+                </div>
+              )}
+            </div>
+            <button
+              className={f.enabled ? "primary" : ""}
+              title={f.enabled ? "On — tap to turn off" : "Off — tap to turn on"}
+              onClick={async () => {
+                const updated = await admin.setFlag(f.key, !f.enabled);
+                setFlags((fs) => fs.map((x) => (x.key === updated.key ? updated : x)));
+              }}
+            >
+              {f.enabled ? "On" : "Off"}
+            </button>
+          </li>
+        ))}
+      </ul>
 
       <h2 className="decks-title">Pending sign-in links {sender ? `· sender: ${sender}` : ""}</h2>
       {pending.length === 0 && <p className="muted">None. When someone on the list asks to sign in, their link shows up here for 15 minutes.</p>}

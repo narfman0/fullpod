@@ -2,14 +2,13 @@ import { useState } from "react";
 import { requestLink } from "./api";
 
 /** Magic-link sign-in. The server never says whether an email is allowed;
- * the paste-link sender means the host hands the link over out of band. */
-export function Login({ error }: { error?: string | null }) {
+ * the paste-link sender means the host hands the link over out of band.
+ * With the `open_signin` feature flag (Admin page) the same form creates the
+ * account and signs in at once — no link. */
+export function Login({ error, open }: { error?: string | null; open?: boolean }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   const [how, setHow] = useState<string | undefined>();
-  // FULLPOD_DEV_LOGIN: the server hands an allowlisted requester their own
-  // link back, so dev sign-in is one click instead of a courier.
-  const [link, setLink] = useState<string | undefined>();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -17,8 +16,11 @@ export function Login({ error }: { error?: string | null }) {
     setState("sending");
     try {
       const r = await requestLink(email.trim());
+      if (r.signed_in) {
+        window.location.assign("/"); // cookie is set; reload so the app fetches /api/me
+        return;
+      }
       setHow(r.sent);
-      setLink(r.link);
       setState("sent");
     } catch {
       setState("failed");
@@ -29,37 +31,28 @@ export function Login({ error }: { error?: string | null }) {
     <main className="lobby login">
       <div className="lobby-head">
         <h1>Full Pod</h1>
-        <p>Private beta — sign in with your email.</p>
+        <p>{open ? "Testing build — enter an email to sign in." : "Private beta — sign in with your email."}</p>
       </div>
       {error === "expired" && <div className="gen-error login-error">That link expired or was already used. Ask for a new one.</div>}
       {state !== "sent" ? (
         <form className="login-form" onSubmit={submit}>
           <input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
           <button className="primary" disabled={state === "sending" || !email.trim()}>
-            {state === "sending" ? "Sending…" : "Send me a sign-in link"}
+            {state === "sending" ? (open ? "Signing in…" : "Sending…") : open ? "Sign in" : "Send me a sign-in link"}
           </button>
           {state === "failed" && <span className="gen-error">Couldn't reach the server. Try again.</span>}
         </form>
       ) : (
         <div className="login-sent">
-          {link ? (
-            <p>
-              You're on the list.{" "}
-              <a className="primary login-now" href={link}>
-                Sign in now →
-              </a>
-            </p>
-          ) : (
           <p>
             {how === "resend"
               ? "If that address is on the list, a sign-in link is on its way — it works for 15 minutes."
               : "If that address is on the list, the host has your sign-in link and will send it to you — it works for 15 minutes."}
           </p>
-          )}
           <button className="ghost" onClick={() => setState("idle")}>Use a different email</button>
         </div>
       )}
-      <p className="muted login-foot">No account? Ask the host to add your email.</p>
+      {!open && <p className="muted login-foot">No account? Ask the host to add your email.</p>}
     </main>
   );
 }
