@@ -87,6 +87,7 @@ class AISeat:
     dck: Path
     label: str
     prompt_path: Path | None = None
+    warm_bridge: object | None = None  # pre-started bridge the pilot attaches to
 
 
 def commander_of(deck: dict) -> str | None:
@@ -202,7 +203,7 @@ class XMageGame:
     async def _run(self, env: dict, rng: random.Random) -> None:
         stream = self.stream
         host, port = self.server_host, self.server_port
-        mcp_port = free_port(19100)
+        mcp_port = free_port(19300)  # cold-path human bridge; the warm pool uses 19100+
         # Per-game unique XMage usernames so a stray process from a prior game
         # can't collide with this one (duplicate usernames kick each other on
         # the shared server). Display labels stay clean via _display.
@@ -225,13 +226,18 @@ class XMageGame:
         self.ai_seats = []
         for i, spec in enumerate(specs, start=1):
             deck = spec if spec is not None else randoms.pop()
+            wb = None
+            if self.pool is not None:
+                wb = await self.pool.acquire_ai_bridge()  # type: ignore[attr-defined]
+                self.procs.append(wb.proc)
             self.ai_seats.append(
                 AISeat(
                     seat=f"AI-{i}",
-                    user=f"AI{i}-{suffix}",
+                    user=wb.username if wb else f"AI{i}-{suffix}",
                     deck=deck,
                     dck=_write_dck(self.game_dir, f"ai{i}-{deck['name']}", deck["cards"]),
                     label=ai_label(deck),
+                    warm_bridge=wb,
                 )
             )
         self.ai_user = self.ai_seats[0].user  # 1v1 alias
@@ -327,6 +333,11 @@ class XMageGame:
                 ai_pilot_cmd += ["--table-id", table_id]
             if a.prompt_path is not None:
                 ai_pilot_cmd += ["--system-prompt", a.prompt_path.read_text()]
+            if a.warm_bridge is not None:
+                # Attach to the pre-warmed bridge instead of booting a JVM.
+                ai_pilot_cmd += ["--bridge-url", f"http://127.0.0.1:{a.warm_bridge.mcp_port}/mcp"]  # type: ignore[attr-defined]
+                with contextlib.suppress(OSError):
+                    (self.game_dir / f"{a.user}_bridge.log").symlink_to(a.warm_bridge.log_path)  # type: ignore[attr-defined]
             await self._spawn(f"ai-pilot-{a.seat}", ai_pilot_cmd, MAGE_ROOT, pilot_env)
 
         if warm_bridge is not None and join_task is not None:

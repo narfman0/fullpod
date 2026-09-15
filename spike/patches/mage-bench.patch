@@ -326,10 +326,10 @@ index 00000000..53171f4c
 +        self._client = anthropic.AsyncAnthropic(api_key=api_key, timeout=timeout, max_retries=max_retries)
 +        self.chat = _Chat(self._client)
 diff --git a/src/magebench/pilot/bridge_transport.py b/src/magebench/pilot/bridge_transport.py
-index ad8ffdfd..ba52ab73 100644
+index ad8ffdfd..14e7bf8f 100644
 --- a/src/magebench/pilot/bridge_transport.py
 +++ b/src/magebench/pilot/bridge_transport.py
-@@ -80,6 +80,18 @@ def build_bridge_launch_args(
+@@ -80,6 +80,32 @@ def build_bridge_launch_args(
      return BridgeLaunchArgs(jvm_args=" ".join(jvm_args_list), mvn_args=mvn_args)
  
  
@@ -345,10 +345,24 @@ index ad8ffdfd..ba52ab73 100644
 +    return ["java", *jvm_args.split(), *sysprops, "-cp", classpath, BRIDGE_MAIN_CLASS]
 +
 +
++@asynccontextmanager
++async def connect_bridge_http(url: str) -> AsyncGenerator[ClientSession, None]:
++    """Connect to a bridge that is already running (e.g. a pre-warmed keepAlive
++    bridge owned by an orchestrator) instead of spawning one. The caller is
++    responsible for join_table; the JVM's lifecycle belongs to whoever spawned it."""
++    http_client = create_mcp_http_client(timeout=httpx.Timeout(30.0, read=None))
++    async with (
++        http_client,
++        streamable_http_client(url, http_client=http_client) as (read, write, _),
++        ClientSession(read, write) as session,
++    ):
++        yield session
++
++
  @asynccontextmanager
  async def spawn_bridge_http(
      *,
-@@ -117,12 +129,17 @@ async def spawn_bridge_http(
+@@ -117,12 +143,17 @@ async def spawn_bridge_http(
      if env_updates:
          env.update(env_updates)
  
@@ -368,17 +382,20 @@ index ad8ffdfd..ba52ab73 100644
              stdin=subprocess.PIPE,
              stdout=log_fh or subprocess.DEVNULL,
 diff --git a/src/magebench/pilot/pilot.py b/src/magebench/pilot/pilot.py
-index 831905b2..a5115f83 100644
+index 831905b2..fed5ce44 100644
 --- a/src/magebench/pilot/pilot.py
 +++ b/src/magebench/pilot/pilot.py
-@@ -24,6 +24,7 @@ from magebench.common.llm_cost import (
+@@ -24,8 +24,9 @@ from magebench.common.llm_cost import (
  )
  from magebench.common.log import get_logger, log_error, setup_logging
  from magebench.game.game_log import GameLogWriter
 +from magebench.pilot.anthropic_native import AnthropicNativeClient
  from magebench.pilot.auto_pass import auto_pass_loop
- from magebench.pilot.bridge_transport import build_bridge_launch_args, spawn_bridge_http
+-from magebench.pilot.bridge_transport import build_bridge_launch_args, spawn_bridge_http
++from magebench.pilot.bridge_transport import build_bridge_launch_args, connect_bridge_http, spawn_bridge_http
  from magebench.pilot.pilot_bridge import (
+     _record_tool_execution_failure as _record_tool_execution_failure_impl,
+ )
 @@ -47,11 +48,10 @@ from magebench.pilot.pilot_recovery import (
      _recover_from_stall as _recover_from_stall_impl,
  )
@@ -450,15 +467,21 @@ index 831905b2..a5115f83 100644
      model: str,
      system_prompt: str,
      tools: list[dict],
-@@ -778,6 +783,7 @@ async def run_pilot(
+@@ -778,8 +783,12 @@ async def run_pilot(
      ignore_providers: list[str] | None = None,
      provider_order: list[str] | None = None,
      cache_control: dict | None = None,
 +    table_id: str | None = None,
++    bridge_url: str | None = None,
  ) -> None:
-     """Run the pilot client."""
+-    """Run the pilot client."""
++    """Run the pilot client. With `bridge_url` the pilot attaches to an already
++    running keepAlive bridge (pre-warmed by an orchestrator) and joins the table
++    itself instead of spawning a JVM."""
      base_url = llm_base_url(provider)
-@@ -800,12 +806,21 @@ async def run_pilot(
+     logger.info("[pilot] Starting for %s@%s:%s", username, server, port)
+     logger.info("[pilot] Model: %s", model)
+@@ -800,12 +809,21 @@ async def run_pilot(
          )
          assert provider_order is None, f"provider_order requires provider={DEFAULT_LLM_PROVIDER!r}, got {provider!r}"
  
@@ -486,7 +509,7 @@ index 831905b2..a5115f83 100644
  
      launch_args = build_bridge_launch_args(
          server=server,
-@@ -813,6 +828,7 @@ async def run_pilot(
+@@ -813,6 +831,7 @@ async def run_pilot(
          username=username,
          deck_path=deck_path,
          heap_size_mb=512,
@@ -494,7 +517,40 @@ index 831905b2..a5115f83 100644
          error_log_path=game_dir / f"{username}_errors.log" if game_dir else None,
          bridge_log_path=game_dir / f"{username}_bridge.jsonl" if game_dir else None,
          max_interactions_per_turn=max_interactions_per_turn,
-@@ -924,6 +940,11 @@ def main() -> int:
+@@ -828,14 +847,26 @@ async def run_pilot(
+             trace_log = log_stack.enter_context(GameLogWriter(game_dir, username, suffix="llm_trace"))
+ 
+         try:
+-            async with spawn_bridge_http(
+-                mvn_args=launch_args.mvn_args,
+-                project_root=project_root,
+-                jvm_args=launch_args.jvm_args,
+-                log_file=game_dir / f"{username}_mcp.log" if game_dir else None,
+-            ) as session:
++            bridge_ctx = (
++                connect_bridge_http(bridge_url)
++                if bridge_url
++                else spawn_bridge_http(
++                    mvn_args=launch_args.mvn_args,
++                    project_root=project_root,
++                    jvm_args=launch_args.jvm_args,
++                    log_file=game_dir / f"{username}_mcp.log" if game_dir else None,
++                )
++            )
++            async with bridge_ctx as session:
+                 result = await session.initialize()
+                 logger.debug("[pilot] MCP initialized: %s", result.serverInfo)
++                if bridge_url:
++                    assert deck_path is not None, "--deck is required with --bridge-url"
++                    logger.info("[pilot] Attached to warm bridge %s; joining table %s", bridge_url, table_id)
++                    join_args: dict = {"deck_path": str(deck_path)}
++                    if table_id:
++                        join_args["table_id"] = table_id
++                    await execute_tool(session, "join_table", join_args)
+ 
+                 tools_result = await session.list_tools()
+                 if tools is not None:
+@@ -924,6 +955,16 @@ def main() -> int:
          default="",
          help="JSON cache_control config for prompt caching",
      )
@@ -503,14 +559,20 @@ index 831905b2..a5115f83 100644
 +        default="",
 +        help="Pin the bridge to this table UUID on a shared server (default: first joinable table)",
 +    )
++    parser.add_argument(
++        "--bridge-url",
++        default="",
++        help="Attach to an already running keepAlive bridge's MCP endpoint instead of spawning one",
++    )
      args = parser.parse_args()
  
      if args.project_root:
-@@ -986,6 +1007,7 @@ def main() -> int:
+@@ -986,6 +1027,8 @@ def main() -> int:
                  ignore_providers=ignore_providers,
                  provider_order=provider_order,
                  cache_control=cache_control,
 +                table_id=args.table_id or None,
++                bridge_url=args.bridge_url or None,
              )
          )
      except KeyboardInterrupt:
@@ -760,18 +822,21 @@ index 00000000..ee69d525
 +    with pytest.raises(OpenAIError):
 +        raise AnthropicNativeError("boom")
 diff --git a/tests/test_bridge_transport.py b/tests/test_bridge_transport.py
-index ad37051d..b7a13cf9 100644
+index ad37051d..3c26f397 100644
 --- a/tests/test_bridge_transport.py
 +++ b/tests/test_bridge_transport.py
-@@ -3,6 +3,7 @@
+@@ -1,8 +1,10 @@
+ """Tests for shared bridge launch argument assembly."""
+ 
++import inspect
  from pathlib import Path
  
  from magebench.pilot import bridge_transport
-+from magebench.pilot.bridge_transport import bridge_launch_command
++from magebench.pilot.bridge_transport import bridge_launch_command, connect_bridge_http
  
  
  def test_build_bridge_launch_args_for_sleepwalker() -> None:
-@@ -91,3 +92,14 @@ def test_build_bridge_launch_args_adds_darwin_ui_flag(monkeypatch) -> None:
+@@ -91,3 +93,20 @@ def test_build_bridge_launch_args_adds_darwin_ui_flag(monkeypatch) -> None:
          "-Dxmage.bridge.port=17171 "
          "-Dapple.awt.UIElement=true"
      )
@@ -786,6 +851,12 @@ index ad37051d..b7a13cf9 100644
 +    assert "-cp" in cmd and cmd[cmd.index("-cp") + 1] == "/a.jar:/b/classes"
 +    assert "-Dxmage.bridge.username=Bot" in cmd and "-Dxmage.bridge.mcpPort=1" in cmd and "-Xmx512m" in cmd
 +    assert "exec:java" not in cmd and "-q" not in cmd
++
++
++def test_connect_bridge_http_is_an_async_context_manager():
++    cm = connect_bridge_http("http://127.0.0.1:1/mcp")
++    assert hasattr(cm, "__aenter__") and hasattr(cm, "__aexit__")
++    assert inspect.isasyncgenfunction(connect_bridge_http.__wrapped__)
 diff --git a/tests/test_context_cache_stability.py b/tests/test_context_cache_stability.py
 new file mode 100644
 index 00000000..03306b7e

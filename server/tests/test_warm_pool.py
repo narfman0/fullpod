@@ -59,3 +59,27 @@ async def test_empty_pool_spawns_on_demand(tmp_path: Path):
     assert bridge.n == 1 and spawned["bridge"] == 1
     await asyncio.sleep(0.01)
     assert spawned["bridge"] == 2 and len(pool.bridges) == 1
+
+
+async def test_ai_bridges_are_pooled_separately(tmp_path: Path):
+    pool = WarmPool("h", 1, tmp_path, {}, size=1)
+    pool.ai_size = 2
+    made = []
+
+    async def fake_bridge(role="You"):
+        made.append(role)
+        await asyncio.sleep(0)
+        return FakeObs(len(made))
+
+    async def fake_obs():
+        await asyncio.sleep(0)
+        return FakeObs(0)
+
+    pool.spawn_bridge = fake_bridge  # type: ignore[method-assign]
+    pool.spawn_observer = fake_obs  # type: ignore[method-assign]
+    pool.start()
+    await asyncio.sleep(0.01)
+    assert sorted(made) == ["AI", "AI", "You"] and len(pool.ai_bridges) == 2 and len(pool.bridges) == 1
+    b = await pool.acquire_ai_bridge()
+    await asyncio.sleep(0.01)
+    assert b is not None and len(pool.ai_bridges) == 2 and made.count("AI") == 3

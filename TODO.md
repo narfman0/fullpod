@@ -89,9 +89,15 @@ shared **Xvfb** per server (`DISPLAY` exported to children) instead of
 `xvfb-run` per JVM, which leaked an X server on every kill. Every game logs
 "Table ready in Ns". Measured: 7s, 6s (1v1, cached plan); 3-player also
 verified on the warm path.
-- Remaining cost is the pilots' own bridge JVMs (~5s: card DB load). Warm
-  pilot bridges would need the pilot to start in keepAlive and accept a
-  join command (`--table-id` later) — a bigger mage-bench patch.
+- Warm AI bridges (DONE 2026-09-15): the pool also pre-starts 2 keepAlive
+  bridges for pilots (`FULLPOD_WARM_AI_BRIDGES`, 0 disables); the pilot
+  attaches with `--bridge-url` (mage-bench patch: `connect_bridge_http`)
+  and calls `join_table` itself. Ports come from a per-pool cursor —
+  concurrent spawns all picking `free_port(19100)` handed the human's port
+  to the AI seat (its join was refused). Measured 8s / 7s. Timeline now:
+  table 0.7s → pilot attached+joined 1.5s → **engine match start ~3.4s**
+  (observer's start poll + XMage setup/shuffle/deal) → first decision. The
+  engine's own start is the floor; going below ~6s means XMage-side work.
 - Gameplan generation on a cache miss still adds 30–60s (Sonnet). Pre-warm:
   `make gameplans` for precons; generated decks get theirs at creation.
 - Pool size 1: two players starting games within ~15s of each other means

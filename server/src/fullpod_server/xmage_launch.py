@@ -317,14 +317,24 @@ class WarmPool:
         self.size = size
         self.observers: list[WarmObserver] = []
         self.bridges: list[WarmBridge] = []
+        self.ai_bridges: list[WarmBridge] = []
+        self.ai_size = int(os.environ.get("FULLPOD_WARM_AI_BRIDGES", "2"))
         self._tasks: set[asyncio.Task] = set()
         self._n = 0
+        # Concurrent spawns must not all pick the same "free" port before any
+        # JVM has bound it: hand ports out from a moving cursor.
+        self._port_cursor = {"mcp": 19100, "health": 19600}
 
     # ---- spawning ----
 
     def _tag(self) -> str:
         self._n += 1
         return f"{self._n:03d}-{os.urandom(2).hex()}"
+
+    def _next_port(self, kind: str) -> int:
+        port = free_port(self._port_cursor[kind])
+        self._port_cursor[kind] = port + 1
+        return port
 
     def _log(self, name: str):
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -335,7 +345,7 @@ class WarmPool:
 
         tag = self._tag()
         username = f"spec-{tag}"
-        health_port = free_port(19600)
+        health_port = self._next_port("health")
         # No xmage.aiPuppeteer.autoStart here: in keepAlive mode tables come
         # from stdin commands; auto-start would build a default 4-bot table
         # from a missing config and exit (seen: "AI puppeteer decks not found").
@@ -374,10 +384,10 @@ class WarmPool:
         logger.info("Warm observer %s ready (health %d)", username, health_port)
         return obs
 
-    async def spawn_bridge(self) -> WarmBridge:
+    async def spawn_bridge(self, role: str = "You") -> WarmBridge:
         tag = self._tag()
-        username = f"You-{tag}"
-        mcp_port = free_port(19100)
+        username = f"{role}-{tag}"
+        mcp_port = self._next_port("mcp")
         props = {
             "xmage.bridge.server": self.host,
             "xmage.bridge.port": str(self.port),
@@ -418,11 +428,19 @@ class WarmPool:
         except Exception:
             logger.exception("warm bridge spawn failed")
 
+    async def _fill_ai_bridge(self) -> None:
+        try:
+            self.ai_bridges.append(await self.spawn_bridge("AI"))
+        except Exception:
+            logger.exception("warm AI bridge spawn failed")
+
     def start(self) -> None:
         """Begin filling the pool in the background."""
         for _ in range(self.size):
             self._track(self._fill_observer())
             self._track(self._fill_bridge())
+        for _ in range(self.ai_size):
+            self._track(self._fill_ai_bridge())
 
     async def acquire_observer(self) -> WarmObserver:
         """A ready observer (spawned on demand if the pool is empty); refills behind it."""
@@ -437,10 +455,17 @@ class WarmPool:
         self._track(self._fill_bridge())
         return bridge
 
+    async def acquire_ai_bridge(self) -> WarmBridge:
+        """A ready bridge for an AI pilot to attach to (pilot --bridge-url)."""
+        self.ai_bridges = [b for b in self.ai_bridges if b.alive]
+        bridge = self.ai_bridges.pop(0) if self.ai_bridges else await self.spawn_bridge("AI")
+        self._track(self._fill_ai_bridge())
+        return bridge
+
     async def stop(self) -> None:
         for task in list(self._tasks):
             task.cancel()
-        for proc in [o.proc for o in self.observers] + [b.proc for b in self.bridges]:
+        for proc in [o.proc for o in self.observers] + [b.proc for b in self.bridges + self.ai_bridges]:
             if proc.returncode is None:
                 try:
                     os.killpg(os.getpgid(proc.pid), 15)
@@ -448,3 +473,4 @@ class WarmPool:
                     pass
         self.observers.clear()
         self.bridges.clear()
+        self.ai_bridges.clear()
