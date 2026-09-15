@@ -23,6 +23,52 @@ Add to the deckbuilder (`web/src/Deckbuilder.tsx`), Moxfield-style:
     `POST /api/decks/estimate` endpoint the builder calls (debounced) so the
     bracket + curve update live as you edit. Add unit tests.
 
+## AI deck registry: generate decks by bracket (1–5)
+Per the plan (AI decks = registry of decklist + cached gameplan), add a
+generator that produces a legal 100-card Commander deck for a requested
+bracket and archetype, and a way to pick bracket in the lobby.
+- Bracket signal is the same as the deckbuilder estimate (see above): Game
+  Changers count from the `game_changer` flag in the card index; 1–2 = none,
+  3 = ≤3, 4–5 = unbounded + combos/fast mana/MLD. Enforce on output, don't
+  just hope: validate the generated list with `validate()` + the bracket
+  estimator and regenerate/repair if it misses.
+- Generation: LLM (Haiku, per policy) drafts from a candidate pool the server
+  pre-filters by color identity + bracket rules (EDHREC data is already in
+  `~/workspace/mtg/edhrec` for commander staples); server fills lands/curve
+  deterministically. Cache by (commander, bracket, version) in the registry
+  next to the gameplan.
+- Precons stay the bracket-2 baseline (`spike/mage-bench/data/decks/commander`).
+
+## Interactive board: play cards directly, not via popups
+Today every engine decision is a button list in the `.decision` panel. Make
+the board itself the input surface, driven by the same `decision.requested`
+options (engine still enumerates legality — the UI only picks among them):
+- Cards in hand whose name matches a `pN` option get a "playable" glow and are
+  tap/click-to-cast; lands in hand click-to-play. Highlighting derives from the
+  option list, never from client-side rules.
+- Targets/attackers/blockers: when the decision is a choice over permanents,
+  highlight those permanents and let the user tap them; confirm with a small
+  sticky bar ("Attack with 2 · Done"). Mana payment auto-resolves when the
+  engine offers a single legal plan; otherwise fall back to the option list.
+- Keep the current option panel as the fallback for anything unmapped
+  (mulligan, starting player, modal choices) so nothing regresses.
+- Needs card ids in `board.state` that match option ids from the bridge — check
+  `bridge_protocol.options_for` and extend the option payload with the
+  referenced card id/zone so the UI can join them without name-matching.
+- Mobile: tap-to-select + a Done bar instead of drag; long-press for oracle text.
+
+## AI not playing cards in the first turns — FOUND & FIXED (2026-09-14)
+Root cause: the native Anthropic adapter placed `cache_control` inside
+`tool_result.content` (on the inner text block) when the tail cache
+breakpoint landed on a tool message; the API rejects that with a 400 on every
+call, and the pilot's error path is "pass priority", so the AI passed all game.
+Fix in `spike/patches/mage-bench.patch` (`anthropic_native.py`): the marker goes
+on the `tool_result` block itself; regression test added. Verified in a real
+game: 93 calls, 0 errors, AI plays a land every turn and casts from turn 3;
+84/93 calls hit the prompt cache (18.4k of 18.9k tokens cached late game).
+Follow-up worth doing: surface pilot `llm_error` events in the game log /
+UI so a silently passing AI is visible instead of looking like bad play.
+
 ## Game lifecycle: abort / orphan processes
 "Leave game" in the client doesn't stop the game: the observer, AI pilot and
 both bridge JVMs keep running (and the pilot keeps making paid LLM calls)
