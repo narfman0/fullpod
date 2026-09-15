@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { admin } from "./api";
+import { Health } from "./Health";
 import type { AdminUser, FeatureFlag } from "./types";
 
-/** Owner-only: feature flags, allowlist, pending magic links (paste sender), per-user spend, access requests. */
-export function Admin({ onClose }: { onClose: () => void }) {
+/** Owner-only: health (docs/app-health.md), feature flags, allowlist, pending magic links (paste sender), per-user spend, access requests. */
+export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (gameId: string) => void }) {
   const [flags, setFlags] = useState<FeatureFlag[]>([]);
   const [emails, setEmails] = useState<string[]>([]);
   const [newEmail, setNewEmail] = useState("");
@@ -45,6 +46,8 @@ export function Admin({ onClose }: { onClose: () => void }) {
         <h1>Admin</h1>
         {error && <div className="gen-error">{error}</div>}
       </div>
+
+      <Health onReplay={onReplay} />
 
       <h2 className="decks-title">Feature flags</h2>
       <ul className="recent-games">

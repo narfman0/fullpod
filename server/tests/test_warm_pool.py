@@ -55,10 +55,14 @@ async def test_acquire_uses_warm_and_refills(tmp_path: Path):
 
 async def test_empty_pool_spawns_on_demand(tmp_path: Path):
     pool, spawned = await _pool(tmp_path)
+    assert pool.info()["cold_spawns"] == 0
     bridge = await pool.acquire_bridge()
     assert bridge.n == 1 and spawned["bridge"] == 1
     await asyncio.sleep(0.01)
     assert spawned["bridge"] == 2 and len(pool.bridges) == 1
+    # Health: a cold spawn is what "the pool starved" means.
+    info = pool.info()
+    assert info["cold_spawns"] == 1 and info["last_cold_spawn"] is not None and info["bridges"] == 1
 
 
 async def test_ai_bridges_are_pooled_separately(tmp_path: Path):

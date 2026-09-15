@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getCardByName, getDeck, useGameSocket } from "./api";
+import { getCardByName, getDeck, promptReport, useGameSocket } from "./api";
 import { HandDock, latestBoard, NO_MARKS, Table, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import { ManaText } from "./ManaText";
@@ -367,6 +367,9 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
       <header>
         <h1>Full Pod</h1>
         <button className="link" onClick={onExit}>Leave game</button>
+        <button className="link" title="Something wrong? Attach the last events and the pending decision to a note for the host." onClick={() => promptReport(gameId, seat)}>
+          Report
+        </button>
         <button className="link log-toggle" onClick={() => setShowLog((v) => !v)}>
           {showLog ? "Hide log" : "Show log"}
         </button>

@@ -13,6 +13,9 @@ import re
 from pathlib import Path
 
 TURN_RE = re.compile(r"^— Turn (\d+)")
+# `error` events the pilot log tail writes (docs/ai-opponents.md): an LLM
+# failure, not an engine or deck problem.
+LLM_ERROR_RE = re.compile(r"LLM error|gave up|switched to autopilot")
 _CACHE: dict[Path, tuple[tuple[int, float], dict]] = {}
 
 
@@ -34,6 +37,9 @@ def summarize_game(game_dir: Path) -> dict | None:
     finished: dict | None = None
     started: float | None = None
     ended: float | None = None
+    ttfd: float | None = None  # "Table ready in Ns": created -> first decision
+    errors = llm_errors = 0
+    stuck = False
     with path.open(encoding="utf-8") as fh:
         for line in fh:
             try:
@@ -54,6 +60,15 @@ def summarize_game(game_dir: Path) -> dict | None:
                 m = TURN_RE.match(str(data.get("text", "")))
                 if m:
                     turns = max(turns, int(m.group(1)))
+                elif "setup_seconds" in data:
+                    ttfd = float(data["setup_seconds"])
+            elif t == "error":
+                errors += 1
+                msg = str(data.get("message", ""))
+                if LLM_ERROR_RE.search(msg):
+                    llm_errors += 1
+                if data.get("stuck"):
+                    stuck = True
             elif t == "game.finished":
                 finished = data
                 ended = ev.get("ts")
@@ -71,6 +86,11 @@ def summarize_game(game_dir: Path) -> dict | None:
         "aborted": bool(finished and finished.get("aborted")),
         "result": (finished or {}).get("result"),
         "winner": (finished or {}).get("winner"),
+        # Health (docs/app-health.md): the lobby ignores these.
+        "ttfd": ttfd,
+        "errors": errors,
+        "llm_errors": llm_errors,
+        "stuck": stuck,
     }
     _CACHE[path] = (key, summary)
     return dict(summary)

@@ -9,12 +9,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
+from fullpod_server.oplog import log_event
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +43,14 @@ class Game:
     # Held so the abort task isn't garbage-collected mid-flight (the loop that
     # starts it returns immediately, leaving no other reference).
     abandon_task: asyncio.Task | None = None
+    created_at: float = field(default_factory=time.time)
+    # Set once the stuck detector has put an `error` event in the stream, so
+    # a wedged game is reported once, not every sweep.
+    stuck_flagged: bool = False
+
+    @property
+    def running(self) -> bool:
+        return self.task is not None and not self.task.done()
 
     def seat_connected(self, seat: str) -> None:
         self.connections[seat] = self.connections.get(seat, 0) + 1
@@ -185,7 +195,18 @@ class GameRegistry:
         game.driver = driver
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
         self.games[game_id] = game
+        log_event(
+            logger,
+            "game.create",
+            game_id=game_id,
+            owner=owner,
+            humans=len(game.human_seats),
+            ai=[("cpu" if (d or {}).get("cpu") else "llm") for d in (ai_decks or [None])],
+        )
         return game
+
+    def running(self) -> list[Game]:
+        return [g for g in self.games.values() if g.running]
 
     def get(self, game_id: str) -> Game | None:
         return self.games.get(game_id)
@@ -196,11 +217,17 @@ class GameRegistry:
         game = self.games.pop(game_id, None)
         if game is None:
             return False
-        was_running = game.task is not None and not game.task.done()
+        was_running = game.running
         await game.shutdown()
         if was_running:
             await game.stream.append("game.finished", {"result": reason, "aborted": True})
         return True
+
+    async def abort_all(self, reason: str) -> int:
+        n = 0
+        for game_id in list(self.games):
+            n += await self.abort(game_id, reason=reason)
+        return n
 
     async def shutdown_all(self, timeout: float = 20.0) -> None:
         """Bounded: a wedged driver must not hold the process past the host's kill grace."""
@@ -221,6 +248,7 @@ async def _run_driver(driver, stream: EventStream) -> None:
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # surface crashes into the stream, then re-raise
-        logger.exception("game driver crashed")
+        log_event(logger, "game.crashed", logging.ERROR, game_id=stream.game_id, error=f"{type(exc).__name__}: {exc}")
+        logger.exception("game driver crashed (game %s)", stream.game_id)
         await stream.append("error", {"message": f"{type(exc).__name__}: {exc}"})
         raise

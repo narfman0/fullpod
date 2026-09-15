@@ -16,10 +16,12 @@ import logging
 import os
 import re
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from fullpod_server.features import anthropic_api_key, dotenv_values, llm_enabled
+from fullpod_server.oplog import log_event
 from fullpod_server.paths import data_path, mage_root, repo_root
 
 logger = logging.getLogger(__name__)
@@ -230,10 +232,32 @@ class XMageServer:
         self._log = None
         self.pool: WarmPool | None = None
         self._xvfb: asyncio.subprocess.Process | None = None
+        self.started_at: float | None = None  # epoch of the last successful boot
+        self.restarts = 0  # boots after the first (the watchdog's doing)
 
     @property
     def running(self) -> bool:
         return self._proc is not None and self._proc.returncode is None
+
+    @property
+    def exited(self) -> bool:
+        """The JVM was started and is gone (what the watchdog restarts)."""
+        return self._proc is not None and self._proc.returncode is not None
+
+    def info(self) -> dict:
+        """For the health page: process facts the status pill doesn't show."""
+        return {
+            "running": self.running,
+            "starting": self.starting,
+            "pid": self._proc.pid if self._proc is not None else None,
+            "returncode": self._proc.returncode if self._proc is not None else None,
+            "port": self.port,
+            "started_at": self.started_at,
+            "uptime_s": round(time.time() - self.started_at) if self.started_at and self.running else None,
+            "restarts": self.restarts,
+            "heap": {"server": HEAP_SERVER, "observer": HEAP_OBSERVER, "bridge": HEAP_BRIDGE},
+            "pool": self.pool.info() if self.pool is not None else None,
+        }
 
     @property
     def starting(self) -> bool:
@@ -250,6 +274,13 @@ class XMageServer:
             self._starting = False
 
     async def _start(self) -> None:
+        if self._proc is not None:
+            # A restart (the watchdog's): the old pool's JVMs were logged in to
+            # the dead server and would sit there forever.
+            self.restarts += 1
+            if self.pool is not None:
+                await self.pool.stop()
+                self.pool = None
         self.port = free_port(17171)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         config = write_server_config(self.data_dir / "server_config.xml", self.port)
@@ -270,7 +301,8 @@ class XMageServer:
             start_new_session=True,
         )
         await wait_port(self.host, self.port, 300)
-        logger.info("Shared XMage server ready on port %d", self.port)
+        self.started_at = time.time()
+        log_event(logger, "engine.ready", port=self.port, pid=self._proc.pid, restarts=self.restarts)
         self._xvfb = await ensure_display(self.data_dir)
         if self.want_pool:
             self.pool = WarmPool(self.host, self.port, self.data_dir / "warm", _mage_env())
@@ -368,6 +400,27 @@ class WarmPool:
         # Concurrent spawns must not all pick the same "free" port before any
         # JVM has bound it: hand ports out from a moving cursor.
         self._port_cursor = {"mcp": 19100, "health": 19600}
+        # Health: a game that found the pool empty paid a cold spawn ("starved").
+        self.cold_spawns = 0
+        self.last_cold_spawn: float | None = None
+        self.last_spawn: float | None = None
+        self.spawning = 0  # spawns in flight (fills + cold)
+        self.spawn_failures = 0
+
+    def info(self) -> dict:
+        return {
+            "observers": sum(1 for o in self.observers if o.alive),
+            "bridges": sum(1 for b in self.bridges if b.alive),
+            "ai_bridges": sum(1 for b in self.ai_bridges if b.alive),
+            "size": self.size,
+            "ai_size": self.ai_size,
+            "spawning": self.spawning,
+            "last_spawn": self.last_spawn,
+            "cold_spawns": self.cold_spawns,
+            "last_cold_spawn": self.last_cold_spawn,
+            "spawn_failures": self.spawn_failures,
+            "ready": self.ready,
+        }
 
     # ---- spawning ----
 
@@ -430,8 +483,17 @@ class WarmPool:
             start_new_session=True,
         )
         obs = WarmObserver(proc, health_port, username, log_path)
-        await obs.wait_ready()
-        logger.info("Warm observer %s ready (health %d)", username, health_port)
+        t0 = time.time()
+        self.spawning += 1
+        try:
+            await obs.wait_ready()
+        except BaseException:
+            self.spawn_failures += 1
+            raise
+        finally:
+            self.spawning -= 1
+        self.last_spawn = time.time()
+        log_event(logger, "pool.spawned", kind="observer", user=username, seconds=round(time.time() - t0, 1))
         return obs
 
     async def spawn_bridge(self, role: str = "You") -> WarmBridge:
@@ -458,8 +520,17 @@ class WarmPool:
             start_new_session=True,
         )
         bridge = WarmBridge(proc, mcp_port, username, log_path)
-        await bridge.wait_ready()
-        logger.info("Warm bridge %s ready (mcp %d)", username, mcp_port)
+        t0 = time.time()
+        self.spawning += 1
+        try:
+            await bridge.wait_ready()
+        except BaseException:
+            self.spawn_failures += 1
+            raise
+        finally:
+            self.spawning -= 1
+        self.last_spawn = time.time()
+        log_event(logger, "pool.spawned", kind=f"bridge:{role}", user=username, seconds=round(time.time() - t0, 1))
         return bridge
 
     # ---- pool bookkeeping (spawners injectable for tests) ----
@@ -501,23 +572,43 @@ class WarmPool:
         """A game can start without waiting on a spawn."""
         return any(o.alive for o in self.observers) and any(b.alive for b in self.bridges)
 
+    def _cold(self, kind: str) -> None:
+        self.cold_spawns += 1
+        self.last_cold_spawn = time.time()
+        log_event(logger, "pool.starved", logging.WARNING, kind=kind, cold_spawns=self.cold_spawns)
+
     async def acquire_observer(self) -> WarmObserver:
         """A ready observer (spawned on demand if the pool is empty); refills behind it."""
         self.observers = [o for o in self.observers if o.alive]
-        obs = self.observers.pop(0) if self.observers else await self.spawn_observer()
+        if self.observers:
+            obs = self.observers.pop(0)
+            log_event(logger, "pool.take", kind="observer", user=getattr(obs, "username", None))
+        else:
+            self._cold("observer")
+            obs = await self.spawn_observer()
         self._track(self._fill_observer())
         return obs
 
     async def acquire_bridge(self) -> WarmBridge:
         self.bridges = [b for b in self.bridges if b.alive]
-        bridge = self.bridges.pop(0) if self.bridges else await self.spawn_bridge()
+        if self.bridges:
+            bridge = self.bridges.pop(0)
+            log_event(logger, "pool.take", kind="bridge:You", user=getattr(bridge, "username", None))
+        else:
+            self._cold("bridge:You")
+            bridge = await self.spawn_bridge()
         self._track(self._fill_bridge())
         return bridge
 
     async def acquire_ai_bridge(self) -> WarmBridge:
         """A ready bridge for an AI pilot to attach to (pilot --bridge-url)."""
         self.ai_bridges = [b for b in self.ai_bridges if b.alive]
-        bridge = self.ai_bridges.pop(0) if self.ai_bridges else await self.spawn_bridge("AI")
+        if self.ai_bridges:
+            bridge = self.ai_bridges.pop(0)
+            log_event(logger, "pool.take", kind="bridge:AI", user=getattr(bridge, "username", None))
+        else:
+            self._cold("bridge:AI")
+            bridge = await self.spawn_bridge("AI")
         self._track(self._fill_ai_bridge())
         return bridge
 

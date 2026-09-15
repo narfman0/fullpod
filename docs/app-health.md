@@ -1,0 +1,185 @@
+# App health — design (as built, 2026-09-15)
+
+For the testing days: from a phone, in under 30 seconds, is the box
+healthy, what is running, is anything stuck — and for every game that went
+wrong, a trace afterwards. Server: `oplog.py` (structured log), `health.py`
+(health / metrics / alerts / reports), the ops loop in `app.py`; client:
+`Health.tsx` at the top of Admin, the owner banner in the lobby, "Report"
+on the board and in History.
+
+Nothing here is a new source of truth. Everything is computed from what
+already existed: the in-memory games, the persisted event streams, the
+pilots' `<user>_llm.jsonl` logs, the usage ledger, the warm pool's own
+counters.
+
+## Structured server log
+
+`oplog.configure()` (called once by `create_app`) puts a JSON formatter on
+the root logger: one line per record, `{"ts","level","logger",…}`, with
+either `"msg"` (a plain `logger.info`) or `"event"` plus fields
+(`log_event(logger, "game.ready", game_id=…, setup_seconds=…)`).
+Exceptions carry `"exc"` with the traceback. uvicorn's own loggers keep
+their text format; `FULLPOD_LOG_FORMAT=text` switches ours to one text line
+with `k=v` fields for a terminal.
+
+Before this, `fullpod_server.*` INFO records went nowhere: uvicorn only
+configures its own loggers, so the root's last-resort handler dropped
+everything below WARNING.
+
+Events emitted (grep `"event":`):
+
+| event | where | fields |
+|---|---|---|
+| `game.create` | registry | game_id, owner, humans, ai (cpu/llm per seat) |
+| `game.created` / `game.ready` / `game.finished` / `game.aborted` | `EventStream.append` | game_id, setup_seconds, result, seconds, seq |
+| `game.error` (WARN) | every `error` event | game_id, seat, message |
+| `game.crashed` (ERROR) | driver exception | game_id, error + traceback |
+| `game.stuck` (ERROR) | ops loop | game_id, quiet_s |
+| `pool.spawned` / `pool.take` / `pool.starved` (WARN) | warm pool | kind, user, seconds, cold_spawns |
+| `pilot.llm_error` (WARN) | pilot log tail | game_id, seat, n, error_type, message |
+| `process.log` (WARN) | per-game tee | game_id, file, line |
+| `engine.ready` / `engine.exited` (ERROR) / `engine.restarted` / `engine.games_aborted` | engine + watchdog | pid, port, returncode, restarts |
+| `budget.refused` (WARN) | `_check_budget` | scope, user |
+| `report.filed` (WARN) | `POST /api/reports` | game_id, user, report_id, note |
+| `digest.sent` | ops loop | date, sender |
+
+The **process-log tee** (`XMageGame._tee_process_logs`) tails each game's
+`observer.log`, `human-bridge.log`, `ai-pilot-*.log` and `*_bridge.log`
+every 5 s and forwards lines matching `ERROR|Exception|Traceback|FATAL`,
+minus known JVM noise (native-access nags, missing sound files, JavaFX
+module warnings, "Ping failed"), capped at 20 lines per file per game
+(`process.log.muted` marks the cap). The files stay on disk untouched.
+
+`oplog.recent` keeps the last 50 WARN+ records in memory for the health
+page; `errors_10m` counts them.
+
+## `GET /api/admin/health` (owner)
+
+`health.health()`:
+
+- **engine**: `_status()`'s state plus `XMageServer.info()` — pid,
+  returncode, port, started_at, uptime, `restarts` (boots after the first),
+  the heap flags, and the pool: alive observers / human bridges / AI
+  bridges, spawns in flight, last spawn, `cold_spawns` + `last_cold_spawn`,
+  spawn failures, ready.
+- **pool_starved**: a cold spawn in the last 15 minutes (a game found the
+  pool empty and paid the JVM boot itself).
+- **disk**: `shutil.disk_usage` of the games dir; `low` under 1 GB.
+- **games**: one row per game the registry holds (`game_row`): seat
+  labels, which human seats have a socket, turn (last "— Turn N" message),
+  age, last-event age, `waiting_on` (seats with a pending decision),
+  `errors`, `usd` (ledger), pilot counters from the driver
+  (`XMageGame.health()`: LLM calls / errors / gave-up per pilot seat, CPU
+  seats), and `stuck`.
+- **recent_errors** / **errors_10m**: the ring buffer.
+- plus `alerts` (below), the usage summary, and the last paste-sender
+  notices (the digest when there is no mail provider).
+
+**Stuck** = running, no event for `FULLPOD_STUCK_S` (default 300) and no
+pending decision for a human seat. A person thinking about blocks for ten
+minutes is not a bug; a game where the engine or a pilot owes the next
+move and nothing has happened is. The ops loop appends one `error` event
+(`{"stuck": true}`) to such a game — once, `Game.stuck_flagged` — so the
+log, the health row and the history summary all show it; the game itself
+is left alone (the person can still leave it).
+
+## `GET /api/admin/metrics?days=14` (owner)
+
+`health.metrics()` walks `history.list_games()` for the window (its
+per-file cache makes this cheap) and the pilots' logs
+(`health.pilot_stats`, cached the same way), and rolls up by UTC day:
+
+- games started / finished / aborted / interrupted (unfinished and not
+  live: died with a server process) / stuck;
+- **TTFD** median and p90 — "Table ready in Ns", created → first human
+  decision (`summarize_game` now carries `ttfd`, `errors`, `llm_errors`,
+  `stuck`; the lobby ignores them);
+- LLM calls, errors and error rate; **invalid-action rate** — a
+  `choose_action` tool call whose result carried `error` (the engine
+  rejected the pilot's choice), per day and **per model** (`CLAUDE.md`'s
+  tracked metric; the model comes from the pilot log's `game_start`);
+- median pilot **latency**: time from the previous pilot log line to an
+  `llm_response`, i.e. the LLM round trip;
+- $ and $ per game (ledger, by game_id); cache hit rate from the ledger's
+  pilot rows (cache_read / prompt tokens);
+- **anomalies**: the recent games that were interrupted, stuck, had LLM
+  errors, took > 20 s to first decision, or had other `error` events, with
+  the reasons — linked to Replay from the Health panel.
+
+## Watchdog and ops loop
+
+`_ops_loop` runs every `FULLPOD_OPS_INTERVAL_S` (5 s) for the life of the
+app, each step guarded so one failure can't stop the others:
+
+1. **Engine watchdog**: `XMageServer.exited` (started once, JVM gone) →
+   `engine.exited`, every running game is aborted with "The game engine
+   crashed — it is being restarted; start a new game" (their observers
+   and bridges were logged in to the dead server), the old warm pool is
+   stopped, `server.start()` again (`restarts` += 1, a new pool), with
+   exponential backoff on failure (10 s · 2ⁿ, capped at 5 min). Verified
+   by `kill -9` on the JVM: abort + restart + pool refill in ~10 s.
+2. **Stuck detector** (above).
+3. **Daily digest**: after `FULLPOD_DIGEST_HOUR` UTC (default 8; empty
+   disables), once per date (recorded in the document store, so restarts
+   don't resend): the two most recent days of `metrics()` plus spend and
+   anomalies, sent through the magic-link sender — Resend when configured
+   (`Sender.notify`), else logged and kept on the Admin page (`PasteSender`
+   notices).
+
+`FULLPOD_SENTRY_DSN` initialises `sentry_sdk` when it is installed (not a
+dependency); unhandled exceptions then also go there.
+
+## Owner alerts
+
+`health.alerts()` → `GET /api/admin/alerts` (also inside `/health`). The
+lobby polls it every 30 s for the owner and shows the pills at the bottom
+(tap → Admin): engine down; engine restarted since boot; N games stuck;
+pool starved; disk under 1 GB; cache hit rate regressed (the ledger's
+existing `cache_warning`); daily budget ≥ 80% / reached; ≥ 5 server
+warnings in 10 minutes.
+
+## Report a problem
+
+"Report" on the board header and on every History row →
+`POST /api/reports {game_id, seat?, note}`. The server attaches what the
+person can't: the last 50 events (from memory for a live game, from
+`events.jsonl` otherwise) and the pending decisions with their seats.
+Stored as `<game_dir>/reports/<id>.json` (deleted with the game's logs),
+listed newest-first at `GET /api/admin/reports`, one at
+`GET /api/admin/reports/{game_id}/{id}` with the payload. Only a
+participant (or the owner) may report a game. The Health panel lists
+reports with the note, seat, reporter and a "Trace" toggle showing the
+pending decision and events inline, plus Replay.
+
+## Health panel (`Health.tsx`)
+
+Top of Admin. Alerts → four cards (engine, warm pool, disk, server errors +
+today's spend and cache rate) → running games table (● connected / ○
+absent human seats, turn, age, quiet, waiting on, pilots, errors, $; stuck
+rows in red) → last 14 days table + per-model row → games that went wrong
+with Replay → problem reports → recent server errors (collapsed) → last
+digest. Health refreshes every 10 s, metrics and reports every minute.
+
+## Tests
+
+`tests/test_health.py`: metrics from fixture streams and pilot logs (per
+day, per model, anomalies, digest text); `game_row` and stuck detection
+(quiet vs waiting-on-a-person); the ops loop flags a stuck game exactly
+once and it shows in `/health` and `/alerts`; the structured log for a full
+scripted game (`game.create` → `game.created` → `game.finished`, with
+`game_id`); formatter shapes; alerts; reports live and from History,
+visibility, owner-only routes.
+
+## Known limits
+
+- Latency is measured from the pilot's own log timestamps (LLM round trip
+  only); there is no engine-side "decision requested → answered" clock for
+  pilots.
+- Cache hit rate per day uses the ledger's pilot rows; cache writes aren't
+  broken out by the pilot, so they count as uncached input (same as the
+  ledger).
+- No paging. The digest and the banner are the alerting; a real pager can
+  hang off `FULLPOD_SENTRY_DSN` or a future webhook.
+- `metrics()` reads every game dir in the window on each call (cached per
+  file, but the directory walk is O(games)); fine for hundreds of games a
+  fortnight, revisit at thousands.

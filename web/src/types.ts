@@ -286,3 +286,106 @@ export interface UsageSummary {
   over_budget: boolean;
   budget_warning: boolean;
 }
+
+// ---- owner health (server: health.py, docs/app-health.md) ----
+
+export interface OwnerAlert {
+  key: string;
+  level: "warn" | "error";
+  text: string;
+}
+
+export interface HealthGame {
+  game_id: string;
+  owner: string | null;
+  running: boolean;
+  seats: Record<string, string>;
+  human_seats: string[];
+  connected: Record<string, number>;
+  turn: number;
+  age_s: number;
+  last_event_age_s: number | null;
+  events: number;
+  waiting_on: string[];
+  errors: number;
+  stuck: boolean;
+  stuck_flagged: boolean;
+  usd: number;
+  pilots?: Record<string, { label: string; llm_calls: number; llm_errors: number; gave_up: boolean }>;
+  cpu_seats?: string[];
+}
+
+export interface HealthView {
+  ts: number;
+  engine: {
+    state: "ready" | "warming" | "down" | "off";
+    running?: boolean;
+    pid?: number | null;
+    uptime_s?: number | null;
+    restarts?: number;
+    port?: number;
+    heap?: Record<string, string>;
+    pool?: {
+      observers: number;
+      bridges: number;
+      ai_bridges: number;
+      size: number;
+      ai_size: number;
+      spawning: number;
+      last_spawn: number | null;
+      cold_spawns: number;
+      last_cold_spawn: number | null;
+      spawn_failures: number;
+      ready: boolean;
+    } | null;
+  };
+  pool_starved: boolean;
+  disk: { free_bytes: number | null; total_bytes: number | null; low: boolean };
+  games: HealthGame[];
+  stuck_seconds: number;
+  recent_errors: { ts: string; t: number; level: string; logger: string; event?: string; msg?: string; game_id?: string; exc?: string; [k: string]: unknown }[];
+  errors_10m: number;
+  alerts: OwnerAlert[];
+  usage: Partial<UsageSummary>;
+  notices: { subject: string; text: string; ts: number }[];
+}
+
+export interface MetricsDay {
+  date: string;
+  started: number;
+  finished: number;
+  aborted: number;
+  interrupted: number;
+  stuck: number;
+  usd: number;
+  usd_per_game: number | null;
+  ttfd_median_s: number | null;
+  ttfd_p90_s: number | null;
+  latency_median_ms: number | null;
+  llm_calls: number;
+  llm_errors: number;
+  llm_error_rate: number | null;
+  actions: number;
+  invalid: number;
+  invalid_rate: number | null;
+  cache_hit_rate: number | null;
+}
+
+export interface MetricsView {
+  since: number;
+  games: number;
+  days: MetricsDay[];
+  by_model: Record<string, { calls: number; errors: number; actions: number; invalid: number; invalid_rate: number | null; latency_median_ms: number | null }>;
+  anomalies: (GameSummary & { reasons: string[] })[];
+}
+
+export interface ProblemReport {
+  id: string;
+  ts: number;
+  game_id: string;
+  user: string;
+  seat: string | null;
+  note: string;
+  client: string;
+  events: number;
+}

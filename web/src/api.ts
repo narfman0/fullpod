@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AdminUser, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, Me, Precon, Printing, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
+import type { AdminUser, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -87,7 +87,37 @@ export const admin = {
   setPlan: async (userId: string, plan: string): Promise<void> => {
     await jsonOrThrow(await fetch(`/api/admin/users/${encodeURIComponent(userId)}/plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan }) }));
   },
+  // Health (docs/app-health.md)
+  health: async (): Promise<HealthView> => jsonOrThrow(await fetch("/api/admin/health")),
+  metrics: async (days = 14): Promise<MetricsView> => jsonOrThrow(await fetch(`/api/admin/metrics?days=${days}`)),
+  alerts: async (): Promise<OwnerAlert[]> => (await jsonOrThrow(await fetch("/api/admin/alerts"))).alerts,
+  reports: async (): Promise<ProblemReport[]> => (await jsonOrThrow(await fetch("/api/admin/reports"))).reports,
+  report: async (gameId: string, reportId: string): Promise<ProblemReport & { events: unknown[]; pending: unknown[] }> =>
+    jsonOrThrow(await fetch(`/api/admin/reports/${encodeURIComponent(gameId)}/${encodeURIComponent(reportId)}`)),
 };
+
+/** "Report a problem": the server captures the last events and the pending decision itself. */
+export async function reportProblem(gameId: string, note: string, seat?: string | null): Promise<{ id: string }> {
+  return jsonOrThrow(
+    await fetch("/api/reports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ game_id: gameId, note, seat: seat ?? null }),
+    }),
+  );
+}
+
+/** The one-prompt report flow shared by the board and History. */
+export async function promptReport(gameId: string, seat?: string | null): Promise<void> {
+  const note = window.prompt("What went wrong? (the last events and the pending decision are attached automatically)");
+  if (note === null) return;
+  try {
+    await reportProblem(gameId, note, seat);
+    window.alert("Thanks — reported. It's on the Admin page with the game's trace.");
+  } catch (e) {
+    window.alert(`Couldn't send the report: ${String(e)}`);
+  }
+}
 
 export async function getStatus(): Promise<ServerStatus> {
   return jsonOrThrow(await fetch("/api/status"));

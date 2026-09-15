@@ -8,7 +8,9 @@ import json
 import logging
 import os
 import random
+import time
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import (
@@ -23,6 +25,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from fullpod_server import oplog
 from fullpod_server.auth import (
     OWNER_ID,
     SESSION_COOKIE,
@@ -53,12 +56,23 @@ from fullpod_server.flags import FlagStore
 from fullpod_server.game import GameRegistry
 from fullpod_server.game_config import normalize_game_config
 from fullpod_server.gameplan import import_legacy_plans
+from fullpod_server.health import (
+    alerts,
+    digest_text,
+    health,
+    list_reports,
+    load_report,
+    metrics,
+    save_report,
+    stuck_seconds,
+)
 from fullpod_server.history import (
     delete_game_dir,
     list_games,
     spend_by_game,
     summarize_game,
 )
+from fullpod_server.oplog import log_event
 from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
 from fullpod_server.printings import PrintingsCache, resolve_printing_images
@@ -67,6 +81,9 @@ from fullpod_server.tables import TableStore, public_view
 from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
+# The daily digest goes out at this UTC hour; "" disables it.
+DIGEST_HOUR = os.environ.get("FULLPOD_DIGEST_HOUR", "8")
+OPS_INTERVAL_S = float(os.environ.get("FULLPOD_OPS_INTERVAL_S", "5"))
 
 DATA_DIR = data_path("games")
 WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
@@ -75,8 +92,24 @@ WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 DISCONNECT_GRACE_S = float(os.environ.get("FULLPOD_DISCONNECT_GRACE_S", "90"))
 
 
+def _init_sentry() -> None:
+    """Optional: unhandled exceptions to Sentry when `FULLPOD_SENTRY_DSN` is set
+    and the (optional) `sentry-sdk` is installed."""
+    dsn = os.environ.get("FULLPOD_SENTRY_DSN", "").strip()
+    if not dsn:
+        return
+    try:
+        import sentry_sdk  # type: ignore[import-not-found]
+    except ImportError:
+        logger.warning("FULLPOD_SENTRY_DSN is set but sentry-sdk is not installed (pip install sentry-sdk)")
+        return
+    sentry_sdk.init(dsn=dsn, traces_sample_rate=0.0)
+
+
 def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     """`engine=False` + `driver_factory` are for tests: no JVM, a scripted driver."""
+    oplog.configure()
+    _init_sentry()
     if not owner_email():
         raise RuntimeError(
             "FULLPOD_OWNER_EMAIL is required: the owner account (sign in with it first; the magic link is in the log)"
@@ -121,9 +154,11 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             # 503; the lobby polls and shows the pill.
             boot = asyncio.create_task(server.start(), name="engine-boot")
             boot.add_done_callback(lambda t: t.exception() and logger.error("engine boot failed: %r", t.exception()))
+            ops = asyncio.create_task(_ops_loop(server), name="ops")
             try:
                 yield
             finally:
+                ops.cancel()
                 if not boot.done():
                     boot.cancel()
                     with contextlib.suppress(BaseException):
@@ -131,10 +166,79 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                 await registry.shutdown_all()
                 await server.stop()
         else:
+            ops = asyncio.create_task(_ops_loop(None), name="ops")
             try:
                 yield
             finally:
+                ops.cancel()
                 await registry.shutdown_all()
+
+    async def _ops_loop(server) -> None:
+        """Background housekeeping (docs/app-health.md): the engine watchdog,
+        the stuck-game detector, the daily digest. Every step is guarded so
+        one failure can't stop the others."""
+        restart_failures = 0
+        while True:
+            try:
+                if server is not None and server.exited and not server.starting:
+                    log_event(logger, "engine.exited", logging.ERROR, returncode=server.info()["returncode"])
+                    n = await registry.abort_all("The game engine crashed — it is being restarted; start a new game")
+                    if n:
+                        log_event(logger, "engine.games_aborted", logging.WARNING, games=n)
+                    try:
+                        await server.start()
+                        restart_failures = 0
+                        log_event(logger, "engine.restarted", restarts=server.restarts)
+                    except Exception:
+                        restart_failures += 1
+                        logger.exception("engine restart failed (%d)", restart_failures)
+                        await asyncio.sleep(min(300, 10 * 2**restart_failures))
+                        continue
+                await _flag_stuck_games()
+                await _maybe_send_digest()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("ops loop step failed")
+            await asyncio.sleep(OPS_INTERVAL_S)
+
+    async def _flag_stuck_games() -> None:
+        """A quiet running game that isn't waiting on a person gets one `error`
+        event (so the log and the health page show it) — the game itself is
+        left alone; the person can still leave it."""
+        now = time.time()
+        for game in registry.running():
+            last = game.stream.last_ts
+            if game.stuck_flagged or last is None or now - last < stuck_seconds():
+                continue
+            waiting = set(game.router._seats.values())
+            if waiting & set(game.human_seats):
+                continue
+            game.stuck_flagged = True
+            log_event(logger, "game.stuck", logging.ERROR, game_id=game.game_id, quiet_s=round(now - last))
+            await game.stream.append(
+                "error",
+                {
+                    "message": f"Nothing has happened for {int((now - last) // 60)} min — the engine or a pilot may be stuck",
+                    "stuck": True,
+                },
+            )
+
+    async def _maybe_send_digest() -> None:
+        if not DIGEST_HOUR.strip():
+            return
+        now = datetime.now(UTC)
+        if now.hour < int(DIGEST_HOUR):
+            return
+        today = now.date().isoformat()
+        doc = flags.store.get("ops", "digest") or {}
+        if doc.get("last") == today:
+            return
+        flags.store.put("ops", "digest", {"last": today, "ts": time.time()})
+        m = await asyncio.to_thread(metrics, registry.data_dir, ledger().rows(), live_ids=set(registry.games), days=2)
+        text = digest_text(m, await asyncio.to_thread(ledger().summary))
+        await asyncio.to_thread(links.sender.notify, owner_email(), f"Full Pod digest {today}", text)
+        log_event(logger, "digest.sent", date=today, sender=links.sender.kind)
 
     def _import_legacy() -> None:
         """Pre-storage-layer files → the document store, once (files are kept)."""
@@ -338,6 +442,98 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     async def admin_requests(_: Identity = Depends(owner_only)) -> JSONResponse:
         return JSONResponse({"requests": links.store.rows("access_requests")[-200:]})
 
+    # ---- Owner health (docs/app-health.md) ----
+    def _health() -> dict:
+        server = registry.xmage_server
+        info = server.info() if server is not None and hasattr(server, "info") else None
+        return health(registry, engine_info=info, engine_state=_status()["engine"], ledger_rows=ledger().rows())
+
+    @app.get("/api/admin/health")
+    async def admin_health(_: Identity = Depends(owner_only)) -> JSONResponse:
+        h = await asyncio.to_thread(_health)
+        usage = await asyncio.to_thread(ledger().summary) if llm_enabled() else {}
+        sender = links.sender
+        return JSONResponse(
+            {
+                **h,
+                "alerts": alerts(h, usage),
+                "usage": usage,
+                "notices": sender.notices() if isinstance(sender, PasteSender) else [],
+            }
+        )
+
+    @app.get("/api/admin/metrics")
+    async def admin_metrics(days: int = 14, _: Identity = Depends(owner_only)) -> JSONResponse:
+        rows = ledger().rows()
+        return JSONResponse(
+            await asyncio.to_thread(
+                metrics, registry.data_dir, rows, live_ids=set(registry.games), days=max(1, min(days, 90))
+            )
+        )
+
+    @app.get("/api/admin/alerts")
+    async def admin_alerts(_: Identity = Depends(owner_only)) -> JSONResponse:
+        """The lobby banner for the owner: cheap enough to poll."""
+        h = await asyncio.to_thread(_health)
+        usage = await asyncio.to_thread(ledger().summary) if llm_enabled() else {}
+        return JSONResponse({"alerts": alerts(h, usage)})
+
+    @app.get("/api/admin/reports")
+    async def admin_reports(_: Identity = Depends(owner_only)) -> JSONResponse:
+        return JSONResponse({"reports": await asyncio.to_thread(list_reports, registry.data_dir)})
+
+    @app.get("/api/admin/reports/{game_id}/{report_id}")
+    async def admin_report(game_id: str, report_id: str, _: Identity = Depends(owner_only)) -> JSONResponse:
+        rec = await asyncio.to_thread(load_report, registry.data_dir, game_id, report_id)
+        if rec is None:
+            raise HTTPException(404, "unknown report")
+        return JSONResponse(rec)
+
+    @app.post("/api/reports")
+    async def report_problem(payload: dict, request: Request, ident: Identity = Depends(identity)) -> JSONResponse:
+        """Report a problem (in game or from History): the server captures the
+        last events and the pending decision so the report reproduces itself."""
+        game_id = str(payload.get("game_id") or "")
+        game = registry.get(game_id)
+        if game is not None:
+            events = [e.to_dict() for e in game.stream.snapshot()[-50:]]
+            pending = [
+                {"request_id": rid, "seat": seat}
+                for rid, seat in game.router._seats.items()
+                if not game.router._pending[rid].done()
+            ]
+            if not ident.is_owner and ident.user_id not in game.seat_people().values() and game.owner != ident.user_id:
+                raise HTTPException(404, "unknown game")
+        else:
+            _history_visible(game_id, ident)
+            path = registry.data_dir / game_id / "events.jsonl"
+            lines = (await asyncio.to_thread(path.read_text, encoding="utf-8")).splitlines()[-50:]
+            events = []
+            for line in lines:
+                with contextlib.suppress(ValueError):
+                    events.append(json.loads(line))
+            pending = []
+        rec = await asyncio.to_thread(
+            save_report,
+            registry.data_dir / game_id,
+            user=ident.email or ident.user_id,
+            seat=str(payload.get("seat") or "") or None,
+            note=str(payload.get("note") or ""),
+            events=events,
+            pending=pending,
+            client=request.headers.get("user-agent", ""),
+        )
+        log_event(
+            logger,
+            "report.filed",
+            logging.WARNING,
+            game_id=game_id,
+            user=ident.user_id,
+            report_id=rec["id"],
+            note=rec["note"][:200],
+        )
+        return JSONResponse({"id": rec["id"], "game_id": game_id, "events": len(events)})
+
     # ---- Status / health ----
     def _status() -> dict:
         server = registry.xmage_server
@@ -502,6 +698,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             return  # nothing can spend
         summary = ledger().summary()
         if summary["over_budget"]:
+            log_event(logger, "budget.refused", logging.WARNING, scope="global", user=ident.user_id if ident else None)
             raise HTTPException(
                 402,
                 f"Daily budget reached (${summary['today_usd']:.2f} of ${summary['daily_budget_usd']:.2f}); "
@@ -511,11 +708,13 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             daily, monthly = user_budgets()
             mine = ledger().user_summary(ident.user_id)
             if daily is not None and mine["today_usd"] >= daily:
+                log_event(logger, "budget.refused", logging.WARNING, scope="user_daily", user=ident.user_id)
                 raise HTTPException(
                     402,
                     f"Your daily budget is used up (${mine['today_usd']:.2f} of ${daily:.2f}); free XMage-AI games still work.",
                 )
             if monthly is not None and mine["month_usd"] >= monthly:
+                log_event(logger, "budget.refused", logging.WARNING, scope="user_monthly", user=ident.user_id)
                 raise HTTPException(
                     402,
                     f"Your monthly budget is used up (${mine['month_usd']:.2f} of ${monthly:.2f}); free XMage-AI games still work.",

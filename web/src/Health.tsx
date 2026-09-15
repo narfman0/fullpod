@@ -1,0 +1,242 @@
+import { useEffect, useState } from "react";
+import { admin } from "./api";
+import type { HealthView, MetricsView, ProblemReport } from "./types";
+
+/** Owner-only, at the top of Admin: is the box healthy, what is running, is
+ * anything stuck, and which recent games went wrong (docs/app-health.md).
+ * Health refreshes every 10 s; metrics and reports every minute. */
+export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
+  const [health, setHealth] = useState<HealthView | null>(null);
+  const [metrics, setMetrics] = useState<MetricsView | null>(null);
+  const [reports, setReports] = useState<ProblemReport[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [openReport, setOpenReport] = useState<{ id: string; text: string } | null>(null);
+  const [showErrors, setShowErrors] = useState(false);
+
+  useEffect(() => {
+    const fast = () => admin.health().then(setHealth).catch((e) => setError(String(e)));
+    const slow = () =>
+      Promise.all([admin.metrics(14).then(setMetrics), admin.reports().then(setReports)]).catch((e) => setError(String(e)));
+    void fast();
+    void slow();
+    const a = setInterval(fast, 10000);
+    const b = setInterval(slow, 60000);
+    return () => {
+      clearInterval(a);
+      clearInterval(b);
+    };
+  }, []);
+
+  const showReport = async (r: ProblemReport) => {
+    if (openReport?.id === r.id) {
+      setOpenReport(null);
+      return;
+    }
+    const full = await admin.report(r.game_id, r.id);
+    setOpenReport({ id: r.id, text: JSON.stringify({ pending: full.pending, events: full.events }, null, 1) });
+  };
+
+  if (!health) return <p className="muted">{error ?? "Loading health…"}</p>;
+  const eng = health.engine;
+  const pool = eng.pool;
+  const gb = (n: number | null) => (n === null ? "—" : `${(n / (1 << 30)).toFixed(1)} GB`);
+  const ago = (t: number | null | undefined) => (t ? `${fmtAge(Date.now() / 1000 - t)} ago` : "never");
+
+  return (
+    <>
+      {error && <div className="gen-error">{error}</div>}
+      {health.alerts.length > 0 && (
+        <ul className="health-alerts">
+          {health.alerts.map((a) => (
+            <li key={a.key} className={`engine-pill ${a.level === "error" ? "engine-down" : ""}`}>{a.text}</li>
+          ))}
+        </ul>
+      )}
+
+      <h2 className="decks-title">Now</h2>
+      <div className="health-grid">
+        <div className={`health-card ${eng.state === "down" ? "bad" : eng.state === "ready" ? "good" : ""}`}>
+          <div className="health-k">Engine</div>
+          <div className="health-v">{eng.state}</div>
+          <div className="recent-meta muted">
+            {eng.pid ? `pid ${eng.pid} · ` : ""}
+            {eng.uptime_s != null ? `up ${fmtAge(eng.uptime_s)}` : "not running"}
+            {eng.restarts ? ` · restarted ${eng.restarts}×` : ""}
+            {eng.heap ? ` · heap ${eng.heap.server}/${eng.heap.observer}/${eng.heap.bridge}` : ""}
+          </div>
+        </div>
+        <div className={`health-card ${health.pool_starved ? "warn" : pool?.ready ? "good" : ""}`}>
+          <div className="health-k">Warm pool</div>
+          <div className="health-v">{pool ? `${pool.observers} obs · ${pool.bridges} you · ${pool.ai_bridges} ai` : "—"}</div>
+          <div className="recent-meta muted">
+            {pool
+              ? `${pool.spawning} spawning · last spawn ${ago(pool.last_spawn)} · ${pool.cold_spawns} cold start${pool.cold_spawns === 1 ? "" : "s"}${pool.spawn_failures ? ` · ${pool.spawn_failures} failed` : ""}`
+              : "no pool"}
+          </div>
+        </div>
+        <div className={`health-card ${health.disk.low ? "bad" : "good"}`}>
+          <div className="health-k">Disk</div>
+          <div className="health-v">{gb(health.disk.free_bytes)} free</div>
+          <div className="recent-meta muted">of {gb(health.disk.total_bytes)}</div>
+        </div>
+        <div className={`health-card ${health.errors_10m >= 5 ? "warn" : ""}`}>
+          <div className="health-k">Server errors</div>
+          <div className="health-v">{health.errors_10m} <span className="muted">/ 10 min</span></div>
+          <div className="recent-meta muted">
+            {health.usage.today_usd != null ? `today $${health.usage.today_usd.toFixed(2)}` : "LLM off"}
+            {health.usage.cache_hit_rate != null ? ` · cache ${Math.round(health.usage.cache_hit_rate * 100)}%` : ""}
+          </div>
+        </div>
+      </div>
+
+      <h2 className="decks-title">Running games · {health.games.length}</h2>
+      {health.games.length === 0 && <p className="muted">Nothing running.</p>}
+      {health.games.length > 0 && (
+        <div className="table-scroll">
+          <table className="admin-table">
+            <thead>
+              <tr><th>game</th><th>seats</th><th>turn</th><th>age</th><th>quiet</th><th>waiting on</th><th>pilots</th><th>errors</th><th>$</th></tr>
+            </thead>
+            <tbody>
+              {health.games.map((g) => (
+                <tr key={g.game_id} className={g.stuck ? "health-stuck" : ""}>
+                  <td><code>{g.game_id}</code>{g.stuck && <span className="badge badge-lost">stuck</span>}{!g.running && <span className="badge">ended</span>}</td>
+                  <td>{Object.entries(g.seats).map(([s, l]) => `${l}${g.connected[s] ? " ●" : g.human_seats.includes(s) ? " ○" : ""}`).join(", ")}</td>
+                  <td>{g.turn}</td>
+                  <td>{fmtAge(g.age_s)}</td>
+                  <td>{g.last_event_age_s == null ? "—" : fmtAge(g.last_event_age_s)}</td>
+                  <td>{g.waiting_on.join(", ") || <span className="muted">engine</span>}</td>
+                  <td>
+                    {g.pilots && Object.keys(g.pilots).length > 0
+                      ? Object.values(g.pilots).map((p) => `${p.label}: ${p.llm_calls} calls${p.llm_errors ? `, ${p.llm_errors} err` : ""}${p.gave_up ? ", gave up" : ""}`).join(" · ")
+                      : <span className="muted">{g.cpu_seats?.length ? "CPU" : "—"}</span>}
+                  </td>
+                  <td>{g.errors}</td>
+                  <td>{g.usd ? `$${g.usd.toFixed(2)}` : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <h2 className="decks-title">Last 14 days{metrics ? ` · ${metrics.games} games` : ""}</h2>
+      {metrics && metrics.days.length === 0 && <p className="muted">No games in the window.</p>}
+      {metrics && metrics.days.length > 0 && (
+        <div className="table-scroll">
+          <table className="admin-table">
+            <thead>
+              <tr><th>day</th><th>started</th><th>finished</th><th>aborted</th><th>interrupted</th><th>stuck</th><th>TTFD med / p90</th><th>LLM err</th><th>invalid</th><th>latency</th><th>cache</th><th>$ / game</th></tr>
+            </thead>
+            <tbody>
+              {metrics.days.map((d) => (
+                <tr key={d.date}>
+                  <td>{d.date}</td>
+                  <td>{d.started}</td>
+                  <td>{d.finished}</td>
+                  <td>{d.aborted}</td>
+                  <td className={d.interrupted ? "health-bad" : ""}>{d.interrupted}</td>
+                  <td className={d.stuck ? "health-bad" : ""}>{d.stuck}</td>
+                  <td>{d.ttfd_median_s == null ? "—" : `${d.ttfd_median_s}s / ${d.ttfd_p90_s}s`}</td>
+                  <td className={d.llm_errors ? "health-bad" : ""}>{d.llm_calls ? `${d.llm_errors} / ${d.llm_calls}` : "—"}</td>
+                  <td>{d.invalid_rate == null ? "—" : `${(d.invalid_rate * 100).toFixed(1)}%`}</td>
+                  <td>{d.latency_median_ms == null ? "—" : `${(d.latency_median_ms / 1000).toFixed(1)}s`}</td>
+                  <td>{d.cache_hit_rate == null ? "—" : `${Math.round(d.cache_hit_rate * 100)}%`}</td>
+                  <td>{d.usd_per_game == null ? "—" : `$${d.usd_per_game.toFixed(2)}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {metrics && Object.keys(metrics.by_model).length > 0 && (
+        <ul className="recent-games">
+          {Object.entries(metrics.by_model).map(([model, m]) => (
+            <li key={model} className="recent-game admin-row">
+              <span><code>{model}</code></span>
+              <span className="recent-meta muted">
+                {m.calls} calls · invalid-action rate {m.invalid_rate == null ? "—" : `${(m.invalid_rate * 100).toFixed(1)}%`} ({m.invalid}/{m.actions}) · median latency {m.latency_median_ms == null ? "—" : `${(m.latency_median_ms / 1000).toFixed(1)}s`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {metrics && metrics.anomalies.length > 0 && (
+        <>
+          <h2 className="decks-title">Games that went wrong · {metrics.anomalies.length}</h2>
+          <ul className="recent-games">
+            {metrics.anomalies.map((g) => (
+              <li key={g.game_id} className="recent-game admin-row">
+                <div>
+                  <div className="recent-seats"><code>{g.game_id}</code> · {g.seats.map((s) => s.label).join(" vs ")}</div>
+                  <div className="recent-meta muted">{g.reasons.join(" · ")} · {g.turns} turns · {g.started ? new Date(g.started * 1000).toLocaleString() : ""}</div>
+                </div>
+                {onReplay && g.turns > 0 && !g.live && <button className="link" onClick={() => onReplay(g.game_id)}>Replay</button>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h2 className="decks-title">Problem reports · {reports.length}</h2>
+      {reports.length === 0 && <p className="muted">None filed. "Report a problem" on the board or in History captures the trace.</p>}
+      <ul className="recent-games">
+        {reports.map((r) => (
+          <li key={r.id} className="recent-game admin-flag admin-row">
+            <div>
+              <div className="recent-seats">{r.note || <span className="muted">(no note)</span>}</div>
+              <div className="recent-meta muted">
+                <code>{r.game_id}</code>{r.seat ? ` · seat ${r.seat}` : ""} · {r.user} · {new Date(r.ts * 1000).toLocaleString()} · {r.events} events
+              </div>
+              {openReport?.id === r.id && <pre className="health-pre">{openReport.text}</pre>}
+            </div>
+            <div className="recent-actions">
+              <button className="link" onClick={() => showReport(r)}>{openReport?.id === r.id ? "Hide" : "Trace"}</button>
+              {onReplay && <button className="link" onClick={() => onReplay(r.game_id)}>Replay</button>}
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <h2 className="decks-title">
+        Recent server errors · {health.recent_errors.length}{" "}
+        <button className="link" onClick={() => setShowErrors((v) => !v)}>{showErrors ? "hide" : "show"}</button>
+      </h2>
+      {showErrors && (
+        <ul className="recent-games">
+          {[...health.recent_errors].reverse().map((e, i) => (
+            <li key={i} className="recent-game admin-flag">
+              <div>
+                <div className="recent-seats">
+                  <span className={`badge ${e.level === "ERROR" ? "badge-lost" : ""}`}>{e.level}</span>
+                  {e.event ?? e.msg}
+                  {e.game_id ? <span className="muted"> · <code>{String(e.game_id)}</code></span> : null}
+                </div>
+                <div className="recent-meta muted">
+                  {new Date(e.t * 1000).toLocaleString()} · {e.logger}
+                  {e.event ? ` · ${Object.entries(e).filter(([k]) => !["ts", "t", "level", "logger", "event", "exc", "game_id"].includes(k)).map(([k, v]) => `${k}=${String(v)}`).join(" ")}` : ""}
+                </div>
+                {e.exc && <pre className="health-pre">{e.exc}</pre>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {health.notices.length > 0 && (
+        <>
+          <h2 className="decks-title">Last digest</h2>
+          <pre className="health-pre">{health.notices[health.notices.length - 1].text}</pre>
+        </>
+      )}
+    </>
+  );
+}
+
+function fmtAge(s: number): string {
+  if (s < 90) return `${Math.round(s)}s`;
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+  return `${Math.floor(s / 86400)} d ${Math.round((s % 86400) / 3600)} h`;
+}

@@ -18,6 +18,8 @@ the product plan is the artifact linked from `../CLAUDE.md`.
 - `board-ui.md` — lobby tabs, table ring layout, interactive board, mana
   glyphs, history and replay, known UI gaps.
 - `cost-and-usage.md` — cost levers, usage ledger, budgets, compute.
+- `app-health.md` — structured log, owner health/metrics/alerts, engine
+  watchdog, stuck detection, daily digest, problem reports.
 - `configuration.md` — every environment variable, what was removed and
   why; the env-vs-feature-flag rule.
 - `soft-launch-auth.md` — accounts, magic links, allowlist, per-user

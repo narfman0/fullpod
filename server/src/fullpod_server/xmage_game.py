@@ -48,6 +48,7 @@ from fullpod_server.gameplan import (
     entries_from_dck,
     get_or_generate,
 )
+from fullpod_server.oplog import log_event
 from fullpod_server.usage import ledger
 from fullpod_server.xmage_launch import (
     HEAP_BRIDGE,
@@ -96,6 +97,9 @@ class AISeat:
     prompt_path: Path | None = None
     warm_bridge: object | None = None  # pre-started bridge the pilot attaches to
     cpu: bool = False  # XMage's built-in AI: no LLM pilot, no gameplan, no bridge
+    llm_errors: int = 0  # from the pilot's log tail (health page)
+    llm_calls: int = 0
+    gave_up: bool = False
 
 
 @dataclass
@@ -154,6 +158,13 @@ def commander_of(deck: dict) -> str | None:
 def ai_label(deck: dict) -> str:
     """The AI seat is named after what it's piloting: its commander, else the deck."""
     return commander_of(deck) or deck.get("name") or AI_SEAT
+
+
+def _read_from(path: Path, offset: int) -> bytes:
+    """The bytes appended to `path` since `offset` (a log tail without re-reading the file)."""
+    with path.open("rb") as f:
+        f.seek(offset)
+        return f.read()
 
 
 def _write_dck(game_dir: Path, name: str, cards: list[str]) -> Path:
@@ -533,6 +544,7 @@ class XMageGame:
         tails = [
             asyncio.create_task(self._tail_engine_events()),
             *(asyncio.create_task(self._tail_pilot_log(a)) for a in llm_seats),
+            asyncio.create_task(self._tee_process_logs()),
         ]
         final: dict | None = None
         self._started = started
@@ -703,7 +715,6 @@ class XMageGame:
         failing pilot just passes every turn and looks like bad play."""
         path = self.game_dir / f"{seat.user}_llm.jsonl"
         offset = 0
-        errors = 0
         while True:
             if path.exists():
                 text = await asyncio.to_thread(path.read_text)
@@ -717,6 +728,7 @@ class XMageGame:
                         continue
                     etype = raw.get("type")
                     if etype == "llm_response" and raw.get("usage"):
+                        seat.llm_calls += 1
                         # The pilot logs prompt_tokens (whole prompt) and cached_tokens;
                         # cache writes aren't broken out, so they're priced as input.
                         u = raw["usage"]
@@ -732,17 +744,30 @@ class XMageGame:
                             seat=seat.seat,
                         )
                     elif etype == "llm_error":
-                        errors += 1
+                        seat.llm_errors += 1
+                        errors = seat.llm_errors
+                        msg = str(raw.get("error_message", ""))[:200]
+                        log_event(
+                            logger,
+                            "pilot.llm_error",
+                            logging.WARNING,
+                            game_id=self.game_dir.name,
+                            seat=seat.seat,
+                            n=errors,
+                            error_type=raw.get("error_type"),
+                            message=msg,
+                        )
                         # First failure loudly, then every 10th so a broken pilot stays visible without flooding.
                         if errors == 1 or errors % 10 == 0:
-                            msg = str(raw.get("error_message", ""))[:200]
                             await self.stream.append(
                                 "error",
                                 {"message": f"{seat.label}: LLM error #{errors}: {raw.get('error_type')}: {msg}"},
                             )
                     elif etype == "permanent_llm_failure":
+                        seat.gave_up = True
                         await self.stream.append("error", {"message": f"{seat.label} gave up: {raw.get('reason')}"})
                     elif etype == "auto_pilot_mode":
+                        seat.gave_up = True
                         await self.stream.append(
                             "error",
                             {
@@ -750,6 +775,59 @@ class XMageGame:
                             },
                         )
             await asyncio.sleep(2)
+
+    # Lines from the JVM / pilot process logs worth a WARN in the server log.
+    # JVM native-access nags and the observer's missing sound files are not.
+    _LOG_SIGNAL = re.compile(r"\bERROR\b|Exception|Traceback|\bFATAL\b")
+    _LOG_NOISE = re.compile(
+        r"sounds/|native access|Restricted method|JavaFX configuration|System::load|WhatsNew|Ping failed"
+    )
+    _TEE_MAX = 20  # per file per game; a wedged JVM can log the same stack forever
+
+    async def _tee_process_logs(self) -> None:
+        """Tee ERROR-ish lines of the per-game process logs (observer, bridges,
+        pilots) into the structured server log, so `fly logs` shows an engine
+        failure next to the game it belongs to. The files stay on disk."""
+        names = ["observer.log", "human-bridge.log", *(f"ai-pilot-{a.seat}.log" for a in self.ai_seats if not a.cpu)]
+        names += [f"{a.user}_bridge.log" for a in self.ai_seats if not a.cpu]
+        offsets = dict.fromkeys(names, 0)
+        sent = dict.fromkeys(names, 0)
+        while True:
+            for name in names:
+                path = self.game_dir / name
+                if sent[name] >= self._TEE_MAX or not path.exists():
+                    continue
+                try:
+                    chunk = await asyncio.to_thread(_read_from, path, offsets[name])
+                except OSError:
+                    continue
+                offsets[name] += len(chunk)
+                for line in chunk.decode("utf-8", errors="replace").splitlines():
+                    if self._LOG_SIGNAL.search(line) and not self._LOG_NOISE.search(line):
+                        sent[name] += 1
+                        log_event(
+                            logger,
+                            "process.log",
+                            logging.WARNING,
+                            game_id=self.game_dir.name,
+                            file=name,
+                            line=line.strip()[:400],
+                        )
+                        if sent[name] >= self._TEE_MAX:
+                            log_event(logger, "process.log.muted", game_id=self.game_dir.name, file=name)
+                            break
+            await asyncio.sleep(5)
+
+    def health(self) -> dict:
+        """Per-seat pilot facts for the admin health page."""
+        return {
+            "pilots": {
+                a.seat: {"label": a.label, "llm_calls": a.llm_calls, "llm_errors": a.llm_errors, "gave_up": a.gave_up}
+                for a in self.ai_seats
+                if not a.cpu
+            },
+            "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
+        }
 
     async def _forward_engine_event(self, raw: dict) -> None:
         etype = raw.get("type")

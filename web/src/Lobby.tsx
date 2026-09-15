@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck, tables } from "./api";
+import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, promptReport, saveDeck, tables } from "./api";
 import type { GameSetup } from "./NewGame";
-import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, Precon, ServerStatus, TableView, UsageSummary } from "./types";
+import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, TableView, UsageSummary } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
@@ -87,6 +87,8 @@ export function Lobby({
   const [games, setGames] = useState<GameSummary[]>([]);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
+  // Owner-only banner (docs/app-health.md): engine down, pool starved, budget, disk, stuck games.
+  const [alerts, setAlerts] = useState<OwnerAlert[]>([]);
   const [myTables, setMyTables] = useState<TableView[]>([]);
   const [joinCode, setJoinCode] = useState("");
   const [tableError, setTableError] = useState<string | null>(null);
@@ -142,6 +144,13 @@ export function Lobby({
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [llm, tab === "history"]);
+  useEffect(() => {
+    if (me?.role !== "owner") return;
+    const poll = () => admin.alerts().then(setAlerts).catch(() => {});
+    poll();
+    const t = setInterval(poll, 30000);
+    return () => clearInterval(t);
+  }, [me?.role]);
   // While the engine warms (after an idle stop on a hosted box), poll until it's ready.
   useEffect(() => {
     if (!status || status.engine === "ready" || status.engine === "off") return;
@@ -417,6 +426,13 @@ export function Lobby({
         </div>
       )}
       {features.maintenance && <div className="engine-pill engine-down">Maintenance mode — new games are paused</div>}
+      {alerts.length > 0 && (
+        <div className="owner-alerts" onClick={onAdmin} title="Open Admin → Health">
+          {alerts.map((a) => (
+            <span key={a.key} className={`engine-pill ${a.level === "error" ? "engine-down" : ""}`}>{a.text}</span>
+          ))}
+        </div>
+      )}
     </main>
   );
 }
@@ -466,6 +482,7 @@ function GameList({ games, onReplay, onRejoin, onDelete, showSpend }: { games: G
             <div className="recent-actions">
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id)}>Replay</button>}
+              <button className="link" title="Something went wrong in this game? Attach its trace to a note for the host." onClick={() => promptReport(g.game_id, you?.seat)}>Report</button>
               {onDelete && !g.live && <button className="x" title="Delete this game's logs" onClick={() => onDelete(g.game_id)}>×</button>}
             </div>
           </li>

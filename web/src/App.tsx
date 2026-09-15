@@ -127,7 +127,7 @@ export default function App() {
   }
 
   if (view.screen === "admin") {
-    return <Admin onClose={() => { window.location.hash = "#play"; setView({ screen: "lobby" }); }} />;
+    return <Admin onClose={() => { window.location.hash = "#play"; setView({ screen: "lobby" }); }} onReplay={(gameId) => setView({ screen: "replay", gameId })} />;
   }
 
   if (view.screen === "game") {

@@ -20,6 +20,8 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from fullpod_server.oplog import log_event
+
 logger = logging.getLogger(__name__)
 
 
@@ -53,6 +55,44 @@ class EventStream:
     _subscribers: list[asyncio.Queue] = field(default_factory=list)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
+    @property
+    def game_id(self) -> str | None:
+        return self.jsonl_path.parent.name if self.jsonl_path is not None else None
+
+    @property
+    def last_ts(self) -> float | None:
+        return self._events[-1].ts if self._events else None
+
+    def _log(self, event: Event) -> None:
+        """The server log's view of the stream: lifecycle and errors only, with
+        the game id, so `fly logs` alone tells a game's story."""
+        t, data = event.type, event.data
+        if t == "game.created":
+            log_event(
+                logger, "game.created", game_id=self.game_id, players=data.get("players"), owner=data.get("owner")
+            )
+        elif t == "engine.message" and "setup_seconds" in data:
+            log_event(logger, "game.ready", game_id=self.game_id, setup_seconds=data["setup_seconds"])
+        elif t == "game.finished":
+            first = self._events[0].ts if self._events else event.ts
+            log_event(
+                logger,
+                "game.aborted" if data.get("aborted") else "game.finished",
+                game_id=self.game_id,
+                result=data.get("result"),
+                seconds=round(event.ts - first, 1),
+                seq=event.seq,
+            )
+        elif t == "error":
+            log_event(
+                logger,
+                "game.error",
+                logging.WARNING,
+                game_id=self.game_id,
+                seat=event.seat,
+                message=data.get("message"),
+            )
+
     async def append(self, type: str, data: dict, seat: str | None = None) -> Event:
         """Append one event; persists and notifies subscribers before returning."""
         if self.rewrite is not None:
@@ -60,8 +100,7 @@ class EventStream:
         async with self._lock:
             event = Event(seq=len(self._events), ts=time.time(), type=type, data=data, seat=seat)
             self._events.append(event)
-            if type in ("game.created", "game.finished", "error"):
-                logger.info("%s %s", type, json.dumps(data, separators=(",", ":"))[:600])
+            self._log(event)
             if self.jsonl_path is not None:
                 line = json.dumps(event.to_dict(), separators=(",", ":")) + "\n"
                 await asyncio.to_thread(self._append_line, line)

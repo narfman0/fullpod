@@ -52,6 +52,16 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_JVM_HEAP_SERVER` / `_OBSERVER` / `_BRIDGE` | JVM heap ceilings |
 | `FULLPOD_DISCONNECT_GRACE_S` | 90 — a dropped table seat auto-passes after this |
 | `FULLPOD_ABANDON_S` / `FULLPOD_ABANDON_SOLO_S` | 600 / 3600 — abort when every human is gone this long |
+| `FULLPOD_STUCK_S` | 300 — a running game quiet this long with no human decision pending is flagged stuck (`app-health.md`) |
+| `FULLPOD_OPS_INTERVAL_S` | 5 — watchdog / stuck detector / digest cadence |
+
+## Observability (`app-health.md`)
+
+| variable | default |
+|---|---|
+| `FULLPOD_LOG_FORMAT` | `json` — one JSON line per record on stdout; `text` for a terminal |
+| `FULLPOD_DIGEST_HOUR` | 8 — UTC hour after which the daily digest goes out (empty disables) |
+| `FULLPOD_SENTRY_DSN` | unset — unhandled exceptions to Sentry when `sentry-sdk` is installed |
 
 ## Money and access
 

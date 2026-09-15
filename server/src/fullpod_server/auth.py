@@ -293,6 +293,11 @@ class Sender:
     def send(self, email: str, link: str) -> None:  # pragma: no cover - interface
         raise NotImplementedError
 
+    def notify(self, email: str, subject: str, text: str) -> None:
+        """An owner notice (the daily health digest). Without a mail provider
+        it goes to the log and the admin page, like the magic links do."""
+        logger.warning("NOTICE for %s: %s\n%s", email, subject, text)
+
 
 class PasteSender(Sender):
     """No mail provider: the link is logged and listed on the owner's admin page."""
@@ -313,6 +318,15 @@ class PasteSender(Sender):
         doc = self.store.get(AUTH, "pending") or {"links": []}
         return [x for x in doc["links"] if time.time() - x["ts"] < TOKEN_MINUTES * 60]
 
+    def notify(self, email: str, subject: str, text: str) -> None:
+        super().notify(email, subject, text)
+        doc = self.store.get(AUTH, "notices") or {"notices": []}
+        notices = doc["notices"][-9:] + [{"email": email, "subject": subject, "text": text, "ts": time.time()}]
+        self.store.put(AUTH, "notices", {"notices": notices})
+
+    def notices(self) -> list[dict]:
+        return list((self.store.get(AUTH, "notices") or {"notices": []})["notices"])
+
 
 class ResendSender(Sender):
     kind = "resend"
@@ -331,6 +345,9 @@ class ResendSender(Sender):
                 "text": f"Tap to sign in (valid {TOKEN_MINUTES} minutes):\n\n{link}\n\nIf you didn't ask for this, ignore it.",
             }
         )
+
+    def notify(self, email: str, subject: str, text: str) -> None:
+        self.post({"from": self.sender, "to": [email], "subject": subject, "text": text})
 
     def _post(self, body: dict) -> None:
         req = urllib.request.Request(

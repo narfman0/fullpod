@@ -11,53 +11,6 @@ Open work only. What is built and why lives in `docs/` (index:
 - Haiku pilots only; Opus drafts decks, Sonnet writes gameplans
   (`CLAUDE.md`).
 
-## App health visibility
-
-Goal: during the testing days the owner can tell from a phone in under 30
-seconds whether the box is healthy, what is running, whether anything is
-stuck, and — for every game that went wrong — pull a trace afterwards.
-
-Have today: `/healthz` (liveness), `/api/status` (engine
-ready/warming/down/off, `games_running`, features), the usage ledger with a
-cache-hit regression flag, `error` events in each game's stream (pilot
-`llm_error`, gave-up, card-not-found), per-game logs on disk, Fly logs.
-Missing: anything per game, anything historical, anything that pages.
-
-- **Structured server log to stdout**: one JSON line per notable event
-  (`ts, level, event, game_id, seat, user, …`) — game created/ready/
-  finished/aborted with timings, warm-pool spawn/take/replace, pilot
-  errors, budget refusals, unhandled driver exceptions with traceback.
-  Tee the pilot/bridge/observer log tails at WARN+ into it so `fly logs`
-  alone tells the story. Keep the per-game files.
-- **`GET /api/admin/health`** (owner): engine JVM uptime/pid/heap flags,
-  warm pool state (idle observer/bridges, spawns in flight, last spawn
-  time), volume disk free, per running game: id, seats, turn, age, last
-  event age, waiting-on seat, pilot error counts, $ so far; last 50 server
-  errors. Mark a game **stuck** when no event for `FULLPOD_STUCK_S`
-  (default 300) while running; mark the pool **starved** when a game had
-  to cold-spawn.
-- **`GET /api/admin/metrics`**: rollups from the event streams + ledger by
-  day: games started/finished/aborted/interrupted, median and p90
-  time-to-first-decision, median pilot decision latency, $ per game,
-  cache hit rate, LLM error rate, **invalid-action rate per model**
-  (`CLAUDE.md` calls it a tracked metric; today it is not exposed).
-- **Admin "Health" panel** rendering both, auto-refreshing; recent games
-  with anomalies (interrupted, stuck, LLM errors, TTFD > 20 s) linked to
-  their History entry and replay.
-- **Watchdog**: engine JVM exit → automatic restart + a status note and a
-  log line; a stuck game gets an `error` event and shows in the panel.
-- **Owner alerts, cheap**: a lobby banner for the owner when the engine is
-  down, the pool is starved, cache hit rate regressed, disk < 1 GB, or
-  budget ≥ 80%; a daily digest (via the existing `paste`/Resend sender)
-  with the metrics rollup. No paging service yet; optional
-  `FULLPOD_SENTRY_DSN` hook for unhandled exceptions, dependency optional.
-- **Report a problem** (in game and on History): captures game id, seat,
-  the last ~50 events, the pending decision and a free-text note →
-  `POST /api/reports`, stored next to the game, listed on the Admin page.
-  This is how testing-day bugs get reproducible.
-- Tests: health/metrics computed from fixture streams; stuck detection;
-  the structured log emitted for a full fake game.
-
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what
@@ -336,6 +289,14 @@ mage-bench, which is already public and is where the reusable work is.
 - Bracket estimates are recomputed only by hand; add a version and
   recompute on load when the rules change.
 - "Coach" panel reusing the gameplan generator for the human's own deck.
+
+**App health** (`docs/app-health.md`)
+- A real pager (webhook / Sentry alert rule) once someone other than the
+  owner depends on the box; today: the lobby banner and the daily digest.
+- Engine-side pilot decision latency (requested → answered) — the pilot
+  log only gives the LLM round trip.
+- Reports could carry a client-side screenshot / console tail; today the
+  server attaches the events and the pending decision.
 
 **Game runtime** (`docs/game-runtime.md`)
 - `WarmPool(size=2)` once two people start games within ~15 s of each
