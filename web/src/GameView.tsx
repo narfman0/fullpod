@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, getDeck, useGameSocket } from "./api";
 import { HandDock, latestBoard, NO_MARKS, Table, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
+import { ManaText } from "./ManaText";
 import type { BoardCard, Card, DecisionOption, DecisionRequest, GameEvent } from "./types";
 
 function logLine(e: GameEvent, label: (seat?: string) => string): string | null {
@@ -271,14 +272,14 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
             {blocks.size ? ` · ${blocks.size} assigned` : ""}
           </span>
         )}
-        {kind === "target" && <span>{pending.message.replace(/^\[[^\]]*\]\s*/, "")}</span>}
+        {kind === "target" && <ManaText text={pending.message.replace(/^\[[^\]]*\]\s*/, "")} />}
         {kind === "mana" && <span>Tap a mana source.</span>}
         {pending.note && <span className="muted"> {pending.note}</span>}
         {pending.stack?.length ? <span className="muted"> · Stack: {pending.stack.join(", ")}</span> : null}
       </div>
       <div className="action-buttons">
         {looseOptions.map((o) => (
-          <button key={o.id} title={o.detail} onClick={() => answer(o.id)}>{o.label}</button>
+          <button key={o.id} title={o.detail} onClick={() => answer(o.id)}><ManaText text={o.label} /></button>
         ))}
         {kind === "attackers" && (
           <>
@@ -310,12 +311,12 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
     <div className="decision">
       {ctx && <div className="action-ctx">{ctx}</div>}
       <div className="decision-message">
-        {pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")}
+        <ManaText text={pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")} />
       </div>
       <div className="decision-options">
         {pending.options.map((o) => (
           <button key={o.id} title={o.detail} onClick={() => answer(o.id)}>
-            {o.label}
+            <ManaText text={o.label} />
           </button>
         ))}
       </div>
@@ -383,7 +384,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
         <ol ref={logRef}>
           {events.map((e) => {
             const line = logLine(e, seatLabel);
-            return line ? <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")}`}>{line}</li> : null;
+            return line ? <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")}`}><ManaText text={line} /></li> : null;
           })}
         </ol>
       </section>

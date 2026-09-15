@@ -1,0 +1,95 @@
+"""Recent games for the lobby: a cheap summary of each persisted event stream.
+
+Every game leaves `<data_dir>/<game_id>/events.jsonl`; this reads only the
+handful of event types the lobby needs (created, seats, turn markers, the
+finish) and caches the summary per file (path, size, mtime), so listing
+stays cheap even with hundreds of games and multi-megabyte streams.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+TURN_RE = re.compile(r"^— Turn (\d+)")
+_CACHE: dict[Path, tuple[tuple[int, float], dict]] = {}
+
+
+def summarize_game(game_dir: Path) -> dict | None:
+    """One lobby row for a game directory, or None if it never got a game.created."""
+    path = game_dir / "events.jsonl"
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (st.st_size, st.st_mtime)
+    cached = _CACHE.get(path)
+    if cached and cached[0] == key:
+        return dict(cached[1])
+
+    created: dict | None = None
+    seats: dict[str, dict] = {}
+    turns = 0
+    finished: dict | None = None
+    started: float | None = None
+    ended: float | None = None
+    with path.open(encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            t = ev.get("type")
+            data = ev.get("data") or {}
+            if t == "game.created":
+                created = data
+                started = ev.get("ts")
+                for p in data.get("players") or []:
+                    seats[p] = {"seat": p, "label": (data.get("seat_labels") or {}).get(p, p), "deck": None}
+            elif t == "seat.joined":
+                seat = ev.get("seat") or ""
+                seats.setdefault(seat, {"seat": seat, "label": seat, "deck": None})["deck"] = data.get("deck")
+            elif t == "engine.message":
+                m = TURN_RE.match(str(data.get("text", "")))
+                if m:
+                    turns = max(turns, int(m.group(1)))
+            elif t == "game.finished":
+                finished = data
+                ended = ev.get("ts")
+    if created is None:
+        return None
+    summary = {
+        "game_id": game_dir.name,
+        "started": started,
+        "ended": ended,
+        "format": created.get("format"),
+        "seats": list(seats.values()),
+        "turns": turns,
+        "finished": finished is not None,
+        "aborted": bool(finished and finished.get("aborted")),
+        "result": (finished or {}).get("result"),
+        "winner": (finished or {}).get("winner"),
+    }
+    _CACHE[path] = (key, summary)
+    return dict(summary)
+
+
+def list_games(data_dir: Path, limit: int = 20, live_ids: set[str] | None = None) -> list[dict]:
+    """Newest first. `live_ids` marks games the server still holds in memory;
+    an unfinished game that is not live died with a previous server process."""
+    if not data_dir.exists():
+        return []
+    dirs = sorted((d for d in data_dir.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
+    out: list[dict] = []
+    for d in dirs:
+        if len(out) >= limit:
+            break
+        s = summarize_game(d)
+        if s is None:
+            continue
+        s["live"] = d.name in (live_ids or set()) and not s["finished"]
+        if not s["finished"] and not s["live"]:
+            s["result"] = "Lost with a server restart"
+        out.append(s)
+    return out

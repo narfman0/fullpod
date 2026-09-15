@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { CardImage } from "./CardImage";
+import { ManaText } from "./ManaText";
 import type { BoardCard, Card } from "./types";
 
 /** Press-and-hold reader: full card image + oracle text + live board state. */
@@ -31,7 +32,7 @@ export function CardSheet({ card, info, onClose }: { card: BoardCard; info?: Car
           <div className="sheet-text">
             <div className="sheet-title">
               <span className="sheet-name">{card.name}</span>
-              <span className="sheet-cost">{card.mana_cost ?? info?.mana_cost ?? ""}</span>
+              <span className="sheet-cost"><ManaText text={card.mana_cost ?? info?.mana_cost ?? ""} /></span>
             </div>
             <div className="muted sheet-type">{info?.type_line ?? ""}</div>
             {(card.power || card.toughness) && (
@@ -47,7 +48,7 @@ export function CardSheet({ card, info, onClose }: { card: BoardCard; info?: Car
             )}
             <div className="sheet-rules">
               {rules.map((line, i) => (
-                <p key={i}>{line}</p>
+                <p key={i}><ManaText text={line} /></p>
               ))}
               {rules.length === 0 && <p className="muted">No rules text.</p>}
             </div>

@@ -1,10 +1,56 @@
 import { useEffect, useState } from "react";
-import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, getUsage, listAIDecks, listDecks, listPrecons, saveDeck } from "./api";
+import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck } from "./api";
 import type { GameSetup } from "./NewGame";
-import type { AIDeckSummary, DeckSummary, Precon, UsageSummary } from "./types";
+import type { AIDeckSummary, DeckSummary, GameSummary, Precon, UsageSummary } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
+
+type Tab = "play" | "decks" | "ai";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "play", label: "Play" },
+  { id: "decks", label: "Your decks" },
+  { id: "ai", label: "AI opponents" },
+];
+const TAB_KEY = "fullpod.lobbyTab";
+
+function isTab(v: string | null | undefined): v is Tab {
+  return v === "play" || v === "decks" || v === "ai";
+}
+
+/** The URL hash wins (back button / reload / shared link), then the last tab used. */
+function initialTab(): Tab {
+  const fromHash = window.location.hash.replace(/^#/, "");
+  if (isTab(fromHash)) return fromHash;
+  try {
+    const saved = localStorage.getItem(TAB_KEY);
+    if (isTab(saved)) return saved;
+  } catch {
+    /* private mode */
+  }
+  return "play";
+}
+
+function Pips({ colors }: { colors: string | undefined }) {
+  if (!colors) return null;
+  return (
+    <span className="pips">
+      {[...colors].map((c) => (
+        <span key={c} className="pip pip-sm" style={{ background: COLORS[c] ?? "#ccc" }} />
+      ))}
+    </span>
+  );
+}
+
+function when(ts: number | null): string {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  const mins = Math.round((Date.now() - d.getTime()) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60 * 24) return `${Math.round(mins / 60)} h ago`;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 
 export function Lobby({
   playerName,
@@ -19,12 +65,13 @@ export function Lobby({
   onEdit: (deckId: string) => void;
   onNew: () => void;
 }) {
+  const [tab, setTabState] = useState<Tab>(initialTab);
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
+  const [games, setGames] = useState<GameSummary[]>([]);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [preconFilter, setPreconFilter] = useState("");
-  const [preconsOpen, setPreconsOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState("");
   const [pasteName, setPasteName] = useState("Pasted deck");
@@ -33,8 +80,41 @@ export function Lobby({
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
 
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    try {
+      localStorage.setItem(TAB_KEY, t);
+    } catch {
+      /* ignore */
+    }
+    if (window.location.hash !== `#${t}`) window.history.pushState(null, "", `#${t}`);
+  };
+  useEffect(() => {
+    // Keep the hash in sync on first paint (a saved tab has no hash yet) and follow the back button.
+    if (window.location.hash !== `#${tab}`) window.history.replaceState(null, "", `#${tab}`);
+    const onPop = () => {
+      const h = window.location.hash.replace(/^#/, "");
+      if (!isTab(h)) return;
+      setTabState(h);
+      try {
+        localStorage.setItem(TAB_KEY, h);
+      } catch {
+        /* ignore */
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const refresh = () =>
-    Promise.all([listDecks().then(setDecks), listAIDecks().then(setAiDecks), listPrecons().then(setPrecons), getUsage().then(setUsage).catch(() => {})]);
+    Promise.all([
+      listDecks().then(setDecks),
+      listAIDecks().then(setAiDecks),
+      listPrecons().then(setPrecons),
+      listGames().then(setGames).catch(() => {}),
+      getUsage().then(setUsage).catch(() => {}),
+    ]);
   useEffect(() => {
     void refresh();
   }, []);
@@ -67,118 +147,181 @@ export function Lobby({
       <div className="lobby-head">
         <h1>Full Pod</h1>
         <p>Build a deck, then play a rules-enforced game against an AI pilot.</p>
-        <label className="name-field">
-          <span className="muted">Your name</span>
-          <input value={playerName} maxLength={24} placeholder="You" onChange={(e) => setPlayerName(e.target.value)} />
-        </label>
-        {usage && (
-          <span
-            className={`usage-pill ${usage.over_budget ? "over" : usage.budget_warning ? "warn" : ""}`}
-            title={`month $${usage.month_usd.toFixed(2)} · all time $${usage.total_usd.toFixed(2)} · ${usage.calls} calls · ${Object.entries(usage.by_kind).map(([k, v]) => `${k} $${v.toFixed(2)}`).join(", ")}`}
-          >
-            today ${usage.today_usd.toFixed(2)}
-            {usage.daily_budget_usd !== null ? ` of $${usage.daily_budget_usd.toFixed(2)}` : ""}
-            {usage.cache_hit_rate !== null ? ` · cache ${Math.round(usage.cache_hit_rate * 100)}%` : ""}
-            {usage.cache_warning ? " ⚠" : ""}
-          </span>
-        )}
       </div>
 
-      <div className="lobby-actions">
-        <button className="primary" onClick={() => onNewGame()}>▶ New game</button>
-        <button onClick={onNew}>+ New deck</button>
-        <button onClick={() => setPasteOpen((v) => !v)}>Paste a decklist</button>
-        <button className="ghost" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random" }] })}>Quick game</button>
-        <button className="ghost" title="You (random precon) vs XMage's built-in AI — free, no LLM" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Free practice</button>
-      </div>
+      <nav className="tabs" role="tablist" aria-label="Lobby">
+        {TABS.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={`tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
+            {t.label}
+            {t.id === "decks" && decks.length > 0 && <span className="tab-count">{decks.length}</span>}
+            {t.id === "ai" && aiDecks.length + precons.length > 0 && <span className="tab-count">{aiDecks.length + precons.length}</span>}
+          </button>
+        ))}
+      </nav>
 
-      {pasteOpen && (
-        <div className="paste-box">
-          <input value={pasteName} onChange={(e) => setPasteName(e.target.value)} placeholder="Deck name" />
-          <textarea
-            value={paste}
-            onChange={(e) => setPaste(e.target.value)}
-            placeholder={"1 Sol Ring\n1 Command Tower\n…\n\n1 Your Commander"}
-            rows={8}
-          />
-          <button className="primary" disabled={!paste.trim()} onClick={importPaste}>Import</button>
-        </div>
-      )}
+      {tab === "play" && (
+        <section className="tab-panel" role="tabpanel">
+          <div className="play-row">
+            <label className="name-field">
+              <span className="muted">Your name</span>
+              <input value={playerName} maxLength={24} placeholder="You" onChange={(e) => setPlayerName(e.target.value)} />
+            </label>
+            {usage && (
+              <span
+                className={`usage-pill ${usage.over_budget ? "over" : usage.budget_warning ? "warn" : ""}`}
+                title={`month $${usage.month_usd.toFixed(2)} · all time $${usage.total_usd.toFixed(2)} · ${usage.calls} calls · ${Object.entries(usage.by_kind).map(([k, v]) => `${k} $${v.toFixed(2)}`).join(", ")}`}
+              >
+                today ${usage.today_usd.toFixed(2)}
+                {usage.daily_budget_usd !== null ? ` of $${usage.daily_budget_usd.toFixed(2)}` : ""}
+                {usage.cache_hit_rate !== null ? ` · cache ${Math.round(usage.cache_hit_rate * 100)}%` : ""}
+                {usage.cache_warning ? " ⚠" : ""}
+              </span>
+            )}
+          </div>
 
-      <h2 className="decks-title">AI decks</h2>
-      <p className="muted opp-current">Generated opponents, kept forever. Pick them in New game → Opponents → Generated…</p>
-      <div className="gen-box">
-        <span className="muted">Generate a new AI deck:</span>
-        <select value={genBracket} onChange={(e) => setGenBracket(Number(e.target.value))} disabled={generating}>
-          {[1, 2, 3, 4, 5].map((b) => (
-            <option key={b} value={b}>Bracket {b} · {BRACKETS[b]}</option>
-          ))}
-        </select>
-        <input
-          placeholder="Commander (optional — random if blank)"
-          value={genCommander}
-          onChange={(e) => setGenCommander(e.target.value)}
-          disabled={generating}
-        />
-        <button className="primary" disabled={generating} onClick={generate}>
-          {generating ? "Generating… (1–2 min)" : "Generate"}
-        </button>
-        {generating && <span className="spinner spinner-sm" />}
-        {genError && <span className="gen-error">{genError}</span>}
-      </div>
+          <div className="lobby-actions">
+            <button className="primary" onClick={() => onNewGame()}>▶ New game</button>
+            <button className="ghost" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random" }] })}>Quick game</button>
+            <button className="ghost" title="You (random precon) vs XMage's built-in AI — free, no LLM" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Free practice</button>
+          </div>
 
-      {byBracket.length > 0 && (
-        <div className="ai-decks">
-          {byBracket.map(([b, ds]) => (
-            <div key={b} className="ai-bracket">
-              <div className="zone-label">Bracket {b} · {BRACKETS[b]} · {ds.length}</div>
-              {ds.map((d) => {
-                return (
-                  <div key={d.deck_id} className="ai-deck">
-                    <div className="ai-deck-main" onClick={() => onNewGame({ opponents: [{ kind: "ai_deck", deck_id: d.deck_id, name: d.name }] })} title="New game against this deck">
-                      <div className="ai-deck-name">
-                        {d.name}
-                        <span className="pips">
-                          {[...d.colors].map((c) => (
-                            <span key={c} className="pip pip-sm" style={{ background: COLORS[c] ?? "#ccc" }} />
-                          ))}
+          <h2 className="decks-title">Recent games</h2>
+          {games.length === 0 && <p className="muted">No games yet — ▶ New game picks your deck and opponents.</p>}
+          <ul className="recent-games">
+            {games.map((g) => {
+              const you = g.seats.find((s) => s.seat === "You");
+              const others = g.seats.filter((s) => s.seat !== "You");
+              const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : "dead";
+              return (
+                <li key={g.game_id} className={`recent-game status-${status}`} title={g.result ?? ""}>
+                  <div className="recent-main">
+                    <div className="recent-seats">
+                      <span className="recent-you">{you?.deck ?? you?.label ?? "You"}</span>
+                      <span className="muted"> vs </span>
+                      {others.map((o, i) => (
+                        <span key={o.seat}>
+                          {i > 0 && <span className="muted">, </span>}
+                          {o.label}
                         </span>
-                      </div>
-                      <div className="ai-deck-meta">
-                        ★ {d.commander}{d.archetype ? ` · ${d.archetype}` : ""}
-                        {d.estimate && d.estimate.bracket !== d.bracket ? ` · est. bracket ${d.estimate.bracket}` : ""}
-                      </div>
+                      ))}
                     </div>
-                    <button className="x" title="Delete this AI deck" onClick={async () => { await deleteAIDeck(d.deck_id); await refresh(); }}>×</button>
+                    <div className="recent-meta muted">
+                      {status === "live" && <span className="badge badge-live">live</span>}
+                      {status === "won" && <span className="badge badge-won">won</span>}
+                      {status === "lost" && <span className="badge badge-lost">lost</span>}
+                      {status === "aborted" && <span className="badge">left</span>}
+                      {status === "dead" && <span className="badge">interrupted</span>}
+                      {g.turns > 0 ? ` ${g.turns} turn${g.turns === 1 ? "" : "s"} · ` : " "}
+                      {when(g.ended ?? g.started)}
+                      {g.format ? ` · ${g.format}` : ""}
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
-      <h2 className="decks-title">
-        Precons · {precons.length}{" "}
-        <button className="link" onClick={() => setPreconsOpen((v) => !v)}>{preconsOpen ? "hide" : "show"}</button>
-      </h2>
-      {preconsOpen && (
-        <div className="precons">
-          <input placeholder="Filter precons…" value={preconFilter} onChange={(e) => setPreconFilter(e.target.value)} />
-          <div className="precon-list">
-            {precons
-              .filter((p) => !preconFilter || `${p.name} ${p.commander ?? ""} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
-              .map((p) => {
-                return (
+      {tab === "decks" && (
+        <section className="tab-panel" role="tabpanel">
+          <div className="lobby-actions">
+            <button className="primary" onClick={onNew}>+ New deck</button>
+            <button onClick={() => setPasteOpen((v) => !v)}>Paste a decklist</button>
+          </div>
+          {pasteOpen && (
+            <div className="paste-box">
+              <input value={pasteName} onChange={(e) => setPasteName(e.target.value)} placeholder="Deck name" />
+              <textarea
+                value={paste}
+                onChange={(e) => setPaste(e.target.value)}
+                placeholder={"1 Sol Ring\n1 Command Tower\n…\n\n1 Your Commander"}
+                rows={8}
+              />
+              <button className="primary" disabled={!paste.trim()} onClick={importPaste}>Import</button>
+            </div>
+          )}
+          <div className="deck-grid">
+            {decks.map((d) => (
+              <div key={d.deck_id} className="deck-card">
+                <div className="deck-card-name">
+                  {d.name} <Pips colors={d.colors} />
+                </div>
+                <div className="deck-card-meta">
+                  ★ {d.commanders[0] ?? "no commander"} · {d.card_count} cards
+                  {d.bracket ? ` · bracket ${d.bracket} (${BRACKETS[d.bracket]})` : ""}
+                </div>
+                <div className="deck-card-actions">
+                  <button className="primary" onClick={() => onNewGame({ seat: { kind: "deck", deck_id: d.deck_id, name: d.name } })}>Play</button>
+                  <button onClick={() => onEdit(d.deck_id)}>Edit</button>
+                  <button className="x" onClick={async () => { await deleteDeck(d.deck_id); refresh(); }}>Delete</button>
+                </div>
+              </div>
+            ))}
+            {decks.length === 0 && <p className="muted">No decks yet — create or paste one to get started.</p>}
+          </div>
+        </section>
+      )}
+
+      {tab === "ai" && (
+        <section className="tab-panel" role="tabpanel">
+          <h2 className="decks-title">Generated decks</h2>
+          <p className="muted opp-current">Drafted by Opus at a chosen bracket, kept forever. Tap one to play against it.</p>
+          <div className="gen-box">
+            <span className="muted">Generate a new AI deck:</span>
+            <select value={genBracket} onChange={(e) => setGenBracket(Number(e.target.value))} disabled={generating}>
+              {[1, 2, 3, 4, 5].map((b) => (
+                <option key={b} value={b}>Bracket {b} · {BRACKETS[b]}</option>
+              ))}
+            </select>
+            <input
+              placeholder="Commander (optional — random if blank)"
+              value={genCommander}
+              onChange={(e) => setGenCommander(e.target.value)}
+              disabled={generating}
+            />
+            <button className="primary" disabled={generating} onClick={generate}>
+              {generating ? "Generating… (1–2 min)" : "Generate"}
+            </button>
+            {generating && <span className="spinner spinner-sm" />}
+            {genError && <span className="gen-error">{genError}</span>}
+          </div>
+
+          {byBracket.length > 0 && (
+            <div className="ai-decks">
+              {byBracket.map(([b, ds]) => (
+                <div key={b} className="ai-bracket">
+                  <div className="zone-label">Bracket {b} · {BRACKETS[b]} · {ds.length}</div>
+                  {ds.map((d) => (
+                    <div key={d.deck_id} className="ai-deck">
+                      <div className="ai-deck-main" onClick={() => onNewGame({ opponents: [{ kind: "ai_deck", deck_id: d.deck_id, name: d.name }] })} title="New game against this deck">
+                        <div className="ai-deck-name">
+                          {d.name} <Pips colors={d.colors} />
+                        </div>
+                        <div className="ai-deck-meta">
+                          ★ {d.commander}{d.archetype ? ` · ${d.archetype}` : ""}
+                          {d.estimate && d.estimate.bracket !== d.bracket ? ` · est. bracket ${d.estimate.bracket}` : ""}
+                        </div>
+                      </div>
+                      <button className="x" title="Delete this AI deck" onClick={async () => { await deleteAIDeck(d.deck_id); await refresh(); }}>×</button>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <h2 className="decks-title">Precons · {precons.length}</h2>
+          <div className="precons">
+            <input placeholder="Filter precons…" value={preconFilter} onChange={(e) => setPreconFilter(e.target.value)} />
+            <div className="precon-list">
+              {precons
+                .filter((p) => !preconFilter || `${p.name} ${p.commander ?? ""} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
+                .map((p) => (
                   <div key={p.precon_id} className="precon">
                     <div className="ai-deck-main" title={p.strategy}>
                       <div className="ai-deck-name">
-                        {p.name}
-                        <span className="pips">
-                          {[...p.colors].map((c) => (
-                            <span key={c} className="pip pip-sm" style={{ background: COLORS[c] ?? "#ccc" }} />
-                          ))}
-                        </span>
+                        {p.name} <Pips colors={p.colors} />
                       </div>
                       <div className="ai-deck-meta">{p.commander ? `★ ${p.commander}` : "commander unknown"} · {p.card_count} cards</div>
                     </div>
@@ -191,29 +334,11 @@ export function Lobby({
                       </button>
                     </div>
                   </div>
-                );
-              })}
+                ))}
+            </div>
           </div>
-        </div>
+        </section>
       )}
-
-      <h2 className="decks-title">Your decks</h2>
-      <div className="deck-grid">
-        {decks.map((d) => (
-          <div key={d.deck_id} className="deck-card">
-            <div className="deck-card-name">{d.name}</div>
-            <div className="deck-card-meta">
-              {d.commanders[0] ?? "no commander"} · {d.card_count} cards
-            </div>
-            <div className="deck-card-actions">
-              <button className="primary" onClick={() => onNewGame({ seat: { kind: "deck", deck_id: d.deck_id, name: d.name } })}>Play</button>
-              <button onClick={() => onEdit(d.deck_id)}>Edit</button>
-              <button className="x" onClick={async () => { await deleteDeck(d.deck_id); refresh(); }}>Delete</button>
-            </div>
-          </div>
-        ))}
-        {decks.length === 0 && <p className="muted">No decks yet — create or paste one to get started.</p>}
-      </div>
     </main>
   );
 }

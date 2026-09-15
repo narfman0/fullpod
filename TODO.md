@@ -362,11 +362,16 @@ server patch), a replay mode in the human driver and the pilot
 gives spectate/replay and undo-to-any-point. Serialization (route A) is the
 fallback if a card's unseeded randomness breaks determinism.
 
-## Lobby: split the main page into tabs — Play · Your decks · AI opponents
-The lobby is one long scroll (name, actions, AI-deck generator + list, 97
-precons, your decks). Split it into three tabs (URL hash so the back
-button and reloads land on the same tab; phone-friendly tab bar at the top,
-remembered in localStorage):
+## Lobby tabs — DONE (2026-09-15): Play · Your decks · AI opponents
+Shipped: `Lobby.tsx` tab bar (URL hash `#play|#decks|#ai` wins, then
+`localStorage` `fullpod.lobbyTab`; back button follows the hash). Play tab =
+name, usage pill, ▶ New game / Quick game / Free practice, and **Recent
+games** from a new `GET /api/games?limit=` (`history.py` summarises each
+`events.jsonl` — seats, decks, turns, result/winner, live/aborted/
+interrupted — cached per file mtime). Deck cards now show colour pips and
+the bracket estimate (`DeckStore.list(index)`, cached per file mtime).
+The precons list is always expanded on the AI tab (filter kept).
+Original spec:
 - **Play**: your name, the usage pill, ▶ New game / Quick game, and a
   "Recent games" list (from `~/.fullpod/games` — opponent, result, turns,
   when; later the Resume card from the save/resume task).
@@ -412,8 +417,14 @@ that aren't mana-colour choices are untouched. Verified with a
 Tower+Swamp/`{U}{B}` deck: 5 auto-picks, 0 prompts reached the client, 0
 failed payments. JUnit tests for the chooser.
 
-## QoL: mana symbols render as glyphs, not `{B}` text
-Reported 2026-09-15: oracle text, costs and prompts show raw `{B}`, `{T}`,
+## QoL: mana glyphs — DONE (2026-09-15)
+Shipped: `web/src/ManaText.tsx` swaps `{…}` tokens for Scryfall symbol SVGs
+(`https://svgs.scryfall.io/card-symbols/<SYM>.svg`; `{W/U}`→WU, `{2/W}`→2W,
+`{B/P}`→BP), 1em inline, text fallback on image error. Used in the reader
+sheet (cost + rules), deckbuilder search results, decision panel message +
+options, action-bar loose options, and the game log. Verified by phone
+screenshot (search results, reader for `{2}{G}`).
+Original report: oracle text, costs and prompts show raw `{B}`, `{T}`,
 `{2}{U}` tokens (reader sheet, deckbuilder lines, decision labels like
 "Lightning Bolt (cast · {R})", "Pay {1}{U}{B}").
 - Add a `<ManaText>` component that replaces `{...}` tokens with inline

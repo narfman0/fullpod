@@ -27,6 +27,7 @@ from fullpod_server.decks import (
 )
 from fullpod_server.game import GameRegistry
 from fullpod_server.game_config import normalize_game_config
+from fullpod_server.history import list_games
 from fullpod_server.precons import PreconStore
 from fullpod_server.printings import PrintingsCache, resolve_printing_images
 from fullpod_server.usage import ledger
@@ -108,7 +109,7 @@ def create_app() -> FastAPI:
     # ---- Decks ----
     @app.get("/api/decks")
     async def list_decks() -> JSONResponse:
-        return JSONResponse({"decks": decks.list()})
+        return JSONResponse({"decks": await asyncio.to_thread(decks.list, cards)})
 
     @app.get("/api/decks/{deck_id}")
     async def get_deck(deck_id: str) -> JSONResponse:
@@ -213,6 +214,11 @@ def create_app() -> FastAPI:
         return JSONResponse({"deleted": ai_decks_store.delete(deck_id)})
 
     # ---- Games ----
+    @app.get("/api/games")
+    async def recent_games(limit: int = 20) -> JSONResponse:
+        live = {gid for gid, g in registry.games.items() if g.task is None or not g.task.done()}
+        return JSONResponse({"games": await asyncio.to_thread(list_games, registry.data_dir, max(1, min(limit, 100)), live)})
+
     @app.post("/api/games")
     async def create_game(config: dict | None = None) -> JSONResponse:
         try:

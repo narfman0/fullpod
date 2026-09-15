@@ -78,5 +78,13 @@ def test_deck_save_structured(client):
     assert r.json()["card_count"] == 3
 
 
+def test_recent_games_and_deck_summary_fields(client):
+    assert client.get("/api/games").json()["games"] == [] or isinstance(client.get("/api/games").json()["games"], list)
+    r = client.post("/api/decks", json={"paste": "1 Sol Ring\n1 Lightning Bolt", "name": "Summary Deck"})
+    assert r.status_code == 200
+    row = next(d for d in client.get("/api/decks").json()["decks"] if d["name"] == "Summary Deck")
+    assert row["colors"] == "R" and row["bracket"] in range(1, 6)
+
+
 def test_create_game_with_unknown_deck_404(client):
     assert client.post("/api/games", json={"mode": "xmage", "deck_id": "nope"}).status_code == 404

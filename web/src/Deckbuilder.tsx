@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getDeck, getPrintings, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
+import { ManaText } from "./ManaText";
 import type { BracketEstimate, Card, Deck, DeckCard, Printing } from "./types";
 
 const PIP: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
@@ -180,7 +181,7 @@ export function Deckbuilder({
               <div key={c.oracle_id} className="result">
                 <CardImage src={c.image_small} name={c.name} size="small" />
                 <div className="result-actions">
-                  <div className="result-name">{c.name}</div>
+                  <div className="result-name">{c.name} <span className="muted"><ManaText text={c.mana_cost} /></span></div>
                   <div className="result-buttons">
                     <button onClick={() => addCard(c)}>+ Add</button>
                     {c.type_line.includes("Legendary") && c.type_line.includes("Creature") && (

@@ -226,6 +226,7 @@ class DeckStore:
     def __init__(self, decks_dir: Path = DECKS_DIR):
         self.decks_dir = decks_dir
         self.decks_dir.mkdir(parents=True, exist_ok=True)
+        self._analysis: dict[str, tuple[float, dict]] = {}
 
     def _path(self, deck_id: str) -> Path:
         return self.decks_dir / f"{deck_id}.json"
@@ -240,11 +241,22 @@ class DeckStore:
             return None
         return Deck.from_dict(json.loads(path.read_text()))
 
-    def list(self) -> list[dict]:
+    def list(self, index: CardIndex | None = None) -> list[dict]:
+        """Lobby summaries. With a card index, adds colour identity and the
+        bracket estimate (cached per file mtime — the estimate walks 100 cards)."""
         out = []
         for path in sorted(self.decks_dir.glob("*.json")):
             data = json.loads(path.read_text())
-            out.append({"deck_id": data["deck_id"], "name": data["name"], "card_count": data.get("card_count", 0), "commanders": data.get("commanders", [])})
+            row = {"deck_id": data["deck_id"], "name": data["name"], "card_count": data.get("card_count", 0), "commanders": data.get("commanders", [])}
+            if index is not None:
+                mtime = path.stat().st_mtime
+                cached = self._analysis.get(data["deck_id"])
+                if cached is None or cached[0] != mtime:
+                    v = validate(Deck.from_dict(data), index)
+                    cached = (mtime, {"colors": "".join(c for c in "WUBRG" if c in v["color_identity"]), "bracket": v["bracket"]["bracket"]})
+                    self._analysis[data["deck_id"]] = cached
+                row.update(cached[1])
+            out.append(row)
         return out
 
     def delete(self, deck_id: str) -> bool:

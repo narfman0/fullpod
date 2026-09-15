@@ -87,6 +87,22 @@ export interface DeckSummary {
   name: string;
   card_count: number;
   commanders: string[];
+  colors?: string;
+  bracket?: number;
+}
+
+export interface GameSummary {
+  game_id: string;
+  started: number | null;
+  ended: number | null;
+  format: string | null;
+  seats: { seat: string; label: string; deck: string | null }[];
+  turns: number;
+  finished: boolean;
+  aborted: boolean;
+  live: boolean;
+  result: string | null;
+  winner: string | null;
 }
 
 export interface BracketEstimate {
