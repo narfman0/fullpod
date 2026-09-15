@@ -36,7 +36,7 @@ function setupStatus(events: GameEvent[]): string {
 /** "T3 PRECOMBAT_MAIN (You-1a2b) YOUR_MAIN" -> "T3 · Precombat main · your turn" */
 function prettyContext(ctx: string | undefined, youName: string | undefined): string {
   if (!ctx) return "";
-  const m = ctx.match(/^T(\d+)\s*([^(]*?)\s*(?:\(([^)]*)\))?/);
+  const m = ctx.match(/^T(\d+)\s*([^(]*)(?:\(([^)]*)\))?/);
   if (!m) return ctx;
   const phase = m[2].split("/")[0].toLowerCase().replace(/_/g, " ").trim();
   const whose = m[3] ? (m[3] === youName ? "your turn" : `${m[3]}'s turn`) : "";
@@ -47,7 +47,12 @@ function prettyContext(ctx: string | undefined, youName: string | undefined): st
 const ON_BOARD = new Set(["priority", "attackers", "blockers", "target", "mana"]);
 
 export function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
-  const { events, connection, sendDecision } = useGameSocket(gameId);
+  const { events, connection, sendDecision, sendStops } = useGameSocket(gameId);
+  // Stops: smart = Arena-style (mains, blocks, EOT, non-empty stack); full = every window.
+  const [fullControl, setFullControl] = useState(false);
+  useEffect(() => {
+    if (connection === "open") sendStops(fullControl);
+  }, [connection, fullControl, sendStops]);
   const logRef = useRef<HTMLOListElement>(null);
   const [cards, setCards] = useState<Map<string, Card>>(new Map());
   // On narrow screens the log is a collapsible drawer under the board.
@@ -293,6 +298,13 @@ export function GameView({ gameId, onExit }: { gameId: string; onExit: () => voi
         <button className="link" onClick={onExit}>Leave game</button>
         <button className="link log-toggle" onClick={() => setShowLog((v) => !v)}>
           {showLog ? "Hide log" : "Show log"}
+        </button>
+        <button
+          className={`link stops ${fullControl ? "on" : ""}`}
+          title={fullControl ? "Asking at every priority window" : "Only asking at main phases, blocks, end step, and when the stack is non-empty"}
+          onClick={() => setFullControl((v) => !v)}
+        >
+          {fullControl ? "Full control" : "Smart stops"}
         </button>
         <span className={`conn conn-${connection}`}>{connection}</span>
       </header>

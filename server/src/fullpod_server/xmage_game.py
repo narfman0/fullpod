@@ -35,6 +35,7 @@ from fullpod_server.bridge_protocol import (
     is_game_over,
     label_for_choice,
     options_for,
+    should_auto_pass,
     summarize_decision,
 )
 from fullpod_server.decisions import DecisionRouter
@@ -110,6 +111,9 @@ class XMageGame:
     bridge: BridgeClient | None = None
     human_user: str = "You"
     ai_user: str = "AI"
+    # Stops: False = Arena-style (main phases, blocks, EOT, non-empty stack);
+    # True = ask at every priority window. Toggled live from the client.
+    full_control: bool = False
     _display: dict = field(default_factory=dict)
 
     async def run(self) -> None:
@@ -253,11 +257,12 @@ class XMageGame:
         await wait_port(host, mcp_port, 240)
         self.bridge = BridgeClient(mcp_port)
 
-        tail = asyncio.create_task(self._tail_engine_events())
+        tails = [asyncio.create_task(self._tail_engine_events()), asyncio.create_task(self._tail_pilot_log())]
         try:
             await self._human_loop()
         finally:
-            tail.cancel()
+            for t in tails:
+                t.cancel()
 
     async def _await_table_id(self) -> str | None:
         """Wait for the observer to create the table; return its id from the log."""
@@ -304,6 +309,40 @@ class XMageGame:
                     await self._forward_engine_event(raw)
             await asyncio.sleep(0.5)
 
+    async def _tail_pilot_log(self) -> None:
+        """Surface the AI pilot's LLM failures in the game log. A silently
+        failing pilot just passes every turn and looks like bad play."""
+        path = self.game_dir / f"{self.ai_user}_llm.jsonl"
+        offset = 0
+        errors = 0
+        while True:
+            if path.exists():
+                text = await asyncio.to_thread(path.read_text)
+                for line in text[offset:].splitlines(keepends=True):
+                    if not line.endswith("\n"):
+                        break
+                    offset += len(line)
+                    try:
+                        raw = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    etype = raw.get("type")
+                    if etype == "llm_error":
+                        errors += 1
+                        # First failure loudly, then every 10th so a broken pilot stays visible without flooding.
+                        if errors == 1 or errors % 10 == 0:
+                            msg = str(raw.get("error_message", ""))[:200]
+                            await self.stream.append(
+                                "error", {"message": f"AI pilot LLM error #{errors}: {raw.get('error_type')}: {msg}"}
+                            )
+                    elif etype == "permanent_llm_failure":
+                        await self.stream.append("error", {"message": f"AI pilot gave up: {raw.get('reason')}"})
+                    elif etype == "auto_pilot_mode":
+                        await self.stream.append(
+                            "error", {"message": f"AI pilot switched to autopilot (passing everything): {raw.get('reason')}"}
+                        )
+            await asyncio.sleep(2)
+
     async def _forward_engine_event(self, raw: dict) -> None:
         etype = raw.get("type")
         if etype == "turn_change":
@@ -341,7 +380,7 @@ class XMageGame:
             # "Play instants and activated abilities?" with nothing castable:
             # answer it here so the player isn't asked at every step of every
             # turn. The board above still refreshes on each of these stops.
-            if is_empty_priority_window(result):
+            if is_empty_priority_window(result) or should_auto_pass(result, self.human_user, self.full_control):
                 result = await self.bridge.call("choose_action", {"choice": "no"})
                 continue
             choice = await self.router.ask(

@@ -15,6 +15,7 @@ Option id encoding (round-tripped through the client untouched):
 
 Decision kinds (`decision_meta`): what interaction the client should offer.
   priority   choose a card to cast/play/activate, or pass  (tap the card)
+             — routine windows are auto-passed per STOPS_* unless full control
   attackers  multi-select your creatures                    (tap, then Attack)
   blockers   pair your creatures with incoming attackers    (tap blocker, tap attacker)
   target     pick one permanent/player/card                 (tap it)
@@ -24,6 +25,8 @@ Decision kinds (`decision_meta`): what interaction the client should offer.
 """
 
 from __future__ import annotations
+
+import re
 
 from fullpod_server.decisions import DecisionOption
 
@@ -109,6 +112,44 @@ def decision_meta(result: dict) -> dict:
     if result.get("stack"):
         meta["stack"] = [str(item.get("name", "?")) for item in result["stack"] if isinstance(item, dict)]
     return meta
+
+
+def parse_context(context: str | None) -> dict:
+    """Parse the bridge's "T3 Precombat Main/Precombat Main (You-1a2b) YOUR_MAIN"."""
+    out: dict = {"turn": None, "phase": "", "step": "", "active": ""}
+    if not context:
+        return out
+    m = re.match(r"^T(\d+)\s*([^(]*)(?:\(([^)]*)\))?", context)
+    if not m:
+        return out
+    out["turn"] = int(m.group(1))
+    phase_step = m.group(2).strip()
+    phase, _, step = phase_step.partition("/")
+    out["phase"] = phase.strip()
+    out["step"] = (step or phase).strip()
+    out["active"] = (m.group(3) or "").strip()
+    return out
+
+
+# Arena-style default stops. Everything else is passed automatically, unless
+# the stack is non-empty (something to respond to) or full control is on.
+STOPS_YOUR_TURN = frozenset({"Precombat Main", "Postcombat Main", "Declare Blockers"})
+STOPS_THEIR_TURN = frozenset({"Declare Attackers", "End Turn"})
+
+
+def should_auto_pass(result: dict, human_user: str, full_control: bool = False) -> bool:
+    """Pass a castable-but-routine priority window without asking.
+
+    Applies only to plain priority (kind "priority"): never to combat
+    declarations, targets, mana, questions, or when the stack is non-empty.
+    """
+    if full_control or decision_kind(result) != "priority" or result.get("stack"):
+        return False
+    ctx = parse_context(result.get("context"))
+    if not ctx["step"]:
+        return False
+    stops = STOPS_YOUR_TURN if ctx["active"] == human_user else STOPS_THEIR_TURN
+    return ctx["step"] not in stops
 
 
 def is_empty_priority_window(result: dict) -> bool:

@@ -162,6 +162,9 @@ def create_app() -> FastAPI:
                         await ws.send_text(
                             json.dumps({"type": "error", "message": "decision already answered or unknown"})
                         )
+                elif msg.get("type") == "stops":
+                    applied = game.set_full_control(bool(msg.get("full_control")))
+                    await ws.send_text(json.dumps({"type": "stops", "full_control": bool(msg.get("full_control")), "applied": applied}))
                 else:
                     await ws.send_text(json.dumps({"type": "error", "message": f"unknown message type: {msg.get('type')}"}))
         except WebSocketDisconnect:

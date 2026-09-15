@@ -8,6 +8,8 @@ from fullpod_server.bridge_protocol import (
     is_game_over,
     label_for_choice,
     options_for,
+    parse_context,
+    should_auto_pass,
     summarize_decision,
 )
 
@@ -203,3 +205,53 @@ def test_blockers_round_trip_and_labels():
     assert label_for_choice("atk:all") == "Attack with everything"
     assert label_for_choice("blk:p5:p1,p6:p2") == "Block: p5 blocks p1, p6 blocks p2"
     assert label_for_choice("idx:0") is None
+
+
+# ---- stops: routine priority windows are auto-passed ----
+
+
+
+
+def test_parse_context_shapes():
+    assert parse_context("T3 Precombat Main/Precombat Main (You-1a2b) YOUR_MAIN") == {
+        "turn": 3, "phase": "Precombat Main", "step": "Precombat Main", "active": "You-1a2b",
+    }
+    assert parse_context("T4 Combat/Declare Attackers (AI-1a2b)")["step"] == "Declare Attackers"
+    assert parse_context("T1 ()") == {"turn": 1, "phase": "", "step": "", "active": ""}
+    assert parse_context(None)["step"] == ""
+
+
+def _priority(step: str, active: str, **extra) -> dict:
+    phase = "Combat" if "Combat" in step or step in ("Declare Attackers", "Declare Blockers") else step
+    return {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "context": f"T3 {phase}/{step} ({active})",
+        "choices": [{"index": 0, "id": "p1", "name": "Lightning Bolt", "action": "cast"}],
+        **extra,
+    }
+
+
+def test_your_turn_stops_at_mains_and_blocks_only():
+    me = "You-1"
+    asks = {s for s in ("Upkeep", "Draw", "Precombat Main", "Begin Combat", "Declare Attackers", "Declare Blockers",
+                        "Combat Damage", "End Combat", "Postcombat Main", "End Turn", "Cleanup")
+            if not should_auto_pass(_priority(s, me), me)}
+    assert asks == {"Precombat Main", "Postcombat Main", "Declare Blockers"}
+
+
+def test_their_turn_stops_at_attackers_and_end_only():
+    me = "You-1"
+    asks = {s for s in ("Upkeep", "Draw", "Precombat Main", "Begin Combat", "Declare Attackers", "Declare Blockers",
+                        "Combat Damage", "End Combat", "Postcombat Main", "End Turn", "Cleanup")
+            if not should_auto_pass(_priority(s, "AI-1"), me)}
+    assert asks == {"Declare Attackers", "End Turn"}
+
+
+def test_never_auto_pass_with_stack_full_control_or_non_priority():
+    me = "You-1"
+    assert not should_auto_pass(_priority("Upkeep", "AI-1", stack=[{"name": "Wrath of God"}]), me)
+    assert not should_auto_pass(_priority("Upkeep", "AI-1"), me, full_control=True)
+    assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "combat_phase": "declare_blockers"}, me)
+    assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "action_type": "GAME_TARGET", "response_type": "index"}, me)
+    assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "context": None}, me)

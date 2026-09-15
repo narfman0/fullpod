@@ -63,11 +63,13 @@ export function useGameSocket(gameId: string | null) {
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const socketRef = useRef<WebSocket | null>(null);
   const lastSeqRef = useRef<number>(-1);
+  const finishedRef = useRef(false);
 
   useEffect(() => {
     if (gameId === null) return;
     let disposed = false;
     let socket: WebSocket;
+    let backoff = 1500;
 
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -75,11 +77,15 @@ export function useGameSocket(gameId: string | null) {
       socket = new WebSocket(`${proto}://${location.host}/ws/games/${gameId}?since=${since}`);
       socketRef.current = socket;
       setConnection("connecting");
-      socket.onopen = () => setConnection("open");
+      socket.onopen = () => {
+        backoff = 1500;
+        setConnection("open");
+      };
       socket.onmessage = (raw) => {
         const msg = JSON.parse(raw.data) as ServerMessage;
         if (msg.type === "event") {
           lastSeqRef.current = msg.event.seq;
+          if (msg.event.type === "game.finished") finishedRef.current = true;
           setEvents((prev) =>
             prev.length && prev[prev.length - 1].seq >= msg.event.seq ? prev : [...prev, msg.event],
           );
@@ -87,7 +93,10 @@ export function useGameSocket(gameId: string | null) {
       };
       socket.onclose = () => {
         setConnection("closed");
-        if (!disposed) setTimeout(connect, 1500);
+        // A finished game (or one the server no longer knows) is not coming back.
+        if (disposed || finishedRef.current) return;
+        setTimeout(connect, backoff);
+        backoff = Math.min(backoff * 2, 15000);
       };
     };
     connect();
@@ -101,5 +110,11 @@ export function useGameSocket(gameId: string | null) {
     socketRef.current?.send(JSON.stringify({ type: "decision", request_id: requestId, choice }));
   }, []);
 
-  return { events, connection, sendDecision };
+  /** Priority stops: full_control=true asks at every window; false = smart stops. */
+  const sendStops = useCallback((fullControl: boolean) => {
+    const s = socketRef.current;
+    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "stops", full_control: fullControl }));
+  }, []);
+
+  return { events, connection, sendDecision, sendStops };
 }

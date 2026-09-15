@@ -67,6 +67,62 @@ The plan's registry design (decklist + generated, cached gameplan) is the fix:
   of their lift, so measure before/after on the same precon matchup (turns to
   first engine piece, tutor hit rate, game length).
 
+## Table layout: my hand docked at the bottom, opponents in a ring, focus modes
+Today the board is a vertical list of player strips that flows with content.
+Wanted (esp. for 3–4 player pods):
+- **My hand is always at the bottom** — a fixed dock (horizontal scroll /
+  fan on phone), independent of board scroll; the action bar sits just
+  above it. My battlefield directly above the hand.
+- **Opponents literally in a circle around me**: 1 opp = top; 2 = top-left /
+  top-right; 3 = left / top / right. Each seat is a compact tile: name, life,
+  hand/library counts, commander, and a *miniature* battlefield (tiny card
+  thumbs or just counts + key permanents) so the whole table fits one screen.
+- **Focus modes** (tap to enter, tap outside / back to leave):
+  - tap a seat → that player's board fills the view at full card size (their
+    battlefield, graveyard, exile, commander zone), the rest shrinks to a rail;
+  - tap a card → the existing reader sheet (hold) or an inline zoom;
+  - "whole table" → the ring overview above.
+  Decisions still work inside any focus: glow/tap mapping is by card id, so a
+  target on an opponent's board can be tapped either in the ring tile or in
+  their focused view.
+- Combat in the ring: attackers animate toward the targeted seat; incoming
+  attackers shown on my edge. (Animations are a later phase; layout first.)
+- Implementation: a `Table` layout component around the existing
+  `PlayerStrip`/`BoardCardView` pieces; seat positions from the players
+  array order relative to `is_you`; CSS grid areas per player count; focus =
+  a `focus: {player?} | {card?} | null` state in GameView. Phone: ring on
+  top ~45% of the screen, my board + hand below; landscape gets the true
+  circle.
+
+## Choose printings for your decks (Moxfield-style) and show them in play
+Investigate letting the deckbuilder pick a specific printing per card (set /
+collector number / art), persisted in the deck, and used for the card image
+on the board — not just in the builder.
+- Data: the card index is oracle-level (`oracle-cards.jsonl`, one row per
+  card). Printings need Scryfall's `default-cards` bulk (all printings, with
+  `set`, `collector_number`, `image_uris`, `frame_effects`, `promo`) — ~2GB
+  JSON; index only (oracle_id, set, number, image_uris, released_at, finishes)
+  into SQLite so a "printings of X" query is cheap. Or fetch printings lazily
+  per card via `https://api.scryfall.com/cards/search?q=oracleid:...&unique=prints`
+  and cache — cheaper to start with.
+- Deck model: `DeckCard` gains optional `set` + `collector_number` (Moxfield's
+  `.txt` export already carries `(SET) NUM` — parse and keep it on import).
+- Builder UI: a "printings" picker on a deck line (grid of art thumbnails).
+- In play: the bridge only knows card NAMES (and the engine's own set/number,
+  which is whatever XMage resolved — see the loadDeck name fallback). Map
+  board card name → the deck's chosen printing on the client (`cards` cache
+  keyed by name; prefer the deck's printing image when the name matches a
+  deck entry; opponents' cards keep the default printing). Tokens/copies
+  have no printing — fall back to default.
+- Legal posture unchanged: images stay Scryfall hotlinks at runtime.
+
+## Card images: MDFC / split back faces 404
+Seen in play: `/api/cards/by-name/Murkwater%20Pathway` → 404. The bridge
+reports back faces / halves by their own name, but the oracle index is keyed
+by the full "Front // Back" name. Index each face name (`card_faces[].name`)
+as an alias → the parent card, and pick the matching face's `image_uris`
+when the face is a back face (MDFC/transform/split).
+
 ## Interactive board — DONE (2026-09-14), follow-ups
 Shipped: press-and-hold any card (hand or battlefield, yours or theirs) for a
 reader sheet with full art + oracle/engine rules text + counters/tapped/sick
@@ -113,6 +169,17 @@ fixed: each game's observer now logs in with a unique name (two concurrent
 game never started). Remaining: abort on last websocket disconnect after a
 grace period (closing the tab still orphans), and a startup sweep of stale
 `ObserverMain`/`magebench.pilot`/`BridgeClient` processes from a crashed server.
+
+## [low] Player name + AI named after its commander
+- Let the player set a display name (lobby setting, persisted in
+  `~/.fullpod/settings.json` or localStorage → sent with `POST /api/games`).
+  XMage usernames stay per-game unique (`You-<gid>`); only the display label
+  in `_display` / the event stream changes, so nothing engine-side moves.
+- Name the AI seat after its commander: "Meren of Clan Nel Toth" instead of
+  "Haiku Rival" (or "Meren (AI)"). The precon JSON knows its commander (first
+  line of the list / `commanders` once the registry exists); today the deck
+  name is used for the `seat.joined` event only. Also show the commander on
+  the player strip.
 
 ## (backlog — from docs/phase1-shipped.md)
 - Animations / motion polish on the board.

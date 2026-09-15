@@ -111,3 +111,30 @@ def test_abort_stops_game_and_emits_finished(tmp_path, monkeypatch):
         # Gone from the registry: a second abort is a 404, and the driver task is done.
         assert client.delete(f"/api/games/{game_id}").status_code == 404
         assert app.state.registry.get(game_id) is None
+
+
+def test_stops_message_is_acknowledged_and_demo_ignores_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = create_app()
+    with TestClient(app) as client:
+        game_id = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "stops", "full_control": True}))
+            for _ in range(20):
+                msg = json.loads(ws.receive_text())
+                if msg["type"] == "stops":
+                    assert msg == {"type": "stops", "full_control": True, "applied": False}
+                    break
+            else:
+                raise AssertionError("no stops ack")
+
+
+def test_set_full_control_reaches_a_driver_with_the_setting():
+    from types import SimpleNamespace
+
+    from fullpod_server.game import Game
+
+    g = Game(game_id="x", stream=None, router=None, driver=SimpleNamespace(full_control=False))  # type: ignore[arg-type]
+    assert g.set_full_control(True) is True
+    assert g.driver.full_control is True  # type: ignore[attr-defined]

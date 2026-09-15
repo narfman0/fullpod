@@ -27,6 +27,14 @@ class Game:
     stream: EventStream
     router: DecisionRouter
     task: asyncio.Task | None = None
+    driver: object | None = None
+
+    def set_full_control(self, on: bool) -> bool:
+        """Live stops toggle; drivers without the setting (demo) ignore it."""
+        if self.driver is None or not hasattr(self.driver, "full_control"):
+            return False
+        self.driver.full_control = on  # type: ignore[attr-defined]
+        return True
 
     async def shutdown(self) -> None:
         if self.task is not None and not self.task.done():
@@ -73,6 +81,7 @@ class GameRegistry:
         else:
             raise ValueError(f"unknown game mode: {mode!r}")
 
+        game.driver = driver
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
         self.games[game_id] = game
         return game
@@ -80,7 +89,7 @@ class GameRegistry:
     def get(self, game_id: str) -> Game | None:
         return self.games.get(game_id)
 
-    async def abort(self, game_id: str) -> bool:
+    async def abort(self, game_id: str, reason: str = "Aborted by player") -> bool:
         """Stop a game: cancel its driver (which kills the per-game engine
         processes) and close its stream with a game.finished event."""
         game = self.games.pop(game_id, None)
@@ -89,12 +98,12 @@ class GameRegistry:
         was_running = game.task is not None and not game.task.done()
         await game.shutdown()
         if was_running:
-            await game.stream.append("game.finished", {"result": "Aborted by player", "aborted": True})
+            await game.stream.append("game.finished", {"result": reason, "aborted": True})
         return True
 
     async def shutdown_all(self) -> None:
         for game_id in list(self.games):
-            await self.abort(game_id)
+            await self.abort(game_id, reason="Server shut down (dev restart) — start a new game")
 
 
 async def _run_driver(driver, stream: EventStream) -> None:
