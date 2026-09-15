@@ -76,9 +76,25 @@ def summarize_game(game_dir: Path) -> dict | None:
     return dict(summary)
 
 
-def list_games(data_dir: Path, limit: int = 20, live_ids: set[str] | None = None, owner: str | None = None) -> list[dict]:
+def spend_by_game(rows: list[dict]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for r in rows:
+        gid = r.get("game_id")
+        if gid:
+            out[gid] = out.get(gid, 0.0) + float(r.get("usd") or 0)
+    return out
+
+
+def list_games(
+    data_dir: Path,
+    limit: int = 20,
+    live_ids: set[str] | None = None,
+    owner: str | None = None,
+    spend: dict[str, float] | None = None,
+) -> list[dict]:
     """Newest first. `live_ids` marks games the server still holds in memory;
-    an unfinished game that is not live died with a previous server process."""
+    an unfinished game that is not live died with a previous server process.
+    `spend` (game_id -> USD, from the usage ledger) adds a `usd` per row."""
     if not data_dir.exists():
         return []
     dirs = sorted((d for d in data_dir.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
@@ -92,5 +108,19 @@ def list_games(data_dir: Path, limit: int = 20, live_ids: set[str] | None = None
         s["live"] = d.name in (live_ids or set()) and not s["finished"]
         if not s["finished"] and not s["live"]:
             s["result"] = "Lost with a server restart"
+        s["usd"] = round((spend or {}).get(d.name, 0.0), 4)
+        s["duration"] = round(s["ended"] - s["started"]) if s.get("ended") and s.get("started") else None
         out.append(s)
     return out
+
+
+def delete_game_dir(data_dir: Path, game_id: str) -> bool:
+    """Remove a finished game's directory (logs, decks, event stream)."""
+    import shutil
+
+    d = data_dir / game_id
+    if not d.is_dir() or not (d / "events.jsonl").exists():
+        return False
+    shutil.rmtree(d)
+    _CACHE.pop(d / "events.jsonl", None)
+    return True

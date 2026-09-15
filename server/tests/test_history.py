@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from fullpod_server.history import list_games, summarize_game
+from fullpod_server.history import delete_game_dir, list_games, spend_by_game, summarize_game
 
 
 def _write(d: Path, events: list[dict]) -> None:
@@ -49,3 +49,15 @@ def test_summary_cache_tracks_file_changes(tmp_path: Path):
         fh.write(json.dumps({"seq": 1, "ts": 2.0, "type": "game.finished", "data": {"result": "Aborted by player", "aborted": True}}) + "\n")
     s = summarize_game(d)
     assert s["finished"] and s["aborted"] and s["result"] == "Aborted by player"
+
+
+def test_spend_and_delete(tmp_path: Path):
+    _write(tmp_path / "ddd", [
+        {"seq": 0, "ts": 100.0, "type": "game.created", "data": {"players": ["You"]}},
+        {"seq": 1, "ts": 160.0, "type": "game.finished", "data": {"result": "Winner: You", "winner": "You"}},
+    ])
+    rows = list_games(tmp_path, spend={"ddd": 0.1234})
+    assert rows[0]["usd"] == 0.1234 and rows[0]["duration"] == 60
+    assert spend_by_game([{"game_id": "a", "usd": 0.5}, {"game_id": "a", "usd": 0.25}, {"usd": 9}]) == {"a": 0.75}
+    assert delete_game_dir(tmp_path, "ddd") and not (tmp_path / "ddd").exists()
+    assert delete_game_dir(tmp_path, "ddd") is False

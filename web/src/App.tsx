@@ -3,6 +3,7 @@ import { abortGame, createGame, getMe, getStatus, logout, renameMe } from "./api
 import { Admin } from "./Admin";
 import { Login } from "./Login";
 import { PodTable } from "./PodTable";
+import { Replay } from "./Replay";
 import type { Features, Me } from "./types";
 import { NewGame, setupToConfig, type GameSetup } from "./NewGame";
 import { Deckbuilder } from "./Deckbuilder";
@@ -13,6 +14,7 @@ type View =
   | { screen: "lobby" }
   | { screen: "admin" }
   | { screen: "table"; code: string }
+  | { screen: "replay"; gameId: string }
   | { screen: "deckbuilder"; deckId: string | null }
   | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
 
@@ -79,6 +81,10 @@ export default function App() {
     return <Login error={err} />;
   }
 
+  if (view.screen === "replay") {
+    return <Replay gameId={view.gameId} onClose={() => setView({ screen: "lobby" })} />;
+  }
+
   if (view.screen === "table") {
     return (
       <PodTable
@@ -126,6 +132,7 @@ export default function App() {
         me={me || null}
         onAdmin={() => { window.location.hash = "#admin"; setView({ screen: "admin" }); }}
         onTable={(code) => { window.location.hash = `#t/${code}`; setView({ screen: "table", code }); }}
+        onReplay={(gameId) => setView({ screen: "replay", gameId })}
         onLogout={async () => { await logout(); setMe(false); }}
         playerName={playerName}
         setPlayerName={savePlayerName}

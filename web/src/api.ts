@@ -82,6 +82,14 @@ export async function getStatus(): Promise<ServerStatus> {
   return jsonOrThrow(await fetch("/api/status"));
 }
 
+export async function getGameEvents(gameId: string): Promise<GameEvent[]> {
+  return (await jsonOrThrow(await fetch(`/api/games/${gameId}/events`))).events;
+}
+
+export async function deleteHistory(gameId: string): Promise<void> {
+  await jsonOrThrow(await fetch(`/api/games/${gameId}/history`, { method: "DELETE" }));
+}
+
 export async function getUsage(): Promise<UsageSummary> {
   return jsonOrThrow(await fetch("/api/usage"));
 }

@@ -129,6 +129,9 @@ export interface GameSummary {
   live: boolean;
   result: string | null;
   winner: string | null;
+  usd?: number;
+  duration?: number | null;
+  owner?: string | null;
 }
 
 export interface BracketEstimate {

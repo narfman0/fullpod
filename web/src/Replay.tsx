@@ -1,0 +1,161 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getCardByName, getGameEvents } from "./api";
+import { latestBoard, NO_MARKS, Table, type Focus } from "./Board";
+import { CardSheet } from "./CardSheet";
+import { ManaText } from "./ManaText";
+import type { BoardCard, BoardPlayer, Card, GameEvent } from "./types";
+
+/** Step through a finished game: the board at each snapshot, decisions as
+ * they were asked and answered (every seat), the log in sync. Pure client
+ * work over the persisted stream — no engine. */
+export function Replay({ gameId, onClose }: { gameId: string; onClose: () => void }) {
+  const [events, setEvents] = useState<GameEvent[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cursor, setCursor] = useState(0); // index into `stops`
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [focus, setFocus] = useState<Focus>(null);
+  const [sheet, setSheet] = useState<BoardCard | null>(null);
+  const [cards, setCards] = useState<Map<string, Card>>(new Map());
+  const logRef = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    getGameEvents(gameId).then(setEvents).catch((e) => setError(String(e)));
+  }, [gameId]);
+
+  const labels = useMemo(() => {
+    const created = events?.find((e) => e.type === "game.created");
+    return {
+      display: (created?.data.display as Record<string, string> | undefined) ?? {},
+      seats: (created?.data.seat_labels as Record<string, string> | undefined) ?? {},
+    };
+  }, [events]);
+  const seatLabel = (seat?: string) => (seat ? labels.seats[seat] ?? seat : "");
+
+  // Stops = every board snapshot from the host's seat ("You"), which is the
+  // point of view the replay shows; each stop knows the turn it belongs to.
+  const stops = useMemo(() => {
+    if (!events) return [] as { index: number; turn: number; seq: number }[];
+    const out: { index: number; turn: number; seq: number }[] = [];
+    let turn = 0;
+    events.forEach((e, i) => {
+      if (e.type === "engine.message") {
+        const m = String(e.data.text ?? "").match(/^— Turn (\d+)/);
+        if (m) turn = Number(m[1]);
+      }
+      if (e.type === "board.state" && (e.seat === undefined || e.seat === "You")) out.push({ index: i, turn, seq: e.seq });
+    });
+    return out;
+  }, [events]);
+
+  const at = stops[Math.min(cursor, Math.max(0, stops.length - 1))];
+  const upTo = useMemo(() => (events && at ? events.slice(0, at.index + 1) : []), [events, at]);
+  const rawBoard = useMemo(() => latestBoard(upTo, "You"), [upTo]);
+  const board = useMemo<BoardPlayer[] | null>(
+    () => rawBoard?.map((p) => ({ ...p, name: labels.display[p.name] ?? p.name })) ?? null,
+    [rawBoard, labels],
+  );
+  // Log lines up to this stop, plus what was asked/answered right after it.
+  const window_ = useMemo(() => {
+    if (!events || !at) return [] as GameEvent[];
+    const next = stops[cursor + 1]?.index ?? events.length;
+    return events.slice(Math.max(0, at.index - 40), next);
+  }, [events, at, cursor, stops]);
+
+  useEffect(() => {
+    logRef.current?.scrollTo(0, logRef.current.scrollHeight);
+  }, [cursor]);
+
+  useEffect(() => {
+    if (!playing) return;
+    if (cursor >= stops.length - 1) {
+      setPlaying(false);
+      return;
+    }
+    const t = setTimeout(() => setCursor((c) => Math.min(c + 1, stops.length - 1)), 1600 / speed);
+    return () => clearTimeout(t);
+  }, [playing, cursor, speed, stops.length]);
+
+  useEffect(() => {
+    if (!board) return;
+    const names = new Set<string>();
+    for (const p of board) for (const c of [...(p.hand ?? []), ...(p.battlefield ?? [])]) names.add(c.name);
+    const missing = [...names].filter((n) => !cards.has(n));
+    if (!missing.length) return;
+    let live = true;
+    Promise.all(missing.map((n) => getCardByName(n).then((c) => [n, c] as const).catch(() => [n, undefined] as const))).then((pairs) => {
+      if (!live) return;
+      setCards((prev) => {
+        const next = new Map(prev);
+        for (const [n, c] of pairs) if (c) next.set(n, c);
+        return next;
+      });
+    });
+    return () => {
+      live = false;
+    };
+  }, [board, cards]);
+
+  const turns = useMemo(() => [...new Set(stops.map((s) => s.turn))], [stops]);
+  const jumpToTurn = (t: number) => {
+    const i = stops.findIndex((s) => s.turn === t);
+    if (i >= 0) setCursor(i);
+  };
+  const result = events?.find((e) => e.type === "game.finished")?.data.result as string | undefined;
+
+  if (error) return <main className="lobby"><p className="gen-error">{error}</p><button onClick={onClose}>← Lobby</button></main>;
+  if (!events) return <main className="lobby"><p className="muted">Loading replay…</p></main>;
+  if (!stops.length) return <main className="lobby"><p className="muted">This game has no board snapshots to replay.</p><button onClick={onClose}>← Lobby</button></main>;
+
+  return (
+    <div className="replay">
+      <header className="topbar">
+        <span className="brand">Replay</span>
+        <button className="link" onClick={onClose}>← Lobby</button>
+        <span className="muted">{result ?? "unfinished"}</span>
+      </header>
+      <div className="replay-controls">
+        <button onClick={() => setCursor((c) => Math.max(0, c - 1))} disabled={cursor === 0}>‹</button>
+        <button className="primary" onClick={() => setPlaying((p) => !p)}>{playing ? "Pause" : "Play"}</button>
+        <button onClick={() => setCursor((c) => Math.min(stops.length - 1, c + 1))} disabled={cursor >= stops.length - 1}>›</button>
+        <input type="range" min={0} max={stops.length - 1} value={cursor} onChange={(e) => setCursor(Number(e.target.value))} className="scrub" />
+        <span className="muted replay-pos">T{at?.turn ?? 0} · {cursor + 1}/{stops.length}</span>
+        <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Speed">
+          {[0.5, 1, 2, 4].map((s) => (
+            <option key={s} value={s}>{s}×</option>
+          ))}
+        </select>
+      </div>
+      <div className="replay-turns">
+        {turns.map((t) => (
+          <button key={t} className={at?.turn === t ? "on" : ""} onClick={() => jumpToTurn(t)}>{t}</button>
+        ))}
+      </div>
+      <section className="board">
+        <Table
+          board={board}
+          images={(name) => cards.get(name)?.image}
+          marks={NO_MARKS}
+          handlers={{ onTap: (c) => setSheet(c), onHold: (c) => setSheet(c) }}
+          focus={focus}
+          setFocus={setFocus}
+        />
+      </section>
+      <ol className="log replay-log" ref={logRef}>
+        {window_.map((e) => {
+          let line: string | null = null;
+          if (e.type === "engine.message") line = String(e.data.text ?? "");
+          if (e.type === "decision.requested") line = `${seatLabel(e.seat)} asked: ${String(e.data.message ?? "").replace(/^\[[^\]]*\]\s*/, "").slice(0, 90)}`;
+          if (e.type === "decision.taken") line = `${seatLabel(e.seat)} → ${String(e.data.label ?? e.data.choice)}`;
+          if (e.type === "game.finished") line = String(e.data.result ?? "Game over");
+          return line ? (
+            <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")} ${e.seq > (at?.seq ?? 0) ? "ev-after" : ""}`}>
+              <ManaText text={line} />
+            </li>
+          ) : null;
+        })}
+      </ol>
+      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} onClose={() => setSheet(null)} />}
+    </div>
+  );
+}

@@ -55,7 +55,7 @@ from fullpod_server.features import features, llm_enabled
 from fullpod_server.game import GameRegistry
 from fullpod_server.game_config import normalize_game_config
 from fullpod_server.gameplan import import_legacy_plans
-from fullpod_server.history import list_games
+from fullpod_server.history import delete_game_dir, list_games, spend_by_game, summarize_game
 from fullpod_server.paths import under
 from fullpod_server.precons import PreconStore
 from fullpod_server.printings import PrintingsCache, resolve_printing_images
@@ -443,7 +443,41 @@ def create_app() -> FastAPI:
     async def recent_games(limit: int = 20, ident: Identity = Depends(identity)) -> JSONResponse:
         live = {gid for gid, g in registry.games.items() if g.task is None or not g.task.done()}
         owner = None if ident.is_owner else ident.user_id
-        return JSONResponse({"games": await asyncio.to_thread(list_games, registry.data_dir, max(1, min(limit, 100)), live, owner)})
+        spend = spend_by_game(ledger().rows()) if llm_enabled() else {}
+        return JSONResponse({"games": await asyncio.to_thread(list_games, registry.data_dir, max(1, min(limit, 100)), live, owner, spend)})
+
+    def _history_visible(game_id: str, ident: Identity) -> dict:
+        s = summarize_game(registry.data_dir / game_id)
+        if s is None or (not ident.is_owner and (s.get("owner") or OWNER_ID) != ident.user_id):
+            raise HTTPException(404, "unknown game")
+        return s
+
+    @app.get("/api/games/{game_id}/events")
+    async def game_events(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        """The full event stream of a game (for replays): live from memory, else from disk."""
+        game = registry.get(game_id)
+        if game is not None:
+            if not _may_touch(game, ident):
+                raise HTTPException(404, "unknown game")
+            return JSONResponse({"events": [e.to_dict() for e in game.stream.snapshot()]})
+        _history_visible(game_id, ident)
+        path = registry.data_dir / game_id / "events.jsonl"
+
+        def load() -> list[dict]:
+            out = []
+            for line in path.read_text(encoding="utf-8").splitlines():
+                with contextlib.suppress(ValueError):
+                    out.append(json.loads(line))
+            return out
+
+        return JSONResponse({"events": await asyncio.to_thread(load)})
+
+    @app.delete("/api/games/{game_id}/history")
+    async def delete_history(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        if registry.get(game_id) is not None:
+            raise HTTPException(409, "game is still running — leave it first")
+        _history_visible(game_id, ident)
+        return JSONResponse({"deleted": await asyncio.to_thread(delete_game_dir, registry.data_dir, game_id)})
 
     @app.post("/api/games")
     async def create_game(config: dict | None = None, ident: Identity = Depends(identity)) -> JSONResponse:

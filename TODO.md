@@ -433,7 +433,15 @@ Original spec:
 The New game wizard stays a sheet reachable from any tab; the deckbuilder
 stays its own screen.
 
-## [low] History tab: past game results; follow-on: full replay
+## History tab + replay — DONE (2026-09-15)
+Lobby "History" tab lists every game (result, turns, duration, $ from the
+ledger by game_id, delete = `DELETE /api/games/{id}/history`); "Replay"
+opens `Replay.tsx`: the host seat's board at each snapshot, scrub / turn
+jump / play at 0.5–4×, decisions asked + answered for every seat and the
+log in sync; data from `GET /api/games/{id}/events` (memory while live,
+disk after). Follow-ups: replay for guest seats (their own boards),
+shareable replay links (needs hosting), seed-based resume.
+Original notes:
 Every game already persists its complete event stream
 (`~/.fullpod/games/<id>/events.jsonl`: seats, decks, every decision by
 every seat, board snapshots, engine messages, game.finished with winner and

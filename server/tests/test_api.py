@@ -103,3 +103,16 @@ def test_status_and_llm_off_gating(client, monkeypatch):
     # A bracket with no generated deck cannot be generated on the fly either.
     r = client.post("/api/games", json={"opponents": [{"bracket": 5}]})
     assert r.status_code == 503
+
+
+def test_game_events_and_history_delete(client):
+    gid = client.post("/api/games", json={"mode": "demo"}).json()["game_id"]
+    ev = client.get(f"/api/games/{gid}/events").json()["events"]
+    assert ev and ev[0]["type"] == "game.created"
+    assert client.delete(f"/api/games/{gid}/history").status_code == 409  # still running
+    client.delete(f"/api/games/{gid}")
+    ev = client.get(f"/api/games/{gid}/events").json()["events"]  # now served from disk
+    assert any(e["type"] == "game.finished" for e in ev)
+    assert client.get("/api/games").json()["games"][0]["usd"] == 0.0
+    assert client.delete(f"/api/games/{gid}/history").json()["deleted"] is True
+    assert client.get(f"/api/games/{gid}/events").status_code == 404

@@ -1,21 +1,22 @@
 import { useEffect, useState } from "react";
-import { createGame, deleteAIDeck, deleteDeck, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck, tables } from "./api";
+import { createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck, tables } from "./api";
 import type { GameSetup } from "./NewGame";
 import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, Precon, ServerStatus, TableView, UsageSummary } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
-type Tab = "play" | "decks" | "ai";
+type Tab = "play" | "decks" | "ai" | "history";
 const TABS: { id: Tab; label: string }[] = [
   { id: "play", label: "Play" },
   { id: "decks", label: "Your decks" },
   { id: "ai", label: "AI opponents" },
+  { id: "history", label: "History" },
 ];
 const TAB_KEY = "fullpod.lobbyTab";
 
 function isTab(v: string | null | undefined): v is Tab {
-  return v === "play" || v === "decks" || v === "ai";
+  return v === "play" || v === "decks" || v === "ai" || v === "history";
 }
 
 /** The URL hash wins (back button / reload / shared link), then the last tab used. */
@@ -58,6 +59,7 @@ export function Lobby({
   onAdmin,
   onLogout,
   onTable,
+  onReplay,
   playerName,
   setPlayerName,
   onNewGame,
@@ -69,6 +71,7 @@ export function Lobby({
   onAdmin?: () => void;
   onLogout?: () => void;
   onTable?: (code: string) => void;
+  onReplay?: (gameId: string) => void;
   playerName: string;
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
@@ -127,7 +130,7 @@ export function Lobby({
       listDecks().then(setDecks),
       listAIDecks().then(setAiDecks),
       listPrecons().then(setPrecons),
-      listGames().then(setGames).catch(() => {}),
+      listGames(tab === "history" ? 100 : 8).then(setGames).catch(() => {}),
       llm ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
       getStatus().then(setStatus).catch(() => {}),
       tables.mine().then(setMyTables).catch(() => {}),
@@ -135,7 +138,7 @@ export function Lobby({
   useEffect(() => {
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [llm]);
+  }, [llm, tab === "history"]);
   // While the engine warms (after an idle stop on a hosted box), poll until it's ready.
   useEffect(() => {
     if (!status || status.engine === "ready" || status.engine === "off") return;
@@ -271,39 +274,7 @@ export function Lobby({
 
           <h2 className="decks-title">Recent games</h2>
           {games.length === 0 && <p className="muted">No games yet — ▶ New game picks your deck and opponents.</p>}
-          <ul className="recent-games">
-            {games.map((g) => {
-              const you = g.seats.find((s) => s.seat === "You");
-              const others = g.seats.filter((s) => s.seat !== "You");
-              const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : "dead";
-              return (
-                <li key={g.game_id} className={`recent-game status-${status}`} title={g.result ?? ""}>
-                  <div className="recent-main">
-                    <div className="recent-seats">
-                      <span className="recent-you">{you?.deck ?? you?.label ?? "You"}</span>
-                      <span className="muted"> vs </span>
-                      {others.map((o, i) => (
-                        <span key={o.seat}>
-                          {i > 0 && <span className="muted">, </span>}
-                          {o.label}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="recent-meta muted">
-                      {status === "live" && <span className="badge badge-live">live</span>}
-                      {status === "won" && <span className="badge badge-won">won</span>}
-                      {status === "lost" && <span className="badge badge-lost">lost</span>}
-                      {status === "aborted" && <span className="badge">left</span>}
-                      {status === "dead" && <span className="badge">interrupted</span>}
-                      {g.turns > 0 ? ` ${g.turns} turn${g.turns === 1 ? "" : "s"} · ` : " "}
-                      {when(g.ended ?? g.started)}
-                      {g.format ? ` · ${g.format}` : ""}
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <GameList games={games.slice(0, 8)} onReplay={onReplay} />
         </section>
       )}
 
@@ -426,6 +397,14 @@ export function Lobby({
         </section>
       )}
 
+      {tab === "history" && (
+        <section className="tab-panel" role="tabpanel">
+          <h2 className="decks-title">All games · {games.length}</h2>
+          {games.length === 0 && <p className="muted">Nothing yet.</p>}
+          <GameList games={games} onReplay={onReplay} onDelete={async (id) => { await deleteHistory(id); await refresh(); }} showSpend={llm} />
+        </section>
+      )}
+
       {me && me.auth && (
         <div className="account-bar">
           <span>Signed in as {me.email || me.name || me.user_id}{me.role === "owner" ? " · owner" : ""}</span>
@@ -441,3 +420,52 @@ export function Lobby({
 // createGame is used by App; re-export to keep imports in one place.
 export { createGame };
 export { COLORS };
+
+function fmtDuration(s: number | null | undefined): string {
+  if (!s) return "";
+  return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+}
+
+function GameList({ games, onReplay, onDelete, showSpend }: { games: GameSummary[]; onReplay?: (id: string) => void; onDelete?: (id: string) => Promise<void>; showSpend?: boolean }) {
+  return (
+    <ul className="recent-games">
+      {games.map((g) => {
+        const you = g.seats.find((s) => s.seat === "You");
+        const others = g.seats.filter((s) => s.seat !== "You");
+        const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : "dead";
+        return (
+          <li key={g.game_id} className={`recent-game status-${status}`} title={g.result ?? ""}>
+            <div className="recent-main">
+              <div className="recent-seats">
+                <span className="recent-you">{you?.deck ?? you?.label ?? "You"}</span>
+                <span className="muted"> vs </span>
+                {others.map((o, i) => (
+                  <span key={o.seat}>
+                    {i > 0 && <span className="muted">, </span>}
+                    {o.label}
+                  </span>
+                ))}
+              </div>
+              <div className="recent-meta muted">
+                {status === "live" && <span className="badge badge-live">live</span>}
+                {status === "won" && <span className="badge badge-won">won</span>}
+                {status === "lost" && <span className="badge badge-lost">lost</span>}
+                {status === "aborted" && <span className="badge">left</span>}
+                {status === "dead" && <span className="badge">interrupted</span>}
+                {g.turns > 0 ? ` ${g.turns} turn${g.turns === 1 ? "" : "s"} · ` : " "}
+                {when(g.ended ?? g.started)}
+                {g.duration ? ` · ${fmtDuration(g.duration)}` : ""}
+                {showSpend && g.usd ? ` · $${g.usd.toFixed(2)}` : ""}
+                {g.format ? ` · ${g.format}` : ""}
+              </div>
+            </div>
+            <div className="recent-actions">
+              {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id)}>Replay</button>}
+              {onDelete && !g.live && <button className="x" title="Delete this game's logs" onClick={() => onDelete(g.game_id)}>×</button>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

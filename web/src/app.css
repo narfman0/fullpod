@@ -463,3 +463,20 @@ h1 { color: var(--accent); }
 .seat-row.seat-you { border-color: var(--accent); }
 .seat-row.seat-empty { border-style: dashed; justify-content: center; }
 .seat-row .badge { margin-left: 8px; }
+
+/* History + replay */
+.recent-game { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.recent-main { min-width: 0; flex: 1 1 auto; }
+.recent-actions { display: flex; gap: 4px; align-items: center; flex: 0 0 auto; }
+.replay .topbar { display: flex; gap: 12px; align-items: center; padding: 8px 12px; }
+.replay-controls { display: flex; gap: 8px; align-items: center; padding: 4px 12px; flex-wrap: wrap; }
+.replay-controls .scrub { flex: 1 1 160px; min-width: 120px; }
+.replay-pos { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.replay-turns { display: flex; gap: 4px; padding: 0 12px 6px; overflow-x: auto; }
+.replay-turns button { padding: 2px 8px; font-size: 0.8rem; }
+.replay-log { max-height: 26vh; overflow-y: auto; margin: 0; padding: 6px 12px 12px 28px; font-size: 0.85rem; }
+.replay-log .ev-after { opacity: 0.45; }
+.replay { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+.replay .topbar { border-bottom: 1px solid var(--line); }
+.replay .board { flex: 1 1 auto; overflow-y: auto; padding: 8px 12px; }
+.replay-controls select { width: auto; }
