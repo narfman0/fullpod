@@ -111,6 +111,26 @@ verified on the warm path.
   the second waits for a fresh spawn (~13s). `WarmPool(size=2)` when pods
   arrive.
 
+## HIGH: XMage's built-in AI as an opponent (free, unlimited, fast for dev)
+Let a seat be piloted by XMage's own computer player instead of an LLM:
+zero API cost, no gameplan/pilot/bridge startup, unlimited games — the
+default for feature development and a "practice" mode for players.
+- The observer already seats CPU players: its players config accepts
+  `{"type": "cpu", "name": ..., "deck": <.dck path | "random">}` (see
+  `configs/jumpstart-dumb.json`; `ObserverMageFrame.createGameTable` joins
+  them via `SessionHandler.joinTable(..., PlayerType.COMPUTER...)`), so the
+  driver only needs an AISeat flavour with `cpu=True`: emit the config
+  entry, skip the gameplan, the pilot, the warm AI bridge and the log tail.
+- Engine events already carry `decision` rows for every player →
+  `decision.taken` for the CPU seat works unchanged; label it
+  "<commander> (CPU)".
+- API/wizard: opponent spec `{"cpu": true}` (+ precon/generated/random deck
+  as today); wizard button "XMage AI (free)" per seat; a global
+  `FULLPOD_DEFAULT_OPPONENT=cpu` for dev boxes; the usage ledger records
+  nothing for CPU seats.
+- Mixed tables are fine (1 LLM + 2 CPU). Strength: XMage's AI is weak but
+  legal; good enough to exercise combat/targets/undo/replay features.
+
 ## Investigate: deploying to Fly.io (or similar) — design, cost, 12-factor
 Today everything runs on one dev box: uvicorn + the XMage engine JVM + a warm
 pool of observer/bridge JVMs + per-game pilots, with state in `~/.fullpod`
@@ -388,31 +408,18 @@ life totals) plus the engine's own log (`server_game_events.jsonl`).
   seed-based *resume* from the save/resume task turns a replay into a
   continuable game.
 
-## QoL: auto-tap the right colour when paying for a spell
-Reported 2026-09-15: casting a spell asks you to tap a land; on a dual land
-the engine then asks "Pick a mana color" (`GAME_CHOOSE_CHOICE`, shown as a
-button panel: Blue / Black / Pass). Pick the wrong one and the land is
-tapped for mana you can't use — the cast fails and the land stays tapped.
-Investigate:
-- The bridge already has mana auto-resolution: `choose_action` takes
-  `auto_tap` (default true) and `mana_plan`, and the human bridge log shows
-  `Mana: "Pay {1}{U}{B} ... Blightsteel Colossus" -> tapping 2c00…` /
-  `auto-resolved pending GAME_PLAY_MANA at decision boundary` for some casts
-  — so sometimes it pays automatically and sometimes it falls through to the
-  human. Find the condition (likely: auto-pay only when every source is
-  unambiguous; a dual land makes it ask). `bridge_protocol.action_args_for`
-  sends only `{"choice": N}` — pass `auto_tap: true` explicitly and see if
-  the mana window disappears for the common case.
-- For the remaining "Pick a mana color" prompts, answer them server-side:
-  the prompt text carries the cost being paid ("Pay {1}{U}{B}"); intersect
-  the tapped land's colours with the still-unpaid pips and pick that colour
-  (only ask when genuinely ambiguous, e.g. two pips both producible). The
-  bridge's `BridgeDecisionFlowService` GAME_PLAY_MANA handler and
-  `extractPayingForId` are the places to look.
-- UI: while a mana payment is pending, glow only lands that can produce a
-  still-needed colour; tapping a dual land should never need a second
-  prompt. If a payment becomes impossible, cancel the cast automatically
-  instead of leaving a tapped land + a dead prompt (`can_cancel`).
+## QoL: auto-tap the right colour — DONE (2026-09-15)
+Finding: the bridge already auto-taps; XMage resolves single-colour costs
+from an any-colour source (Command Tower / Arcane Signet) by itself. The
+prompt "Pick a mana color" only appears when the remaining cost has two
+colours the source can both make (`{U}{B}`) — and the losing pick is the
+one that strands a pip nothing else can pay (Tower→Black with only a Swamp
+left). Fix (mage-bench patch, `ManaColorChooser` + a GAME_CHOOSE_CHOICE
+auto-handler at the decision boundary): answer with the needed colour the
+*other* untapped sources can't produce, else any needed colour; prompts
+that aren't mana-colour choices are untouched. Verified with a
+Tower+Swamp/`{U}{B}` deck: 5 auto-picks, 0 prompts reached the client, 0
+failed payments. JUnit tests for the chooser.
 
 ## QoL: mana symbols render as glyphs, not `{B}` text
 Reported 2026-09-15: oracle text, costs and prompts show raw `{B}`, `{T}`,

@@ -34,6 +34,293 @@ index 053b121e..6b1b31f9 100644
                  DeckCardInfo cardInfo = new DeckCardInfo(
                      cardName, cardNumber, setCode, count
                  );
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeDecisionFlowService.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeDecisionFlowService.java
+index 28381fb7..f77cb0db 100644
+--- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeDecisionFlowService.java
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeDecisionFlowService.java
+@@ -1036,6 +1036,9 @@ public final class BridgeDecisionFlowService {
+                 || action.method() == ClientCallbackMethod.GAME_PLAY_XMANA) {
+             return maybeAutoHandlePendingManaAction(action, source);
+         }
++        if (action.method() == ClientCallbackMethod.GAME_CHOOSE_CHOICE) {
++            return maybeAutoHandleManaColorChoice(action, source);
++        }
+         if (action.method() != ClientCallbackMethod.GAME_TARGET
+                 && action.method() != ClientCallbackMethod.GAME_CHOOSE_ABILITY) {
+             return NonDecisionActionStatus.NOT_HANDLED;
+@@ -1081,6 +1084,42 @@ public final class BridgeDecisionFlowService {
+             : NonDecisionActionStatus.NOT_HANDLED;
+     }
+ 
++    /**
++     * "Pick a mana color" from an any-colour source (Command Tower, Arcane Signet)
++     * mid-payment: answer it from the cost being paid instead of asking. Other
++     * GAME_CHOOSE_CHOICE prompts are left alone.
++     */
++    private NonDecisionActionStatus maybeAutoHandleManaColorChoice(PendingAction action, String source) {
++        if (!(action.data() instanceof GameClientMessage msg) || msg.getChoice() == null
++                || !msg.getChoice().isManaColorChoice() || msg.getChoice().isKeyChoice()) {
++            return NonDecisionActionStatus.NOT_HANDLED;
++        }
++        String paymentText = processorState.interactionState().lastManaPaymentText();
++        // What the other untapped sources can still make: the source being tapped
++        // has already paid its {T}, so it is no longer among the playable objects.
++        var otherAbilities = new ArrayList<String>();
++        GameView colorGameView = msg.getGameView();
++        PlayableObjectsList playableNow = colorGameView != null ? colorGameView.getCanPlayObjects() : null;
++        if (playableNow != null) {
++            for (PlayableObjectStats stats : playableNow.getObjects().values()) {
++                otherAbilities.addAll(stats.getAllManaAbilityNames());
++            }
++        }
++        String color = ManaColorChooser.pick(paymentText, msg.getChoice().getChoices(), ManaColorChooser.producible(otherAbilities));
++        if (color == null) {
++            return NonDecisionActionStatus.NOT_HANDLED;
++        }
++        if (!clearPendingActionIfCurrent(action)) {
++            return processorState.decisionState().pendingAction() != action
++                ? NonDecisionActionStatus.CHANGED
++                : NonDecisionActionStatus.NOT_HANDLED;
++        }
++        logger.info("[" + username + "] " + source + ": auto-picked mana color " + color
++            + " for \"" + (paymentText == null ? "?" : paymentText.split("<", 2)[0]) + "\"");
++        sendStringOrDie(action.gameId(), color, "auto mana color choice");
++        return NonDecisionActionStatus.AUTO_HANDLED;
++    }
++
+     private NonDecisionActionStatus maybeAutoHandlePendingManaAction(PendingAction action, String source) {
+         if (!clearPendingActionIfCurrent(action)) {
+             return processorState.decisionState().pendingAction() != action
+@@ -1550,6 +1589,8 @@ public final class BridgeDecisionFlowService {
+ 
+         String messageText = message.getMessage();
+         UUID payingForId = extractPayingForId(messageText);
++        // Remembered so a follow-up "Pick a mana color" can be answered from the cost.
++        processorState.interactionState().setLastManaPaymentText(messageText);
+ 
+         List<BridgeManaPlanEntry> plan = processorState.interactionState().manaPlan();
+         if (plan != null && !plan.isEmpty()) {
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeInteractionState.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeInteractionState.java
+index 425f2869..44ab4600 100644
+--- a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeInteractionState.java
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/BridgeInteractionState.java
+@@ -15,6 +15,7 @@ public final class BridgeInteractionState {
+     private List<BridgeManaPlanEntry> manaPlan = null;
+     private Integer manaPlanAbilityIndex = null;
+     private boolean manaPlanAutoTapFallback = true;
++    private String lastManaPaymentText = null;
+     private int lastTurnNumber = -1;
+     private int interactionsThisTurn = 0;
+     private int maxInteractionsPerTurn = 25;
+@@ -99,6 +100,14 @@ public final class BridgeInteractionState {
+         return abilityIndex;
+     }
+ 
++    public String lastManaPaymentText() {
++        return lastManaPaymentText;
++    }
++
++    public void setLastManaPaymentText(String text) {
++        this.lastManaPaymentText = text;
++    }
++
+     public boolean manaPlanAutoTapFallback() {
+         return manaPlanAutoTapFallback;
+     }
+diff --git a/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/ManaColorChooser.java b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/ManaColorChooser.java
+new file mode 100644
+index 00000000..e2b5d1b4
+--- /dev/null
++++ b/Mage.Client.Bridge/src/main/java/mage/client/bridge/processor/ManaColorChooser.java
+@@ -0,0 +1,130 @@
++package mage.client.bridge.processor;
++
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/**
++ * Answers the engine's "Pick a mana color" prompt (any-colour sources such as
++ * Command Tower / Arcane Signet) from the cost currently being paid, so the
++ * auto-payer never hands a colour choice to the pilot or the human. A wrong
++ * pick taps the source for unusable mana and the spell is cancelled.
++ */
++public final class ManaColorChooser {
++
++    private static final Pattern PIP = Pattern.compile("\\{([WUBRGC])(?:/([WUBRGC]))?\\}");
++    private static final Pattern ADDS = Pattern.compile("Add (.*)");
++    private static final List<String> ALL = List.of("White", "Blue", "Black", "Red", "Green");
++
++    private ManaColorChooser() {
++    }
++
++    static String colorName(char pip) {
++        return switch (pip) {
++            case 'W' -> "White";
++            case 'U' -> "Blue";
++            case 'B' -> "Black";
++            case 'R' -> "Red";
++            case 'G' -> "Green";
++            default -> null;
++        };
++    }
++
++    /** Colour names still needed by a "Pay {1}{U}{B}<div ...>" payment message, in cost order. */
++    public static List<String> neededColors(String paymentText) {
++        List<String> out = new ArrayList<>();
++        if (paymentText == null) {
++            return out;
++        }
++        int html = paymentText.indexOf('<');
++        String cost = html >= 0 ? paymentText.substring(0, html) : paymentText;
++        Matcher m = PIP.matcher(cost);
++        while (m.find()) {
++            for (int g = 1; g <= 2; g++) {
++                String pip = m.group(g);
++                if (pip != null) {
++                    String name = colorName(pip.charAt(0));
++                    if (name != null && !out.contains(name)) {
++                        out.add(name);
++                    }
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * The colour to answer with, or null to leave the decision to the pilot/human:
++     * the first still-needed colour that the source offers; if the remaining cost
++     * has no coloured pips (generic only), any offered colour; if only one colour
++     * is offered, that one.
++     */
++    public static String pick(String paymentText, Collection<String> offered) {
++        return pick(paymentText, offered, Set.of());
++    }
++
++    /** Colours the OTHER untapped sources can still produce, from their mana ability texts
++     *  ("{T}: Add {U}.", "{T}: Add {U} or {B}.", "Add one mana of any color ..."). */
++    public static Set<String> producible(Collection<String> manaAbilityTexts) {
++        Set<String> out = new HashSet<>();
++        for (String text : manaAbilityTexts) {
++            if (text == null) {
++                continue;
++            }
++            String lower = text.toLowerCase();
++            if (lower.contains("any color") || lower.contains("any type") || lower.contains("any one color")) {
++                out.addAll(ALL);
++                continue;
++            }
++            Matcher a = ADDS.matcher(text);
++            String adds = a.find() ? a.group(1) : text;
++            Matcher m = PIP.matcher(adds);
++            while (m.find()) {
++                for (int g = 1; g <= 2; g++) {
++                    if (m.group(g) != null) {
++                        String name = colorName(m.group(g).charAt(0));
++                        if (name != null) {
++                            out.add(name);
++                        }
++                    }
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * The colour to answer with, or null to leave the decision to the pilot/human.
++     * Prefers a needed colour that the other sources can't produce (tapping Command
++     * Tower for Black when only a Swamp is left would strand the {U}); then any
++     * needed colour the source offers; then the only offered colour; then, for a
++     * generic-only remainder, any colour.
++     */
++    public static String pick(String paymentText, Collection<String> offered, Set<String> coverableByOthers) {
++        if (offered == null || offered.isEmpty()) {
++            return null;
++        }
++        List<String> needed = neededColors(paymentText);
++        for (String color : needed) {
++            if (offered.contains(color) && !coverableByOthers.contains(color)) {
++                return color;
++            }
++        }
++        for (String color : needed) {
++            if (offered.contains(color)) {
++                return color;
++            }
++        }
++        if (offered.size() == 1) {
++            return offered.iterator().next();
++        }
++        if (needed.isEmpty() && paymentText != null && paymentText.contains("{")) {
++            return offered.iterator().next(); // generic-only remainder: any colour pays it
++        }
++        return null;
++    }
++}
+diff --git a/Mage.Client.Bridge/src/test/java/mage/client/bridge/processor/ManaColorChooserTest.java b/Mage.Client.Bridge/src/test/java/mage/client/bridge/processor/ManaColorChooserTest.java
+new file mode 100644
+index 00000000..b424bcb7
+--- /dev/null
++++ b/Mage.Client.Bridge/src/test/java/mage/client/bridge/processor/ManaColorChooserTest.java
+@@ -0,0 +1,52 @@
++package mage.client.bridge.processor;
++
++import org.junit.jupiter.api.Test;
++
++import java.util.List;
++import java.util.Set;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertNull;
++
++class ManaColorChooserTest {
++
++    private static final String PAY_UB = "Pay {1}{U}{B}<div style='font-size:11pt'><font color='#DAA520'>Satoru Umezawa</font> [10e]</div>";
++
++    @Test
++    void neededColorsComeFromTheCostOnly() {
++        assertEquals(List.of("Blue", "Black"), ManaColorChooser.neededColors(PAY_UB));
++        assertEquals(List.of("White", "Blue"), ManaColorChooser.neededColors("Pay {W/U}{W}"));
++        assertEquals(List.of(), ManaColorChooser.neededColors("Pay {2}"));
++        assertEquals(List.of(), ManaColorChooser.neededColors(null));
++    }
++
++    @Test
++    void picksAStillNeededColorTheSourceOffers() {
++        assertEquals("Blue", ManaColorChooser.pick(PAY_UB, Set.of("Blue", "Black")));
++        assertEquals("Black", ManaColorChooser.pick("Pay {B}<div>x</div>", Set.of("Blue", "Black")));
++        // Only the offered colours count: paying {G} with a UB tower is not our call.
++        assertNull(ManaColorChooser.pick("Pay {G}<div>x</div>", Set.of("Blue", "Black")));
++    }
++
++    @Test
++    void genericOnlyOrSingleOfferedIsAnswered() {
++        assertEquals(true, Set.of("Blue", "Black").contains(ManaColorChooser.pick("Pay {2}<div>x</div>", Set.of("Blue", "Black"))));
++        assertEquals("Red", ManaColorChooser.pick(null, Set.of("Red")));
++        assertNull(ManaColorChooser.pick(null, Set.of("Red", "Green")));
++        assertNull(ManaColorChooser.pick(PAY_UB, Set.of()));
++    }
++
++    @Test
++    void prefersTheColorOtherSourcesCannotMake() {
++        // Paying {U}{B} with a Tower first; a Swamp remains: take Blue, leave Black to the Swamp.
++        Set<String> others = ManaColorChooser.producible(List.of("{T}: Add {B}."));
++        assertEquals(Set.of("Black"), others);
++        assertEquals("Blue", ManaColorChooser.pick(PAY_UB, Set.of("Blue", "Black"), others));
++        // A dual and an any-colour rock remain: everything is coverable, so the first needed colour is fine.
++        Set<String> rich = ManaColorChooser.producible(List.of("{T}: Add {U} or {B}.", "{T}: Add one mana of any color in your commander's color identity."));
++        assertEquals(Set.of("White", "Blue", "Black", "Red", "Green"), rich);
++        assertEquals("Blue", ManaColorChooser.pick(PAY_UB, Set.of("Blue", "Black"), rich));
++        // Only an Island remains: take Black.
++        assertEquals("Black", ManaColorChooser.pick(PAY_UB, Set.of("Blue", "Black"), ManaColorChooser.producible(List.of("{T}: Add {U}."))));
++    }
++}
 diff --git a/pyproject.toml b/pyproject.toml
 index 8cabd45f..4a0801ac 100644
 --- a/pyproject.toml
