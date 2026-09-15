@@ -1,0 +1,45 @@
+# Lint + tests on every push and PR. Deliberately does NOT build the engine:
+# engine/mage-bench is a 4 GB clone of a vendored XMage tree, and nothing here
+# needs it — the server shells out to the pilot CLI rather than importing it,
+# so `mage-scripts` (a path dependency on that clone) is skipped at install
+# time and the precons the tests need come from tests/data/mage-root.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      # 3.12 is what the image ships (Dockerfile); the dev box runs newer.
+      - run: uv sync --frozen --no-install-package mage-scripts --python 3.12
+        working-directory: server
+      - run: uv run --no-sync ruff check .
+        working-directory: server
+      - run: uv run --no-sync ruff format --check .
+        working-directory: server
+      - run: uv run --no-sync pytest -q
+        working-directory: server
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      # `npm run build` is `tsc -b && vite build`: type errors fail here.
+      - run: npm run build
+        working-directory: web

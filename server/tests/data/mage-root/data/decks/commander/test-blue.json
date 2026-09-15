@@ -1,0 +1,10 @@
+{
+  "name": "Test Blue (U)",
+  "strategy": "Fixture deck: draw cards and counter things. Not a real precon.",
+  "cards": [
+    "1 [TST:5] Counterspell",
+    "1 [TST:6] Divination",
+    "58 [TST:7] Island",
+    "SB:1 [TST:8] Talrand, Sky Summoner"
+  ]
+}

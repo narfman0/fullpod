@@ -68,8 +68,16 @@ make engine   # clone+patch+build the XMage harness (step 1 above); safe to re-r
 make setup    # uv sync + npm install (needs engine/mage-bench cloned for the path dep)
 make server   # build web + run with the XMage engine (steps 1–4 done)
 make dev      # Vite dev server with HMR on the LAN, proxying /api + /ws to :8484
-make test     # server pytest
+make test     # server pytest (144 tests, ~7s; no engine checkout needed)
+make lint     # ruff check + ruff format --check
+make check    # both — this is exactly what CI runs
 ```
+
+CI (`.github/workflows/ci.yml`) runs the server checks on Python 3.12 (what the
+image ships) and builds the client with `tsc -b`. It never builds the engine:
+`mage-scripts` is skipped at install time and the tests get their precons from
+`server/tests/data/mage-root`, so the whole suite runs on a machine that has
+never cloned `engine/mage-bench`.
 
 AI opponents: the lobby can play a random precon, a generated deck at
 bracket 1–5 (generated on first use, then reused), or a specific generated

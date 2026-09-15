@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web server dev test engine image image-run
+.PHONY: setup web server dev test lint fmt check engine image image-run
 
 engine:           ## clone our mage-bench fork @ engine/mage-bench.pin, uv sync, mvn build
 	engine/setup-engine.sh
@@ -17,6 +17,14 @@ web:              ## build the React client into web/dist (served by the server)
 
 test:
 	cd server && uv run pytest -q
+
+lint:             ## what CI runs: ruff lint + format check (see .github/workflows/ci.yml)
+	cd server && uv run ruff check . && uv run ruff format --check .
+
+fmt:              ## apply the formatting
+	cd server && uv run ruff format . && uv run ruff check --fix .
+
+check: lint test  ## everything the server job in CI checks
 
 # Pre-generate AI gameplans for all precons (one Haiku call per deck, cached
 # in ~/.fullpod/gameplans; a game generates its own on a cache miss anyway).
