@@ -345,6 +345,8 @@ returns `version: {sha, engine_pin}` ("dev" for a checkout), and the Admin
 Health panel's "Now" heading shows both. This is what the feedback queue's
 consumer needs to tell whether its fix is deployed, and what makes a
 promotion checkable from outside: `curl -s https://fullpod-dev.fly.dev/api/status | jq .version`.
+`version.data` adds each seeded artifact's manifest (`derived-data.md`
+Staleness), so "how old is the card index on the box" is the same call.
 
 The first stamped deploy answered `engine_pin: "unknown"`: the final image
 copied the slim engine checkout (no `.git`) but never `engine/mage-bench.pin`,
@@ -367,5 +369,5 @@ signal is "don't trust this box", not a rollback. `setup-flyctl` is pinned
 (`@1.6`), the last moving action in the repo.
 
 Still open from the drift list: a monthly cache-busting build (`fly deploy
---build-only --no-cache` on a cron) and the oracle bulk's age on
-`/api/status`.
+--build-only --no-cache` on a cron) and a scheduled `--refresh-cards`
+deploy; the oracle bulk's age is on `/api/status` now (§8).

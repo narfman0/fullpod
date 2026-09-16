@@ -62,6 +62,14 @@ Today the `COPY server/src` layer invalidates the seed layers whenever server
 code changes, so the mismatch can't survive a deploy; the log exists because
 that is a property of layer ordering, not a guarantee.
 
+Since 2026-09-16 the manifests are read: `preprocess.provenance()` collects
+each seeded artifact's `.meta.json` (source, rows, built_at; `null` when an
+artifact has no manifest) once at startup, `/api/status.version.data`
+reports it and the Admin Health "Now" heading shows the card index's build
+date next to the commit and engine pin. Card data still only refreshes
+when `ORACLE_REFRESH` is bumped (`deploy-fly.md` §5c); this makes that age
+legible from outside rather than automatic.
+
 ## Lazy artifacts (fetched or generated on demand, not here)
 
 Printings (`printings.py`, 7-day TTL per oracle id), gameplans

@@ -49,57 +49,6 @@ Order: run it by hand first against the backlog to calibrate the TL;DR
 shape (the `/api/reports` queue and a token are all it needs), then
 automate.
 
-## Dev box autostop kills a game the moment the phone sleeps
-
-Found 2026-09-16 (`docs/game-runtime.md` Disconnect grace). A solo game
-pauses while the phone is away, but a paused game holds no connection, so
-Fly's proxy sees "excess capacity" and stops the machine within minutes;
-the JVM engine dies with it and the phone wakes into a fresh process that
-has never heard of the game. The client-side symptom (retrying forever)
-is fixed; the game loss is an infra decision:
-
-- **Now largely moot**: a resumable solo game survives an autostop —
-  after the restart History shows it paused with Resume (`docs/save-
-  resume.md`). What is still lost is the *running* session's live state
-  between the last recorded decision and the stop (nothing: decisions are
-  recorded as they happen) and the wait for the box to boot. Keep
-  `min_machines_running = 0` unless boot time itself becomes the complaint.
-- **`min_machines_running = 1` on `fullpod-dev`** — the box just stays up;
-  costs the idle hours.
-- **Keepalive through the proxy while games run**: the server holds one
-  connection to its own public hostname whenever `games_running > 0`, so
-  the proxy never sees zero traffic during a game and idle still costs $0.
-  Deterministic, ~30 lines, but it is a hack around a scheduling policy.
-- **`auto_stop_machines = "suspend"`** would carry the JVMs through, but
-  Fly discourages it above 2 GB (this box is 8 GB) and the resumed engine
-  would find its LLM/HTTP sockets dead.
-- Longer term, seed-based save/resume (`docs/save-resume.md`) makes a
-  restart survivable regardless of the policy.
-
-## Pause and resume a game (seed-based, route B)
-
-Investigated 2026-09-16 — design and findings in `docs/save-resume.md`
-("engine-side replay feeder"). Why it matters beyond restarts: pause a game
-and pick it up tomorrow, several games parked per person, and Fly's
-autostop becomes harmless. Phases, in order; each is a commit:
-
-1. ~~Seed every game and record provenance~~ — landed 2026-09-16.
-2. ~~`ReplayFeederCollector` + bridge hold~~ — landed 2026-09-16 (fork).
-3. ~~`POST /api/games/{id}/resume`~~ — landed 2026-09-16.
-4. ~~Park instead of abandon~~ — landed 2026-09-16 (Pause button, solo
-   abandon parks when resumable).
-5. ~~Tables: rebuild every human seat on resume~~ — landed 2026-09-16.
-6. ~~Measure divergence in real games; a resume golden in the fork~~ —
-   landed 2026-09-16 (`docs/save-resume.md` phase 6: the survey, the
-   bridge-hold bug it found, `resumed`/`diverged` in Health and the digest).
-   Keep an eye on the Health column; `server/tests/e2e/resume_survey.py`
-   re-runs the survey.
-7. Later: game-scoped RNG in the engine so concurrent games are resumable
-   too (`docs/engine-fork.md` RNG note).
-
-Not resumable by this route, ever: games with an XMage CPU seat (its
-choices aren't query events and its search is time-bounded).
-
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what
@@ -237,10 +186,11 @@ their replays. History is public by default and can be made private.
   people by display name or by the seat labels in games you played
   together ("follow" next to a name in History/Replay). No approval step —
   following is a bookmark, and privacy is the account's setting.
-- **Replay links**: `GET /api/games/{id}/events` already serves finished
-  games; make the client route `#replay/<game_id>` shareable — it works for
-  anyone signed in who may see that game (participant, follower of a
-  public-history participant, or owner). Later, an optional unlisted
+- **Replay links**: `#replay/<game_id>?at=<seq>&pov=<seat>` exists
+  (2026-09-16, for problem reports) and `GET /api/games/{id}/events`
+  serves finished games — today to participants and the owner only; the
+  work is the visibility rule (follower of a public-history participant)
+  and nothing else in the client. Later, an optional unlisted
   token link for people outside the app (`?share=<token>`, revocable) —
   decide when there is a host with strangers on it.
 - **History for others**: `GET /api/users/{id}/games` honouring visibility;
@@ -255,24 +205,21 @@ their replays. History is public by default and can be made private.
 ## Deploy drift: what the green checkmark doesn't prove
 
 The CD path works (`docs/deploy-fly.md` §7) but a few things can drift
-without anything going red. Ranked by how much they'd hurt:
+without anything going red. Landed 2026-09-16 (`docs/deploy-fly.md` §8–9): the image carries its
+commit and `/api/status.version` reports it with the engine pin and each
+seeded artifact's manifest; a promotion plays a CPU smoke game against the
+box; `setup-flyctl` is pinned. What can still drift:
 
-- ~~Nothing reports the deployed SHA.~~ Landed 2026-09-16
-  (`docs/deploy-fly.md` §8): `deploy.sh` stamps `GIT_SHA` (`-dirty` when
-  the tree isn't clean) into the image; `/api/status.version` and the
-  Health panel's "Now" heading show it with the engine pin.
 - **A by-hand `deploy.sh dev` ships the working tree, not a commit.**
   The dirty-tree prompt is the only guard and `-y` skips it (CI passes
   `-y`, correctly — its checkout is clean). Now that promotion exists,
   by-hand deploys should be the exception; stamping the SHA makes an
   unreproducible box visible instead of silent.
-- **Card data ages invisibly.** The Scryfall oracle bulk is its own
-  cached image layer and is never re-fetched unless `ORACLE_REFRESH` is
-  bumped (§5c), so a promotion can ship a months-old card index and new
-  sets are just quietly missing. Either a monthly scheduled deploy with
-  `--refresh-cards`, or surface `cards.meta.json`'s date in
-  `/api/status` so staleness is at least legible (`derived-data.md`
-  already treats provenance as a first-class thing).
+- **Card data only refreshes by hand.** The oracle bulk is a cached image
+  layer, re-fetched only when `ORACLE_REFRESH` is bumped (§5c); its age is
+  now legible (`/api/status.version.data.cards.built_at`, the Health
+  heading) but nothing refreshes it. A monthly scheduled
+  `deploy.sh dev --refresh-cards` would; it can share the cron below.
 - **No cold build ever happens.** Fly builds on a Depot builder whose
   layer cache is shared with by-hand deploys — the first promotion
   reused 31 layers and did ~4 s of real work. That's the upside; the
@@ -280,35 +227,28 @@ without anything going red. Ranked by how much they'd hurt:
   rot in the engine clone/patch stage would only surface when the cache
   is evicted, at the worst possible moment. A monthly cache-busting
   build (no deploy) would keep it honest.
-- ~~`setup-flyctl@master` is unpinned~~ — pinned to `@1.6` (2026-09-16).
-- ~~CI never touches the engine.~~ Landed 2026-09-16 (`docs/deploy-fly.md`
-  §9): the deploy job plays a CPU smoke game to turn 3 against the box
-  with an owner token, then prints the deployed version.
 
 ## Code health
 
-Landed 2026-09-16 (so it isn't proposed again): CI deploys from a
-`deploy/dev` branch (`docs/deploy-fly.md` §7). The `FLY_API_TOKEN` secret is
-set and a promotion has run green end to end, so the path is complete.
+In place (so it isn't proposed again): ruff + CI on every push, a hermetic
+test suite, `make check` = CI, promotion deploys with a smoke game
+(`docs/deploy-fly.md`). Everything below is unstarted, and the numbers
+grew with today's routes (recounted 2026-09-16):
 
-Landed 2026-09-15 (so it isn't proposed again): ruff lint + formatter
-config in `server/pyproject.toml`, CI on every push
-(`.github/workflows/ci.yml` — server job on Python 3.12 like the image,
-client job type-checks), and a hermetic suite (precons come from
-`server/tests/data/mage-root`, so no engine checkout is needed). `make
-check` runs exactly what CI runs. Everything below is unstarted.
-
-- `create_app()` is 983 lines holding 49 routes as closures over shared
-  locals (`app.py` is 1046 lines). Nothing is importable or testable in
-  isolation, and it grows with every feature. Split into `APIRouter`
-  modules by domain (auth/admin, cards, decks, games, tables), with
-  dependencies replacing closure capture.
-- `XmageGame._run` is 287 lines (`xmage_game.py`): warm-pool acquisition,
+- `create_app()` is ~1500 lines holding 71 routes as closures over shared
+  locals (`app.py` is 1625 lines; it was 1046 two days ago). Nothing is
+  importable or testable in isolation, and it grows with every feature.
+  Split into `APIRouter` modules by domain (auth/tokens, admin/health,
+  cards, decks, games, tables, reports), with dependencies replacing
+  closure capture. Reports (`reports.py`) and the lifecycle routes are
+  the natural first router — they were written today with no closure
+  state but `registry.data_dir`, `users` and `links`.
+- `XmageGame._run` is 344 lines (`xmage_game.py`): warm-pool acquisition,
   seat assembly, deck picking, gameplans, observer spawn, join, loops — all
   inline. Carve out `_take_warm_processes()` / `_assemble_seats()` /
   `_start_observer_and_join()`. It is the hardest code in the repo to
   change safely and the likeliest place a bug lands during play.
-- No request models: 15 routes take `payload: dict` / `config: dict` and
+- No request models: 23 routes take `payload: dict` / `config: dict` and
   there is no pydantic anywhere. Validation is hand-rolled asserts turned
   into 400s, and the empty OpenAPI schema is why `web/src/types.ts` is
   maintained by hand in parallel with the server. Start with the
@@ -316,11 +256,12 @@ check` runs exactly what CI runs. Everything below is unstarted.
 - LLM-permission policy lives in three shapes: the `flags.py` feature flag,
   `_require_llm` at seat-add time, and the `cpu` coercion each caller of
   `_resolve_ai_deck` computes. Fold into one rule.
-- Smaller: two identity idioms in `app.py` (`Depends(identity)` 25×,
+- Smaller: two identity idioms in `app.py` (`Depends(identity)` 36×,
   `_identity_from_cookies` 6× — standardise on the dependency);
-  `web/src/api.ts` repeats method/headers/`JSON.stringify` across 35 fetch
-  calls (one `post()` helper); no Scryfall attribution line in the lobby
-  footer, which `docs/deploy-fly.md` §2 asks for.
+  `web/src/api.ts` repeats method/headers/`JSON.stringify` across 54 fetch
+  calls (one `post()` helper — the `reports` and `tokens` objects added
+  today are the worst offenders); no Scryfall attribution line in the
+  lobby footer, which `docs/deploy-fly.md` §2 asks for.
 
 ## Derived data: what is still open
 
@@ -333,11 +274,10 @@ is generated, not committed; each artifact writes a `.meta.json` with its
 upstream, row count and build time; a seeded card index whose schema
 predates the running code now logs an error naming the fix.
 
-- **Nothing consumes the provenance.** The `.meta.json` files exist and no
-  code reads them. Surface them on `/api/status` or the admin health panel
-  (artifact, upstream, rows, age) so a stale seed is visible without
-  shelling into the box, and consider a CI check that fails when the alias
-  file is older than the newest set in the oracle bulk.
+- ~~Nothing consumes the provenance.~~ `/api/status.version.data` and the
+  Health heading read the manifests (2026-09-16). Still worth a CI check
+  that fails when the alias file is older than the newest set in the
+  oracle bulk.
 - **The lazy artifacts are still unmodelled**: printings (7-day TTL),
   gameplans (decklist hash), AI decks (kept forever), the engine H2 DB
   (image build). They don't belong in the build step, but they have no
@@ -428,8 +368,10 @@ mage-bench, which is already public and is where the reusable work is.
 - "Coach" panel reusing the gameplan generator for the human's own deck.
 
 **Headless client** (`docs/api.md`)
-- `make smoke` isn't in CI (needs a built engine); run it by hand on every
-  engine pin bump until there is a runner with the engine image.
+- `make smoke` runs against the box after every promotion
+  (`docs/deploy-fly.md` §9) but not on CI's own runner (no engine image),
+  so an engine pin bump is only proven once it is promoted — run it by
+  hand before, on pin bumps.
 - Golden-deck validation in bulk = `client.play()` per deck with
   `PLAY_LANDS` plus a "cast the commander when offered" policy.
 
@@ -438,10 +380,17 @@ mage-bench, which is already public and is where the reusable work is.
   owner depends on the box; today: the lobby banner and the daily digest.
 - Engine-side pilot decision latency (requested → answered) — the pilot
   log only gives the LLM round trip.
-- Reports could carry a client-side screenshot / console tail; today the
-  server attaches the events and the pending decision.
+- Reports could carry a client-side screenshot (needs a canvas library);
+  the console tail and the replay-at-step landed 2026-09-16.
+- Reports: History rows don't show a report's state (the Account sheet
+  is the list); no "fresh capture" on reopen (the reporter's note is it).
 
 **Game runtime** (`docs/game-runtime.md`)
+- Fly autostop vs a paused solo game: decided 2026-09-16 — keep
+  `min_machines_running = 0`; a resumable game survives the restart
+  (`docs/save-resume.md`) and only the boot wait is lost. Revisit
+  (`= 1`, or a keepalive connection while `games_running > 0`) only if
+  boot time becomes the complaint.
 - `WarmPool(size=2)` once two people start games within ~15 s of each
   other regularly (tables).
 - Engine boot on Fly is ~4× slower than the dev box (≈60 s to ready after
@@ -461,21 +410,26 @@ mage-bench, which is already public and is where the reusable work is.
   Shift+Enter (pass until the opponent acts / pass the turn) need a
   server-side "until end of turn" stop rule; a held-Ctrl temporary full
   control would need stops sent on keydown/keyup.
-- Continuous boards are stored whole in `events.jsonl` (every distinct
-  board, ~2 KB lean at turn 3, more late); measure a full Haiku game and
-  move to a delta encoding if replay downloads get heavy.
+- Continuous boards are stored whole in `events.jsonl`. Measured
+  2026-09-16: a 1v1 game to turn 16 (`85855519b6f7`) holds 3,989
+  `board.state` events, the largest 7 KB, 21 MB in all — and a replay
+  downloads the whole file. Delta encoding (or boards only at decision
+  stops with moves in between) is due before a friend opens a long
+  replay on a phone.
 - Landscape phones: ring on the left/right edges.
 - Ability picker as a tap-menu on the card.
 - Per-controller printing lookup (opponent's copy of your card shows your
   art).
-- Shareable replay links (needs hosting + identity).
 
 **Engine** (`docs/engine-fork.md`)
 - Upstream: #1544 engine bump open; reopen #1545 (mana chooser) and #1546
   (rollback) rebased once it lands.
 - Consider XMage as a pinned upstream tag + patch series instead of a
   vendored copy; refresh on each XMage release (~monthly).
-- Game-scoped RNG — phase 7 of "Pause and resume a game" above.
+- Game-scoped RNG so concurrent games are resumable too — the one open
+  phase of pause/resume (`docs/save-resume.md`; phases 1–6 landed
+  2026-09-16). Games with an XMage CPU seat are never resumable by that
+  route (its choices aren't query events).
 
 **Launch** (`docs/roadmap.md`, `docs/soft-launch-auth.md`) — parked until
 the testing days are done: prod deploy + secrets, machine size, domain,

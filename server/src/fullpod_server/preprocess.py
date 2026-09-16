@@ -70,6 +70,27 @@ def _stamp(output: Path, *, source: str, rows: int, generator: str) -> Path:
 FLAVOR_GENERATOR = "flavor-names v1"
 
 
+# The three seeded artifacts, by the name /api/status reports them under.
+SEEDED = {"cards": DB_PATH, "engine_cards": XMAGE_CARDS_CACHE, "flavor_names": FLAVOR_NAMES_JSON}
+
+
+def provenance(seeded: dict[str, Path] | None = None) -> dict:
+    """What the running box's seeded data came from and when — read from the
+    `.meta.json` each build stamps beside its artifact. None for an artifact
+    with no manifest (built by hand, or before manifests existed). Surfaced
+    on `/api/status.version.data` so a stale seed is visible from outside."""
+    out: dict = {}
+    for key, path in (seeded or SEEDED).items():
+        meta = path.with_suffix(".meta.json")
+        try:
+            doc = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            out[key] = None
+            continue
+        out[key] = {k: doc.get(k) for k in ("source", "rows", "built_at")}
+    return out
+
+
 def _fetch_json(url: str) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=30) as resp:

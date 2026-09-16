@@ -16,16 +16,20 @@ the product plan is the artifact linked from `../CLAUDE.md`.
   status/health/features, plans, smart stops / blockers / mana / undo,
   lifecycle and connection honesty.
 - `board-ui.md` — lobby tabs, table ring layout, interactive board, mana
-  glyphs, history and replay, known UI gaps.
+  glyphs, tap-your-own-mana, labelled yes/no questions, keyboard
+  shortcuts, history and replay, known UI gaps.
 - `cost-and-usage.md` — cost levers, usage ledger, budgets, compute.
 - `app-health.md` — structured log, owner health/metrics/alerts, engine
-  watchdog, stuck detection, daily digest, problem reports.
-- `api.md` — every HTTP endpoint, the game websocket in both directions,
-  the headless client (`client.py`, `make smoke`), one transcript.
+  watchdog, stuck detection, daily digest, problem reports: capture with
+  the step and provenance, the report queue and lifecycle, the reporter
+  loop.
+- `api.md` — every HTTP endpoint (reports and tokens included), the game
+  websocket in both directions, the headless client (`client.py --token`,
+  `make smoke`), one transcript.
 - `configuration.md` — every environment variable, what was removed and
   why; the env-vs-feature-flag rule.
-- `soft-launch-auth.md` — accounts, magic links, allowlist, per-user
-  budgets, admin.
+- `soft-launch-auth.md` — accounts, magic links, passwords, personal
+  access tokens, allowlist, per-user budgets, admin.
 - `multiplayer-pods.md` — tables, join codes, N-human driver, per-seat
   streams, disconnect grace.
 - `engine-fork.md` — the mage-bench fork: commits, cherry-picks, XMage
@@ -35,8 +39,9 @@ the product plan is the artifact linked from `../CLAUDE.md`.
 
 - `save-resume.md` — pause/resume by seed + recorded decisions: the engine's
   replay feeder, the resume model, tables, the divergence survey.
-- `deploy-fly.md`, `hosting-options.md` — hosting design and the measured
-  `fullpod-dev` numbers; prod deploy is deferred (see `TODO.md`).
+- `deploy-fly.md`, `hosting-options.md` — hosting design, the measured
+  `fullpod-dev` numbers, promotion from `deploy/dev`, the version stamp
+  and the post-deploy smoke game; prod deploy is deferred (see `TODO.md`).
 - `roadmap.md` — dependency graph and owner-blocked items.
 
 ## History

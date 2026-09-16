@@ -312,12 +312,19 @@ export interface AdminUser {
   month_usd: number;
 }
 
+/** What is deployed (server: app._status): the commit, the engine pin, and each seeded artifact's manifest (null = no manifest). */
+export interface ServerVersion {
+  sha: string;
+  engine_pin: string;
+  data: Record<string, { source: string | null; rows: number | null; built_at: string | null } | null>;
+}
+
 export interface ServerStatus {
   features: Features;
   engine: "ready" | "warming" | "down" | "off";
   games_running: number;
   /** What is deployed: the commit (with -dirty when built from an unclean tree; "dev" from a checkout) and the engine pin. */
-  version?: { sha: string; engine_pin: string };
+  version?: ServerVersion;
 }
 
 export interface UsageSummary {
@@ -364,7 +371,7 @@ export interface HealthGame {
 
 export interface HealthView {
   ts: number;
-  version?: { sha: string; engine_pin: string };
+  version?: ServerVersion;
   engine: {
     state: "ready" | "warming" | "down" | "off";
     running?: boolean;

@@ -79,6 +79,7 @@ from fullpod_server.history import (
 from fullpod_server.oplog import log_event
 from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
+from fullpod_server.preprocess import provenance
 from fullpod_server.printings import PrintingsCache, resolve_printing_images
 from fullpod_server.sweep import sweep_orphans
 from fullpod_server.tables import TableStore, public_view
@@ -90,6 +91,8 @@ logger = logging.getLogger(__name__)
 DIGEST_HOUR = os.environ.get("FULLPOD_DIGEST_HOUR", "8")
 OPS_INTERVAL_S = float(os.environ.get("FULLPOD_OPS_INTERVAL_S", "5"))
 GIT_SHA = os.environ.get("FULLPOD_GIT_SHA") or "dev"
+# Seeded data never changes while the process runs; read its manifests once.
+DATA_PROVENANCE = provenance()
 # Closed problem reports are kept this long after their last change (0 = forever).
 REPORT_KEEP_DAYS = int(os.environ.get("FULLPOD_REPORT_KEEP_DAYS", "90"))
 # Optional: POST every report state change here (a consumer that wants events, not polling).
@@ -799,7 +802,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             # Deploy drift (docs/deploy-fly.md §8): the commit this build came
             # from (stamped by deploy.sh; "dev" when running from a checkout)
             # and the engine pin, so "is my fix on the box?" has an answer.
-            "version": {"sha": GIT_SHA, "engine_pin": engine_pin()},
+            "version": {"sha": GIT_SHA, "engine_pin": engine_pin(), "data": DATA_PROVENANCE},
         }
 
     async def _await_engine(timeout: float = 150.0) -> None:

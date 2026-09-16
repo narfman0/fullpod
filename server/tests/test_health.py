@@ -469,6 +469,7 @@ def test_admin_health_and_metrics_endpoints(tmp_path, monkeypatch):
         assert isinstance(hh["recent_errors"], list) and "alerts" in hh
         # What is deployed: stamped by the image build, "dev" from a checkout.
         assert hh["version"]["sha"] == "dev" and hh["version"]["engine_pin"]
+        assert set(hh["version"]["data"]) == {"cards", "engine_cards", "flavor_names"}
         assert client.get("/api/status").json()["version"] == hh["version"]
         m = client.get("/api/admin/metrics?days=7").json()
         assert m["games"] == 1 and m["days"][0]["started"] == 1 and m["by_model"] == {}

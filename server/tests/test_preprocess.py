@@ -128,3 +128,14 @@ def test_flavor_names_does_not_refetch_an_existing_file(tmp_path):
     out = tmp_path / "flavor-names.json"
     out.write_text('{"version": 1, "aliases": {}}')
     assert preprocess.flavor_names(out, fetch=boom) == 0
+
+
+def test_provenance_reads_each_manifest_or_none(tmp_path):
+    from fullpod_server.preprocess import _stamp, provenance
+
+    stamped = tmp_path / "cards.sqlite3"
+    stamped.write_bytes(b"")
+    _stamp(stamped, source="scryfall oracle 2026-09-15", rows=31000, generator="card_index")
+    out = provenance({"cards": stamped, "engine_cards": tmp_path / "xmage-cards.txt"})
+    assert out["cards"]["rows"] == 31000 and out["cards"]["source"].startswith("scryfall") and out["cards"]["built_at"]
+    assert out["engine_cards"] is None  # no manifest: built by hand, or before manifests existed
