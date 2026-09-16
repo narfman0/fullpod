@@ -34,6 +34,13 @@ reproducible from the pin.
   previous line, diffed at the source; a spell and the permanent it becomes
   have different stable ids, so same-name leave+arrive pairs into one move).
   The host tails it for continuous boards and motion. Off by default.
+- Golden fixtures regenerated for `types`/`uid`; `buildStateSignature`
+  skips `uid` and golden normalisation pins it. **Rule:** any bridge change
+  that alters the published state (new fields on cards/players/stack)
+  needs `make regen-golden` in the fork — run it *sequentially*; four
+  engines in parallel ran the 32 GB dev box out of memory — and a re-run
+  of a few `-m golden` tests to prove the fixtures are stable across runs.
+  Anything derived from a UUID is per-run and must stay out of them.
 - Triggered-ability naming: `AbilityView` hardcodes its name to the literal
   "Ability" and never sets `displayName`, so every option in a "pick
   triggered ability" prompt arrived identically named and its rule text was
