@@ -383,6 +383,11 @@ def test_personal_access_tokens(tmp_path, monkeypatch):
         assert TestClient(client.app).get("/api/decks", headers=h).status_code == 200
         assert TestClient(client.app).get("/api/decks").status_code == 401
         assert TestClient(client.app).get("/api/decks", headers={"Authorization": "Bearer fp_nope"}).status_code == 401
+        # The game websocket too (client.py plays over it with a token).
+        gid = TestClient(client.app).post("/api/games", json={}, headers=h).json()["game_id"]
+        with TestClient(client.app).websocket_connect(f"/ws/games/{gid}", headers=h) as ws:
+            assert json.loads(ws.receive_text())["type"] in ("event", "hello", "seat")
+        TestClient(client.app).delete(f"/api/games/{gid}", headers=h)
         # A bearer header beats the cookie and a bad one doesn't fall back to it.
         assert client.get("/api/me", headers={"Authorization": "Bearer fp_nope"}).status_code == 401
         assert client.delete(f"/api/auth/tokens/{tid}").status_code == 200

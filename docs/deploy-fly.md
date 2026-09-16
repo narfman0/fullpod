@@ -351,3 +351,21 @@ copied the slim engine checkout (no `.git`) but never `engine/mage-bench.pin`,
 so every game recorded on Fly since the pin existed carried `unknown` — the
 value a resume compares against. The pin is now copied next to the checkout.
 Exactly the class of drift the stamp is for.
+
+## 9. A promotion proves a game starts (2026-09-16)
+
+`deploy-dev.yml` no longer stops at `/healthz`. After the deploy it installs
+the server package and runs `client.py --base https://fullpod-dev.fly.dev
+smoke --turns 3` with `FULLPOD_SMOKE_TOKEN` — an owner access token minted
+on the box (Account sheet) and stored as a repo secret — then prints
+`/api/status.version`. The smoke is a CPU game (no LLM seat, free) played to
+turn 3 over the websocket with the token, aborted afterwards; it shows in
+the owner's History as a "Smoke" game. It covers what health can't: the
+engine booting in the container, a bridge joining, decisions flowing. A
+failing smoke fails the job but the deploy has already happened — the
+signal is "don't trust this box", not a rollback. `setup-flyctl` is pinned
+(`@1.6`), the last moving action in the repo.
+
+Still open from the drift list: a monthly cache-busting build (`fly deploy
+--build-only --no-cache` on a cron) and the oracle bulk's age on
+`/api/status`.

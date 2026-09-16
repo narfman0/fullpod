@@ -57,7 +57,7 @@ links remain the account-creation and reset path.
   the magic-link tokens (`auth` collection, `pat:<hash>`; the record keeps
   a 12-char id, label, created, last_used, revoked). `Authorization:
   Bearer fp_…` is the account wherever the cookie is (the dependency, the
-  middleware and `/api/me` all read it; websockets stay cookie-only); a
+  middleware, `/api/me` and the game/table websockets all read it); a
   bearer header wins over a cookie and a bad one is a plain 401, never a
   fallback. `GET /api/auth/tokens` lists, `DELETE /api/auth/tokens/{id}`
   revokes; the lobby's Account sheet does both. `client.py --token` /

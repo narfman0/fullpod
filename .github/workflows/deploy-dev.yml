@@ -6,10 +6,12 @@
 # the unstable integration branch — that is main's job here).
 #
 # The steps are not reimplemented here: this runs ./deploy.sh dev, the same
-# script a by-hand deploy uses, so the two cannot drift. Needs one secret,
-# FLY_API_TOKEN — a deploy token scoped to the app (`fly tokens create deploy
-# -a fullpod-dev`), never a personal token. Deploys stay dev-only while the
-# "no prod deploy yet" decision holds (TODO.md).
+# script a by-hand deploy uses, so the two cannot drift. Secrets: FLY_API_TOKEN
+# — a deploy token scoped to the app (`fly tokens create deploy -a
+# fullpod-dev`), never a personal token — and FULLPOD_SMOKE_TOKEN, an owner
+# access token minted on the box (Account sheet; docs/soft-launch-auth.md)
+# for the post-deploy smoke game. Deploys stay dev-only while the "no prod
+# deploy yet" decision holds (TODO.md).
 name: Deploy dev
 
 on:
@@ -50,7 +52,7 @@ jobs:
             *) echo "::error::engine pin ${pin:0:12} is not an ancestor of fullpod ($status)"; exit 1 ;;
           esac
 
-      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: superfly/flyctl-actions/setup-flyctl@1.6  # the one moving dependency; keep it pinned
 
       # -y: the checkout is clean, so the dirty-tree prompt has nothing to warn
       # about. deploy.sh polls /healthz and fails the job if it never comes up.
@@ -58,3 +60,23 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: ./deploy.sh dev -y
+
+      # /healthz only proves uvicorn is up. A CPU game to turn 3 proves the
+      # engine boots, a bridge joins, and decisions flow — the thing a deploy
+      # can break without anything going red (docs/deploy-fly.md §9). Free:
+      # no LLM seat. The game is aborted afterwards and shows in the owner's
+      # History as a "Smoke" game.
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - run: uv sync --frozen --no-install-package mage-scripts --python 3.12
+        working-directory: server
+      - name: Smoke game against the box
+        env:
+          FULLPOD_TOKEN: ${{ secrets.FULLPOD_SMOKE_TOKEN }}
+        working-directory: server
+        run: uv run --no-sync python -m fullpod_server.client --base https://fullpod-dev.fly.dev smoke --turns 3 --timeout 480
+
+      - name: What is on the box
+        run: curl -sf https://fullpod-dev.fly.dev/api/status | python3 -c 'import sys,json; v=json.load(sys.stdin)["version"]; print("sha", v["sha"], "engine", v["engine_pin"])'

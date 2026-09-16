@@ -280,13 +280,10 @@ without anything going red. Ranked by how much they'd hurt:
   rot in the engine clone/patch stage would only surface when the cache
   is evicted, at the worst possible moment. A monthly cache-busting
   build (no deploy) would keep it honest.
-- **`superfly/flyctl-actions/setup-flyctl@master` is unpinned** — the
-  one moving dependency in the repo. CI already installed 0.4.104 while
-  the dev box has 0.4.103. Pin it.
-- **CI never touches the engine, so green means "unit tests pass".**
-  Post-deploy `/healthz` only proves uvicorn is up, not that a game
-  starts. `make smoke` already accepts `SMOKE_BASE=https://host`, so the
-  deploy job could run it against the box it just deployed.
+- ~~`setup-flyctl@master` is unpinned~~ — pinned to `@1.6` (2026-09-16).
+- ~~CI never touches the engine.~~ Landed 2026-09-16 (`docs/deploy-fly.md`
+  §9): the deploy job plays a CPU smoke game to turn 3 against the box
+  with an owner token, then prints the deployed version.
 
 ## Code health
 

@@ -1483,7 +1483,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     async def table_socket(ws: WebSocket, code: str) -> None:
         """Live table view for the join page: pushes the public view on every change."""
         t = tables.by_code(code)
-        ident = _identity_from_cookies(ws.cookies)
+        ident = _identity_from_cookies(ws.cookies, ws.headers)
         if t is None or ident is None:
             await ws.close(code=4004, reason="unknown table")
             return
@@ -1516,7 +1516,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         if game is None:
             await ws.close(code=4004, reason="unknown game")
             return
-        ident = _identity_from_cookies(ws.cookies)
+        ident = _identity_from_cookies(ws.cookies, ws.headers)
         if ident is None:
             await ws.close(code=4401, reason="sign in required")
             return
