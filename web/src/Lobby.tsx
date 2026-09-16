@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, promptReport, saveDeck, tables } from "./api";
+import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, promptReport, saveDeck, setPassword, tables } from "./api";
 import type { GameSetup } from "./NewGame";
 import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, TableView, UsageSummary } from "./types";
 
@@ -421,6 +421,13 @@ export function Lobby({
       {me && (
         <div className="account-bar">
           <span>Signed in as {me.email || me.name || me.user_id}{me.role === "owner" ? " · owner" : ""}</span>
+          <button
+            className="link"
+            title={me.has_password ? "Change or clear your password" : "Set a password so signing in doesn't need an email"}
+            onClick={() => promptPassword(!!me.has_password)}
+          >
+            {me.has_password ? "Change password" : "Set password"}
+          </button>
           {me.role === "owner" && onAdmin && <button className="link" onClick={onAdmin}>Admin</button>}
           {onLogout && <button className="link" onClick={onLogout}>Sign out</button>}
         </div>
@@ -435,6 +442,25 @@ export function Lobby({
       )}
     </main>
   );
+}
+
+/** Set / change / clear the password via prompts (same style as promptReport).
+ *  Forgot it? A magic link still signs in; then set a new one here. */
+async function promptPassword(hasPassword: boolean): Promise<void> {
+  const current = hasPassword ? window.prompt("Current password (needed to change or clear it):") : null;
+  if (hasPassword && current === null) return;
+  const next = window.prompt(
+    hasPassword
+      ? "New password (8+ characters; leave empty to remove the password):"
+      : "New password (8+ characters). You can then sign in without the email link:",
+  );
+  if (next === null) return;
+  try {
+    await setPassword(next, current ?? undefined);
+    window.alert(next ? "Password set. The email link keeps working too (it's also the reset path)." : "Password removed — sign-in is back to email links only.");
+  } catch (e) {
+    window.alert(`Couldn't update the password: ${String(e)}`);
+  }
 }
 
 // createGame is used by App; re-export to keep imports in one place.

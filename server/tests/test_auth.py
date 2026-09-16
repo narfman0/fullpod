@@ -302,3 +302,62 @@ def test_resend_sender_sends_user_agent_and_surfaces_error_body(monkeypatch):
     with pytest.raises(RuntimeError, match="HTTP 403.*1010"):
         sender.send("a@example.com", "https://x/auth/verify?token=t")
     assert seen["ua"].startswith("fullpod-server/")
+
+
+def test_password_hash_round_trip(secret_env):
+    from fullpod_server.auth import check_password, hash_password
+
+    stored = hash_password("hunter2hunter2")
+    assert stored.startswith("scrypt$")
+    assert check_password("hunter2hunter2", stored)
+    assert not check_password("wrong-password", stored)
+    assert not check_password("", stored)
+    assert not check_password("hunter2hunter2", None)
+    assert not check_password("hunter2hunter2", "garbage")
+    # Same password, different salt -> different hash.
+    assert hash_password("hunter2hunter2") != stored
+
+
+def test_password_signin_set_change_and_clear(client):
+    # No password yet: password sign-in fails uniformly.
+    r = client.post("/api/auth/password", json={"email": "friend@example.com", "password": "irrelevant"})
+    assert r.status_code == 401
+
+    # Sign in with a magic link (the account-creation path), set a password.
+    _login(client, "friend@example.com")
+    assert client.get("/api/me").json()["has_password"] is False
+    assert client.post("/api/me/password", json={"password": "short"}).status_code == 400
+    assert client.post("/api/me/password", json={"password": "long-enough-pw"}).json()["has_password"]
+    assert client.get("/api/me").json()["has_password"] is True
+
+    # Password sign-in works from a clean jar; wrong password doesn't.
+    client.cookies.clear()
+    assert (
+        client.post("/api/auth/password", json={"email": "friend@example.com", "password": "nope-nope"}).status_code
+        == 401
+    )
+    r = client.post("/api/auth/password", json={"email": "friend@example.com", "password": "long-enough-pw"})
+    assert r.status_code == 200 and "fp_session" in client.cookies
+    assert client.get("/api/me").json()["email"] == "friend@example.com"
+
+    # Changing or clearing requires the current password.
+    assert client.post("/api/me/password", json={"password": "another-long-pw"}).status_code == 403
+    assert (
+        client.post("/api/me/password", json={"password": "another-long-pw", "current": "long-enough-pw"}).status_code
+        == 200
+    )
+    assert not client.post("/api/me/password", json={"password": "", "current": "another-long-pw"}).json()[
+        "has_password"
+    ]
+    client.cookies.clear()
+    assert (
+        client.post(
+            "/api/auth/password", json={"email": "friend@example.com", "password": "another-long-pw"}
+        ).status_code
+        == 401
+    )
+
+    # The hash never leaves the server: not in /api/me, not in the admin table.
+    _login(client, "owner@example.com")
+    assert "password" not in client.get("/api/me").json()
+    assert all("password" not in u for u in client.get("/api/admin/users").json()["users"])

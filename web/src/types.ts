@@ -276,6 +276,7 @@ export interface Me {
   budget: null | { daily_usd: number | null; monthly_usd: number | null; today_usd: number; month_usd: number };
   plan: "free" | "pro" | "owner";
   llm_allowed: boolean;
+  has_password?: boolean;
 }
 
 export interface AdminUser {

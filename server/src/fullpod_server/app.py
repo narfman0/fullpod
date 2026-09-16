@@ -28,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from fullpod_server import oplog
 from fullpod_server.auth import (
     OWNER_ID,
+    PASSWORD_MIN,
     SESSION_COOKIE,
     SESSION_DAYS,
     Allowlist,
@@ -35,6 +36,7 @@ from fullpod_server.auth import (
     MagicLinks,
     PasteSender,
     UserStore,
+    check_password,
     make_cookie,
     owner_email,
     read_cookie,
@@ -343,6 +345,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             "budget": None if ident.is_owner else {"daily_usd": daily, "monthly_usd": monthly, **spend},
             "plan": "owner" if ident.is_owner else ident.plan,
             "llm_allowed": _llm_allowed(ident),
+            "has_password": bool((users.get(ident.user_id) or {}).get("password")),
         }
         return JSONResponse(body)
 
@@ -373,6 +376,39 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         resp = RedirectResponse("/", status_code=302)
         _set_cookie(resp, SESSION_COOKIE, make_cookie(user["user_id"]), request, SESSION_DAYS)
         return resp
+
+    @app.post("/api/auth/password")
+    async def auth_password(payload: dict, request: Request) -> Response:
+        """Password sign-in — additive to magic links (which remain the
+        account-creation and forgot-password path). Uniform 401 whether the
+        email is unknown or the password wrong; rate-limited like links."""
+        ip = request.client.host if request.client else "?"
+        email = str(payload.get("email") or "").strip().lower()
+        password = str(payload.get("password") or "")
+        if links.limited(f"pw:{email}", 10, 15 * 60) or links.limited(f"pwip:{ip}", 30, 3600):
+            raise HTTPException(429, "too many attempts — wait a bit or use a sign-in link")
+        user = await asyncio.to_thread(users.by_email, email)
+        if user is None or not await asyncio.to_thread(check_password, password, user.get("password")):
+            raise HTTPException(401, "wrong email or password")
+        users.touch(user["user_id"])
+        resp = JSONResponse({"ok": True, "signed_in": True})
+        _set_cookie(resp, SESSION_COOKIE, make_cookie(user["user_id"]), request, SESSION_DAYS)
+        return resp
+
+    @app.post("/api/me/password")
+    async def set_password(payload: dict, ident: Identity = Depends(identity)) -> JSONResponse:
+        """Set, change, or clear ("" ) the signed-in user's password. Changing
+        or clearing an existing one requires `current` (a session cookie alone
+        shouldn't be enough to lock the account's owner out). Forgot it? A
+        magic link signs in without it; then set a new one here."""
+        new_password = str(payload.get("password") or "")
+        existing = (users.get(ident.user_id) or {}).get("password")
+        if existing and not check_password(str(payload.get("current") or ""), existing):
+            raise HTTPException(403, "current password is wrong")
+        if new_password and len(new_password) < PASSWORD_MIN:
+            raise HTTPException(400, f"password must be at least {PASSWORD_MIN} characters")
+        users.set_password(ident.user_id, new_password or None)
+        return JSONResponse({"ok": True, "has_password": bool(new_password)})
 
     @app.post("/api/auth/logout")
     async def auth_logout() -> Response:
@@ -430,7 +466,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         spend = (await asyncio.to_thread(ledger().summary))["by_user"] if llm_enabled() else {}
         rows = [
             {
-                **u,
+                **{k: v for k, v in u.items() if k != "password"},
                 "plan": u.get("plan") or ("pro" if u.get("role") == "owner" else "free"),
                 "total_usd": spend.get(u["user_id"], 0.0),
                 **ledger().user_summary(u["user_id"]),
@@ -669,6 +705,8 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             _own_deck(str(payload["deck_id"]), ident)  # can't overwrite someone else's
         if "paste" in payload:
             deck = parse_decklist(payload["paste"], name=payload.get("name", "Imported deck"))
+            if payload.get("deck_id"):
+                deck.deck_id = str(payload["deck_id"])  # re-import updates in place
             await asyncio.to_thread(canonicalize, deck, cards)
             await asyncio.to_thread(_fill_printing_images, deck)
         else:

@@ -69,6 +69,20 @@ export async function requestLink(email: string): Promise<{ ok: boolean; sent?: 
   return jsonOrThrow(await fetch("/api/auth/request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }));
 }
 
+/** Password sign-in (additive; magic links remain account creation + reset). */
+export async function signInPassword(email: string, password: string): Promise<void> {
+  await jsonOrThrow(
+    await fetch("/api/auth/password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) }),
+  );
+}
+
+/** Set/change ("" clears) the signed-in user's password; `current` required when one exists. */
+export async function setPassword(password: string, current?: string): Promise<void> {
+  await jsonOrThrow(
+    await fetch("/api/me/password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password, current }) }),
+  );
+}
+
 export async function logout(): Promise<void> {
   await fetch("/api/auth/logout", { method: "POST" });
 }

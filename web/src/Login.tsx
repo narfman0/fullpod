@@ -1,23 +1,38 @@
 import { useState } from "react";
-import { requestLink } from "./api";
+import { requestLink, signInPassword } from "./api";
 
-/** Magic-link sign-in. The server never says whether an email is allowed;
- * the paste-link sender means the host hands the link over out of band.
- * With the `open_signin` feature flag (Admin page) the same form creates the
- * account and signs in at once — no link. */
+/** Sign-in: email + optional password. A filled password signs in directly
+ * (set one from the account bar after your first magic-link sign-in);
+ * left empty, the button emails a magic link — which is also the
+ * forgot-password path. The server never says whether an email is allowed.
+ * With the `open_signin` feature flag (Admin page) the email alone creates
+ * the account and signs in at once — no link. */
 export function Login({ error, open }: { error?: string | null; open?: boolean }) {
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   const [how, setHow] = useState<string | undefined>();
+  const [pwError, setPwError] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) return;
     setState("sending");
+    setPwError(null);
+    if (password) {
+      try {
+        await signInPassword(email.trim(), password);
+        window.location.assign("/"); // cookie is set; reload so the app fetches /api/me
+      } catch (err) {
+        setState("idle");
+        setPwError(String(err).includes("429") ? "Too many attempts — wait a bit or use a sign-in link." : "Wrong email or password.");
+      }
+      return;
+    }
     try {
       const r = await requestLink(email.trim());
       if (r.signed_in) {
-        window.location.assign("/"); // cookie is set; reload so the app fetches /api/me
+        window.location.assign("/");
         return;
       }
       setHow(r.sent);
@@ -37,9 +52,25 @@ export function Login({ error, open }: { error?: string | null; open?: boolean }
       {state !== "sent" ? (
         <form className="login-form" onSubmit={submit}>
           <input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+          {!open && (
+            <input
+              type="password"
+              autoComplete="current-password"
+              placeholder="Password (blank → email me a link)"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
           <button className="primary" disabled={state === "sending" || !email.trim()}>
-            {state === "sending" ? (open ? "Signing in…" : "Sending…") : open ? "Sign in" : "Send me a sign-in link"}
+            {state === "sending"
+              ? open || password
+                ? "Signing in…"
+                : "Sending…"
+              : open || password
+                ? "Sign in"
+                : "Send me a sign-in link"}
           </button>
+          {pwError && <span className="gen-error">{pwError}</span>}
           {state === "failed" && <span className="gen-error">Couldn't reach the server. Try again.</span>}
         </form>
       ) : (

@@ -180,11 +180,52 @@ class UserStore:
         self.store.put(USERS, user_id, user)
         return user
 
+    def set_password(self, user_id: str, password: str | None) -> dict | None:
+        """Set (or clear, with None) the user's password hash."""
+        user = self.get(user_id)
+        if user is None:
+            return None
+        if password:
+            user["password"] = hash_password(password)
+        else:
+            user.pop("password", None)
+        self.store.put(USERS, user_id, user)
+        return user
+
     def touch(self, user_id: str) -> None:
         user = self.get(user_id)
         if user and time.time() - float(user.get("last_seen") or 0) > 600:
             user["last_seen"] = time.time()
             self.store.put(USERS, user_id, user)
+
+
+# ---------- passwords ----------
+#
+# Optional, additive: magic links stay the account-creation and reset path
+# (a "forgot password" IS a magic link), a password just skips the inbox on
+# sign-in. Stdlib only, like the rest of auth: scrypt (memory-hard) with a
+# per-user salt, stored on the user row as "scrypt$<salt>$<hash>".
+
+PASSWORD_MIN = 8
+
+
+def hash_password(password: str, salt: bytes | None = None) -> str:
+    salt = salt if salt is not None else secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def check_password(password: str, stored: str | None) -> bool:
+    if not stored or not password:
+        return False
+    try:
+        algo, salt_hex, digest_hex = stored.split("$")
+        if algo != "scrypt":
+            return False
+        digest = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt_hex), n=2**14, r=8, p=1, dklen=32)
+        return hmac.compare_digest(digest.hex(), digest_hex)
+    except ValueError:
+        return False
 
 
 # ---------- allowlist ----------
@@ -237,6 +278,10 @@ class MagicLinks:
                 return True
             hits.append(now)
             return False
+
+    def limited(self, key: str, limit: int, window: float) -> bool:
+        """Public face of the rate limiter (password sign-in shares it)."""
+        return self._limited(key, limit, window)
 
     def request(self, email: str, ip: str, public_url: str, allowlist: Allowlist) -> dict:
         """Always returns ok (no account enumeration); side effects only for allowlisted mail."""

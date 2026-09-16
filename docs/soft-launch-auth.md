@@ -1,9 +1,11 @@
 # Private soft launch: accounts, magic links, allowlist, per-user budgets (design, 2026-09-15)
 
 Goal: a hosted Full Pod that only invited people can use, with every game
-and dollar attributed to a person. No passwords, no OAuth, no new
-dependencies beyond what is in the venv (stdlib `hmac`/`secrets` sign the
-cookies; `httpx` sends email through Resend's HTTP API when enabled).
+and dollar attributed to a person. No OAuth, no new dependencies beyond
+what is in the venv (stdlib `hmac`/`secrets` sign the cookies; `httpx`
+sends email through Resend's HTTP API when enabled). Originally
+magic-link-only; optional passwords were added 2026-09-15 (below) —
+links remain the account-creation and reset path.
 
 ## Identity model
 
@@ -39,6 +41,16 @@ cookies; `httpx` sends email through Resend's HTTP API when enabled).
 - `GET /api/me` → `{user_id, email, name, role, budget: {today_usd, cap}}`
   or `401`. `POST /api/me {name}` renames (replaces the lobby name field).
 - `POST /api/auth/logout` clears the cookie.
+- Passwords (2026-09-15, owner request: "why am I checking email"):
+  optional and additive — `POST /api/me/password {password, current?}`
+  sets/changes/clears one (signed-in; `current` required when one exists;
+  min 8 chars), then `POST /api/auth/password {email, password}` signs in
+  without touching the inbox (uniform 401, rate-limited 10/email/15min +
+  30/IP/hr). Stored as `scrypt$<salt>$<hash>` on the user row (stdlib
+  scrypt, n=2^14 r=8 p=1; never serialized to any API response). Forgot it
+  = the magic link, which still signs in; there is no separate reset flow.
+  The login form's password field is optional — blank falls back to
+  "email me a link".
 - Owner-only: `GET/POST/DELETE /api/admin/allowlist`, `GET
   /api/admin/pending-links` (the paste-link sender lists unsent links),
   `GET /api/admin/users` (per-user spend table from the ledger),

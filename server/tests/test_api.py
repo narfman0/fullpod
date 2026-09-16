@@ -110,6 +110,17 @@ def test_deck_crud_and_validation(client):
     assert client.get(f"/api/decks/{deck_id}").status_code == 404
 
 
+def test_paste_with_deck_id_updates_in_place(client):
+    # Re-importing a paste with deck_id must update that deck, not mint a new
+    # one (found 2026-09-15: parse_decklist's fresh id silently won).
+    deck_id = client.post("/api/decks", json={"paste": "1 Sol Ring", "name": "Old name"}).json()["deck_id"]
+    body = client.post("/api/decks", json={"deck_id": deck_id, "paste": "1 Lightning Bolt", "name": "New name"}).json()
+    assert body["deck_id"] == deck_id
+    listing = client.get("/api/decks").json()["decks"]
+    assert [d["name"] for d in listing if d["deck_id"] == deck_id] == ["New name"]
+    assert sum(1 for d in listing if d["name"] in ("Old name", "New name")) == 1
+
+
 def test_deck_save_structured(client):
     r = client.post(
         "/api/decks",
