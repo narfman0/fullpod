@@ -217,6 +217,9 @@ class FullPod:
     async def table(self, code: str) -> dict:
         return await self._json("GET", f"/api/tables/{code}")
 
+    async def join_table(self, code: str, name: str = "") -> dict:
+        return await self._json("POST", f"/api/tables/{code}/join", json={"name": name})
+
     async def add_ai(self, code: str, cpu: bool = True, deck: dict | None = None) -> dict:
         return await self._json("POST", f"/api/tables/{code}/ai", json={"cpu": cpu, "deck": deck})
 
@@ -369,6 +372,80 @@ async def smoke(
         return r
 
 
+async def pod(
+    base_url: str,
+    host_token: str,
+    guest_tokens: list[str],
+    *,
+    turns: int = 3,
+    timeout: float = 300.0,
+    cpu_seats: int = 0,
+    host_cookie: str | None = None,
+) -> list[PlayResult]:
+    """End to end multiplayer (docs/multiplayer-pods.md): one account hosts a
+    table, the others join by its code, everyone picks a random precon and
+    readies up, the host starts, and every seat plays its own websocket to
+    turn `turns` with no `error` events. Raises on any seat failing."""
+    guests = [FullPod(base_url, token=t) for t in guest_tokens]
+    async with FullPod(base_url, token=host_token, cookie=host_cookie) as host:
+        for g in guests:
+            await g.__aenter__()
+        try:
+            names = [(await host.me()).get("name") or "Host"] + [
+                (await g.me()).get("name") or f"Guest {i}" for i, g in enumerate(guests, 2)
+            ]
+            s = await host.wait_engine(timeout)
+            print(f"engine {s['engine']}; pod of {1 + len(guests)} humans + {cpu_seats} CPU", file=sys.stderr)
+            t = await host.host_table(names[0], 1 + len(guests) + cpu_seats)
+            code = t["code"]
+            for g, name in zip(guests, names[1:], strict=True):
+                v = await g.join_table(code, name)
+                assert any(seat.get("you") for seat in v["seats"]), f"{name} did not get a seat: {v}"
+            for _ in range(cpu_seats):
+                await host.add_ai(code, cpu=True)
+            for p in (host, *guests):
+                await p.set_seat(code, {"kind": "random"})
+                await p.ready(code, True)
+            t0 = time.monotonic()
+            game_id = await host.start_table(code)
+            print(f"table {code} → game {game_id} started in {time.monotonic() - t0:.1f}s", file=sys.stderr)
+            try:
+                results = await asyncio.gather(
+                    *(p.play(game_id, PLAY_LANDS, until_turn=turns, timeout=timeout) for p in (host, *guests))
+                )
+            finally:
+                with contextlib.suppress(Exception):
+                    await host.leave(game_id)
+            for name, r in zip(names, results, strict=True):
+                print(
+                    f"{name} ({r.my_seat}): turn {r.stopped_at_turn} after {r.seconds:.1f}s; {r.decisions} decisions; "
+                    f"{len(r.events)} events; {len(r.errors)} errors",
+                    file=sys.stderr,
+                )
+            bad = [
+                (n, r)
+                for n, r in zip(names, results, strict=True)
+                if r.errors or (not r.finished and r.stopped_at_turn < turns)
+            ]
+            if bad:
+                raise FullPodError(
+                    "; ".join(
+                        f"{n}: "
+                        + (
+                            "; ".join(str(e["data"].get("message")) for e in r.errors)
+                            or f"stopped at turn {r.stopped_at_turn}"
+                        )
+                        for n, r in bad
+                    )
+                )
+            seats = {r.my_seat for r in results}
+            assert len(seats) == len(results), f"seats not distinct: {seats}"
+            return results
+        finally:
+            for g in guests:
+                await g.__aexit__(None, None, None)
+
+
 @contextlib.asynccontextmanager
 async def spawned_server(port: int | None = None):
     """A server subprocess on a free port for the length of the block (the
@@ -430,6 +507,17 @@ def main(argv: list[str] | None = None) -> int:
     sm.add_argument("--timeout", type=float, default=240)
     sm.add_argument("--table", action="store_true", help="host a table and seat a CPU instead of POST /api/games")
     sm.add_argument("--spawn", action="store_true", help="start a server on a free port for the run (make smoke)")
+    pd = sub.add_parser("pod", help="host a table, guests join by code, everyone plays to turn N (multiplayer smoke)")
+    pd.add_argument(
+        "--guest-token",
+        action="append",
+        default=[],
+        help="a guest account's token (repeat for more seats); or FULLPOD_GUEST_TOKENS, comma-separated",
+    )
+    pd.add_argument("--cpu", type=int, default=0, help="CPU seats to add")
+    pd.add_argument("--turns", type=int, default=3)
+    pd.add_argument("--timeout", type=float, default=300)
+    pd.add_argument("--spawn", action="store_true", help="start a server on a free port for the run")
     pl = sub.add_parser("play", help="create a game (or join --game) and play it with a policy")
     pl.add_argument("--game", help="an existing game id to (re)join")
     pl.add_argument("--config", default='{"opponents":[{"cpu":true}]}', help="POST /api/games body (JSON)")
@@ -451,6 +539,35 @@ def main(argv: list[str] | None = None) -> int:
         cookie = local_owner_cookie()
 
     async def run() -> int:
+        if args.cmd == "pod":
+            guest_tokens = list(args.guest_token) or [
+                t for t in os.environ.get("FULLPOD_GUEST_TOKENS", "").split(",") if t.strip()
+            ]
+            if not guest_tokens:
+                raise SystemExit("pod needs at least one --guest-token (or FULLPOD_GUEST_TOKENS)")
+            if args.spawn:
+                async with spawned_server() as base:
+                    await pod(
+                        base,
+                        token or "",
+                        guest_tokens,
+                        turns=args.turns,
+                        timeout=args.timeout,
+                        cpu_seats=args.cpu,
+                        host_cookie=cookie,
+                    )
+            else:
+                await pod(
+                    args.base,
+                    token or "",
+                    guest_tokens,
+                    turns=args.turns,
+                    timeout=args.timeout,
+                    cpu_seats=args.cpu,
+                    host_cookie=cookie,
+                )
+            print("pod: OK", file=sys.stderr)
+            return 0
         if args.cmd == "smoke":
             if args.spawn:
                 async with spawned_server() as base:

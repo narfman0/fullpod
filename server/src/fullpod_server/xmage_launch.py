@@ -611,6 +611,20 @@ class WarmPool:
         for _ in range(self.ai_size):
             self._track(self._fill_ai_bridge())
 
+    def reserve_bridges(self, n: int) -> int:
+        """A table with `n` human seats is forming: have that many idle human
+        bridges ready so the start doesn't pay a cold JVM boot per guest.
+        Counts bridges idle or already spawning; returns how many it started."""
+        idle = sum(1 for b in self.bridges if b.alive)
+        pending = sum(1 for t in self._tasks if t.get_name() == "fill-bridge" and not t.done())
+        started = 0
+        while idle + pending + started < n:
+            self._track(self._fill_bridge()).set_name("fill-bridge")
+            started += 1
+        if started:
+            log_event(logger, "pool.reserve", bridges=n, spawned=started)
+        return started
+
     @property
     def ready(self) -> bool:
         """A game can start without waiting on a spawn."""

@@ -687,12 +687,15 @@ class XMageGame:
             await self._spawn("human-bridge", bridge_cmd, MAGE_ROOT / "Mage.Client.Bridge", env)
             await wait_port(host, mcp_port, 240)
             self.bridge = BridgeClient(mcp_port)
+        await self.stream.append("engine.message", {"text": f"{plan.human_label} seated"})
         for h, jt in zip(plan.guest_seats, guest_joins, strict=True):
+            await self.stream.append("engine.message", {"text": f"Seating {h.label}…"})
             joined = await jt
             if h.warm_bridge is not None:
                 assert (joined or {}).get("joined"), f"guest bridge {h.seat} failed to join: {joined}"
                 h.bridge = BridgeClient(h.warm_bridge.mcp_port)  # type: ignore[attr-defined]
                 h.state_path = self._adopt_state_log(h.warm_bridge.state_path, f"guest-bridge-{h.seat}-state.jsonl")  # type: ignore[attr-defined]
+            await self.stream.append("engine.message", {"text": f"{h.label} seated"})
         self.human_seats = [
             HumanSeat(
                 seat=HUMAN_SEAT,

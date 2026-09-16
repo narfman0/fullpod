@@ -38,7 +38,10 @@ def _table_or_404(svc: Services, code: str) -> dict:
     return t
 
 
-def _view(t: dict, ident: Identity) -> JSONResponse:
+def _view(t: dict, ident: Identity, svc: Services | None = None) -> JSONResponse:
+    if svc is not None:
+        # Every human seat at the table will need a bridge at the start.
+        svc.reserve_bridges(sum(1 for s in t["seats"] if s["kind"] == "human"))
     return JSONResponse(public_view(t, person(ident)))
 
 
@@ -89,7 +92,7 @@ async def my_tables(ident: Ident, svc: Svc) -> JSONResponse:
 async def create_table(ident: Ident, svc: Svc, body: TableCreate | None = None) -> JSONResponse:
     body = body or TableCreate()
     name = (body.name or ident.name or "Host")[:24]
-    return _view(svc.tables.create(person(ident), name, body.seats or 2), ident)
+    return _view(svc.tables.create(person(ident), name, body.seats or 2), ident, svc)
 
 
 @router.get("/api/tables/{code}")
@@ -114,7 +117,7 @@ async def table_qr(code: str, request: Request, _: Ident, svc: Svc) -> Response:
 @router.post("/api/tables/{code}/join")
 async def join_table(code: str, ident: Ident, svc: Svc, body: TableJoin | None = None) -> JSONResponse:
     name = ((body or TableJoin()).name or ident.name or "")[:24]
-    return _view(_mutate(svc.tables.join, _table_or_404(svc, code), person(ident), name), ident)
+    return _view(_mutate(svc.tables.join, _table_or_404(svc, code), person(ident), name), ident, svc)
 
 
 @router.post("/api/tables/{code}/leave")
