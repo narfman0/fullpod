@@ -55,6 +55,56 @@ spells, and any hidden zone.
   hexproof") can link its names too.
 - Check the replay/spectator paths get it as well, as the log links did.
 
+## Lay the battlefield out in rows by type
+
+Requested 2026-09-16: creatures on top, artifacts and enchantments in the
+middle, lands at the bottom — how a real board is arranged — instead of one
+undifferentiated block.
+
+Today every battlefield is a single flat `CardRow` (`Board.tsx`), and the
+bridge hands it over **sorted alphabetically by name**
+(`BridgeGameStateBuilder`), so a 20-permanent board is a wall of cards in an
+order that means nothing to a player.
+
+**The blocker is that the client doesn't know what anything is.**
+`BoardCard` has no type field and `permInfo` never sends one — even though
+the bridge already calls `perm.isCreature()` and `perm.isPlaneswalker()`
+internally (to decide whether to send power/toughness and loyalty) and
+already sends `is_land` for cards in *hand* via `buildCardInfoMap`. So the
+fix is a small fork change: send the card types on battlefield permanents
+too, and close that asymmetry.
+
+- **Don't group from the card cache instead.** `cards.get(name)?.type_line`
+  is the *printed* type, is lazily fetched (so rows would reshuffle as
+  requests land), and is wrong exactly when it matters — an animated land,
+  Opalescence, Lignify. The engine's view is authoritative, the same
+  posture as "current rules beat printed text" in the card sheet.
+- **Row order and what goes where**: creatures (top), then
+  artifacts/enchantments, then lands (bottom). Planeswalkers need a
+  decision — own row or with creatures. Empty rows collapse rather than
+  leaving a gap. A permanent with several types (an artifact creature) goes
+  in the first matching row, not both.
+- **Which end is "bottom" for an opponent?** Your board sits at the bottom
+  of the screen, so lands-at-the-bottom puts them nearest you, which is
+  right. Ring seats are at the top, where the same rule puts their lands
+  furthest from them and adjacent to the middle of the table. Decide
+  whether opponent tiles mirror the order; paper boards do, because each
+  player's lands sit closest to that player.
+- **Tuck attachments with their host** rather than leaving equipment and
+  auras loose in the artifact/enchantment row — `attached_to` /
+  `attachments` already carry the relationship, and "attachments are a
+  badge, not a tucked mini card behind the host" is already a known gap in
+  `docs/board-ui.md`. The two want doing together; grouping by type without
+  this actively separates an Aura from the creature it is on.
+- **Ring tiles may not want rows.** They cap at 12 thumbs with "+N" and are
+  ~52 px tall; three rows there could be worse than one. Decide whether
+  mini tiles group, stay flat, or just sort by the same key without
+  breaking rows.
+- **Keep the order stable.** These cards are tap targets during decisions;
+  if a permanent moves between rows or shuffles within one on every board
+  update, people mis-tap. Sort within a row by a stable key (the bridge's
+  name sort is at least stable) and never reorder on tap/untap.
+
 ## Animations: optional, fast, Arena-like — and switchable off
 
 Requested 2026-09-16: motion that makes the board feel alive the way Arena
