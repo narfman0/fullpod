@@ -6,42 +6,44 @@ async function jsonOrThrow(res: Response) {
   return res.json();
 }
 
-export async function searchCards(q: string): Promise<Card[]> {
-  if (!q.trim()) return [];
-  const body = await jsonOrThrow(await fetch(`/api/cards/search?q=${encodeURIComponent(q)}`));
-  return body.cards;
+/** One place for method/headers/body: every call below is `get`, `post`, `patch` or `del`. */
+const get = <T,>(url: string): Promise<T> => fetch(url).then(jsonOrThrow);
+const post = <T,>(url: string, body?: unknown): Promise<T> =>
+  fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }).then(jsonOrThrow);
+const patch = <T,>(url: string, body: unknown): Promise<T> =>
+  fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(jsonOrThrow);
+const del = <T,>(url: string): Promise<T> => fetch(url, { method: "DELETE" }).then(jsonOrThrow);
+const q = encodeURIComponent;
+
+export async function searchCards(text: string): Promise<Card[]> {
+  if (!text.trim()) return [];
+  return (await get<{ cards: Card[] }>(`/api/cards/search?q=${q(text)}`)).cards;
 }
 
 /** Exact-name lookup (the board only knows card names). */
 export async function getCardByName(name: string): Promise<Card> {
-  return jsonOrThrow(await fetch(`/api/cards/by-name/${encodeURIComponent(name)}`));
+  return get(`/api/cards/by-name/${q(name)}`);
 }
 
 /** All printings of a card (lazily fetched from Scryfall server-side, cached). */
 export async function getPrintings(oracleId: string): Promise<Printing[]> {
-  return (await jsonOrThrow(await fetch(`/api/cards/${encodeURIComponent(oracleId)}/printings`))).printings;
+  return (await get<{ printings: Printing[] }>(`/api/cards/${q(oracleId)}/printings`)).printings;
 }
 
 export async function listDecks(): Promise<DeckSummary[]> {
-  return (await jsonOrThrow(await fetch("/api/decks"))).decks;
+  return (await get<{ decks: DeckSummary[] }>("/api/decks")).decks;
 }
 
 export async function getDeck(deckId: string): Promise<Deck> {
-  return jsonOrThrow(await fetch(`/api/decks/${deckId}`));
+  return get(`/api/decks/${deckId}`);
 }
 
 export async function saveDeck(payload: Partial<Deck> & { paste?: string }): Promise<Deck> {
-  return jsonOrThrow(
-    await fetch("/api/decks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }),
-  );
+  return post("/api/decks", payload);
 }
 
 export async function parseDeckText(text: string): Promise<{ mainboard: DeckCard[]; commanders: string[]; unknown: string[] }> {
-  return jsonOrThrow(await fetch("/api/decks/parse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }));
+  return post("/api/decks/parse", { text });
 }
 
 export async function deleteDeck(deckId: string): Promise<void> {
@@ -49,7 +51,7 @@ export async function deleteDeck(deckId: string): Promise<void> {
 }
 
 export async function listGames(limit = 20): Promise<GameSummary[]> {
-  return (await jsonOrThrow(await fetch(`/api/games?limit=${limit}`))).games;
+  return (await get<{ games: GameSummary[] }>(`/api/games?limit=${limit}`)).games;
 }
 
 export class AuthRequired extends Error {}
@@ -61,26 +63,22 @@ export async function getMe(): Promise<Me | null> {
 }
 
 export async function renameMe(name: string): Promise<void> {
-  await jsonOrThrow(await fetch("/api/me", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }));
+  await post("/api/me", { name });
 }
 
 /** Magic-link request; with the open_signin flag the server signs the browser in directly (`signed_in`). */
 export async function requestLink(email: string): Promise<{ ok: boolean; sent?: string; limited?: boolean; signed_in?: boolean }> {
-  return jsonOrThrow(await fetch("/api/auth/request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }));
+  return post("/api/auth/request", { email });
 }
 
 /** Password sign-in (additive; magic links remain account creation + reset). */
 export async function signInPassword(email: string, password: string): Promise<void> {
-  await jsonOrThrow(
-    await fetch("/api/auth/password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) }),
-  );
+  await post("/api/auth/password", { email, password });
 }
 
 /** Set/change ("" clears) the signed-in user's password; `current` required when one exists. */
 export async function setPassword(password: string, current?: string): Promise<void> {
-  await jsonOrThrow(
-    await fetch("/api/me/password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password, current }) }),
-  );
+  await post("/api/me/password", { password, current });
 }
 
 export async function logout(): Promise<void> {
@@ -88,26 +86,26 @@ export async function logout(): Promise<void> {
 }
 
 export const admin = {
-  flags: async (): Promise<FeatureFlag[]> => (await jsonOrThrow(await fetch("/api/admin/flags"))).flags,
+  flags: async (): Promise<FeatureFlag[]> => (await get<{ flags: FeatureFlag[] }>("/api/admin/flags")).flags,
   setFlag: async (key: string, enabled: boolean): Promise<FeatureFlag> =>
-    jsonOrThrow(await fetch(`/api/admin/flags/${encodeURIComponent(key)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) })),
-  allowlist: async (): Promise<string[]> => (await jsonOrThrow(await fetch("/api/admin/allowlist"))).emails,
+    post(`/api/admin/flags/${q(key)}`, { enabled }),
+  allowlist: async (): Promise<string[]> => (await get<{ emails: string[] }>("/api/admin/allowlist")).emails,
   allow: async (email: string): Promise<string[]> =>
-    (await jsonOrThrow(await fetch("/api/admin/allowlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }))).emails,
-  disallow: async (email: string): Promise<string[]> => (await jsonOrThrow(await fetch(`/api/admin/allowlist/${encodeURIComponent(email)}`, { method: "DELETE" }))).emails,
-  pending: async (): Promise<{ links: { email: string; link: string; ts: number }[]; sender: string }> => jsonOrThrow(await fetch("/api/admin/pending-links")),
-  users: async (): Promise<AdminUser[]> => (await jsonOrThrow(await fetch("/api/admin/users"))).users,
-  requests: async (): Promise<{ email: string; ip: string; ts: number }[]> => (await jsonOrThrow(await fetch("/api/admin/requests"))).requests,
+    (await post<{ emails: string[] }>("/api/admin/allowlist", { email })).emails,
+  disallow: async (email: string): Promise<string[]> => (await del<{ emails: string[] }>(`/api/admin/allowlist/${q(email)}`)).emails,
+  pending: async (): Promise<{ links: { email: string; link: string; ts: number }[]; sender: string }> => get("/api/admin/pending-links"),
+  users: async (): Promise<AdminUser[]> => (await get<{ users: AdminUser[] }>("/api/admin/users")).users,
+  requests: async (): Promise<{ email: string; ip: string; ts: number }[]> => (await get<{ requests: { email: string; ip: string; ts: number }[] }>("/api/admin/requests")).requests,
   setPlan: async (userId: string, plan: string): Promise<void> => {
-    await jsonOrThrow(await fetch(`/api/admin/users/${encodeURIComponent(userId)}/plan`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan }) }));
+    await post(`/api/admin/users/${q(userId)}/plan`, { plan });
   },
   // Health (docs/app-health.md)
-  health: async (): Promise<HealthView> => jsonOrThrow(await fetch("/api/admin/health")),
-  metrics: async (days = 14): Promise<MetricsView> => jsonOrThrow(await fetch(`/api/admin/metrics?days=${days}`)),
-  alerts: async (): Promise<OwnerAlert[]> => (await jsonOrThrow(await fetch("/api/admin/alerts"))).alerts,
-  reports: async (): Promise<ProblemReport[]> => (await jsonOrThrow(await fetch("/api/admin/reports"))).reports,
+  health: async (): Promise<HealthView> => get("/api/admin/health"),
+  metrics: async (days = 14): Promise<MetricsView> => get(`/api/admin/metrics?days=${days}`),
+  alerts: async (): Promise<OwnerAlert[]> => (await get<{ alerts: OwnerAlert[] }>("/api/admin/alerts")).alerts,
+  reports: async (): Promise<ProblemReport[]> => (await get<{ reports: ProblemReport[] }>("/api/admin/reports")).reports,
   report: async (reportId: string): Promise<ProblemReport & { events: unknown[]; pending: unknown[]; provenance: unknown; console: string[] }> =>
-    jsonOrThrow(await fetch(`/api/admin/reports/${encodeURIComponent(reportId)}`)),
+    get(`/api/admin/reports/${q(reportId)}`),
 };
 
 /** "Report a problem" / an idea (report.tsx): the server adds the events window,
@@ -127,53 +125,45 @@ export interface ReportPayload {
 }
 /** The report lifecycle (docs/app-health.md "queue"): the reporter's side and the owner's. */
 export const reports = {
-  mine: async (): Promise<ProblemReport[]> => (await jsonOrThrow(await fetch("/api/reports/mine"))).reports,
+  mine: async (): Promise<ProblemReport[]> => (await get<{ reports: ProblemReport[] }>("/api/reports/mine")).reports,
   verify: async (id: string, worked: boolean, note?: string): Promise<ProblemReport> =>
-    jsonOrThrow(await fetch(`/api/reports/${encodeURIComponent(id)}/verify`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ worked, note }) })),
+    post(`/api/reports/${q(id)}/verify`, { worked, note }),
   approve: async (id: string, ship: boolean): Promise<ProblemReport> =>
-    jsonOrThrow(await fetch(`/api/reports/${encodeURIComponent(id)}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ship }) })),
+    post(`/api/reports/${q(id)}/approve`, { ship }),
   setState: async (id: string, state: string): Promise<ProblemReport> =>
-    jsonOrThrow(await fetch(`/api/reports/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ state }) })),
+    patch(`/api/reports/${q(id)}`, { state }),
   note: async (id: string, text: string): Promise<ProblemReport> =>
-    jsonOrThrow(await fetch(`/api/reports/${encodeURIComponent(id)}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) })),
+    post(`/api/reports/${q(id)}/notes`, { text }),
 };
 
 /** Personal access tokens (docs/soft-launch-auth.md): scripts and CI as this account. */
 export const tokens = {
-  list: async (): Promise<AccessToken[]> => (await jsonOrThrow(await fetch("/api/auth/tokens"))).tokens,
+  list: async (): Promise<AccessToken[]> => (await get<{ tokens: AccessToken[] }>("/api/auth/tokens")).tokens,
   create: async (label: string): Promise<AccessToken & { token: string }> =>
-    jsonOrThrow(await fetch("/api/auth/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label }) })),
+    post("/api/auth/tokens", { label }),
   revoke: async (id: string): Promise<void> => {
-    await jsonOrThrow(await fetch(`/api/auth/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }));
+    await del(`/api/auth/tokens/${q(id)}`);
   },
 };
 
 export async function reportProblem(payload: ReportPayload): Promise<{ id: string; game_id: string | null }> {
-  return jsonOrThrow(
-    await fetch("/api/reports", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }),
-  );
+  return post("/api/reports", payload);
 }
 
 export async function getStatus(): Promise<ServerStatus> {
-  return jsonOrThrow(await fetch("/api/status"));
+  return get("/api/status");
 }
 
 /** Pause = park a game to resume later (docs/save-resume.md). A game that
  *  can't be resumed is left instead; the response says which and why. */
 export async function pauseGame(gameId: string): Promise<{ parked: boolean; why: string }> {
-  const r = await fetch(`/api/games/${encodeURIComponent(gameId)}/pause`, { method: "POST" });
-  return jsonOrThrow(r);
+  return post(`/api/games/${q(gameId)}/pause`);
 }
 
 /** Resume a paused game (docs/save-resume.md): the server rebuilds it from
  *  its seed and record; the same game id keeps streaming. */
 export async function resumeGame(gameId: string): Promise<{ game_id: string; replaying: number }> {
-  const r = await fetch(`/api/games/${encodeURIComponent(gameId)}/resume`, { method: "POST" });
-  return jsonOrThrow(r);
+  return post(`/api/games/${q(gameId)}/resume`);
 }
 
 /** Is this game still running on the server? "gone" = the server doesn't
@@ -181,7 +171,7 @@ export async function resumeGame(gameId: string): Promise<{ game_id: string; rep
  *  be booting behind the proxy — keep retrying). */
 export async function gameLiveness(gameId: string): Promise<"running" | "gone" | "unknown"> {
   try {
-    const r = await fetch(`/api/games/${encodeURIComponent(gameId)}`);
+    const r = await fetch(`/api/games/${q(gameId)}`);
     if (r.status === 404) return "gone";
     if (!r.ok) return "unknown";
     const info = (await r.json()) as { status?: string };
@@ -192,34 +182,28 @@ export async function gameLiveness(gameId: string): Promise<"running" | "gone" |
 }
 
 export async function getGameEvents(gameId: string): Promise<GameEvent[]> {
-  return (await jsonOrThrow(await fetch(`/api/games/${gameId}/events`))).events;
+  return (await get<{ events: GameEvent[] }>(`/api/games/${gameId}/events`)).events;
 }
 
 export async function deleteHistory(gameId: string): Promise<void> {
-  await jsonOrThrow(await fetch(`/api/games/${gameId}/history`, { method: "DELETE" }));
+  await del(`/api/games/${gameId}/history`);
 }
 
 export async function getUsage(): Promise<UsageSummary> {
-  return jsonOrThrow(await fetch("/api/usage"));
+  return get("/api/usage");
 }
 
 export async function listPrecons(): Promise<Precon[]> {
-  return (await jsonOrThrow(await fetch("/api/precons"))).precons;
+  return (await get<{ precons: Precon[] }>("/api/precons")).precons;
 }
 
 export async function listAIDecks(): Promise<AIDeckSummary[]> {
-  return (await jsonOrThrow(await fetch("/api/ai-decks"))).decks;
+  return (await get<{ decks: AIDeckSummary[] }>("/api/ai-decks")).decks;
 }
 
 /** Generate one AI deck at a bracket (~45s: draft + gameplan). Persisted server-side. */
 export async function generateAIDeck(bracket: number, commander?: string): Promise<AIDeckSummary> {
-  return jsonOrThrow(
-    await fetch("/api/ai-decks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bracket, commander: commander || undefined }),
-    }),
-  );
+  return post("/api/ai-decks", { bracket, commander: commander || undefined });
 }
 
 export async function deleteAIDeck(deckId: string): Promise<void> {
@@ -227,14 +211,7 @@ export async function deleteAIDeck(deckId: string): Promise<void> {
 }
 
 export async function createGame(config: Record<string, unknown> = {}): Promise<string> {
-  const body = await jsonOrThrow(
-    await fetch("/api/games", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(config),
-    }),
-  );
-  return body.game_id;
+  return (await post<{ game_id: string }>("/api/games", config)).game_id;
 }
 
 /** Leave = stop: the server kills the AI pilot and engine processes for this game. */
@@ -398,21 +375,18 @@ export function useGameSocket(gameId: string | null) {
 }
 
 // ---- tables (pods) ----
-const post = (url: string, body?: unknown) =>
-  fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
-
 export const tables = {
-  mine: async (): Promise<TableView[]> => (await jsonOrThrow(await fetch("/api/tables"))).tables,
-  create: async (name: string, seats: number): Promise<TableView> => jsonOrThrow(await post("/api/tables", { name, seats })),
-  get: async (code: string): Promise<TableView> => jsonOrThrow(await fetch(`/api/tables/${encodeURIComponent(code)}`)),
-  join: async (code: string, name: string): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/join`, { name })),
-  leave: async (code: string): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/leave`)),
-  seat: async (code: string, deck: unknown, name?: string): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/seat`, { deck, name })),
-  ready: async (code: string, ready: boolean): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/ready`, { ready })),
-  addAI: async (code: string, cpu: boolean, deck?: unknown): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/ai`, { cpu, deck })),
-  removeSeat: async (code: string, seat: string): Promise<TableView> => jsonOrThrow(await fetch(`/api/tables/${encodeURIComponent(code)}/seats/${seat}`, { method: "DELETE" })),
-  resize: async (code: string, size: number): Promise<TableView> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/size`, { size })),
-  start: async (code: string): Promise<TableView & { game_id: string }> => jsonOrThrow(await post(`/api/tables/${encodeURIComponent(code)}/start`)),
+  mine: async (): Promise<TableView[]> => (await get<{ tables: TableView[] }>("/api/tables")).tables,
+  create: async (name: string, seats: number): Promise<TableView> => post("/api/tables", { name, seats }),
+  get: async (code: string): Promise<TableView> => get(`/api/tables/${q(code)}`),
+  join: async (code: string, name: string): Promise<TableView> => post(`/api/tables/${q(code)}/join`, { name }),
+  leave: async (code: string): Promise<TableView> => post(`/api/tables/${q(code)}/leave`),
+  seat: async (code: string, deck: unknown, name?: string): Promise<TableView> => post(`/api/tables/${q(code)}/seat`, { deck, name }),
+  ready: async (code: string, ready: boolean): Promise<TableView> => post(`/api/tables/${q(code)}/ready`, { ready }),
+  addAI: async (code: string, cpu: boolean, deck?: unknown): Promise<TableView> => post(`/api/tables/${q(code)}/ai`, { cpu, deck }),
+  removeSeat: async (code: string, seat: string): Promise<TableView> => del(`/api/tables/${q(code)}/seats/${seat}`),
+  resize: async (code: string, size: number): Promise<TableView> => post(`/api/tables/${q(code)}/size`, { size }),
+  start: async (code: string): Promise<TableView & { game_id: string }> => post(`/api/tables/${q(code)}/start`),
 };
 
 /** Live table view over the table websocket (falls back to polling if it closes). */
@@ -428,7 +402,7 @@ export function useTable(code: string | null) {
     void refresh();
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      socket = new WebSocket(`${proto}://${location.host}/ws/tables/${encodeURIComponent(code)}`);
+      socket = new WebSocket(`${proto}://${location.host}/ws/tables/${q(code)}`);
       socket.onmessage = (raw) => {
         const msg = JSON.parse(raw.data);
         if (msg.type === "table") setTable(msg.table);
