@@ -55,7 +55,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/games/{id}/events?since=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk |
 | `DELETE /api/games/{id}` | leave = abort (kills the game's engine processes) |
 | `DELETE /api/games/{id}/history` | delete a finished game's directory |
-| `POST /api/reports` | `{game_id, seat?, note}` → `{id, game_id, events}`; the server attaches the last 50 events and the pending decisions (`app-health.md`) |
+| `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`) |
 
 ## Tables (pods)
 
@@ -87,7 +87,8 @@ closes once the table is `playing` or `done`.
 {plan}`, `/api/admin/users`, `/api/admin/pending-links`,
 `/api/admin/requests`, and the health family — `/api/admin/health`,
 `/api/admin/metrics?days=`, `/api/admin/alerts`, `/api/admin/reports`,
-`/api/admin/reports/{game_id}/{id}` (`app-health.md`).
+`/api/admin/reports/{id}` (`app-health.md`; the two-segment
+`/{game_id}/{id}` form serves reports filed before 2026-09-16).
 
 ## The game websocket: `WS /ws/games/{game_id}?since=<seq>`
 

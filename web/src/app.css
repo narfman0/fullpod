@@ -34,6 +34,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); color: #221c0c; border-color: var(--accent); font-weight: 600; }
 button.ghost { background: transparent; }
 button.link { background: none; border: none; color: var(--muted); padding: 4px; }
+a.link { color: var(--muted); text-decoration: none; padding: 4px; }
+a.link:hover { text-decoration: underline; }
 button.x { color: var(--bad); border-color: transparent; background: transparent; padding: 4px 8px; }
 button.step { padding: 2px 9px; }
 input, textarea {
@@ -114,6 +116,16 @@ h1 { color: var(--accent); }
 .action-area { grid-area: action; padding: 0 16px; }
 .action-area:empty { display: none; }
 .log-toggle { display: none; }
+/* Report a problem (report.tsx) */
+.report-sheet h3 { margin: 4px 0 8px; }
+.report-sheet label { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-size: 0.9rem; }
+.report-sheet .report-where { margin: 0 0 8px; font-size: 0.85rem; }
+.report-cards { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 0.85rem; border: 1px solid var(--line); border-radius: 99px; padding: 3px 10px; background: transparent; color: inherit; cursor: pointer; min-height: 0; }
+.chip.on { border-color: var(--accent); color: var(--accent-ink); background: rgba(210, 178, 94, 0.12); }
+.sheet-actions { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.report-sheet .error { color: var(--bad); }
 .keys-sheet h3 { margin: 4px 0 8px; }
 .keys { border-collapse: collapse; margin-bottom: 8px; }
 .keys td { padding: 4px 10px 4px 0; vertical-align: top; }

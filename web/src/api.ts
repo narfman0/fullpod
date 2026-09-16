@@ -106,31 +106,33 @@ export const admin = {
   metrics: async (days = 14): Promise<MetricsView> => jsonOrThrow(await fetch(`/api/admin/metrics?days=${days}`)),
   alerts: async (): Promise<OwnerAlert[]> => (await jsonOrThrow(await fetch("/api/admin/alerts"))).alerts,
   reports: async (): Promise<ProblemReport[]> => (await jsonOrThrow(await fetch("/api/admin/reports"))).reports,
-  report: async (gameId: string, reportId: string): Promise<ProblemReport & { events: unknown[]; pending: unknown[] }> =>
-    jsonOrThrow(await fetch(`/api/admin/reports/${encodeURIComponent(gameId)}/${encodeURIComponent(reportId)}`)),
+  report: async (reportId: string): Promise<ProblemReport & { events: unknown[]; pending: unknown[]; provenance: unknown; console: string[] }> =>
+    jsonOrThrow(await fetch(`/api/admin/reports/${encodeURIComponent(reportId)}`)),
 };
 
-/** "Report a problem": the server captures the last events and the pending decision itself. */
-export async function reportProblem(gameId: string, note: string, seat?: string | null): Promise<{ id: string }> {
+/** "Report a problem" / an idea (report.tsx): the server adds the events window,
+ *  the pending decision and the game's provenance to what the sheet sends. */
+export interface ReportPayload {
+  game_id?: string;
+  seat?: string | null;
+  note: string;
+  expected?: string;
+  category?: string;
+  cards?: string[];
+  event_seq?: number;
+  request_id?: string;
+  kind?: string;
+  context?: string;
+  console?: string[];
+}
+export async function reportProblem(payload: ReportPayload): Promise<{ id: string; game_id: string | null }> {
   return jsonOrThrow(
     await fetch("/api/reports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game_id: gameId, note, seat: seat ?? null }),
+      body: JSON.stringify(payload),
     }),
   );
-}
-
-/** The one-prompt report flow shared by the board and History. */
-export async function promptReport(gameId: string, seat?: string | null): Promise<void> {
-  const note = window.prompt("What went wrong? (the last events and the pending decision are attached automatically)");
-  if (note === null) return;
-  try {
-    await reportProblem(gameId, note, seat);
-    window.alert("Thanks — reported. It's on the Admin page with the game's trace.");
-  } catch (e) {
-    window.alert(`Couldn't send the report: ${String(e)}`);
-  }
 }
 
 export async function getStatus(): Promise<ServerStatus> {

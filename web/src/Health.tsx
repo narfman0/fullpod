@@ -5,6 +5,8 @@ import type { HealthView, MetricsView, ProblemReport } from "./types";
 /** Owner-only, at the top of Admin: is the box healthy, what is running, is
  * anything stuck, and which recent games went wrong (docs/app-health.md).
  * Health refreshes every 10 s; metrics and reports every minute. */
+const CATEGORY_LABEL: Record<string, string> = { rules: "Rules", ui: "UI", opponent: "Opponent", stuck: "Stuck", idea: "Idea" };
+
 export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
   const [health, setHealth] = useState<HealthView | null>(null);
   const [metrics, setMetrics] = useState<MetricsView | null>(null);
@@ -32,8 +34,8 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
       setOpenReport(null);
       return;
     }
-    const full = await admin.report(r.game_id, r.id);
-    setOpenReport({ id: r.id, text: JSON.stringify({ pending: full.pending, events: full.events }, null, 1) });
+    const full = await admin.report(r.id);
+    setOpenReport({ id: r.id, text: JSON.stringify({ pending: full.pending, console: full.console, provenance: full.provenance, events: full.events }, null, 1) });
   };
 
   if (!health) return <p className="muted">{error ?? "Loading health…"}</p>;
@@ -183,21 +185,36 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
       <h2 className="decks-title">Problem reports · {reports.length}</h2>
       {reports.length === 0 && <p className="muted">None filed. "Report a problem" on the board or in History captures the trace.</p>}
       <ul className="recent-games">
-        {reports.map((r) => (
-          <li key={r.id} className="recent-game admin-flag admin-row">
-            <div>
-              <div className="recent-seats">{r.note || <span className="muted">(no note)</span>}</div>
-              <div className="recent-meta muted">
-                <code>{r.game_id}</code>{r.seat ? ` · seat ${r.seat}` : ""} · {r.user} · {new Date(r.ts * 1000).toLocaleString()} · {r.events} events
+        {reports.map((r) => {
+          const step = r.step ?? {};
+          const where = step.turn !== undefined ? `T${step.turn}${step.phase ? ` ${step.phase}` : ""}${step.kind ? ` · ${step.kind}` : ""}` : "";
+          // Open the replay scrubbed to the reporter's step, from their seat.
+          const link = r.game_id && step.event_seq !== undefined ? `#replay/${r.game_id}?at=${step.event_seq}${r.seat ? `&pov=${encodeURIComponent(r.seat)}` : ""}` : null;
+          return (
+            <li key={r.id} className="recent-game admin-flag admin-row">
+              <div>
+                <div className="recent-seats">
+                  {r.category && <span className="badge">{CATEGORY_LABEL[r.category] ?? r.category}</span>}
+                  {r.note || <span className="muted">(no note)</span>}
+                </div>
+                {r.expected && <div className="recent-why muted">Expected: {r.expected}</div>}
+                <div className="recent-meta muted">
+                  {r.game_id ? <code>{r.game_id}</code> : "no game"}{where ? ` · ${where}` : ""}{r.seat ? ` · seat ${r.seat}` : ""} · {r.user} · {new Date(r.ts * 1000).toLocaleString()} · {r.events} events
+                  {r.cards?.length ? ` · ${r.cards.join(", ")}` : ""}
+                </div>
+                {openReport?.id === r.id && <pre className="health-pre">{openReport.text}</pre>}
               </div>
-              {openReport?.id === r.id && <pre className="health-pre">{openReport.text}</pre>}
-            </div>
-            <div className="recent-actions">
-              <button className="link" onClick={() => showReport(r)}>{openReport?.id === r.id ? "Hide" : "Trace"}</button>
-              {onReplay && <button className="link" onClick={() => onReplay(r.game_id)}>Replay</button>}
-            </div>
-          </li>
-        ))}
+              <div className="recent-actions">
+                <button className="link" onClick={() => showReport(r)}>{openReport?.id === r.id ? "Hide" : "Trace"}</button>
+                {link ? (
+                  <a className="link" href={link}>Replay at step</a>
+                ) : (
+                  onReplay && r.game_id && <button className="link" onClick={() => onReplay(r.game_id!)}>Replay</button>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
 
       <h2 className="decks-title">

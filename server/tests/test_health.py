@@ -296,34 +296,91 @@ def test_report_problem_live_and_from_history(tmp_path, monkeypatch):
         sign_in(client)
         gid = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{gid}") as ws:
+            req = None
             for _ in range(50):
                 msg = json.loads(ws.receive_text())
                 if msg["type"] == "event" and msg["event"]["type"] == "decision.requested":
+                    req = msg["event"]
                     break
-            r = client.post("/api/reports", json={"game_id": gid, "seat": "You", "note": "the keep button did nothing"})
+            assert req is not None
+            r = client.post(
+                "/api/reports",
+                json={
+                    "game_id": gid,
+                    "seat": "You",
+                    "note": "the keep button did nothing",
+                    "expected": "keep the hand",
+                    "category": "ui",
+                    "cards": ["Sol Ring"],
+                    "event_seq": req["seq"],
+                    "request_id": req["data"]["request_id"],
+                    "kind": "confirm",
+                    "context": "T1 Precombat Main/Precombat Main (You-1a2b) YOUR_MAIN",
+                    "console": ["TypeError: x is undefined"],
+                },
+            )
             assert r.status_code == 200, r.text
             rid = r.json()["id"]
         rows = client.get("/api/admin/reports").json()["reports"]
-        assert (
-            [x["id"] for x in rows] == [rid]
-            and rows[0]["note"] == "the keep button did nothing"
-            and rows[0]["events"] > 0
-        )
-        full = client.get(f"/api/admin/reports/{gid}/{rid}").json()
+        assert [x["id"] for x in rows] == [rid]
+        row = rows[0]
+        assert row["note"] == "the keep button did nothing" and row["events"] > 0 and row["category"] == "ui"
+        # The step is what the replay-at-step link needs; the list carries it.
+        assert row["step"] == {
+            "event_seq": req["seq"],
+            "request_id": req["data"]["request_id"],
+            "kind": "confirm",
+            "context": "T1 Precombat Main/Precombat Main (You-1a2b) YOUR_MAIN",
+            "turn": 1,
+            "phase": "Precombat Main",
+        }
+        assert row["cards"] == ["Sol Ring"] and "events" in row and "provenance" not in row
+        full = client.get(f"/api/admin/reports/{rid}").json()
         assert full["pending"] and full["pending"][0]["seat"] == "You"  # the decision it was stuck on
-        assert full["events"][-1]["type"] == "decision.requested"
-        assert (tmp_path / gid / "reports" / f"{rid}.json").exists()
+        assert full["events"][-1]["seq"] == req["seq"]  # the window ends at the reporter's step
+        assert full["expected"] == "keep the hand" and full["console"] == ["TypeError: x is undefined"]
+        assert full["provenance"]["created"]["players"] and "decks" in full["provenance"]
+        # Stored at the data root, not under the game: it outlives the game's logs.
+        assert (tmp_path / "reports" / f"{rid}.json").exists()
         client.delete(f"/api/games/{gid}")
         # From History (game no longer live): events come from disk, no pending decision.
         r = client.post("/api/reports", json={"game_id": gid, "note": "afterwards"})
         assert r.status_code == 200
-        assert len(client.get("/api/admin/reports").json()["reports"]) == 2
+        later = client.get(f"/api/admin/reports/{r.json()['id']}").json()
+        assert later["pending"] == [] and later["step"] == {} and later["events"]
+        # An idea from the lobby: no game at all.
+        r = client.post("/api/reports", json={"note": "let me name my deck", "category": "idea"})
+        assert r.status_code == 200 and r.json()["game_id"] is None
+        assert len(client.get("/api/admin/reports").json()["reports"]) == 3
+        assert client.get("/api/admin/reports/nope").status_code == 404
         assert client.get(f"/api/admin/reports/{gid}/nope").status_code == 404
         # Someone else can't report a game they weren't in.
         client.cookies.clear()
         sign_in(client, "stranger@example.com")
         assert client.post("/api/reports", json={"game_id": gid, "note": "?"}).status_code == 404
         assert client.get("/api/admin/health").status_code == 403
+
+
+def test_reports_legacy_location_and_sweep(tmp_path):
+    # A report filed before 2026-09-16 sits under its game; it is still listed,
+    # readable at the old two-segment route, and swept by age like the rest.
+    old = tmp_path / "abc123abc123" / "reports"
+    old.mkdir(parents=True)
+    (old / "0123456789").with_suffix(".json").write_text(
+        json.dumps({"id": "0123456789", "ts": 1_000_000, "game_id": "abc123abc123", "note": "old", "events": []})
+    )
+    fresh = h.save_report(
+        tmp_path, game_id=None, user="u", seat=None, note="new", events=[], pending=[], client="", category="idea"
+    )
+    ids = [r["id"] for r in h.list_reports(tmp_path)]
+    assert ids == [fresh["id"], "0123456789"]
+    assert h.load_report(tmp_path, "0123456789") is None  # not at the root
+    assert h.load_report(tmp_path, "0123456789", "abc123abc123")["note"] == "old"
+    assert h.load_report(tmp_path, fresh["id"])["category"] == "idea"
+    assert h.load_report(tmp_path, "../etc") is None
+    assert h.sweep_reports(tmp_path, keep_days=30, now=1_000_000 + 31 * 86400) == 1
+    assert [r["id"] for r in h.list_reports(tmp_path)] == [fresh["id"]]
+    assert h.sweep_reports(tmp_path, keep_days=0) == 0
 
 
 def test_admin_health_and_metrics_endpoints(tmp_path, monkeypatch):

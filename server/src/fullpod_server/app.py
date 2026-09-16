@@ -65,8 +65,11 @@ from fullpod_server.health import (
     list_reports,
     load_report,
     metrics,
+    report_provenance,
+    report_step,
     save_report,
     stuck_seconds,
+    sweep_reports,
 )
 from fullpod_server.history import (
     TURN_RE,
@@ -89,6 +92,8 @@ logger = logging.getLogger(__name__)
 # The daily digest goes out at this UTC hour; "" disables it.
 DIGEST_HOUR = os.environ.get("FULLPOD_DIGEST_HOUR", "8")
 OPS_INTERVAL_S = float(os.environ.get("FULLPOD_OPS_INTERVAL_S", "5"))
+# Problem reports outlive their game's logs; this is how long (0 = forever).
+REPORT_KEEP_DAYS = int(os.environ.get("FULLPOD_REPORT_KEEP_DAYS", "90"))
 
 DATA_DIR = data_path("games")
 WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
@@ -201,6 +206,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                         continue
                 await _flag_stuck_games()
                 await _maybe_send_digest()
+                await _maybe_sweep_reports()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -228,6 +234,17 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                     "stuck": True,
                 },
             )
+
+    async def _maybe_sweep_reports() -> None:
+        today = datetime.now(UTC).date().isoformat()
+        if _swept.get("day") == today:
+            return
+        _swept["day"] = today
+        n = await asyncio.to_thread(sweep_reports, registry.data_dir, REPORT_KEEP_DAYS)
+        if n:
+            log_event(logger, "reports.swept", removed=n, keep_days=REPORT_KEEP_DAYS)
+
+    _swept: dict[str, str] = {}
 
     async def _maybe_send_digest() -> None:
         if not DIGEST_HOUR.strip():
@@ -521,45 +538,72 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     async def admin_reports(_: Identity = Depends(owner_only)) -> JSONResponse:
         return JSONResponse({"reports": await asyncio.to_thread(list_reports, registry.data_dir)})
 
+    @app.get("/api/admin/reports/{report_id}")
+    async def admin_report(report_id: str, _: Identity = Depends(owner_only)) -> JSONResponse:
+        rec = await asyncio.to_thread(load_report, registry.data_dir, report_id)
+        if rec is None:
+            raise HTTPException(404, "unknown report")
+        return JSONResponse(rec)
+
     @app.get("/api/admin/reports/{game_id}/{report_id}")
-    async def admin_report(game_id: str, report_id: str, _: Identity = Depends(owner_only)) -> JSONResponse:
-        rec = await asyncio.to_thread(load_report, registry.data_dir, game_id, report_id)
+    async def admin_report_legacy(game_id: str, report_id: str, _: Identity = Depends(owner_only)) -> JSONResponse:
+        """Reports filed before 2026-09-16 live under their game's dir."""
+        rec = await asyncio.to_thread(load_report, registry.data_dir, report_id, game_id)
         if rec is None:
             raise HTTPException(404, "unknown report")
         return JSONResponse(rec)
 
     @app.post("/api/reports")
     async def report_problem(payload: dict, request: Request, ident: Identity = Depends(identity)) -> JSONResponse:
-        """Report a problem (in game or from History): the server captures the
-        last events and the pending decision so the report reproduces itself."""
-        game_id = str(payload.get("game_id") or "")
-        game = registry.get(game_id)
+        """Report a problem (in game, from History) or an idea (no game): the
+        server captures the step the reporter was on, the recent events, the
+        pending decision and the game's provenance so the report reproduces
+        itself and outlives the game's logs (docs/app-health.md)."""
+        game_id = str(payload.get("game_id") or "") or None
+        game = registry.get(game_id) if game_id else None
+        game_dir: Path | None = None
+        all_events: list[dict] = []
+        pending: list[dict] = []
         if game is not None:
-            events = [e.to_dict() for e in game.stream.snapshot()[-50:]]
+            if not ident.is_owner and ident.user_id not in game.seat_people().values() and game.owner != ident.user_id:
+                raise HTTPException(404, "unknown game")
+            all_events = [e.to_dict() for e in game.stream.snapshot()]
             pending = [
                 {"request_id": rid, "seat": seat}
                 for rid, seat in game.router._seats.items()
                 if not game.router._pending[rid].done()
             ]
-            if not ident.is_owner and ident.user_id not in game.seat_people().values() and game.owner != ident.user_id:
-                raise HTTPException(404, "unknown game")
-        else:
+            game_dir = registry.data_dir / game_id
+        elif game_id:
             _history_visible(game_id, ident)
-            path = registry.data_dir / game_id / "events.jsonl"
-            lines = (await asyncio.to_thread(path.read_text, encoding="utf-8")).splitlines()[-50:]
-            events = []
-            for line in lines:
-                with contextlib.suppress(ValueError):
-                    events.append(json.loads(line))
-            pending = []
+            game_dir = registry.data_dir / game_id
+            all_events = await asyncio.to_thread(_load_events, game_id)
+        # The window ends at the step the reporter was looking at (a replay
+        # scrubbed back, a report filed after the fact), else at the end.
+        step = report_step(payload)
+        seq = step.get("event_seq")
+        if isinstance(seq, int):
+            upto = [e for e in all_events if int(e.get("seq", -1)) <= seq]
+            events = (upto or all_events)[-50:]
+        else:
+            events = all_events[-50:]
+        cards = payload.get("cards")
+        console = payload.get("console")
         rec = await asyncio.to_thread(
             save_report,
-            registry.data_dir / game_id,
+            registry.data_dir,
+            game_id=game_id,
             user=ident.email or ident.user_id,
             seat=str(payload.get("seat") or "") or None,
             note=str(payload.get("note") or ""),
+            expected=str(payload.get("expected") or ""),
+            category=str(payload.get("category") or ""),
+            cards=[str(c) for c in cards] if isinstance(cards, list) else None,
+            step=step,
             events=events,
             pending=pending,
+            provenance=report_provenance(all_events, game_dir) if game_id else None,
+            console=[str(x) for x in console] if isinstance(console, list) else None,
             client=request.headers.get("user-agent", ""),
         )
         log_event(
@@ -569,6 +613,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             game_id=game_id,
             user=ident.user_id,
             report_id=rec["id"],
+            category=rec["category"],
             note=rec["note"][:200],
         )
         return JSONResponse({"id": rec["id"], "game_id": game_id, "events": len(events)})

@@ -4,6 +4,7 @@ import { Admin } from "./Admin";
 import { Login } from "./Login";
 import { PodTable } from "./PodTable";
 import { Replay } from "./Replay";
+import { ReportHost } from "./report";
 import type { Features, Me } from "./types";
 import { NewGame, setupToConfig, type GameSetup } from "./NewGame";
 import { Deckbuilder } from "./Deckbuilder";
@@ -14,7 +15,7 @@ type View =
   | { screen: "lobby" }
   | { screen: "admin" }
   | { screen: "table"; code: string }
-  | { screen: "replay"; gameId: string }
+  | { screen: "replay"; gameId: string; at?: number; pov?: string }
   | { screen: "deckbuilder"; deckId: string | null }
   | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
 
@@ -61,6 +62,14 @@ export default function App() {
     const openFromHash = () => {
       const t = window.location.hash.match(/^#t\/([A-Za-z0-9]{6})/);
       if (t) setView({ screen: "table", code: t[1].toUpperCase() });
+      // #replay/<game_id>?at=<event seq>&pov=<seat> — a report's "open the
+      // game at this step" link (docs/app-health.md).
+      const r = window.location.hash.match(/^#replay\/([0-9a-f]{12})(?:\?(.*))?$/);
+      if (r) {
+        const q = new URLSearchParams(r[2] ?? "");
+        const at = q.get("at");
+        setView({ screen: "replay", gameId: r[1], at: at !== null && /^\d+$/.test(at) ? Number(at) : undefined, pov: q.get("pov") ?? undefined });
+      }
     };
     openFromHash();
     window.addEventListener("hashchange", openFromHash);
@@ -111,7 +120,7 @@ export default function App() {
   }
 
   if (view.screen === "replay") {
-    return <Replay gameId={view.gameId} onClose={() => setView({ screen: "lobby" })} />;
+    return <Replay gameId={view.gameId} at={view.at} pov={view.pov} onClose={() => { window.location.hash = "#history"; setView({ screen: "lobby" }); }} />;
   }
 
   if (view.screen === "table") {
@@ -132,18 +141,21 @@ export default function App() {
 
   if (view.screen === "game") {
     return (
-      <GameView
-        gameId={view.gameId}
-        deckId={view.deckId}
-        onPause={async () => {
-          await pauseGame(view.gameId);
-          setView({ screen: "lobby" });
-        }}
-        onExit={() => {
-          void abortGame(view.gameId);
-          setView({ screen: "lobby" });
-        }}
-      />
+      <>
+        <GameView
+          gameId={view.gameId}
+          deckId={view.deckId}
+          onPause={async () => {
+            await pauseGame(view.gameId);
+            setView({ screen: "lobby" });
+          }}
+          onExit={() => {
+            void abortGame(view.gameId);
+            setView({ screen: "lobby" });
+          }}
+        />
+        <ReportHost />
+      </>
     );
   }
 
@@ -183,6 +195,7 @@ export default function App() {
         onNew={() => setView({ screen: "deckbuilder", deckId: null })}
       />
       {wizard && <NewGame features={effective} initial={wizard.initial} onStart={startGame} onClose={() => setWizard(null)} />}
+      <ReportHost />
     </>
   );
 }

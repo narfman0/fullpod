@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getCardByName, getDeck, promptReport, useGameSocket } from "./api";
+import { getCardByName, getDeck, useGameSocket } from "./api";
 import { HandDock, latestBoard, NO_MARKS, Table, type CardLookups, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import { keywordsIn } from "./keywords";
 import { LogText, NamedText, NameLink, type MentionContext } from "./LogText";
 import { ManaText } from "./ManaText";
+import { openReport } from "./report";
 import { ShortcutsSheet, useShortcuts, type ShortcutAction, type ShortcutState } from "./shortcuts";
 import { StackView } from "./StackView";
 import { SettingsSheet } from "./Settings";
@@ -467,6 +468,22 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
 
   const handlers = useMemo(() => ({ onTap, onHold: (c: BoardCard) => setSheet(c) }), [onTap]);
 
+  // Report a problem at exactly this step: the newest event shown, the
+  // decision we're on, and the cards it names (then the board) as chips.
+  const report = useCallback(() => {
+    const names = [...(pending?.options ?? []).map((o) => o.ref?.name).filter((n): n is string => !!n)];
+    for (const p of board ?? []) for (const c of [...(p.battlefield ?? []), ...(p.hand ?? [])]) names.push(c.name);
+    openReport({
+      gameId,
+      seat,
+      eventSeq: events.length ? events[events.length - 1].seq : undefined,
+      requestId: pending?.request_id,
+      kind: pending?.kind,
+      context: pending?.context,
+      suggestedCards: names,
+    });
+  }, [gameId, seat, events, pending, board]);
+
   // ---- keyboard (shortcuts.tsx) ----
   // When the pending decision arrived, so Space can ignore one that landed
   // under a held or double-tapped key.
@@ -645,7 +662,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
           </button>
         )}
         <button className="link" title={pausable ? "Leave for good (ends the game)" : undefined} onClick={onExit}>Leave game</button>
-        <button className="link" title="Something wrong? Attach the last events and the pending decision to a note for the host." onClick={() => promptReport(gameId, seat)}>
+        <button className="link" title="Something wrong? Attach where you are, the last events and the pending decision to a note for the host." onClick={report}>
           Report
         </button>
         <button className="link log-toggle" onClick={() => updateSettings({ showLog: !showLog })}>

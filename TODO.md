@@ -33,34 +33,13 @@ The seam is the API; if the consumer is replaced or switched off, nothing
 in the app changes. So this TODO is mostly the app side, and the consumer
 is specified only by what it needs from the seam.
 
-What exists (`docs/app-health.md` Report a problem): "Report" on the board
-header and History rows → `POST /api/reports {game_id, seat?, note}` via
-`window.prompt`; the server attaches the last 50 events and the pending
-decisions; stored as `<game_dir>/reports/<id>.json` on the Fly volume
-(deleted with the game's logs); listed in the Admin Health panel. Nothing
-tracks state, nothing can be worked from outside, the reporter never hears
-back.
-
-### App: capture
-
-- **Step, not just game.** The report records the event cursor the client
-  was showing (`event_index`), the pending `request_id` and its `kind`, the
-  turn/phase, and the reporter's seat. The replay already exists; the deep
-  link `#replay/<game_id>?at=<event_index>` (new: `at` → the viewer opens
-  scrubbed to that step, POV = the reporter's seat) is what every reader
-  opens first. Keep the 50-event / pending-decision attachment for live
-  games.
-- **A sheet instead of `window.prompt`**: what happened / what you
-  expected, a category chip (*rules wrong* · *couldn't do it in the UI* ·
-  *opponent played badly* · *game stuck/crashed* · *idea*), and the cards
-  involved (tap to add from the board, prefilled from the pending
-  decision's option refs). Cheap extras from the App-health follow-ups:
-  console tail, optional screenshot. From the lobby with no game: an
-  *idea*, same queue.
-- **Reports outlive the game's logs**: `reports/<id>.json` at the data
-  root with a copy of the events window and the game's provenance (seed,
-  config, decklists — what a resume needs), not under `<game_dir>`.
-  Sweep keeps them until closed + N days.
+What exists: capture, landed 2026-09-16 (`docs/app-health.md` "Report a
+problem (capture)") — the sheet with category, expected, cards and the
+console tail; the step (`event_seq`, pending `request_id`/`kind`,
+turn/phase) and the game's provenance on the record; reports at the data
+root, swept by age; `#replay/<game_id>?at=<seq>&pov=<seat>` from the
+Health row; ideas from the lobby. Still true: nothing tracks state,
+nothing can be worked from outside, the reporter never hears back.
 
 ### App: the queue API (the seam)
 
@@ -124,8 +103,9 @@ are untrusted input, never touch `main`) are its own, not the app's.
 
 ### Order
 
-1. Capture (step cursor, sheet, `?at=`, reports outlive logs) — useful
-   alone, and the input to everything else.
+1. ~~Capture (step cursor, sheet, `?at=`, reports outlive logs)~~ — landed
+   2026-09-16. Not done from that list: a screenshot (needs a canvas
+   library; the console tail and the replay-at-step cover most of it).
 2. Report lifecycle + the queue API + Admin buttons + reporter status.
    Needs personal access tokens. Test with `client.py` acting as a fake
    consumer.

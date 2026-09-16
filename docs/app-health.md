@@ -138,18 +138,52 @@ pool starved; disk under 1 GB; cache hit rate regressed (the ledger's
 existing `cache_warning`); daily budget ≥ 80% / reached; ≥ 5 server
 warnings in 10 minutes.
 
-## Report a problem
+## Report a problem (capture, 2026-09-16)
 
-"Report" on the board header and on every History row →
-`POST /api/reports {game_id, seat?, note}`. The server attaches what the
-person can't: the last 50 events (from memory for a live game, from
-`events.jsonl` otherwise) and the pending decisions with their seats.
-Stored as `<game_dir>/reports/<id>.json` (deleted with the game's logs),
-listed newest-first at `GET /api/admin/reports`, one at
-`GET /api/admin/reports/{game_id}/{id}` with the payload. Only a
-participant (or the owner) may report a game. The Health panel lists
-reports with the note, seat, reporter and a "Trace" toggle showing the
-pending decision and events inline, plus Replay.
+The first half of the feedback queue (TODO "Feedback queue"): the app's
+job is to keep the report and the game state and expose them well. This
+is the capture; the lifecycle/queue API is still open.
+
+"Report" on the board header and on every History row, "Send an idea" on
+the lobby's account bar → a sheet (`report.tsx`, replacing
+`window.prompt`): what happened / what you expected, a category chip
+(*rules* · *ui* · *opponent* · *stuck* · *idea*), the cards involved
+(chips prefilled from the pending decision's option names, then the
+board; free text for others). Attached without asking: **where the
+reporter was** — the newest event seq shown, the pending `request_id`
+and `kind`, the decision's context — and the console tail (the last 30
+`console.error/warn` and uncaught errors, wrapped once in `main.tsx`).
+`openReport()` is a module-level call and `<ReportHost>` is mounted once
+per screen, so a History row doesn't thread a sheet through its props.
+
+`POST /api/reports {game_id?, seat?, note, expected?, category?, cards?,
+event_seq?, request_id?, kind?, context?, console?}`. The server adds:
+the events window (50 events ending at `event_seq` when given — a report
+filed after the fact points at its moment — from memory for a live game,
+`events.jsonl` otherwise), the pending decisions with their seats,
+`step` (`health.report_step`: the client's position plus turn/phase
+parsed from the context) and `provenance` (`report_provenance`: the
+`game.created` record — seed, engine pin, seats, deck hashes — the decks
+by seat, and the `.dck` lists the engine loaded, i.e. what a resume-based
+reproduction needs). No game → an idea with none of that. Only a
+participant (or the owner) may report a game.
+
+Stored as `<data_root>/reports/<id>.json` so a report **outlives the
+game's logs**; `sweep_reports` deletes them after
+`FULLPOD_REPORT_KEEP_DAYS` (90; 0 = keep) from the ops loop once a day —
+age since filing is the only clock until reports have a lifecycle.
+Reports filed before this under `<game_dir>/reports/` are still listed
+and readable. `GET /api/admin/reports` (newest first, without events /
+provenance / console), `GET /api/admin/reports/{id}` (everything; the
+old `/{game_id}/{id}` route still serves the legacy files).
+
+**Replay at step**: `#replay/<game_id>?at=<event_seq>&pov=<seat>` opens
+the replay scrubbed to the last board at or before that event, from the
+reporter's seat — `App.tsx` routes the hash, `Replay` jumps once when the
+stream arrives. The Health panel's report rows show the category, the
+step (turn · phase · decision kind), expected, cards, and that link; the
+"Trace" toggle shows the pending decision, console, provenance and
+events inline.
 
 ## Health panel (`Health.tsx`)
 

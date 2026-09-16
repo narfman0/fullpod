@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, promptReport, saveDeck, setPassword, tables } from "./api";
+import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck, setPassword, tables } from "./api";
+import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
 import { SettingsSheet } from "./Settings";
 import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, TableView, UsageSummary } from "./types";
@@ -446,6 +447,7 @@ export function Lobby({
             {me.has_password ? "Change password" : "Set password"}
           </button>
           <button className="link" onClick={() => setShowSettings(true)}>Settings</button>
+          <button className="link" title="An idea or a problem outside a game — same queue as in-game reports" onClick={() => openReport({})}>Send an idea</button>
           {me.role === "owner" && onAdmin && <button className="link" onClick={onAdmin}>Admin</button>}
           {onLogout && <button className="link" onClick={onLogout}>Sign out</button>}
         </div>
@@ -532,7 +534,7 @@ function GameList({ games, onReplay, onRejoin, onResume, onDelete, showSpend }: 
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
               {onResume && paused && g.resume?.resumable && <button className="primary" title={g.resume.why} onClick={() => void onResume(g.game_id)}>Resume</button>}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id)}>Replay</button>}
-              <button className="link" title="Something went wrong in this game? Attach its trace to a note for the host." onClick={() => promptReport(g.game_id, you?.seat)}>Report</button>
+              <button className="link" title="Something went wrong in this game? Attach its trace to a note for the host." onClick={() => openReport({ gameId: g.game_id, seat: you?.seat })}>Report</button>
               {onDelete && !g.live && <button className="x" title="Delete this game's logs" onClick={() => onDelete(g.game_id)}>×</button>}
             </div>
           </li>

@@ -11,7 +11,7 @@ import type { BoardCard, BoardPlayer, Card, DecisionOption, GameEvent } from "./
 /** Step through a finished game: the board at each snapshot, decisions as
  * they were asked and answered (every seat), the log in sync. Pure client
  * work over the persisted stream — no engine. */
-export function Replay({ gameId, onClose }: { gameId: string; onClose: () => void }) {
+export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: string; at?: number; pov?: string; onClose: () => void }) {
   const [events, setEvents] = useState<GameEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cursor, setCursor] = useState(0); // index into `stops`
@@ -42,7 +42,7 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
     const withBoards = new Set(events?.filter((e) => e.type === "board.state").map((e) => e.seat ?? "You"));
     return listed.filter((s) => withBoards.has(s));
   }, [events]);
-  const [pov, setPov] = useState<string>("You");
+  const [pov, setPov] = useState<string>(povInit || "You");
 
   // Stops = every board snapshot from the host's seat ("You"), which is the
   // point of view the replay shows; each stop knows the turn it belongs to.
@@ -61,6 +61,18 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
   }, [events, pov]);
 
   const at = stops[Math.min(cursor, Math.max(0, stops.length - 1))];
+  // A deep link (`?at=<event seq>`, from a problem report) opens scrubbed to
+  // the last stop at or before that event — once, when the stream arrives.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || atSeq === undefined || !stops.length) return;
+    jumped.current = true;
+    let idx = 0;
+    stops.forEach((s, i) => {
+      if (s.seq <= atSeq) idx = i;
+    });
+    setCursor(idx);
+  }, [stops, atSeq]);
   // Motion in the replay: the same setting as the game, and the same event
   // data — stepping forward one stop plays that board's moves; jumps don't.
   const { cardScale } = useSettings();

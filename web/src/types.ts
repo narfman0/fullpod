@@ -430,10 +430,15 @@ export interface MetricsView {
 export interface ProblemReport {
   id: string;
   ts: number;
-  game_id: string;
+  game_id: string | null;
   user: string;
   seat: string | null;
   note: string;
+  expected?: string;
+  category?: string;
+  cards?: string[];
+  /** Where the reporter was (server: health.report_step). */
+  step?: { event_seq?: number; request_id?: string; kind?: string; context?: string; turn?: number; phase?: string };
   client: string;
   events: number;
 }

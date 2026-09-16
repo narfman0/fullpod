@@ -452,27 +452,103 @@ def alerts(h: dict, usage: dict) -> list[dict]:
 
 # ---- problem reports ----
 
+REPORT_CATEGORIES = ("rules", "ui", "opponent", "stuck", "idea")
+REPORT_ID_RE = re.compile(r"[0-9a-f]{10}")
+
 
 def save_report(
-    game_dir: Path, *, user: str, seat: str | None, note: str, events: list[dict], pending: list[dict], client: str
+    data_dir: Path,
+    *,
+    game_id: str | None,
+    user: str,
+    seat: str | None,
+    note: str,
+    events: list[dict],
+    pending: list[dict],
+    client: str,
+    expected: str = "",
+    category: str = "",
+    cards: list[str] | None = None,
+    step: dict | None = None,
+    provenance: dict | None = None,
+    console: list[str] | None = None,
 ) -> dict:
-    """Persist one "Report a problem" next to the game; returns the record."""
+    """Persist one report at the data root, where it outlives the game's logs.
+
+    `step` is where the reporter was (event seq, pending request, turn/phase)
+    — the replay-at-step link every reader opens first; `provenance` is what
+    a reproduction needs (seed, engine pin, decklists). No lifecycle yet:
+    that is the queue API (TODO), and nothing here presumes it."""
     rid = uuid.uuid4().hex[:10]
     rec = {
         "id": rid,
         "ts": time.time(),
-        "game_id": game_dir.name,
+        "game_id": game_id,
         "user": user,
         "seat": seat,
+        "category": category if category in REPORT_CATEGORIES else "",
         "note": note[:2000],
+        "expected": expected[:2000],
+        "cards": [str(c)[:80] for c in (cards or [])][:20],
+        "step": step or {},
         "client": client[:300],
+        "console": [str(line)[:500] for line in (console or [])][-40:],
         "pending": pending,
         "events": events,
+        "provenance": provenance or {},
     }
-    d = game_dir / "reports"
+    d = data_dir / "reports"
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{rid}.json").write_text(json.dumps(rec, separators=(",", ":")), encoding="utf-8")
     return rec
+
+
+def report_step(payload: dict) -> dict:
+    """The reporter's position, from what the client sends: the event seq it
+    was showing, the decision it was on, and the turn/phase parsed from the
+    decision's context. Anything missing is simply absent."""
+    from fullpod_server.bridge_protocol import parse_context
+
+    step: dict = {}
+    seq = payload.get("event_seq")
+    if isinstance(seq, int) and seq >= 0:
+        step["event_seq"] = seq
+    for key in ("request_id", "kind", "context"):
+        val = payload.get(key)
+        if isinstance(val, str) and val:
+            step[key] = val[:200]
+    if step.get("context"):
+        ctx = parse_context(step["context"])
+        if ctx["turn"] is not None:
+            step["turn"] = ctx["turn"]
+            step["phase"] = ctx["step"]
+    return step
+
+
+def report_provenance(events: list[dict], game_dir: Path | None) -> dict:
+    """What a reproduction needs, copied at report time: the game.created
+    record (seed, engine pin, seats, deck hashes), the decks by seat, and the
+    decklists the engine loaded (the .dck files in the game dir)."""
+    created = next((e.get("data") for e in events if e.get("type") == "game.created"), None) or {}
+    decks = {e.get("seat"): e.get("data") for e in events if e.get("type") == "seat.joined"}
+    out: dict = {"created": created, "decks": decks}
+    if game_dir is not None and game_dir.is_dir():
+        lists: dict[str, list[str]] = {}
+        for f in sorted(game_dir.glob("*.dck")):
+            try:
+                lists[f.name] = f.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+        out["decklists"] = lists
+    return out
+
+
+def _report_files(data_dir: Path) -> list[Path]:
+    # Reports at the root, plus the ones older versions kept under the game.
+    return [*data_dir.glob("reports/*.json"), *data_dir.glob("*/reports/*.json")]
+
+
+_LIST_OMIT = ("events", "pending", "provenance", "console")
 
 
 def list_reports(data_dir: Path, limit: int = 100) -> list[dict]:
@@ -480,23 +556,44 @@ def list_reports(data_dir: Path, limit: int = 100) -> list[dict]:
     rows: list[dict] = []
     if not data_dir.exists():
         return rows
-    for f in data_dir.glob("*/reports/*.json"):
+    for f in _report_files(data_dir):
         try:
             rec = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        rows.append(
-            {k: v for k, v in rec.items() if k not in ("events", "pending")} | {"events": len(rec.get("events") or [])}
-        )
+        rows.append({k: v for k, v in rec.items() if k not in _LIST_OMIT} | {"events": len(rec.get("events") or [])})
     rows.sort(key=lambda r: r.get("ts") or 0, reverse=True)
     return rows[:limit]
 
 
-def load_report(data_dir: Path, game_id: str, report_id: str) -> dict | None:
-    f = data_dir / game_id / "reports" / f"{report_id}.json"
-    if not f.is_file() or not re.fullmatch(r"[0-9a-f]{10}", report_id):
+def load_report(data_dir: Path, report_id: str, game_id: str | None = None) -> dict | None:
+    if not REPORT_ID_RE.fullmatch(report_id):
         return None
-    try:
-        return json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    candidates = [data_dir / "reports" / f"{report_id}.json"]
+    if game_id and re.fullmatch(r"[0-9a-f]{12}", game_id):
+        candidates.append(data_dir / game_id / "reports" / f"{report_id}.json")
+    for f in candidates:
+        if f.is_file():
+            try:
+                return json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+    return None
+
+
+def sweep_reports(data_dir: Path, keep_days: int, now: float | None = None) -> int:
+    """Delete reports older than `keep_days`. Until reports have a lifecycle,
+    age since filing is the only clock; returns how many were removed."""
+    if keep_days <= 0:
+        return 0
+    cutoff = (now if now is not None else time.time()) - keep_days * 86400
+    removed = 0
+    for f in _report_files(data_dir):
+        try:
+            ts = json.loads(f.read_text(encoding="utf-8")).get("ts") or f.stat().st_mtime
+            if ts < cutoff:
+                f.unlink()
+                removed += 1
+        except (OSError, ValueError):
+            continue
+    return removed
