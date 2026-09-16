@@ -11,23 +11,32 @@ Open work only. What is built and why lives in `docs/` (index:
 - Haiku pilots only; Opus drafts decks, Sonnet writes gameplans
   (`CLAUDE.md`).
 
-## Bugs
+## Board legibility: "why can't I target that?"
 
-- **Removal can't target opponents' creatures** (reported 2026-09-15, dev
-  box): casting Cut Down ("target creature with total power and toughness
-  5 or less") only lit up the caster's own creatures; opponents' legal
-  targets were not tappable. Rules-wise every creature meeting the
-  condition is legal, so either the engine's `GAME_TARGET` choice list is
-  missing the opponents' permanents, or their ids don't match the board:
-  `refMap` (`GameView.tsx`) only lights a choice whose `ref.card` is in
-  `visible.ids`, built from each seat's `hand`+`battlefield`, so an
-  opponent permanent whose choice id (`viewLocator.getStableShortId`) is
-  not the id the board snapshot uses would silently fall out (it should
-  then appear as a loose button — check whether it did). Reproduce with
-  the headless client (`docs/api.md`): cast any targeted removal with an
-  opponent creature in play and diff `pending.options[].ref.card`
-  against the board ids. Also check the LLM path — if the choice list is
-  short, the AI can't target the human's creatures either.
+Reported 2026-09-15 as a bug ("Cut Down only lets me pick my own
+creature"). The log (dev game `adadc699bd0b`) showed the engine was right:
+the opponent had stolen the player's Moon-Circuit Hacker (seq 142), then
+equipped Swiftfoot Boots on it (seq 179), so it had hexproof when Cut Down
+was cast. Nothing on screen said so — the opponent's compact row shows a
+thumbnail with no attachment or granted-keyword marks, and the prompt was a
+bare "Select a creature with total power and toughness 5 or less".
+
+- **Attachments on the card**: equipment/auras attached to a permanent
+  render as a badge or a tucked mini card behind it (the board snapshot
+  already appends granted abilities to `rules`; the bridge knows the
+  attachment — expose `attached_to` / `attachments` ids).
+- **Granted keywords**: hexproof / shroud / protection / indestructible
+  / flying etc. as small icons on the mini card, from `rules` deltas
+  against the printed card (the `modified` flag exists already).
+- **Control change**: a stolen permanent shows its owner ("yours,
+  controlled by Oloro") and the "gains control" event gets a toast /
+  log highlight, not just a line in the engine log.
+- **Prompt explains exclusions**: when a decision has fewer targets than
+  creatures on the board, say why for the obvious ones ("Moon-Circuit
+  Hacker: hexproof") — the engine's `possibleTargets` doesn't give
+  reasons, so derive from the same keyword set client-side.
+- Long-press on an opponent's mini card should open `CardSheet` with the
+  *current* rules (granted abilities included), not the printed text.
 
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
