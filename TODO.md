@@ -10,6 +10,97 @@ Open work only. What is built and why lives in `docs/` (index:
   here should assume a public host.
 - Haiku pilots only; Opus drafts decks, Sonnet writes gameplans
   (`CLAUDE.md`).
+- **Deck generation is not a player-facing feature** (user decision,
+  2026-09-16): decks reach a game only via the registry; `deck_gen` is a
+  local authoring CLI whose output is reviewed and committed. Details
+  under Golden opponents → "Authoring pipeline".
+
+## Card choices are a bare list of names
+
+Reported 2026-09-16: being asked to pick a card gives a list of names and
+nothing else — no way to see what any of them does before choosing. The log
+got card links (`LogText`, 2026-09-15); the *decision* UI didn't, which is
+the place it matters most, because here you are being asked to commit.
+
+Where it happens (`GameView.tsx`): an option only becomes a tappable board
+card when `o.ref.card` resolves to something currently visible (`refMap`
+against `visible.ids`). Everything else falls through to a plain button
+rendering `ManaText text={o.label}` — twice, in `looseOptions` (the on-board
+action bar) and in `buttonPanel` (the off-board panel). So exactly the
+prompts where you *can't* see the card are the ones that render as text:
+search your library, choose from graveyard/exile, reveal-and-pick, modal
+spells, and any hidden zone.
+
+- **Make the option name a card link**, reusing the `CardSheet` opener and
+  the mention plumbing `LogText` already has (`MentionContext`: `card` /
+  `ensure` / `byUid` / `open` / `highlight`). Tap the name → sheet; tap the
+  button body → still answers, so choosing never gets slower. Needs a
+  deliberate hit-target split (a name link inside a button), or an "ⓘ" /
+  long-press affordance — `useLongPress.ts` is already the idiom on the board.
+- **Resolve by name from the server, not by parsing the label.** The log's
+  trick (`Name [58c]` uid spans) doesn't apply — option labels are built as
+  `name (action · cost)` by `_choice_label`, and `ref.card` is the bridge
+  stable id, not the 3-char observer uid. The card name is right there in
+  `choice["name"]` server-side, so add it to `OptionRef` (`name?: string`)
+  in `_choice_ref` and have the client look up that, exactly-named. Cheaper
+  and more reliable than re-splitting the label client-side.
+- **Prefer live state when there is any**: if `ref.card` matches a board
+  permanent, open the board card (granted abilities, counters) like the log
+  links do; otherwise the printed card by name.
+- Same treatment for the `pending.message` body — prompts embed
+  "Your hand: A, B, C" and "Incoming attackers: …" (`_choice_label`'s
+  siblings in the message builder), which are card names rendered as text
+  today.
+- Once options carry a name, the `notTargetable` hint ("Not targetable — X:
+  hexproof") can link its names too.
+- Check the replay/spectator paths get it as well, as the log links did.
+
+## Animations: optional, fast, Arena-like — and switchable off
+
+Requested 2026-09-16: motion that makes the board feel alive the way Arena
+does — cards moving to the stack, attacks going somewhere, damage landing —
+kept *fast*, and disableable from a settings menu.
+
+**The blocker is data rate, not CSS.** Board updates only arrive on the
+human's priority windows (`docs/board-ui.md` known gaps), so between stops
+the client jumps from one board to another with everything already moved.
+You cannot animate what you never saw happen. Continuous board updates are
+already a carried-over follow-up; this task depends on it, and doing the
+motion first would just add easing to a teleport.
+
+- **Drive motion from the event stream, never from board diffs.** The
+  non-negotiable rule (`CLAUDE.md`) is that user-visible features hang off
+  the append-only stream; the log, undo and replay already do. An animation
+  is a rendering of an event (`engine.message`, stack push/pop, zone
+  change), which is also the only way replay gets the same motion for free.
+  Diffing two board snapshots would be a second, mutable source of truth.
+- **Events probably need to say more than they do.** Today a card arriving
+  in the graveyard is inferred from a new board; a "moved X from Y to Z"
+  event is what an animation actually needs. Check what the bridge already
+  emits before inventing anything — this is likely a small fork change and
+  should be one, so replays and the headless client see it too.
+- **The motions worth having** (ranked): card → stack on cast; stack →
+  resolution; attackers stepping toward the seat they're attacking (the
+  ring already knows where each seat is); damage / life-total ticks; cards
+  moving to graveyard/exile (lands where the new zone piles are, so the
+  piles are the animation's destination); untap/tap.
+- **Fast means fast**: ~120–200 ms per motion, never blocking input, and
+  never queueing — if events arrive faster than the animation, skip to the
+  final state rather than falling behind. A player holding priority must
+  never wait on motion.
+- **Settings menu — the app has none yet.** Toggles today are scattered and
+  ad-hoc (`fullpod.cardScale` slider in the game header, smart stops /
+  full control, show/hide log, `fullpod.deckView`, all direct
+  `localStorage` reads). This task should create the one place they live —
+  an account/settings sheet — and move the existing ones into it rather
+  than adding a fourth pattern.
+- **Three states, not a checkbox**: System / On / Off, defaulting to
+  System. `prefers-reduced-motion` is already respected ad-hoc in three CSS
+  rules (spinner, actionable glow); consolidate on a single
+  `data-motion` attribute on `.game` (or `:root`) so one rule governs
+  everything and the existing per-rule media queries collapse into it.
+  Reduced-motion must remain a real "off", not a slower version.
+- Replay should honour the same setting — it is the same `Table`.
 
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
@@ -54,6 +145,45 @@ random precons or one-off LLM drafts.
   deck's estimate (carried over from the wizard follow-ups). Precons stay
   as the bracket 1–2 default.
 - Gameplans pre-warmed by `make gameplans`.
+
+### Authoring pipeline: generation leaves the user path
+
+Decision (user, 2026-09-16): deck generation is **not** exposed to players.
+The registry is the only way a deck reaches a game; `deck_gen` becomes a
+local authoring tool whose output is reviewed and committed. This deletes
+the "generation is a ~2 min synchronous request" problem (Fly's proxy would
+time it out) rather than building a job queue around it, and takes an
+unbounded Opus spend out of a user-triggered path.
+
+- **Repo is the source of truth.** A golden deck is decklist **+**
+  hand-reviewed gameplan keyed to the decklist hash, plus bracket,
+  archetype, notes and provenance. Anything that carries only the decklist
+  is an input, never the record.
+- **Generate by CLI, not by panel**: `python -m fullpod_server.deck_gen
+  --commander X --bracket N` writes a candidate into `server/data/golden/`;
+  you review, edit the gameplan, commit. Same shape as `preprocess.py` /
+  `make data`. One operator, rarely, and the output has to land in git — a
+  panel on Fly would write to a volume and need hand-copying back.
+- **Not a build/predeploy step.** Opus drafting is non-deterministic and
+  costs money: generating at image build would produce different decks on
+  every cold build. Committed artifacts, not build outputs — consistent
+  with `derived-data.md`'s one-derivation-per-artifact rule.
+- **CI validates instead** (cheap, deterministic, catches rot): every card
+  XMage-implemented, bracket estimator still agrees with the target, GC
+  count within bracket, gameplan present and its decklist hash current.
+- **Moxfield as an optional authoring surface, not a sync.** Verified
+  2026-09-16: `api2.moxfield.com` returns Cloudflare 403 — programmatic
+  access needs a partner agreement and scraping is against ToS, so there is
+  no automated sync to build. The half that already works is the export:
+  `decks.py` parses Moxfield `.txt` including `(SET) NUM` printings, so the
+  workflow is edit in a Moxfield folder → export `.txt` by hand into
+  `server/data/golden/` → `make` validates and attaches the gameplan.
+  One-way and manual on purpose: if a list drifts upstream without its
+  gameplan being re-reviewed, the plan describes a deck that no longer
+  exists, which is worse for a Haiku pilot than no plan at all.
+- **Admin panel earns its place on the read side**: each golden deck's
+  win/loss record from History, to spot duds (already wanted above).
+  Generation stays a CLI.
 
 ## Generic LLM provider (Anthropic first)
 
@@ -177,9 +307,8 @@ without anything going red. Ranked by how much they'd hurt:
 ## Code health
 
 Landed 2026-09-16 (so it isn't proposed again): CI deploys from a
-`deploy/dev` branch (`docs/deploy-fly.md` §7). One owner step is outstanding:
-set the `FLY_API_TOKEN` repo secret (the `fly tokens create deploy` line in
-that section) — until it is, a promotion fails at the deploy job.
+`deploy/dev` branch (`docs/deploy-fly.md` §7). The `FLY_API_TOKEN` secret is
+set and a promotion has run green end to end, so the path is complete.
 
 Landed 2026-09-15 (so it isn't proposed again): ruff lint + formatter
 config in `server/pyproject.toml`, CI on every push
@@ -301,9 +430,10 @@ mage-bench, which is already public and is where the reusable work is.
 ## Follow-ups carried over (grouped)
 
 **AI opponents** (`docs/ai-opponents.md`)
-- Deck generation is synchronous (~2 min with Opus); make it a job with
-  progress (`POST` returns a job id, lobby polls) — Fly's proxy will time
-  out the request otherwise.
+- Take generated decks off the user path entirely (see "Authoring
+  pipeline" under Golden opponents) — this replaces the old "make
+  generation a job with progress" item, which engineered around the
+  timeout instead of removing the request.
 - Bracket 3 "feel": down-weight the top-200 EDHREC staples in the draft
   pool for more synergy, less staple soup (golden decks reduce the urgency).
 - Bracket 5 is "bracket 4 + more game changers"; real cEDH needs combo
@@ -340,8 +470,8 @@ mage-bench, which is already public and is where the reusable work is.
   not before launch.
 
 **Client** (`docs/board-ui.md`)
-- Continuous board updates (today only on the human's priority windows).
-- Animations / motion; attack animations toward the targeted seat.
+- Continuous board updates (today only on the human's priority windows) —
+  now also the blocker for animations, see that section.
 - Landscape phones: ring on the left/right edges.
 - Ability picker as a tap-menu on the card.
 - Per-controller printing lookup (opponent's copy of your card shows your
