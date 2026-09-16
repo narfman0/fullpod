@@ -366,6 +366,9 @@ class ResendSender(Sender):
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
                 assert r.status < 300, f"resend: HTTP {r.status}"
+                rid = json.loads(r.read() or b"{}").get("id")
+            # The link itself is never logged; the id is what to look up in Resend's dashboard.
+            logger.info("resend: sent %r to %s (id %s)", body["subject"], body["to"][0], rid)
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"resend: HTTP {e.code}: {e.read()[:300]!r}") from e
 
