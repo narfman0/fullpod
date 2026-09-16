@@ -112,11 +112,11 @@ def test_priority_choices_carry_card_refs():
     }
     opts = options_for(result)
     assert decision_kind(result) == "priority"
-    assert opts[0].ref == {"card": "p3", "kind": "cast"}
-    assert opts[1].ref == {"card": "p7", "kind": "land"}
-    assert opts[2].ref == {"card": "p2", "kind": "activate"}
+    assert opts[0].ref == {"card": "p3", "kind": "cast", "name": "Lightning Bolt"}
+    assert opts[1].ref == {"card": "p7", "kind": "land", "name": "Mountain"}
+    assert opts[2].ref == {"card": "p2", "kind": "activate", "name": "Sol Ring"}
     assert opts[-1].id == "no" and opts[-1].ref is None
-    assert opts[0].to_dict()["ref"] == {"card": "p3", "kind": "cast"}
+    assert opts[0].to_dict()["ref"] == {"card": "p3", "kind": "cast", "name": "Lightning Bolt"}
 
 
 def test_attackers_meta_and_special_all_dedup():
@@ -133,7 +133,7 @@ def test_attackers_meta_and_special_all_dedup():
     }
     opts = options_for(result)
     assert [o.id for o in opts] == ["atk:all", "idx:0", "no"]
-    assert opts[1].ref == {"card": "p1", "kind": "attacker"}
+    assert opts[1].ref == {"card": "p1", "kind": "attacker", "name": "Grizzly Bears"}
     meta = decision_meta(result)
     assert meta["kind"] == "attackers" and meta["multi"] is True
     assert meta["already_attacking"] == ["p9"]
@@ -151,7 +151,7 @@ def test_blockers_meta_lists_incoming_attackers():
     meta = decision_meta(result)
     assert meta["kind"] == "blockers"
     assert meta["incoming_attackers"] == [{"id": "p4", "name": "Dragon"}]
-    assert options_for(result)[0].ref == {"card": "p6", "kind": "blocker"}
+    assert options_for(result)[0].ref == {"card": "p6", "kind": "blocker", "name": "Wall"}
 
 
 def test_target_refs_for_permanents_and_players():
@@ -166,7 +166,7 @@ def test_target_refs_for_permanents_and_players():
     }
     opts = options_for(result)
     assert decision_kind(result) == "target"
-    assert opts[0].ref == {"card": "p4", "kind": "permanent"}
+    assert opts[0].ref == {"card": "p4", "kind": "permanent", "name": "Dragon"}
     assert opts[1].ref == {"player": "AI-1", "kind": "target"}
     assert [o.id for o in opts] == ["idx:0", "idx:1"]  # required: no decline
 
@@ -182,7 +182,7 @@ def test_mana_refs_skip_pool_mana():
     }
     opts = options_for(result)
     assert decision_kind(result) == "mana"
-    assert opts[0].ref == {"card": "p7", "kind": "tap_source"}
+    assert opts[0].ref == {"card": "p7", "kind": "tap_source", "name": "Mountain"}
     assert opts[1].ref is None
 
 
@@ -390,3 +390,15 @@ def test_triggered_ability_label_truncates_and_tolerates_missing_text():
     )
     assert len(opts[0].label) < 200 and opts[0].label.endswith("…")
     assert opts[1].label == "Bare Ability"  # no text: name alone, never "Ability"
+
+
+def test_hidden_zone_choice_carries_its_card_name():
+    # Library search: the card isn't on any board, so the name is the only
+    # way the client can show what the option is before committing.
+    result = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "required": True,
+        "choices": [{"index": 0, "id": "c12", "name": "Cultivate", "target_type": "card"}],
+    }
+    assert options_for(result)[0].ref == {"card": "c12", "kind": "card", "name": "Cultivate"}

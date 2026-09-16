@@ -11,6 +11,9 @@ export interface GameEvent {
 // What on the board an option refers to (server: bridge_protocol._choice_ref).
 export interface OptionRef {
   card?: string; // bridge stable id, matches BoardCard.id
+  /** Exact card name (abilities: their source card) — the card sheet key for
+   *  options whose card isn't on the board (library search, graveyard picks). */
+  name?: string;
   player?: string; // player name (targets)
   kind: string; // cast | land | activate | attacker | blocker | target | permanent | card | tap_source | mana_source
   can_block?: string[]; // blockers: attacker ids this creature may legally block (engine-computed)

@@ -108,6 +108,24 @@ exact-name card lookup — grounded, never fuzzy; misses are cached.
 Hovering a mention glows the matching board card (`CardMarks.highlight`).
 Used by the live log and the replay log.
 
+## Decision options link to cards (2026-09-16)
+
+Born from "being asked to pick a card gives a list of names and nothing
+else". An option only becomes a tappable board card when its `ref.card` is
+visible; everything else (library search, graveyard/exile picks,
+reveal-and-choose, hidden zones) was a plain label. `_choice_ref` now
+carries the card's exact `name` (`OptionRef.name`; abilities are named
+after their source card by the bridge), and `OptionButton` renders that
+prefix of the label as a `NameLink`: tap the name → card sheet (the live
+permanent when `ref.card` is on the board, else the printed card by name),
+tap the rest of the button → answer. The click is stopped at the link so
+reading never answers. `NamedText` (`LogText.tsx`) links exact, known
+names in free text — the prompt body ("Your hand: …", "Incoming
+attackers: …"), the not-targetable hint, and decision lines in the live
+log and the replay (`LogText names=`). Names come from the server (option
+refs, incoming attackers, the board) and are matched longest-first —
+never guessed from the text.
+
 ## The stack (2026-09-15)
 
 `bridge_protocol.decision_meta` passes structured stack items through

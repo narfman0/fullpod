@@ -3,7 +3,7 @@ import { getCardByName, getGameEvents } from "./api";
 import { latestBoard, NO_MARKS, Table, type CardLookups, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import { LogText, type MentionContext } from "./LogText";
-import type { BoardCard, BoardPlayer, Card, GameEvent } from "./types";
+import type { BoardCard, BoardPlayer, Card, DecisionOption, GameEvent } from "./types";
 
 /** Step through a finished game: the board at each snapshot, decisions as
  * they were asked and answered (every seat), the log in sync. Pure client
@@ -146,6 +146,16 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
     [cards, ensureCard, byUid],
   );
 
+  const optionNames = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const e of events ?? [])
+      if (e.type === "decision.requested")
+        m.set(
+          String(e.data.request_id),
+          ((e.data.options as DecisionOption[] | undefined) ?? []).map((o) => o.ref?.name).filter((n): n is string => !!n),
+        );
+    return m;
+  }, [events]);
   const turns = useMemo(() => [...new Set(stops.map((s) => s.turn))], [stops]);
   const jumpToTurn = (t: number) => {
     const i = stops.findIndex((s) => s.turn === t);
@@ -202,13 +212,15 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
       <ol className="log replay-log" ref={logRef}>
         {window_.map((e) => {
           let line: string | null = null;
+          // Decision lines carry no engine refs; link the names their options name.
+          const names = e.type === "decision.requested" || e.type === "decision.taken" ? optionNames.get(String(e.data.request_id)) ?? [] : [];
           if (e.type === "engine.message") line = String(e.data.text ?? "");
           if (e.type === "decision.requested") line = `${seatLabel(e.seat)} asked: ${String(e.data.message ?? "").replace(/^\[[^\]]*\]\s*/, "").slice(0, 90)}`;
           if (e.type === "decision.taken") line = `${seatLabel(e.seat)} → ${String(e.data.label ?? e.data.choice)}`;
           if (e.type === "game.finished") line = String(e.data.result ?? "Game over");
           return line ? (
             <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")} ${e.seq > (at?.seq ?? 0) ? "ev-after" : ""}`}>
-              <LogText text={line} ctx={mentionCtx} />
+              <LogText text={line} ctx={mentionCtx} names={names} />
             </li>
           ) : null;
         })}

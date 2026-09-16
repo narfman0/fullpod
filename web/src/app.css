@@ -628,3 +628,8 @@ h1 { color: var(--accent); }
 .mention:hover { color: var(--accent); }
 .ev-control { border-left: 3px solid var(--bad); padding-left: 6px; background: rgba(217, 127, 114, 0.08); }
 .sheet-granted { font-size: 0.8rem; color: var(--good); margin-top: 2px; }
+
+/* A card name inside a decision button: tap the name to read the card, the
+   rest of the button to answer. */
+.action-buttons button .mention, .decision-options button .mention { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+.action-buttons button .mention:hover, .decision-options button .mention:hover { color: var(--accent); }

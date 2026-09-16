@@ -3,7 +3,7 @@ import { getCardByName, getDeck, promptReport, useGameSocket } from "./api";
 import { HandDock, latestBoard, NO_MARKS, Table, type CardLookups, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import { keywordsIn } from "./keywords";
-import { LogText, type MentionContext } from "./LogText";
+import { LogText, NamedText, NameLink, type MentionContext } from "./LogText";
 import { ManaText } from "./ManaText";
 import { StackView } from "./StackView";
 import type { BoardCard, Card, DecisionOption, DecisionRequest, GameEvent, StackItem } from "./types";
@@ -25,6 +25,25 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
     default:
       return null;
   }
+}
+
+/** A decision button whose card name is a sheet link: tap the name to read the
+ *  card, tap the rest of the button to answer. Labels are "name (action · cost)". */
+function OptionButton({ o, card, ctx, onAnswer }: { o: DecisionOption; card?: BoardCard; ctx: MentionContext; onAnswer: (id: string) => void }) {
+  const name = o.ref?.name;
+  const linked = !!name && o.label.startsWith(name);
+  return (
+    <button title={o.detail} onClick={() => onAnswer(o.id)}>
+      {linked ? (
+        <>
+          <NameLink name={name} card={card} ctx={ctx} />
+          <ManaText text={o.label.slice(name.length)} />
+        </>
+      ) : (
+        <ManaText text={o.label} />
+      )}
+    </button>
+  );
 }
 
 // Setup progress derived from engine.message before the first board arrives.
@@ -238,6 +257,33 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
     }),
     [cards, ensureCard, byUid],
   );
+  // Names the pending prompt may mention as plain text (option refs, incoming
+  // attackers, everything on the board): NamedText links exactly these.
+  const knownNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const o of pending?.options ?? []) if (o.ref?.name) names.add(o.ref.name);
+    for (const a of pending?.incoming_attackers ?? []) if (a.name) names.add(a.name);
+    for (const c of byId.values()) names.add(c.name);
+    return names;
+  }, [pending, byId]);
+  // Option name → the card to open: the live permanent when the ref is on the
+  // board (granted abilities, counters), else the printed card by name.
+  const cardForOption = useCallback((o: DecisionOption) => (o.ref?.card ? byId.get(o.ref.card) : undefined), [byId]);
+  // Card names named by earlier decisions, so log lines can link them too.
+  const optionNamesByRequest = useMemo(() => {
+    const m = new Map<string, DecisionOption[]>();
+    for (const e of events) if (e.type === "decision.requested") m.set(String(e.data.request_id), (e.data.options as DecisionOption[]) ?? []);
+    return m;
+  }, [events]);
+  const logNames = useCallback(
+    (e: GameEvent): string[] => {
+      if (e.type !== "decision.taken") return [];
+      const opts = optionNamesByRequest.get(String(e.data.request_id)) ?? [];
+      const o = opts.find((x) => x.id === e.data.choice);
+      return o?.ref?.name ? [o.ref.name] : [];
+    },
+    [optionNamesByRequest],
+  );
   // Inspecting a stack item: prefer the live board card for the source (so
   // granted abilities show); fall back to the printed card by name.
   const inspectStack = useCallback(
@@ -297,8 +343,8 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   // The engine's possibleTargets carries no reasons, so this derives the
   // obvious ones (hexproof/shroud/protection) from current rules text.
   const notTargetable = useMemo(() => {
-    if (!pending || kind !== "target" || !board || !/creature/i.test(pending.message)) return [] as string[];
-    const out: string[] = [];
+    if (!pending || kind !== "target" || !board || !/creature/i.test(pending.message)) return [] as { card: BoardCard; reason: string }[];
+    const out: { card: BoardCard; reason: string }[] = [];
     for (const p of board)
       for (const c of p.battlefield ?? []) {
         if (!c.id || refMap.has(c.id)) continue;
@@ -311,7 +357,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
             : kws.has("protection")
               ? "protection"
               : null;
-        if (reason) out.push(`${c.name}: ${reason}`);
+        if (reason) out.push({ card: c, reason });
       }
     return out.slice(0, 4);
   }, [pending, kind, board, refMap]);
@@ -420,16 +466,24 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
             {blocks.size ? ` · ${blocks.size} assigned` : ""}
           </span>
         )}
-        {kind === "target" && <ManaText text={pending.message.replace(/^\[[^\]]*\]\s*/, "")} />}
+        {kind === "target" && <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "")} names={knownNames} ctx={mentionCtx} />}
         {kind === "target" && notTargetable.length > 0 && (
-          <span className="muted"> · Not targetable — {notTargetable.join(", ")}</span>
+          <span className="muted">
+            {" · Not targetable — "}
+            {notTargetable.map((n, i) => (
+              <span key={n.card.id ?? i}>
+                {i > 0 && ", "}
+                <NameLink name={n.card.name} card={n.card} ctx={mentionCtx} />: {n.reason}
+              </span>
+            ))}
+          </span>
         )}
         {kind === "mana" && <span>Tap a mana source.</span>}
         {pending.note && <span className="muted"> {pending.note}</span>}
       </div>
       <div className="action-buttons">
         {looseOptions.map((o) => (
-          <button key={o.id} title={o.detail} onClick={() => answer(o.id)}><ManaText text={o.label} /></button>
+          <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />
         ))}
         {kind === "attackers" && (
           <>
@@ -461,13 +515,11 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
     <div className="decision">
       {ctx && <div className="action-ctx">{ctx}</div>}
       <div className="decision-message">
-        <ManaText text={pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")} />
+        <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")} names={knownNames} ctx={mentionCtx} />
       </div>
       <div className="decision-options">
         {pending.options.map((o) => (
-          <button key={o.id} title={o.detail} onClick={() => answer(o.id)}>
-            <ManaText text={o.label} />
-          </button>
+          <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />
         ))}
       </div>
     </div>
@@ -583,7 +635,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
             const control = e.type === "engine.message" && /\bgain(?:s|ed)? control\b/i.test(line);
             return (
               <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")}${control ? " ev-control" : ""}`}>
-                <LogText text={line} ctx={mentionCtx} />
+                <LogText text={line} ctx={mentionCtx} names={logNames(e)} />
               </li>
             );
           })}

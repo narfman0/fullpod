@@ -88,6 +88,13 @@ def _choice_ref(choice: dict) -> dict | None:
     if not obj_id or kind in ("special", "pool_mana"):
         return None
     ref = {"card": str(obj_id), "kind": str(kind or "target")}
+    # The card's exact name, so the client can open the card sheet for an
+    # option whose card isn't on the board (library search, graveyard picks,
+    # reveal-and-choose) instead of showing a bare label. Ability options are
+    # named after their source card by the bridge, so this links those too.
+    name = choice.get("name")
+    if name:
+        ref["name"] = str(name)
     # Declare blockers: the engine now says which attackers THIS blocker may
     # legally block (same canBlock() it validates with), so the client can
     # light up only legal pairings instead of learning after the fact.

@@ -91,10 +91,68 @@ function Mention({ span, uid, ctx }: { span: string; uid: string; ctx: MentionCo
   );
 }
 
-/** A log line: ManaText plus card mentions (when a MentionContext is given). */
-export function LogText({ text, ctx, className }: { text: string; ctx?: MentionContext; className?: string }) {
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Text in which exact, server-supplied card names become sheet links: decision
+ * prompts ("Your hand: A, B, C", "Incoming attackers: …"), option labels and
+ * the not-targetable hint all name cards as plain text. `names` are known
+ * names (option refs, the board) — never guessed from the text — matched
+ * longest-first so "Llanowar Elves" wins over "Elves". Nothing fuzzy.
+ */
+export function NamedText({ text, names, ctx, className }: { text: string; names: Iterable<string>; ctx: MentionContext; className?: string }) {
+  const list = [...new Set(names)].filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!list.length) return <ManaText text={text} className={className} />;
+  const re = new RegExp(`(?<![\\w])(?:${list.map(escapeRe).join("|")})(?![\\w])`, "g");
+  const nodes: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index! > last) nodes.push(<ManaText key={nodes.length} text={text.slice(last, m.index)} />);
+    nodes.push(<NameLink key={nodes.length} name={m[0]} ctx={ctx} />);
+    last = m.index! + m[0].length;
+  }
+  if (!nodes.length) return <ManaText text={text} className={className} />;
+  if (last < text.length) nodes.push(<ManaText key={nodes.length} text={text.slice(last)} />);
+  return <span className={className}>{nodes}</span>;
+}
+
+/** A card name that opens the sheet: the live permanent when `card` (a board
+ *  card) is given, else the printed card by name. Stops the click so a link
+ *  inside a decision button doesn't also answer the decision. */
+export function NameLink({ name, card, ctx }: { name: string; card?: BoardCard; ctx: MentionContext }) {
+  return (
+    <a
+      className="mention"
+      role="button"
+      tabIndex={0}
+      onClick={(e) => {
+        e.stopPropagation();
+        void ctx.ensure(name);
+        ctx.open(card ?? { name });
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          void ctx.ensure(name);
+          ctx.open(card ?? { name });
+        }
+      }}
+    >
+      {name}
+    </a>
+  );
+}
+
+/** A log line: ManaText plus card mentions (when a MentionContext is given).
+ *  `names`: exact card names to link in the parts that carry no engine ref
+ *  (decision lines name cards without one). */
+export function LogText({ text, ctx, names, className }: { text: string; ctx?: MentionContext; names?: Iterable<string>; className?: string }) {
   const matches = ctx ? [...text.matchAll(REF)] : [];
-  if (!matches.length) return <ManaText text={text} className={className} />;
+  if (!matches.length) {
+    if (ctx && names) return <NamedText text={text} names={names} ctx={ctx} className={className} />;
+    return <ManaText text={text} className={className} />;
+  }
   const nodes: React.ReactNode[] = [];
   let last = 0;
   for (const m of matches) {

@@ -15,46 +15,6 @@ Open work only. What is built and why lives in `docs/` (index:
   local authoring CLI whose output is reviewed and committed. Details
   under Golden opponents → "Authoring pipeline".
 
-## Card choices are a bare list of names
-
-Reported 2026-09-16: being asked to pick a card gives a list of names and
-nothing else — no way to see what any of them does before choosing. The log
-got card links (`LogText`, 2026-09-15); the *decision* UI didn't, which is
-the place it matters most, because here you are being asked to commit.
-
-Where it happens (`GameView.tsx`): an option only becomes a tappable board
-card when `o.ref.card` resolves to something currently visible (`refMap`
-against `visible.ids`). Everything else falls through to a plain button
-rendering `ManaText text={o.label}` — twice, in `looseOptions` (the on-board
-action bar) and in `buttonPanel` (the off-board panel). So exactly the
-prompts where you *can't* see the card are the ones that render as text:
-search your library, choose from graveyard/exile, reveal-and-pick, modal
-spells, and any hidden zone.
-
-- **Make the option name a card link**, reusing the `CardSheet` opener and
-  the mention plumbing `LogText` already has (`MentionContext`: `card` /
-  `ensure` / `byUid` / `open` / `highlight`). Tap the name → sheet; tap the
-  button body → still answers, so choosing never gets slower. Needs a
-  deliberate hit-target split (a name link inside a button), or an "ⓘ" /
-  long-press affordance — `useLongPress.ts` is already the idiom on the board.
-- **Resolve by name from the server, not by parsing the label.** The log's
-  trick (`Name [58c]` uid spans) doesn't apply — option labels are built as
-  `name (action · cost)` by `_choice_label`, and `ref.card` is the bridge
-  stable id, not the 3-char observer uid. The card name is right there in
-  `choice["name"]` server-side, so add it to `OptionRef` (`name?: string`)
-  in `_choice_ref` and have the client look up that, exactly-named. Cheaper
-  and more reliable than re-splitting the label client-side.
-- **Prefer live state when there is any**: if `ref.card` matches a board
-  permanent, open the board card (granted abilities, counters) like the log
-  links do; otherwise the printed card by name.
-- Same treatment for the `pending.message` body — prompts embed
-  "Your hand: A, B, C" and "Incoming attackers: …" (`_choice_label`'s
-  siblings in the message builder), which are card names rendered as text
-  today.
-- Once options carry a name, the `notTargetable` hint ("Not targetable — X:
-  hexproof") can link its names too.
-- Check the replay/spectator paths get it as well, as the log links did.
-
 ## Lay the battlefield out in rows by type
 
 Requested 2026-09-16: creatures on top, artifacts and enchantments in the
