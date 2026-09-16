@@ -1,0 +1,393 @@
+"""Problem reports: capture, storage, and a lifecycle the app keeps but never
+drives (docs/app-health.md "Report a problem", TODO "Feedback queue").
+
+A report is a JSON file at `<data_root>/reports/<id>.json`: what the reporter
+said, where they were (the step), the events window, the pending decision and
+the game's provenance — plus `state`, `labels`, `external_ref`, a `notes[]`
+log and a `history[]` of state changes. Something outside the app (an agent
+workflow, a person with curl) works the queue through the API; the app
+validates transitions, timestamps them, and tells the reporter. Nothing here
+interprets a note or decides what a report means.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from fullpod_server.oplog import log_event
+
+logger = logging.getLogger(__name__)
+
+REPORT_CATEGORIES = ("rules", "ui", "opponent", "stuck", "idea")
+REPORT_ID_RE = re.compile(r"[0-9a-f]{10}")
+
+# The lifecycle. `new` is the queue; a consumer moves a report to `triaged`
+# with its TL;DR, the owner approves (optionally with ship), the consumer
+# works it to `on_dev`, the reporter's verify closes it as `fixed` or reopens
+# it. Anything can be reopened to `new`; nothing skips to `fixed` from `new`.
+STATES = ("new", "triaged", "approved", "in_progress", "on_dev", "fixed", "not_a_bug", "duplicate")
+TRANSITIONS: dict[str, frozenset[str]] = {
+    "new": frozenset({"triaged", "not_a_bug", "duplicate"}),
+    "triaged": frozenset({"approved", "not_a_bug", "duplicate", "new"}),
+    "approved": frozenset({"in_progress", "triaged", "not_a_bug"}),
+    "in_progress": frozenset({"on_dev", "fixed", "triaged", "approved"}),
+    "on_dev": frozenset({"fixed", "new", "in_progress"}),
+    "fixed": frozenset({"new"}),
+    "not_a_bug": frozenset({"new"}),
+    "duplicate": frozenset({"new"}),
+}
+# States the reporter hears about (an email, when mail is configured).
+NOTIFY_REPORTER = frozenset({"on_dev", "fixed"})
+
+_lock = threading.Lock()
+
+
+# ---- capture ----
+
+
+def save_report(
+    data_dir: Path,
+    *,
+    game_id: str | None,
+    user_id: str,
+    reporter: str,
+    seat: str | None,
+    note: str,
+    events: list[dict],
+    pending: list[dict],
+    client: str,
+    expected: str = "",
+    category: str = "",
+    cards: list[str] | None = None,
+    step: dict | None = None,
+    provenance: dict | None = None,
+    console: list[str] | None = None,
+) -> dict:
+    """Persist one report at the data root, where it outlives the game's logs.
+
+    `step` is where the reporter was (event seq, pending request, turn/phase)
+    — the replay-at-step link every reader opens first; `provenance` is what
+    a reproduction needs (seed, engine pin, decklists). `reporter` is a
+    display name: the record never carries an email."""
+    rid = uuid.uuid4().hex[:10]
+    now = time.time()
+    rec = {
+        "id": rid,
+        "ts": now,
+        "game_id": game_id,
+        "user_id": user_id,
+        "reporter": reporter,
+        "seat": seat,
+        "category": category if category in REPORT_CATEGORIES else "",
+        "note": note[:2000],
+        "expected": expected[:2000],
+        "cards": [str(c)[:80] for c in (cards or [])][:20],
+        "step": step or {},
+        "client": client[:300],
+        "console": [str(line)[:500] for line in (console or [])][-40:],
+        "pending": pending,
+        "events": events,
+        "provenance": provenance or {},
+        "state": "new",
+        "ship": False,
+        "labels": [],
+        "external_ref": "",
+        "notes": [],
+        "history": [{"ts": now, "by": user_id, "from": None, "to": "new"}],
+        "updated": now,
+    }
+    _write(data_dir, rec)
+    return rec
+
+
+def report_step(payload: dict) -> dict:
+    """The reporter's position, from what the client sends: the event seq it
+    was showing, the decision it was on, and the turn/phase parsed from the
+    decision's context. Anything missing is simply absent."""
+    from fullpod_server.bridge_protocol import parse_context
+
+    step: dict = {}
+    seq = payload.get("event_seq")
+    if isinstance(seq, int) and seq >= 0:
+        step["event_seq"] = seq
+    for key in ("request_id", "kind", "context"):
+        val = payload.get(key)
+        if isinstance(val, str) and val:
+            step[key] = val[:200]
+    if step.get("context"):
+        ctx = parse_context(step["context"])
+        if ctx["turn"] is not None:
+            step["turn"] = ctx["turn"]
+            step["phase"] = ctx["step"]
+    return step
+
+
+def report_provenance(events: list[dict], game_dir: Path | None) -> dict:
+    """What a reproduction needs, copied at report time: the game.created
+    record (seed, engine pin, seats, deck hashes), the decks by seat, and the
+    decklists the engine loaded (the .dck files in the game dir)."""
+    created = next((e.get("data") for e in events if e.get("type") == "game.created"), None) or {}
+    decks = {e.get("seat"): e.get("data") for e in events if e.get("type") == "seat.joined"}
+    out: dict = {"created": created, "decks": decks}
+    if game_dir is not None and game_dir.is_dir():
+        lists: dict[str, list[str]] = {}
+        for f in sorted(game_dir.glob("*.dck")):
+            try:
+                lists[f.name] = f.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+        out["decklists"] = lists
+    return out
+
+
+# ---- storage ----
+
+
+def _path(data_dir: Path, report_id: str) -> Path:
+    return data_dir / "reports" / f"{report_id}.json"
+
+
+def _write(data_dir: Path, rec: dict) -> None:
+    d = data_dir / "reports"
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f".{rec['id']}.tmp"
+    tmp.write_text(json.dumps(rec, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(d / f"{rec['id']}.json")
+
+
+def _report_files(data_dir: Path) -> list[Path]:
+    # Reports at the root, plus the ones older versions kept under the game.
+    return [*data_dir.glob("reports/*.json"), *data_dir.glob("*/reports/*.json")]
+
+
+def _read(f: Path) -> dict | None:
+    try:
+        rec = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    # Records from before the lifecycle existed read as new, unlabelled.
+    rec.setdefault("state", "new")
+    rec.setdefault("labels", [])
+    rec.setdefault("external_ref", "")
+    rec.setdefault("notes", [])
+    rec.setdefault("history", [])
+    rec.setdefault("ship", False)
+    rec.setdefault("updated", rec.get("ts"))
+    if "reporter" not in rec:
+        # Legacy: `user` held the email; show what is safe.
+        rec["reporter"] = str(rec.get("user") or "").split("@")[0]
+    return rec
+
+
+_LIST_OMIT = ("events", "pending", "provenance", "console", "user")
+
+
+def summary(rec: dict) -> dict:
+    """A list row: everything but the payloads, and never an email."""
+    row = {k: v for k, v in rec.items() if k not in _LIST_OMIT}
+    row["events"] = len(rec.get("events") or [])
+    row["latest_note"] = (rec.get("notes") or [None])[-1]
+    return row
+
+
+def list_reports(
+    data_dir: Path, limit: int = 100, *, state: str | None = None, user_id: str | None = None
+) -> list[dict]:
+    """Newest first without the payloads; `state` / `user_id` filter."""
+    rows: list[dict] = []
+    if not data_dir.exists():
+        return rows
+    for f in _report_files(data_dir):
+        rec = _read(f)
+        if rec is None:
+            continue
+        if state and rec.get("state") != state:
+            continue
+        if user_id and rec.get("user_id") != user_id:
+            continue
+        rows.append(summary(rec))
+    rows.sort(key=lambda r: r.get("ts") or 0, reverse=True)
+    return rows[:limit]
+
+
+def queue(data_dir: Path, state: str = "new", limit: int = 50) -> list[dict]:
+    """The work queue for a consumer: oldest first, full capture, so one call
+    is enough to decide (docs/app-health.md). Emails never appear."""
+    rows: list[dict] = []
+    for f in _report_files(data_dir):
+        rec = _read(f)
+        if rec is not None and rec.get("state") == state:
+            rows.append({k: v for k, v in rec.items() if k != "user"})
+    rows.sort(key=lambda r: r.get("ts") or 0)
+    return rows[:limit]
+
+
+def load_report(data_dir: Path, report_id: str, game_id: str | None = None) -> dict | None:
+    if not REPORT_ID_RE.fullmatch(report_id):
+        return None
+    candidates = [_path(data_dir, report_id)]
+    if game_id and re.fullmatch(r"[0-9a-f]{12}", game_id):
+        candidates.append(data_dir / game_id / "reports" / f"{report_id}.json")
+    for f in candidates:
+        if f.is_file():
+            rec = _read(f)
+            if rec is not None:
+                rec.pop("user", None)
+            return rec
+    return None
+
+
+def sweep_reports(data_dir: Path, keep_days: int, now: float | None = None) -> int:
+    """Delete closed reports (`fixed` / `not_a_bug` / `duplicate`) `keep_days`
+    after their last change; open ones stay. Legacy records with no
+    lifecycle count as closed by age since filing. Returns how many went."""
+    if keep_days <= 0:
+        return 0
+    cutoff = (now if now is not None else time.time()) - keep_days * 86400
+    removed = 0
+    for f in _report_files(data_dir):
+        rec = _read(f)
+        if rec is None:
+            continue
+        closed = rec.get("state") in ("fixed", "not_a_bug", "duplicate") or not rec.get("history")
+        if closed and float(rec.get("updated") or rec.get("ts") or f.stat().st_mtime) < cutoff:
+            try:
+                f.unlink()
+                removed += 1
+            except OSError:
+                continue
+    return removed
+
+
+# ---- lifecycle ----
+
+
+class Transition(ValueError):
+    """A state change the lifecycle doesn't allow."""
+
+
+def _mutate(data_dir: Path, report_id: str, fn) -> dict | None:
+    """Read-modify-write one report under the module lock; None = unknown."""
+    if not REPORT_ID_RE.fullmatch(report_id):
+        return None
+    with _lock:
+        f = _path(data_dir, report_id)
+        if not f.is_file():
+            return None
+        rec = _read(f)
+        if rec is None:
+            return None
+        fn(rec)
+        rec["updated"] = time.time()
+        _write(data_dir, rec)
+        return rec
+
+
+def set_state(data_dir: Path, report_id: str, state: str, *, by: str, ship: bool | None = None) -> dict | None:
+    """Move a report along the lifecycle; raises Transition if not allowed."""
+    if state not in STATES:
+        raise Transition(f"unknown state {state!r}")
+
+    def fn(rec: dict) -> None:
+        cur = rec["state"]
+        if state == cur:
+            return
+        if state not in TRANSITIONS[cur]:
+            raise Transition(f"{cur} → {state} is not allowed")
+        rec["history"].append({"ts": time.time(), "by": by, "from": cur, "to": state})
+        rec["state"] = state
+        if ship is not None:
+            rec["ship"] = bool(ship)
+        log_event(logger, "report.state", report_id=rec["id"], state=state, by=by, ship=rec["ship"])
+
+    return _mutate(data_dir, report_id, fn)
+
+
+def patch(
+    data_dir: Path, report_id: str, *, labels: list[str] | None = None, external_ref: str | None = None
+) -> dict | None:
+    def fn(rec: dict) -> None:
+        if labels is not None:
+            rec["labels"] = sorted({str(x).strip()[:40] for x in labels if str(x).strip()})[:20]
+        if external_ref is not None:
+            rec["external_ref"] = str(external_ref)[:300]
+
+    return _mutate(data_dir, report_id, fn)
+
+
+def add_note(data_dir: Path, report_id: str, *, author: str, text: str) -> dict | None:
+    """Append to the notes log (the consumer's TL;DR, "test this", a reason).
+    The app never interprets the text."""
+    text = text.strip()[:4000]
+    if not text:
+        return None
+
+    def fn(rec: dict) -> None:
+        rec["notes"].append({"ts": time.time(), "author": author, "text": text})
+
+    return _mutate(data_dir, report_id, fn)
+
+
+def verify(data_dir: Path, report_id: str, *, worked: bool, by: str, note: str = "") -> dict | None:
+    """The reporter's answer to "test this": closes as fixed, or reopens
+    with the note attached so the consumer sees why."""
+    target = "fixed" if worked else "new"
+
+    def fn(rec: dict) -> None:
+        cur = rec["state"]
+        if cur not in ("on_dev", "fixed", "in_progress") and not (target == "new" and cur != "new"):
+            raise Transition(f"nothing to verify in state {cur}")
+        if note.strip():
+            rec["notes"].append({"ts": time.time(), "author": by, "text": note.strip()[:4000]})
+        if cur != target:
+            rec["history"].append({"ts": time.time(), "by": by, "from": cur, "to": target, "verify": worked})
+            rec["state"] = target
+            log_event(logger, "report.state", report_id=rec["id"], state=target, by=by, verify=worked)
+
+    return _mutate(data_dir, report_id, fn)
+
+
+# ---- telling the world ----
+
+
+def reporter_message(rec: dict, public_url: str) -> tuple[str, str] | None:
+    """Subject and body for the reporter when a report reaches `on_dev` /
+    `fixed`; None for other states. Says what to test and where."""
+    state = rec.get("state")
+    if state not in NOTIFY_REPORTER:
+        return None
+    note = (rec.get("notes") or [{}])[-1].get("text", "")
+    what = rec.get("note", "")[:120]
+    link = f"{public_url.rstrip('/')}/#history"
+    if state == "on_dev":
+        subject = f"Full Pod: a fix for your report is on the dev box — {what}"
+        body = (
+            f'Your report — "{what}" — has a fix on the dev box.\n\n'
+            f"{('What to test:' + chr(10) + note + chr(10) + chr(10)) if note else ''}"
+            f"Open History, find the game, and use Verify on your report to say whether it worked: {link}\n"
+        )
+    else:
+        subject = f"Full Pod: your report is fixed — {what}"
+        body = f'Your report — "{what}" — is closed as fixed.\n\n{note}\n\nThanks for testing.\n'
+    return subject, body
+
+
+def post_webhook(url: str, rec: dict) -> None:
+    """`FULLPOD_REPORT_WEBHOOK`: POST every state change so a consumer can be
+    event-driven instead of polling. Best effort; failures are logged."""
+    import urllib.request
+
+    body = json.dumps({"report_id": rec["id"], "state": rec["state"], "game_id": rec.get("game_id")}).encode()
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            if r.status >= 300:
+                logger.warning("report webhook: HTTP %s", r.status)
+    except Exception as e:  # noqa: BLE001 — a hook must never fail the request
+        logger.warning("report webhook failed: %s", e)

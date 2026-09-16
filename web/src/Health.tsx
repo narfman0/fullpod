@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { admin } from "./api";
+import { admin, reports as reportApi } from "./api";
 import type { HealthView, MetricsView, ProblemReport } from "./types";
 
 /** Owner-only, at the top of Admin: is the box healthy, what is running, is
@@ -29,6 +29,14 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
     };
   }, []);
 
+  const act = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      setReports(await admin.reports());
+    } catch (e) {
+      setError(String(e));
+    }
+  };
   const showReport = async (r: ProblemReport) => {
     if (openReport?.id === r.id) {
       setOpenReport(null);
@@ -194,6 +202,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
       <ul className="recent-games">
         {reports.map((r) => {
           const step = r.step ?? {};
+          const st = r.state ?? "new";
           const where = step.turn !== undefined ? `T${step.turn}${step.phase ? ` ${step.phase}` : ""}${step.kind ? ` · ${step.kind}` : ""}` : "";
           // Open the replay scrubbed to the reporter's step, from their seat.
           const link = r.game_id && step.event_seq !== undefined ? `#replay/${r.game_id}?at=${step.event_seq}${r.seat ? `&pov=${encodeURIComponent(r.seat)}` : ""}` : null;
@@ -201,17 +210,35 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
             <li key={r.id} className="recent-game admin-flag admin-row">
               <div>
                 <div className="recent-seats">
+                  <span className={`badge report-${st}`}>{st.replace("_", " ")}{r.ship && st === "approved" ? " · ship" : ""}</span>
                   {r.category && <span className="badge">{CATEGORY_LABEL[r.category] ?? r.category}</span>}
                   {r.note || <span className="muted">(no note)</span>}
                 </div>
                 {r.expected && <div className="recent-why muted">Expected: {r.expected}</div>}
+                {r.latest_note && (
+                  <div className="recent-why" title={`${r.latest_note.author} · ${new Date(r.latest_note.ts * 1000).toLocaleString()}`}>
+                    {r.latest_note.text}
+                  </div>
+                )}
                 <div className="recent-meta muted">
-                  {r.game_id ? <code>{r.game_id}</code> : "no game"}{where ? ` · ${where}` : ""}{r.seat ? ` · seat ${r.seat}` : ""} · {r.user} · {new Date(r.ts * 1000).toLocaleString()} · {r.events} events
+                  {r.game_id ? <code>{r.game_id}</code> : "no game"}{where ? ` · ${where}` : ""}{r.seat ? ` · seat ${r.seat}` : ""} · {r.reporter} · {new Date(r.ts * 1000).toLocaleString()} · {r.events} events
                   {r.cards?.length ? ` · ${r.cards.join(", ")}` : ""}
+                  {r.labels?.length ? ` · ${r.labels.join(", ")}` : ""}
+                  {r.external_ref ? <> · <a className="link" href={r.external_ref} target="_blank" rel="noreferrer">{r.external_ref}</a></> : null}
                 </div>
                 {openReport?.id === r.id && <pre className="health-pre">{openReport.text}</pre>}
               </div>
               <div className="recent-actions">
+                {(st === "new" || st === "triaged") && (
+                  <>
+                    <button className="primary" title="Approve the fix and ship it to the dev box" onClick={() => void act(() => reportApi.approve(r.id, true))}>Approve + ship</button>
+                    <button title="Approve the fix; don't push it to dev yet" onClick={() => void act(() => reportApi.approve(r.id, false))}>Approve</button>
+                    <button className="link" onClick={() => void act(() => reportApi.setState(r.id, "not_a_bug"))}>Not a bug</button>
+                  </>
+                )}
+                {(st === "fixed" || st === "not_a_bug" || st === "duplicate") && (
+                  <button className="link" onClick={() => void act(() => reportApi.setState(r.id, "new"))}>Reopen</button>
+                )}
                 <button className="link" onClick={() => showReport(r)}>{openReport?.id === r.id ? "Hide" : "Trace"}</button>
                 {link ? (
                   <a className="link" href={link}>Replay at step</a>

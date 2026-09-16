@@ -7,7 +7,8 @@ carries everything the client can do).
 
 Conventions: JSON in and out; every `/api/*` route except `/api/auth/*`,
 `/api/status` and `/healthz` needs the session cookie (`fp_session`,
-HttpOnly) and answers `401` without it. Errors are `{"detail": "…"}` with
+HttpOnly) or a personal access token (`Authorization: Bearer fp_…`,
+`soft-launch-auth.md`) and answers `401` without one. Errors are `{"detail": "…"}` with
 the status. Assertion-style validation errors are `400`; "you can't see
 that" is a `404` (no enumeration); a rule ("table is full") is `409`;
 LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
@@ -19,6 +20,7 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 | `POST /api/auth/request` | `{email}` → `{ok, sent?: "paste"\|"resend", limited?}`; with the `open_signin` flag on: `{ok, signed_in: true}` **and the cookie is set** (what the headless client uses) |
 | `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
 | `POST /api/auth/logout` | clears the cookie |
+| `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
 | `GET /api/me` | `{user_id, name, role: owner\|friend, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}}` |
 | `POST /api/me` | `{name}` → `{name}` |
 
@@ -56,6 +58,13 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `DELETE /api/games/{id}` | leave = abort (kills the game's engine processes) |
 | `DELETE /api/games/{id}/history` | delete a finished game's directory |
 | `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`) |
+| `GET /api/reports/mine` | your reports, newest first, with `state`, `latest_note` |
+| `GET /api/reports/{id}` | one report (yours, or any for the owner) |
+| `POST /api/reports/{id}/verify` | `{worked, note?}` — the reporter's answer to "test this": `fixed`, or back to `new` with the note |
+| `GET /api/reports?state=new&limit=` | owner: the work queue, oldest first, each with its full capture (`app-health.md` "queue") |
+| `PATCH /api/reports/{id}` | owner: `{state?, labels?, external_ref?}`; a disallowed transition is `409` |
+| `POST /api/reports/{id}/notes` | owner: `{text}` appended to the notes log |
+| `POST /api/reports/{id}/approve` | owner: `{ship}` → `approved` |
 
 ## Tables (pods)
 

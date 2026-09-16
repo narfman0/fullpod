@@ -14,8 +14,9 @@ second set of play endpoints.
 
 `make smoke` runs the same against a live engine (`smoke()` below).
 
-Sign-in: `cookie=` (a session cookie you already have), `email=` with the
-`open_signin` flag on (`POST /api/auth/request` sets the cookie), or
+Sign-in: `token=` (a personal access token, `POST /api/auth/tokens` or the
+account sheet — the way for scripts and CI against a remote box), `cookie=`
+(a session cookie you already have), `email=` with the `open_signin` flag on (`POST /api/auth/request` sets the cookie), or
 `local_owner_cookie()` on the box that runs the server (mints the owner's
 cookie from `$FULLPOD_HOME/secret` — the dev / smoke path).
 """
@@ -26,6 +27,7 @@ import argparse
 import asyncio
 import contextlib
 import json
+import os
 import random
 import sys
 import time
@@ -134,6 +136,7 @@ class FullPod:
     base_url: str
     cookie: str | None = None
     email: str | None = None
+    token: str | None = None
     timeout: float = 30.0
     _http: httpx.AsyncClient = field(init=False)
 
@@ -142,10 +145,11 @@ class FullPod:
 
         self.base_url = self.base_url.rstrip("/")
         cookies = {SESSION_COOKIE: self.cookie} if self.cookie else {}
-        self._http = httpx.AsyncClient(base_url=self.base_url, cookies=cookies, timeout=self.timeout)
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        self._http = httpx.AsyncClient(base_url=self.base_url, cookies=cookies, headers=headers, timeout=self.timeout)
 
     async def __aenter__(self) -> FullPod:
-        if self.cookie is None and self.email:
+        if self.cookie is None and self.token is None and self.email:
             await self.sign_in(self.email)
         return self
 
@@ -246,7 +250,13 @@ class FullPod:
         from fullpod_server.auth import SESSION_COOKIE
 
         ws_base = self.base_url.replace("http://", "ws://", 1).replace("https://", "wss://", 1)
-        headers = {"Cookie": f"{SESSION_COOKIE}={self.cookie}"} if self.cookie else {}
+        headers = (
+            {"Authorization": f"Bearer {self.token}"}
+            if self.token
+            else {"Cookie": f"{SESSION_COOKIE}={self.cookie}"}
+            if self.cookie
+            else {}
+        )
         result = PlayResult(game_id=game_id, events=[], my_seat=None)
         t0 = time.monotonic()
         deadline = t0 + timeout
@@ -318,11 +328,17 @@ class FullPod:
 
 
 async def smoke(
-    base_url: str, cookie: str, *, turns: int = 3, timeout: float = 240.0, table: bool = False
+    base_url: str,
+    cookie: str,
+    *,
+    turns: int = 3,
+    timeout: float = 240.0,
+    table: bool = False,
+    token: str | None = None,
 ) -> PlayResult:
     """End to end against a live engine: a CPU game (or a hosted table with a
     CPU seat) reaches turn `turns` with no `error` events. Raises on failure."""
-    async with FullPod(base_url, cookie=cookie) as fp:
+    async with FullPod(base_url, cookie=cookie or None, token=token) as fp:
         me = await fp.me()
         s = await fp.wait_engine(timeout)
         print(f"engine {s['engine']}; signed in as {me.get('email') or me['user_id']}", file=sys.stderr)
@@ -404,6 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="fullpod-client", description=__doc__.split("\n\n")[0])
     p.add_argument("--base", default="http://127.0.0.1:8484", help="server URL")
     auth = p.add_mutually_exclusive_group()
+    auth.add_argument("--token", help="a personal access token (fp_…), or set FULLPOD_TOKEN")
     auth.add_argument("--cookie", help="a session cookie value")
     auth.add_argument("--email", help="sign in with open_signin on")
     auth.add_argument("--local-owner", action="store_true", help="mint the owner cookie on this box (default)")
@@ -429,19 +446,24 @@ def main(argv: list[str] | None = None) -> int:
 
     cookie = args.cookie
     email = args.email
-    if cookie is None and email is None:
+    token = args.token or os.environ.get("FULLPOD_TOKEN") or None
+    if cookie is None and email is None and token is None:
         cookie = local_owner_cookie()
 
     async def run() -> int:
         if args.cmd == "smoke":
             if args.spawn:
                 async with spawned_server() as base:
-                    await smoke(base, cookie or "", turns=args.turns, timeout=args.timeout, table=args.table)
+                    await smoke(
+                        base, cookie or "", turns=args.turns, timeout=args.timeout, table=args.table, token=token
+                    )
             else:
-                await smoke(args.base, cookie or "", turns=args.turns, timeout=args.timeout, table=args.table)
+                await smoke(
+                    args.base, cookie or "", turns=args.turns, timeout=args.timeout, table=args.table, token=token
+                )
             print("smoke: OK", file=sys.stderr)
             return 0
-        async with FullPod(args.base, cookie=cookie, email=email) as fp:
+        async with FullPod(args.base, cookie=cookie, email=email, token=token) as fp:
             if args.cmd == "events":
                 for e in await fp.events(args.game, args.since):
                     print(json.dumps(e, separators=(",", ":")))

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AdminUser, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
+import type { AccessToken, AdminUser, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -125,6 +125,29 @@ export interface ReportPayload {
   context?: string;
   console?: string[];
 }
+/** The report lifecycle (docs/app-health.md "queue"): the reporter's side and the owner's. */
+export const reports = {
+  mine: async (): Promise<ProblemReport[]> => (await jsonOrThrow(await fetch("/api/reports/mine"))).reports,
+  verify: async (id: string, worked: boolean, note?: string): Promise<ProblemReport> =>
+    jsonOrThrow(await fetch(`/api/reports/${encodeURIComponent(id)}/verify`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ worked, note }) })),
+  approve: async (id: string, ship: boolean): Promise<ProblemReport> =>
+    jsonOrThrow(await fetch(`/api/reports/${encodeURIComponent(id)}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ship }) })),
+  setState: async (id: string, state: string): Promise<ProblemReport> =>
+    jsonOrThrow(await fetch(`/api/reports/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ state }) })),
+  note: async (id: string, text: string): Promise<ProblemReport> =>
+    jsonOrThrow(await fetch(`/api/reports/${encodeURIComponent(id)}/notes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) })),
+};
+
+/** Personal access tokens (docs/soft-launch-auth.md): scripts and CI as this account. */
+export const tokens = {
+  list: async (): Promise<AccessToken[]> => (await jsonOrThrow(await fetch("/api/auth/tokens"))).tokens,
+  create: async (label: string): Promise<AccessToken & { token: string }> =>
+    jsonOrThrow(await fetch("/api/auth/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label }) })),
+  revoke: async (id: string): Promise<void> => {
+    await jsonOrThrow(await fetch(`/api/auth/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }));
+  },
+};
+
 export async function reportProblem(payload: ReportPayload): Promise<{ id: string; game_id: string | null }> {
   return jsonOrThrow(
     await fetch("/api/reports", {

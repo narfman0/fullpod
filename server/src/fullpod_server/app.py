@@ -9,6 +9,7 @@ import logging
 import os
 import random
 import time
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,11 +27,13 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from fullpod_server import oplog
+from fullpod_server import reports as rp
 from fullpod_server.auth import (
     OWNER_ID,
     PASSWORD_MIN,
     SESSION_COOKIE,
     SESSION_DAYS,
+    AccessTokens,
     Allowlist,
     Identity,
     MagicLinks,
@@ -62,14 +65,8 @@ from fullpod_server.health import (
     alerts,
     digest_text,
     health,
-    list_reports,
-    load_report,
     metrics,
-    report_provenance,
-    report_step,
-    save_report,
     stuck_seconds,
-    sweep_reports,
 )
 from fullpod_server.history import (
     TURN_RE,
@@ -93,8 +90,10 @@ logger = logging.getLogger(__name__)
 DIGEST_HOUR = os.environ.get("FULLPOD_DIGEST_HOUR", "8")
 OPS_INTERVAL_S = float(os.environ.get("FULLPOD_OPS_INTERVAL_S", "5"))
 GIT_SHA = os.environ.get("FULLPOD_GIT_SHA") or "dev"
-# Problem reports outlive their game's logs; this is how long (0 = forever).
+# Closed problem reports are kept this long after their last change (0 = forever).
 REPORT_KEEP_DAYS = int(os.environ.get("FULLPOD_REPORT_KEEP_DAYS", "90"))
+# Optional: POST every report state change here (a consumer that wants events, not polling).
+REPORT_WEBHOOK = os.environ.get("FULLPOD_REPORT_WEBHOOK", "").strip()
 
 DATA_DIR = data_path("games")
 WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
@@ -135,6 +134,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     users = UserStore()
     allowlist = Allowlist()
     links = MagicLinks()
+    tokens = AccessTokens()
     tables = TableStore()
     flags = FlagStore()
     registry.cards = cards
@@ -241,7 +241,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         if _swept.get("day") == today:
             return
         _swept["day"] = today
-        n = await asyncio.to_thread(sweep_reports, registry.data_dir, REPORT_KEEP_DAYS)
+        n = await asyncio.to_thread(rp.sweep_reports, registry.data_dir, REPORT_KEEP_DAYS)
         if n:
             log_event(logger, "reports.swept", removed=n, keep_days=REPORT_KEEP_DAYS)
 
@@ -282,9 +282,18 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     # ---- Identity ----
     PUBLIC_API = ("/api/auth/", "/api/status", "/healthz")
 
-    def _identity_from_cookies(cookies: dict) -> Identity | None:
-        """None = not signed in."""
-        user_id = read_cookie(cookies.get(SESSION_COOKIE))
+    def _identity_from_cookies(cookies: dict, headers: Mapping[str, str] | None = None) -> Identity | None:
+        """None = not signed in. A personal access token (`Authorization:
+        Bearer fp_…`, docs/soft-launch-auth.md) is the user exactly as the
+        cookie would be; it wins when both are present."""
+        user_id = None
+        auth = (headers or {}).get("authorization") or ""
+        if auth.lower().startswith("bearer "):
+            user_id = tokens.resolve(auth[7:].strip())
+            if user_id is None:
+                return None
+        else:
+            user_id = read_cookie(cookies.get(SESSION_COOKIE))
         user = users.get(user_id) if user_id else None
         if user is None:
             return None
@@ -298,7 +307,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         )
 
     def identity(request: Request) -> Identity:
-        ident = _identity_from_cookies(request.cookies)
+        ident = _identity_from_cookies(request.cookies, request.headers)
         if ident is None:
             raise HTTPException(401, "sign in required")
         return ident
@@ -324,7 +333,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         if (
             path.startswith("/api/")
             and not path.startswith(PUBLIC_API)
-            and _identity_from_cookies(request.cookies) is None
+            and _identity_from_cookies(request.cookies, request.headers) is None
         ):
             return JSONResponse({"detail": "sign in required"}, status_code=401)
         return await call_next(request)
@@ -348,7 +357,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
 
     @app.get("/api/me")
     async def me(request: Request) -> Response:
-        ident = _identity_from_cookies(request.cookies)
+        ident = _identity_from_cookies(request.cookies, request.headers)
         if ident is None:
             raise HTTPException(401, "sign in required")
         daily, monthly = user_budgets()
@@ -429,6 +438,26 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             raise HTTPException(400, f"password must be at least {PASSWORD_MIN} characters")
         users.set_password(ident.user_id, new_password or None)
         return JSONResponse({"ok": True, "has_password": bool(new_password)})
+
+    # ---- personal access tokens (headless clients) ----
+    @app.get("/api/auth/tokens")
+    async def list_tokens(ident: Identity = Depends(identity)) -> JSONResponse:
+        return JSONResponse({"tokens": await asyncio.to_thread(tokens.list, ident.user_id)})
+
+    @app.post("/api/auth/tokens")
+    async def create_token(payload: dict, ident: Identity = Depends(identity)) -> JSONResponse:
+        """Mint a token for scripts and CI: shown once, stored hashed. Sent as
+        `Authorization: Bearer` it is this account wherever the cookie is."""
+        raw, rec = await asyncio.to_thread(tokens.create, ident.user_id, str(payload.get("label") or ""))
+        log_event(logger, "token.created", user=ident.user_id, token=rec["id"], label=rec["label"])
+        return JSONResponse({"token": raw, **rec})
+
+    @app.delete("/api/auth/tokens/{token_id}")
+    async def revoke_token(token_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        if not await asyncio.to_thread(tokens.revoke, ident.user_id, token_id):
+            raise HTTPException(404, "unknown token")
+        log_event(logger, "token.revoked", user=ident.user_id, token=token_id)
+        return JSONResponse({"ok": True})
 
     @app.post("/api/auth/logout")
     async def auth_logout() -> Response:
@@ -540,11 +569,11 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
 
     @app.get("/api/admin/reports")
     async def admin_reports(_: Identity = Depends(owner_only)) -> JSONResponse:
-        return JSONResponse({"reports": await asyncio.to_thread(list_reports, registry.data_dir)})
+        return JSONResponse({"reports": await asyncio.to_thread(rp.list_reports, registry.data_dir)})
 
     @app.get("/api/admin/reports/{report_id}")
     async def admin_report(report_id: str, _: Identity = Depends(owner_only)) -> JSONResponse:
-        rec = await asyncio.to_thread(load_report, registry.data_dir, report_id)
+        rec = await asyncio.to_thread(rp.load_report, registry.data_dir, report_id)
         if rec is None:
             raise HTTPException(404, "unknown report")
         return JSONResponse(rec)
@@ -552,10 +581,137 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     @app.get("/api/admin/reports/{game_id}/{report_id}")
     async def admin_report_legacy(game_id: str, report_id: str, _: Identity = Depends(owner_only)) -> JSONResponse:
         """Reports filed before 2026-09-16 live under their game's dir."""
-        rec = await asyncio.to_thread(load_report, registry.data_dir, report_id, game_id)
+        rec = await asyncio.to_thread(rp.load_report, registry.data_dir, report_id, game_id)
         if rec is None:
             raise HTTPException(404, "unknown report")
         return JSONResponse(rec)
+
+    # ---- the report queue: the seam a consumer works through (docs/app-health.md) ----
+    async def _after_state_change(rec: dict, request: Request) -> None:
+        """Tell the reporter (on_dev / fixed) and the webhook; never fail the request."""
+        msg = rp.reporter_message(rec, _public_url(request))
+        if msg is not None:
+            user = users.get(str(rec.get("user_id") or ""))
+            email = (user or {}).get("email")
+            if email:
+                try:
+                    await asyncio.to_thread(links.sender.notify, email, *msg)
+                except Exception:
+                    logger.exception("report notice failed (%s)", rec["id"])
+        if REPORT_WEBHOOK:
+            await asyncio.to_thread(rp.post_webhook, REPORT_WEBHOOK, rec)
+
+    def _report_or_404(rec: dict | None) -> dict:
+        if rec is None:
+            raise HTTPException(404, "unknown report")
+        return rec
+
+    @app.get("/api/reports")
+    async def report_queue(state: str = "new", limit: int = 50, _: Identity = Depends(owner_only)) -> JSONResponse:
+        """The work queue, oldest first, each item with its full capture."""
+        if state not in rp.STATES:
+            raise HTTPException(400, f"state must be one of {', '.join(rp.STATES)}")
+        rows = await asyncio.to_thread(rp.queue, registry.data_dir, state, max(1, min(limit, 200)))
+        return JSONResponse({"reports": rows})
+
+    @app.get("/api/reports/mine")
+    async def my_reports(ident: Identity = Depends(identity)) -> JSONResponse:
+        rows = await asyncio.to_thread(rp.list_reports, registry.data_dir, 100, user_id=ident.user_id)
+        return JSONResponse({"reports": rows})
+
+    @app.get("/api/reports/{report_id}")
+    async def get_report(report_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        rec = _report_or_404(await asyncio.to_thread(rp.load_report, registry.data_dir, report_id))
+        if not ident.is_owner and rec.get("user_id") != ident.user_id:
+            raise HTTPException(404, "unknown report")
+        return JSONResponse(rec)
+
+    @app.patch("/api/reports/{report_id}")
+    async def patch_report(
+        report_id: str, payload: dict, request: Request, ident: Identity = Depends(owner_only)
+    ) -> JSONResponse:
+        """state / labels / external_ref. Transitions are validated (no
+        `fixed` from `new`), timestamped and logged as `report.state`."""
+        labels = payload.get("labels")
+        ref = payload.get("external_ref")
+        rec = None
+        if labels is not None or ref is not None:
+            rec = _report_or_404(
+                await asyncio.to_thread(
+                    rp.patch,
+                    registry.data_dir,
+                    report_id,
+                    labels=[str(x) for x in labels] if isinstance(labels, list) else None,
+                    external_ref=str(ref) if ref is not None else None,
+                )
+            )
+        state = payload.get("state")
+        if state is not None:
+            try:
+                rec = _report_or_404(
+                    await asyncio.to_thread(rp.set_state, registry.data_dir, report_id, str(state), by=ident.user_id)
+                )
+            except rp.Transition as e:
+                raise HTTPException(409, str(e)) from e
+            await _after_state_change(rec, request)
+        if rec is None:
+            rec = _report_or_404(await asyncio.to_thread(rp.load_report, registry.data_dir, report_id))
+        return JSONResponse(rp.summary(rec))
+
+    @app.post("/api/reports/{report_id}/notes")
+    async def add_report_note(report_id: str, payload: dict, ident: Identity = Depends(owner_only)) -> JSONResponse:
+        text = str(payload.get("text") or "")
+        if not text.strip():
+            raise HTTPException(400, "text required")
+        rec = _report_or_404(
+            await asyncio.to_thread(rp.add_note, registry.data_dir, report_id, author=ident.user_id, text=text)
+        )
+        return JSONResponse(rp.summary(rec))
+
+    @app.post("/api/reports/{report_id}/approve")
+    async def approve_report(
+        report_id: str, payload: dict, request: Request, ident: Identity = Depends(owner_only)
+    ) -> JSONResponse:
+        """The owner's one action: approved, with `ship` = also push to dev."""
+        try:
+            rec = _report_or_404(
+                await asyncio.to_thread(
+                    rp.set_state,
+                    registry.data_dir,
+                    report_id,
+                    "approved",
+                    by=ident.user_id,
+                    ship=bool(payload.get("ship")),
+                )
+            )
+        except rp.Transition as e:
+            raise HTTPException(409, str(e)) from e
+        await _after_state_change(rec, request)
+        return JSONResponse(rp.summary(rec))
+
+    @app.post("/api/reports/{report_id}/verify")
+    async def verify_report(
+        report_id: str, payload: dict, request: Request, ident: Identity = Depends(identity)
+    ) -> JSONResponse:
+        """The reporter's answer to "test this": fixed, or back to new with why."""
+        rec = _report_or_404(await asyncio.to_thread(rp.load_report, registry.data_dir, report_id))
+        if not ident.is_owner and rec.get("user_id") != ident.user_id:
+            raise HTTPException(404, "unknown report")
+        try:
+            rec = _report_or_404(
+                await asyncio.to_thread(
+                    rp.verify,
+                    registry.data_dir,
+                    report_id,
+                    worked=bool(payload.get("worked")),
+                    by=ident.user_id,
+                    note=str(payload.get("note") or ""),
+                )
+            )
+        except rp.Transition as e:
+            raise HTTPException(409, str(e)) from e
+        await _after_state_change(rec, request)
+        return JSONResponse(rp.summary(rec))
 
     @app.post("/api/reports")
     async def report_problem(payload: dict, request: Request, ident: Identity = Depends(identity)) -> JSONResponse:
@@ -584,7 +740,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             all_events = await asyncio.to_thread(_load_events, game_id)
         # The window ends at the step the reporter was looking at (a replay
         # scrubbed back, a report filed after the fact), else at the end.
-        step = report_step(payload)
+        step = rp.report_step(payload)
         seq = step.get("event_seq")
         if isinstance(seq, int):
             upto = [e for e in all_events if int(e.get("seq", -1)) <= seq]
@@ -594,10 +750,11 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         cards = payload.get("cards")
         console = payload.get("console")
         rec = await asyncio.to_thread(
-            save_report,
+            rp.save_report,
             registry.data_dir,
             game_id=game_id,
-            user=ident.email or ident.user_id,
+            user_id=ident.user_id,
+            reporter=ident.name or (ident.email or "").split("@")[0] or ident.user_id,
             seat=str(payload.get("seat") or "") or None,
             note=str(payload.get("note") or ""),
             expected=str(payload.get("expected") or ""),
@@ -606,7 +763,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             step=step,
             events=events,
             pending=pending,
-            provenance=report_provenance(all_events, game_dir) if game_id else None,
+            provenance=rp.report_provenance(all_events, game_dir) if game_id else None,
             console=[str(x) for x in console] if isinstance(console, list) else None,
             client=request.headers.get("user-agent", ""),
         )

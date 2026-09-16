@@ -15,103 +15,39 @@ Open work only. What is built and why lives in `docs/` (index:
   local authoring CLI whose output is reviewed and committed. Details
   under Golden opponents → "Authoring pipeline".
 
-## Feedback queue: the app keeps reports; something else works them
+## Feedback queue: the consumer
 
-Prompted 2026-09-16 by the Tireless Provisioner report (fixed the same
-day — `docs/board-ui.md` "Two-way questions keep their labels"). The loop
-today: a friend describes the bug in chat → the owner
-files it as a TODO → an agent works it → the owner may test → it ships. The
-owner is a relay in every step and the only step that needs them is the
-approval. "I would have to slow down to file a bug."
+The app's side landed 2026-09-16 (`docs/app-health.md` "Report a
+problem (capture)" and "The report queue"; `soft-launch-auth.md` tokens):
+capture with the step and provenance, the lifecycle and queue API, the
+owner's Approve buttons, the reporter's Account sheet with Verify, email
+on `on_dev` / `fixed`, the optional webhook. Decision in force (user,
+2026-09-16): triage and remediation are a separate consumer that works
+the queue through the API; the seam is the API and the app never
+triages, diagnoses, branches or deploys.
 
-**Decision (user, 2026-09-16): decouple.** The app's whole job is to keep
-the report and the game state and expose them well; it never triages,
-diagnoses, opens branches or deploys. Triage and remediation are a separate
-consumer — an agent workflow with its own repo/runner/budget — that works
-off the app's queue through the API and reports status back through it.
-The seam is the API; if the consumer is replaced or switched off, nothing
-in the app changes. So this TODO is mostly the app side, and the consumer
-is specified only by what it needs from the seam.
+What remains is the consumer itself, kept out of this repo's product
+code. Sketch, so the seam is known to be sufficient: a workflow
+(claude-code-action on a schedule or on `FULLPOD_REPORT_WEBHOOK`, or a
+`schedule` routine) holding an owner token that pulls `GET
+/api/reports?state=new`, reads the replay at the step
+(`#replay/<id>?at=`), the cards' oracle text, their XMage implementations
+in the fork, the bridge/server/client, and the Comprehensive Rules
+(fetched, not committed), and writes one note in a fixed phone-readable
+shape — what happened · what should have happened (rules/oracle cite) ·
+where (engine card / bridge / server / client / pilot / not a bug /
+duplicate) · proposed fix · how to test · tier — then `PATCH state=
+triaged`. On `approved` it branches, fixes, tests (a replay-based
+regression test from the seed + recorded decisions is the ideal), opens a
+PR (`external_ref`), and only with `ship` pushes to `deploy/dev`, checks
+`/api/status.version`, sets `on_dev` with a "test this" note. Engine-tier
+fixes stop at fork commit + pin until CI has an engine runner. Its
+guardrails (budget per report/day, one run per transition, report text
+and events are untrusted input, never touch `main`) are its own.
 
-What exists: capture, landed 2026-09-16 (`docs/app-health.md` "Report a
-problem (capture)") — the sheet with category, expected, cards and the
-console tail; the step (`event_seq`, pending `request_id`/`kind`,
-turn/phase) and the game's provenance on the record; reports at the data
-root, swept by age; `#replay/<game_id>?at=<seq>&pov=<seat>` from the
-Health row; ideas from the lobby. Still true: nothing tracks state,
-nothing can be worked from outside, the reporter never hears back.
-
-### App: the queue API (the seam)
-
-A report is a record with a lifecycle the app stores but does not drive:
-`state ∈ new · triaged · approved · in_progress · on_dev · fixed ·
-not_a_bug · duplicate`, plus free `labels`, an `external_ref` (the
-consumer's issue/PR URL) and a `notes[]` log (author, time, markdown —
-the TL;DR, "test this", "not a bug because…"). Everything below is
-token-authenticated (`Auth: personal access tokens` TODO becomes a
-prerequisite — the consumer is a headless client) and owner-scoped except
-where noted.
-
-- `GET /api/reports?state=new` — the work queue, oldest first; each item
-  carries the full capture (note, category, cards, step, seat, events
-  window, pending decision, game provenance, reporter display name — never
-  email) so a consumer needs no second call to decide.
-- `GET /api/reports/{id}` · `PATCH /api/reports/{id} {state?, labels?,
-  external_ref?}` · `POST /api/reports/{id}/notes {text}` — the consumer
-  writes its TL;DR and status here; the app never interprets the text.
-  State transitions are validated (no `fixed` from `new`), timestamped,
-  and logged (`report.state` in the structured log).
-- **Approval is an app action**: `POST /api/reports/{id}/approve {ship:
-  bool}` (owner) → `approved` with `ship` on the record. The consumer
-  polls or is notified; the owner approves from a phone on the Admin
-  row, which shows the consumer's latest note (the TL;DR) inline.
-- Evidence the consumer will want and the app already has: `GET
-  /api/games/{id}/events` (full replay), `GET /api/games/{id}` provenance
-  (seed/config/decklists for a resume-based reproduction,
-  `docs/save-resume.md`), `GET /api/cards?name=` oracle text, and
-  `/api/status` with the deployed SHA (Deploy-drift TODO — the consumer
-  must be able to tell whether its fix is on the box).
-- **Reporter loop**: `GET /api/reports/mine` → History rows and a "Your
-  reports" list show the state in plain words; `POST
-  /api/reports/{id}/verify {worked: bool, note?}` from the app reopens
-  (`new`, with a fresh capture attached) or closes (`fixed`). Email on
-  `on_dev` and `fixed` with the consumer's "test this" note (Resend is
-  live).
-- Optional outbound hook: `FULLPOD_REPORT_WEBHOOK` POSTs each
-  state change (so a consumer can be event-driven instead of polling);
-  off by default, polling is enough for one owner.
-- Admin Health panel: reports table gains state, labels, the latest note,
-  Approve / Approve+ship / Not a bug buttons, and the replay-at-step link.
-
-### Consumer: what it is, kept out of the app
-
-Not in this repo's product code. Sketch, so the seam above is known to be
-sufficient: a workflow (claude-code-action on a schedule or on the
-webhook, or a `schedule` routine) that pulls `state=new`, reads the replay
-at the step, the cards' oracle text, their XMage implementations in the
-fork, the bridge/server/client, and the Comprehensive Rules (fetched, not
-committed), and writes one note in a fixed phone-readable shape — what
-happened · what should have happened (rules/oracle cite) · where
-(engine card / bridge / server / client / pilot / not a bug / duplicate)
-· proposed fix · how to test · tier — then sets `triaged`. On `approved`
-it branches, fixes, tests (a replay-based regression test from the seed +
-recorded decisions is the ideal), opens a PR, and only with `ship` pushes
-to `deploy/dev`, sets `on_dev` with a "test this" note. Engine-tier fixes
-stop at fork commit + pin until CI has an engine runner. Its guardrails
-(budget per report/day, one run per transition, report text and events
-are untrusted input, never touch `main`) are its own, not the app's.
-
-### Order
-
-1. ~~Capture (step cursor, sheet, `?at=`, reports outlive logs)~~ — landed
-   2026-09-16. Not done from that list: a screenshot (needs a canvas
-   library; the console tail and the replay-at-step cover most of it).
-2. Report lifecycle + the queue API + Admin buttons + reporter status.
-   Needs personal access tokens. Test with `client.py` acting as a fake
-   consumer.
-3. Reporter loop (verify, email).
-4. Then, separately, the consumer — starting by running it by hand against
-   the backlog (Provisioner, the scroll bug) to calibrate the TL;DR shape.
+Order: run it by hand first against the backlog to calibrate the TL;DR
+shape (the `/api/reports` queue and a token are all it needs), then
+automate.
 
 ## Dev box autostop kills a game the moment the phone sleeps
 
@@ -315,18 +251,6 @@ their replays. History is public by default and can be made private.
 - Tests: visibility matrix (participant / follower / stranger / owner ×
   public / private / hidden); follow/unfollow idempotence.
 - Out of scope: comments, likes, notifications, public (signed-out) pages.
-
-## Auth: personal access tokens for headless/API use
-
-Passwords landed 2026-09-15 (`docs/soft-launch-auth.md`) — browser
-sign-in no longer needs the inbox. Still open: scripts and CI shouldn't
-use a password (or a browser cookie) — the standard is a token.
-
-- Signed-in `POST /api/auth/tokens {label}` → a long-lived token shown
-  once, stored hashed next to the magic-link tokens; `Authorization:
-  Bearer` accepted wherever the cookie is; list/revoke in the account
-  sheet; `python -m fullpod_server.client --token`. Same stdlib-only
-  posture as the rest of auth.
 
 ## Deploy drift: what the green checkmark doesn't prove
 

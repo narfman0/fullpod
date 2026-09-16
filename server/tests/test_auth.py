@@ -4,7 +4,7 @@ import json
 import time
 
 import pytest
-from helpers import make_app
+from helpers import make_app, sign_in
 from starlette.testclient import TestClient
 
 from fullpod_server.auth import (
@@ -361,3 +361,31 @@ def test_password_signin_set_change_and_clear(client):
     _login(client, "owner@example.com")
     assert "password" not in client.get("/api/me").json()
     assert all("password" not in u for u in client.get("/api/admin/users").json()["users"])
+
+
+def test_personal_access_tokens(tmp_path, monkeypatch):
+    """A token is the account wherever the cookie is; shown once, hashed,
+    revocable; a revoked or unknown one is simply signed out."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    with TestClient(make_app()) as client:
+        uid = sign_in(client)
+        r = client.post("/api/auth/tokens", json={"label": "ci"})
+        assert r.status_code == 200, r.text
+        raw, tid = r.json()["token"], r.json()["id"]
+        assert raw.startswith("fp_") and "key" not in r.json()
+        listed = client.get("/api/auth/tokens").json()["tokens"]
+        assert [t["id"] for t in listed] == [tid] and listed[0]["label"] == "ci" and "key" not in listed[0]
+        # Headless: a fresh client with no cookie, bearer only.
+        h = {"Authorization": f"Bearer {raw}"}
+        assert client.get("/api/me").status_code == 200
+        me = TestClient(client.app).get("/api/me", headers=h).json()
+        assert me["user_id"] == uid and me["role"] == "owner"
+        assert TestClient(client.app).get("/api/decks", headers=h).status_code == 200
+        assert TestClient(client.app).get("/api/decks").status_code == 401
+        assert TestClient(client.app).get("/api/decks", headers={"Authorization": "Bearer fp_nope"}).status_code == 401
+        # A bearer header beats the cookie and a bad one doesn't fall back to it.
+        assert client.get("/api/me", headers={"Authorization": "Bearer fp_nope"}).status_code == 401
+        assert client.delete(f"/api/auth/tokens/{tid}").status_code == 200
+        assert client.get("/api/auth/tokens").json()["tokens"] == []
+        assert TestClient(client.app).get("/api/me", headers=h).status_code == 401
+        assert client.delete(f"/api/auth/tokens/{tid}").status_code == 404

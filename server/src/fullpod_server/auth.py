@@ -329,6 +329,67 @@ class MagicLinks:
         return doc["email"]
 
 
+class AccessTokens:
+    """Personal access tokens for headless clients (scripts, CI, the feedback
+    queue's consumer): `fp_` + 32 url-safe bytes, shown once, stored hashed
+    beside the magic-link tokens, sent as `Authorization: Bearer`. A token is
+    the user, with everything the cookie would allow — revoke it here."""
+
+    PREFIX = "fp_"
+
+    def __init__(self, store: DocumentStore | None = None):
+        self.store = store or default_store()
+
+    def create(self, user_id: str, label: str) -> tuple[str, dict]:
+        raw = self.PREFIX + secrets.token_urlsafe(32)
+        key = _h(raw)
+        rec = {
+            "id": key[:12],
+            "key": key,  # the document id; never listed
+            "user_id": user_id,
+            "label": (label or "").strip()[:80] or "token",
+            "created": time.time(),
+            "last_used": None,
+            "revoked": False,
+        }
+        self.store.put(AUTH, f"pat:{key}", rec)
+        return raw, self._public(rec)
+
+    def resolve(self, raw: str | None) -> str | None:
+        """The user id a presented token belongs to, else None; stamps last_used."""
+        if not raw or not raw.startswith(self.PREFIX):
+            return None
+        key = f"pat:{_h(raw)}"
+        doc = self.store.get(AUTH, key)
+        if not doc or doc.get("revoked"):
+            return None
+        if (doc.get("last_used") or 0) < time.time() - 60:
+            self.store.put(AUTH, key, {**doc, "last_used": time.time()})
+        return doc["user_id"]
+
+    def list(self, user_id: str) -> list[dict]:
+        return sorted(
+            (self._public(d) for d in self._mine(user_id)),
+            key=lambda d: d.get("created") or 0,
+        )
+
+    def revoke(self, user_id: str, token_id: str) -> bool:
+        for d in self._mine(user_id):
+            if d.get("id") == token_id:
+                self.store.put(AUTH, f"pat:{d['key']}", {**d, "revoked": True, "revoked_at": time.time()})
+                return True
+        return False
+
+    def _mine(self, user_id: str) -> list[dict]:
+        return [
+            d for d in self.store.list(AUTH) if d.get("key") and d.get("user_id") == user_id and not d.get("revoked")
+        ]
+
+    @staticmethod
+    def _public(rec: dict) -> dict:
+        return {k: v for k, v in rec.items() if k != "key"}
+
+
 def _h(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 

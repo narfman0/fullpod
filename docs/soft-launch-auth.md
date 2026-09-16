@@ -51,6 +51,17 @@ links remain the account-creation and reset path.
   = the magic link, which still signs in; there is no separate reset flow.
   The login form's password field is optional — blank falls back to
   "email me a link".
+- Personal access tokens (2026-09-16, for headless clients — scripts, CI,
+  the feedback queue's consumer): `POST /api/auth/tokens {label}` mints
+  `fp_` + 32 url-safe bytes, returned once and stored sha256-hashed beside
+  the magic-link tokens (`auth` collection, `pat:<hash>`; the record keeps
+  a 12-char id, label, created, last_used, revoked). `Authorization:
+  Bearer fp_…` is the account wherever the cookie is (the dependency, the
+  middleware and `/api/me` all read it; websockets stay cookie-only); a
+  bearer header wins over a cookie and a bad one is a plain 401, never a
+  fallback. `GET /api/auth/tokens` lists, `DELETE /api/auth/tokens/{id}`
+  revokes; the lobby's Account sheet does both. `client.py --token` /
+  `FULLPOD_TOKEN` uses one. Same stdlib-only posture as the rest of auth.
 - Owner-only: `GET/POST/DELETE /api/admin/allowlist`, `GET
   /api/admin/pending-links` (the paste-link sender lists unsent links),
   `GET /api/admin/users` (per-user spend table from the ledger),

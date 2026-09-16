@@ -15,6 +15,7 @@ from scripted_game import scripted_driver
 from starlette.testclient import TestClient
 
 from fullpod_server import health as h
+from fullpod_server import reports as rp
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.game import GameRegistry
@@ -367,20 +368,83 @@ def test_reports_legacy_location_and_sweep(tmp_path):
     old = tmp_path / "abc123abc123" / "reports"
     old.mkdir(parents=True)
     (old / "0123456789").with_suffix(".json").write_text(
-        json.dumps({"id": "0123456789", "ts": 1_000_000, "game_id": "abc123abc123", "note": "old", "events": []})
+        json.dumps(
+            {
+                "id": "0123456789",
+                "ts": 1_000_000,
+                "game_id": "abc123abc123",
+                "user": "a@b.c",
+                "note": "old",
+                "events": [],
+            }
+        )
     )
-    fresh = h.save_report(
-        tmp_path, game_id=None, user="u", seat=None, note="new", events=[], pending=[], client="", category="idea"
+    fresh = rp.save_report(
+        tmp_path,
+        game_id=None,
+        user_id="u1",
+        reporter="Ann",
+        seat=None,
+        note="new",
+        events=[],
+        pending=[],
+        client="",
+        category="idea",
     )
-    ids = [r["id"] for r in h.list_reports(tmp_path)]
-    assert ids == [fresh["id"], "0123456789"]
-    assert h.load_report(tmp_path, "0123456789") is None  # not at the root
-    assert h.load_report(tmp_path, "0123456789", "abc123abc123")["note"] == "old"
-    assert h.load_report(tmp_path, fresh["id"])["category"] == "idea"
-    assert h.load_report(tmp_path, "../etc") is None
-    assert h.sweep_reports(tmp_path, keep_days=30, now=1_000_000 + 31 * 86400) == 1
-    assert [r["id"] for r in h.list_reports(tmp_path)] == [fresh["id"]]
-    assert h.sweep_reports(tmp_path, keep_days=0) == 0
+    rows = rp.list_reports(tmp_path)
+    assert [r["id"] for r in rows] == [fresh["id"], "0123456789"]
+    # Legacy rows read as new and show the email's local part, never the email.
+    assert rows[1]["state"] == "new" and rows[1]["reporter"] == "a" and "user" not in rows[1]
+    assert rp.load_report(tmp_path, "0123456789") is None  # not at the root
+    assert rp.load_report(tmp_path, "0123456789", "abc123abc123")["note"] == "old"
+    assert rp.load_report(tmp_path, fresh["id"])["category"] == "idea"
+    assert rp.load_report(tmp_path, "../etc") is None
+    # Sweep: closed (or lifecycle-less legacy) reports go by age; open ones stay.
+    assert rp.sweep_reports(tmp_path, keep_days=30, now=1_000_000 + 31 * 86400) == 1
+    assert [r["id"] for r in rp.list_reports(tmp_path)] == [fresh["id"]]
+    assert rp.sweep_reports(tmp_path, keep_days=1, now=fresh["ts"] + 10 * 86400) == 0  # still open
+    rp.set_state(tmp_path, fresh["id"], "not_a_bug", by="owner")
+    assert rp.sweep_reports(tmp_path, keep_days=1, now=time.time() + 10 * 86400) == 1
+    assert rp.sweep_reports(tmp_path, keep_days=0) == 0
+
+
+def test_report_lifecycle(tmp_path):
+    rec = rp.save_report(
+        tmp_path, game_id=None, user_id="u1", reporter="Ann", seat=None, note="x", events=[], pending=[], client=""
+    )
+    rid = rec["id"]
+    assert rec["state"] == "new" and rec["history"][0]["to"] == "new"
+    with pytest.raises(rp.Transition):
+        rp.set_state(tmp_path, rid, "fixed", by="c")  # no skipping the queue
+    with pytest.raises(rp.Transition):
+        rp.set_state(tmp_path, rid, "bogus", by="c")
+    assert rp.set_state(tmp_path, rid, "triaged", by="consumer")["state"] == "triaged"
+    assert (
+        rp.add_note(tmp_path, rid, author="consumer", text="TL;DR: client bug in refMap")["notes"][0]["author"]
+        == "consumer"
+    )
+    assert rp.add_note(tmp_path, rid, author="consumer", text="   ") is None
+    assert rp.patch(tmp_path, rid, labels=["client", " ui ", "client"], external_ref="https://x/pr/1")["labels"] == [
+        "client",
+        "ui",
+    ]
+    r = rp.set_state(tmp_path, rid, "approved", by="owner", ship=True)
+    assert r["state"] == "approved" and r["ship"] is True
+    assert [h["to"] for h in r["history"]] == ["new", "triaged", "approved"]
+    rp.set_state(tmp_path, rid, "in_progress", by="consumer")
+    rp.set_state(tmp_path, rid, "on_dev", by="consumer")
+    assert rp.reporter_message(rp.load_report(tmp_path, rid), "https://h")[0].startswith("Full Pod: a fix")
+    # Verify: not fixed → back to new with the reporter's note; fixed → closed.
+    r = rp.verify(tmp_path, rid, worked=False, by="u1", note="still happens")
+    assert r["state"] == "new" and r["notes"][-1]["text"] == "still happens" and r["history"][-1]["verify"] is False
+    with pytest.raises(rp.Transition):
+        rp.verify(tmp_path, rid, worked=True, by="u1")  # nothing to verify while new
+    for st in ("triaged", "approved", "in_progress", "on_dev"):
+        rp.set_state(tmp_path, rid, st, by="c")
+    assert rp.verify(tmp_path, rid, worked=True, by="u1")["state"] == "fixed"
+    assert rp.queue(tmp_path, "fixed")[0]["id"] == rid and rp.queue(tmp_path, "new") == []
+    assert rp.set_state(tmp_path, "0000000000", "new", by="c") is None
+    assert rp.summary(rp.load_report(tmp_path, rid))["latest_note"]["text"] == "still happens"
 
 
 def test_admin_health_and_metrics_endpoints(tmp_path, monkeypatch):
@@ -410,3 +474,73 @@ def test_health_routes_are_owner_only(tmp_path, monkeypatch, path):
     with TestClient(make_app()) as client:
         sign_in(client, "friend@example.com")
         assert client.get(path).status_code == 403
+
+
+def test_report_queue_api(tmp_path, monkeypatch):
+    """The seam: a headless consumer (bearer token) works the queue, the owner
+    approves, the reporter verifies and is told."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    with TestClient(make_app(driver_factory=scripted_driver)) as client:
+        owner = sign_in(client)
+        raw = client.post("/api/auth/tokens", json={"label": "consumer"}).json()["token"]
+        consumer = TestClient(client.app, headers={"Authorization": f"Bearer {raw}"})
+        # A friend files a report from a game they played.
+        client.cookies.clear()
+        friend = sign_in(client, "friend@example.com")
+        gid = client.post("/api/games", json={}).json()["game_id"]
+        for _ in range(50):
+            if any(e["type"] == "decision.requested" for e in client.get(f"/api/games/{gid}/events").json()["events"]):
+                break
+        rid = client.post(
+            "/api/reports", json={"game_id": gid, "seat": "You", "note": "keep did nothing", "category": "ui"}
+        ).json()["id"]
+        # The friend sees their own, in plain words, and nothing else's.
+        mine = client.get("/api/reports/mine").json()["reports"]
+        assert [r["id"] for r in mine] == [rid] and mine[0]["state"] == "new" and "user" not in mine[0]
+        assert client.get("/api/reports").status_code == 403  # the queue is the owner's
+        assert client.patch(f"/api/reports/{rid}", json={"state": "triaged"}).status_code == 403
+        # The consumer pulls the queue: full capture, reporter name, no email.
+        q = consumer.get("/api/reports?state=new").json()["reports"]
+        assert [r["id"] for r in q] == [rid]
+        assert q[0]["reporter"] == "friend" and "user" not in q[0] and q[0]["events"] and q[0]["provenance"]["created"]
+        assert q[0]["user_id"] == friend
+        assert consumer.get("/api/reports?state=bogus").status_code == 400
+        # Triage: a note and labels, then the state.
+        r = consumer.post(f"/api/reports/{rid}/notes", json={"text": "TL;DR: client, refMap; fix: picker"})
+        assert r.status_code == 200 and r.json()["latest_note"]["text"].startswith("TL;DR")
+        assert consumer.post(f"/api/reports/{rid}/notes", json={"text": " "}).status_code == 400
+        r = consumer.patch(
+            f"/api/reports/{rid}", json={"state": "triaged", "labels": ["client"], "external_ref": "gh#12"}
+        )
+        assert r.status_code == 200 and r.json()["state"] == "triaged" and r.json()["labels"] == ["client"]
+        assert consumer.patch(f"/api/reports/{rid}", json={"state": "fixed"}).status_code == 409
+        assert consumer.patch(f"/api/reports/{rid}", json={"state": "nope"}).status_code == 409
+        assert consumer.get("/api/reports?state=new").json()["reports"] == []
+        # The owner approves with ship (the consumer is the owner's token, but approve is its own action).
+        client.cookies.clear()
+        sign_in(client)
+        r = client.post(f"/api/reports/{rid}/approve", json={"ship": True})
+        assert r.status_code == 200 and r.json()["state"] == "approved" and r.json()["ship"] is True
+        assert client.post(f"/api/reports/{rid}/approve", json={}).status_code == 200  # idempotent
+        consumer.patch(f"/api/reports/{rid}", json={"state": "in_progress"})
+        consumer.post(f"/api/reports/{rid}/notes", json={"text": "test this: keep on the mulligan"})
+        r = consumer.patch(f"/api/reports/{rid}", json={"state": "on_dev"})
+        assert r.status_code == 200
+        # on_dev told the reporter (no mail provider: the notice is logged and listed).
+        notices = client.get("/api/admin/health").json()["notices"]
+        assert notices and notices[-1]["email"] == "friend@example.com" and "test this" in notices[-1]["text"]
+        # The reporter verifies; the owner can read any report, a stranger none.
+        client.cookies.clear()
+        sign_in(client, "friend@example.com")
+        assert client.get(f"/api/reports/{rid}").json()["state"] == "on_dev"
+        r = client.post(f"/api/reports/{rid}/verify", json={"worked": True})
+        assert r.status_code == 200 and r.json()["state"] == "fixed"
+        assert (
+            client.post(f"/api/reports/{rid}/verify", json={"worked": True}).status_code == 200
+        )  # already fixed: no-op
+        client.cookies.clear()
+        sign_in(client, "stranger@example.com")
+        assert client.get(f"/api/reports/{rid}").status_code == 404
+        assert client.post(f"/api/reports/{rid}/verify", json={"worked": False}).status_code == 404
+        assert client.get("/api/reports/mine").json()["reports"] == []
+        assert owner  # the token belonged to the owner; its actions are logged as the owner

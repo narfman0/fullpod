@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck, setPassword, tables } from "./api";
+import { AccountSheet } from "./Account";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
 import { SettingsSheet } from "./Settings";
@@ -95,6 +96,7 @@ export function Lobby({
   // Owner-only banner (docs/app-health.md): engine down, pool starved, budget, disk, stuck games.
   const [alerts, setAlerts] = useState<OwnerAlert[]>([]);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
   const resume = onResume
     ? async (id: string) => {
@@ -446,6 +448,7 @@ export function Lobby({
           >
             {me.has_password ? "Change password" : "Set password"}
           </button>
+          <button className="link" title="Your reports and access tokens" onClick={() => setShowAccount(true)}>Account</button>
           <button className="link" onClick={() => setShowSettings(true)}>Settings</button>
           <button className="link" title="An idea or a problem outside a game — same queue as in-game reports" onClick={() => openReport({})}>Send an idea</button>
           {me.role === "owner" && onAdmin && <button className="link" onClick={onAdmin}>Admin</button>}
@@ -453,6 +456,7 @@ export function Lobby({
         </div>
       )}
       {showSettings && <SettingsSheet onClose={() => setShowSettings(false)} />}
+      {showAccount && <AccountSheet onClose={() => setShowAccount(false)} />}
       {features.maintenance && <div className="engine-pill engine-down">Maintenance mode — new games are paused</div>}
       {alerts.length > 0 && (
         <div className="owner-alerts" onClick={onAdmin} title="Open Admin → Health">

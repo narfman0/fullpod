@@ -169,11 +169,12 @@ reproduction needs). No game → an idea with none of that. Only a
 participant (or the owner) may report a game.
 
 Stored as `<data_root>/reports/<id>.json` so a report **outlives the
-game's logs**; `sweep_reports` deletes them after
-`FULLPOD_REPORT_KEEP_DAYS` (90; 0 = keep) from the ops loop once a day —
-age since filing is the only clock until reports have a lifecycle.
-Reports filed before this under `<game_dir>/reports/` are still listed
-and readable. `GET /api/admin/reports` (newest first, without events /
+game's logs** (`reports.py`); `sweep_reports` deletes *closed* ones
+(`fixed` / `not_a_bug` / `duplicate`, and lifecycle-less legacy files)
+`FULLPOD_REPORT_KEEP_DAYS` (90; 0 = keep) after their last change, from
+the ops loop once a day; open reports stay. Reports filed before this
+under `<game_dir>/reports/` are still listed and readable. The record
+carries `user_id` and a `reporter` display name — never an email. `GET /api/admin/reports` (newest first, without events /
 provenance / console), `GET /api/admin/reports/{id}` (everything; the
 old `/{game_id}/{id}` route still serves the legacy files).
 
@@ -184,6 +185,59 @@ stream arrives. The Health panel's report rows show the category, the
 step (turn · phase · decision kind), expected, cards, and that link; the
 "Trace" toggle shows the pending decision, console, provenance and
 events inline.
+
+## The report queue (2026-09-16)
+
+The seam (TODO "Feedback queue", decision: decouple): the app keeps a
+lifecycle it never drives. A consumer outside the app — an agent workflow,
+or the owner with curl — works the queue through the API with a personal
+access token (`soft-launch-auth.md`); if it is switched off, nothing in
+the app changes.
+
+`state ∈ new · triaged · approved · in_progress · on_dev · fixed ·
+not_a_bug · duplicate`, plus `labels[]`, `external_ref` (the consumer's
+issue / PR), `notes[]` (author, time, text — the TL;DR, "test this", a
+reason; the app never interprets it), `history[]` (every state change,
+who and when) and `ship` (set by approve). Transitions are the table in
+`reports.TRANSITIONS`: `new → triaged | not_a_bug | duplicate`, `triaged
+→ approved | new | closed`, `approved → in_progress`, `in_progress →
+on_dev | fixed`, `on_dev → fixed | new`, anything closed `→ new`
+(reopen). Nothing goes `new → fixed`. A disallowed move is `409`; each
+allowed one is logged as `report.state`.
+
+- `GET /api/reports?state=new` (owner-scoped; the consumer holds the
+  owner's token) — oldest first, **full capture** per item (note,
+  category, cards, step, seat, events window, pending decision,
+  provenance, reporter display name) so one call is enough to decide.
+- `PATCH /api/reports/{id} {state?, labels?, external_ref?}` · `POST
+  /api/reports/{id}/notes {text}` — the consumer's side.
+- `POST /api/reports/{id}/approve {ship}` — the owner's one action; the
+  Health row has **Approve + ship** / **Approve** / **Not a bug** on
+  `new` and `triaged` rows (and Reopen on closed ones), with the state,
+  the latest note (the TL;DR) and labels inline, and the replay-at-step
+  link.
+- Reporter loop: `GET /api/reports/mine` feeds the lobby's **Account**
+  sheet, which says where each report is in plain words
+  (`Account.STATE_WORDS`) and shows the consumer's latest note; on
+  `on_dev` it offers **It works** / **Still broken** → `POST
+  /api/reports/{id}/verify {worked, note?}` → `fixed`, or back to `new`
+  with the note attached. `on_dev` and `fixed` also email the reporter
+  through the auth sender (Resend when configured; otherwise the notice
+  is logged and listed under the owner's notices) with the "test this"
+  note and a link to History.
+- `FULLPOD_REPORT_WEBHOOK`: POST `{report_id, state, game_id}` on every
+  state change, best effort; off by default — one owner polls.
+
+Evidence the consumer already has: `GET /api/games/{id}/events`, the
+provenance on the report, `GET /api/cards?name=`, `/api/status.version`
+(is my fix on the box). What is not in the app, by design: triage,
+diagnosis, branches, deploys — the consumer's own repo and guardrails
+(budget per report, one run per transition, report text and events are
+untrusted input, never touch `main`).
+
+Not built from the TODO: a "fresh capture" on reopen (the reporter's
+note is the capture; the game they re-tested has its own report), and
+History rows showing state (the Account sheet is the list).
 
 ## Health panel (`Health.tsx`)
 

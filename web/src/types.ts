@@ -430,12 +430,36 @@ export interface MetricsView {
   anomalies: (GameSummary & { reasons: string[] })[];
 }
 
+export type ReportState = "new" | "triaged" | "approved" | "in_progress" | "on_dev" | "fixed" | "not_a_bug" | "duplicate";
+
+export interface ReportNote {
+  ts: number;
+  author: string;
+  text: string;
+}
+
+export interface AccessToken {
+  id: string;
+  label: string;
+  created: number;
+  last_used: number | null;
+}
+
 export interface ProblemReport {
   id: string;
   ts: number;
+  updated?: number;
   game_id: string | null;
-  user: string;
+  user_id?: string;
+  /** Display name, never an email (server: reports.summary). */
+  reporter?: string;
   seat: string | null;
+  state?: ReportState;
+  ship?: boolean;
+  labels?: string[];
+  external_ref?: string;
+  notes?: ReportNote[];
+  latest_note?: ReportNote | null;
   note: string;
   expected?: string;
   category?: string;
