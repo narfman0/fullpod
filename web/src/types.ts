@@ -244,6 +244,8 @@ export interface BoardPlayer {
   graveyard?: BoardCard[];
   exile?: BoardCard[];
   commanders?: (string | { name: string })[];
+  /** Player-level counters: experience, poison, energy (bridge: player.getCounters). */
+  counters?: Record<string, number>;
 }
 
 export interface Features {

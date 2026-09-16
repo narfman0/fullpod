@@ -1,5 +1,6 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CardImage } from "./CardImage";
+import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
 import type { BoardCard, BoardPlayer, GameEvent } from "./types";
 import { useLongPress } from "./useLongPress";
@@ -74,7 +75,7 @@ export function BoardCardView({
   ]
     .filter(Boolean)
     .join(" ");
-  const counters = card.counters ? Object.entries(card.counters) : [];
+  const badge = badgeCounter(card.counters);
   // Board legibility: granted keywords (from the rules delta the engine
   // flags as `modified`), attachments, and stolen permanents — hold the card
   // for the full story in the sheet, badges are the at-a-glance version.
@@ -85,9 +86,10 @@ export function BoardCardView({
       <CardImage src={images(card.name)} name={card.name} size={size === "normal" ? "normal" : "small"} />
       {size !== "mini" && (card.power || card.toughness) && <span className="pt">{card.power}/{card.toughness}</span>}
       {size !== "mini" && card.loyalty !== undefined && <span className="pt">{card.loyalty}</span>}
-      {counters.length > 0 && (
-        <span className="ctr" title={counters.map(([k, v]) => `${v} ${k}`).join(", ")}>
-          {counters.reduce((s, [, v]) => s + v, 0)}
+      {badge && (
+        <span className={`ctr ctr-${badge.tone}`} title={`${describeCounters(card.counters)} counters`}>
+          {badge.n}
+          {badge.more && <i className="ctr-more">+</i>}
         </span>
       )}
       <span className="badges">
@@ -140,6 +142,132 @@ function CardRow({
   );
 }
 
+/** Which closed zone a player is looking at. */
+export type ZoneKey = "graveyard" | "exile";
+const ZONE_TITLE: Record<ZoneKey, string> = { graveyard: "Graveyard", exile: "Exile" };
+
+/**
+ * One closed zone as a compact pile: a count you can read at a glance and tap
+ * to open. Piles stay in place when empty so the zone has a fixed home.
+ *
+ * The face is decorative. The bridge sorts these zones by card name, not by
+ * zone order (`BridgeGameStateBuilder`), so there is no "top of your
+ * graveyard" to show and we must not imply one.
+ */
+function ZonePile({
+  cards,
+  zone,
+  owner,
+  images,
+  marks,
+  onOpen,
+}: {
+  cards: BoardCard[];
+  zone: ZoneKey;
+  owner: string;
+  images: ImageLookup;
+  marks: CardMarks;
+  onOpen: () => void;
+}) {
+  const n = cards.length;
+  // A decision can target a card in a closed zone (reanimate, flashback). Say
+  // so on the pile — otherwise the only clue is a bare name in the button row.
+  const live = cards.some((c) => marks.actionable.has(c.id ?? ""));
+  const names = cards.slice(0, 10).map((c) => c.name).join(", ");
+  // Art only, never the text fallback: at pile size a card name behind the
+  // count is noise, and text-only mode has to stay legible (it's a bright line).
+  const face = n > 0 ? images(cards[0].name) : undefined;
+  return (
+    <button
+      type="button"
+      className={`zone-pile ${n ? "" : "is-empty"} ${live ? "live" : ""}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (n) onOpen();
+      }}
+      title={n ? `${owner} · ${ZONE_TITLE[zone]} (${n}): ${names}${n > 10 ? `, +${n - 10} more` : ""}` : `${owner} · ${ZONE_TITLE[zone]}: empty`}
+      aria-label={`${owner} ${ZONE_TITLE[zone]}, ${n} cards`}
+    >
+      {face && <img className="zone-face" src={face} alt="" loading="lazy" />}
+      <span className="zone-pile-n">{n}</span>
+      <span className="zone-pile-label">{zone === "graveyard" ? "GY" : "EX"}</span>
+      {live && <span className="zone-pile-dot" aria-hidden />}
+    </button>
+  );
+}
+
+/** Graveyard + exile piles for one seat, parked at the right of its board. */
+function ZoneStrip({
+  p,
+  images,
+  marks,
+  onOpen,
+}: {
+  p: BoardPlayer;
+  images: ImageLookup;
+  marks: CardMarks;
+  onOpen: (zone: ZoneKey) => void;
+}) {
+  return (
+    <div className="zone-strip">
+      <ZonePile cards={p.graveyard ?? []} zone="graveyard" owner={p.name} images={images} marks={marks} onOpen={() => onOpen("graveyard")} />
+      <ZonePile cards={p.exile ?? []} zone="exile" owner={p.name} images={images} marks={marks} onOpen={() => onOpen("exile")} />
+    </div>
+  );
+}
+
+/** The expanded zone: every card, tappable and holdable like the battlefield. */
+function ZoneViewer({
+  p,
+  zone,
+  images,
+  marks,
+  handlers,
+  lookups,
+  onClose,
+}: {
+  p: BoardPlayer;
+  zone: ZoneKey;
+  images: ImageLookup;
+  marks: CardMarks;
+  handlers: Handlers;
+  lookups?: CardLookups;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const cards = (zone === "graveyard" ? p.graveyard : p.exile) ?? [];
+  // Answering a decision from in here closes the viewer; holding to read a
+  // card does not (the sheet stacks on top and you come back to the list).
+  const zoneHandlers: Handlers = {
+    onTap: (c) => {
+      handlers.onTap(c);
+      onClose();
+    },
+    onHold: handlers.onHold,
+  };
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet zone-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`${p.name} ${ZONE_TITLE[zone]}`}>
+        <div className="sheet-grip" />
+        <div className="zone-sheet-head">
+          <span className="sheet-name">
+            {p.is_you ? "Your" : `${p.name}'s`} {ZONE_TITLE[zone].toLowerCase()}
+          </span>
+          <span className="sheet-cost">{cards.length} cards · sorted by name</span>
+        </div>
+        <div className="zone-sheet-body">
+          <CardRow cards={cards} images={images} size="small" marks={marks} handlers={zoneHandlers} lookups={lookups} />
+        </div>
+        <button className="sheet-close" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  );
+}
+
 function commanderNames(p: BoardPlayer): string[] {
   return (p.commanders ?? []).map((c) => (typeof c === "string" ? c : c.name)).filter(Boolean);
 }
@@ -158,11 +286,20 @@ function SeatHeader({
   focused?: boolean;
 }) {
   const cmd = commanderNames(p);
+  // Player counters (experience, poison, energy) sit next to life on every
+  // seat: an opponent's are public and you play against them — poison most
+  // of all, where 10 is lethal.
+  const pcounters = counterList(p.counters);
   return (
     <div className="seat-head" onClick={targetable ? () => onTargetPlayer(p.name) : onFocus}>
       <div className="seat-line">
         <span className="pname">{p.name}{p.is_you ? " (you)" : ""}</span>
         <span className="life">♥ {p.life}</span>
+        {pcounters.map(([name, n]) => (
+          <span key={name} className={`pctr pctr-${counterTone(name)}`} title={`${n} ${name} counter${n === 1 ? "" : "s"}`}>
+            {playerCounterLabel(name)} {n}
+          </span>
+        ))}
         {p.is_active && <span className="turn-badge">turn</span>}
         {targetable && <span className="turn-badge target-badge">tap to target</span>}
       </div>
@@ -185,6 +322,7 @@ function SeatTile({
   targetable,
   onTargetPlayer,
   onFocus,
+  onOpenZone,
 }: {
   p: BoardPlayer;
   images: ImageLookup;
@@ -194,12 +332,16 @@ function SeatTile({
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
   onFocus: () => void;
+  onOpenZone: (zone: ZoneKey) => void;
 }) {
   return (
     <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
       <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} />
-      <div className="seat-mini" onClick={(e) => e.currentTarget === e.target && onFocus()}>
-        <CardRow cards={p.battlefield ?? []} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={12} />
+      <div className="seat-body">
+        <div className="seat-mini" onClick={(e) => e.currentTarget === e.target && onFocus()}>
+          <CardRow cards={p.battlefield ?? []} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={12} />
+        </div>
+        <ZoneStrip p={p} images={images} marks={marks} onOpen={onOpenZone} />
       </div>
     </div>
   );
@@ -290,8 +432,24 @@ export function Table({
 }) {
   const you = useMemo(() => board?.find((p) => p.is_you) ?? null, [board]);
   const opponents = useMemo(() => board?.filter((p) => !p.is_you) ?? [], [board]);
+  // Which closed zone is expanded, by seat name (the board is replaced on
+  // every update, so hold the name and re-look-up rather than the player).
+  const [zone, setZone] = useState<{ player: string; zone: ZoneKey } | null>(null);
+  const zoneSeat = zone ? board?.find((p) => p.name === zone.player) : undefined;
 
   if (!board) return <div className="board-waiting">Waiting for the board…</div>;
+
+  const zoneViewer = zone && zoneSeat && (
+    <ZoneViewer
+      p={zoneSeat}
+      zone={zone.zone}
+      images={images}
+      marks={marks}
+      handlers={handlers}
+      lookups={lookups}
+      onClose={() => setZone(null)}
+    />
+  );
 
   const focused = focus ? board.find((p) => p.name === focus.player) : undefined;
   if (focus && focused) {
@@ -316,6 +474,7 @@ export function Table({
           onTargetPlayer={onTargetPlayer}
           onBack={() => setFocus(null)}
         />
+        {zoneViewer}
       </div>
     );
   }
@@ -334,6 +493,7 @@ export function Table({
             targetable={targetablePlayers.has(p.name)}
             onTargetPlayer={onTargetPlayer}
             onFocus={() => setFocus({ player: p.name })}
+            onOpenZone={(z) => setZone({ player: p.name, zone: z })}
           />
         ))}
       </div>
@@ -345,9 +505,13 @@ export function Table({
             onTargetPlayer={onTargetPlayer}
             onFocus={() => setFocus({ player: you.name })}
           />
-          <CardRow cards={you.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
+          <div className="seat-body">
+            <CardRow cards={you.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
+            <ZoneStrip p={you} images={images} marks={marks} onOpen={(z) => setZone({ player: you.name, zone: z })} />
+          </div>
         </div>
       )}
+      {zoneViewer}
     </div>
   );
 }

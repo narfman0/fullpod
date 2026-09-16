@@ -590,7 +590,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
         </ol>
       </section>
 
-      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} onClose={() => setSheet(null)} />}
+      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} board={board} onClose={() => setSheet(null)} />}
     </div>
   );
 }

@@ -144,6 +144,15 @@ h1 { color: var(--accent); }
 .bcard.sick .card-img { filter: saturate(0.75); }
 .pt { position: absolute; right: 2px; bottom: 2px; background: rgba(0,0,0,0.7); border-radius: 4px; padding: 0 4px; font-size: 0.72rem; }
 .ctr { position: absolute; left: 2px; top: 2px; background: var(--accent); color: #221c0c; border-radius: 99px; min-width: 18px; text-align: center; font-size: 0.7rem; font-weight: 700; padding: 0 4px; }
+.ctr.ctr-good { background: var(--good); }
+.ctr.ctr-bad { background: var(--bad); }
+.ctr.ctr-neutral { background: var(--accent); }
+.ctr-more { font-style: normal; font-size: 0.85em; opacity: 0.75; margin-left: 1px; }
+/* Player counters (experience, poison, energy) next to life on a seat. */
+.pctr { font-size: 0.78rem; font-weight: 600; border-radius: 99px; padding: 0 6px; border: 1px solid var(--line); white-space: nowrap; }
+.pctr-good { color: var(--good); border-color: var(--good); }
+.pctr-bad { color: var(--bad); border-color: var(--bad); }
+.pctr-neutral { color: var(--accent-ink); border-color: var(--accent); }
 .atk-badge, .blk-badge { position: absolute; left: 2px; bottom: 2px; background: rgba(0,0,0,0.75); border-radius: 4px; padding: 0 4px; font-size: 0.8rem; }
 .atk-badge { color: var(--bad); }
 .blk-badge { color: var(--good); }
@@ -184,6 +193,14 @@ h1 { color: var(--accent); }
 .sheet-type { font-size: 0.85rem; margin-bottom: 6px; }
 .sheet-pt { color: var(--accent-ink); font-weight: 600; }
 .sheet-flags { font-size: 0.8rem; color: var(--bad); margin-top: 2px; }
+/* Counters are not warnings: they get chips, not the red flags line. */
+.sheet-counters { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin-top: 4px; }
+.ctr-chip { font-size: 0.78rem; font-weight: 600; border-radius: 99px; padding: 1px 8px; border: 1px solid var(--line); }
+.ctr-chip.ctr-good { color: var(--good); border-color: var(--good); }
+.ctr-chip.ctr-bad { color: var(--bad); border-color: var(--bad); }
+.ctr-chip.ctr-neutral { color: var(--accent-ink); border-color: var(--accent); }
+.sheet-hint { font-size: 0.75rem; }
+.rules-src { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
 .sheet-rules { margin-top: 8px; font-size: 0.9rem; }
 .sheet-rules p { margin: 0 0 6px; }
 .sheet-close { margin-top: 10px; align-self: stretch; }
@@ -284,6 +301,28 @@ h1 { color: var(--accent); }
 .my-board.active { border-color: var(--accent); }
 .my-board .seat-head { margin-bottom: 8px; }
 
+/* Closed zones: graveyard + exile live as piles at the right of each seat,
+   the way the XMage client parks them next to a player's battlefield. The
+   pile is a fixed home (it stays when empty) and opens the full zone. */
+.seat-body { display: flex; gap: 8px; align-items: flex-start; }
+.seat-body > :first-child { flex: 1; min-width: 0; }
+.zone-strip { display: flex; gap: 4px; flex: none; padding-top: 2px; }
+.zone-pile {
+  position: relative; width: 38px; height: 52px; padding: 0; overflow: hidden;
+  border-radius: 4px; background: var(--bg); display: grid; place-items: center;
+}
+.zone-pile .zone-face { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.3; }
+.zone-pile-n { position: relative; font-size: 0.95rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; margin-bottom: 8px; text-shadow: 0 1px 3px #000; }
+.zone-pile-label { position: absolute; bottom: 2px; left: 0; right: 0; text-align: center; font-size: 0.55rem; letter-spacing: 0.08em; color: var(--muted); }
+.zone-pile.is-empty { opacity: 0.4; cursor: default; }
+.zone-pile.is-empty:hover { border-color: var(--line); }
+.zone-pile.live { border-color: var(--accent); animation: glow 1.6s ease-in-out infinite; }
+.zone-pile-dot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 99px; background: var(--accent); }
+.my-board .zone-pile { width: 46px; height: 64px; }
+
+.zone-sheet-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+.zone-sheet-body { overflow-y: auto; min-height: 0; padding: 2px; }
+
 .card-row-mini { gap: 3px; }
 .bcard-mini .card-small { width: 36px; height: 50px; border-radius: 3px; }
 .bcard-mini .card-fallback span { font-size: 0.45rem; }
@@ -317,6 +356,9 @@ h1 { color: var(--accent); }
   .hand-dock { padding: 4px 10px calc(6px + env(safe-area-inset-bottom)); }
   .hand-row .card-small { width: 64px; height: 89px; }
   .my-board { padding: 8px 10px; }
+  .zone-pile { width: 32px; height: 44px; }
+  .my-board .zone-pile { width: 38px; height: 53px; }
+  .zone-pile-n { font-size: 0.85rem; }
 }
 
 /* ---------- Lobby: opponent picker + AI decks ---------- */

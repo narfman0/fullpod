@@ -34,8 +34,9 @@ Your hand is a docked, horizontally scrolling row at the bottom with the
 action bar above it. Opponents are compact seat tiles in a ring across the
 top (1 = centre, 2 = side by side, 3 = left/top/right with the far seat
 raised); each tile shows name, life, commander, hand/library/graveyard
-counts and a miniature battlefield (capped at 12 thumbs with "+N"; cards
-the pending decision refers to are always shown). Tap a seat to focus it:
+counts, a miniature battlefield (capped at 12 thumbs with "+N"; cards
+the pending decision refers to are always shown) and graveyard/exile piles
+at its right edge (see "Closed zones"). Tap a seat to focus it:
 that board at full size with graveyard/exile, other seats in a rail, "←
 Table" back. Your own board focuses the same way. Decisions work in every
 view (glow/tap by card id; player targets on the seat head). Verified
@@ -119,6 +120,89 @@ tap to inspect (live board card preferred). With a non-empty stack the
 priority bar says "<top> (<owner>) will resolve — respond or pass". Old
 games recorded bare name lists; the client renders those name-only.
 
+## Closed zones: graveyard and exile (2026-09-16)
+
+Graveyard and exile were only reachable by focusing a seat, so in practice
+nobody found them. They are now permanent fixtures on every seat: a pair of
+piles (`ZonePile`) parked at the right of that player's battlefield, which
+is where the XMage client keeps them relative to a player. Both the ring
+tiles and your own board carry them (`.seat-body` is a flex row: battlefield
+grows, `.zone-strip` is fixed at the right); the focused-seat view keeps its
+full rows, which is what "up close" means.
+
+A pile shows the **count**, a GY/EX label, and the first card's art dimmed
+behind it. It keeps its place when empty (dimmed, not clickable) so the zone
+has a fixed home rather than appearing and vanishing. Art only — never the
+text fallback: a card name behind the number is illegible at 38×52, and
+text-only mode has to stay usable.
+
+Tapping opens `ZoneViewer`, a sheet over the board with every card at hand
+size, reusing `CardRow` — so tap-to-answer and hold-to-read (`CardSheet`)
+work exactly as they do on the battlefield. Answering a decision from inside
+the viewer closes it; holding to read does not, so the sheet stacks and you
+come back to the list. Escape and the backdrop close it.
+
+The state lives in `Table`, keyed by **seat name** rather than the player
+object (the board is replaced wholesale on every update), so replay and
+spectator views get the zones for free — both render the same `Table`.
+
+**Decision-aware.** A pending decision can target a card in a closed zone
+(reanimate, flashback, escape). If any card in a zone is in
+`marks.actionable`, the pile glows and carries a dot — otherwise the only
+clue is a bare name in the button row.
+
+**Opponents' zones are readable too**, deliberately: reading an opponent's
+graveyard is normal Commander decision-making, and the bridge already sends
+every seat's zones.
+
+Limits, both engine-side (`BridgeGameStateBuilder`):
+
+- **There is no "top of the graveyard".** The bridge sorts graveyard and
+  exile by card name, not zone order, so the viewer says "sorted by name"
+  and the pile art is explicitly decorative. Cards that care about graveyard
+  order can't be reasoned about from this UI (nor from the LLM's board
+  state, which reads the same data).
+- **Exile is one flat pile per player.** XMage groups exile into named
+  windows ("exiled by X", face-down vs revealed); the bridge flattens that,
+  so a Bojuka Bog exile and an adventure card sit in the same list. Hidden
+  information is still safe — names come from `CardView.getDisplayName()`,
+  which the engine builds per-player, and `face_down` already renders as
+  "Face down" in the card sheet.
+
+## Counters (2026-09-16)
+
+Two different things are called counters and they arrive in different
+places, which is why Meren's experience was invisible: counters *on a
+permanent* (+1/+1, charge, stun) ride on `BoardCard.counters`, counters *on
+a player* (experience, poison, energy) on `BoardPlayer.counters`. The bridge
+had always sent both (`player.getCounters()`); the client had no field for
+the player half and parsed it away. `counters.ts` now owns the presentation
+rules for both so the three render sites can't drift.
+
+- **Player counters sit next to life in the seat header**, on every seat —
+  an opponent's experience and poison are public and you play against them.
+  Short labels (XP, ☠, ⚡) with the full name in the title; tone by meaning
+  (poison red, experience green, unknown counters neutral gold).
+- **The card badge shows the largest stack, not the sum.** Three +1/+1 and
+  two -1/-1 is not "5": the badge shows `3` tinted by that counter's tone
+  with a `+` when other types are present, and the title carries the full
+  breakdown.
+- **The sheet lists counters as chips, per type** ("+1/+1 ×3", "stun ×1").
+  They used to render through `.sheet-flags`, whose colour is `var(--bad)`,
+  so counters read as a warning alongside "Tapped / Face down".
+- **A commander's sheet echoes its controller's experience**, labelled "a
+  player counter, not on the card" — derived by finding whose battlefield
+  the permanent is on and matching the name against that seat's commanders,
+  never stored on the card.
+- **The rules block says which text it is showing**: "Current rules",
+  "Current rules (modified)" or "Printed text". Permanents and cards in
+  hand/graveyard/exile all carry `rules` from the engine and the sheet
+  already preferred them over printed oracle text — it just never said so,
+  which is the whole point for a card with counters and granted abilities.
+
+Not sent by the bridge, so not shown: **commander damage** (per-player,
+per-commander) — the obvious sibling and a fork change when it matters.
+
 ## Known gaps
 
 - Board updates arrive on the human's priority windows, not continuously.
@@ -133,6 +217,10 @@ games recorded bare name lists; the client renders those name-only.
 - Stack items don't yet glow their targets on the board, and resolution
   isn't animated.
 - Tapping a board card doesn't scroll the log to its last mention.
+- Commander damage isn't sent by the bridge, so it isn't shown anywhere.
+- Closed zones come from the bridge sorted by name, so graveyard order is
+  unavailable, and exile is flat rather than grouped into XMage's named
+  exile windows. Both are fork-side changes if they ever matter.
 - `engine.message` could be pre-split server-side into `{text, refs}` so
   replays/headless clients and the LLM prompt agree on what a mention is,
   instead of the client regexing `Name [id]`.

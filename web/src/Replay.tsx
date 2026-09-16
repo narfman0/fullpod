@@ -213,7 +213,7 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
           ) : null;
         })}
       </ol>
-      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} onClose={() => setSheet(null)} />}
+      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} board={board} onClose={() => setSheet(null)} />}
     </div>
   );
 }
