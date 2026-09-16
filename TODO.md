@@ -136,6 +136,44 @@ use a password (or a browser cookie) — the standard is a token.
   sheet; `python -m fullpod_server.client --token`. Same stdlib-only
   posture as the rest of auth.
 
+## Deploy drift: what the green checkmark doesn't prove
+
+The CD path works (`docs/deploy-fly.md` §7) but a few things can drift
+without anything going red. Ranked by how much they'd hurt:
+
+- **Nothing reports the deployed SHA.** `deploy.sh` prints it at deploy
+  time and then it's gone: the app exposes no version, so "what is on
+  fullpod-dev right now?" is unanswerable from outside. Bake it in —
+  `--build-arg GIT_SHA` (plus a `-dirty` marker when the tree isn't
+  clean) into an image env, surfaced in `/api/status`. This is also the
+  only way to catch the next item.
+- **A by-hand `deploy.sh dev` ships the working tree, not a commit.**
+  The dirty-tree prompt is the only guard and `-y` skips it (CI passes
+  `-y`, correctly — its checkout is clean). Now that promotion exists,
+  by-hand deploys should be the exception; stamping the SHA makes an
+  unreproducible box visible instead of silent.
+- **Card data ages invisibly.** The Scryfall oracle bulk is its own
+  cached image layer and is never re-fetched unless `ORACLE_REFRESH` is
+  bumped (§5c), so a promotion can ship a months-old card index and new
+  sets are just quietly missing. Either a monthly scheduled deploy with
+  `--refresh-cards`, or surface `cards.meta.json`'s date in
+  `/api/status` so staleness is at least legible (`derived-data.md`
+  already treats provenance as a first-class thing).
+- **No cold build ever happens.** Fly builds on a Depot builder whose
+  layer cache is shared with by-hand deploys — the first promotion
+  reused 31 layers and did ~4 s of real work. That's the upside; the
+  downside is that nothing proves the image still builds from zero, so
+  rot in the engine clone/patch stage would only surface when the cache
+  is evicted, at the worst possible moment. A monthly cache-busting
+  build (no deploy) would keep it honest.
+- **`superfly/flyctl-actions/setup-flyctl@master` is unpinned** — the
+  one moving dependency in the repo. CI already installed 0.4.104 while
+  the dev box has 0.4.103. Pin it.
+- **CI never touches the engine, so green means "unit tests pass".**
+  Post-deploy `/healthz` only proves uvicorn is up, not that a game
+  starts. `make smoke` already accepts `SMOKE_BASE=https://host`, so the
+  deploy job could run it against the box it just deployed.
+
 ## Code health
 
 Landed 2026-09-16 (so it isn't proposed again): CI deploys from a
