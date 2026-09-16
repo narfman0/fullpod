@@ -305,3 +305,39 @@ def test_blocker_options_carry_legal_attackers():
     }
     refs = {o.ref["card"]: o.ref for o in options_for(result) if o.ref}
     assert refs["p5"]["can_block"] == ["p1"] and refs["p6"]["can_block"] == [] and "can_block" not in refs["p7"]
+
+
+def test_stack_items_pass_through_structured():
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "stack": [
+            {
+                "id": "p12",
+                "name": "Sheoldred's Edict",
+                "owner": "AI-1",
+                "rules": ["should not leak"],
+                "targets": [{"id": "p3", "name": "You (you)"}, {"name": "no id, dropped"}],
+            },
+            {
+                "name": "Moon-Circuit Hacker",
+                "source_card": "Moon-Circuit Hacker",
+                "ability_text": "Whenever this creature deals combat damage...",
+            },
+            "not-a-dict-is-skipped",
+        ],
+    }
+    meta = decision_meta(result)
+    assert meta["stack"] == [
+        {
+            "id": "p12",
+            "name": "Sheoldred's Edict",
+            "owner": "AI-1",
+            "targets": [{"id": "p3", "name": "You (you)"}],
+        },
+        {
+            "name": "Moon-Circuit Hacker",
+            "source_card": "Moon-Circuit Hacker",
+            "ability_text": "Whenever this creature deals combat damage...",
+        },
+    ]

@@ -1,10 +1,12 @@
 import { useEffect } from "react";
+import type { CardLookups } from "./Board";
 import { CardImage } from "./CardImage";
+import { grantedKeywords } from "./keywords";
 import { ManaText } from "./ManaText";
 import type { BoardCard, Card } from "./types";
 
 /** Press-and-hold reader: full card image + oracle text + live board state. */
-export function CardSheet({ card, info, onClose }: { card: BoardCard; info?: Card; onClose: () => void }) {
+export function CardSheet({ card, info, lookups, onClose }: { card: BoardCard; info?: Card; lookups?: CardLookups; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -21,7 +23,10 @@ export function CardSheet({ card, info, onClose }: { card: BoardCard; info?: Car
     card.token && "Token",
     card.face_down && "Face down",
     card.copy && "Copy",
+    card.owner && `Owned by ${card.owner}`,
   ].filter(Boolean) as string[];
+  const nameOf = (id: string) => lookups?.byId?.(id)?.name ?? "another card";
+  const granted = grantedKeywords(card, info?.oracle_text);
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -46,6 +51,11 @@ export function CardSheet({ card, info, onClose }: { card: BoardCard; info?: Car
             {counters.length > 0 && (
               <div className="sheet-flags">{counters.map(([k, v]) => `${v} ${k}`).join(", ")} counters</div>
             )}
+            {granted.length > 0 && <div className="sheet-granted">Granted: {granted.join(", ")}</div>}
+            {card.attachments && card.attachments.length > 0 && (
+              <div className="sheet-granted">Attached: {card.attachments.map(nameOf).join(", ")}</div>
+            )}
+            {card.attached_to && <div className="sheet-granted">Attached to {nameOf(card.attached_to)}</div>}
             <div className="sheet-rules">
               {rules.map((line, i) => (
                 <p key={i}><ManaText text={line} /></p>

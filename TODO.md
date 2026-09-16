@@ -11,60 +11,6 @@ Open work only. What is built and why lives in `docs/` (index:
 - Haiku pilots only; Opus drafts decks, Sonnet writes gameplans
   (`CLAUDE.md`).
 
-## Board legibility: "why can't I target that?"
-
-Reported 2026-09-15 as a bug ("Cut Down only lets me pick my own
-creature"). The log (dev game `adadc699bd0b`) showed the engine was right:
-the opponent had stolen the player's Moon-Circuit Hacker (seq 142), then
-equipped Swiftfoot Boots on it (seq 179), so it had hexproof when Cut Down
-was cast. Nothing on screen said so — the opponent's compact row shows a
-thumbnail with no attachment or granted-keyword marks, and the prompt was a
-bare "Select a creature with total power and toughness 5 or less".
-
-- **Attachments on the card**: equipment/auras attached to a permanent
-  render as a badge or a tucked mini card behind it (the board snapshot
-  already appends granted abilities to `rules`; the bridge knows the
-  attachment — expose `attached_to` / `attachments` ids).
-- **Granted keywords**: hexproof / shroud / protection / indestructible
-  / flying etc. as small icons on the mini card, from `rules` deltas
-  against the printed card (the `modified` flag exists already).
-- **Control change**: a stolen permanent shows its owner ("yours,
-  controlled by Oloro") and the "gains control" event gets a toast /
-  log highlight, not just a line in the engine log.
-- **Prompt explains exclusions**: when a decision has fewer targets than
-  creatures on the board, say why for the obvious ones ("Moon-Circuit
-  Hacker: hexproof") — the engine's `possibleTargets` doesn't give
-  reasons, so derive from the same keyword set client-side.
-- Long-press on an opponent's mini card should open `CardSheet` with the
-  *current* rules (granted abilities included), not the printed text.
-
-## Log lines link to cards
-
-The game log is plain text (`GameView.tsx` `logLine` → `ManaText`), so
-"Oloro casts Swiftfoot Boots [58c] from hand" can't be tapped to see what
-Swiftfoot Boots does — the player has to know the card or find it on the
-board. Goal: every card name in the log is a tap target that opens the
-existing `CardSheet` (image + rules, text-only fallback).
-
-- **Recognise names**: the engine's messages carry the card name followed
-  by its observer short id (`Name [58c]`); parse `Name [id]` spans into
-  links rather than fuzzy-matching names. Strip the `[58c]` from the
-  visible text (keep it as `data-ref`).
-- **Resolve the card**: by name via the card-data lookup the sheet
-  already uses (`cards.get(name)`); when the id is a permanent that is
-  still on the board, prefer the board card so the sheet shows current
-  state (granted abilities, counters — see "Board legibility"). Fall back
-  to name-only for cards in hand/library/graveyard.
-- **Highlight on the board**: hovering/holding a log link glows the
-  matching permanent(s) if present; tapping a board card could scroll the
-  log to its last mention (later).
-- Same treatment for `decision.taken` labels (the chosen card/target) and
-  the stack line, so one component renders "card mention" everywhere.
-- Also want: `engine.message` texts are already emitted server-side —
-  consider having the server pre-split them into `{text, refs:[{name,
-  id}]}` so replays/headless clients and the LLM prompt agree on what a
-  mention is, instead of regexing in the client.
-
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what
@@ -177,37 +123,6 @@ their replays. History is public by default and can be made private.
 - Tests: visibility matrix (participant / follower / stranger / owner ×
   public / private / hidden); follow/unfollow idempotence.
 - Out of scope: comments, likes, notifications, public (signed-out) pages.
-
-## Make the stack legible
-
-Today a non-empty stack is one muted line of names in the action bar
-(`GameView.tsx` `pending.stack`). When something is on the stack the player
-has to hold a mental model of *what* it is, *who* cast it, *what it targets*
-and *in what order it resolves* — exactly the moment a wrong answer costs
-the game. Goal: the player can see and inspect the stack in the game area
-without leaving the priority prompt.
-
-- **Data**: the engine already emits per-item `name`, ability context,
-  `rules`, `owner` (controller) and `targets` (`BridgeCardFormatter.
-  buildStackItem`); `bridge_protocol.py` keeps only names. Pass the items
-  through (`pending.stack: StackItem[]`, keep a `stack_names` for the LLM
-  prompt) and record them on the `priority` event so replays/undo show
-  the same thing.
-- **Render** the stack in the game area (not the action bar): a small
-  column/pile near the centre of the ring, top of stack visually on top,
-  each item as a mini card (image via the existing `CardImage`, text-only
-  fallback keeps working) with controller colour, an ability blurb for
-  triggered/activated abilities, and target arrows or a "→ target" label.
-  Empty stack = nothing rendered.
-- **Inspect**: tapping a stack item opens the existing `CardSheet` with
-  the item's rules/ability text and targets; long-press semantics same
-  as board cards (`useLongPress`).
-- **Prompt copy**: when the stack is non-empty, the priority bar says
-  what's about to resolve ("Sheoldred's Edict (Opponent) will resolve —
-  respond or pass") instead of the generic "Tap a glowing card".
-- Later: highlight targeted permanents/players on the board while the
-  item is on the stack; animate resolution off the event stream
-  (`docs/board-ui.md` motion follow-up).
 
 ## Code health
 

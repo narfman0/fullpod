@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, getDeck, promptReport, useGameSocket } from "./api";
-import { HandDock, latestBoard, NO_MARKS, Table, type CardMarks, type Focus } from "./Board";
+import { HandDock, latestBoard, NO_MARKS, Table, type CardLookups, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
+import { keywordsIn } from "./keywords";
+import { LogText, type MentionContext } from "./LogText";
 import { ManaText } from "./ManaText";
-import type { BoardCard, Card, DecisionOption, DecisionRequest, GameEvent } from "./types";
+import { StackView } from "./StackView";
+import type { BoardCard, Card, DecisionOption, DecisionRequest, GameEvent, StackItem } from "./types";
 
 function logLine(e: GameEvent, label: (seat?: string) => string): string | null {
   switch (e.type) {
@@ -105,11 +108,29 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   );
   const youName = board?.find((p) => p.is_you)?.name;
 
-  // Lazily fetch card data (image + oracle text) for names on the board.
+  const pending = useMemo<DecisionRequest | null>(() => {
+    const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.type === "decision.requested" && e.seat === seat) {
+        const req = e.data as unknown as DecisionRequest;
+        return answered.has(req.request_id) ? null : req;
+      }
+    }
+    return null;
+  }, [events, seat]);
+  // The stack, top first (older games recorded bare names — render those name-only).
+  const stackItems = useMemo<StackItem[]>(
+    () => (pending?.stack ?? []).map((item) => (typeof item === "string" ? { name: item } : item)),
+    [pending],
+  );
+
+  // Lazily fetch card data (image + oracle text) for names on the board and stack.
   useEffect(() => {
     if (!board) return;
     const names = new Set<string>();
     for (const p of board) for (const c of [...(p.hand ?? []), ...(p.battlefield ?? [])]) names.add(c.name);
+    for (const item of stackItems) names.add(item.source_card ?? item.name);
     const missing = [...names].filter((n) => !cards.has(n));
     if (!missing.length) return;
     let live = true;
@@ -128,17 +149,6 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
     };
   }, [board, cards]);
 
-  const pending = useMemo<DecisionRequest | null>(() => {
-    const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
-    for (let i = events.length - 1; i >= 0; i--) {
-      const e = events[i];
-      if (e.type === "decision.requested" && e.seat === seat) {
-        const req = e.data as unknown as DecisionRequest;
-        return answered.has(req.request_id) ? null : req;
-      }
-    }
-    return null;
-  }, [events, seat]);
   // At a table: who the game is waiting on right now (other humans' unanswered decisions).
   const waitingOn = useMemo(() => {
     if (humanSeats.length < 2) return [] as string[];
@@ -172,6 +182,72 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
       .catch(() => {});
   }, [deckId]);
   const imageFor = useCallback((name: string) => chosenArt.get(name) ?? cards.get(name)?.image, [cards, chosenArt]);
+
+  // ---- board legibility wiring ----
+  // Board cards by bridge id (attachment names) and by log uid (log mentions).
+  const byId = useMemo(() => {
+    const m = new Map<string, BoardCard>();
+    for (const p of board ?? [])
+      for (const c of [...(p.hand ?? []), ...(p.battlefield ?? []), ...(p.graveyard ?? []), ...(p.exile ?? [])])
+        if (c.id) m.set(c.id, c);
+    return m;
+  }, [board]);
+  const byUid = useCallback(
+    (uid: string) => {
+      for (const p of board ?? []) for (const c of p.battlefield ?? []) if (c.uid === uid) return c;
+      return undefined;
+    },
+    [board],
+  );
+  const lookups = useMemo<CardLookups>(
+    () => ({ oracle: (name) => cards.get(name)?.oracle_text, byId: (id) => byId.get(id) }),
+    [cards, byId],
+  );
+  // Exact-name fetch for log mentions, remembering misses (candidate spans
+  // include non-card words, so 404s are normal and shouldn't repeat).
+  const missesRef = useRef(new Set<string>());
+  const ensureCard = useCallback(
+    async (name: string): Promise<Card | null> => {
+      const hit = cards.get(name);
+      if (hit) return hit;
+      if (missesRef.current.has(name)) return null;
+      try {
+        const c = await getCardByName(name);
+        setCards((prev) => new Map(prev).set(name, c));
+        return c;
+      } catch {
+        missesRef.current.add(name);
+        return null;
+      }
+    },
+    [cards],
+  );
+  // Hovering/holding a log mention glows the matching board permanent.
+  const [mentionUid, setMentionUid] = useState<string | null>(null);
+  const highlight = useMemo(() => {
+    const c = mentionUid ? byUid(mentionUid) : undefined;
+    return c?.id ? new Set([c.id]) : new Set<string>();
+  }, [mentionUid, byUid]);
+  const mentionCtx = useMemo<MentionContext>(
+    () => ({
+      card: (name) => cards.get(name),
+      ensure: ensureCard,
+      byUid,
+      open: (c) => setSheet(c),
+      highlight: setMentionUid,
+    }),
+    [cards, ensureCard, byUid],
+  );
+  // Inspecting a stack item: prefer the live board card for the source (so
+  // granted abilities show); fall back to the printed card by name.
+  const inspectStack = useCallback(
+    (item: StackItem) => {
+      const name = item.source_card ?? item.name;
+      for (const p of board ?? []) for (const c of p.battlefield ?? []) if (c.name === name) return setSheet(c);
+      setSheet({ name });
+    },
+    [board],
+  );
 
   // ---- decision -> board wiring ----
   const kind = pending?.kind ?? "choice";
@@ -215,6 +291,30 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
       !(o.ref?.card && refMap.has(o.ref.card)) &&
       !(o.ref?.player && playerTargets.has(o.ref.player)),
   );
+
+  // "Why can't I target that?" — for creature-target prompts, name the
+  // creatures the engine did NOT offer when an obvious keyword explains it.
+  // The engine's possibleTargets carries no reasons, so this derives the
+  // obvious ones (hexproof/shroud/protection) from current rules text.
+  const notTargetable = useMemo(() => {
+    if (!pending || kind !== "target" || !board || !/creature/i.test(pending.message)) return [] as string[];
+    const out: string[] = [];
+    for (const p of board)
+      for (const c of p.battlefield ?? []) {
+        if (!c.id || refMap.has(c.id)) continue;
+        if (c.power === undefined && c.toughness === undefined) continue;
+        const kws = keywordsIn(c.rules);
+        const reason = kws.has("shroud")
+          ? "shroud"
+          : kws.has("hexproof") && !p.is_you
+            ? "hexproof"
+            : kws.has("protection")
+              ? "protection"
+              : null;
+        if (reason) out.push(`${c.name}: ${reason}`);
+      }
+    return out.slice(0, 4);
+  }, [pending, kind, board, refMap]);
 
   const answer = useCallback(
     (choice: string) => {
@@ -274,7 +374,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   );
 
   const marks = useMemo<CardMarks>(() => {
-    if (!onBoard) return NO_MARKS;
+    if (!onBoard) return highlight.size ? { ...NO_MARKS, highlight } : NO_MARKS;
     const actionable = new Set(refMap.keys());
     if (kind === "blockers" && pendingBlocker) {
       // Only the attackers this blocker may legally block light up (when the
@@ -289,8 +389,9 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
       selected: kind === "attackers" ? selected : pendingBlocker ? new Set([pendingBlocker]) : new Set(),
       attacking,
       blocks,
+      highlight,
     };
-  }, [onBoard, kind, refMap, pendingBlocker, incoming, pending, selected, blocks]);
+  }, [onBoard, kind, refMap, pendingBlocker, incoming, pending, selected, blocks, highlight]);
 
   const handlers = useMemo(() => ({ onTap, onHold: (c: BoardCard) => setSheet(c) }), [onTap]);
 
@@ -303,7 +404,15 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
     <div className="action-bar">
       <div className="action-text">
         {ctx && <span className="action-ctx">{ctx}</span>}
-        {kind === "priority" && <span>{refMap.size ? "Tap a glowing card to play it." : "Nothing to play."}</span>}
+        {kind === "priority" &&
+          (stackItems.length ? (
+            <span>
+              <strong>{stackItems[0].name}</strong>
+              {stackItems[0].owner ? ` (${stackItems[0].owner})` : ""} will resolve — respond or pass.
+            </span>
+          ) : (
+            <span>{refMap.size ? "Tap a glowing card to play it." : "Nothing to play."}</span>
+          ))}
         {kind === "attackers" && <span>Tap creatures to attack{selected.size ? ` · ${selected.size} chosen` : ""}.</span>}
         {kind === "blockers" && (
           <span>
@@ -312,9 +421,11 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
           </span>
         )}
         {kind === "target" && <ManaText text={pending.message.replace(/^\[[^\]]*\]\s*/, "")} />}
+        {kind === "target" && notTargetable.length > 0 && (
+          <span className="muted"> · Not targetable — {notTargetable.join(", ")}</span>
+        )}
         {kind === "mana" && <span>Tap a mana source.</span>}
         {pending.note && <span className="muted"> {pending.note}</span>}
-        {pending.stack?.length ? <span className="muted"> · Stack: {pending.stack.join(", ")}</span> : null}
       </div>
       <div className="action-buttons">
         {looseOptions.map((o) => (
@@ -415,6 +526,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
       </header>
 
       <section className="table">
+        {!status && <StackView items={stackItems} images={imageFor} youName={youName} onInspect={inspectStack} />}
         {status ? (
           <div className="setup">
             <div className="spinner" />
@@ -427,6 +539,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
             images={imageFor}
             marks={marks}
             handlers={handlers}
+            lookups={lookups}
             targetablePlayers={new Set(playerTargets.keys())}
             onTargetPlayer={(name) => {
               const opt = playerTargets.get(name);
@@ -459,19 +572,25 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
         )}
       </div>
 
-      {!status && <HandDock you={board?.find((p) => p.is_you) ?? null} images={imageFor} marks={marks} handlers={handlers} />}
+      {!status && <HandDock you={board?.find((p) => p.is_you) ?? null} images={imageFor} marks={marks} handlers={handlers} lookups={lookups} />}
 
       <section className="log">
         <h2>Game log</h2>
         <ol ref={logRef}>
           {events.map((e) => {
             const line = logLine(e, seatLabel);
-            return line ? <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")}`}><ManaText text={line} /></li> : null;
+            if (!line) return null;
+            const control = e.type === "engine.message" && /\bgain(?:s|ed)? control\b/i.test(line);
+            return (
+              <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")}${control ? " ev-control" : ""}`}>
+                <LogText text={line} ctx={mentionCtx} />
+              </li>
+            );
           })}
         </ol>
       </section>
 
-      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} onClose={() => setSheet(null)} />}
+      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} onClose={() => setSheet(null)} />}
     </div>
   );
 }

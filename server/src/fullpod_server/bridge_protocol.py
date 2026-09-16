@@ -118,8 +118,28 @@ def decision_meta(result: dict) -> dict:
     if result.get("already_attacking"):
         meta["already_attacking"] = [a.get("id") for a in result["already_attacking"] if isinstance(a, dict)]
     if result.get("stack"):
-        meta["stack"] = [str(item.get("name", "?")) for item in result["stack"] if isinstance(item, dict)]
+        meta["stack"] = [_stack_item(item) for item in result["stack"] if isinstance(item, dict)]
     return meta
+
+
+def _stack_item(item: dict) -> dict:
+    """One stack entry for the client: enough to render and inspect it (name,
+    whose it is, what it targets), nothing bulky. The bridge builds these in
+    top-of-stack-first order (BridgeCardFormatter.buildStackItems)."""
+    out: dict = {"name": str(item.get("name", "?"))}
+    for key in ("id", "source_card", "ability_text", "owner"):
+        if item.get(key):
+            out[key] = str(item[key])
+    targets = item.get("targets")
+    if isinstance(targets, list):
+        refs = [
+            {"id": str(t["id"]), "name": str(t.get("name", "?"))}
+            for t in targets
+            if isinstance(t, dict) and t.get("id")
+        ]
+        if refs:
+            out["targets"] = refs
+    return out
 
 
 def parse_context(context: str | None) -> dict:

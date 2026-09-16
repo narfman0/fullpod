@@ -39,7 +39,21 @@ export interface DecisionRequest {
   note?: string;
   incoming_attackers?: { id?: string; name?: string }[];
   already_attacking?: string[];
-  stack?: string[];
+  /** Top of stack first (server: bridge_protocol._stack_item). Bare strings
+   *  are what older games recorded — render those name-only. */
+  stack?: (string | StackItem)[];
+}
+
+/** One object on the stack (spell or ability), as the priority event records it. */
+export interface StackItem {
+  id?: string;
+  name: string;
+  /** For a triggered/activated ability: the card the ability belongs to. */
+  source_card?: string;
+  ability_text?: string;
+  /** Controller's display name. */
+  owner?: string;
+  targets?: { id?: string; name: string }[];
 }
 
 export type ServerMessage =
@@ -206,6 +220,16 @@ export interface BoardCard {
   face_down?: boolean;
   copy?: boolean;
   original_card?: string;
+  /** Engine says current rules differ from the printed card. */
+  modified?: boolean;
+  /** Owner's name, only when someone else controls it (stolen permanents). */
+  owner?: string;
+  /** Host permanent's id, for equipment/auras on the battlefield. */
+  attached_to?: string;
+  /** Ids of equipment/auras attached to this permanent. */
+  attachments?: string[];
+  /** First 3 chars of the engine UUID — what log lines embed ("Name [58c]"). */
+  uid?: string;
 }
 
 export interface BoardPlayer {

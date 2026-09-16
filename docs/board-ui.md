@@ -77,6 +77,48 @@ live, disk after). A point-of-view selector shows any seat that recorded
 boards (host or guests). Pure client work over the stream — no engine.
 Shareable replay links and seed-based resume are open (`save-resume.md`).
 
+## Board legibility (2026-09-15)
+
+Born from a false bug report ("Cut Down only lets me pick my own creature"
+— the target had stolen-creature hexproof the UI never showed). The bridge
+now exposes on every battlefield permanent: `owner` (only when someone else
+controls it), `attached_to` / `attachments` (stable short ids), and `uid`
+(first 3 chars of the engine UUID — the ref engine log lines embed as
+"Name [58c]"). The client renders badges on cards (`Board.tsx` `.badges`):
+⇄ stolen (title says the owner), 🔗n attachments / ↷ attached-to (titles
+name them), and short chips (HEX, FLY…) for keywords granted after
+printing — derived in `keywords.ts` from the delta between current `rules`
+and printed oracle text, gated on the engine's `modified` flag. The card
+sheet shows the full story (Granted / Attached / Owned-by lines) and
+already carried current rules. "Gains control" log lines get an
+`ev-control` highlight. Creature-target prompts append "Not targetable —
+Name: hexproof/shroud/protection" for obvious exclusions (client-derived;
+the engine's possibleTargets carries no reasons).
+
+## Log lines link to cards (2026-09-15)
+
+`LogText.tsx`: engine log messages name cards as `Name [58c]`; those spans
+become tap targets that open the card sheet, preferring the live board
+permanent with the matching `uid` (current rules, granted abilities) and
+falling back to printed data by name. The `[58c]` is stripped from the
+visible text. Name boundaries aren't guessable (names contain commas), so
+the span before a ref is validated suffix-longest-first against the
+exact-name card lookup — grounded, never fuzzy; misses are cached.
+Hovering a mention glows the matching board card (`CardMarks.highlight`).
+Used by the live log and the replay log.
+
+## The stack (2026-09-15)
+
+`bridge_protocol.decision_meta` passes structured stack items through
+(`_stack_item`: id, name, source_card, ability_text, owner, targets) —
+recorded on `decision.requested`, so replays and undo see the same thing;
+the bridge builds them top-of-stack-first and keeps ids in action results
+(fork commit). `StackView.tsx` renders a sticky panel in the game area:
+top item highlighted, thumbnail, controller, ability blurb, "→ targets";
+tap to inspect (live board card preferred). With a non-empty stack the
+priority bar says "<top> (<owner>) will resolve — respond or pass". Old
+games recorded bare name lists; the client renders those name-only.
+
 ## Known gaps
 
 - Board updates arrive on the human's priority windows, not continuously.
@@ -86,3 +128,11 @@ Shareable replay links and seed-based resume are open (`save-resume.md`).
   left/right edges would fit better.
 - Activated abilities on a permanent ask "play land or activate?" as a
   button panel; a tap-menu on the card would be nicer.
+- Attachments are a badge, not a tucked mini card behind the host.
+- Control changes highlight the log line but don't toast.
+- Stack items don't yet glow their targets on the board, and resolution
+  isn't animated.
+- Tapping a board card doesn't scroll the log to its last mention.
+- `engine.message` could be pre-split server-side into `{text, refs}` so
+  replays/headless clients and the LLM prompt agree on what a mention is,
+  instead of the client regexing `Name [id]`.

@@ -1,11 +1,21 @@
 import { useMemo } from "react";
 import { CardImage } from "./CardImage";
+import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
 import type { BoardCard, BoardPlayer, GameEvent } from "./types";
 import { useLongPress } from "./useLongPress";
 
 // Board card images: we only have names from the bridge, so map name -> image
 // via the card cache the game view maintains (fetched lazily as names appear).
 export type ImageLookup = (name: string) => string | undefined;
+
+/** Optional lookups for board-legibility badges (attachment names, granted
+ *  keywords). Cards render fine without them — badges just say less. */
+export interface CardLookups {
+  /** printed oracle text by name, to derive granted keywords from the delta */
+  oracle?: (name: string) => string | undefined;
+  /** board card by bridge stable id (attachments name their host and back) */
+  byId?: (id: string) => BoardCard | undefined;
+}
 
 /** Per-card visual state derived from the pending decision (never from rules). */
 export interface CardMarks {
@@ -17,9 +27,11 @@ export interface CardMarks {
   attacking: Set<string>;
   /** blocker id -> attacker id it's assigned to */
   blocks: Map<string, string>;
+  /** ids to glow because the user is hovering/holding a log mention */
+  highlight: Set<string>;
 }
 
-export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(), attacking: new Set(), blocks: new Map() };
+export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(), attacking: new Set(), blocks: new Map(), highlight: new Set() };
 
 export interface Handlers {
   onTap: (card: BoardCard) => void;
@@ -37,12 +49,14 @@ export function BoardCardView({
   size = "normal",
   marks,
   handlers,
+  lookups,
 }: {
   card: BoardCard;
   images: ImageLookup;
   size?: Size;
   marks: CardMarks;
   handlers: Handlers;
+  lookups?: CardLookups;
 }) {
   const id = card.id ?? "";
   const actionable = marks.actionable.has(id);
@@ -55,11 +69,17 @@ export function BoardCardView({
     marks.selected.has(id) ? "selected" : "",
     marks.attacking.has(id) ? "attacking" : "",
     marks.blocks.has(id) ? "blocking" : "",
+    marks.highlight.has(id) ? "highlight" : "",
     card.summoning_sick ? "sick" : "",
   ]
     .filter(Boolean)
     .join(" ");
   const counters = card.counters ? Object.entries(card.counters) : [];
+  // Board legibility: granted keywords (from the rules delta the engine
+  // flags as `modified`), attachments, and stolen permanents — hold the card
+  // for the full story in the sheet, badges are the at-a-glance version.
+  const granted = grantedKeywords(card, lookups?.oracle?.(card.name));
+  const nameOf = (aid: string) => lookups?.byId?.(aid)?.name ?? "another card";
   return (
     <div className={cls} data-id={id} {...press} style={{ touchAction: "pan-x pan-y" }}>
       <CardImage src={images(card.name)} name={card.name} size={size === "normal" ? "normal" : "small"} />
@@ -70,6 +90,20 @@ export function BoardCardView({
           {counters.reduce((s, [, v]) => s + v, 0)}
         </span>
       )}
+      <span className="badges">
+        {card.owner && <i className="own-badge" title={`Owned by ${card.owner}`}>⇄</i>}
+        {card.attachments && card.attachments.length > 0 && (
+          <i className="att-badge" title={`Attached: ${card.attachments.map(nameOf).join(", ")}`}>
+            🔗{card.attachments.length}
+          </i>
+        )}
+        {card.attached_to && <i className="att-badge" title={`Attached to ${nameOf(card.attached_to)}`}>↷</i>}
+        {granted.slice(0, 3).map((k) => (
+          <i key={k} className="kw-badge" title={`Granted: ${granted.join(", ")}`}>
+            {KEYWORD_ABBR[k] ?? k}
+          </i>
+        ))}
+      </span>
       {marks.blocks.has(id) && <span className="blk-badge">⛨</span>}
       {marks.attacking.has(id) && <span className="atk-badge">⚔</span>}
     </div>
@@ -82,6 +116,7 @@ function CardRow({
   size,
   marks,
   handlers,
+  lookups,
   limit,
 }: {
   cards: BoardCard[];
@@ -89,6 +124,7 @@ function CardRow({
   size: Size;
   marks: CardMarks;
   handlers: Handlers;
+  lookups?: CardLookups;
   limit?: number;
 }) {
   if (!cards.length) return <div className="zone-empty">—</div>;
@@ -97,7 +133,7 @@ function CardRow({
   return (
     <div className={`card-row card-row-${size}`}>
       {shown.map((c, i) => (
-        <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size={size} marks={marks} handlers={handlers} />
+        <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />
       ))}
       {shown.length < cards.length && <div className="more-cards">+{cards.length - shown.length}</div>}
     </div>
@@ -145,6 +181,7 @@ function SeatTile({
   images,
   marks,
   handlers,
+  lookups,
   targetable,
   onTargetPlayer,
   onFocus,
@@ -153,6 +190,7 @@ function SeatTile({
   images: ImageLookup;
   marks: CardMarks;
   handlers: Handlers;
+  lookups?: CardLookups;
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
   onFocus: () => void;
@@ -161,7 +199,7 @@ function SeatTile({
     <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
       <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} />
       <div className="seat-mini" onClick={(e) => e.currentTarget === e.target && onFocus()}>
-        <CardRow cards={p.battlefield ?? []} images={images} size="mini" marks={marks} handlers={handlers} limit={12} />
+        <CardRow cards={p.battlefield ?? []} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={12} />
       </div>
     </div>
   );
@@ -173,6 +211,7 @@ function FocusBoard({
   images,
   marks,
   handlers,
+  lookups,
   targetable,
   onTargetPlayer,
   onBack,
@@ -181,6 +220,7 @@ function FocusBoard({
   images: ImageLookup;
   marks: CardMarks;
   handlers: Handlers;
+  lookups?: CardLookups;
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
   onBack: () => void;
@@ -192,17 +232,17 @@ function FocusBoard({
         <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused />
       </div>
       <div className="zone-label">Battlefield</div>
-      <CardRow cards={p.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} />
+      <CardRow cards={p.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
       {p.graveyard && p.graveyard.length > 0 && (
         <>
           <div className="zone-label">Graveyard ({p.graveyard.length})</div>
-          <CardRow cards={p.graveyard} images={images} size="small" marks={marks} handlers={handlers} />
+          <CardRow cards={p.graveyard} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
         </>
       )}
       {p.exile && p.exile.length > 0 && (
         <>
           <div className="zone-label">Exile ({p.exile.length})</div>
-          <CardRow cards={p.exile} images={images} size="small" marks={marks} handlers={handlers} />
+          <CardRow cards={p.exile} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
         </>
       )}
     </div>
@@ -232,6 +272,7 @@ export function Table({
   images,
   marks = NO_MARKS,
   handlers,
+  lookups,
   targetablePlayers = new Set<string>(),
   onTargetPlayer = () => {},
   focus,
@@ -241,6 +282,7 @@ export function Table({
   images: ImageLookup;
   marks?: CardMarks;
   handlers: Handlers;
+  lookups?: CardLookups;
   targetablePlayers?: Set<string>;
   onTargetPlayer?: (name: string) => void;
   focus: Focus;
@@ -269,6 +311,7 @@ export function Table({
           images={images}
           marks={marks}
           handlers={handlers}
+          lookups={lookups}
           targetable={targetablePlayers.has(focused.name)}
           onTargetPlayer={onTargetPlayer}
           onBack={() => setFocus(null)}
@@ -287,6 +330,7 @@ export function Table({
             images={images}
             marks={marks}
             handlers={handlers}
+            lookups={lookups}
             targetable={targetablePlayers.has(p.name)}
             onTargetPlayer={onTargetPlayer}
             onFocus={() => setFocus({ player: p.name })}
@@ -301,7 +345,7 @@ export function Table({
             onTargetPlayer={onTargetPlayer}
             onFocus={() => setFocus({ player: you.name })}
           />
-          <CardRow cards={you.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} />
+          <CardRow cards={you.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
         </div>
       )}
     </div>
@@ -314,11 +358,13 @@ export function HandDock({
   images,
   marks,
   handlers,
+  lookups,
 }: {
   you: BoardPlayer | null;
   images: ImageLookup;
   marks: CardMarks;
   handlers: Handlers;
+  lookups?: CardLookups;
 }) {
   const hand = you?.hand ?? [];
   return (
@@ -327,7 +373,7 @@ export function HandDock({
       {hand.length ? (
         <div className="hand-row">
           {hand.map((c, i) => (
-            <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size="small" marks={marks} handlers={handlers} />
+            <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
           ))}
         </div>
       ) : (

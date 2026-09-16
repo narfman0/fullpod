@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, getGameEvents } from "./api";
-import { latestBoard, NO_MARKS, Table, type Focus } from "./Board";
+import { latestBoard, NO_MARKS, Table, type CardLookups, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
-import { ManaText } from "./ManaText";
+import { LogText, type MentionContext } from "./LogText";
 import type { BoardCard, BoardPlayer, Card, GameEvent } from "./types";
 
 /** Step through a finished game: the board at each snapshot, decisions as
@@ -105,6 +105,47 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
     };
   }, [board, cards]);
 
+  // Log mentions and legibility badges, same wiring as the live game view.
+  const byId = useMemo(() => {
+    const m = new Map<string, BoardCard>();
+    for (const p of board ?? [])
+      for (const c of [...(p.hand ?? []), ...(p.battlefield ?? []), ...(p.graveyard ?? []), ...(p.exile ?? [])])
+        if (c.id) m.set(c.id, c);
+    return m;
+  }, [board]);
+  const lookups = useMemo<CardLookups>(
+    () => ({ oracle: (name) => cards.get(name)?.oracle_text, byId: (id) => byId.get(id) }),
+    [cards, byId],
+  );
+  const byUid = useCallback(
+    (uid: string) => {
+      for (const p of board ?? []) for (const c of p.battlefield ?? []) if (c.uid === uid) return c;
+      return undefined;
+    },
+    [board],
+  );
+  const missesRef = useRef(new Set<string>());
+  const ensureCard = useCallback(
+    async (name: string): Promise<Card | null> => {
+      const hit = cards.get(name);
+      if (hit) return hit;
+      if (missesRef.current.has(name)) return null;
+      try {
+        const c = await getCardByName(name);
+        setCards((prev) => new Map(prev).set(name, c));
+        return c;
+      } catch {
+        missesRef.current.add(name);
+        return null;
+      }
+    },
+    [cards],
+  );
+  const mentionCtx = useMemo<MentionContext>(
+    () => ({ card: (name) => cards.get(name), ensure: ensureCard, byUid, open: setSheet }),
+    [cards, ensureCard, byUid],
+  );
+
   const turns = useMemo(() => [...new Set(stops.map((s) => s.turn))], [stops]);
   const jumpToTurn = (t: number) => {
     const i = stops.findIndex((s) => s.turn === t);
@@ -153,6 +194,7 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
           images={(name) => cards.get(name)?.image}
           marks={NO_MARKS}
           handlers={{ onTap: (c) => setSheet(c), onHold: (c) => setSheet(c) }}
+          lookups={lookups}
           focus={focus}
           setFocus={setFocus}
         />
@@ -166,12 +208,12 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
           if (e.type === "game.finished") line = String(e.data.result ?? "Game over");
           return line ? (
             <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")} ${e.seq > (at?.seq ?? 0) ? "ev-after" : ""}`}>
-              <ManaText text={line} />
+              <LogText text={line} ctx={mentionCtx} />
             </li>
           ) : null;
         })}
       </ol>
-      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} onClose={() => setSheet(null)} />}
+      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} onClose={() => setSheet(null)} />}
     </div>
   );
 }
