@@ -316,7 +316,7 @@ export interface AdminUser {
 export interface ServerVersion {
   sha: string;
   engine_pin: string;
-  data: Record<string, { source: string | null; rows: number | null; built_at: string | null } | null>;
+  data: Record<string, { source: string | null; source_modified: string | null; rows: number | null; built_at: string | null } | null>;
 }
 
 export interface ServerStatus {

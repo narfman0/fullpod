@@ -135,7 +135,12 @@ def test_provenance_reads_each_manifest_or_none(tmp_path):
 
     stamped = tmp_path / "cards.sqlite3"
     stamped.write_bytes(b"")
-    _stamp(stamped, source="scryfall oracle 2026-09-15", rows=31000, generator="card_index")
+    oracle = tmp_path / "oracle.jsonl"
+    oracle.write_text("{}\n")
+    _stamp(stamped, source=str(oracle), source_path=oracle, rows=31000, generator="card_index")
     out = provenance({"cards": stamped, "engine_cards": tmp_path / "xmage-cards.txt"})
-    assert out["cards"]["rows"] == 31000 and out["cards"]["source"].startswith("scryfall") and out["cards"]["built_at"]
+    assert (
+        out["cards"]["rows"] == 31000 and out["cards"]["source"].endswith("oracle.jsonl") and out["cards"]["built_at"]
+    )
+    assert out["cards"]["source_modified"]  # the bulk's own age, not the build's
     assert out["engine_cards"] is None  # no manifest: built by hand, or before manifests existed

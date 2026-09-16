@@ -40,17 +40,32 @@ USER_AGENT = "fullpod/0.1 (+https://github.com/narfman0/fullpod)"
 SCRYFALL_SEARCH = "https://api.scryfall.com/cards/search"
 
 
-def _stamp(output: Path, *, source: str, rows: int, generator: str) -> Path:
-    """Provenance beside the artifact, so staleness is answerable later."""
+def _iso(ts: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+
+def _stamp(output: Path, *, source: str, rows: int, generator: str, source_path: Path | None = None) -> Path:
+    """Provenance beside the artifact, so staleness is answerable later.
+    `built_at` is when this derivation ran — which in the image is every
+    server-code change, since the seed layer follows `COPY server/src` — so
+    the upstream's own age is recorded too: `source_modified` is the source
+    file's mtime (for the oracle bulk, when it was downloaded)."""
     meta = output.with_suffix(".meta.json")
+    modified = None
+    if source_path is not None:
+        try:
+            modified = _iso(source_path.stat().st_mtime)
+        except OSError:
+            modified = None
     meta.write_text(
         json.dumps(
             {
                 "artifact": output.name,
                 "source": source,
+                "source_modified": modified,
                 "rows": rows,
                 "generator": generator,
-                "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "built_at": _iso(time.time()),
             },
             indent=1,
         )
@@ -78,7 +93,9 @@ def provenance(seeded: dict[str, Path] | None = None) -> dict:
     """What the running box's seeded data came from and when — read from the
     `.meta.json` each build stamps beside its artifact. None for an artifact
     with no manifest (built by hand, or before manifests existed). Surfaced
-    on `/api/status.version.data` so a stale seed is visible from outside."""
+    on `/api/status.version.data` so a stale seed is visible from outside;
+    for the card index `source_modified` is the oracle bulk's download
+    time — the age that matters — and `built_at` only the last image build."""
     out: dict = {}
     for key, path in (seeded or SEEDED).items():
         meta = path.with_suffix(".meta.json")
@@ -87,7 +104,7 @@ def provenance(seeded: dict[str, Path] | None = None) -> dict:
         except (OSError, ValueError):
             out[key] = None
             continue
-        out[key] = {k: doc.get(k) for k in ("source", "rows", "built_at")}
+        out[key] = {k: doc.get(k) for k in ("source", "source_modified", "rows", "built_at")}
     return out
 
 
@@ -196,7 +213,13 @@ def card_index(
 ) -> int:
     index = CardIndex(db_path=output, oracle_jsonl=oracle, flavor_names=flavor)
     index.build(force=force)
-    _stamp(output, source=str(oracle), rows=index.count(), generator=f"CardIndex schema v{SCHEMA_VERSION}")
+    _stamp(
+        output,
+        source=str(oracle),
+        source_path=oracle,
+        rows=index.count(),
+        generator=f"CardIndex schema v{SCHEMA_VERSION}",
+    )
     print(f"card-index: {index.count()} cards -> {output}")
     return 0
 

@@ -68,7 +68,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
         {health.version && (
           <span className="muted health-version" title="What is deployed: commit (-dirty = built from an unclean tree) · engine pin">
             {" "}· build <code>{health.version.sha.slice(0, 12)}</code> · engine <code>{health.version.engine_pin.slice(0, 12)}</code>
-            {health.version.data?.cards?.built_at ? ` · cards ${health.version.data.cards.built_at.slice(0, 10)}` : " · cards: no manifest"}
+            {health.version.data?.cards ? ` · oracle bulk ${(health.version.data.cards.source_modified ?? health.version.data.cards.built_at ?? "?").slice(0, 10)}` : " · cards: no manifest"}
           </span>
         )}
       </h2>
