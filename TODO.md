@@ -15,6 +15,28 @@ Open work only. What is built and why lives in `docs/` (index:
   local authoring CLI whose output is reviewed and committed. Details
   under Golden opponents → "Authoring pipeline".
 
+## Dev box autostop kills a game the moment the phone sleeps
+
+Found 2026-09-16 (`docs/game-runtime.md` Disconnect grace). A solo game
+pauses while the phone is away, but a paused game holds no connection, so
+Fly's proxy sees "excess capacity" and stops the machine within minutes;
+the JVM engine dies with it and the phone wakes into a fresh process that
+has never heard of the game. The client-side symptom (retrying forever)
+is fixed; the game loss is an infra decision:
+
+- **`min_machines_running = 1` on `fullpod-dev`** for the testing days —
+  simplest, the box just stays up; costs the idle hours. Recommended while
+  the point is to play games and find bugs.
+- **Keepalive through the proxy while games run**: the server holds one
+  connection to its own public hostname whenever `games_running > 0`, so
+  the proxy never sees zero traffic during a game and idle still costs $0.
+  Deterministic, ~30 lines, but it is a hack around a scheduling policy.
+- **`auto_stop_machines = "suspend"`** would carry the JVMs through, but
+  Fly discourages it above 2 GB (this box is 8 GB) and the resumed engine
+  would find its LLM/HTTP sockets dead.
+- Longer term, seed-based save/resume (`docs/save-resume.md`) makes a
+  restart survivable regardless of the policy.
+
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what

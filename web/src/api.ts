@@ -137,6 +137,21 @@ export async function getStatus(): Promise<ServerStatus> {
   return jsonOrThrow(await fetch("/api/status"));
 }
 
+/** Is this game still running on the server? "gone" = the server doesn't
+ *  have it (404) or it's over on disk; "unknown" = couldn't tell (the box may
+ *  be booting behind the proxy — keep retrying). */
+export async function gameLiveness(gameId: string): Promise<"running" | "gone" | "unknown"> {
+  try {
+    const r = await fetch(`/api/games/${encodeURIComponent(gameId)}`);
+    if (r.status === 404) return "gone";
+    if (!r.ok) return "unknown";
+    const info = (await r.json()) as { status?: string };
+    return info.status === "running" ? "running" : "gone";
+  } catch {
+    return "unknown";
+  }
+}
+
 export async function getGameEvents(gameId: string): Promise<GameEvent[]> {
   return (await jsonOrThrow(await fetch(`/api/games/${gameId}/events`))).events;
 }
@@ -212,6 +227,7 @@ export function useGameSocket(gameId: string | null) {
     let retry: ReturnType<typeof setTimeout> | null = null;
     let heartbeat: ReturnType<typeof setInterval> | null = null;
     let lastPong = 0;
+    let closeStreak = 0; // consecutive closes without an open in between
 
     const stopHeartbeat = () => {
       if (heartbeat) clearInterval(heartbeat);
@@ -226,6 +242,7 @@ export function useGameSocket(gameId: string | null) {
       setConnection((c) => (c === "open" || c === "connecting" ? "connecting" : "reconnecting"));
       socket.onopen = () => {
         backoff = 1500;
+        closeStreak = 0;
         lastPong = Date.now();
         setConnection("open");
         // Mobile radios drop sockets silently: ping every 15 s and treat two
@@ -264,8 +281,9 @@ export function useGameSocket(gameId: string | null) {
         if (disposed) return;
         // 4004: the server doesn't have this game any more (it restarted, or the
         // game was cleaned up). Retrying can't help — say so instead of "closed".
-        if (ev.code === 4004 || ev.code === 4403) {
-          setGone(ev.code === 4004 ? "The server no longer has this game — it was restarted or the game was removed." : "You're not seated at this game.");
+        const lost = "The server restarted while you were away, so this game can't continue — it's in History.";
+        if (ev.code === 4004 || ev.code === 4403 || ev.code === 4401) {
+          setGone(ev.code === 4004 ? lost : ev.code === 4401 ? "You were signed out — sign in again from the lobby." : "You're not seated at this game.");
           setConnection("gone");
           return;
         }
@@ -275,7 +293,23 @@ export function useGameSocket(gameId: string | null) {
           return;
         }
         setConnection("reconnecting");
-        retry = setTimeout(connect, backoff);
+        // Second drop in a row: ask the REST side whether the game still
+        // exists before retrying more. A proxy or a cold-starting box can turn
+        // a refusal into a bare 1006, and a bare 1006 must not mean "retry
+        // forever" when the game is gone.
+        const failures = ++closeStreak;
+        retry = setTimeout(async () => {
+          if (failures >= 2) {
+            const alive = await gameLiveness(gameId);
+            if (disposed) return;
+            if (alive === "gone") {
+              setGone(lost);
+              setConnection("gone");
+              return;
+            }
+          }
+          connect();
+        }, backoff);
         backoff = Math.min(backoff * 2, 15000);
       };
     };

@@ -114,7 +114,20 @@ note on the AI tab. The owner flips plans on the Admin page
 - **Disconnect grace** (`FULLPOD_DISCONNECT_GRACE_S`, 90 s): at a table a
   dropped seat's decisions get the safe default until it reconnects.
   **Solo games pause** instead (phones background the browser constantly)
-  and are freed after `FULLPOD_ABANDON_SOLO_S` (60 min).
+  and are freed after `FULLPOD_ABANDON_SOLO_S` (60 min). Caveat on Fly:
+  a paused game holds no connection, and `auto_stop_machines = "stop"`
+  with `min_machines_running = 0` stops the machine within minutes of
+  zero traffic — the game dies with it (seen 2026-09-16: phone slept,
+  machine autostopped, phone woke into a fresh process). `suspend` is
+  discouraged above 2 GB, so it's `min_machines_running = 1` or a
+  keepalive through the proxy while games run — open in `TODO.md`.
+- **Refusals carry a close code the browser can see**: the socket is
+  accepted first and then closed with 4004 / 4401 / 4403. A close before
+  accept is an HTTP 403 handshake rejection, which a browser reports as a
+  bare 1006 — the client took that for a dropped network and retried a
+  game the server no longer had, forever. The client also treats 4401 as
+  final and, after two drops in a row, asks `GET /api/games/{id}` whether
+  the game still exists before retrying more.
 - **Abandoned tables**: when every human seat has been gone for
   `FULLPOD_ABANDON_S` (600 s) the game is aborted ("Abandoned — everyone
   left the table") so a closed tab can't leave pilots spending.

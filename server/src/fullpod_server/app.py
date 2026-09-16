@@ -1247,6 +1247,13 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
 
     @app.websocket("/ws/games/{game_id}")
     async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
+        # Accept before refusing: a close() before accept() is sent as an HTTP
+        # 403 handshake rejection, which reaches the browser as a bare 1006 —
+        # indistinguishable from a dropped network, so the client retried a
+        # game the server no longer had, forever ("reconnecting…" after a
+        # phone slept through a machine restart). After accept, the 4xxx
+        # close codes below actually arrive.
+        await ws.accept()
         game = registry.get(game_id)
         if game is None:
             await ws.close(code=4004, reason="unknown game")
@@ -1258,7 +1265,6 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         if not _may_touch(game, ident):
             await ws.close(code=4403, reason="not your game")
             return
-        await ws.accept()
         my_seat = _my_seat(game, ident)
         human_seats: list[str] = list(game.human_seats)
         # Tell the client which seat it is (None = spectator); the client keys

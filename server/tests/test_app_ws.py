@@ -70,17 +70,18 @@ def test_reconnect_catches_up_from_since(tmp_path, monkeypatch):
             assert taken["data"]["label"] == "Mulligan"
 
 
-def test_unknown_game_rejected(tmp_path, monkeypatch):
+def test_unknown_game_closes_with_a_code_the_browser_can_see(tmp_path, monkeypatch):
+    # The socket is accepted and then closed with 4004 — not refused at the
+    # handshake (an HTTP 403), which a browser reports as a bare 1006 and the
+    # client would treat as a network drop and retry forever.
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     app = make_app()
     from starlette.websockets import WebSocketDisconnect
 
-    with (
-        TestClient(app) as client,
-        pytest.raises((WebSocketDisconnect, RuntimeError)),
-        client.websocket_connect("/ws/games/nope") as ws,
-    ):
-        ws.receive_text()
+    with TestClient(app) as client, client.websocket_connect("/ws/games/nope") as ws:
+        with pytest.raises(WebSocketDisconnect) as info:
+            ws.receive_text()
+        assert info.value.code == 4004
 
 
 def test_double_answer_rejected(tmp_path, monkeypatch):
