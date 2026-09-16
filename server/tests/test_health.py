@@ -396,6 +396,9 @@ def test_admin_health_and_metrics_endpoints(tmp_path, monkeypatch):
         assert hh["engine"]["state"] == "off" and hh["disk"]["free_bytes"] > 0
         assert [g["game_id"] for g in hh["games"]] == [gid] and hh["games"][0]["waiting_on"] == ["You"]
         assert isinstance(hh["recent_errors"], list) and "alerts" in hh
+        # What is deployed: stamped by the image build, "dev" from a checkout.
+        assert hh["version"]["sha"] == "dev" and hh["version"]["engine_pin"]
+        assert client.get("/api/status").json()["version"] == hh["version"]
         m = client.get("/api/admin/metrics?days=7").json()
         assert m["games"] == 1 and m["days"][0]["started"] == 1 and m["by_model"] == {}
         client.delete(f"/api/games/{gid}")

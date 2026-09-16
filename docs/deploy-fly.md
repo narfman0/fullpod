@@ -334,3 +334,14 @@ fly tokens create deploy -a fullpod-dev -n "github-actions deploy-dev" -x 8760h 
 Prod stays out of this while "no prod deploy yet" holds (`TODO.md`). When it
 lifts, the same workflow shape applies but explicit only — a `v*` tag or a
 `workflow_dispatch` gated on an Environment approval.
+
+## 8. What is on the box (2026-09-16)
+
+`deploy.sh` passes `--build-arg GIT_SHA=<commit>` (`-dirty` appended when
+the working tree wasn't clean — a by-hand deploy of uncommitted work says
+so forever); the Dockerfile's last layer sets `FULLPOD_GIT_SHA` from it, so
+the stamp never invalidates a cached layer above. `GET /api/status`
+returns `version: {sha, engine_pin}` ("dev" for a checkout), and the Admin
+Health panel's "Now" heading shows both. This is what the feedback queue's
+consumer needs to tell whether its fix is deployed, and what makes a
+promotion checkable from outside: `curl -s https://fullpod-dev.fly.dev/api/status | jq .version`.

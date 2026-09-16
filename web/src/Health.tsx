@@ -55,7 +55,14 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
         </ul>
       )}
 
-      <h2 className="decks-title">Now</h2>
+      <h2 className="decks-title">
+        Now
+        {health.version && (
+          <span className="muted health-version" title="What is deployed: commit (-dirty = built from an unclean tree) · engine pin">
+            {" "}· build <code>{health.version.sha.slice(0, 12)}</code> · engine <code>{health.version.engine_pin.slice(0, 12)}</code>
+          </span>
+        )}
+      </h2>
       <div className="health-grid">
         <div className={`health-card ${eng.state === "down" ? "bad" : eng.state === "ready" ? "good" : ""}`}>
           <div className="health-k">Engine</div>

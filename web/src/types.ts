@@ -316,6 +316,8 @@ export interface ServerStatus {
   features: Features;
   engine: "ready" | "warming" | "down" | "off";
   games_running: number;
+  /** What is deployed: the commit (with -dirty when built from an unclean tree; "dev" from a checkout) and the engine pin. */
+  version?: { sha: string; engine_pin: string };
 }
 
 export interface UsageSummary {
@@ -362,6 +364,7 @@ export interface HealthGame {
 
 export interface HealthView {
   ts: number;
+  version?: { sha: string; engine_pin: string };
   engine: {
     state: "ready" | "warming" | "down" | "off";
     running?: boolean;

@@ -333,12 +333,10 @@ use a password (or a browser cookie) — the standard is a token.
 The CD path works (`docs/deploy-fly.md` §7) but a few things can drift
 without anything going red. Ranked by how much they'd hurt:
 
-- **Nothing reports the deployed SHA.** `deploy.sh` prints it at deploy
-  time and then it's gone: the app exposes no version, so "what is on
-  fullpod-dev right now?" is unanswerable from outside. Bake it in —
-  `--build-arg GIT_SHA` (plus a `-dirty` marker when the tree isn't
-  clean) into an image env, surfaced in `/api/status`. This is also the
-  only way to catch the next item.
+- ~~Nothing reports the deployed SHA.~~ Landed 2026-09-16
+  (`docs/deploy-fly.md` §8): `deploy.sh` stamps `GIT_SHA` (`-dirty` when
+  the tree isn't clean) into the image; `/api/status.version` and the
+  Health panel's "Now" heading show it with the engine pin.
 - **A by-hand `deploy.sh dev` ships the working tree, not a commit.**
   The dirty-tree prompt is the only guard and `-y` skips it (CI passes
   `-y`, correctly — its checkout is clean). Now that promotion exists,

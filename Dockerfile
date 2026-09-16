@@ -148,6 +148,10 @@ RUN --mount=type=bind,from=oracle,source=/oracle,target=/oracle \
 # reads it. Keeping it here is what makes a TypeScript-only build a web
 # rebuild plus this one small COPY.
 COPY --from=web /w/dist /opt/fullpod/web/dist
+# What is on the box: deploy.sh passes the commit (plus -dirty when the tree
+# wasn't clean); /api/status reports it. Last, so it never busts a cached layer.
+ARG GIT_SHA=
+ENV FULLPOD_GIT_SHA=$GIT_SHA
 ENV FULLPOD_HOME=/data \
     FULLPOD_CARD_DB=/opt/fullpod/seed/cards.sqlite3 \
     FULLPOD_XMAGE_CARDS=/opt/fullpod/seed/xmage-cards.txt \

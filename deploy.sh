@@ -65,6 +65,10 @@ echo "==> $app  ($cfg)  repo $(git rev-parse --short HEAD)  engine pin ${pin:0:1
 # web stage alone. --refresh-cards is the one knob that deliberately busts it.
 build_args=()
 [ "$refresh" = 1 ] && build_args+=(--build-arg "ORACLE_REFRESH=$(date -u +%Y%m%dT%H%M%SZ)")
+# Stamp the image with what it was built from, so /api/status can answer
+# "what is on the box?" — a by-hand deploy of a dirty tree says so.
+sha="$(git rev-parse HEAD)"; [ -n "$(git status --porcelain)" ] && sha="$sha-dirty"
+build_args+=(--build-arg "GIT_SHA=$sha")
 "$fly" deploy -c "$cfg" --remote-only --ha=false "${build_args[@]}"
 
 # 3. wait for healthy

@@ -92,6 +92,7 @@ logger = logging.getLogger(__name__)
 # The daily digest goes out at this UTC hour; "" disables it.
 DIGEST_HOUR = os.environ.get("FULLPOD_DIGEST_HOUR", "8")
 OPS_INTERVAL_S = float(os.environ.get("FULLPOD_OPS_INTERVAL_S", "5"))
+GIT_SHA = os.environ.get("FULLPOD_GIT_SHA") or "dev"
 # Problem reports outlive their game's logs; this is how long (0 = forever).
 REPORT_KEEP_DAYS = int(os.environ.get("FULLPOD_REPORT_KEEP_DAYS", "90"))
 
@@ -502,7 +503,10 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     def _health() -> dict:
         server = registry.xmage_server
         info = server.info() if server is not None and hasattr(server, "info") else None
-        return health(registry, engine_info=info, engine_state=_status()["engine"], ledger_rows=ledger().rows())
+        st = _status()
+        return health(registry, engine_info=info, engine_state=st["engine"], ledger_rows=ledger().rows()) | {
+            "version": st["version"]
+        }
 
     @app.get("/api/admin/health")
     async def admin_health(_: Identity = Depends(owner_only)) -> JSONResponse:
@@ -635,6 +639,10 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             "features": {**features(), **flags.public()},
             "engine": engine_state,
             "games_running": running,
+            # Deploy drift (docs/deploy-fly.md §8): the commit this build came
+            # from (stamped by deploy.sh; "dev" when running from a checkout)
+            # and the engine pin, so "is my fix on the box?" has an answer.
+            "version": {"sha": GIT_SHA, "engine_pin": engine_pin()},
         }
 
     async def _await_engine(timeout: float = 150.0) -> None:
