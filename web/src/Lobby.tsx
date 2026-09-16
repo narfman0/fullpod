@@ -457,6 +457,11 @@ export function Lobby({
       )}
       {showSettings && <SettingsSheet onClose={() => setShowSettings(false)} />}
       {showAccount && <AccountSheet onClose={() => setShowAccount(false)} />}
+      <footer className="lobby-foot muted">
+        Card data and images from{" "}
+        <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. Full Pod is unofficial fan content and is not
+        affiliated with or endorsed by Wizards of the Coast.
+      </footer>
       {features.maintenance && <div className="engine-pill engine-down">Maintenance mode — new games are paused</div>}
       {alerts.length > 0 && (
         <div className="owner-alerts" onClick={onAdmin} title="Open Admin → Health">

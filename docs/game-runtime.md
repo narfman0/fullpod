@@ -1,7 +1,7 @@
 # Game runtime — design (as built, 2026-09-15)
 
 How a game is created, seated, kept hot, kept alive and torn down. Server
-code: `app.py`, `game_config.py`, `xmage_launch.py` (engine + warm pool),
+code: `routes/games.py`, `services.py`, `game_config.py`, `xmage_launch.py` (engine + warm pool),
 `xmage_game.py` (driver), `features.py`, `sweep.py`; client:
 `NewGame.tsx`, `GameView.tsx`.
 

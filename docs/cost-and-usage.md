@@ -2,7 +2,7 @@
 
 API spend, not compute, is the cost of this product. This doc records how
 spend is measured and bounded; `phase0-metrics.md` has the caching
-validation numbers. Code: `usage.py`, budgets in `auth.py` / `app.py`.
+validation numbers. Code: `usage.py`, budgets in `auth.py` / `deps.py` (`check_budget`).
 
 ## Levers (in order of effect)
 

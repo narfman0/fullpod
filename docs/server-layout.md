@@ -1,0 +1,99 @@
+# Server layout (as built, 2026-09-16)
+
+How `server/src/fullpod_server` is put together after the code-health pass
+that split a 1625-line `app.py`. What lives where, and the rules that keep
+it that way. Code: `app.py`, `services.py`, `deps.py`, `models.py`,
+`routes/*.py`, `xmage_game.py`.
+
+## Request path
+
+- **`app.py`** builds the app and nothing else: `build_services()`, the
+  lifespan (card index, legacy imports, the engine boot in the background,
+  the ops loop), the sign-in middleware, `include_router` for every domain,
+  the static mount, and the module-level `app` uvicorn serves. Module
+  constants (`DATA_DIR`, `DISCONNECT_GRACE_S`, `OPS_INTERVAL_S`,
+  `DIGEST_HOUR`, `REPORT_*`, `GIT_SHA`) are read **at construction** into
+  `Services`, so a test that patches `fullpod_server.app.X` before
+  `make_app()` sees its value.
+- **`services.py`** — `Services`: the stores (`cards`, `decks`, `ai_decks`,
+  `precons`, `printings`, `users`, `allowlist`, `links`, `tokens`, `tables`,
+  `flags`), the `registry`, the `engine` switch, and the deploy-time values.
+  Methods that need several of them: `status()`, `engine_state()`,
+  `await_engine()`, `health()`, `maintenance()`. One instance per app at
+  `app.state.services`.
+- **`deps.py`** — what a route asks for in its signature: `Svc`, `Ident`,
+  `Owner` (Annotated `Depends` aliases), `identity_or_none()` (cookie or
+  bearer token, docs/soft-launch-auth.md), the gates — `require_llm`,
+  `llm_allowed`, `resolve_cpu`, `require_not_maintenance`, `check_budget` —
+  and `public_url` / `set_cookie`.
+- **`models.py`** — pydantic request bodies for the state-changing routes
+  (account, admin, reports, tables, AI decks, deck parse). `extra="ignore"`
+  keeps older clients working; optional fields default to the same "absent"
+  the old dict code used. Not modelled, on purpose: game creation (a
+  normaliser in `game_config.py` owns that union) and deck save (paste vs
+  structured, the builder's shape).
+- **`routes/`** — one `APIRouter` per domain, none importing `app.py`:
+  `system` (status, healthz), `auth` (sign-in, passwords, tokens, `/api/me`),
+  `admin` (flags, allowlist, users, health/metrics/alerts, report admin),
+  `reports` (filing, the queue, approve, verify), `cards` (lookups,
+  printings, precons, usage), `decks` (yours and the AI registry), `games`
+  (history, streams, create, pause/resume/leave, the game websocket) and
+  `tables` (pods and the table websocket). Helpers shared across domains
+  live with their domain and are imported by name: `routes.games` owns
+  `person`, `my_seat`, `may_touch`, `history_visible`, `load_events`,
+  `resolve_ai_deck`; `routes.decks` owns `own_deck` and `api_key`.
+
+Rules: a route reads state through `svc`, never a module global; anything
+that needs three services is a `Services` method, not a helper that takes
+three arguments; a new domain is a new router file, not a longer one.
+
+## One rule for who pilots an AI seat
+
+`deps.resolve_cpu(ident, requested)`: asked for CPU → CPU; asked for an LLM
+seat → allowed only with the server key **and** the account's plan, else
+refused with the reason (503 / 403); unspecified → an LLM pilot when this
+account may have one, else XMage's CPU. Game creation (the wizard names
+each seat), adding an AI to a table, and starting a table all go through
+it — before this, creation refused, tables silently downgraded, and each
+caller of `resolve_ai_deck` computed `cpu` its own way.
+
+## The game driver (`xmage_game.py`)
+
+`XmageGame._run` was 344 lines of warm-pool acquisition, seat assembly,
+deck picking, gameplans, observer spawn, joins and loops inline — the
+hardest code in the repo to change safely. It is now fourteen lines
+calling named steps, each with one job and a docstring:
+
+1. `_take_warm_processes()` → `_Warm` (observer, human bridge, guest
+   bridges from the pool; the cold path leaves them `None`).
+2. `_assemble_seats(rng, warm)` → `_SeatPlan` (who sits where, with which
+   deck and engine username; sets `ai_seats`, `human_user`, `_display`,
+   `seed`; tells warm bridges to hold on a resume).
+3. `_announce_seats(plan)` — `game.created` / `game.resumed` and the
+   `seat.joined` events, the record everything downstream derives from.
+4. `_prepare_gameplans(llm_seats, env)` — cached per decklist, in parallel.
+5. `_start_observer(env, warm, plan)` → table id (warm: one stdin command;
+   cold: a fresh observer JVM).
+6. `_join_seats(env, warm, plan, table_id)` — human bridge, guests and
+   pilots, joining in parallel; ends with `self.bridge` and
+   `self.human_seats` set.
+7. `_play(started, llm_seats)` — the tails and the human loops to the end;
+   the winner reaches the stream.
+
+Proven the same way as before the change: the unit suite (which stubs the
+driver) plus real-engine smoke games — solo and a hosted table — to turn 3.
+
+## Client
+
+`web/src/api.ts` has one `get` / `post` / `patch` / `del` each; every call
+is one line and the wrapped responses are typed at the call
+(`get<{ decks: DeckSummary[] }>`). The four raw `fetch` uses left are on
+purpose: the 401-aware `getMe`, `logout`, and the fire-and-forget deletes.
+The lobby footer carries the Scryfall attribution and the unofficial-fan-
+content line (`deploy-fly.md` §2).
+
+## Numbers
+
+Before → after: `app.py` 1625 → 280 lines; the largest route file
+(`routes/games.py`) 436; `XmageGame._run` 344 → 14 (+7 steps of 15–120);
+`api.ts` raw fetches 54 → 4; routes taking `payload: dict` 23 → 2.

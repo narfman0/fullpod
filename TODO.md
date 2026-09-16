@@ -132,6 +132,57 @@ unbounded Opus spend out of a user-triggered path.
   win/loss record from History, to spot duds (already wanted above).
   Generation stays a CLI.
 
+## Investigate: re-architect away from mage-bench (engine as a library)
+
+Prompted 2026-09-16 (user): the engine seam today is mage-bench — a
+vendored XMage plus a bridge JVM per seat speaking MCP over HTTP, an
+observer JVM, and a Python server driving all of it through
+`get_action_choices` / `choose_action`. It works and it is the only thing
+that has ever been rules-correct here, but every gap in the product loop
+has been a gap in that seam: the auto-tapper, chooseUse labels, mana
+sources at priority, resume holds, the pin that wasn't in the image, four
+JVMs per game, ≈60 s cold boot on Fly, a 1 GB heap each. In scope for the
+investigation, from cheapest to most ambitious:
+
+- **XMage as a library the backend calls directly.** One JVM (or none —
+  see below) hosting the rules engine in-process: the server creates the
+  game, seats players whose `Player` implementations *are* the human
+  websocket and the LLM pilot, and every query the engine makes
+  (`chooseUse`, `choose`, `chooseTarget`, mana payment) is a typed call,
+  not a client callback parsed out of `GameClientMessage` options. The
+  bridge's projection layer (`BridgePublishedQueryBuilder`, ~1000 lines of
+  view-to-JSON) becomes the one place that renders a decision, shared by
+  the human client and the pilot prompt. Keeps XMage's card corpus
+  (~30k implementations — the reason not to port). Questions: does
+  `mage.server` come apart from `Mage.Server` (the JBoss remoting, tables,
+  chat), or is `GameImpl` + `PlayerImpl` usable headless; how the pilot
+  loop (`magebench.pilot`) is fed without MCP; what of mage-bench's
+  harness (goldens, blunder audit) is worth keeping as a dev tool.
+- **A Rust backend.** The Python server is I/O glue — processes, streams,
+  websockets, a document store — and the JVM is the cost. A Rust service
+  owning the game loop, the event stream and the API would cut startup
+  (no uvicorn + venv, no warm pool of bridge JVMs), binary size (one
+  static binary + the engine), and memory; the JVM would remain only for
+  the rules engine, called over a narrow in-process (JNI / GraalVM native
+  image) or local-socket boundary. Worth measuring before believing: what
+  fraction of the 60 s boot and the 4 GB RSS is the engine itself vs the
+  bridges and observer we could delete under the first option.
+- **Porting XMage** (the rules engine and cards) to Rust: in scope, not
+  high on the list — the card corpus is the moat and it is decades of
+  contributor-hours; a port would have to be generative (transpile the
+  card classes) and verified against the goldens, or start from a
+  different, data-driven card model. Only a real option if the first two
+  hit a wall in the engine's own design.
+
+Deliverable of the investigation: a `docs/rearch.md` with measurements
+(boot, RSS, per-game processes today vs the library route in a spike),
+the XMage API surface a headless host needs, what the golden harness
+would look like without mage-bench, and a recommendation with a phased
+path that keeps the product playable throughout (the engine seam is
+behind `xmage_game.py` and the bridge protocol; the client sees only the
+event stream). Not started; sits behind the code-health split of
+`app.py` / `xmage_game.py`, which is the same seam being made explicit.
+
 ## Generic LLM provider (Anthropic first)
 
 Goal: "is an LLM available?" means "is any configured provider available",
@@ -230,38 +281,26 @@ box; `setup-flyctl` is pinned. What can still drift:
 
 ## Code health
 
-In place (so it isn't proposed again): ruff + CI on every push, a hermetic
-test suite, `make check` = CI, promotion deploys with a smoke game
-(`docs/deploy-fly.md`). Everything below is unstarted, and the numbers
-grew with today's routes (recounted 2026-09-16):
+Landed 2026-09-16 (`docs/server-layout.md`): `create_app` split into
+`services.py` / `deps.py` / `routes/*` with pydantic bodies for the
+state-changing routes; `XmageGame._run` carved into seven named steps;
+one `resolve_cpu` rule for AI seats; `api.ts` on four helpers; the
+Scryfall attribution in the lobby footer. Still open:
 
-- `create_app()` is ~1500 lines holding 71 routes as closures over shared
-  locals (`app.py` is 1625 lines; it was 1046 two days ago). Nothing is
-  importable or testable in isolation, and it grows with every feature.
-  Split into `APIRouter` modules by domain (auth/tokens, admin/health,
-  cards, decks, games, tables, reports), with dependencies replacing
-  closure capture. Reports (`reports.py`) and the lifecycle routes are
-  the natural first router — they were written today with no closure
-  state but `registry.data_dir`, `users` and `links`.
-- `XmageGame._run` is 344 lines (`xmage_game.py`): warm-pool acquisition,
-  seat assembly, deck picking, gameplans, observer spawn, join, loops — all
-  inline. Carve out `_take_warm_processes()` / `_assemble_seats()` /
-  `_start_observer_and_join()`. It is the hardest code in the repo to
-  change safely and the likeliest place a bug lands during play.
-- No request models: 23 routes take `payload: dict` / `config: dict` and
-  there is no pydantic anywhere. Validation is hand-rolled asserts turned
-  into 400s, and the empty OpenAPI schema is why `web/src/types.ts` is
-  maintained by hand in parallel with the server. Start with the
-  state-changing routes (game creation, deck save, table ops).
-- LLM-permission policy lives in three shapes: the `flags.py` feature flag,
-  `_require_llm` at seat-add time, and the `cpu` coercion each caller of
-  `_resolve_ai_deck` computes. Fold into one rule.
-- Smaller: two identity idioms in `app.py` (`Depends(identity)` 36×,
-  `_identity_from_cookies` 6× — standardise on the dependency);
-  `web/src/api.ts` repeats method/headers/`JSON.stringify` across 54 fetch
-  calls (one `post()` helper — the `reports` and `tokens` objects added
-  today are the worst offenders); no Scryfall attribution line in the
-  lobby footer, which `docs/deploy-fly.md` §2 asks for.
+- Request models for the two routes left on `payload: dict`: game
+  creation (fold `game_config.normalize_game_config` into a pydantic
+  model with a discriminated seat union) and deck save (paste vs
+  structured). Then `web/src/types.ts` can be generated from the OpenAPI
+  schema instead of maintained by hand.
+- `routes/games.py` is the largest router (436 lines) because the game
+  websocket and the creation path live together; if it grows, the
+  websocket is its own module.
+- The ops loop (`app.py`) is the last thing in `app.py` that isn't
+  wiring; it becomes `ops.py` when it gains a fourth job.
+- Tests exercise the driver only through the scripted stub; a
+  driver-level test of `_assemble_seats` (decks, usernames, labels, hashes)
+  with fakes for the pool would catch the seat-assembly regressions the
+  smoke game only sees late.
 
 ## Derived data: what is still open
 

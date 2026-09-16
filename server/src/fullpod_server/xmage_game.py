@@ -238,6 +238,31 @@ class BridgeClient:
 
 
 @dataclass
+class _Warm:
+    """Engine processes taken from the warm pool for one game (None = cold path)."""
+
+    observer: object | None = None
+    bridge: object | None = None
+    guest_bridges: list = field(default_factory=list)
+
+
+@dataclass
+class _SeatPlan:
+    """What `_assemble_seats` decided, read by the steps after it."""
+
+    suffix: str
+    human_dck: Path
+    human_name: str
+    human_strategy: str
+    human_label: str
+    guest_seats: list[HumanSeat]
+    llm_seats: list[AISeat]
+    seat_labels: dict
+    seat_people: dict
+    deck_hashes: dict
+
+
+@dataclass
 class XMageGame:
     stream: EventStream
     router: DecisionRouter
@@ -320,30 +345,48 @@ class XMageGame:
         return proc
 
     async def _run(self, env: dict, rng: random.Random) -> None:
-        stream = self.stream
-        host, port = self.server_host, self.server_port
-        mcp_port = free_port(19300)  # cold-path human bridge; the warm pool uses 19100+
-        # Per-game unique XMage usernames so a stray process from a prior game
-        # can't collide with this one (duplicate usernames kick each other on
-        # the shared server). Display labels stay clean via _display.
-        suffix = self.game_dir.name[:6]
+        """One game, start to finish: take warm engine processes, decide who
+        sits where with which deck, announce the game on the stream, prepare
+        gameplans, create the table and seat every bridge and pilot, then run
+        the human loops until it ends. Each step is its own method below."""
         started = asyncio.get_running_loop().time()
-        # Warm observer + bridge: take them now so the pool refills while we
-        # prepare decks and gameplans. The bridge's username is the human seat.
-        warm_obs = warm_bridge = None
+        warm = await self._take_warm_processes()
+        plan = await self._assemble_seats(rng, warm)
+        await self._announce_seats(plan)
+        await self._prepare_gameplans(plan.llm_seats, env)
+        table_id = await self._start_observer(env, warm, plan)
+        await self._join_seats(env, warm, plan, table_id)
+        await self._play(started, plan.llm_seats)
+
+    async def _take_warm_processes(self) -> _Warm:
+        """Warm observer + bridges: take them now so the pool refills while we
+        prepare decks and gameplans. The bridge's username is the human seat;
+        each guest gets a bridge too. A resume needs the warm observer (only
+        its table command carries a seed and a record to replay)."""
+        warm = _Warm()
         if self.pool is not None:
-            warm_obs = await self.pool.acquire_observer()  # type: ignore[attr-defined]
-            warm_bridge = await self.pool.acquire_bridge()  # type: ignore[attr-defined]
-            self.procs.extend([warm_obs.proc, warm_bridge.proc])
-        if self.resume_from is not None and warm_obs is None:
+            warm.observer = await self.pool.acquire_observer()  # type: ignore[attr-defined]
+            warm.bridge = await self.pool.acquire_bridge()  # type: ignore[attr-defined]
+            self.procs.extend([warm.observer.proc, warm.bridge.proc])
+        if self.resume_from is not None and warm.observer is None:
             raise RuntimeError("resume needs the warm engine pool: a cold-spawned observer can't seed the game")
-        self.human_user = warm_bridge.username if warm_bridge else f"You-{suffix}"
-        guest_bridges: list = []
         for _ in self.guests:
             gb = await self.pool.acquire_bridge() if self.pool is not None else None  # type: ignore[attr-defined]
             if gb is not None:
                 self.procs.append(gb.proc)
-            guest_bridges.append(gb)
+            warm.guest_bridges.append(gb)
+        return warm
+
+    async def _assemble_seats(self, rng: random.Random, warm: _Warm) -> _SeatPlan:
+        """Who sits where, with which deck and which engine username. Sets
+        `ai_seats`, `human_user`, `_display` (engine usernames → labels; from
+        here on nothing downstream sees a username), `seed` and the resume
+        hold on every warm bridge; returns the plan the later steps read."""
+        # Per-game unique XMage usernames so a stray process from a prior game
+        # can't collide with this one (duplicate usernames kick each other on
+        # the shared server). Display labels stay clean via _display.
+        suffix = self.game_dir.name[:6]
+        self.human_user = warm.bridge.username if warm.bridge else f"You-{suffix}"
 
         # Seats: the human + 1-3 AIs. Unspecified AI decks are distinct random precons.
         specs: list[dict | None] = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
@@ -375,7 +418,7 @@ class XMageGame:
         if self.resume_from is not None:
             # Every bridge holds while the feeder replays; a pooled bridge is
             # already running, so it's told through its MCP port before joining.
-            for wb in [warm_bridge, *guest_bridges, *(a.warm_bridge for a in self.ai_seats)]:
+            for wb in [warm.bridge, *warm.guest_bridges, *(a.warm_bridge for a in self.ai_seats)]:
                 if wb is not None:
                     client = BridgeClient(wb.mcp_port)  # type: ignore[attr-defined]
                     try:
@@ -387,14 +430,13 @@ class XMageGame:
         # after its commander; the human after their chosen name.
         human_label = (self.player_name or "").strip()[:24] or HUMAN_SEAT
         guest_seats: list[HumanSeat] = []
-        for i, (g, gb) in enumerate(zip(self.guests, guest_bridges, strict=True), start=2):
-            g_user = gb.username if gb else f"P{i}-{suffix}"
+        for i, (g, gb) in enumerate(zip(self.guests, warm.guest_bridges, strict=True), start=2):
             g_dck = self.game_dir / f"guest{i}.dck"
             g_dck.write_text(g["dck"])
             guest_seats.append(
                 HumanSeat(
                     seat=f"P{i}",
-                    user=g_user,
+                    user=gb.username if gb else f"P{i}-{suffix}",
                     dck=g_dck,
                     label=(g.get("name") or f"Player {i}")[:24],
                     person=g.get("person"),
@@ -406,14 +448,8 @@ class XMageGame:
             **{h.user: h.label for h in guest_seats},
             **{a.user: a.label for a in self.ai_seats},
         }
-        # From here on nothing downstream sees an engine username.
         self.stream.rewrite = make_prettifier(self._display)
-        seat_labels = {
-            HUMAN_SEAT: human_label,
-            **{h.seat: h.label for h in guest_seats},
-            **{a.seat: a.label for a in self.ai_seats},
-        }
-        seat_people = {HUMAN_SEAT: self.host_person, **{h.seat: h.person for h in guest_seats}}
+
         # Use the player's chosen deck if provided, else a random precon.
         if self.human_deck_dck:
             human_name = self.human_deck_name or "Your deck"
@@ -425,7 +461,6 @@ class XMageGame:
             human_dck = _write_dck(self.game_dir, human_deck["name"], human_deck["cards"])
             human_strategy = human_deck.get("strategy", "")
 
-        n_players = 1 + len(guest_seats) + len(self.ai_seats)
         # Seed + provenance (docs/save-resume.md): the engine RNG is seeded per
         # game, and what a resume would have to reproduce is written down —
         # the seed, the engine build, and each seat's exact decklist.
@@ -435,18 +470,37 @@ class XMageGame:
         if self.resume_from is not None:
             self.seed = self.resume_seed
         else:
-            self.seed = rng.getrandbits(62) if warm_obs is not None else None
+            self.seed = rng.getrandbits(62) if warm.observer is not None else None
         deck_hashes = {HUMAN_SEAT: _dck_hash(human_dck)}
         deck_hashes.update({h.seat: _dck_hash(h.dck) for h in guest_seats})
         deck_hashes.update({a.seat: _dck_hash(a.dck) for a in self.ai_seats})
+        return _SeatPlan(
+            suffix=suffix,
+            human_dck=human_dck,
+            human_name=human_name,
+            human_strategy=human_strategy,
+            human_label=human_label,
+            guest_seats=guest_seats,
+            llm_seats=[a for a in self.ai_seats if not a.cpu],
+            seat_labels={
+                HUMAN_SEAT: human_label,
+                **{h.seat: h.label for h in guest_seats},
+                **{a.seat: a.label for a in self.ai_seats},
+            },
+            seat_people={HUMAN_SEAT: self.host_person, **{h.seat: h.person for h in guest_seats}},
+            deck_hashes=deck_hashes,
+        )
+
+    async def _announce_seats(self, plan: _SeatPlan) -> None:
+        """`game.created` (or `game.resumed` — same id, same stream, new
+        engine usernames mapped to the same labels) and one `seat.joined`
+        per seat: the record everything downstream is derived from."""
+        stream = self.stream
         if self.resume_from is not None:
-            # Same game id, same stream: the record continues. New engine
-            # usernames map to the same labels; the client folds this into
-            # what game.created said.
             await stream.append(
                 "game.resumed",
                 {
-                    "seat_labels": seat_labels,
+                    "seat_labels": plan.seat_labels,
                     "display": dict(self._display),
                     "seed": self.seed,
                     "replaying": self.resume_total,
@@ -454,93 +508,103 @@ class XMageGame:
                     "engine": {"xmage": engine_version(), "pin": engine_pin()},
                 },
             )
-        else:
+            return
+        n_players = 1 + len(plan.guest_seats) + len(self.ai_seats)
+        await stream.append(
+            "game.created",
+            {
+                "players": [HUMAN_SEAT, *(h.seat for h in plan.guest_seats), *(a.seat for a in self.ai_seats)],
+                "mode": "xmage",
+                "format": "Commander (1v1)" if n_players == 2 else f"Commander ({n_players} players)",
+                "seat_labels": plan.seat_labels,
+                "display": dict(self._display),
+                "owner": self.owner,
+                "seat_people": plan.seat_people,
+                "human_seats": [HUMAN_SEAT, *(h.seat for h in plan.guest_seats)],
+                "seed": self.seed,
+                "engine": {"xmage": engine_version(), "pin": engine_pin()},
+                "deck_hashes": plan.deck_hashes,
+                "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
+            },
+        )
+        await stream.append("seat.joined", {"deck": plan.human_name, "strategy": plan.human_strategy}, seat=HUMAN_SEAT)
+        for h, g in zip(plan.guest_seats, self.guests, strict=True):
             await stream.append(
-                "game.created",
+                "seat.joined", {"deck": g.get("deck_name") or "Their deck", "strategy": ""}, seat=h.seat
+            )
+        for a in self.ai_seats:
+            await stream.append(
+                "seat.joined",
                 {
-                    "players": [HUMAN_SEAT, *(h.seat for h in guest_seats), *(a.seat for a in self.ai_seats)],
-                    "mode": "xmage",
-                    "format": "Commander (1v1)" if n_players == 2 else f"Commander ({n_players} players)",
-                    "seat_labels": seat_labels,
-                    "display": dict(self._display),
-                    "owner": self.owner,
-                    "seat_people": seat_people,
-                    "human_seats": [HUMAN_SEAT, *(h.seat for h in guest_seats)],
-                    "seed": self.seed,
-                    "engine": {"xmage": engine_version(), "pin": engine_pin()},
-                    "deck_hashes": deck_hashes,
-                    "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
+                    "deck": a.deck["name"],
+                    "strategy": a.deck.get("strategy", ""),
+                    "ai_deck_id": a.deck.get("ai_deck_id"),
+                    "cpu": a.cpu,
                 },
+                seat=a.seat,
             )
-            await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
-            for h, g in zip(guest_seats, self.guests, strict=True):
-                await stream.append(
-                    "seat.joined", {"deck": g.get("deck_name") or "Their deck", "strategy": ""}, seat=h.seat
-                )
-            for a in self.ai_seats:
-                await stream.append(
-                    "seat.joined",
-                    {
-                        "deck": a.deck["name"],
-                        "strategy": a.deck.get("strategy", ""),
-                        "ai_deck_id": a.deck.get("ai_deck_id"),
-                        "cpu": a.cpu,
-                    },
-                    seat=a.seat,
-                )
 
-        # Each AI's gameplan: cached per decklist, generated once. It becomes the
-        # pilot's system prompt suffix — the cached stable prefix. In parallel.
-        llm_seats = [a for a in self.ai_seats if not a.cpu]
-        if self.card_index is not None and llm_seats:
-            names = ", ".join(a.deck["name"] for a in llm_seats)
-            await stream.append(
-                "engine.message", {"text": f"Preparing the AI gameplan{'s' if len(llm_seats) > 1 else ''} for {names}…"}
-            )
-            await asyncio.gather(*(self._prepare_gameplan(a, env) for a in llm_seats))
-        await stream.append("engine.message", {"text": "Creating table on the shared engine…"})
+    async def _prepare_gameplans(self, llm_seats: list[AISeat], env: dict) -> None:
+        """Each AI's gameplan: cached per decklist, generated once. It becomes the
+        pilot's system prompt suffix — the cached stable prefix. In parallel."""
+        if self.card_index is None or not llm_seats:
+            return
+        names = ", ".join(a.deck["name"] for a in llm_seats)
+        await self.stream.append(
+            "engine.message", {"text": f"Preparing the AI gameplan{'s' if len(llm_seats) > 1 else ''} for {names}…"}
+        )
+        await asyncio.gather(*(self._prepare_gameplan(a, env) for a in llm_seats))
 
-        # Observer: creates the table + writes the engine event stream. Headless
-        # (noWindow) and launched directly via java -cp (no Maven in the hot path).
+    async def _start_observer(self, env: dict, warm: _Warm, plan: _SeatPlan) -> str | None:
+        """The observer creates the table and writes the engine event stream;
+        returns the table id. Warm: one stdin command on the pooled observer
+        (the only path that carries a seed / a record to replay). Cold: a
+        fresh headless observer JVM."""
+        await self.stream.append("engine.message", {"text": "Creating table on the shared engine…"})
         players_config = json.dumps(
             {
                 "players": [
-                    {"type": "pilot", "name": self.human_user, "deck": str(human_dck)},
-                    *({"type": "pilot", "name": h.user, "deck": str(h.dck)} for h in guest_seats),
+                    {"type": "pilot", "name": self.human_user, "deck": str(plan.human_dck)},
+                    *({"type": "pilot", "name": h.user, "deck": str(h.dck)} for h in plan.guest_seats),
                     *({"type": "cpu" if a.cpu else "pilot", "name": a.user, "deck": str(a.dck)} for a in self.ai_seats),
                 ],
                 "gameType": "Commander Free For All",
                 "deckType": "Variant Magic - Freeform Commander",
             }
         )
-        if warm_obs is not None:
-            # Warm path: the observer is already connected; one stdin command
-            # creates and auto-starts the table.
-            table_id: str | None = await warm_obs.create_table(
+        if warm.observer is not None:
+            table_id: str | None = await warm.observer.create_table(
                 self.game_dir, json.loads(players_config), game_seed=self.seed, replay_from=self.resume_from
             )
             with contextlib.suppress(OSError):
-                (self.game_dir / "observer.log").symlink_to(warm_obs.log_path)
+                (self.game_dir / "observer.log").symlink_to(warm.observer.log_path)
         else:
-            table_id = await self._spawn_observer(env, host, port, suffix, players_config)
-        await stream.append("engine.message", {"text": "Table up. Seating players…"})
-        # Human bridge joins in parallel with the pilots starting up.
+            table_id = await self._spawn_observer(env, self.server_host, self.server_port, plan.suffix, players_config)
+        await self.stream.append("engine.message", {"text": "Table up. Seating players…"})
+        return table_id
+
+    async def _join_seats(self, env: dict, warm: _Warm, plan: _SeatPlan, table_id: str | None) -> None:
+        """Seat every bridge and pilot at the table, in parallel where it can
+        be: the human bridge and the guests join while the pilots start up.
+        Ends with `self.bridge` and `self.human_seats` set — what the human
+        loops drive."""
+        host, port = self.server_host, self.server_port
         join_task = None
-        if warm_bridge is not None:
-            join_bridge = BridgeClient(warm_bridge.mcp_port)
+        if warm.bridge is not None:
+            join_bridge = BridgeClient(warm.bridge.mcp_port)
             join_task = asyncio.create_task(
-                join_bridge.call("join_table", {"deck_path": str(human_dck), "table_id": table_id})
+                join_bridge.call("join_table", {"deck_path": str(plan.human_dck), "table_id": table_id})
             )
         guest_joins: list[asyncio.Task] = []
-        for h in guest_seats:
+        for h in plan.guest_seats:
             if h.warm_bridge is not None:
                 guest_joins.append(
                     asyncio.create_task(
-                        BridgeClient(h.warm_bridge.mcp_port).call(
+                        BridgeClient(h.warm_bridge.mcp_port).call(  # type: ignore[attr-defined]
                             "join_table", {"deck_path": str(h.dck), "table_id": table_id}
                         )
                     )
-                )  # type: ignore[attr-defined]
+                )
             else:
                 # Cold path: a bridge JVM per guest, pinned to this table.
                 g_port = free_port(19300 + 10 * len(guest_joins) + 1)
@@ -570,7 +634,7 @@ class XMageGame:
         # our cached classpath instead of `mvn exec:java` (Maven boot every game).
         pilot_env = dict(env)
         pilot_env["MAGEBENCH_BRIDGE_CLASSPATH"] = compute_classpath("Mage.Client.Bridge")
-        for a in llm_seats:
+        for a in plan.llm_seats:
             # Grouped flag-with-value per line.
             # fmt: off
             ai_pilot_cmd = [
@@ -592,24 +656,25 @@ class XMageGame:
                     (self.game_dir / f"{a.user}_bridge.log").symlink_to(a.warm_bridge.log_path)  # type: ignore[attr-defined]
             await self._spawn(f"ai-pilot-{a.seat}", ai_pilot_cmd, MAGE_ROOT, pilot_env)
 
-        if warm_bridge is not None and join_task is not None:
+        if warm.bridge is not None and join_task is not None:
             # Blocks until the observer starts the game — unless the engine is
             # rejecting our deck ("Card not found - X - SET - N"), which the
             # bridge retries forever; then fail fast with the card's name.
-            joined = await self._await_join(join_task, warm_bridge.log_path)
+            joined = await self._await_join(join_task, warm.bridge.log_path)
             assert joined.get("joined"), f"warm bridge failed to join: {joined}"
             with contextlib.suppress(OSError):
-                (self.game_dir / "human-bridge.log").symlink_to(warm_bridge.log_path)
-            host_state_path = self._adopt_state_log(warm_bridge.state_path, "human-bridge-state.jsonl")
-            self.bridge = BridgeClient(warm_bridge.mcp_port)
+                (self.game_dir / "human-bridge.log").symlink_to(warm.bridge.log_path)
+            host_state_path = self._adopt_state_log(warm.bridge.state_path, "human-bridge-state.jsonl")
+            self.bridge = BridgeClient(warm.bridge.mcp_port)
         else:
             # Human bridge: direct java -cp, pinned to this game's table_id.
+            mcp_port = free_port(19300)  # cold-path human bridge; the warm pool uses 19100+
             bridge_props = {
                 "xmage.bridge.server": host,
                 "xmage.bridge.port": str(port),
                 "xmage.bridge.mcpPort": str(mcp_port),
                 "xmage.bridge.username": self.human_user,
-                "xmage.bridge.deck": str(human_dck),
+                "xmage.bridge.deck": str(plan.human_dck),
                 "xmage.bridge.maxInteractionsPerTurn": "500",
                 "xmage.bridge.stateLog": str(self.game_dir / "human-bridge-state.jsonl"),
             }
@@ -622,7 +687,7 @@ class XMageGame:
             await self._spawn("human-bridge", bridge_cmd, MAGE_ROOT / "Mage.Client.Bridge", env)
             await wait_port(host, mcp_port, 240)
             self.bridge = BridgeClient(mcp_port)
-        for h, jt in zip(guest_seats, guest_joins, strict=True):
+        for h, jt in zip(plan.guest_seats, guest_joins, strict=True):
             joined = await jt
             if h.warm_bridge is not None:
                 assert (joined or {}).get("joined"), f"guest bridge {h.seat} failed to join: {joined}"
@@ -632,15 +697,19 @@ class XMageGame:
             HumanSeat(
                 seat=HUMAN_SEAT,
                 user=self.human_user,
-                dck=human_dck,
-                label=human_label,
+                dck=plan.human_dck,
+                label=plan.human_label,
                 person=self.host_person,
                 bridge=self.bridge,
                 state_path=host_state_path,
             ),
-            *guest_seats,
+            *plan.guest_seats,
         ]
 
+    async def _play(self, started: float, llm_seats: list[AISeat]) -> None:
+        """Run the human loops to the end with the tails (engine events, bridge
+        state, pilot logs, process logs) alongside; then make sure the winner
+        reaches the stream."""
         tails = [
             asyncio.create_task(self._tail_engine_events()),
             *([asyncio.create_task(self._watch_replay())] if self.resume_from is not None else []),

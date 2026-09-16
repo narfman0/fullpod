@@ -32,6 +32,8 @@ the product plan is the artifact linked from `../CLAUDE.md`.
   access tokens, allowlist, per-user budgets, admin.
 - `multiplayer-pods.md` — tables, join codes, N-human driver, per-seat
   streams, disconnect grace.
+- `server-layout.md` — how the server is put together: services, deps,
+  routers, request models, the game driver's steps, the one AI-seat rule.
 - `engine-fork.md` — the mage-bench fork: commits, cherry-picks, XMage
   version, upstream PR status. `engine-refresh.md` is the refresh recipe.
 

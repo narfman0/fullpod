@@ -136,6 +136,8 @@ h1 { color: var(--accent); }
 .account-sheet h3 { margin: 12px 0 6px; }
 .account-sheet .sheet-actions input { flex: 1; }
 .token-fresh { background: rgba(210, 178, 94, 0.12); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; word-break: break-all; }
+.lobby-foot { font-size: 0.78rem; margin: 24px 0 8px; text-align: center; }
+.lobby-foot a { color: inherit; }
 .keys-sheet h3 { margin: 4px 0 8px; }
 .keys { border-collapse: collapse; margin-bottom: 8px; }
 .keys td { padding: 4px 10px 4px 0; vertical-align: top; }
