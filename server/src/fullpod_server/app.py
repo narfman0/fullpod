@@ -84,6 +84,9 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
     registry.driver_factory = driver_factory
     cards = CardIndex()
     registry.cards = cards
+    tables = TableStore()
+    # A finished or aborted game closes the table it was started from.
+    registry.on_game_over = lambda game_id, _outcome: tables.finish_game(game_id)
     return Services(
         registry=registry,
         cards=cards,
@@ -95,7 +98,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         allowlist=Allowlist(),
         links=MagicLinks(),
         tokens=AccessTokens(),
-        tables=TableStore(),
+        tables=tables,
         flags=FlagStore(),
         engine=engine,
         engine_pin=engine_pin,
@@ -131,6 +134,9 @@ async def ops_loop(svc: Services, server) -> None:
                     continue
             await _flag_stuck_games(svc)
             await _maybe_send_digest(svc)
+            n_tables = await asyncio.to_thread(svc.tables.sweep_idle)
+            if n_tables:
+                log_event(logger, "tables.swept", closed=n_tables)
             today = datetime.now(UTC).date().isoformat()
             if swept_day != today:
                 swept_day = today

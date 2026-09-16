@@ -12,6 +12,7 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -146,6 +147,18 @@ class GameRegistry:
     abandon_after: float = float(__import__("os").environ.get("FULLPOD_ABANDON_S", "600"))
     # Solo games only pause while you're away; they're freed after this long.
     abandon_after_solo: float = float(__import__("os").environ.get("FULLPOD_ABANDON_SOLO_S", "3600"))
+    # Called with (game_id, outcome ∈ finished|crashed|aborted) when a game is
+    # over for good — not on pause, which keeps the record for a resume. The
+    # app uses it to close the table the game was started from.
+    on_game_over: Callable[[str, str], None] | None = None
+
+    def _game_over(self, game_id: str, outcome: str) -> None:
+        if self.on_game_over is None:
+            return
+        try:
+            self.on_game_over(game_id, outcome)
+        except Exception:
+            logger.exception("on_game_over hook failed (%s)", game_id)
 
     def create(
         self,
@@ -210,6 +223,10 @@ class GameRegistry:
             for g in others:
                 g.side_tasks.append(loop.create_task(g.stream.append("game.overlapped", {"with": [game_id]})))
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
+        # A cancelled task is a pause or an abort (abort reports itself below).
+        game.task.add_done_callback(
+            lambda t: None if t.cancelled() else self._game_over(game_id, "crashed" if t.exception() else "finished")
+        )
         self.games[game_id] = game
         log_event(
             logger,
@@ -356,6 +373,7 @@ class GameRegistry:
         await game.shutdown()
         if was_running:
             await game.stream.append("game.finished", {"result": reason, "aborted": True})
+        self._game_over(game_id, "aborted")
         return True
 
     async def pause(self, game_id: str, reason: str = "Paused by player", abort_reason: str | None = None) -> dict:

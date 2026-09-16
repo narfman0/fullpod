@@ -131,7 +131,25 @@ def test_table_http_flow_two_people(client):
     with client.websocket_connect(f"/ws/games/{started['game_id']}") as ws:
         hello = ws.receive_json()
         assert hello["type"] == "seat"
+    # The game ending closes the table: it leaves the lobby and its code stops answering.
+    assert [t["code"] for t in client.get("/api/tables").json()["tables"]] == [code]
     client.delete(f"/api/games/{started['game_id']}")
+    assert client.get("/api/tables").json()["tables"] == []
+    assert client.get(f"/api/tables/{code}").status_code == 404
+
+
+def test_idle_open_tables_are_swept(tmp_path):
+    from fullpod_server.storage import SqliteStore
+    from fullpod_server.tables import TableStore
+
+    store = TableStore(SqliteStore(tmp_path / "t.sqlite3"))
+    old = store.create("u1", "Ann", 2)
+    fresh = store.create("u2", "Bob", 2)
+    old["updated"] = 1_000_000
+    store.store.put("tables", old["table_id"], old)  # backdate without touching `updated`
+    assert store.sweep_idle(idle_s=3600, now=1_000_000 + 7200) == 1
+    assert store.by_code(old["code"]) is None and store.by_code(fresh["code"]) is not None
+    assert store.sweep_idle(idle_s=3600, now=1_000_000 + 7200) == 0
 
 
 def test_table_qr_svg(client):

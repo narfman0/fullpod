@@ -20,6 +20,8 @@ from fullpod_server.storage import DocumentStore, default_store
 COLLECTION = "tables"
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
 MAX_SEATS = 4
+# An open table nobody touched for this long is closed by the ops loop.
+TABLE_IDLE_S = 6 * 3600
 
 
 def new_code() -> str:
@@ -198,6 +200,27 @@ class TableStore:
     def mark_done(self, t: dict) -> dict:
         t["status"] = "done"
         return self._save(t)
+
+    def finish_game(self, game_id: str) -> dict | None:
+        """The game a table started is over: close the table so it leaves
+        everyone's lobby and its code stops answering. A paused game keeps
+        its table (Rejoin / Resume live in History either way)."""
+        t = next((t for t in self.store.list(COLLECTION) if t.get("game_id") == game_id), None)
+        if t is None or t.get("status") == "done":
+            return None
+        return self.mark_done(t)
+
+    def sweep_idle(self, idle_s: float = TABLE_IDLE_S, now: float | None = None) -> int:
+        """Close open tables nobody has touched for `idle_s` (a host who made
+        one and walked away); returns how many. Playing tables are the game's
+        business (finish_game)."""
+        cutoff = (now if now is not None else time.time()) - idle_s
+        n = 0
+        for t in self.store.list(COLLECTION):
+            if t.get("status") in ("open", "starting") and float(t.get("updated") or t.get("created") or 0) < cutoff:
+                self.mark_done(t)
+                n += 1
+        return n
 
     def reopen(self, t: dict) -> dict:
         """A start that failed: back to open so people can retry."""
