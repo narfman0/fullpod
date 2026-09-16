@@ -406,6 +406,15 @@ def test_reports_legacy_location_and_sweep(tmp_path):
     assert rp.load_report(tmp_path, "0123456789", "abc123abc123")["note"] == "old"
     assert rp.load_report(tmp_path, fresh["id"])["category"] == "idea"
     assert rp.load_report(tmp_path, "../etc") is None
+    # Working a legacy report migrates it to the root (the old file goes away).
+    moved = rp.set_state(tmp_path, "0123456789", "triaged", by="consumer")
+    assert moved["state"] == "triaged" and "user" not in moved
+    assert (
+        rp.load_report(tmp_path, "0123456789")["note"] == "old"
+        and not old.exists()
+        or not (old / "0123456789.json").exists()
+    )
+    assert [r["id"] for r in rp.list_reports(tmp_path)].count("0123456789") == 1
     # Sweep: closed (or lifecycle-less legacy) reports go by age; open ones stay.
     assert rp.sweep_reports(tmp_path, keep_days=30, now=1_000_000 + 31 * 86400) == 1
     assert [r["id"] for r in rp.list_reports(tmp_path)] == [fresh["id"]]

@@ -303,19 +303,28 @@ class Transition(ValueError):
 
 
 def _mutate(data_dir: Path, report_id: str, fn) -> dict | None:
-    """Read-modify-write one report under the module lock; None = unknown."""
+    """Read-modify-write one report under the module lock; None = unknown.
+    A report filed before the lifecycle (under its game dir) is migrated to
+    the root on its first change, so it can be worked like the others."""
     if not REPORT_ID_RE.fullmatch(report_id):
         return None
     with _lock:
         f = _path(data_dir, report_id)
+        legacy = None
         if not f.is_file():
-            return None
+            legacy = next((p for p in data_dir.glob(f"*/reports/{report_id}.json")), None)
+            if legacy is None:
+                return None
+            f = legacy
         rec = _read(f)
         if rec is None:
             return None
+        rec.pop("user", None)
         fn(rec)
         rec["updated"] = time.time()
         _write(data_dir, rec)
+        if legacy is not None:
+            legacy.unlink(missing_ok=True)
         return rec
 
 
