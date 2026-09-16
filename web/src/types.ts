@@ -233,6 +233,9 @@ export interface BoardCard {
   attachments?: string[];
   /** First 3 chars of the engine UUID — what log lines embed ("Name [58c]"). */
   uid?: string;
+  /** Current card types from the engine ("Artifact", "Creature", …) — not
+   *  printed: an animated land is a creature here. Absent in older replays. */
+  types?: string[];
 }
 
 export interface BoardPlayer {

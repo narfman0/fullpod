@@ -633,3 +633,15 @@ h1 { color: var(--accent); }
    rest of the button to answer. */
 .action-buttons button .mention, .decision-options button .mention { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
 .action-buttons button .mention:hover, .decision-options button .mention:hover { color: var(--accent); }
+
+/* Battlefield rows by type (creatures / other permanents / lands), and
+   attachments tucked behind their host with just the top peeking out — the
+   strip is still the attachment's own tap target. */
+.battlefield { display: flex; flex-direction: column; gap: 10px; }
+.host-group { position: relative; display: flex; flex-direction: column; align-items: center; padding-top: 22px; }
+.host-group > .bcard { position: relative; z-index: 1; }
+.host-group .tucked { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: flex; z-index: 0; }
+.host-group .tucked .bcard + .bcard { margin-left: calc(-56px * var(--card-scale, 1)); }
+.host-group .tucked .bcard { filter: brightness(0.85); }
+.host-group .tucked .bcard.actionable, .host-group .tucked .bcard.highlight { z-index: 2; filter: none; }
+.card-row-small .host-group { padding-top: 16px; }

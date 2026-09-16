@@ -120,6 +120,7 @@ function CardRow({
   handlers,
   lookups,
   limit,
+  tucked,
 }: {
   cards: BoardCard[];
   images: ImageLookup;
@@ -128,16 +129,106 @@ function CardRow({
   handlers: Handlers;
   lookups?: CardLookups;
   limit?: number;
+  /** Attachments by host id: rendered tucked behind the host, not loose. */
+  tucked?: Map<string, BoardCard[]>;
 }) {
   if (!cards.length) return <div className="zone-empty">—</div>;
   // Keep any card the pending decision refers to visible even past the limit.
   const shown = limit && cards.length > limit ? [...cards.filter((c) => marks.actionable.has(c.id ?? "")), ...cards.filter((c) => !marks.actionable.has(c.id ?? ""))].slice(0, limit) : cards;
   return (
     <div className={`card-row card-row-${size}`}>
-      {shown.map((c, i) => (
-        <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />
-      ))}
+      {shown.map((c, i) => {
+        const under = (c.id && tucked?.get(c.id)) || [];
+        const host = <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />;
+        if (!under.length) return host;
+        // An Aura or Equipment sits behind its host with its top peeking out —
+        // still its own tap target (equip, sacrifice) — so the row reads as
+        // "this creature, wearing these" instead of two unrelated cards.
+        return (
+          <div key={c.id ?? `${c.name}-${i}`} className="host-group">
+            <div className="tucked">
+              {under.map((a) => (
+                <BoardCardView key={a.id} card={a} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />
+              ))}
+            </div>
+            {host}
+          </div>
+        );
+      })}
       {shown.length < cards.length && <div className="more-cards">+{cards.length - shown.length}</div>}
+    </div>
+  );
+}
+
+// ---- battlefield layout: rows by type, like a real board ----
+
+/** Row a permanent belongs in, by its current (engine) types: creatures front,
+ *  other nonland permanents (artifacts, enchantments, planeswalkers, battles)
+ *  in the middle, lands at the back. First matching row wins, so an artifact
+ *  creature is a creature. Cards without types (older replays) fall in the
+ *  middle, which for a typeless board means one flat row. */
+export type BoardRow = "creatures" | "other" | "lands";
+export function rowOf(card: BoardCard): BoardRow {
+  const t = card.types;
+  if (!t?.length) return "other";
+  if (t.includes("Creature")) return "creatures";
+  if (t.includes("Land")) return "lands";
+  return "other";
+}
+const ROW_ORDER: BoardRow[] = ["creatures", "other", "lands"];
+
+/** Split a battlefield into rows (empty rows dropped) and tuck attachments
+ *  behind their host. `mirrored` flips the order for a seat across the table
+ *  (their lands nearest them, their creatures nearest you — how paper boards
+ *  face each other). Order within a row is the bridge's (name-stable), so
+ *  cards don't shuffle under a tap when the board updates. */
+export function layoutBattlefield(cards: BoardCard[], mirrored: boolean): { rows: BoardCard[][]; tucked: Map<string, BoardCard[]> } {
+  const ids = new Set(cards.map((c) => c.id));
+  const tucked = new Map<string, BoardCard[]>();
+  const loose: BoardCard[] = [];
+  for (const c of cards) {
+    // Only tuck under a host on this same battlefield; an Aura on an
+    // opponent's creature stays loose on its controller's board.
+    if (c.attached_to && ids.has(c.attached_to) && c.attached_to !== c.id) {
+      const list = tucked.get(c.attached_to) ?? [];
+      list.push(c);
+      tucked.set(c.attached_to, list);
+    } else loose.push(c);
+  }
+  const byRow = new Map<BoardRow, BoardCard[]>();
+  for (const c of loose) {
+    const r = rowOf(c);
+    byRow.set(r, [...(byRow.get(r) ?? []), c]);
+  }
+  const order = mirrored ? [...ROW_ORDER].reverse() : ROW_ORDER;
+  return { rows: order.map((r) => byRow.get(r) ?? []).filter((r) => r.length), tucked };
+}
+
+/** A battlefield laid out in rows. Empty battlefield: the same "—" as a row. */
+function Battlefield({
+  cards,
+  mirrored,
+  images,
+  size,
+  marks,
+  handlers,
+  lookups,
+}: {
+  cards: BoardCard[];
+  mirrored: boolean;
+  images: ImageLookup;
+  size: Size;
+  marks: CardMarks;
+  handlers: Handlers;
+  lookups?: CardLookups;
+}) {
+  const { rows, tucked } = useMemo(() => layoutBattlefield(cards, mirrored), [cards, mirrored]);
+  if (!rows.length) return <div className="zone-empty">—</div>;
+  return (
+    <div className="battlefield">
+      {rows.map((row, i) => (
+        <CardRow key={`${rowOf(row[0])}-${i}`} cards={row} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} tucked={tucked} />
+      ))}
     </div>
   );
 }
@@ -312,6 +403,14 @@ function SeatHeader({
   );
 }
 
+/** Ring tiles are ~50 px thumbs capped at 12: rows there would be worse than
+ *  one line, so they stay flat but in row order — creatures first (what you
+ *  are being attacked by), lands last (what gets cut by the "+N"). */
+function miniOrder(cards: BoardCard[]): BoardCard[] {
+  const rank = (c: BoardCard) => ROW_ORDER.indexOf(rowOf(c));
+  return [...cards].sort((a, b) => rank(a) - rank(b));
+}
+
 /** Compact seat in the ring: header + miniature battlefield. */
 function SeatTile({
   p,
@@ -339,7 +438,7 @@ function SeatTile({
       <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} />
       <div className="seat-body">
         <div className="seat-mini" onClick={(e) => e.currentTarget === e.target && onFocus()}>
-          <CardRow cards={p.battlefield ?? []} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={12} />
+          <CardRow cards={miniOrder(p.battlefield ?? [])} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={12} />
         </div>
         <ZoneStrip p={p} images={images} marks={marks} onOpen={onOpenZone} />
       </div>
@@ -374,7 +473,7 @@ function FocusBoard({
         <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused />
       </div>
       <div className="zone-label">Battlefield</div>
-      <CardRow cards={p.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
+      <Battlefield cards={p.battlefield ?? []} mirrored={!p.is_you} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
       {p.graveyard && p.graveyard.length > 0 && (
         <>
           <div className="zone-label">Graveyard ({p.graveyard.length})</div>
@@ -506,7 +605,7 @@ export function Table({
             onFocus={() => setFocus({ player: you.name })}
           />
           <div className="seat-body">
-            <CardRow cards={you.battlefield ?? []} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
+            <Battlefield cards={you.battlefield ?? []} mirrored={false} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
             <ZoneStrip p={you} images={images} marks={marks} onOpen={(z) => setZone({ player: you.name, zone: z })} />
           </div>
         </div>

@@ -108,6 +108,27 @@ exact-name card lookup — grounded, never fuzzy; misses are cached.
 Hovering a mention glows the matching board card (`CardMarks.highlight`).
 Used by the live log and the replay log.
 
+## Battlefield rows by type (2026-09-16)
+
+"Creatures on top, artifacts and enchantments in the middle, lands at the
+bottom — how a real board is arranged." The bridge sent no types (it used
+`isCreature()` internally for P/T and only `is_land` for hand cards); fork
+commit `199890d6` puts `types` — the engine's *current* `CardType` names —
+on every battlefield permanent and hand card, so an animated land or an
+Opalescence'd enchantment lands where the rules say, not where the printed
+type does. `layoutBattlefield` (`Board.tsx`) splits a board into
+creatures / other nonland permanents (artifacts, enchantments,
+planeswalkers, battles) / lands, first matching row wins (an artifact
+creature is a creature), empty rows collapse; order within a row is the
+bridge's name-stable sort so nothing shuffles under a tap. Opponent boards
+in the focus view are mirrored (their lands nearest them), as paper boards
+face each other. Ring tiles stay one line but in row order — creatures
+first, lands last (what the "+N" cuts). Attachments are tucked behind
+their host (`.host-group`) with the top strip peeking out and still their
+own tap target, only when the host is on the same battlefield. Cards with
+no `types` (replays recorded before this) fall into the middle row, so an
+old replay is one flat row, as before.
+
 ## Decision options link to cards (2026-09-16)
 
 Born from "being asked to pick a card gives a list of names and nothing
@@ -230,7 +251,6 @@ per-commander) — the obvious sibling and a fork change when it matters.
   left/right edges would fit better.
 - Activated abilities on a permanent ask "play land or activate?" as a
   button panel; a tap-menu on the card would be nicer.
-- Attachments are a badge, not a tucked mini card behind the host.
 - Control changes highlight the log line but don't toast.
 - Stack items don't yet glow their targets on the board, and resolution
   isn't animated.
