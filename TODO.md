@@ -11,6 +11,24 @@ Open work only. What is built and why lives in `docs/` (index:
 - Haiku pilots only; Opus drafts decks, Sonnet writes gameplans
   (`CLAUDE.md`).
 
+## Bugs
+
+- **Removal can't target opponents' creatures** (reported 2026-09-15, dev
+  box): casting Cut Down ("target creature with total power and toughness
+  5 or less") only lit up the caster's own creatures; opponents' legal
+  targets were not tappable. Rules-wise every creature meeting the
+  condition is legal, so either the engine's `GAME_TARGET` choice list is
+  missing the opponents' permanents, or their ids don't match the board:
+  `refMap` (`GameView.tsx`) only lights a choice whose `ref.card` is in
+  `visible.ids`, built from each seat's `hand`+`battlefield`, so an
+  opponent permanent whose choice id (`viewLocator.getStableShortId`) is
+  not the id the board snapshot uses would silently fall out (it should
+  then appear as a loose button — check whether it did). Reproduce with
+  the headless client (`docs/api.md`): cast any targeted removal with an
+  opponent creature in play and diff `pending.options[].ref.card`
+  against the board ids. Also check the LLM path — if the choice list is
+  short, the AI can't target the human's creatures either.
+
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what
