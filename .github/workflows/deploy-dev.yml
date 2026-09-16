@@ -1,0 +1,57 @@
+# Promotion deploy: `git push origin <vetted-sha>:release` puts that SHA on
+# fullpod-dev. main deliberately never auto-deploys — several agents commit
+# there, and main being green is CI's claim, not permission to ship.
+#
+# The steps are not reimplemented here: this runs ./deploy.sh dev, the same
+# script a by-hand deploy uses, so the two cannot drift. Needs one secret,
+# FLY_API_TOKEN — a deploy token scoped to the app (`fly tokens create deploy
+# -a fullpod-dev`), never a personal token. Deploys stay dev-only while the
+# "no prod deploy yet" decision holds (TODO.md).
+name: Deploy dev
+
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+
+# Two promotions queue instead of racing Fly's remote builder; never cancel a
+# deploy that is already updating machines.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The Dockerfile clones the fork at engine/mage-bench.pin, so a pin that
+      # was never pushed builds the wrong engine (or nothing). Fail before the
+      # builder spends ten minutes on it.
+      - name: Engine pin is on the fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pin=$(cat engine/mage-bench.pin)
+          status=$(gh api "repos/narfman0/mage-bench/compare/fullpod...$pin" --jq .status) || {
+            echo "::error::engine pin $pin is not a commit on narfman0/mage-bench — push the fork (git push fork fullpod)"
+            exit 1
+          }
+          case "$status" in
+            identical|behind) echo "engine pin ${pin:0:12} is on fullpod ($status)" ;;
+            *) echo "::error::engine pin ${pin:0:12} is not an ancestor of fullpod ($status)"; exit 1 ;;
+          esac
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      # -y: the checkout is clean, so the dirty-tree prompt has nothing to warn
+      # about. deploy.sh polls /healthz and fails the job if it never comes up.
+      - name: Deploy and wait for healthy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: ./deploy.sh dev -y

@@ -278,3 +278,53 @@ not re-measured yet; the ≈ 7 min in §1 is the figure from before this change.
 4. `fly launch` (needs the owner logged into `flyctl`), volume, secrets,
    first deploy on `<app>.fly.dev` (no domain purchase needed to start),
    auto-stop tuning, then a custom domain when there is one.
+
+## 7. CI deploys: promotion from a `release` branch (2026-09-16)
+
+Pushing to `release` deploys `fullpod-dev`; **main never auto-deploys**.
+Several agents commit to main, and main being green is CI's claim — deciding
+to ship is the owner's. Promotion is therefore an explicit act on a vetted
+SHA:
+
+```sh
+git push origin main:release          # or: git push origin <sha>:release
+```
+
+A single release branch fast-forwarded to a chosen SHA is the whole
+mechanism; tags and GitHub Environments are more ceremony than a one-person
+repo needs.
+
+`.github/workflows/deploy-dev.yml`:
+
+- `on: push: branches: [release]`, plus `workflow_dispatch` to re-run a
+  promotion without moving the branch.
+- `concurrency: deploy-dev` with `cancel-in-progress: false` — two
+  promotions queue rather than race Fly's remote builder, and a deploy that
+  is already updating machines is never cancelled mid-flight.
+- Job `checks` calls `ci.yml` as a reusable workflow (`workflow_call`), so
+  the promotion runs *the* CI definition rather than a copy of it.
+- Job `deploy` runs `./deploy.sh dev -y` — the same script a by-hand deploy
+  uses, so the two cannot drift. It polls `/healthz` and fails the job if
+  the box never comes back (§5b).
+- Preflight: the engine pin must be an ancestor of `fullpod` on the fork
+  (`gh api repos/narfman0/mage-bench/compare/fullpod...<pin>`, accepting
+  `identical`/`behind`). The Dockerfile clones the fork at that pin, so an
+  unpushed pin is lost work (CLAUDE.md) — better to fail in seconds than
+  after ten minutes of remote build.
+
+Two accommodations in `deploy.sh` make it usable from CI, both harmless
+locally: it resolves the CLI as `fly` *or* `flyctl` (setup-flyctl installs
+only the latter), and it skips `fly auth whoami` when `FLY_API_TOKEN` is set
+— an app-scoped deploy token authenticates every command the script runs but
+is not a user, so `whoami` rejects it.
+
+Secret: `FLY_API_TOKEN`, an app-scoped deploy token, never a personal token:
+
+```sh
+fly tokens create deploy -a fullpod-dev -n "github-actions deploy-dev" -x 8760h \
+  | gh secret set FLY_API_TOKEN --repo narfman0/fullpod
+```
+
+Prod stays out of this while "no prod deploy yet" holds (`TODO.md`). When it
+lifts, the same workflow shape applies but explicit only — a `v*` tag or a
+`workflow_dispatch` gated on an Environment approval.

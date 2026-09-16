@@ -39,9 +39,12 @@ esac
 app=$(sed -n 's/^app *= *"\(.*\)"/\1/p' "$cfg")
 [ -n "$app" ] || { echo "no app = \"…\" in $cfg" >&2; exit 1; }
 
-# 1. preflight
-command -v fly >/dev/null || { echo "flyctl not installed (https://fly.io/docs/flyctl/install/)" >&2; exit 1; }
-if ! fly auth whoami >/dev/null 2>&1; then
+# 1. preflight. The CLI ships as both names; CI's setup-flyctl installs only
+# `flyctl`, a local install also leaves a `fly` symlink.
+fly=$(command -v fly || command -v flyctl) || { echo "flyctl not installed (https://fly.io/docs/flyctl/install/)" >&2; exit 1; }
+# An app-scoped deploy token (CI) authenticates every command below but is not
+# a user, so `auth whoami` rejects it — that check is for interactive use only.
+if [ -z "${FLY_API_TOKEN:-}" ] && ! "$fly" auth whoami >/dev/null 2>&1; then
   echo "flyctl is not logged in — run: fly auth login   (interactive, then re-run this)" >&2
   exit 1
 fi
@@ -62,10 +65,10 @@ echo "==> $app  ($cfg)  repo $(git rev-parse --short HEAD)  engine pin ${pin:0:1
 # web stage alone. --refresh-cards is the one knob that deliberately busts it.
 build_args=()
 [ "$refresh" = 1 ] && build_args+=(--build-arg "ORACLE_REFRESH=$(date -u +%Y%m%dT%H%M%SZ)")
-fly deploy -c "$cfg" --remote-only --ha=false "${build_args[@]}"
+"$fly" deploy -c "$cfg" --remote-only --ha=false "${build_args[@]}"
 
 # 3. wait for healthy
-fly status -c "$cfg"
+"$fly" status -c "$cfg"
 url="https://$app.fly.dev"
 echo "==> waiting for $url/healthz (engine boot ≈ 60 s on Fly)…"
 deadline=$((SECONDS + 300))
@@ -77,5 +80,5 @@ until code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$url/healthz")
   sleep 5
 done
 echo "==> healthy: $url   (status: $url/api/status)"
-[ "$logs" = 1 ] && exec fly logs -c "$cfg"
+[ "$logs" = 1 ] && exec "$fly" logs -c "$cfg"
 exit 0
