@@ -176,7 +176,7 @@ h1 { color: var(--accent); }
 /* Slim sticky bar for on-board decisions: the cards are the controls. */
 .action-bar { background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin: 6px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .action-text { flex: 1 1 200px; font-size: 0.9rem; }
-.action-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.action-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin-block: -2px; }
 .waiting-bar { text-align: center; font-size: 0.85rem; padding: 6px; }
 
 /* Press-and-hold card reader */
@@ -203,7 +203,11 @@ h1 { color: var(--accent); }
 .sheet-rules p { margin: 0 0 6px; }
 .sheet-close { margin-top: 10px; align-self: stretch; }
 .decision-message { margin-bottom: 10px; }
-.decision-options { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Long option lists (a library search offers every card) scroll inside the
+   panel: the game grid is 100dvh with overflow hidden, so an unbounded list
+   would be clipped and the cards past the fold unreachable. The message stays
+   put; overscroll-behavior keeps the list from bouncing the page. */
+.decision-options { display: flex; flex-wrap: wrap; gap: 8px; max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin: -2px; }
 .finished { color: var(--accent-ink); display: flex; gap: 10px; align-items: center; }
 
 .log { grid-area: log; border-left: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; }

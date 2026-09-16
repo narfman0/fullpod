@@ -147,6 +147,15 @@ log and the replay (`LogText names=`). Names come from the server (option
 refs, incoming attackers, the board) and are matched longest-first —
 never guessed from the text.
 
+**Long lists scroll (2026-09-16).** A library search offers every card as
+an option — 60+ buttons. The game grid is `100dvh` with `overflow: hidden`
+(the log and table scroll, the page never does), so an unbounded option
+row simply grew off the bottom of a phone and the cards past the fold were
+unreachable; the choice could not be made. `.decision-options` and
+`.action-buttons` now cap at 45/40dvh and scroll on their own
+(`overscroll-behavior: contain`, so the swipe never bounces the page);
+the prompt text and the hand dock stay where they are.
+
 ## The stack (2026-09-15)
 
 `bridge_protocol.decision_meta` passes structured stack items through

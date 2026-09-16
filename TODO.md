@@ -434,11 +434,6 @@ mage-bench, which is already public and is where the reusable work is.
   not before launch.
 
 **Client** (`docs/board-ui.md`)
-- **Bug (phone, 2026-09-16):** choosing which card in the library to put
-  into the graveyard (a search / "choose a card" decision with a long list)
-  can't be scrolled — cards past the fold are unreachable, so the choice can't
-  be made. Long option lists in the decision sheet need to scroll (and the
-  sheet must not trap the page scroll).
 - Continuous boards are stored whole in `events.jsonl` (every distinct
   board, ~2 KB lean at turn 3, more late); measure a full Haiku game and
   move to a delta encoding if replay downloads get heavy.
