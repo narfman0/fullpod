@@ -53,6 +53,20 @@ class Game:
     # Set once the stuck detector has put an `error` event in the stream, so
     # a wedged game is reported once, not every sweep.
     stuck_flagged: bool = False
+    # People watching read-only: reached the game through its table's code
+    # after the start (docs/multiplayer-pods.md). They get the hand-less view.
+    spectators: set[str] = field(default_factory=set)
+
+    def skip(self, seat: str) -> list[str]:
+        """Answer a seat's pending decisions with the safe default — what the
+        disconnect grace does, on demand, for a player who is present but not
+        answering. Returns the request ids answered."""
+        done = []
+        for rid in self.router.pending_for(seat):
+            choice = self.router.safe_default(rid)
+            if choice is not None and self.router.answer(rid, choice, seat=seat):
+                done.append(rid)
+        return done
 
     @property
     def running(self) -> bool:

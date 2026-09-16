@@ -131,11 +131,42 @@ def test_table_http_flow_two_people(client):
     with client.websocket_connect(f"/ws/games/{started['game_id']}") as ws:
         hello = ws.receive_json()
         assert hello["type"] == "seat"
+    # A third person with the code watches: not seated, hands stripped, may open the socket.
+    client.cookies.clear()
+    sign_in(client, "carol@example.com")
+    assert client.post(f"/api/tables/{code}/join", json={"name": "Carol"}).status_code == 409  # started
+    w = client.post(f"/api/tables/{code}/watch")
+    assert w.status_code == 200 and w.json()["game_id"] == started["game_id"]
+    with client.websocket_connect(f"/ws/games/{started['game_id']}") as ws:
+        assert ws.receive_json()["seat"] is None  # a spectator
+    assert client.post(f"/api/games/{started['game_id']}/skip", json={"seat": "P2"}).status_code == 403  # not the host
+    # The host skips Bob's pending decision (the scripted driver asks P2 right away).
+    client.cookies.clear()
+    client.cookies.update(a_cookies)
+    assert client.post(f"/api/games/{started['game_id']}/skip", json={"seat": "You"}).status_code == 400  # not yourself
+    r = client.post(f"/api/games/{started['game_id']}/skip", json={"seat": "P2"})
+    assert r.status_code == 200
+    client.cookies.clear()
+    client.cookies.update(b_cookies)
     # The game ending closes the table: it leaves the lobby and its code stops answering.
     assert [t["code"] for t in client.get("/api/tables").json()["tables"]] == [code]
     client.delete(f"/api/games/{started['game_id']}")
     assert client.get("/api/tables").json()["tables"] == []
     assert client.get(f"/api/tables/{code}").status_code == 404
+
+
+def test_invite_by_email_lands_on_the_table(client):
+    t = client.post("/api/tables", json={"name": "Alice", "seats": 2}).json()
+    r = client.post(f"/api/tables/{t['code']}/invite", json={"email": "Dana@Example.com"})
+    assert r.status_code == 200 and r.json()["invited"] == "dana@example.com"
+    assert "dana@example.com" in client.get("/api/admin/allowlist").json()["emails"]
+    links = client.get("/api/admin/pending-links").json()["links"]
+    link = next(x["link"] for x in links if x["email"] == "dana@example.com")
+    assert client.post(f"/api/tables/{t['code']}/invite", json={"email": "nope"}).status_code == 400
+    # Following the link signs Dana in and lands her on the table, not the lobby.
+    v = client.get(link.split(link.split("/")[2])[1], follow_redirects=False)
+    assert v.status_code == 302 and v.headers["location"] == f"/#t/{t['code']}"
+    assert client.get("/api/me").json()["email"] == "dana@example.com"
 
 
 def test_idle_open_tables_are_swept(tmp_path):

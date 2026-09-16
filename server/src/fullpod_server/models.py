@@ -124,6 +124,10 @@ class TableSize(Body):
     size: int = 2
 
 
+class SkipSeat(Body):
+    seat: str = ""
+
+
 # ---- decks ----
 
 

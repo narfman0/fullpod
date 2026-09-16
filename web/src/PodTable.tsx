@@ -54,11 +54,16 @@ export function PodTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [table?.table_id, me?.seat]);
 
-  // The host started the game: everyone goes to the board.
+  // The host started the game: seated people go to the board; someone who
+  // opened the code late may watch (read-only) instead of being bounced.
   useEffect(() => {
-    if (table?.status === "playing" && table.game_id) onPlay(table.game_id, myDeckId);
+    if (table?.status !== "playing" || !table.game_id) return;
+    if (me) onPlay(table.game_id, myDeckId);
+    else tables.watch(code).then((w) => onPlay(w.game_id)).catch((e) => setJoinError(String(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [table?.status, table?.game_id]);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [invited, setInvited] = useState<string | null>(null);
 
   const act = async (what: string, fn: () => Promise<TableView | unknown>) => {
     setBusy(what);
@@ -99,6 +104,26 @@ export function PodTable({
           <button className="link" onClick={copy}>{copied ? "copied ✓" : "copy link"}</button>
         </p>
       </div>
+
+      {table.status === "open" && table.you_are_host && (
+        <form
+          className="pod-invite"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const email = inviteEmail.trim();
+            if (!email) return;
+            void act("invite", async () => {
+              await tables.invite(code, email);
+              setInvited(email);
+              setInviteEmail("");
+            });
+          }}
+        >
+          <input type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="Invite by email — they get a sign-in link to this table" />
+          <button type="submit" disabled={busy === "invite" || !inviteEmail.trim()}>Invite</button>
+          {invited && <span className="muted"> Sent to {invited}.</span>}
+        </form>
+      )}
 
       {table.status === "open" && (
         <div className="pod-qr">

@@ -49,78 +49,38 @@ Order: run it by hand first against the backlog to calibrate the TL;DR
 shape (the `/api/reports` queue and a token are all it needs), then
 automate.
 
-## End-to-end multiplayer pods: join code, 2–4 humans (investigated 2026-09-16)
+## End-to-end multiplayer pods: what is left (2026-09-16)
 
-What is built (`docs/multiplayer-pods.md`): tables of 2–4 seats with a
-6-char code, a `#t/CODE` link and a QR, seat / deck / ready / leave, host
-adds CPU or LLM seats and resizes, one warm bridge + `_human_loop` per
-human, per-seat boards and decisions with other humans' hands stripped,
-"Waiting for Bob…", per-seat smart stops, disconnect grace (90 s
-auto-pass), guests see the game in History and can Rejoin / Resume, replay
-POV per seat, the guest's page follows the host into the game. Tests
-cover a two-person HTTP flow and AI-seat resolution.
+Investigated and mostly landed the same day (`docs/multiplayer-pods.md`
+"Towards end-to-end pods"): tables close when their game ends and idle
+ones are swept; `client.py pod` runs a 2–4 account pod (local: 2, 2+CPU,
+4 humans; **dev: 2 humans through Fly's proxy, the first multi-human
+game on the box**); the deploy job runs the two-human pod after the solo
+smoke; a warm bridge per seat as a table forms with "Seating Bob…"
+progress; idle-player nudge, "taking a while" and a host Skip;
+spectators by code; invite by email landing on the table; phone layout
+at four seats checked (no overflow). Still open:
 
-What has actually been exercised: **8 local games with two humans**
-(headless browsers on the LAN), **none with three or four humans
-anywhere, and none with a second human on `fullpod-dev`** (29 games there,
-all one human). "End to end" over the internet is therefore unproven, and
-the pieces below are what stands between the code and a pod of friends on
-phones.
-
-1. **Tables never finish.** Nothing calls `mark_done` when the game ends
-   or is left; the only path to `done` is every human leaving before the
-   start. Finished tables sit as "playing" in every seat-holder's lobby
-   for ever (three were showing today), and `by_code` keeps answering the
-   code with "the game already started". Fix: the registry's finish /
-   abort hook marks the table done; a sweep closes `open` tables idle
-   for a few hours. Small, and first.
-2. **Prove it hosted, then automate it.** One real game on dev: host on a
-   laptop, a friend on a phone via the QR (Fly's proxy, websockets per
-   seat, `open_signin`, `FULLPOD_PUBLIC_URL` in the link). Then the same
-   headless: `tests/e2e/pod_e2e.py` with two (later four) accounts and
-   tokens — host a table, join by code, ready, start, everyone plays to
-   turn 3 over their own websocket. The deploy job's smoke runs the
-   two-human variant, so a promotion proves a pod starts, not only a
-   solo game. `client.py` has `host_table` / `join` / `ready` /
-   `start_table` already; it needs a second identity per seat.
-3. **Four humans on one 8 GB box.** The pool keeps one warm human
-   bridge; every further human seat spawns a cold bridge JVM at start
-   (`acquire_bridge` → `spawn_bridge`), so a 4-human start pays three JVM
-   boots on shared CPU and the host waits at "Starting…" with no
-   per-seat progress. Heaps: server 1 GB + observer 1.5 GB + 4 × 512 MB
-   bridges ≈ 4.6 GB before pilots. Warm one bridge per human seat **as
-   the seat is taken** on the table page (the table knows its size before
-   the start; that is the "WarmPool(size=2)" item made concrete), and
-   show "seating Bob…" per seat while the rest boot. Measure the 4-human
-   start on Fly before deciding whether the box needs to grow.
-4. **A present-but-idle player.** Grace only fires on a dropped socket;
-   a phone that is open on the table but not answering holds the pod
-   for ever. Add an idle nudge (a buzz on their phone after N s of
-   holding priority), a "Bob is taking a while" marker for the others,
-   and a host "skip this decision" that answers the safe default — the
-   same path the grace timer uses.
-5. **Late joiners and spectators.** `join` on a full or started table
-   fails; the game websocket already knows a spectator (`my_seat`
-   `None`, hands stripped) but `may_touch` admits only participants and
-   the owner. A table code (or a per-game link) should seat a spectator
-   read-only — the "watch my friends' game" case, and the cheap half of
-   Share replays.
-6. **Invites when open sign-in is off** (after the testing days): the
-   link then lands on a sign-in the friend can't complete. The table
-   page gets "invite by email" — adds the address to the allowlist and
-   sends the magic link — so the host never has to open Admin.
-7. **In-game at four seats**: verify the ring layout and the hand dock
-   with three opponents on a phone (`board-ui.md` was verified at
-   1440 px with 3 AI opponents, not on a phone), and that the log's
-   "Waiting for…" and `decision.waiting` markers read clearly with three
-   other humans.
-8. Known and acceptable for now: two tables at once run but neither is
-   resumable (one RNG per JVM, `save-resume.md`); LLM seats at a pod cost
-   3× per decision (CPU is the default fill); no table chat.
-
-Order: 1 → 2 (hosted by hand, then the e2e in CI) → 3 → 4; 5–7 as the
-pods get used. 2 is the gate for everything else: until a real second
-phone has played on dev, the rest is guesswork.
+- **A real phone.** The headless pod proves the server and the sockets,
+  not a phone's browser through the QR — one game on dev with a friend's
+  phone is the remaining gate, and the first thing to do with the next
+  visitor.
+- **Four humans on Fly, measured.** Locally a 4-human start is 13 s to
+  turn 3 with three cold bridge JVMs; on the shared-CPU box it will be
+  slower and heavier (server 1 GB + observer 1.5 GB + 4 × 512 MB). Run
+  `client.py pod` with three guest tokens against dev once and read the
+  numbers before deciding whether the box grows; the reserve-per-seat
+  only helps when joins are spread out.
+- **Compact ring tiles on phones.** At 390 px with three opponents the
+  tiles take half the height because commander names wrap; one-line
+  names with an ellipsis and stats on one row would give the board the
+  space back.
+- **Skip is unverified in a browser** (the server path is tested, the
+  60 s idle marker and the button were type-checked only); watch it once
+  in a real pod.
+- Known and acceptable: two tables at once run but neither is resumable
+  (one RNG per JVM); LLM seats at a pod cost 3× per decision (CPU is the
+  default fill); no table chat.
 
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 

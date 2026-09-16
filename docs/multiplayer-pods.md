@@ -93,3 +93,55 @@ grace (`FULLPOD_DISCONNECT_GRACE_S`, 90 s) auto-passes a dropped seat;
 abandonment rules are in `game-runtime.md`. Replays offer a point of view
 per seat. Verified with two headless browsers + a CPU seat: each saw its
 own hand, decisions routed per seat. Open: spectator link, hosted play.
+
+## Towards end-to-end pods (2026-09-16)
+
+An investigation (TODO "End-to-end multiplayer pods") found the pieces
+above had only ever run on a LAN with two headless browsers — never three
+or four humans, never a second human on `fullpod-dev`. What landed:
+
+- **Tables finish.** `GameRegistry.on_game_over` (finished / crashed /
+  aborted, not paused) closes the table its game was started from
+  (`tables.finish_game`); the ops loop closes open tables untouched for
+  six hours (`sweep_idle`). Before this every played table stayed
+  "playing" in each seat-holder's lobby for ever.
+- **A pod runner.** `client.py pod` — one token hosts, guest tokens
+  (`--guest-token`, or `FULLPOD_GUEST_TOKENS`) join by the code, everyone
+  picks a random precon and readies, the host starts, every seat plays
+  its own websocket to turn N; distinct seats and no `error` events or
+  it raises. Local runs: 2 humans, 2 humans + CPU, **4 humans** (seats
+  P2–P4, turn 3 in 13 s). The deploy job runs the two-human variant
+  against the box after the solo smoke (`FULLPOD_SMOKE_GUEST_TOKEN`, the
+  `ci-guest` account), so a promotion proves a pod starts.
+- **A warm bridge per seat.** `WarmPool.reserve_bridges(n)` is called as
+  a table is created and each human joins, so the start doesn't pay a
+  cold JVM boot per guest (the 4-human e2e still shows `pool.starved`
+  ×3 because it joins and starts within 30 ms; real joins are minutes
+  apart). The driver announces "Seating Bob…" / "Bob seated" so the
+  wait is legible.
+- **A present-but-idle player.** After 60 s of an unanswered
+  `decision.waiting` the others see "Bob is taking a while"; the host
+  (seat "You", or the owner) gets **Skip** → `POST
+  /api/games/{id}/skip {seat}`, which answers that seat's pending
+  decisions with the safe default — the same path the disconnect grace
+  uses — and says so on the stream. The idle player's own tab flashes
+  "Your turn" in its title and the phone buzzes (`navigator.vibrate`)
+  after 45 s.
+- **Spectators by code.** After the start the code still answers: `POST
+  /api/tables/{code}/watch` adds the caller to `game.spectators`,
+  `may_touch` admits them, and the game websocket already gives a
+  seat-less viewer the hand-stripped view. The table page does this for
+  anyone who opens the link late instead of bouncing them.
+- **Invite by email.** The host's table page has an invite field → `POST
+  /api/tables/{code}/invite {email}` adds the address to the allowlist and
+  sends a magic link carrying `next: "#t/CODE"`, so the friend lands on
+  the table after signing in — no Admin needed once open sign-in is off.
+- **Phone layout at four seats** (390 × 844, three CPU opponents): no
+  horizontal overflow, all four tiles render; the three opponent tiles
+  take about half the height because long commander names wrap in the
+  ring. Usable; a compact ring tile (one-line name, ellipsis) is the
+  improvement, noted in the TODO.
+
+Still to do by hand: a real game on dev with a friend's phone through
+the QR — the headless pod proves the server and the sockets, not the
+phone's browser.

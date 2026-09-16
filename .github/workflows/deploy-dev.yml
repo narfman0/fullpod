@@ -10,8 +10,9 @@
 # — a deploy token scoped to the app (`fly tokens create deploy -a
 # fullpod-dev`), never a personal token — and FULLPOD_SMOKE_TOKEN, an owner
 # access token minted on the box (Account sheet; docs/soft-launch-auth.md)
-# for the post-deploy smoke game. Deploys stay dev-only while the "no prod
-# deploy yet" decision holds (TODO.md).
+# for the post-deploy smoke game, and FULLPOD_SMOKE_GUEST_TOKEN, a second
+# account's token for the two-human pod. Deploys stay dev-only while the "no
+# prod deploy yet" decision holds (TODO.md).
 name: Deploy dev
 
 on:
@@ -77,6 +78,16 @@ jobs:
           FULLPOD_TOKEN: ${{ secrets.FULLPOD_SMOKE_TOKEN }}
         working-directory: server
         run: uv run --no-sync python -m fullpod_server.client --base https://fullpod-dev.fly.dev smoke --turns 3 --timeout 480
+
+      # A pod, not only a solo game: a second account (FULLPOD_SMOKE_GUEST_TOKEN,
+      # the "ci-guest" account's token) joins the owner's table by code and both
+      # seats play their own websocket to turn 3 (docs/multiplayer-pods.md).
+      - name: Two-human pod against the box
+        env:
+          FULLPOD_TOKEN: ${{ secrets.FULLPOD_SMOKE_TOKEN }}
+          FULLPOD_GUEST_TOKENS: ${{ secrets.FULLPOD_SMOKE_GUEST_TOKEN }}
+        working-directory: server
+        run: uv run --no-sync python -m fullpod_server.client --base https://fullpod-dev.fly.dev pod --turns 3 --timeout 480
 
       - name: What is on the box
         run: curl -sf https://fullpod-dev.fly.dev/api/status | python3 -c 'import sys,json; v=json.load(sys.stdin)["version"]; print("sha", v["sha"], "engine", v["engine_pin"])'

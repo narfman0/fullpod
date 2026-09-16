@@ -56,6 +56,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/games/{id}` | `{game_id, live, status: running\|finished\|aborted\|interrupted, format, seats: [{seat, label, deck, human}], human_seats, my_seat, turn, last_seq, waiting_on, result, winner}` — live from memory, else from disk |
 | `GET /api/games/{id}/events?since=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk |
 | `DELETE /api/games/{id}` | leave = abort (kills the game's engine processes) |
+| `POST /api/games/{id}/skip` | host or owner: `{seat}` → that human seat's pending decisions answered with the safe default; `{skipped: [request ids]}` |
 | `DELETE /api/games/{id}/history` | delete a finished game's directory; `409` while an open problem report points at it |
 | `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`) |
 | `GET /api/reports/mine` | your reports, newest first, with `state`, `latest_note` |
@@ -85,6 +86,8 @@ can_start: null\|reason}`.
 | `POST /api/tables/{code}/ai` | `{cpu: bool, deck?: {kind, precon_id?, ai_deck_id?, bracket?, label?}}` — host only |
 | `DELETE /api/tables/{code}/seats/{seat}` · `POST /api/tables/{code}/size {size}` | host only |
 | `POST /api/tables/{code}/start` | → the view plus `game_id`; `409` with the reason from `can_start` |
+| `POST /api/tables/{code}/watch` | after the start: anyone signed in with the code watches read-only → `{game_id}` |
+| `POST /api/tables/{code}/invite` | host: `{email}` → allowlisted and sent a sign-in link that lands on this table |
 
 `WS /ws/tables/{code}` pushes `{type: "table", table}` on every change and
 closes once the table is `playing` or `done`.

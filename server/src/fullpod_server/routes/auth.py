@@ -66,11 +66,13 @@ async def auth_request(body: EmailIn, request: Request, svc: Svc) -> JSONRespons
 
 @router.get("/auth/verify")
 async def auth_verify(token: str, request: Request, svc: Svc) -> Response:
-    email = svc.links.verify(token)
-    if not email:
+    doc = svc.links.verify_full(token)
+    if not doc:
         return RedirectResponse("/#login?error=expired", status_code=302)
-    user = svc.users.upsert_by_email(email)
-    resp = RedirectResponse("/", status_code=302)
+    user = svc.users.upsert_by_email(doc["email"])
+    nxt = str(doc.get("next") or "")
+    # An invite lands on its table; anything else on the lobby. Only a hash.
+    resp = RedirectResponse("/" + (nxt if nxt.startswith("#") and len(nxt) < 80 else ""), status_code=302)
     set_cookie(resp, SESSION_COOKIE, make_cookie(user["user_id"]), request, SESSION_DAYS)
     return resp
 

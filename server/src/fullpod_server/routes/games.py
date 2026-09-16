@@ -28,6 +28,7 @@ from fullpod_server.deps import (
 from fullpod_server.features import llm_enabled
 from fullpod_server.game_config import normalize_game_config
 from fullpod_server.history import TURN_RE, delete_game_dir, list_games, resume_state, spend_by_game, summarize_game
+from fullpod_server.models import SkipSeat
 from fullpod_server.routes.decks import api_key, own_deck
 from fullpod_server.services import Services
 from fullpod_server.usage import ledger
@@ -55,7 +56,17 @@ def my_seat(game, ident: Identity) -> str | None:
 
 
 def may_touch(game, ident: Identity) -> bool:
-    return ident.is_owner or game.owner in (None, ident.user_id) or my_seat(game, ident) is not None
+    return (
+        ident.is_owner
+        or game.owner in (None, ident.user_id)
+        or my_seat(game, ident) is not None
+        or ident.user_id in game.spectators
+    )
+
+
+def is_host(game, ident: Identity) -> bool:
+    """The table's host (seat "You") or the owner: who may skip a seat."""
+    return ident.is_owner or game.owner == ident.user_id or my_seat(game, ident) == "You"
 
 
 def history_visible(svc: Services, game_id: str, ident: Identity) -> dict:
@@ -317,6 +328,27 @@ async def pause_game(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
     if game is None or not may_touch(game, ident):
         raise HTTPException(404, "unknown game")
     return JSONResponse({"game_id": game_id, **(await svc.registry.pause(game_id))})
+
+
+@router.post("/api/games/{game_id}/skip")
+async def skip_seat(game_id: str, body: SkipSeat, ident: Ident, svc: Svc) -> JSONResponse:
+    """The host skips a present-but-idle player's decision: answered with the
+    safe default (pass / no blocks), the same path the disconnect grace uses.
+    Says so on the stream so the table knows it wasn't the player."""
+    game = svc.registry.get(game_id)
+    if game is None or not may_touch(game, ident):
+        raise HTTPException(404, "unknown game")
+    if not is_host(game, ident):
+        raise HTTPException(403, "only the host skips a seat")
+    if body.seat not in game.human_seats or body.seat == my_seat(game, ident):
+        raise HTTPException(400, "skip names another human seat")
+    answered = game.skip(body.seat)
+    if answered:
+        labels = next((e.data.get("seat_labels", {}) for e in game.stream.snapshot() if e.type == "game.created"), {})
+        await game.stream.append(
+            "engine.message", {"text": f"{labels.get(body.seat, body.seat)}'s decision was skipped by the host"}
+        )
+    return JSONResponse({"skipped": answered})
 
 
 @router.delete("/api/games/{game_id}")

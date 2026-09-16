@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getCardByName, getDeck, useGameSocket } from "./api";
+import { getCardByName, getDeck, skipSeat, useGameSocket } from "./api";
 import { HandDock, latestBoard, NO_MARKS, Table, type CardLookups, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import { keywordsIn } from "./keywords";
@@ -199,6 +199,46 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
     }
     return [...new Set([...open].filter(([rid]) => !answered.has(rid)).map(([, s]) => s))];
   }, [events, humanSeats]);
+
+  // Who is being waited on, and since when (the first unanswered decision.waiting
+  // for that seat), so the table can tell "thinking" from "not here".
+  const waitingSince = useMemo(() => {
+    const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
+    const since = new Map<string, number>();
+    for (const e of events) {
+      if (e.type !== "decision.waiting" || !e.data.request_id || answered.has(String(e.data.request_id))) continue;
+      const s = String(e.data.seat);
+      if (!since.has(s)) since.set(s, e.ts * 1000);
+    }
+    return since;
+  }, [events]);
+  // A clock that ticks only while someone (me included) has been waiting a while.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!pending && waitingSince.size === 0) return;
+    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(t);
+  }, [pending, waitingSince.size]);
+  const IDLE_MS = 60_000;
+  const idleSeats = [...waitingSince].filter(([, t]) => now - t > IDLE_MS).map(([s]) => s);
+  const amHost = seat === "You";
+  // My own decision has sat for a while: nudge the phone and the tab title.
+  const pendingRequestId = pending?.request_id;
+  useEffect(() => {
+    if (!pendingRequestId) {
+      document.title = "Full Pod";
+      return;
+    }
+    const t = window.setTimeout(() => {
+      document.title = "Your turn — Full Pod";
+      try {
+        navigator.vibrate?.([120, 60, 120]);
+      } catch {
+        /* not on this device */
+      }
+    }, 45_000);
+    return () => window.clearTimeout(t);
+  }, [pendingRequestId]);
 
   useEffect(() => {
     setSelected(new Set());
@@ -755,6 +795,16 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
         {!pending && !status && !finished && (
           <div className="waiting-bar muted">
             {replaying ?? (spectator ? "Spectating" : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
+            {idleSeats.map((s) => (
+              <span key={s} className="idle-seat">
+                {" "}· {seatLabel(s)} is taking a while
+                {amHost && (
+                  <button className="link" title="Answer their decision with the safe default (pass / no blocks) so the table moves on" onClick={() => void skipSeat(gameId, s).catch(() => {})}>
+                    Skip
+                  </button>
+                )}
+              </span>
+            ))}
           </div>
         )}
       </div>

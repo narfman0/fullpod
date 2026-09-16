@@ -283,8 +283,12 @@ class MagicLinks:
         """Public face of the rate limiter (password sign-in shares it)."""
         return self._limited(key, limit, window)
 
-    def request(self, email: str, ip: str, public_url: str, allowlist: Allowlist) -> dict:
-        """Always returns ok (no account enumeration); side effects only for allowlisted mail."""
+    def request(
+        self, email: str, ip: str, public_url: str, allowlist: Allowlist, *, next_hash: str | None = None
+    ) -> dict:
+        """Always returns ok (no account enumeration); side effects only for
+        allowlisted mail. `next_hash` (e.g. "#t/ABC123") is where the link
+        lands after signing in — a table invite."""
         email = email.strip().lower()
         if not email or "@" not in email:
             return {"ok": True}
@@ -297,7 +301,13 @@ class MagicLinks:
         self.store.put(
             AUTH,
             f"token:{_h(raw)}",
-            {"email": email, "expires": time.time() + TOKEN_MINUTES * 60, "used": False, "created": time.time()},
+            {
+                "email": email,
+                "expires": time.time() + TOKEN_MINUTES * 60,
+                "used": False,
+                "created": time.time(),
+                **({"next": next_hash} if next_hash else {}),
+            },
         )
         link = f"{public_url.rstrip('/')}/auth/verify?token={raw}"
         self.sender.send(email, link)
@@ -319,6 +329,12 @@ class MagicLinks:
 
     def verify(self, raw: str) -> str | None:
         """Email for a valid token (burning it), else None."""
+        doc = self.verify_full(raw)
+        return doc["email"] if doc else None
+
+    def verify_full(self, raw: str) -> dict | None:
+        """The token's record for a valid token (burning it): email, and
+        `next` when the link was an invite to somewhere."""
         if not raw:
             return None
         key = f"token:{_h(raw)}"
@@ -326,7 +342,7 @@ class MagicLinks:
         if not doc or doc.get("used") or float(doc.get("expires", 0)) < time.time():
             return None
         self.store.put(AUTH, key, {**doc, "used": True, "used_at": time.time()})
-        return doc["email"]
+        return doc
 
 
 class AccessTokens:

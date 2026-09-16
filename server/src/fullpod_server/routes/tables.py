@@ -3,6 +3,7 @@ live table websocket (docs/multiplayer-pods.md)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import random
 
@@ -22,7 +23,7 @@ from fullpod_server.deps import (
     ws_services,
 )
 from fullpod_server.features import llm_enabled
-from fullpod_server.models import TableAI, TableCreate, TableJoin, TableReady, TableSeat, TableSize
+from fullpod_server.models import EmailIn, TableAI, TableCreate, TableJoin, TableReady, TableSeat, TableSize
 from fullpod_server.routes.decks import own_deck
 from fullpod_server.routes.games import person, resolve_ai_deck
 from fullpod_server.services import Services
@@ -163,6 +164,40 @@ async def table_remove_seat(code: str, seat_id: str, ident: Ident, svc: Svc) -> 
 @router.post("/api/tables/{code}/size")
 async def table_resize(code: str, body: TableSize, ident: Ident, svc: Svc) -> JSONResponse:
     return _view(_mutate(svc.tables.resize, _table_or_404(svc, code), person(ident), body.size or 2), ident)
+
+
+@router.post("/api/tables/{code}/watch")
+async def watch_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
+    """The code after the start: anyone signed in who has it may watch the
+    game read-only (hands stripped, no decisions). Returns the game to open."""
+    t = _table_or_404(svc, code)
+    if t.get("status") != "playing" or not t.get("game_id"):
+        raise HTTPException(409, "nothing to watch yet")
+    game = svc.registry.get(t["game_id"])
+    if game is None:
+        raise HTTPException(409, "that game is over")
+    if not any(s.get("person") == person(ident) for s in t["seats"]):
+        game.spectators.add(person(ident))
+    return JSONResponse({"game_id": t["game_id"]})
+
+
+@router.post("/api/tables/{code}/invite")
+async def invite_to_table(code: str, body: EmailIn, request: Request, ident: Ident, svc: Svc) -> JSONResponse:
+    """The host invites a friend by email: the address joins the allowlist
+    and gets a sign-in link that lands on this table — so a friend who
+    isn't in yet never needs the owner to open Admin."""
+    t = _table_or_404(svc, code)
+    if t["host"] != person(ident):
+        raise HTTPException(403, "only the host invites")
+    email = body.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(400, "enter a valid email")
+    svc.allowlist.add(email)
+    ip = request.client.host if request.client else "?"
+    out = await asyncio.to_thread(
+        svc.links.request, email, ip, public_url(request), svc.allowlist, next_hash=f"#t/{t['code']}"
+    )
+    return JSONResponse({"invited": email, **out})
 
 
 @router.post("/api/tables/{code}/start")

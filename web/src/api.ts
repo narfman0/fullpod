@@ -214,6 +214,11 @@ export async function createGame(config: Record<string, unknown> = {}): Promise<
   return (await post<{ game_id: string }>("/api/games", config)).game_id;
 }
 
+/** The host skips a present-but-idle seat's decision (safe default); the table is told. */
+export async function skipSeat(gameId: string, seat: string): Promise<{ skipped: string[] }> {
+  return post(`/api/games/${q(gameId)}/skip`, { seat });
+}
+
 /** Leave = stop: the server kills the AI pilot and engine processes for this game. */
 export async function abortGame(gameId: string): Promise<void> {
   await fetch(`/api/games/${gameId}`, { method: "DELETE" });
@@ -387,6 +392,10 @@ export const tables = {
   removeSeat: async (code: string, seat: string): Promise<TableView> => del(`/api/tables/${q(code)}/seats/${seat}`),
   resize: async (code: string, size: number): Promise<TableView> => post(`/api/tables/${q(code)}/size`, { size }),
   start: async (code: string): Promise<TableView & { game_id: string }> => post(`/api/tables/${q(code)}/start`),
+  /** Watch a started table's game read-only (anyone signed in with the code). */
+  watch: async (code: string): Promise<{ game_id: string }> => post(`/api/tables/${q(code)}/watch`),
+  /** Host only: allowlist an email and send it a sign-in link that lands on this table. */
+  invite: async (code: string, email: string): Promise<{ invited: string; sent?: string }> => post(`/api/tables/${q(code)}/invite`, { email }),
 };
 
 /** Live table view over the table websocket (falls back to polling if it closes). */
