@@ -37,6 +37,33 @@ is fixed; the game loss is an infra decision:
 - Longer term, seed-based save/resume (`docs/save-resume.md`) makes a
   restart survivable regardless of the policy.
 
+## Pause and resume a game (seed-based, route B)
+
+Investigated 2026-09-16 — design and findings in `docs/save-resume.md`
+("engine-side replay feeder"). Why it matters beyond restarts: pause a game
+and pick it up tomorrow, several games parked per person, and Fly's
+autostop becomes harmless. Phases, in order; each is a commit:
+
+1. **Seed every game and record provenance** — `gameSeed` in the table
+   command; `game.created` gets `seed`, `engine_pin`, deck hashes,
+   `overlapped` (another game ran on the engine meanwhile). No engine
+   change. Do this first regardless: it also makes bug reports replayable.
+2. **`ReplayFeeder` in the fork's `Mage.Server`** + `GameController.
+   replayResponse`, matching by short id + name (never option index — see
+   the experiment in the doc), with the per-decision divergence check; **bridge hold**
+   (`xmage.bridge.holdUntilGameSeq`). Prove it with a golden-style test:
+   scripted game, kill, resume from the log, identical export.
+3. **`POST /api/games/{id}/resume`** on the same game id and stream
+   (`game.resumed` event), refusing CPU-seat / overlapped / other-pin games
+   with a reason; setup spinner "Replaying N decisions…".
+4. **Park instead of abandon**: Leave and the solo grace period stop the
+   processes and keep the dir; History shows parked games with Resume.
+5. Later: game-scoped RNG in the engine so concurrent games are resumable
+   too (`docs/engine-fork.md` RNG note).
+
+Not resumable by this route, ever: games with an XMage CPU seat (its
+choices aren't query events and its search is time-bounded).
+
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what
@@ -419,8 +446,7 @@ mage-bench, which is already public and is where the reusable work is.
   (rollback) rebased once it lands.
 - Consider XMage as a pinned upstream tag + patch series instead of a
   vendored copy; refresh on each XMage release (~monthly).
-- Game-scoped RNG (prerequisite for seed-based save/resume,
-  `docs/save-resume.md`); then save/resume route B.
+- Game-scoped RNG — phase 5 of "Pause and resume a game" above.
 
 **Launch** (`docs/roadmap.md`, `docs/soft-launch-auth.md`) — parked until
 the testing days are done: prod deploy + secrets, machine size, domain,

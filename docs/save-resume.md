@@ -127,3 +127,120 @@ Recommendation stands (route B) with option 2 as its prerequisite. Undo
 (engine rollback, shipped 2026-09-15) covers the in-session "take that
 back" case; save/resume is now only about surviving restarts and pausing
 games across days.
+
+## Investigation (2026-09-16): what route B actually needs
+
+Prompted by "put the phone down → the game is gone" (a Fly autostop killed
+the engine; `game-runtime.md` Disconnect grace). Findings, against the code
+as pinned today:
+
+**Already there.**
+- **Per-game seed** exists upstream: `GameOptions.gameSeed` → `RandomUtil.
+  setSeed` at game init (`GameImpl.resolveGameSeed`), set through the
+  observer's table command (`"gameSeed": N`, warm path) — Full Pod does
+  **not** set it today (`players_config` carries no seed), so no game
+  played so far is resumable. Setting and recording it is step one.
+- **Every decision of every non-CPU seat is recorded** in the engine's own
+  log (`server_game_events.jsonl`, `ServerGameEventLogCollector`): the
+  query (type, message, choices) and the response — `uuid` responses as
+  the **short id + name**, plus boolean / string / integer / manaType. A
+  real game is ~250–520 decisions over 12–24 turns (measured on this box).
+- **Short ids are deterministic by construction**: `ShortIdRegistry`'s
+  documented invariant sorts by `(name, sequence)`, never by UUID, exactly
+  so that scripted games replay ("p14" means the same Mountain every run).
+  mage-bench's golden tests are seeded games driven by short-id scripts and
+  compared byte-for-byte — the reproducibility we need, already exercised.
+- **Unseeded randomness is absent from card code**: no `new Random()` /
+  `Math.random()` in `Mage.Sets`; in core only `TokenRepository` (token art)
+  and `JumpstartPoolGenerator`; in the server only session ids. The engine's
+  45 `UUID.randomUUID()` sites are object identities, not RNG draws — a
+  risk only where engine logic iterates a hash set of them with an
+  order-dependent outcome (see risks).
+- **Hooks for a feeder**: `GameController` fires `DataCollectorServices.
+  onPlayerQuery(game, event, seq)` for every question and has private
+  `sendDirectPlayer{UUID,String,Boolean,Integer,ManaType}(playerId, …)`
+  that answer for a player without a client session.
+
+**Not there, and not fixable by replay.**
+- **CPU seats** (XMage's own AI): their choices never go through a query
+  event, so they are not recorded, and `ComputerPlayer` simulations are
+  time-bounded, so they would not repeat anyway. Games with a CPU seat
+  ("Free practice") cannot be resumed by route B. LLM seats go through a
+  bridge, i.e. a `HumanPlayer`, and are recorded in full.
+- **The RNG is one static `Random` per JVM** (unchanged): two games
+  overlapping on the shared engine interleave draws. Sequential games (one
+  human, the normal case on the dev box) are fine; the server knows when
+  games overlapped and must mark those non-resumable, until a game-scoped
+  RNG lands (option 2 above).
+
+**Experiment (2026-09-16).** The fork's `bolt_on_stack` golden scenario
+(seeded, two bridges, ~30 scripted decisions by short id) run three times
+on this box: the three engine event logs (55 lines each) differ **only**
+in UUID-derived presentation — the order of `targets` lists in a query
+(`p1, p2` vs `p2, p1`; a hash set of random UUIDs) and the `[ae3]` log
+refs. Every decision, every response and every game action is identical.
+So the game *state* reproduces under seed + short-id script; what does
+not reproduce is anything keyed on a UUID or on a position in a list.
+Consequences for the design: replay must match by **short id + name**,
+never by option index (our own `decision.taken` ids like `idx:3` are
+positions in a list whose order varies run to run — the engine log's
+short ids are the replay key), and the divergence check must strip the
+`[abc]` refs from log text before comparing.
+
+### Design: engine-side replay feeder
+
+Answer recorded decisions *inside the engine*, not through the bridges:
+
+1. **Seed + provenance on every game** (Full Pod server): pass `gameSeed`
+   in the table command, record it in `game.created` with the engine pin,
+   the deck hashes and an `overlapped` flag. Also makes bug reports
+   reproducible. No engine change.
+2. **`ReplayFeeder` in `Mage.Server`** (fork): a table option
+   (`replayFrom: <path to the old server_game_events.jsonl>`) loads the
+   recorded decisions into per-player queues. On `onPlayerQuery` for player
+   P: pop P's next record, check it matches (same `query_type`; the recorded
+   short id resolves in this game's registry; recorded `game_action` text at
+   the same seq equals the live one with `[abc]` refs stripped) and answer via a new public
+   `GameController.replayResponse(playerId, response)`; on any mismatch,
+   stop and report **divergence** (the game is then not resumable exactly —
+   say so, don't play on silently). When the queues drain, emit
+   `replay_done` into the event log.
+3. **Bridge hold** (fork, small): `-Dxmage.bridge.holdUntilGameSeq=N` —
+   the bridge joins, sees queries, but treats nothing as actionable until
+   the game seq passes N (the last recorded decision). The LLM pilot polls
+   the bridge and simply sees "nothing pending" until then; the human
+   bridge likewise. No pilot changes.
+4. **Resume in Full Pod** (`POST /api/games/{id}/resume`): refuse when the
+   game has a CPU seat, overlapped another game, or was recorded on a
+   different engine pin; otherwise rotate the old engine log aside, start
+   observer + bridges + pilots exactly as a new game but with `replayFrom`
+   and the hold, keep the **same game id and event stream** (append a
+   `game.resumed` event; boards and decisions continue from there, so the
+   client, the log, undo and replay need nothing new), and show "Replaying
+   N decisions…" while the feeder runs — seconds at engine speed after the
+   usual process boot.
+5. **Park instead of abandon**: Leave stops the processes and keeps the
+   game dir (today it aborts); a solo game nobody has touched for the grace
+   period is parked the same way. History lists parked games with Resume.
+   Several parked games per person is then free, one running at a time.
+   This also makes Fly's autostop harmless: a parked game costs nothing and
+   survives a stop.
+
+Order: 1 now (cheap, and every game after it is a candidate), then a
+resume test in the fork's golden style (play N scripted decisions, kill
+the server, resume from the log, compare the export) before any product
+UI — that test is the determinism proof for long games, which the goldens
+only give for short ones.
+
+### Risks, honestly
+
+- **Hash-order determinism.** The one thing the goldens can't promise for
+  a 20-turn game: engine code that iterates `Set<UUID>`/`HashMap<UUID,…>`
+  where the order changes an outcome the player isn't asked about. The
+  feeder's per-decision divergence check turns this from a silent wrong
+  game into a refused resume; how often it fires is the number to measure
+  before promising "pause and come back" in the UI.
+- **Engine rebuilds** change card behaviour: resume across pins is refused
+  (strict) rather than attempted.
+- **Route A** (serialize the `Game`) stays the fallback for exactly the
+  games the feeder refuses; still brittle, still unproven upstream.
