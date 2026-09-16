@@ -124,6 +124,34 @@ their replays. History is public by default and can be made private.
   public / private / hidden); follow/unfollow idempotence.
 - Out of scope: comments, likes, notifications, public (signed-out) pages.
 
+## CI deploys: GitHub -> Fly from a release branch
+
+Goal: pushing to a `release` branch deploys `fullpod-dev`; main never
+auto-deploys (multiple agents commit there — main being green is CI's
+claim, deploying is the owner's). This is the common promotion shape:
+a single release branch fast-forwarded to a vetted SHA
+(`git push origin <sha>:release`); tags/Environments are more ceremony
+than a one-person repo needs. Deploys stay dev-only while "no prod
+deploy yet" holds.
+
+- Workflow `deploy-dev.yml`: `on: push: branches: [release]`; run the
+  same server+web checks as ci.yml (or gate on the SHA's ci.yml run via
+  `workflow_run`), then `superfly/flyctl-actions/setup-flyctl` +
+  `flyctl deploy -c fly.dev.toml --remote-only --ha=false`, then poll
+  `/healthz` like deploy.sh does.
+- Secret: `FLY_API_TOKEN` = a deploy token scoped to the app
+  (`fly tokens create deploy -a fullpod-dev`), not a personal token.
+- `concurrency: deploy-dev` with `cancel-in-progress: false` so two
+  promotions queue instead of racing the builder.
+- The engine pin makes any SHA reproducible (Dockerfile clones the fork
+  at `engine/mage-bench.pin`) — but the workflow should fail fast if the
+  pinned commit isn't on the fork (an unpushed pin is lost work).
+- `deploy.sh dev` stays for by-hand deploys; the workflow is the same
+  steps, so drift between them is a bug.
+- Prod, later: same workflow shape, explicit only (tag `v*` or a manual
+  `workflow_dispatch` with an Environment approval) — decide when the
+  "no prod deploy" decision lifts.
+
 ## Code health
 
 Landed 2026-09-15 (so it isn't proposed again): ruff lint + formatter
