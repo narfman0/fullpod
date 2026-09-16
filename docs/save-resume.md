@@ -330,3 +330,18 @@ stays "leave for good". The game header shows **Pause** only when the
 stream says the game is pausable (same rule as the server, read from
 `game.created` and the absence of `game.overlapped`/`game.resume_failed`)
 next to **Leave game**.
+
+## Phase 5 landed (2026-09-16): tables resume
+
+`GameRegistry.resume` rebuilds every human seat, not just the host's: each
+guest's decklist is `guest<N>.dck` in the game dir (written at creation),
+their name and person come from `game.created` (`seat_labels`,
+`seat_people`), their deck name from `seat.joined`. Seat order is the
+creation order, so the bridges are acquired in the same order and the
+engine's name-order mapping lands each recorded player on the same seat
+(`WarmPool._tag` is monotone and zero-padded for exactly this; bridges are
+handed out FIFO). The `table` read-only reason is gone; the abandon window
+parks any resumable game, table or solo. A guest can see and resume the
+paused game (`_history_visible` admits everyone in `seat_people`), and the
+table's join page still routes them to the same game id when it is running
+again. A missing guest deck refuses the resume with a plain message.

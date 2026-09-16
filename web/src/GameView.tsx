@@ -112,13 +112,12 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
     return { display, seats };
   }, [events]);
   // Pause (park to resume later) is offered only when the record says the
-  // game could be resumed: seeded, no XMage-AI seat, solo, never overlapped.
+  // game could be resumed: seeded, no XMage-AI seat, never overlapped.
   // Same rule as the server's (history.resume_state), read from the stream.
   const pausable = useMemo(() => {
     const created = events.find((e) => e.type === "game.created")?.data as Record<string, unknown> | undefined;
     if (!created || created.seed === null || created.seed === undefined) return false;
     if (((created.cpu_seats as string[] | undefined) ?? []).length) return false;
-    if (((created.human_seats as string[] | undefined) ?? ["You"]).length > 1) return false;
     return !events.some((e) => e.type === "game.overlapped" || e.type === "game.resume_failed" || e.type === "game.finished");
   }, [events]);
   // While a resume replays the record, say so where "waiting" would be.

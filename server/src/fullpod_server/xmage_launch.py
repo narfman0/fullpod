@@ -463,8 +463,12 @@ class WarmPool:
     # ---- spawning ----
 
     def _tag(self) -> str:
+        # Monotone and zero-padded: bridges are handed out FIFO, so within a
+        # role the name order is the acquisition order — the seat order. The
+        # engine's replay feeder maps a record's players to a resumed game's
+        # by name order (docs/save-resume.md), which is what makes that hold.
         self._n += 1
-        return f"{self._n:03d}-{os.urandom(2).hex()}"
+        return f"{self._n:04d}-{os.urandom(2).hex()}"
 
     def _next_port(self, kind: str) -> int:
         port = free_port(self._port_cursor[kind])

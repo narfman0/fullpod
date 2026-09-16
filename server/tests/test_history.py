@@ -129,6 +129,8 @@ def test_resume_state_covers_every_case(tmp_path: Path):
     assert resume_state({**seeded, "cpu_seats": ["AI-1"]}, False, "abc")["reason"] == "cpu_seat"
     assert resume_state({**seeded, "overlapped": True}, False, "abc")["reason"] == "overlapped"
     assert resume_state(seeded, False, "other-pin")["reason"] == "engine_changed"
+    # Tables resume too (phase 5): every human seat is rebuilt from the record.
+    assert resume_state({**seeded, "human_seats": ["You", "P2", "P3"]}, False, "abc")["resumable"]
     # An unknown running engine pin doesn't invent a mismatch.
     assert resume_state(seeded, False, None)["resumable"]
     for r in ("unseeded", "cpu_seat", "overlapped", "engine_changed"):

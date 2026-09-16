@@ -826,8 +826,13 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         )
 
     def _history_visible(game_id: str, ident: Identity) -> dict:
+        """A recorded game is visible to the owner, whoever created it, and
+        everyone who sat at it (a table's guests need their paused game)."""
         s = summarize_game(registry.data_dir / game_id)
-        if s is None or (not ident.is_owner and (s.get("owner") or OWNER_ID) != ident.user_id):
+        if s is None:
+            raise HTTPException(404, "unknown game")
+        mine = (s.get("owner") or OWNER_ID) == ident.user_id or ident.user_id in (s.get("seat_people") or {}).values()
+        if not ident.is_owner and not mine:
             raise HTTPException(404, "unknown game")
         return s
 

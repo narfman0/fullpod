@@ -31,7 +31,6 @@ RESUME_REASONS = {
     "cpu_seat": "Has an XMage-AI seat: its moves aren't recorded, so the game can't be recreated.",
     "overlapped": "Another game ran on the engine at the same time, so its shuffles can't be reproduced.",
     "engine_changed": "The engine was updated since this game was played — card behaviour may differ.",
-    "table": "Multiplayer tables can't be resumed yet.",
     "diverged": "A resume was tried and the game didn't replay the same way — it can be replayed, not continued.",
 }
 
@@ -50,8 +49,6 @@ def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
         reason = "cpu_seat"
     elif summary.get("diverged"):
         reason = "diverged"
-    elif len(summary.get("human_seats") or ["You"]) > 1:
-        reason = "table"
     elif summary.get("overlapped"):
         reason = "overlapped"
     elif engine_pin and summary.get("engine_pin") and summary["engine_pin"] != engine_pin:
@@ -153,6 +150,7 @@ def summarize_game(game_dir: Path) -> dict | None:
         "ttfd": ttfd,
         "errors": errors,
         "llm_errors": llm_errors,
+        "seat_people": created.get("seat_people") or {},
         "stuck": stuck,
     }
     _CACHE[path] = (key, summary)

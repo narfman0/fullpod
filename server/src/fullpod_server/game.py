@@ -264,19 +264,40 @@ class GameRegistry:
                 }
             )
         owner = created.get("owner")
-        host_person = (created.get("seat_people") or {}).get("You")
+        seat_people = created.get("seat_people") or {}
+        seat_labels = created.get("seat_labels") or {}
+        host_person = seat_people.get("You")
+        # Every human seat comes back (docs/save-resume.md phase 5): the
+        # guests' decklists are in the game dir (guest<N>.dck, written at
+        # creation), their names and people in game.created. Seat order is
+        # what it was, so the bridges are acquired in the same order and the
+        # engine's name-order mapping lands each record on the same seat.
+        guests = []
+        for seat in created.get("human_seats") or ["You"]:
+            if seat == "You":
+                continue
+            dck = game_dir / f"guest{seat[1:]}.dck"
+            assert dck.exists(), f"guest deck for seat {seat} is missing ({dck.name})"
+            guests.append(
+                {
+                    "person": seat_people.get(seat),
+                    "name": seat_labels.get(seat) or seat,
+                    "dck": dck.read_text(),
+                    "deck_name": (joined.get(seat) or {}).get("deck"),
+                }
+            )
         router = DecisionRouter(stream=stream)
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
-        game.seat_people_map = {"You": host_person}
-        game.human_seats = ["You"]
-        game.abandon_after = self.abandon_after_solo
+        game.seat_people_map = {"You": host_person, **{f"P{i}": g["person"] for i, g in enumerate(guests, start=2)}}
+        game.human_seats = list(game.seat_people_map)
+        game.abandon_after = self.abandon_after if guests else self.abandon_after_solo
         game.on_abandoned = lambda: self._abandon(game_id)
         resume_kw = dict(
             resume_from=record, resume_hold_seq=hold_seq, resume_seed=summary.get("seed"), resume_total=total
         )
         if self.driver_factory is not None:
             driver = self.driver_factory(
-                stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=[], **resume_kw
+                stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=guests, **resume_kw
             )  # type: ignore[operator]
         else:
             from fullpod_server.xmage_game import XMageGame
@@ -296,7 +317,7 @@ class GameRegistry:
                 player_name=(created.get("seat_labels") or {}).get("You"),
                 owner=owner,
                 host_person=host_person,
-                guests=[],
+                guests=guests,
                 pool=getattr(self.xmage_server, "pool", None),
                 **resume_kw,
             )
@@ -304,22 +325,26 @@ class GameRegistry:
         game.resume_total = total
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
         self.games[game_id] = game
-        log_event(logger, "game.resume", game_id=game_id, owner=owner, replaying=total, hold_seq=hold_seq)
+        log_event(
+            logger,
+            "game.resume",
+            game_id=game_id,
+            owner=owner,
+            humans=len(game.human_seats),
+            replaying=total,
+            hold_seq=hold_seq,
+        )
         return game
 
     def get(self, game_id: str) -> Game | None:
         return self.games.get(game_id)
 
     async def _abandon(self, game_id: str) -> None:
-        """Everyone has been gone for the abandon window: park a solo game
-        that can be resumed (it costs nothing parked); end anything else."""
-        game = self.games.get(game_id)
-        if game is not None and game.solo:
-            await self.pause(
-                game_id, reason="Paused — nobody came back", abort_reason="Abandoned — everyone left the table"
-            )
-        else:
-            await self.abort(game_id, reason="Abandoned — everyone left the table")
+        """Everyone has been gone for the abandon window: park the game if it
+        can be resumed (parked, it costs nothing); end it otherwise."""
+        await self.pause(
+            game_id, reason="Paused — nobody came back", abort_reason="Abandoned — everyone left the table"
+        )
 
     async def abort(self, game_id: str, reason: str = "Aborted by player") -> bool:
         """Stop a game: cancel its driver (which kills the per-game engine
