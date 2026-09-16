@@ -169,7 +169,7 @@ class GameRegistry:
         }
         game.human_seats = list(game.seat_people_map)
         game.abandon_after = self.abandon_after if len(game.human_seats) > 1 else self.abandon_after_solo
-        game.on_abandoned = lambda: self.abort(game_id, reason="Abandoned — everyone left the table")
+        game.on_abandoned = lambda: self._abandon(game_id)
 
         if self.driver_factory is not None:
             driver = self.driver_factory(
@@ -270,7 +270,7 @@ class GameRegistry:
         game.seat_people_map = {"You": host_person}
         game.human_seats = ["You"]
         game.abandon_after = self.abandon_after_solo
-        game.on_abandoned = lambda: self.abort(game_id, reason="Abandoned — everyone left the table")
+        game.on_abandoned = lambda: self._abandon(game_id)
         resume_kw = dict(
             resume_from=record, resume_hold_seq=hold_seq, resume_seed=summary.get("seed"), resume_total=total
         )
@@ -310,6 +310,17 @@ class GameRegistry:
     def get(self, game_id: str) -> Game | None:
         return self.games.get(game_id)
 
+    async def _abandon(self, game_id: str) -> None:
+        """Everyone has been gone for the abandon window: park a solo game
+        that can be resumed (it costs nothing parked); end anything else."""
+        game = self.games.get(game_id)
+        if game is not None and game.solo:
+            await self.pause(
+                game_id, reason="Paused — nobody came back", abort_reason="Abandoned — everyone left the table"
+            )
+        else:
+            await self.abort(game_id, reason="Abandoned — everyone left the table")
+
     async def abort(self, game_id: str, reason: str = "Aborted by player") -> bool:
         """Stop a game: cancel its driver (which kills the per-game engine
         processes) and close its stream with a game.finished event."""
@@ -321,6 +332,30 @@ class GameRegistry:
         if was_running:
             await game.stream.append("game.finished", {"result": reason, "aborted": True})
         return True
+
+    async def pause(self, game_id: str, reason: str = "Paused by player", abort_reason: str | None = None) -> dict:
+        """Park a running game (docs/save-resume.md): stop its processes and
+        keep its record, with no game.finished, so it is paused and — when its
+        provenance allows — resumable. A game that could never be resumed is
+        aborted instead (ended), because "paused forever" would be a lie.
+        Returns {"parked": bool, "why": text}."""
+        from fullpod_server.history import resume_state, summarize_game
+        from fullpod_server.xmage_launch import engine_pin
+
+        game = self.games.get(game_id)
+        if game is None:
+            return {"parked": False, "why": "unknown game"}
+        summary = summarize_game(self.data_dir / game_id) or {}
+        state = resume_state({**summary, "finished": False}, False, engine_pin())
+        if not state["resumable"]:
+            await self.abort(game_id, reason=abort_reason or f"Left — {state['why']}")
+            return {"parked": False, "why": state["why"]}
+        self.games.pop(game_id, None)
+        was_running = game.running
+        await game.shutdown()
+        if was_running:
+            await game.stream.append("game.parked", {"reason": reason})
+        return {"parked": True, "why": state["why"]}
 
     async def abort_all(self, reason: str) -> int:
         n = 0

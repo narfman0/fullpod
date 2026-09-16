@@ -372,3 +372,36 @@ def test_resume_rebuilds_the_game_on_its_own_stream(tmp_path, monkeypatch):
         _paused_game(tmp_path, "ok2")
         r = client.post("/api/games/ok2/resume")
         assert r.status_code == 409 and "another game is running" in r.json()["detail"]
+
+
+def test_pause_parks_a_resumable_game_and_leaves_one_that_is_not(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.game.engine_pin", lambda: "abc", raising=False)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        # The scripted driver's game.created has no seed → never resumable → pause = leave.
+        gid = client.post("/api/games", json={}).json()["game_id"]
+        r = client.post(f"/api/games/{gid}/pause").json()
+        assert r["parked"] is False and "seeded" in r["why"]
+        ev = client.get(f"/api/games/{gid}/events").json()["events"]
+        assert any(e["type"] == "game.finished" and e["data"].get("aborted") for e in ev)
+        assert client.get("/api/games").json()["games"][0]["resume"]["state"] == "ended"
+
+
+def test_pause_parks_when_the_record_is_resumable(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.xmage_launch.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "park1", decisions=2)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        assert client.post("/api/games/park1/resume").status_code == 200
+        r = client.post("/api/games/park1/pause").json()
+        assert r == {"game_id": "park1", "parked": True, "why": r["why"]} and "Paused" in r["why"]
+        ev = client.get("/api/games/park1/events").json()["events"]
+        assert ev[-1]["type"] == "game.parked" and not any(e["type"] == "game.finished" for e in ev)
+        row = {g["game_id"]: g for g in client.get("/api/games").json()["games"]}["park1"]
+        assert row["resume"] == {"state": "paused", "resumable": True, "reason": None, "why": row["resume"]["why"]}
+        assert (d / "events.jsonl").exists()

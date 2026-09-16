@@ -72,7 +72,7 @@ function prettyContext(ctx: string | undefined, youName: string | undefined): st
 // Kinds where the board itself is the control; everything else is buttons.
 const ON_BOARD = new Set(["priority", "attackers", "blockers", "target", "mana"]);
 
-export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: string; onExit: () => void }) {
+export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void> }) {
   const { events, connection, gone, sendDecision, sendStops, sendUndo, mySeat, humanSeats } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
@@ -110,6 +110,16 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
       Object.assign(seats, (e.data.seat_labels as Record<string, string> | undefined) ?? {});
     }
     return { display, seats };
+  }, [events]);
+  // Pause (park to resume later) is offered only when the record says the
+  // game could be resumed: seeded, no XMage-AI seat, solo, never overlapped.
+  // Same rule as the server's (history.resume_state), read from the stream.
+  const pausable = useMemo(() => {
+    const created = events.find((e) => e.type === "game.created")?.data as Record<string, unknown> | undefined;
+    if (!created || created.seed === null || created.seed === undefined) return false;
+    if (((created.cpu_seats as string[] | undefined) ?? []).length) return false;
+    if (((created.human_seats as string[] | undefined) ?? ["You"]).length > 1) return false;
+    return !events.some((e) => e.type === "game.overlapped" || e.type === "game.resume_failed" || e.type === "game.finished");
   }, [events]);
   // While a resume replays the record, say so where "waiting" would be.
   const replaying = useMemo(() => {
@@ -573,7 +583,12 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
     <div ref={rootRef} className={`game ${showLog ? "" : "log-hidden"}`} data-motion={motionOn ? "on" : "off"} style={{ "--card-scale": cardScale } as React.CSSProperties}>
       <header>
         <h1>Full Pod</h1>
-        <button className="link" onClick={onExit}>Leave game</button>
+        {pausable && onPause && (
+          <button className="link" title="Stop for now and pick this game up later from History — it costs nothing while paused" onClick={() => void onPause()}>
+            Pause
+          </button>
+        )}
+        <button className="link" title={pausable ? "Leave for good (ends the game)" : undefined} onClick={onExit}>Leave game</button>
         <button className="link" title="Something wrong? Attach the last events and the pending decision to a note for the host." onClick={() => promptReport(gameId, seat)}>
           Report
         </button>

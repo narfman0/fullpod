@@ -98,7 +98,7 @@ def summarize_game(game_dir: Path) -> dict | None:
                 continue
             t = ev.get("type")
             data = ev.get("data") or {}
-            if t == "game.created":
+            if t == "game.created" and created is None:  # a resume never re-creates; the first record is the one
                 created = data
                 started = ev.get("ts")
                 for p in data.get("players") or []:

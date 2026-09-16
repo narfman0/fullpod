@@ -107,14 +107,17 @@ note on the AI tab. The owner flips plans on the Admin page
 
 ## Lifecycle
 
-- `DELETE /api/games/{id}` aborts: cancels the driver, kills observer,
+- `POST /api/games/{id}/pause` parks a resumable game (Pause in the game
+  header); `DELETE /api/games/{id}` aborts: cancels the driver, kills observer,
   pilots and bridges (process groups). The client's Leave button calls it;
   app shutdown aborts all games; a dev restart refuses while
   `games_running > 0`.
 - **Disconnect grace** (`FULLPOD_DISCONNECT_GRACE_S`, 90 s): at a table a
   dropped seat's decisions get the safe default until it reconnects.
   **Solo games pause** instead (phones background the browser constantly)
-  and are freed after `FULLPOD_ABANDON_SOLO_S` (60 min). Caveat on Fly:
+  and after `FULLPOD_ABANDON_SOLO_S` (60 min) are **parked** if resumable
+  (`docs/save-resume.md`: processes stop, the record stays, History shows
+  Resume) or aborted if not. Caveat on Fly:
   a paused game holds no connection, and `auto_stop_machines = "stop"`
   with `min_machines_running = 0` stops the machine within minutes of
   zero traffic — the game dies with it (seen 2026-09-16: phone slept,

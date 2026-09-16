@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { abortGame, createGame, getMe, getStatus, logout, renameMe, resumeGame } from "./api";
+import { abortGame, createGame, getMe, getStatus, logout, pauseGame, renameMe, resumeGame } from "./api";
 import { Admin } from "./Admin";
 import { Login } from "./Login";
 import { PodTable } from "./PodTable";
@@ -135,6 +135,10 @@ export default function App() {
       <GameView
         gameId={view.gameId}
         deckId={view.deckId}
+        onPause={async () => {
+          await pauseGame(view.gameId);
+          setView({ screen: "lobby" });
+        }}
         onExit={() => {
           void abortGame(view.gameId);
           setView({ screen: "lobby" });

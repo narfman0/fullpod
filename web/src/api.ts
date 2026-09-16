@@ -137,6 +137,13 @@ export async function getStatus(): Promise<ServerStatus> {
   return jsonOrThrow(await fetch("/api/status"));
 }
 
+/** Pause = park a game to resume later (docs/save-resume.md). A game that
+ *  can't be resumed is left instead; the response says which and why. */
+export async function pauseGame(gameId: string): Promise<{ parked: boolean; why: string }> {
+  const r = await fetch(`/api/games/${encodeURIComponent(gameId)}/pause`, { method: "POST" });
+  return jsonOrThrow(r);
+}
+
 /** Resume a paused game (docs/save-resume.md): the server rebuilds it from
  *  its seed and record; the same game id keeps streaming. */
 export async function resumeGame(gameId: string): Promise<{ game_id: string; replaying: number }> {

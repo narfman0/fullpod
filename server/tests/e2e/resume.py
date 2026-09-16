@@ -46,7 +46,7 @@ def kill_engine_orphans():
             continue
         try:
             cwd = os.readlink(f"/proc/{pid}/cwd")
-            cmd = open(f"/proc/{pid}/cmdline", "rb").read()
+            cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
         except OSError:
             continue
         if b"java" in cmd and ("/workspace/fullpod/" in cwd or "/.fullpod/" in cwd):
@@ -75,7 +75,7 @@ async def main():
     S = Path(sys.argv[1])
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    log = open(S / "e2e-server-a.log", "wb")
+    log = open(S / "e2e-server-a.log", "wb")  # noqa: SIM115
     a = start_server(port, log)
     fp = FullPod(base, cookie=local_owner_cookie())
     await wait_healthy(fp, a)
@@ -98,7 +98,7 @@ async def main():
     print("last event before restart:", info_before["type"], info_before["seq"], flush=True)
     port2 = free_port()
     base2 = f"http://127.0.0.1:{port2}"
-    log2 = open(S / "e2e-server-b.log", "wb")
+    log2 = open(S / "e2e-server-b.log", "wb")  # noqa: SIM115
     b = start_server(port2, log2)
     fp2 = FullPod(base2, cookie=local_owner_cookie())
     await wait_healthy(fp2, b)

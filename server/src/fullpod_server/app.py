@@ -1065,6 +1065,16 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     def _may_touch(game, ident: Identity) -> bool:
         return ident.is_owner or game.owner in (None, ident.user_id) or _my_seat(game, ident) is not None
 
+    @app.post("/api/games/{game_id}/pause")
+    async def pause_game(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        """Pause = park (docs/save-resume.md): stop the processes, keep the
+        record, come back with Resume. A game that can't be resumed is left
+        (ended) instead; the response says which and why."""
+        game = registry.get(game_id)
+        if game is None or not _may_touch(game, ident):
+            raise HTTPException(404, "unknown game")
+        return JSONResponse({"game_id": game_id, **(await registry.pause(game_id))})
+
     @app.delete("/api/games/{game_id}")
     async def abort_game(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
         """Leave = stop: kills the AI pilot and engine processes for this game."""

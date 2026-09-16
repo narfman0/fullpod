@@ -314,3 +314,19 @@ the first 19 identical to the original — a resumed game is itself
 resumable. One lesson from the first attempt: live log lines are HTML and
 carry the new usernames; the divergence check normalises both the way the
 record does (Jsoup text, refs stripped, usernames mapped by name order).
+
+## Phase 4 landed (2026-09-16): pause instead of leave
+
+`POST /api/games/{id}/pause` (`GameRegistry.pause`) parks a running game:
+its processes stop, its record stays, and `game.parked` — no
+`game.finished` — puts it in the paused state; History offers Resume. A
+game whose provenance could never be resumed (unseeded, XMage-AI seat,
+table, overlapped) is left instead (ended) and the response says why:
+"paused forever" would be a lie. The solo abandon window now parks a
+resumable game instead of aborting it ("Paused — nobody came back"), so a
+phone put down for an hour costs nothing and loses nothing; a game that
+can't be resumed is still abandoned as before. `DELETE /api/games/{id}`
+stays "leave for good". The game header shows **Pause** only when the
+stream says the game is pausable (same rule as the server, read from
+`game.created` and the absence of `game.overlapped`/`game.resume_failed`)
+next to **Leave game**.

@@ -24,9 +24,14 @@ the JVM engine dies with it and the phone wakes into a fresh process that
 has never heard of the game. The client-side symptom (retrying forever)
 is fixed; the game loss is an infra decision:
 
-- **`min_machines_running = 1` on `fullpod-dev`** for the testing days —
-  simplest, the box just stays up; costs the idle hours. Recommended while
-  the point is to play games and find bugs.
+- **Now largely moot**: a resumable solo game survives an autostop —
+  after the restart History shows it paused with Resume (`docs/save-
+  resume.md`). What is still lost is the *running* session's live state
+  between the last recorded decision and the stop (nothing: decisions are
+  recorded as they happen) and the wait for the box to boot. Keep
+  `min_machines_running = 0` unless boot time itself becomes the complaint.
+- **`min_machines_running = 1` on `fullpod-dev`** — the box just stays up;
+  costs the idle hours.
 - **Keepalive through the proxy while games run**: the server holds one
   connection to its own public hostname whenever `games_running > 0`, so
   the proxy never sees zero traffic during a game and idle still costs $0.
@@ -47,10 +52,8 @@ autostop becomes harmless. Phases, in order; each is a commit:
 1. ~~Seed every game and record provenance~~ — landed 2026-09-16.
 2. ~~`ReplayFeederCollector` + bridge hold~~ — landed 2026-09-16 (fork).
 3. ~~`POST /api/games/{id}/resume`~~ — landed 2026-09-16.
-4. **Park instead of abandon**: Leave and the solo grace period stop the
-   processes and keep the dir; History shows parked games with Resume.
-   Today Leave aborts (`game.finished {aborted}` → ended) and a solo game
-   is abandoned after `FULLPOD_ABANDON_SOLO_S`; both should park.
+4. ~~Park instead of abandon~~ — landed 2026-09-16 (Pause button, solo
+   abandon parks when resumable).
 5. **Tables**: rebuild every human seat on resume (guest decks are in the
    dir; seat→person map is in `game.created`), then drop the `table`
    reason.
