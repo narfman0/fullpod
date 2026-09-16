@@ -81,6 +81,7 @@ def save_report(
         "id": rid,
         "ts": now,
         "game_id": game_id,
+        "links": report_links(game_id, seat, step or {}),
         "user_id": user_id,
         "reporter": reporter,
         "seat": seat,
@@ -104,6 +105,35 @@ def save_report(
     }
     _write(data_dir, rec)
     return rec
+
+
+def report_links(game_id: str | None, seat: str | None, step: dict) -> dict:
+    """Where to look, spelled out on the record so a consumer composes
+    nothing: the replay at the step (from the reporter's seat), the full
+    event stream, and the game dir holding the engine record a seed-based
+    resume feeds (docs/save-resume.md). Relative to the host."""
+    if not game_id:
+        return {}
+    at = step.get("event_seq")
+    q = "" if at is None else f"?at={at}" + (f"&pov={seat}" if seat else "")
+    return {
+        "replay": f"/#replay/{game_id}{q}",
+        "events": f"/api/games/{game_id}/events",
+        "game": f"/api/games/{game_id}",
+        "game_dir": f"<data_root>/{game_id}",
+        "engine_record": f"<data_root>/{game_id}/server_game_events.jsonl",
+    }
+
+
+def open_report_games(data_dir: Path) -> set[str]:
+    """Games an open report points at: their directories are what a
+    reproduction needs, so they are kept until the report closes."""
+    out: set[str] = set()
+    for f in _report_files(data_dir):
+        rec = _read(f)
+        if rec is not None and rec.get("game_id") and rec.get("state") not in ("fixed", "not_a_bug", "duplicate"):
+            out.add(str(rec["game_id"]))
+    return out
 
 
 def report_step(payload: dict) -> dict:

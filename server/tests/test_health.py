@@ -341,9 +341,16 @@ def test_report_problem_live_and_from_history(tmp_path, monkeypatch):
         assert full["events"][-1]["seq"] == req["seq"]  # the window ends at the reporter's step
         assert full["expected"] == "keep the hand" and full["console"] == ["TypeError: x is undefined"]
         assert full["provenance"]["created"]["players"] and "decks" in full["provenance"]
+        # Pointers a consumer follows without composing anything.
+        assert full["links"]["replay"] == f"/#replay/{gid}?at={req['seq']}&pov=You"
+        assert full["links"]["events"] == f"/api/games/{gid}/events" and full["links"]["engine_record"].endswith(
+            "server_game_events.jsonl"
+        )
         # Stored at the data root, not under the game: it outlives the game's logs.
         assert (tmp_path / "reports" / f"{rid}.json").exists()
         client.delete(f"/api/games/{gid}")
+        # The reported game's logs are the reproduction: no deleting them while the report is open.
+        assert client.delete(f"/api/games/{gid}/history").status_code == 409
         # From History (game no longer live): events come from disk, no pending decision.
         r = client.post("/api/reports", json={"game_id": gid, "note": "afterwards"})
         assert r.status_code == 200

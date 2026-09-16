@@ -56,7 +56,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/games/{id}` | `{game_id, live, status: running\|finished\|aborted\|interrupted, format, seats: [{seat, label, deck, human}], human_seats, my_seat, turn, last_seq, waiting_on, result, winner}` — live from memory, else from disk |
 | `GET /api/games/{id}/events?since=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk |
 | `DELETE /api/games/{id}` | leave = abort (kills the game's engine processes) |
-| `DELETE /api/games/{id}/history` | delete a finished game's directory |
+| `DELETE /api/games/{id}/history` | delete a finished game's directory; `409` while an open problem report points at it |
 | `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`) |
 | `GET /api/reports/mine` | your reports, newest first, with `state`, `latest_note` |
 | `GET /api/reports/{id}` | one report (yours, or any for the owner) |

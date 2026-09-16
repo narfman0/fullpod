@@ -1167,6 +1167,10 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         if registry.get(game_id) is not None:
             raise HTTPException(409, "game is still running — leave it first")
         _history_visible(game_id, ident)
+        # A reported game's directory is the reproduction (the full stream,
+        # the engine record); it stays until the report is closed.
+        if game_id in await asyncio.to_thread(rp.open_report_games, registry.data_dir):
+            raise HTTPException(409, "this game has an open problem report — its logs are kept until it is closed")
         return JSONResponse({"deleted": await asyncio.to_thread(delete_game_dir, registry.data_dir, game_id)})
 
     async def _resolve_ai_deck(spec: dict | None, *, rng: random.Random, cpu: bool) -> dict | None:

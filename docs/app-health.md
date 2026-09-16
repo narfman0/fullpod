@@ -161,8 +161,11 @@ event_seq?, request_id?, kind?, context?, console?}`. The server adds:
 the events window (50 events ending at `event_seq` when given — a report
 filed after the fact points at its moment — from memory for a live game,
 `events.jsonl` otherwise), the pending decisions with their seats,
-`step` (`health.report_step`: the client's position plus turn/phase
-parsed from the context) and `provenance` (`report_provenance`: the
+`step` (`reports.report_step`: the client's position plus turn/phase
+parsed from the context), `links` (`report_links`: the replay at the
+step from the reporter's seat, the full event stream, the game record,
+the game dir and its engine record — spelled out so a consumer composes
+nothing) and `provenance` (`report_provenance`: the
 `game.created` record — seed, engine pin, seats, deck hashes — the decks
 by seat, and the `.dck` lists the engine loaded, i.e. what a resume-based
 reproduction needs). No game → an idea with none of that. Only a
@@ -228,8 +231,15 @@ allowed one is logged as `report.state`.
 - `FULLPOD_REPORT_WEBHOOK`: POST `{report_id, state, game_id}` on every
   state change, best effort; off by default — one owner polls.
 
-Evidence the consumer already has: `GET /api/games/{id}/events`, the
-provenance on the report, `GET /api/cards?name=`, `/api/status.version`
+**A reported game's directory is the reproduction** — the full stream
+(every decision, to replay to the step) and `server_game_events.jsonl`
+(the engine record a seed-based resume feeds, `save-resume.md`); the
+report copies only a 50-event window and the decklists, not those (a
+three-pilot game's are 20 MB + 13 MB). So `DELETE /api/games/{id}/history`
+answers `409` while an open report points at the game
+(`reports.open_report_games`); once it is closed the logs are the
+reporter's to delete again. Evidence the consumer already has: the
+`links` on the report, `GET /api/games/{id}/events`, the provenance, `GET /api/cards?name=`, `/api/status.version`
 (is my fix on the box). What is not in the app, by design: triage,
 diagnosis, branches, deploys — the consumer's own repo and guardrails
 (budget per report, one run per transition, report text and events are
