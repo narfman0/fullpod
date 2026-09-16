@@ -1097,6 +1097,9 @@ class XMageGame:
         """Drive one human seat until the game ends; returns the final bridge result."""
         assert h.bridge is not None
         bridge = h.bridge
+        # A person decides what pays for a spell by tapping sources first (Crystal
+        # Vein's sacrifice, not the Forest); pilots keep the auto-tapper alone.
+        await bridge.call("offer_mana_sources", {"enabled": True})
         result = await bridge.call("pass_priority", {})
         if h.seat == HUMAN_SEAT:
             # Startup metric for the always-hot-engine work: created -> first decision.

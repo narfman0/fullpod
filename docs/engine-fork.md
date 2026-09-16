@@ -64,6 +64,17 @@ reproducible from the pin.
   pins it: full game, half game + concede, resume from the half's record
   with both bridges polling, decisions and log identical, an ability
   choice inside the recorded half.
+- Two-way `chooseUse` labels: `HumanPlayer` ships `trueText` /
+  `falseText` as `UI.left.btn.text` / `UI.right.btn.text` on the GAME_ASK
+  message; `ActionResult` carries them as `yes_text` / `no_text` and names
+  them in `respond_with`. Tireless Provisioner's Food / Treasure was a
+  bare Yes / No before (`board-ui.md`).
+- `offer_mana_sources` MCP tool: mana-only permanents in GAME_SELECT
+  choices (`action: "mana"`, `mana_abilities`) so a human seat can tap a
+  source itself before casting; sticky handler config like
+  `maxInteractionsPerTurn`, off for pilots. Golden
+  `test_golden_crystal_vein_manual_mana.py` (`board-ui.md` "Tap your own
+  mana first").
 - Cherry-picks, authorship kept — from ouhenio: per-blocker legal
   attackers (`can_block`), per-game RNG seed (`GameOptions.gameSeed`,
   also accepted by the observer's create-table command), observer fixes

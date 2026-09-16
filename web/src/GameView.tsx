@@ -5,6 +5,7 @@ import { CardSheet } from "./CardSheet";
 import { keywordsIn } from "./keywords";
 import { LogText, NamedText, NameLink, type MentionContext } from "./LogText";
 import { ManaText } from "./ManaText";
+import { ShortcutsSheet, useShortcuts, type ShortcutAction, type ShortcutState } from "./shortcuts";
 import { StackView } from "./StackView";
 import { SettingsSheet } from "./Settings";
 import { updateSettings, useMotionEnabled, useSettings } from "./settings";
@@ -83,6 +84,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   const { fullControl, cardScale, showLog } = useSettings();
   const motionOn = useMotionEnabled();
   const [showSettings, setShowSettings] = useState(false);
+  const [showKeys, setShowKeys] = useState(false);
   useEffect(() => {
     if (connection === "open") sendStops(fullControl);
   }, [connection, fullControl, sendStops]);
@@ -332,6 +334,11 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
     if (pending) for (const o of pending.options) if (o.ref?.card && visible.ids.has(o.ref.card)) m.set(o.ref.card, o);
     return m;
   }, [pending, visible]);
+  // Mana sources (ref kind "mana") are offered at every priority window so you
+  // can float mana before casting and decide what pays; they are tappable but
+  // never lit, and never count as "something to play".
+  const manaIds = useMemo(() => new Set([...refMap].filter(([, o]) => o.ref?.kind === "mana").map(([id]) => id)), [refMap]);
+  const playable = refMap.size - manaIds.size;
   const playerTargets = useMemo(() => {
     const m = new Map<string, DecisionOption>();
     if (pending && kind === "target")
@@ -439,7 +446,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
 
   const marks = useMemo<CardMarks>(() => {
     if (!onBoard) return highlight.size ? { ...NO_MARKS, highlight } : NO_MARKS;
-    const actionable = new Set(refMap.keys());
+    const actionable = new Set([...refMap.keys()].filter((id) => !manaIds.has(id)));
     if (kind === "blockers" && pendingBlocker) {
       // Only the attackers this blocker may legally block light up (when the
       // engine tells us); otherwise every incoming attacker, as before.
@@ -454,8 +461,9 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
       attacking,
       blocks,
       highlight,
+      mana: manaIds,
     };
-  }, [onBoard, kind, refMap, pendingBlocker, incoming, pending, selected, blocks, highlight]);
+  }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, pending, selected, blocks, highlight]);
 
   const handlers = useMemo(() => ({ onTap, onHold: (c: BoardCard) => setSheet(c) }), [onTap]);
 
@@ -510,7 +518,10 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
               {stackItems[0].owner ? ` (${stackItems[0].owner})` : ""} will resolve — respond or pass.
             </span>
           ) : (
-            <span>{refMap.size ? "Tap a glowing card to play it." : "Nothing to play."}</span>
+            <span>
+              {playable ? "Tap a glowing card to play it." : "Nothing to play."}
+              {manaIds.size > 0 && <span className="muted"> Tap a land first to choose what pays.</span>}
+            </span>
           ))}
         {kind === "attackers" && <span>Tap creatures to attack{selected.size ? ` · ${selected.size} chosen` : ""}.</span>}
         {kind === "blockers" && (
@@ -702,6 +713,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
 
       {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} board={board} onClose={() => setSheet(null)} />}
       {showSettings && <SettingsSheet inGame onClose={() => setShowSettings(false)} />}
+      {showKeys && <ShortcutsSheet onClose={() => setShowKeys(false)} />}
     </div>
   );
 }

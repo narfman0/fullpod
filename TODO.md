@@ -17,8 +17,9 @@ Open work only. What is built and why lives in `docs/` (index:
 
 ## Feedback queue: the app keeps reports; something else works them
 
-Prompted 2026-09-16 by the Tireless Provisioner report (below, under
-Client). The loop today: a friend describes the bug in chat → the owner
+Prompted 2026-09-16 by the Tireless Provisioner report (fixed the same
+day — `docs/board-ui.md` "Two-way questions keep their labels"). The loop
+today: a friend describes the bug in chat → the owner
 files it as a TODO → an agent works it → the owner may test → it ships. The
 owner is a relay in every step and the only step that needs them is the
 approval. "I would have to slow down to file a bug."
@@ -551,29 +552,12 @@ mage-bench, which is already public and is where the reusable work is.
   not before launch.
 
 **Client** (`docs/board-ui.md`)
-- **Bug (2026-09-16, reported by a friend): a card with two mana abilities
-  loses one of them.** Crystal Vein (`{T}: Add {C}` / `{T}, Sacrifice: Add
-  {C}{C}`) + Forest, casting Fellwar Stone (`{2}`): the player wants to sac
-  the Vein alone and keep the Forest up, and the app won't let them. Cause,
-  client: `refMap` (`GameView.tsx`) is keyed by card id, so two options
-  with the same `ref.card` collapse to the last one, and the loser is also
-  dropped from `looseOptions` (its card *is* in the map) — one ability is
-  unreachable, which breaks the "no legal choice is ever unreachable" rule
-  in `docs/board-ui.md`. Fix: when a card carries more than one option, a
-  tap opens a picker (the "ability picker as a tap-menu" follow-up below is
-  this, made a bug), or at minimum the extra options stay buttons. Same
-  shape affects any permanent with several activated abilities.
-  Second half, engine-side: letting the auto-tapper pay taps the Forest
-  first, *then* asks "1 from the Vein or sac for 2"; choosing sac after
-  the Forest is already tapped overpays — Forest tapped, Vein in the
-  graveyard, `{C}` wasted — and the player then couldn't cast their
-  commander (the cast prompt turned into a Twilight Mire colour choice —
-  reproduce, the report trails off there). Check whether the fork's
-  `ManaColorChooser` / XMage's payment order can offer the multi-ability
-  source before tapping the plain lands, and whether ↶ Undo was offered at
-  that point (it should be the escape hatch for exactly this). This is the
-  first report the feedback queue above would have carried with its
-  replay-at-step.
+- Auto-tapper order (from the Crystal Vein report, `docs/board-ui.md` "Tap
+  your own mana first"): tapping a source yourself is the fix that landed;
+  the automatic path still taps in battlefield order and asks a
+  multi-ability source only when it reaches it. Worth revisiting only if
+  the manual path isn't enough in play. The report trailed off at a
+  Twilight Mire colour prompt after the overpaid cast — not reproduced.
 - **Keyboard shortcuts** (2026-09-16): desktop play is all mouse. Space =
   the pass/primary answer (pass priority, "no" to a yes/no, declare the
   chosen attackers/blockers), Esc = cancel a target/mana choice, `1`–`9` =
@@ -583,21 +567,6 @@ mage-bench, which is already public and is where the reusable work is.
   Space must never answer a decision that arrived in the last ~300 ms (a
   held key or a double tap on the previous prompt would pass the new one).
   Replay: Space play/pause, ←/→ step.
-- **Bug (2026-09-16, reported by a friend):** Tireless Provisioner's
-  landfall ("create a Food token or a Treasure token") is offered as
-  **Yes / No**, where Yes = Food and No = Treasure. Not card-specific: XMage
-  asks this through `chooseUse(…, trueText="Food", falseText="Treasure")`,
-  `HumanPlayer.chooseUse` ships the labels as `UI.left.btn.text` /
-  `UI.right.btn.text` on the ASK message, the bridge's `buildAskChoices`
-  (`BridgePublishedQueryBuilder.java`) drops them, and `options_for`
-  (`bridge_protocol.py`) hardcodes `Yes`/`No` for every `boolean` result.
-  Fix: fork commit — boolean results carry `yes_text` / `no_text` when the
-  engine set them; server — `options_for` uses them as the labels (ids stay
-  `yes`/`no`, so pilots, replays and the golden fixtures are untouched);
-  client — the on-board pass button (`passOption.label`) must not show
-  "Treasure" as the pass. Same seam fixes every other two-way `chooseUse`
-  (modes, "which player", cost alternatives). Pilot prompt gets the labels
-  too — Haiku deciding "Yes" for Food is a guess today.
 - Continuous boards are stored whole in `events.jsonl` (every distinct
   board, ~2 KB lean at turn 3, more late); measure a full Haiku game and
   move to a delta encoding if replay downloads get heavy.

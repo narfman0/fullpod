@@ -303,12 +303,61 @@ rules for both so the three render sites can't drift.
 Not sent by the bridge, so not shown: **commander damage** (per-player,
 per-commander) — the obvious sibling and a fork change when it matters.
 
+## Tap your own mana first (2026-09-16)
+
+Reported by a friend: Crystal Vein (`{T}: Add {C}` / `{T}, Sacrifice: Add
+{C}{C}`) next to a Forest, casting a `{2}` artifact — they wanted to
+sacrifice the Vein and keep the Forest up, and there was no way to say so.
+The TODO's first diagnosis (two options with the same card collapsing in
+`refMap`) turned out not to be the path: no human game has ever received a
+`mana` decision. The bridge auto-taps every payment for humans (battlefield
+order, pool first), so the Vein's "1 or sacrifice for 2" ability question
+only arrived after the Forest was already tapped, and picking the
+sacrifice then overpaid.
+
+The fix is Arena's model: **tap your own sources before you cast, and the
+payment spends the floating mana first.**
+
+- Fork: the `offer_mana_sources` MCP tool (sticky per bridge, off by
+  default) adds permanents whose only plays are mana abilities to
+  `GAME_SELECT` choices as `action: "mana"` with their `mana_abilities`.
+  Choosing one sends the permanent; XMage activates the ability (asking
+  which when there are several — that prompt is a normal button panel) and
+  the mana floats. `pass_priority`'s playable check ignores them, so a seat
+  with this on is not stopped at every window for its lands. Pilots never
+  turn it on. Golden: `test_golden_crystal_vein_manual_mana.py`.
+- Server: `_human_loop` enables it per human seat; `options_for` labels
+  the choice "Crystal Vein (tap for mana)" with the abilities as `detail`,
+  ref kind `mana`; `is_empty_priority_window` treats a window whose only
+  choices are mana sources as empty, so smart stops are unchanged.
+- Client: mana refs are tappable but never glow (`CardMarks.mana`, class
+  `mana-source`) and don't count as "something to play"; the action bar
+  adds "Tap a land first to choose what pays." The seat head shows the
+  floating pool as mana glyphs (`mana_pool` on `BoardPlayer`) so a tapped
+  source is visibly banked rather than lost.
+
+Still open: the auto-tapper's order itself (a multi-ability source is
+still asked only when reached), and ↶ Undo remains the escape hatch after
+an overpaid cast.
+
+## Two-way questions keep their labels (2026-09-16)
+
+Tireless Provisioner's landfall ("create a Food or a Treasure") reached
+the board as Yes / No. XMage asks through `chooseUse(trueText, falseText)`
+and ships the labels as `UI.left.btn.text` / `UI.right.btn.text`; the
+bridge now publishes them as `yes_text` / `no_text` (and names them in
+`respond_with`, so Haiku sees them too), and `options_for` uses them as
+the button labels. Ids stay `yes` / `no`: pilots, replays and the golden
+fixtures are untouched. `confirm` is a button panel, never the on-board
+pass button, so a labelled answer can't be mistaken for "pass".
+
 ## Known gaps
 
 - Landscape phones put the ring on the top row; a true circle using the
   left/right edges would fit better.
 - Activated abilities on a permanent ask "play land or activate?" as a
-  button panel; a tap-menu on the card would be nicer.
+  button panel; a tap-menu on the card would be nicer (the same panel
+  picks between a source's mana abilities).
 - Control changes highlight the log line but don't toast.
 - Stack items don't yet glow their targets on the board.
 - Motion covers zone moves, attacks, life; damage landing on a creature

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CardImage } from "./CardImage";
 import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
+import { ManaText } from "./ManaText";
 import type { BoardCard, BoardPlayer, GameEvent } from "./types";
 import { useLongPress } from "./useLongPress";
 
@@ -30,9 +31,11 @@ export interface CardMarks {
   blocks: Map<string, string>;
   /** ids to glow because the user is hovering/holding a log mention */
   highlight: Set<string>;
+  /** ids you may tap for floating mana ahead of a cast — offered, never the point of the decision, so no glow */
+  mana: Set<string>;
 }
 
-export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(), attacking: new Set(), blocks: new Map(), highlight: new Set() };
+export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(), attacking: new Set(), blocks: new Map(), highlight: new Set(), mana: new Set() };
 
 export interface Handlers {
   onTap: (card: BoardCard) => void;
@@ -61,12 +64,14 @@ export function BoardCardView({
 }) {
   const id = card.id ?? "";
   const actionable = marks.actionable.has(id);
-  const press = useLongPress(actionable ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card));
+  const manaSource = !actionable && marks.mana.has(id);
+  const press = useLongPress(actionable || manaSource ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card));
   const cls = [
     "bcard",
     `bcard-${size}`,
     card.tapped ? "tapped" : "",
     actionable ? "actionable" : "",
+    manaSource ? "mana-source" : "",
     marks.selected.has(id) ? "selected" : "",
     marks.attacking.has(id) ? "attacking" : "",
     marks.blocks.has(id) ? "blocking" : "",
@@ -387,6 +392,7 @@ function SeatHeader({
   // seat: an opponent's are public and you play against them — poison most
   // of all, where 10 is lethal.
   const pcounters = counterList(p.counters);
+  const pool = floatingMana(p.mana_pool);
   return (
     <div className="seat-head" data-seat={p.name} onClick={targetable ? () => onTargetPlayer(p.name) : onFocus}>
       <div className="seat-line">
@@ -400,6 +406,11 @@ function SeatHeader({
             {playerCounterLabel(name)} {n}
           </span>
         ))}
+        {pool && (
+          <span className="pctr pctr-pool" title="Floating mana — spent by the next thing you cast, gone at the end of the step">
+            <ManaText text={pool} />
+          </span>
+        )}
         {p.is_active && <span className="turn-badge">turn</span>}
         {targetable && <span className="turn-badge target-badge">tap to target</span>}
       </div>
@@ -410,6 +421,12 @@ function SeatHeader({
       {onFocus && !focused && !targetable && <span className="seat-zoom" aria-hidden>⤢</span>}
     </div>
   );
+}
+
+/** "{C}{C}{G}" for a mana pool, in WUBRG order; "" when empty. */
+function floatingMana(pool: Record<string, number> | undefined): string {
+  if (!pool) return "";
+  return ["W", "U", "B", "R", "G", "C"].map((s) => `{${s}}`.repeat(pool[s] ?? 0)).join("");
 }
 
 /** Ring tiles are ~50 px thumbs capped at 12: rows there would be worse than

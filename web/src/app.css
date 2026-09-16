@@ -165,6 +165,12 @@ h1 { color: var(--accent); }
 .bcard.blocking { box-shadow: 0 0 0 3px var(--good); }
 @keyframes glow { 0%, 100% { box-shadow: 0 0 0 2px var(--accent), 0 0 10px 1px rgba(210,178,94,0.35); } 50% { box-shadow: 0 0 0 2px var(--accent-ink), 0 0 18px 4px rgba(210,178,94,0.7); } }
 .bcard.actionable:not(.selected):not(.attacking):not(.blocking) { animation: glow 1.6s ease-in-out infinite; }
+/* A mana source you may tap ahead of a cast: reachable, not advertised. */
+.bcard.mana-source { cursor: pointer; }
+.bcard.mana-source:hover { box-shadow: 0 0 0 2px var(--line); }
+.bcard.mana-source:active { transform: scale(0.96); }
+.pctr-pool { color: var(--accent-ink); border-color: var(--accent); }
+.pctr-pool .ms { width: 0.9em; height: 0.9em; vertical-align: -0.1em; }
 .player-strip.targetable { border-color: var(--accent); cursor: pointer; }
 .player-strip.targetable .player-info { animation: glow 1.6s ease-in-out infinite; border-radius: 8px; padding: 2px 6px; margin: -2px -6px 6px; }
 .target-badge { border-color: var(--accent-ink); }
@@ -263,6 +269,7 @@ h1 { color: var(--accent); }
   .game header button.link { white-space: nowrap; padding: 4px 6px; font-size: 0.82rem; min-height: 0; }
   .game header .conn { flex: none; }
   .log-toggle { display: inline-block; }
+  .keys-hint { display: none; }
   .table { padding: 12px; gap: 10px; }
   .log { border-left: none; border-top: 1px solid var(--line); max-height: 32vh; max-height: 32dvh; }
   .game.log-hidden .log { display: none; }

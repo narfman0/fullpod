@@ -205,6 +205,52 @@ def test_empty_priority_window_is_auto_passable():
     assert not is_empty_priority_window({**empty, "response_type": "select"})
     assert not is_empty_priority_window({**empty, "combat_phase": "declare_attackers"})
     assert not is_empty_priority_window({"action_type": "GAME_ASK", "response_type": "boolean", "message": "Mulligan?"})
+    # offer_mana_sources: lands alone are not a reason to stop; lands plus a spell are.
+    vein = {"index": 0, "id": "p1", "name": "Crystal Vein", "action": "mana", "mana_abilities": ["{T}: Add {C}."]}
+    assert is_empty_priority_window({**empty, "response_type": "select", "choices": [vein]})
+    assert not is_empty_priority_window(
+        {
+            **empty,
+            "response_type": "select",
+            "choices": [vein, {"index": 1, "id": "c2", "name": "Bolt", "action": "cast"}],
+        }
+    )
+
+
+def test_boolean_decision_uses_the_engines_labels():
+    # Tireless Provisioner: chooseUse("Food", "Treasure") — Yes/No would hide which is which.
+    result = {
+        "response_type": "boolean",
+        "message": "Create a Food or a Treasure?",
+        "yes_text": "Food",
+        "no_text": "Treasure",
+    }
+    assert [(o.id, o.label) for o in options_for(result)] == [("yes", "Food"), ("no", "Treasure")]
+    # One label alone is not a pair; keep the plain answers.
+    assert [o.label for o in options_for({"response_type": "boolean", "yes_text": "Food"})] == ["Yes", "No"]
+
+
+def test_mana_source_choice_is_a_tappable_permanent():
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "choices": [
+            {
+                "index": 0,
+                "id": "p1",
+                "name": "Crystal Vein",
+                "action": "mana",
+                "mana_abilities": ["{T}, Sacrifice Crystal Vein: Add {C}{C}.", "{T}: Add {C}."],
+            },
+            {"index": 1, "id": "c2", "name": "Fellwar Stone", "action": "cast", "mana_cost": "{2}"},
+        ],
+    }
+    opts = options_for(result)
+    assert opts[0].label == "Crystal Vein (tap for mana)"
+    assert opts[0].ref == {"card": "p1", "kind": "mana", "name": "Crystal Vein"}
+    assert opts[0].detail.splitlines() == ["{T}, Sacrifice Crystal Vein: Add {C}{C}.", "{T}: Add {C}."]
+    assert opts[1].label == "Fellwar Stone (cast · {2})"
+    assert decision_kind(result) == "priority"
 
 
 def test_blockers_round_trip_and_labels():

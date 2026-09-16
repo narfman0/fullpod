@@ -15,7 +15,8 @@ Option id encoding (round-tripped through the client untouched):
 
 Decision kinds (`decision_meta`): what interaction the client should offer.
   priority   choose a card to cast/play/activate, or pass  (tap the card)
-             — routine windows are auto-passed per STOPS_* unless full control
+             — routine windows are auto-passed per STOPS_* unless full control;
+             a mana source (ref kind "mana") taps for floating mana first
   attackers  multi-select your creatures                    (tap, then Attack)
   blockers   pair your creatures with incoming attackers    (tap blocker, tap attacker)
   target     pick one permanent/player/card                 (tap it)
@@ -74,9 +75,20 @@ def _choice_label(choice: dict) -> str:
                 text = text[: _ABILITY_TEXT_MAX - 1].rstrip() + "…"
             label = f"{label} — {text}"
     action = choice.get("action")
+    if action == "mana":
+        # offer_mana_sources: tapping a permanent for mana ahead of a cast, so
+        # the player decides what pays (Crystal Vein's sacrifice, not the Forest).
+        return f"{label} (tap for mana)"
     cost = choice.get("mana_cost")
     suffix = " · ".join(str(x) for x in (action, cost) if x)
     return f"{label} ({suffix})" if suffix else label
+
+
+def _choice_detail(choice: dict) -> str:
+    abilities = choice.get("mana_abilities")
+    if isinstance(abilities, list) and abilities:
+        return "\n".join(str(a) for a in abilities)
+    return ""
 
 
 def _choice_ref(choice: dict) -> dict | None:
@@ -205,13 +217,19 @@ def should_auto_pass(result: dict, human_user: str, full_control: bool = False) 
 
 def is_empty_priority_window(result: dict) -> bool:
     """A priority stop with nothing to do: the engine's "play instants and
-    activated abilities?" yes/no with no playable choices and no combat.
-    Passing is the only meaningful answer, so the driver answers it itself."""
+    activated abilities?" with no playable choices and no combat. Passing is
+    the only meaningful answer, so the driver answers it itself. Mana sources
+    (offer_mana_sources) don't count — floating mana with nothing to spend it
+    on is not a reason to stop."""
+    if result.get("action_type") != "GAME_SELECT" or result.get("combat_phase"):
+        return False
+    choices = result.get("choices") or []
+    if result.get("response_type") == "boolean":
+        return not choices
     return (
-        result.get("action_type") == "GAME_SELECT"
-        and result.get("response_type") == "boolean"
-        and not result.get("choices")
-        and not result.get("combat_phase")
+        result.get("response_type") == "select"
+        and bool(choices)
+        and all(isinstance(c, dict) and c.get("action") == "mana" for c in choices)
     )
 
 
@@ -221,6 +239,12 @@ def options_for(result: dict) -> list[DecisionOption]:
     options: list[DecisionOption] = []
 
     if response_type == "boolean":
+        # A two-way chooseUse ships the engine's button labels (Tireless
+        # Provisioner: Food / Treasure); the ids stay yes/no for pilots and replays.
+        yes_text = result.get("yes_text")
+        no_text = result.get("no_text")
+        if yes_text and no_text:
+            return [DecisionOption("yes", str(yes_text)), DecisionOption("no", str(no_text))]
         return [DecisionOption("yes", "Yes"), DecisionOption("no", "No")]
 
     if response_type == "amount":
@@ -236,7 +260,11 @@ def options_for(result: dict) -> list[DecisionOption]:
     for choice in result.get("choices") or []:
         if choice.get("choice_type") == "special" and choice.get("id") == "all":
             continue  # already offered as atk:all
-        options.append(DecisionOption(f"idx:{choice['index']}", _choice_label(choice), ref=_choice_ref(choice)))
+        options.append(
+            DecisionOption(
+                f"idx:{choice['index']}", _choice_label(choice), detail=_choice_detail(choice), ref=_choice_ref(choice)
+            )
+        )
 
     # Decline/pass is legal for priority windows, optional targets, blocks,
     # and "no attacks" — the bridge maps choice:"no" appropriately.

@@ -135,9 +135,11 @@ under the append lock, so nothing falls between the backlog and live.
 | `error` | `message`, `stuck?` | sometimes |
 | `game.finished` | `result`, `winner?`, `life_totals?`, `aborted?`, `source?` | |
 
-Option ids: `yes`/`no` (confirm; `no` also means pass / decline / no
+Option ids: `yes`/`no` (confirm — the labels are the engine's own when it
+set them, e.g. "Food" / "Treasure"; `no` also means pass / decline / no
 attacks / no blocks / keep the hand), `idx:N` (a choice from the engine's
-list), `atk:all` / `atk:p1,p2`, `blk:…`, `amt:N`, `__undo__:N`.
+list; ref kind `mana` = tap that permanent for floating mana before
+casting), `atk:all` / `atk:p1,p2`, `blk:…`, `amt:N`, `__undo__:N`.
 
 ## Transcript: host a table, seat a CPU, play to turn 3
 

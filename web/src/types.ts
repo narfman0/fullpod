@@ -262,6 +262,8 @@ export interface BoardPlayer {
   commanders?: (string | { name: string })[];
   /** Player-level counters: experience, poison, energy (bridge: player.getCounters). */
   counters?: Record<string, number>;
+  /** Floating mana by symbol (W U B R G C), present only while non-empty. */
+  mana_pool?: Record<string, number>;
 }
 
 export interface Features {
