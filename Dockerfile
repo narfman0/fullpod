@@ -107,6 +107,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xvfb fonts-dejavu-core libxext6 libxrender1 libxtst6 libxi6 libfreetype6 libfontconfig1 curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/fullpod
+# The pin next to the checkout: engine_pin() reads it (the slim stage has no
+# .git), and every game record and /api/status carry it — a resume needs it.
+COPY engine/mage-bench.pin /opt/fullpod/engine/mage-bench.pin
 COPY --from=engine-slim /opt/fullpod/engine/mage-bench /opt/fullpod/engine/mage-bench
 COPY --from=engine-slim /opt/m2 /opt/m2
 # Python: the pilot harness venv (engine/mage-bench/.venv) and the server venv.

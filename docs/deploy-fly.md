@@ -345,3 +345,9 @@ returns `version: {sha, engine_pin}` ("dev" for a checkout), and the Admin
 Health panel's "Now" heading shows both. This is what the feedback queue's
 consumer needs to tell whether its fix is deployed, and what makes a
 promotion checkable from outside: `curl -s https://fullpod-dev.fly.dev/api/status | jq .version`.
+
+The first stamped deploy answered `engine_pin: "unknown"`: the final image
+copied the slim engine checkout (no `.git`) but never `engine/mage-bench.pin`,
+so every game recorded on Fly since the pin existed carried `unknown` — the
+value a resume compares against. The pin is now copied next to the checkout.
+Exactly the class of drift the stamp is for.
