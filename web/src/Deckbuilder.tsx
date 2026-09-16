@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getDeck, getPrintings, parseDeckText, saveDeck, searchCards } from "./api";
+import { getCardByName, getDeck, getPrintings, parseDeckText, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
 import { ManaText } from "./ManaText";
 import type { BracketEstimate, Card, Deck, DeckCard, Printing } from "./types";
@@ -13,6 +13,18 @@ function useDebounced<T>(value: T, ms: number): T {
     return () => clearTimeout(t);
   }, [value, ms]);
   return v;
+}
+
+/** Card info for deck lines, keyed by the name the deck line uses. Exact lookup,
+ * never search: the top search hit for "Sol Ring" is "Ring Out", and keying the
+ * result by the card that came back leaves the line with no type (so it lands in
+ * "Other"), no art, and no mana value. Names the index can't resolve are dropped
+ * — `validation.unresolved` already flags those. */
+async function infoByDeckName(names: string[]): Promise<[string, Card][]> {
+  const found = await Promise.all(
+    names.slice(0, 400).map((n) => getCardByName(n).then((c) => [n, c] as [string, Card]).catch(() => null)),
+  );
+  return found.filter((e): e is [string, Card] => e !== null);
 }
 
 function groupByType(cards: Map<string, Card>, main: DeckCard[]) {
@@ -83,10 +95,7 @@ export function Deckbuilder({
       setUnsupported(new Set(d.validation?.unsupported ?? []));
       setUnknownNames(new Set(d.validation?.unresolved ?? []));
       const names = [...d.mainboard.map((c) => c.name), ...d.commanders];
-      const info = new Map<string, Card>();
-      const found = await Promise.all(names.slice(0, 400).map((n) => searchCards(n).then((r) => r[0]).catch(() => null)));
-      found.forEach((c) => c && info.set(c.name, c));
-      setCardInfo(info);
+      setCardInfo(new Map(await infoByDeckName(names)));
     });
   }, [deckId]);
 
@@ -150,10 +159,10 @@ export function Deckbuilder({
       setMain(merged);
       setCommanders(parsed.commanders);
       const names = [...merged.map((c) => c.name), ...parsed.commanders].filter((n) => !cardInfo.has(n));
-      const found = await Promise.all(names.slice(0, 400).map((n) => searchCards(n).then((r) => r.find((c) => c.name.toLowerCase() === n.toLowerCase()) ?? r[0]).catch(() => null)));
+      const found = await infoByDeckName(names);
       setCardInfo((m) => {
         const next = new Map(m);
-        found.forEach((c) => c && next.set(c.name, c));
+        for (const [n, c] of found) next.set(n, c);
         return next;
       });
       if (parsed.unknown.length) setBulk({ ...bulk, busy: false, unknown: parsed.unknown });
