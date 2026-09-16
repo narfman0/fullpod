@@ -551,6 +551,29 @@ mage-bench, which is already public and is where the reusable work is.
   not before launch.
 
 **Client** (`docs/board-ui.md`)
+- **Bug (2026-09-16, reported by a friend): a card with two mana abilities
+  loses one of them.** Crystal Vein (`{T}: Add {C}` / `{T}, Sacrifice: Add
+  {C}{C}`) + Forest, casting Fellwar Stone (`{2}`): the player wants to sac
+  the Vein alone and keep the Forest up, and the app won't let them. Cause,
+  client: `refMap` (`GameView.tsx`) is keyed by card id, so two options
+  with the same `ref.card` collapse to the last one, and the loser is also
+  dropped from `looseOptions` (its card *is* in the map) — one ability is
+  unreachable, which breaks the "no legal choice is ever unreachable" rule
+  in `docs/board-ui.md`. Fix: when a card carries more than one option, a
+  tap opens a picker (the "ability picker as a tap-menu" follow-up below is
+  this, made a bug), or at minimum the extra options stay buttons. Same
+  shape affects any permanent with several activated abilities.
+  Second half, engine-side: letting the auto-tapper pay taps the Forest
+  first, *then* asks "1 from the Vein or sac for 2"; choosing sac after
+  the Forest is already tapped overpays — Forest tapped, Vein in the
+  graveyard, `{C}` wasted — and the player then couldn't cast their
+  commander (the cast prompt turned into a Twilight Mire colour choice —
+  reproduce, the report trails off there). Check whether the fork's
+  `ManaColorChooser` / XMage's payment order can offer the multi-ability
+  source before tapping the plain lands, and whether ↶ Undo was offered at
+  that point (it should be the escape hatch for exactly this). This is the
+  first report the feedback queue above would have carried with its
+  replay-at-step.
 - **Keyboard shortcuts** (2026-09-16): desktop play is all mouse. Space =
   the pass/primary answer (pass priority, "no" to a yes/no, declare the
   chosen attackers/blockers), Esc = cancel a target/mana choice, `1`–`9` =
