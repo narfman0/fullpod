@@ -72,6 +72,7 @@ from fullpod_server.history import (
     TURN_RE,
     delete_game_dir,
     list_games,
+    resume_state,
     spend_by_game,
     summarize_game,
 )
@@ -82,6 +83,7 @@ from fullpod_server.printings import PrintingsCache, resolve_printing_images
 from fullpod_server.sweep import sweep_orphans
 from fullpod_server.tables import TableStore, public_view
 from fullpod_server.usage import ledger
+from fullpod_server.xmage_launch import engine_pin
 
 logger = logging.getLogger(__name__)
 # The daily digest goes out at this UTC hour; "" disables it.
@@ -818,7 +820,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         return JSONResponse(
             {
                 "games": await asyncio.to_thread(
-                    list_games, registry.data_dir, max(1, min(limit, 100)), live, owner, spend
+                    list_games, registry.data_dir, max(1, min(limit, 100)), live, owner, spend, engine_pin()
                 )
             }
         )
@@ -879,6 +881,11 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                     "status": "running"
                     if game.running
                     else ("aborted" if (finished or {}).get("aborted") else "finished"),
+                    "resume": resume_state(
+                        {"finished": finished is not None, "aborted": bool((finished or {}).get("aborted"))},
+                        game.running,
+                        engine_pin(),
+                    ),
                     "format": created.get("format"),
                     "seats": [
                         {"seat": s, "label": labels.get(s, s), "deck": decks.get(s), "human": s in game.human_seats}
@@ -905,7 +912,8 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             {
                 "game_id": game_id,
                 "live": False,
-                "status": "aborted" if s["aborted"] else ("finished" if s["finished"] else "interrupted"),
+                "status": "aborted" if s["aborted"] else ("finished" if s["finished"] else "paused"),
+                "resume": resume_state(s, False, engine_pin()),
                 "format": s.get("format"),
                 "seats": [{**seat, "human": seat["seat"] in humans} for seat in s["seats"]],
                 "human_seats": humans,

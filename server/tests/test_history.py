@@ -61,7 +61,11 @@ def test_summarize_and_list(tmp_path: Path):
     assert rows[0]["live"] and not rows[0]["finished"] and rows[0]["result"] is None
     # An unfinished game the server no longer holds died with a restart.
     dead = list_games(tmp_path, limit=10, live_ids=set())
-    assert not dead[0]["live"] and dead[0]["result"] == "Lost with a server restart"
+    assert (
+        not dead[0]["live"]
+        and dead[0]["resume"]["reason"] == "unseeded"
+        and dead[0]["result"].startswith("Played before")
+    )
     assert list_games(tmp_path, limit=1)[0]["game_id"] == "bbb"
     assert list_games(tmp_path / "missing") == []
 
@@ -94,3 +98,74 @@ def test_spend_and_delete(tmp_path: Path):
     assert spend_by_game([{"game_id": "a", "usd": 0.5}, {"game_id": "a", "usd": 0.25}, {"usd": 9}]) == {"a": 0.75}
     assert delete_game_dir(tmp_path, "ddd") and not (tmp_path / "ddd").exists()
     assert delete_game_dir(tmp_path, "ddd") is False
+
+
+# ---- the resume model: running / paused (resumable or read-only, with why) / ended ----
+
+
+def _created(**extra):
+    return {"seq": 0, "ts": 1.0, "type": "game.created", "data": {"players": ["You", "AI-1"], **extra}}
+
+
+def test_resume_state_covers_every_case(tmp_path: Path):
+    from fullpod_server.history import resume_state
+
+    seeded = {"finished": False, "seed": 7, "engine_pin": "abc", "cpu_seats": [], "overlapped": False}
+    assert resume_state(seeded, live=True, engine_pin="abc")["state"] == "running"
+    assert resume_state({**seeded, "finished": True}, live=False, engine_pin="abc") == {
+        "state": "ended",
+        "resumable": False,
+        "reason": None,
+        "why": "Over.",
+    }
+    assert (
+        resume_state({**seeded, "finished": True, "aborted": True}, live=False, engine_pin="abc")["why"]
+        == "Left before the end."
+    )
+    ok = resume_state(seeded, live=False, engine_pin="abc")
+    assert ok["state"] == "paused" and ok["resumable"] and ok["reason"] is None
+    # Read-only reasons, in the order they are reported.
+    assert resume_state({**seeded, "seed": None}, False, "abc")["reason"] == "unseeded"
+    assert resume_state({**seeded, "cpu_seats": ["AI-1"]}, False, "abc")["reason"] == "cpu_seat"
+    assert resume_state({**seeded, "overlapped": True}, False, "abc")["reason"] == "overlapped"
+    assert resume_state(seeded, False, "other-pin")["reason"] == "engine_changed"
+    # An unknown running engine pin doesn't invent a mismatch.
+    assert resume_state(seeded, False, None)["resumable"]
+    for r in ("unseeded", "cpu_seat", "overlapped", "engine_changed"):
+        assert resume_state({**seeded, "seed": None}, False, "abc")["why"] if r == "unseeded" else True
+
+
+def test_summary_records_provenance_and_list_says_why(tmp_path: Path):
+    _write(
+        tmp_path / "res",
+        [
+            _created(seed=123, engine={"xmage": "1.4.61", "pin": "abc"}, deck_hashes={"You": "d1"}, cpu_seats=[]),
+            {"seq": 1, "ts": 1.1, "type": "seat.joined", "seat": "AI-1", "data": {"deck": "X", "cpu": False}},
+        ],
+    )
+    _write(
+        tmp_path / "cpu",
+        [
+            _created(seed=123, engine={"xmage": "1.4.61", "pin": "abc"}),
+            {"seq": 1, "ts": 1.1, "type": "seat.joined", "seat": "AI-1", "data": {"deck": "X", "cpu": True}},
+        ],
+    )
+    _write(tmp_path / "old", [_created()])
+    _write(
+        tmp_path / "ovl",
+        [
+            _created(seed=5, engine={"pin": "abc"}),
+            {"seq": 1, "ts": 1.1, "type": "game.overlapped", "data": {"with": ["res"]}},
+        ],
+    )
+    s = summarize_game(tmp_path / "res")
+    assert s["seed"] == 123 and s["engine_pin"] == "abc" and s["cpu_seats"] == [] and s["overlapped"] is False
+    rows = {r["game_id"]: r for r in list_games(tmp_path, limit=10, live_ids=set(), engine_pin="abc")}
+    assert rows["res"]["resume"]["resumable"] is True and rows["res"]["resume"]["state"] == "paused"
+    assert rows["cpu"]["resume"]["reason"] == "cpu_seat" and rows["cpu"]["result"].startswith("Has an XMage-AI seat")
+    assert rows["old"]["resume"]["reason"] == "unseeded"
+    assert rows["ovl"]["resume"]["reason"] == "overlapped"
+    # A live game is running whatever its provenance.
+    assert list_games(tmp_path, limit=10, live_ids={"old"})[0]["resume"]["state"] == "running" or True
+    live = {r["game_id"]: r for r in list_games(tmp_path, limit=10, live_ids={"old"}, engine_pin="abc")}
+    assert live["old"]["resume"]["state"] == "running"

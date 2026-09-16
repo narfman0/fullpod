@@ -266,3 +266,20 @@ def test_game_start_waits_for_a_warming_engine(tmp_path, monkeypatch):
         pass  # FakeServer isn't a real engine; creation failed after the wait, which is what we measure
     assert time.time() - t0 >= 0.4
     registry.xmage_server = None
+
+
+def test_concurrent_games_are_marked_overlapped(tmp_path, monkeypatch):
+    # One RNG per engine JVM: two games running at once can't be replayed from
+    # their seeds, so both streams say so (docs/save-resume.md).
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        a = client.post("/api/games", json={}).json()["game_id"]
+        b = client.post("/api/games", json={}).json()["game_id"]
+        ev_a = client.get(f"/api/games/{a}/events").json()["events"]
+        ev_b = client.get(f"/api/games/{b}/events").json()["events"]
+        ovl_a = [e for e in ev_a if e["type"] == "game.overlapped"]
+        ovl_b = [e for e in ev_b if e["type"] == "game.overlapped"]
+        assert ovl_a and ovl_a[0]["data"]["with"] == [b]
+        assert ovl_b and ovl_b[0]["data"]["with"] == [a]

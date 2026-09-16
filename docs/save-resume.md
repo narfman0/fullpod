@@ -244,3 +244,20 @@ only give for short ones.
   (strict) rather than attempted.
 - **Route A** (serialize the `Game`) stays the fallback for exactly the
   games the feeder refuses; still brittle, still unproven upstream.
+
+## Phase 1 landed (2026-09-16): seed, provenance, and the resume model
+
+Every game created through the warm observer is seeded (`gameSeed` in the
+table command; a cold-spawned observer can't take one, and the record then
+says `seed: null`). `game.created` carries `seed`, `engine` (`xmage`
+version + fork `pin`), `deck_hashes` per seat (sha256 of the `.dck` the
+engine loaded) and `cpu_seats`; `GameRegistry.create` appends
+`game.overlapped` to every stream involved when games run concurrently.
+
+`history.resume_state` puts every game in exactly one state — **running**,
+**paused** (resumable, or read-only with a reason), **ended** — and
+`GET /api/games` / `GET /api/games/{id}` carry it as `resume: {state,
+resumable, reason, why}`. Read-only reasons, in reporting order:
+`unseeded`, `cpu_seat`, `overlapped`, `engine_changed`; each has a
+one-line explanation the lobby shows under the game. Product limits are
+therefore part of the record, not a surprise at resume time.

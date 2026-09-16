@@ -151,6 +151,16 @@ export interface GameSummary {
   usd?: number;
   duration?: number | null;
   owner?: string | null;
+  /** The resume model (server: history.resume_state): every game is running,
+   *  paused (resumable, or read-only with a reason) or ended. */
+  resume?: ResumeState;
+}
+
+export interface ResumeState {
+  state: "running" | "paused" | "ended";
+  resumable: boolean;
+  reason: "unseeded" | "cpu_seat" | "overlapped" | "engine_changed" | null;
+  why: string;
 }
 
 export interface BracketEstimate {

@@ -19,6 +19,47 @@ LLM_ERROR_RE = re.compile(r"LLM error|gave up|switched to autopilot")
 _CACHE: dict[Path, tuple[tuple[int, float], dict]] = {}
 
 
+# ---- the resume model (docs/save-resume.md) ----
+# Every game is in exactly one state: running (a process holds it), ended
+# (game.finished, won/lost/left), or paused (nothing holds it, it never
+# finished). A paused game is resumable only if what a resume must reproduce
+# was recorded and is reproducible; otherwise it is read-only — replayable,
+# never playable again — and the reason is part of the model so the lobby
+# can say it.
+RESUME_REASONS = {
+    "unseeded": "Played before games were seeded — it can be replayed, not resumed.",
+    "cpu_seat": "Has an XMage-AI seat: its moves aren't recorded, so the game can't be recreated.",
+    "overlapped": "Another game ran on the engine at the same time, so its shuffles can't be reproduced.",
+    "engine_changed": "The engine was updated since this game was played — card behaviour may differ.",
+}
+
+
+def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
+    """{"state": running|paused|ended, "resumable": bool, "reason": code|None, "why": text}."""
+    if live:
+        return {"state": "running", "resumable": False, "reason": None, "why": "In progress."}
+    if summary.get("finished"):
+        why = "Left before the end." if summary.get("aborted") else "Over."
+        return {"state": "ended", "resumable": False, "reason": None, "why": why}
+    reason = None
+    if summary.get("seed") is None:
+        reason = "unseeded"
+    elif summary.get("cpu_seats"):
+        reason = "cpu_seat"
+    elif summary.get("overlapped"):
+        reason = "overlapped"
+    elif engine_pin and summary.get("engine_pin") and summary["engine_pin"] != engine_pin:
+        reason = "engine_changed"
+    if reason:
+        return {"state": "paused", "resumable": False, "reason": reason, "why": RESUME_REASONS[reason]}
+    return {
+        "state": "paused",
+        "resumable": True,
+        "reason": None,
+        "why": "Paused — resume picks up exactly where it stopped.",
+    }
+
+
 def summarize_game(game_dir: Path) -> dict | None:
     """One lobby row for a game directory, or None if it never got a game.created."""
     path = game_dir / "events.jsonl"
@@ -40,6 +81,8 @@ def summarize_game(game_dir: Path) -> dict | None:
     ttfd: float | None = None  # "Table ready in Ns": created -> first decision
     errors = llm_errors = 0
     stuck = False
+    overlapped = False
+    cpu_seats: list[str] = []
     with path.open(encoding="utf-8") as fh:
         for line in fh:
             try:
@@ -56,6 +99,10 @@ def summarize_game(game_dir: Path) -> dict | None:
             elif t == "seat.joined":
                 seat = ev.get("seat") or ""
                 seats.setdefault(seat, {"seat": seat, "label": seat, "deck": None})["deck"] = data.get("deck")
+                if data.get("cpu"):
+                    cpu_seats.append(seat)
+            elif t == "game.overlapped":
+                overlapped = True
             elif t == "engine.message":
                 m = TURN_RE.match(str(data.get("text", "")))
                 if m:
@@ -86,6 +133,11 @@ def summarize_game(game_dir: Path) -> dict | None:
         "aborted": bool(finished and finished.get("aborted")),
         "result": (finished or {}).get("result"),
         "winner": (finished or {}).get("winner"),
+        # Provenance for resume (docs/save-resume.md).
+        "seed": created.get("seed"),
+        "engine_pin": (created.get("engine") or {}).get("pin"),
+        "cpu_seats": sorted(set(cpu_seats) | set(created.get("cpu_seats") or [])),
+        "overlapped": overlapped,
         # Health (docs/app-health.md): the lobby ignores these.
         "ttfd": ttfd,
         "errors": errors,
@@ -111,10 +163,12 @@ def list_games(
     live_ids: set[str] | None = None,
     owner: str | None = None,
     spend: dict[str, float] | None = None,
+    engine_pin: str | None = None,
 ) -> list[dict]:
     """Newest first. `live_ids` marks games the server still holds in memory;
-    an unfinished game that is not live died with a previous server process.
-    `spend` (game_id -> USD, from the usage ledger) adds a `usd` per row."""
+    an unfinished game that is not live is paused (resumable or read-only —
+    `resume` says which and why). `spend` (game_id -> USD, from the usage
+    ledger) adds a `usd` per row; `engine_pin` is the running engine's."""
     if not data_dir.exists():
         return []
     dirs = sorted((d for d in data_dir.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
@@ -126,8 +180,9 @@ def list_games(
         if s is None or (owner is not None and (s.get("owner") or "owner") != owner):
             continue
         s["live"] = d.name in (live_ids or set()) and not s["finished"]
-        if not s["finished"] and not s["live"]:
-            s["result"] = "Lost with a server restart"
+        s["resume"] = resume_state(s, s["live"], engine_pin)
+        if s["resume"]["state"] == "paused":
+            s["result"] = s["resume"]["why"]
         s["usd"] = round((spend or {}).get(d.name, 0.0), 4)
         s["duration"] = round(s["ended"] - s["started"]) if s.get("ended") and s.get("started") else None
         out.append(s)

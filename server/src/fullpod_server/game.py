@@ -43,6 +43,8 @@ class Game:
     # Held so the abort task isn't garbage-collected mid-flight (the loop that
     # starts it returns immediately, leaving no other reference).
     abandon_task: asyncio.Task | None = None
+    # Fire-and-forget appends (overlap markers) kept referenced until done.
+    side_tasks: list[asyncio.Task] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
     # Set once the stuck detector has put an `error` event in the stream, so
     # a wedged game is reported once, not every sweep.
@@ -193,6 +195,17 @@ class GameRegistry:
             )
 
         game.driver = driver
+        # The engine's RNG is one per JVM: games running at the same time
+        # interleave draws, so neither can be replayed from its seed. Say so on
+        # every stream involved (docs/save-resume.md); resumability reads it.
+        others = [g for g in self.running() if g.game_id != game_id]
+        if others:
+            loop = asyncio.get_running_loop()
+            game.side_tasks.append(
+                loop.create_task(stream.append("game.overlapped", {"with": [g.game_id for g in others]}))
+            )
+            for g in others:
+                g.side_tasks.append(loop.create_task(g.stream.append("game.overlapped", {"with": [game_id]})))
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
         self.games[game_id] = game
         log_event(

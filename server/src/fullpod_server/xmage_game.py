@@ -55,6 +55,8 @@ from fullpod_server.xmage_launch import (
     HEAP_OBSERVER,
     MAGE_ROOT,
     compute_classpath,
+    engine_pin,
+    engine_version,
     free_port,
     java_cmd,
     wait_port,
@@ -192,6 +194,16 @@ def _read_from(path: Path, offset: int) -> bytes:
         return f.read()
 
 
+def _dck_hash(path: Path) -> str:
+    """Identity of a seat's exact decklist (the .dck the engine loaded)."""
+    import hashlib
+
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    except OSError:
+        return "unknown"
+
+
 def _write_dck(game_dir: Path, name: str, cards: list[str]) -> Path:
     safe = name.replace(" ", "-").replace("'", "").replace("/", "-")
     path = game_dir / f"{safe}.dck"
@@ -261,6 +273,7 @@ class XMageGame:
     full_control: bool = False
     _display: dict = field(default_factory=dict)
     _engine_offset: int = 0
+    seed: int | None = None  # the engine RNG seed for this game (game.created)
     _finished: bool = False
     _started: float = 0.0
 
@@ -393,6 +406,16 @@ class XMageGame:
             human_strategy = human_deck.get("strategy", "")
 
         n_players = 1 + len(guest_seats) + len(self.ai_seats)
+        # Seed + provenance (docs/save-resume.md): the engine RNG is seeded per
+        # game, and what a resume would have to reproduce is written down —
+        # the seed, the engine build, and each seat's exact decklist.
+        # Only the warm observer's table command carries a seed; a cold-spawned
+        # observer creates its table unseeded, and the record says so (the game
+        # is then read-only, never falsely "resumable").
+        self.seed = rng.getrandbits(62) if warm_obs is not None else None
+        deck_hashes = {HUMAN_SEAT: _dck_hash(human_dck)}
+        deck_hashes.update({h.seat: _dck_hash(h.dck) for h in guest_seats})
+        deck_hashes.update({a.seat: _dck_hash(a.dck) for a in self.ai_seats})
         await stream.append(
             "game.created",
             {
@@ -404,6 +427,10 @@ class XMageGame:
                 "owner": self.owner,
                 "seat_people": seat_people,
                 "human_seats": [HUMAN_SEAT, *(h.seat for h in guest_seats)],
+                "seed": self.seed,
+                "engine": {"xmage": engine_version(), "pin": engine_pin()},
+                "deck_hashes": deck_hashes,
+                "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
             },
         )
         await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
@@ -450,7 +477,9 @@ class XMageGame:
         if warm_obs is not None:
             # Warm path: the observer is already connected; one stdin command
             # creates and auto-starts the table.
-            table_id: str | None = await warm_obs.create_table(self.game_dir, json.loads(players_config))
+            table_id: str | None = await warm_obs.create_table(
+                self.game_dir, json.loads(players_config), game_seed=self.seed
+            )
             with contextlib.suppress(OSError):
                 (self.game_dir / "observer.log").symlink_to(warm_obs.log_path)
         else:

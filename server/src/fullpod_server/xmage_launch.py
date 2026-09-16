@@ -105,6 +105,23 @@ def engine_version() -> str:
     return "unknown"
 
 
+def engine_pin() -> str:
+    """The fork commit the engine was built from (engine/mage-bench.pin —
+    shipped next to the checkout in the image), else the checkout's HEAD.
+    Recorded on every game: a resume needs the same engine."""
+    pin = MAGE_ROOT.parent / "mage-bench.pin"
+    if pin.exists():
+        return pin.read_text().strip()
+    head = MAGE_ROOT / ".git" / "HEAD"
+    try:
+        ref = head.read_text().strip()
+        if ref.startswith("ref: "):
+            return (MAGE_ROOT / ".git" / ref[5:]).read_text().strip()
+        return ref
+    except OSError:
+        return "unknown"
+
+
 def compute_classpath(module: str) -> str:
     """Classpath for a module (module target/classes + deps), cached on disk.
 
@@ -350,12 +367,22 @@ class WarmObserver:
             r = await client.get(f"http://127.0.0.1:{self.health_port}/health", params={"timeout": int(timeout)})
             assert r.status_code == 200, f"warm observer not ready: {r.text}"
 
-    async def create_table(self, game_dir: Path, players_config: dict, timeout: float = 240) -> str:
-        """Ask the observer to create + auto-start a table; returns its id."""
+    async def create_table(
+        self, game_dir: Path, players_config: dict, timeout: float = 240, game_seed: int | None = None
+    ) -> str:
+        """Ask the observer to create + auto-start a table; returns its id.
+        `game_seed` seeds the engine RNG for this game (GameOptions.gameSeed):
+        the basis of seed-based resume (docs/save-resume.md)."""
         import httpx
 
         assert self.proc.stdin is not None
-        cmd = json.dumps({"gameDir": str(game_dir), "playersConfig": players_config})
+        cmd = json.dumps(
+            {
+                "gameDir": str(game_dir),
+                "playersConfig": players_config,
+                **({"gameSeed": game_seed} if game_seed is not None else {}),
+            }
+        )
         self.proc.stdin.write((cmd + "\n").encode())
         await self.proc.stdin.drain()
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout + 5, read=timeout + 5)) as client:

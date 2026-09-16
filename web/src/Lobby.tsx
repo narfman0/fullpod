@@ -476,15 +476,17 @@ function fmtDuration(s: number | null | undefined): string {
   return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
 
-function GameList({ games, onReplay, onRejoin, onDelete, showSpend }: { games: GameSummary[]; onReplay?: (id: string) => void; onRejoin?: (id: string) => void; onDelete?: (id: string) => Promise<void>; showSpend?: boolean }) {
+function GameList({ games, onReplay, onRejoin, onResume, onDelete, showSpend }: { games: GameSummary[]; onReplay?: (id: string) => void; onRejoin?: (id: string) => void; onResume?: (id: string) => void; onDelete?: (id: string) => Promise<void>; showSpend?: boolean }) {
   return (
     <ul className="recent-games">
       {games.map((g) => {
         const you = g.seats.find((s) => s.seat === "You");
         const others = g.seats.filter((s) => s.seat !== "You");
-        const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : "dead";
+        // Every game is running, paused (resumable or read-only), or ended.
+        const paused = !g.live && !g.finished;
+        const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : g.resume?.resumable ? "paused" : "readonly";
         return (
-          <li key={g.game_id} className={`recent-game status-${status}`} title={g.result ?? ""}>
+          <li key={g.game_id} className={`recent-game status-${status}`} title={g.resume?.why ?? g.result ?? ""}>
             <div className="recent-main">
               <div className="recent-seats">
                 <span className="recent-you">{you?.deck ?? you?.label ?? "You"}</span>
@@ -501,16 +503,19 @@ function GameList({ games, onReplay, onRejoin, onDelete, showSpend }: { games: G
                 {status === "won" && <span className="badge badge-won">won</span>}
                 {status === "lost" && <span className="badge badge-lost">lost</span>}
                 {status === "aborted" && <span className="badge">left</span>}
-                {status === "dead" && <span className="badge">interrupted</span>}
+                {status === "paused" && <span className="badge badge-paused">paused</span>}
+                {status === "readonly" && <span className="badge badge-readonly" title={g.resume?.why}>read-only</span>}
                 {g.turns > 0 ? ` ${g.turns} turn${g.turns === 1 ? "" : "s"} · ` : " "}
                 {when(g.ended ?? g.started)}
                 {g.duration ? ` · ${fmtDuration(g.duration)}` : ""}
                 {showSpend && g.usd ? ` · $${g.usd.toFixed(2)}` : ""}
                 {g.format ? ` · ${g.format}` : ""}
               </div>
+              {paused && g.resume && <div className="recent-why muted">{g.resume.why}</div>}
             </div>
             <div className="recent-actions">
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
+              {onResume && paused && g.resume?.resumable && <button className="primary" title={g.resume.why} onClick={() => onResume(g.game_id)}>Resume</button>}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id)}>Replay</button>}
               <button className="link" title="Something went wrong in this game? Attach its trace to a note for the host." onClick={() => promptReport(g.game_id, you?.seat)}>Report</button>
               {onDelete && !g.live && <button className="x" title="Delete this game's logs" onClick={() => onDelete(g.game_id)}>×</button>}
