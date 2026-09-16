@@ -53,10 +53,26 @@ def summarize_decision(result: dict) -> str:
     return " ".join(parts) or "Your move."
 
 
+# Ability rules can run long (Meren's end-step trigger is two sentences); the
+# button needs enough to tell two triggers apart, not the whole card.
+_ABILITY_TEXT_MAX = 140
+
+
 def _choice_label(choice: dict) -> str:
     label = str(
         choice.get("name") or choice.get("description") or choice.get("text") or f"option {choice.get('index')}"
     )
+    # "Pick triggered ability" offers one entry per trigger, all named after
+    # their source. Two triggers off the same permanent are then indistinguishable
+    # (and identical ones were already auto-ordered away engine-side), so the rule
+    # text is what makes the choice answerable — for the LLM pilots as much as for
+    # the board UI.
+    if choice.get("target_type") == "ability":
+        text = str(choice.get("text") or "").strip()
+        if text and text != label:
+            if len(text) > _ABILITY_TEXT_MAX:
+                text = text[: _ABILITY_TEXT_MAX - 1].rstrip() + "…"
+            label = f"{label} — {text}"
     action = choice.get("action")
     cost = choice.get("mana_cost")
     suffix = " · ".join(str(x) for x in (action, cost) if x)

@@ -10,7 +10,7 @@ the fork.
 
 ## Why a fork, not a patch file
 
-The former single patch file became six reviewable commits (below) plus
+The former single patch file became the reviewable commits below, plus
 "engine: refresh vendored XMage to 1.4.61V1". Upstream PRs can be opened
 per commit; a refresh is a rebase rather than a re-diff. Fresh clones are
 reproducible from the pin.
@@ -27,6 +27,12 @@ reproducible from the pin.
 - Mana-colour auto-pick (`ManaColorChooser` + a GAME_CHOOSE_CHOICE handler
   at the decision boundary; JUnit tests).
 - `rollback_turns` MCP tool + auto-grant of rollback permission (undo).
+- Triggered-ability naming: `AbilityView` hardcodes its name to the literal
+  "Ability" and never sets `displayName`, so every option in a "pick
+  triggered ability" prompt arrived identically named and its rule text was
+  dropped. `safeDisplayName` now unwraps `AbilityView` to its source card
+  (as it already did `StackAbilityView`) and target entries carry the rule
+  text as `rules` + `text` under `target_type: "ability"`.
 - Cherry-picks, authorship kept — from ouhenio: per-blocker legal
   attackers (`can_block`), per-game RNG seed (`GameOptions.gameSeed`,
   also accepted by the observer's create-table command), observer fixes

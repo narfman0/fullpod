@@ -341,3 +341,52 @@ def test_stack_items_pass_through_structured():
             "ability_text": "Whenever this creature deals combat damage...",
         },
     ]
+
+
+def test_triggered_ability_choices_carry_rule_text():
+    """'Pick triggered ability' names every option after its source card, so two
+    triggers off the same permanent need their rule text to be tellable apart.
+    (Identical triggers never reach here — the engine auto-orders those.)"""
+    result = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "required": True,
+        "message": "Pick triggered ability (goes to the stack first)",
+        "choices": [
+            {
+                "index": 0,
+                "id": "a1",
+                "name": "Meren of Clan Nel Toth",
+                "target_type": "ability",
+                "text": "Whenever another creature you control dies, you get an experience counter.",
+            },
+            {
+                "index": 1,
+                "id": "a2",
+                "name": "Meren of Clan Nel Toth",
+                "target_type": "ability",
+                "text": "At the beginning of your end step, return target creature card from your graveyard to your hand.",
+            },
+        ],
+    }
+    labels = [o.label for o in options_for(result)]
+    assert labels[0].startswith("Meren of Clan Nel Toth — Whenever another creature")
+    assert labels[1].startswith("Meren of Clan Nel Toth — At the beginning of your end step")
+    assert labels[0] != labels[1]
+
+
+def test_triggered_ability_label_truncates_and_tolerates_missing_text():
+    long_text = "Draw a card. " * 40
+    opts = options_for(
+        {
+            "action_type": "GAME_TARGET",
+            "response_type": "index",
+            "required": True,
+            "choices": [
+                {"index": 0, "id": "a1", "name": "Sphinx", "target_type": "ability", "text": long_text},
+                {"index": 1, "id": "a2", "name": "Bare Ability", "target_type": "ability"},
+            ],
+        }
+    )
+    assert len(opts[0].label) < 200 and opts[0].label.endswith("…")
+    assert opts[1].label == "Bare Ability"  # no text: name alone, never "Ability"
