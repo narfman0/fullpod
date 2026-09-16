@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Full Pod: a round table with four seats. Palette from app.css: bg, accent, accent-ink. -->
+  <rect width="64" height="64" rx="14" fill="#12100e"/>
+  <circle cx="32" cy="32" r="15" fill="none" stroke="#d2b25e" stroke-width="4.5"/>
+  <g fill="#e6cd83">
+    <circle cx="32" cy="11.5" r="5.5"/>
+    <circle cx="52.5" cy="32" r="5.5"/>
+    <circle cx="32" cy="52.5" r="5.5"/>
+    <circle cx="11.5" cy="32" r="5.5"/>
+  </g>
+</svg>
