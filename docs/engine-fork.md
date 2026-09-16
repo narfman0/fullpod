@@ -47,6 +47,23 @@ reproducible from the pin.
   dropped. `safeDisplayName` now unwraps `AbilityView` to its source card
   (as it already did `StackAbilityView`) and target entries carry the rule
   text as `rules` + `text` under `target_type: "ability"`.
+- Resume (`save-resume.md`): `ReplayScript` + `ReplayFeederCollector`
+  answer a game's recorded decisions inside the server from a
+  `server_game_events.jsonl` (`GameOptions.replayFrom`, set through the
+  observer's table command like `gameSeed`); the bridge holds through the
+  last recorded seq (`hold_for_replay` MCP tool / `-Dxmage.bridge.
+  holdThroughGameSeq`). The hold is handler config that survives
+  `join_table`'s fresh handler — the first version set it on the handler
+  that join_table then replaced, so the bridges acted during the replay and
+  a two-human table diverged on the first real try. Ability choices and
+  same-name cards replay by content (rule text / index / name), not by
+  short id — abilities have none until they are answered. Headless players
+  are seated by config order (`MatchOptions.seatNames`), so a pod's turn
+  order is the host's, not the join race — a resumed three-pilot pod used
+  to diverge at the mulligans. `tests/test_golden_resume_from_record.py`
+  pins it: full game, half game + concede, resume from the half's record
+  with both bridges polling, decisions and log identical, an ability
+  choice inside the recorded half.
 - Cherry-picks, authorship kept — from ouhenio: per-blocker legal
   attackers (`can_block`), per-game RNG seed (`GameOptions.gameSeed`,
   also accepted by the observer's create-table command), observer fixes
@@ -69,8 +86,9 @@ is keyed by engine version.
 
 XMage has one static `Random` per JVM. With `gameSeed` a *sequential*
 game is reproducible; concurrent games on the shared engine interleave
-draws. A game-scoped RNG is the prerequisite for seed-based save/resume
-(`save-resume.md`).
+draws, so the host marks overlapping games non-resumable and refuses a
+resume while another game runs. A game-scoped RNG would lift both limits
+(`save-resume.md`, phase 7).
 
 ## Upstream status
 

@@ -345,3 +345,71 @@ parks any resumable game, table or solo. A guest can see and resume the
 paused game (`_history_visible` admits everyone in `seat_people`), and the
 table's join page still routes them to the same game id when it is running
 again. A missing guest deck refuses the resume with a plain message.
+
+## Phase 6 (2026-09-16): the divergence survey, and what it found
+
+`server/tests/e2e/resume_survey.py` pauses and resumes real games on this
+box (headless client with `PLAY_LANDS` for every human seat; Haiku pilots
+for AI seats; two-human tables are free) and records what the engine's
+`replay_status.json` says. `resumed` / `diverged` counts are now in the
+Health table and the daily digest (`health.metrics`), and "resume diverged"
+is an anomaly reason, so the number keeps being measured after today.
+
+Three things diverged; each is now a fork commit with a golden that fails
+without it (`tests/test_golden_resume_from_record.py`: a game played whole,
+the same game played halfway and conceded, and a third game resumed from
+the half's record with both bridges polling from the start — decisions and
+game log must equal the whole game's):
+
+1. **The bridge hold never held.** `hold_for_replay` was set before
+   `join_table`, and `join_table` builds a fresh callback handler — so the
+   hold landed on the handler about to be discarded. Every bridge acted on
+   the queries the feeder was answering; a stale bridge "pass" landing in
+   the same `HumanPlayer` response as the feeder's UUID wins (boolean is
+   checked first), and a two-human table diverged at the host's first land
+   play after the resume. The solo e2e had passed by timing luck. The hold
+   is now handler config the fresh handler inherits.
+2. **Ability choices have no stable short id.** An ability is not a game
+   object; the recorder assigned its id only at response time ("p29
+   (null)"), so a Terramorphic Expanse activation at turn 7 could not be
+   resolved on resume. The recorder now writes the ability's index and rule
+   text; the feeder resolves ability queries by rule text, then index, then
+   the only ability offered. Every other uuid choice is checked against the
+   recorded name (same-name cards in a hash-ordered set get their ids in
+   per-run order) and falls back to a same-name candidate the query offers.
+3. **Turn order was join order.** With two or three AI seats the bridges'
+   concurrent joins landed in a different order on resume, so the match's
+   player list — the turn order, which XMage shuffles from the join order —
+   and the mulligan order right after it differed from the record. The
+   observer now reserves seats by player name in config order
+   (`MatchOptions.seatNames`): `TableController.joinTable` seats a named
+   joiner there and `MatchImpl.initGame` orders the players by it, so a
+   pod's turn order is the config's for new games too (host, guests, AI
+   seats in order), not a race.
+
+Results after the fixes (pause at turn T, resume, play two more turns;
+"replayed" is the feeder's fed/total; "live in" is from the resume request
+to "Resumed — replayed N decisions"):
+
+| scenario | paused at | replayed | live in | continued to |
+|---|---|---|---|---|
+| 2 humans, no AI | T4 | 25/25 | 11.4 s | T6 |
+| solo vs 1 Haiku | T4 | 28/28 | 5.0 s | T6 |
+| solo vs 1 Haiku | T7 | 55/55 | 6.5 s | T9 |
+| solo vs 1 Haiku | T9 | 74/74 | 5.8 s | T11 |
+| 2 humans + 1 Haiku | T5 | 57/57 | 8.1 s | T7 |
+| 2 humans + 1 Haiku | T7 | 69/69 | 9.3 s | T9 |
+| solo vs 2 Haiku | T5 | 55/55 | 7.1 s | T7 |
+| solo vs 3 Haiku | T4 | 54/54 | 8.2 s | T6 |
+| 2 humans + 2 Haiku | T5 | 69/69 | 8.9 s | T7 |
+
+What "live in" is made of: engine process boot from the warm pool and the
+join (most of it), then the feeder itself — 74 decisions in about 2 s.
+
+Still open, and why the Health column matters: the survey plays lands and
+passes, so it exercises mulligans, shuffles, land drops, the pilots' spells,
+combat and triggers — not tutors into a long same-name list, split piles or
+X costs, which the content fallback covers by design but no game here has
+hit yet. Any divergence on `fullpod-dev` shows as a read-only game with
+reason `diverged`, a "resume diverged" anomaly, and the engine's
+`replay_status.json` in the game dir naming the seq and the two log lines.

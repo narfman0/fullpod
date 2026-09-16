@@ -86,6 +86,7 @@ def summarize_game(game_dir: Path) -> dict | None:
     stuck = False
     overlapped = False
     diverged = False
+    resumes = 0
     cpu_seats: list[str] = []
     with path.open(encoding="utf-8") as fh:
         for line in fh:
@@ -107,6 +108,8 @@ def summarize_game(game_dir: Path) -> dict | None:
                     cpu_seats.append(seat)
             elif t == "game.overlapped":
                 overlapped = True
+            elif t == "game.resumed":
+                resumes += 1
             elif t == "game.resume_failed":
                 diverged = True
             elif t == "engine.message":
@@ -145,12 +148,13 @@ def summarize_game(game_dir: Path) -> dict | None:
         "cpu_seats": sorted(set(cpu_seats) | set(created.get("cpu_seats") or [])),
         "overlapped": overlapped,
         "diverged": diverged,
+        "resumes": resumes,
         "human_seats": created.get("human_seats") or ["You"],
+        "seat_people": created.get("seat_people") or {},
         # Health (docs/app-health.md): the lobby ignores these.
         "ttfd": ttfd,
         "errors": errors,
         "llm_errors": llm_errors,
-        "seat_people": created.get("seat_people") or {},
         "stuck": stuck,
     }
     _CACHE[path] = (key, summary)

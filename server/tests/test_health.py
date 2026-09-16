@@ -87,6 +87,20 @@ def test_metrics_from_fixture_streams(tmp_path):
         now - 1800,
     )
     _pilot_log(b, "AI1-y", "claude-haiku-4-5", [{"type": "llm_response"}, {"type": "llm_error"}], now - 1800)
+    # Game D: paused and resumed twice today, the second resume diverged.
+    d = tmp_path / "gamedddd0004"
+    _write_stream(
+        d,
+        [
+            CREATED,
+            ("game.parked", {"reason": "Paused by player"}, None),
+            ("game.resumed", {"replaying": 12}, None),
+            ("game.parked", {"reason": "Paused by player"}, None),
+            ("game.resumed", {"replaying": 30}, None),
+            ("game.resume_failed", {"why": "game log differs at seq 40"}, None),
+        ],
+        now - 900,
+    )
     # Game C: last week, aborted.
     c = tmp_path / "gamecccc0003"
     _write_stream(
@@ -99,11 +113,12 @@ def test_metrics_from_fixture_streams(tmp_path):
         {"ts": now - 1000, "kind": "gameplan", "game_id": None, "usd": 0.30, "input_tokens": 5000, "cache_read": 0},
     ]
     m = h.metrics(tmp_path, ledger, live_ids=set(), days=14, now=now)
-    assert m["games"] == 3
+    assert m["games"] == 4
     today = next(d for d in m["days"] if d["started"] >= 2)
-    assert today["finished"] == 1 and today["interrupted"] == 1 and today["aborted"] == 0
+    assert today["finished"] == 1 and today["interrupted"] == 2 and today["aborted"] == 0
+    assert today["resumed"] == 2 and today["diverged"] == 1  # docs/save-resume.md phase 6
     assert today["ttfd_median_s"] == 28.5 and today["ttfd_p90_s"] == 45.0
-    assert today["usd"] == 0.06 and today["usd_per_game"] == 0.03
+    assert today["usd"] == 0.06 and today["usd_per_game"] == 0.02
     assert today["llm_calls"] == 3 and today["llm_errors"] == 1 and today["llm_error_rate"] == round(1 / 3, 4)
     assert today["actions"] == 4 and today["invalid"] == 1 and today["invalid_rate"] == 0.25
     assert today["cache_hit_rate"] == round(950 / 1100, 3)  # gameplan rows don't count
@@ -113,13 +128,15 @@ def test_metrics_from_fixture_streams(tmp_path):
     assert haiku["actions"] == 4 and haiku["invalid"] == 1 and haiku["invalid_rate"] == 0.25
     assert haiku["latency_median_ms"] == 1000.0  # one second between fixture rows
     by_id = {g["game_id"]: g for g in m["anomalies"]}
-    assert set(by_id) == {b.name}  # A is clean; C is an ordinary abort
+    assert set(by_id) == {b.name, d.name}  # A is clean; C is an ordinary abort
     assert by_id[b.name]["reasons"] == ["interrupted", "1 LLM error", "slow start (45s)", "1 error"]
+    assert by_id[d.name]["reasons"] == ["interrupted", "resume diverged"]
     # A shorter window drops the old abort.
-    assert h.metrics(tmp_path, ledger, live_ids=set(), days=1, now=now)["games"] == 2
+    assert h.metrics(tmp_path, ledger, live_ids=set(), days=1, now=now)["games"] == 3
     # The digest renders without blowing up on either shape.
     text = h.digest_text(m, {"today_usd": 0.06, "month_usd": 0.36, "daily_budget_usd": 5.0})
     assert "invalid-action rate 25.0%" in text and b.name in text and "budget $5.00/day" in text
+    assert "2 resumed (1 diverged)" in text
 
 
 @dataclass

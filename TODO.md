@@ -54,12 +54,12 @@ autostop becomes harmless. Phases, in order; each is a commit:
 3. ~~`POST /api/games/{id}/resume`~~ — landed 2026-09-16.
 4. ~~Park instead of abandon~~ — landed 2026-09-16 (Pause button, solo
    abandon parks when resumable).
-5. **Tables**: rebuild every human seat on resume (guest decks are in the
-   dir; seat→person map is in `game.created`), then drop the `table`
-   reason.
-6. **Measure divergence in real Haiku games** before promising "pause and
-   come back" prominently: how often `replay_status.json` reports one, and
-   on what. A kill-and-resume golden test in the fork would pin it.
+5. ~~Tables: rebuild every human seat on resume~~ — landed 2026-09-16.
+6. ~~Measure divergence in real games; a resume golden in the fork~~ —
+   landed 2026-09-16 (`docs/save-resume.md` phase 6: the survey, the
+   bridge-hold bug it found, `resumed`/`diverged` in Health and the digest).
+   Keep an eye on the Health column; `server/tests/e2e/resume_survey.py`
+   re-runs the survey.
 7. Later: game-scoped RNG in the engine so concurrent games are resumable
    too (`docs/engine-fork.md` RNG note).
 
@@ -434,6 +434,11 @@ mage-bench, which is already public and is where the reusable work is.
   not before launch.
 
 **Client** (`docs/board-ui.md`)
+- **Bug (phone, 2026-09-16):** choosing which card in the library to put
+  into the graveyard (a search / "choose a card" decision with a long list)
+  can't be scrolled — cards past the fold are unreachable, so the choice can't
+  be made. Long option lists in the decision sheet need to scroll (and the
+  sheet must not trap the page scroll).
 - Continuous boards are stored whole in `events.jsonl` (every distinct
   board, ~2 KB lean at turn 3, more late); measure a full Haiku game and
   move to a delta encoding if replay downloads get heavy.
@@ -448,7 +453,7 @@ mage-bench, which is already public and is where the reusable work is.
   (rollback) rebased once it lands.
 - Consider XMage as a pinned upstream tag + patch series instead of a
   vendored copy; refresh on each XMage release (~monthly).
-- Game-scoped RNG — phase 5 of "Pause and resume a game" above.
+- Game-scoped RNG — phase 7 of "Pause and resume a game" above.
 
 **Launch** (`docs/roadmap.md`, `docs/soft-launch-auth.md`) — parked until
 the testing days are done: prod deploy + secrets, machine size, domain,

@@ -243,6 +243,10 @@ def metrics(
                 "aborted": 0,
                 "interrupted": 0,
                 "stuck": 0,
+                # Resume (docs/save-resume.md phase 6): how often a paused game
+                # came back, and how often the replay diverged instead.
+                "resumed": 0,
+                "diverged": 0,
                 "ttfd": [],
                 "usd": 0.0,
                 "llm_calls": 0,
@@ -270,6 +274,9 @@ def metrics(
             b["interrupted"] += 1
         if g.get("stuck"):
             b["stuck"] += 1
+        b["resumed"] += int(g.get("resumes") or 0)
+        if g.get("diverged"):
+            b["diverged"] += 1
         if g.get("ttfd") is not None:
             b["ttfd"].append(g["ttfd"])
         b["usd"] += g.get("usd") or 0.0
@@ -289,6 +296,8 @@ def metrics(
             reasons.append("interrupted")
         if g.get("stuck"):
             reasons.append("stuck")
+        if g.get("diverged"):
+            reasons.append("resume diverged")
         if g.get("llm_errors"):
             reasons.append(f"{g['llm_errors']} LLM error{'s' if g['llm_errors'] > 1 else ''}")
         if g.get("ttfd") is not None and g["ttfd"] > SLOW_TTFD_S:
@@ -349,7 +358,9 @@ def digest_text(m: dict, usage: dict) -> str:
     for d in m["days"][:2]:
         lines.append(
             f"{d['date']}: {d['started']} started, {d['finished']} finished, {d['aborted']} aborted, "
-            f"{d['interrupted']} interrupted, {d['stuck']} stuck; ${d['usd']:.2f}"
+            f"{d['interrupted']} interrupted, {d['stuck']} stuck"
+            + (f", {d['resumed']} resumed ({d['diverged']} diverged)" if d["resumed"] or d["diverged"] else "")
+            + f"; ${d['usd']:.2f}"
             + (f" (${d['usd_per_game']:.2f}/game)" if d["usd_per_game"] is not None else "")
             + (f"; TTFD median {d['ttfd_median_s']}s p90 {d['ttfd_p90_s']}s" if d["ttfd_median_s"] is not None else "")
             + (f"; LLM errors {d['llm_errors']}/{d['llm_calls']}" if d["llm_calls"] else "")

@@ -33,7 +33,8 @@ the product plan is the artifact linked from `../CLAUDE.md`.
 
 ## Investigations and plans
 
-- `save-resume.md` — replay-based resume (parked on a game-scoped RNG).
+- `save-resume.md` — pause/resume by seed + recorded decisions: the engine's
+  replay feeder, the resume model, tables, the divergence survey.
 - `deploy-fly.md`, `hosting-options.md` — hosting design and the measured
   `fullpod-dev` numbers; prod deploy is deferred (see `TODO.md`).
 - `roadmap.md` — dependency graph and owner-blocked items.

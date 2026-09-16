@@ -399,6 +399,9 @@ export interface MetricsDay {
   finished: number;
   aborted: number;
   interrupted: number;
+  /** Paused games that came back (game.resumed events) and resumes that diverged. */
+  resumed: number;
+  diverged: number;
   stuck: number;
   usd: number;
   usd_per_game: number | null;

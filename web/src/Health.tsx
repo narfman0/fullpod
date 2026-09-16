@@ -126,7 +126,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
         <div className="table-scroll">
           <table className="admin-table">
             <thead>
-              <tr><th>day</th><th>started</th><th>finished</th><th>aborted</th><th>interrupted</th><th>stuck</th><th>TTFD med / p90</th><th>LLM err</th><th>invalid</th><th>latency</th><th>cache</th><th>$ / game</th></tr>
+              <tr><th>day</th><th>started</th><th>finished</th><th>aborted</th><th>interrupted</th><th>stuck</th><th>resumed</th><th>TTFD med / p90</th><th>LLM err</th><th>invalid</th><th>latency</th><th>cache</th><th>$ / game</th></tr>
             </thead>
             <tbody>
               {metrics.days.map((d) => (
@@ -137,6 +137,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
                   <td>{d.aborted}</td>
                   <td className={d.interrupted ? "health-bad" : ""}>{d.interrupted}</td>
                   <td className={d.stuck ? "health-bad" : ""}>{d.stuck}</td>
+                  <td className={d.diverged ? "health-bad" : ""}>{d.resumed}{d.diverged ? ` (${d.diverged} diverged)` : ""}</td>
                   <td>{d.ttfd_median_s == null ? "—" : `${d.ttfd_median_s}s / ${d.ttfd_p90_s}s`}</td>
                   <td className={d.llm_errors ? "health-bad" : ""}>{d.llm_calls ? `${d.llm_errors} / ${d.llm_calls}` : "—"}</td>
                   <td>{d.invalid_rate == null ? "—" : `${(d.invalid_rate * 100).toFixed(1)}%`}</td>
