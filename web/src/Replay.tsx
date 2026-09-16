@@ -5,6 +5,7 @@ import { CardSheet } from "./CardSheet";
 import { LogText, type MentionContext } from "./LogText";
 import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
 import { useMotionEnabled, useSettings } from "./settings";
+import { keyboardBusy } from "./shortcuts";
 import type { BoardCard, BoardPlayer, Card, DecisionOption, GameEvent } from "./types";
 
 /** Step through a finished game: the board at each snapshot, decisions as
@@ -100,6 +101,20 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
   useEffect(() => {
     logRef.current?.scrollTo(0, logRef.current.scrollHeight);
   }, [cursor]);
+
+  // Keyboard: Space play/pause, ←/→ step (docs/board-ui.md "Keyboard").
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (keyboardBusy(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === " ") setPlaying((p) => !p);
+      else if (e.key === "ArrowLeft") setCursor((c) => Math.max(0, c - 1));
+      else if (e.key === "ArrowRight") setCursor((c) => Math.min(stops.length - 1, c + 1));
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [stops.length]);
 
   useEffect(() => {
     if (!playing) return;

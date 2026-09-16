@@ -558,15 +558,10 @@ mage-bench, which is already public and is where the reusable work is.
   multi-ability source only when it reaches it. Worth revisiting only if
   the manual path isn't enough in play. The report trailed off at a
   Twilight Mire colour prompt after the overpaid cast — not reproduced.
-- **Keyboard shortcuts** (2026-09-16): desktop play is all mouse. Space =
-  the pass/primary answer (pass priority, "no" to a yes/no, declare the
-  chosen attackers/blockers), Esc = cancel a target/mana choice, `1`–`9` =
-  the Nth option in a button panel, `L` = toggle log, `U` = undo, `?` =
-  a cheat sheet. Only while a decision is pending and no text field or
-  sheet has focus (the card sheet already takes Esc — `Board.tsx`).
-  Space must never answer a decision that arrived in the last ~300 ms (a
-  held key or a double tap on the previous prompt would pass the new one).
-  Replay: Space play/pause, ←/→ step.
+- Keyboard follow-ups (`docs/board-ui.md` "Keyboard"): Arena's Enter /
+  Shift+Enter (pass until the opponent acts / pass the turn) need a
+  server-side "until end of turn" stop rule; a held-Ctrl temporary full
+  control would need stops sent on keydown/keyup.
 - Continuous boards are stored whole in `events.jsonl` (every distinct
   board, ~2 KB lean at turn 3, more late); measure a full Haiku game and
   move to a delta encoding if replay downloads get heavy.

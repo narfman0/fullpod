@@ -349,7 +349,36 @@ bridge now publishes them as `yes_text` / `no_text` (and names them in
 `respond_with`, so Haiku sees them too), and `options_for` uses them as
 the button labels. Ids stay `yes` / `no`: pilots, replays and the golden
 fixtures are untouched. `confirm` is a button panel, never the on-board
-pass button, so a labelled answer can't be mistaken for "pass".
+pass button, so a labelled answer can't be mistaken for "pass"; Space
+(below) declines only a plain Yes / No.
+
+## Keyboard (2026-09-16)
+
+Desktop play was all mouse. Keys follow Arena where the board has the
+same control (Space = the pass / OK button, Z = undo, Esc backs out);
+`shortcuts.tsx` turns a key into the same `answer()` a button would call,
+so a key can never do what a tap couldn't. "Keys" in the header (hidden
+on phones) and `?` open the cheat sheet.
+
+| Key | Does |
+|---|---|
+| Space | pass priority · no attacks / no blocks · declare the picked attackers or blocks · No to a plain Yes / No |
+| Esc | cancel a target / mana choice · clear picked attackers / blocks (sheets take Esc first) |
+| 1–9 | the Nth button of a button-panel question (choice, confirm, amount, pile, ability picker) |
+| U / Z | undo to the start of this turn |
+| L | show / hide the log |
+| F | full control ↔ smart stops |
+| ? | the cheat sheet |
+| Replay: Space, ← / → | play / pause, step |
+
+Guards: nothing fires while a text field or a sheet has focus (sheets
+own Esc), modifier combos are left to the browser, and Space ignores a
+held key (`repeat`) and any decision younger than 300 ms
+(`SPACE_GRACE_MS`) — a double tap on the previous prompt must not pass
+the next one. Not mapped, on purpose: Arena's Enter / Shift+Enter
+(pass the turn) — smart stops already skip the routine windows, and an
+"until end of turn" needs a server-side stop rule first; Q (tap all
+lands) — tapping a source is one click now (above).
 
 ## Known gaps
 

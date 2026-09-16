@@ -114,6 +114,10 @@ h1 { color: var(--accent); }
 .action-area { grid-area: action; padding: 0 16px; }
 .action-area:empty { display: none; }
 .log-toggle { display: none; }
+.keys-sheet h3 { margin: 4px 0 8px; }
+.keys { border-collapse: collapse; margin-bottom: 8px; }
+.keys td { padding: 4px 10px 4px 0; vertical-align: top; }
+.keys kbd { font-family: ui-monospace, monospace; font-size: 0.85em; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
 .game header { grid-area: header; display: flex; align-items: baseline; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .game header h1 { font-size: 1.1rem; margin: 0; }
 .stops.on { color: var(--accent-ink); }

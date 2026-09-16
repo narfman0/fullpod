@@ -467,6 +467,52 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
 
   const handlers = useMemo(() => ({ onTap, onHold: (c: BoardCard) => setSheet(c) }), [onTap]);
 
+  // ---- keyboard (shortcuts.tsx) ----
+  // When the pending decision arrived, so Space can ignore one that landed
+  // under a held or double-tapped key.
+  const pendingSince = useRef(0);
+  const pendingId = pending?.request_id;
+  useEffect(() => {
+    pendingSince.current = performance.now();
+  }, [pendingId]);
+  const undoAvailable = !spectator && !finished && pending !== null;
+  const keyState = useCallback(
+    (): ShortcutState => ({
+      pending,
+      kind,
+      pendingAge: performance.now() - pendingSince.current,
+      selection: [...selected],
+      blocks: [...blocks],
+      pendingBlocker,
+      panelOptions: onBoard ? [] : (pending?.options ?? []),
+      undoAvailable,
+    }),
+    [pending, kind, selected, blocks, pendingBlocker, onBoard, undoAvailable],
+  );
+  const runKey = useCallback(
+    (a: ShortcutAction) => {
+      switch (a.type) {
+        case "answer":
+          return answer(a.id);
+        case "clear-selection":
+          setSelected(new Set());
+          setBlocks(new Map());
+          setPendingBlocker(null);
+          return;
+        case "toggle-log":
+          return updateSettings({ showLog: !showLog });
+        case "toggle-full-control":
+          return updateSettings({ fullControl: !fullControl });
+        case "undo":
+          return sendUndo(0);
+        case "toggle-help":
+          return setShowKeys((v) => !v);
+      }
+    },
+    [answer, showLog, fullControl, sendUndo],
+  );
+  useShortcuts(!status, keyState, runKey);
+
   const ctx = prettyContext(pending?.context, rawBoard?.find((p) => p.is_you)?.name).replace(
     /(\S.*?)'s turn/,
     (m, who) => `${labels.display[who] ?? who}'s turn`,
@@ -614,6 +660,9 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
         </button>
         <button className="link" title="Motion, card size, log, stops" onClick={() => setShowSettings(true)}>
           Settings
+        </button>
+        <button className="link keys-hint" title="Keyboard shortcuts (?)" onClick={() => setShowKeys(true)}>
+          Keys
         </button>
         {!spectator && !finished && (
           <button
