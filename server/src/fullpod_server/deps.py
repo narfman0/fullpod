@@ -88,6 +88,18 @@ def require_llm(ident: Identity) -> None:
         raise HTTPException(403, "LLM opponents are part of the paid plan — ask the host to upgrade your account")
 
 
+def resolve_cpu(ident: Identity, requested: bool | None) -> bool:
+    """The one rule for what pilots an AI seat. Asked for a CPU seat: CPU.
+    Asked for an LLM seat (`requested` False): allowed only with the server
+    key and the account's plan, else refused with the reason. Not specified:
+    an LLM pilot when this account may have one, else XMage's CPU."""
+    if requested is None:
+        return not llm_allowed(ident)
+    if not requested:
+        require_llm(ident)
+    return bool(requested)
+
+
 def require_not_maintenance(svc: Services) -> None:
     if svc.maintenance():
         raise HTTPException(503, "Full Pod is in maintenance mode — back soon")

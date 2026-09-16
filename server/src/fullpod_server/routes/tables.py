@@ -16,10 +16,9 @@ from fullpod_server.deps import (
     Svc,
     check_budget,
     identity_or_none,
-    llm_allowed,
     public_url,
-    require_llm,
     require_not_maintenance,
+    resolve_cpu,
     ws_services,
 )
 from fullpod_server.features import llm_enabled
@@ -139,9 +138,7 @@ async def table_ready(code: str, ident: Ident, svc: Svc, body: TableReady | None
 @router.post("/api/tables/{code}/ai")
 async def table_add_ai(code: str, ident: Ident, svc: Svc, body: TableAI | None = None) -> JSONResponse:
     body = body or TableAI()
-    cpu = bool(body.cpu if body.cpu is not None else not llm_allowed(ident)) or not llm_enabled()
-    if not cpu:
-        require_llm(ident)
+    cpu = resolve_cpu(ident, body.cpu)
     deck = None
     if body.deck:
         d = body.deck
@@ -193,6 +190,7 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
             p = svc.precons.get(rng.choice(svc.precons.ids()), svc.cards.get)
             dck, name = "\n".join(p["cards"]) + "\n", p["name"]
         guests.append({"person": s["person"], "name": s["name"], "dck": dck, "deck_name": name})
+    # Seat kinds were settled when added (resolve_cpu); the key can have gone since.
     ai_decks = [
         await resolve_ai_deck(svc, s.get("deck"), rng=rng, cpu=s["kind"] == "cpu" or not llm_enabled())
         for s in ai_seats

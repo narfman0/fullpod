@@ -21,8 +21,8 @@ from fullpod_server.deps import (
     Svc,
     check_budget,
     identity_or_none,
-    require_llm,
     require_not_maintenance,
+    resolve_cpu,
     ws_services,
 )
 from fullpod_server.features import llm_enabled
@@ -252,9 +252,10 @@ async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> JSO
     except AssertionError as exc:
         raise HTTPException(400, str(exc)) from exc
     await svc.await_engine()
-    has_llm_seat = any(not o.get("cpu") for o in cfg["opponents"])
-    if has_llm_seat:
-        require_llm(ident)
+    # The config names each seat explicitly (the wizard sends cpu true/false);
+    # resolve_cpu refuses an LLM seat this account may not have.
+    cpu_seats = [resolve_cpu(ident, bool(o.get("cpu"))) for o in cfg["opponents"]]
+    if not all(cpu_seats):
         check_budget(svc, ident)
     else:
         require_not_maintenance(svc)
@@ -292,7 +293,9 @@ async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> JSO
         deck_name = precon["name"]
 
     rng = random.Random()
-    ai_decks = [await resolve_ai_deck(svc, o, rng=rng, cpu=bool(o.get("cpu"))) for o in cfg["opponents"]]
+    ai_decks = [
+        await resolve_ai_deck(svc, o, rng=rng, cpu=cpu) for o, cpu in zip(cfg["opponents"], cpu_seats, strict=True)
+    ]
 
     game = svc.registry.create(
         human_deck_dck=deck_dck,
