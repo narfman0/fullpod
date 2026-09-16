@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, getDeck, promptReport, useGameSocket } from "./api";
 import { HandDock, latestBoard, NO_MARKS, Table, type CardLookups, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
@@ -6,7 +6,10 @@ import { keywordsIn } from "./keywords";
 import { LogText, NamedText, NameLink, type MentionContext } from "./LogText";
 import { ManaText } from "./ManaText";
 import { StackView } from "./StackView";
-import type { BoardCard, Card, DecisionOption, DecisionRequest, GameEvent, StackItem } from "./types";
+import { SettingsSheet } from "./Settings";
+import { updateSettings, useMotionEnabled, useSettings } from "./settings";
+import { captureRects, lifeChanges, playAttacks, playMoves, type Move, type Rects } from "./motion";
+import type { BoardCard, BoardPlayer, Card, DecisionOption, DecisionRequest, GameEvent, StackItem } from "./types";
 
 function logLine(e: GameEvent, label: (seat?: string) => string): string | null {
   switch (e.type) {
@@ -75,33 +78,16 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
   // Stops: smart = Arena-style (mains, blocks, EOT, non-empty stack); full = every window.
-  const [fullControl, setFullControl] = useState(false);
-  // Card size on the board/hand: 2× on wide screens by default (the phone
-  // sizes were tuned for 390px), adjustable with the header slider.
-  const [cardScale, setCardScale] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem("fullpod.cardScale");
-      if (saved) return Math.min(3, Math.max(0.75, Number(saved)));
-    } catch {
-      /* ignore */
-    }
-    return window.matchMedia("(min-width: 761px)").matches ? 2 : 1;
-  });
-  const saveCardScale = (v: number) => {
-    setCardScale(v);
-    try {
-      localStorage.setItem("fullpod.cardScale", String(v));
-    } catch {
-      /* ignore */
-    }
-  };
+  // Preferences live in the settings store (one sheet for all of them);
+  // full control is also sent to the server, which asks at every window.
+  const { fullControl, cardScale, showLog } = useSettings();
+  const motionOn = useMotionEnabled();
+  const [showSettings, setShowSettings] = useState(false);
   useEffect(() => {
     if (connection === "open") sendStops(fullControl);
   }, [connection, fullControl, sendStops]);
   const logRef = useRef<HTMLOListElement>(null);
   const [cards, setCards] = useState<Map<string, Card>>(new Map());
-  // On narrow screens the log is a collapsible drawer under the board.
-  const [showLog, setShowLog] = useState(false);
   const [sheet, setSheet] = useState<BoardCard | null>(null);
   // Table focus: null = the whole ring; {player} = that board up close.
   const [focus, setFocus] = useState<Focus>(null);
@@ -139,10 +125,18 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
     return null;
   }, [events, seat]);
   // The stack, top first (older games recorded bare names — render those name-only).
-  const stackItems = useMemo<StackItem[]>(
-    () => (pending?.stack ?? []).map((item) => (typeof item === "string" ? { name: item } : item)),
-    [pending],
-  );
+  // The newest board.state for this seat, with what the bridge sent along
+  // with it: zone moves since the previous board (motion), the stack and
+  // combat (visible between this seat's own stops now that boards are
+  // continuous — server: XMageGame._tail_bridge_state).
+  const lastBoardEvent = useMemo(() => {
+    for (let i = events.length - 1; i >= 0; i--) if (events[i].type === "board.state" && (events[i].seat ?? seat) === seat) return events[i];
+    return null;
+  }, [events, seat]);
+  const stackItems = useMemo<StackItem[]>(() => {
+    const raw = pending?.stack ?? ((lastBoardEvent?.data.stack as StackItem[] | undefined) ?? []);
+    return raw.map((item) => (typeof item === "string" ? { name: item } : item));
+  }, [pending, lastBoardEvent]);
 
   // Lazily fetch card data (image + oracle text) for names on the board and stack.
   useEffect(() => {
@@ -349,7 +343,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
       for (const c of p.battlefield ?? []) {
         if (!c.id || refMap.has(c.id)) continue;
         if (c.power === undefined && c.toughness === undefined) continue;
-        const kws = keywordsIn(c.rules);
+        const kws = keywordsIn(c.rules ?? cards.get(c.name)?.oracle_text?.split("\n"));
         const reason = kws.has("shroud")
           ? "shroud"
           : kws.has("hexproof") && !p.is_you
@@ -360,7 +354,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
         if (reason) out.push({ card: c, reason });
       }
     return out.slice(0, 4);
-  }, [pending, kind, board, refMap]);
+  }, [pending, kind, board, refMap, cards]);
 
   const answer = useCallback(
     (choice: string) => {
@@ -446,6 +440,41 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
     (m, who) => `${labels.display[who] ?? who}'s turn`,
   );
 
+  // ---- motion (docs/board-ui.md "Motion") ----
+  // Rects of every anchored element after each render; when a board arrives
+  // with moves, the previous render's rects are the "from" and this one's the
+  // "to". Read-only on the DOM; never diffs boards.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const rectsRef = useRef<Rects>(new Map());
+  const prevBoardRef = useRef<BoardPlayer[] | null>(null);
+  const [lifeTicks, setLifeTicks] = useState<Map<string, number>>(new Map());
+  const seenBoardSeq = useRef<number>(-1);
+  useLayoutEffect(() => {
+    const before = rectsRef.current;
+    const after = captureRects(rootRef.current);
+    rectsRef.current = after;
+    const ev = lastBoardEvent;
+    if (!ev || ev.seq === seenBoardSeq.current) return;
+    seenBoardSeq.current = ev.seq;
+    const prev = prevBoardRef.current;
+    prevBoardRef.current = board;
+    if (!motionOn || !prev) return;
+    const moves = (ev.data.moves as Move[] | undefined) ?? [];
+    if (moves.length) playMoves(moves, before, after, imageFor);
+    const combat = (ev.data.combat as { attackers?: { id?: string }[]; defending?: string }[] | undefined) ?? [];
+    const attackers = combat.flatMap((g) => (g.attackers ?? []).filter((a) => a.id).map((a) => ({ id: a.id as string, defending: g.defending })));
+    // Attacks animate once, when they appear (the previous board had none).
+    const prevCombat = prevCombatRef.current;
+    prevCombatRef.current = attackers.map((a) => a.id).join(",");
+    if (attackers.length && !prevCombat) playAttacks(attackers, rootRef.current, after);
+    const ticks = lifeChanges(prev, board);
+    if (ticks.size) {
+      setLifeTicks(ticks);
+      window.setTimeout(() => setLifeTicks(new Map()), 700);
+    }
+  });
+  const prevCombatRef = useRef<string>("");
+
   const actionBar = pending && onBoard && (
     <div className="action-bar">
       <div className="action-text">
@@ -526,27 +555,26 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   );
 
   return (
-    <div className={`game ${showLog ? "" : "log-hidden"}`} style={{ "--card-scale": cardScale } as React.CSSProperties}>
+    <div ref={rootRef} className={`game ${showLog ? "" : "log-hidden"}`} data-motion={motionOn ? "on" : "off"} style={{ "--card-scale": cardScale } as React.CSSProperties}>
       <header>
         <h1>Full Pod</h1>
         <button className="link" onClick={onExit}>Leave game</button>
         <button className="link" title="Something wrong? Attach the last events and the pending decision to a note for the host." onClick={() => promptReport(gameId, seat)}>
           Report
         </button>
-        <button className="link log-toggle" onClick={() => setShowLog((v) => !v)}>
+        <button className="link log-toggle" onClick={() => updateSettings({ showLog: !showLog })}>
           {showLog ? "Hide log" : "Show log"}
         </button>
         <button
           className={`link stops ${fullControl ? "on" : ""}`}
           title={fullControl ? "Asking at every priority window" : "Only asking at main phases, blocks, end step, and when the stack is non-empty"}
-          onClick={() => setFullControl((v) => !v)}
+          onClick={() => updateSettings({ fullControl: !fullControl })}
         >
           {fullControl ? "Full control" : "Smart stops"}
         </button>
-        <label className="card-scale" title={`Card size ×${cardScale}`}>
-          <span className="muted">🃏</span>
-          <input type="range" min={0.75} max={3} step={0.25} value={cardScale} onChange={(e) => saveCardScale(Number(e.target.value))} />
-        </label>
+        <button className="link" title="Motion, card size, log, stops" onClick={() => setShowSettings(true)}>
+          Settings
+        </button>
         {!spectator && !finished && (
           <button
             className="link undo"
@@ -587,6 +615,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
           </div>
         ) : (
           <Table
+            lifeTicks={lifeTicks}
             board={board}
             images={imageFor}
             marks={marks}
@@ -643,6 +672,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
       </section>
 
       {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} board={board} onClose={() => setSheet(null)} />}
+      {showSettings && <SettingsSheet inGame onClose={() => setShowSettings(false)} />}
     </div>
   );
 }

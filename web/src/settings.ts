@@ -1,0 +1,118 @@
+import { useSyncExternalStore } from "react";
+
+/**
+ * The one place user preferences live. Stored in localStorage under
+ * `fullpod.settings` (per browser, per-viewer conveniences — nothing here is
+ * game state). Read through `useSettings()` so every screen re-renders on a
+ * change; written through `updateSettings()`.
+ */
+export type MotionSetting = "system" | "on" | "off";
+
+export interface Settings {
+  /** Board motion: System follows prefers-reduced-motion; Off is a real off. */
+  motion: MotionSetting;
+  /** Card size multiplier on the board and in hand (0.75–3). */
+  cardScale: number;
+  /** Ask at every priority window (true) or only at the smart stops. */
+  fullControl: boolean;
+  /** Show the game log beside the table. */
+  showLog: boolean;
+}
+
+const KEY = "fullpod.settings";
+const LEGACY_SCALE = "fullpod.cardScale"; // pre-settings slider, migrated once
+
+function defaults(): Settings {
+  return {
+    motion: "system",
+    // 2× on wide screens by default (the phone sizes were tuned for 390px).
+    cardScale: typeof window !== "undefined" && window.matchMedia("(min-width: 761px)").matches ? 2 : 1,
+    fullControl: false,
+    showLog: false,
+  };
+}
+
+function load(): Settings {
+  const base = defaults();
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const saved = JSON.parse(raw) as Partial<Settings>;
+      const s = { ...base, ...saved };
+      s.cardScale = Math.min(3, Math.max(0.75, Number(s.cardScale) || base.cardScale));
+      if (!["system", "on", "off"].includes(s.motion)) s.motion = "system";
+      return s;
+    }
+    const legacy = localStorage.getItem(LEGACY_SCALE);
+    if (legacy) return { ...base, cardScale: Math.min(3, Math.max(0.75, Number(legacy) || base.cardScale)) };
+  } catch {
+    /* private mode / blocked storage: defaults */
+  }
+  return base;
+}
+
+let current: Settings = load();
+const listeners = new Set<() => void>();
+
+export function getSettings(): Settings {
+  return current;
+}
+
+export function updateSettings(patch: Partial<Settings>): void {
+  current = { ...current, ...patch };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(current));
+    localStorage.removeItem(LEGACY_SCALE);
+  } catch {
+    /* ignore */
+  }
+  for (const l of listeners) l();
+}
+
+function subscribe(l: () => void): () => void {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function useSettings(): Settings {
+  return useSyncExternalStore(subscribe, getSettings, getSettings);
+}
+
+const REDUCED = "(prefers-reduced-motion: reduce)";
+
+/** Whether motion should play right now: the setting, with System resolved
+ *  against the OS preference. Reduced-motion is a real off, not a slower on. */
+export function motionEnabled(s: Settings = current): boolean {
+  if (s.motion === "on") return true;
+  if (s.motion === "off") return false;
+  try {
+    return !window.matchMedia(REDUCED).matches;
+  } catch {
+    return true;
+  }
+}
+
+/** Re-render on OS reduced-motion changes while the setting is System. */
+export function useMotionEnabled(): boolean {
+  const s = useSettings();
+  const sys = useSyncExternalStore(
+    (cb) => {
+      try {
+        const mq = window.matchMedia(REDUCED);
+        mq.addEventListener("change", cb);
+        return () => mq.removeEventListener("change", cb);
+      } catch {
+        return () => {};
+      }
+    },
+    () => {
+      try {
+        return window.matchMedia(REDUCED).matches;
+      } catch {
+        return false;
+      }
+    },
+    () => false,
+  );
+  return s.motion === "on" ? true : s.motion === "off" ? false : !sys;
+}

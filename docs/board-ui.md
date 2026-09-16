@@ -208,6 +208,58 @@ Limits, both engine-side (`BridgeGameStateBuilder`):
   which the engine builds per-player, and `face_down` already renders as
   "Face down" in the card sheet.
 
+## Continuous boards (2026-09-16)
+
+Board updates used to arrive only at the human's own priority stops, so
+between them the board jumped with everything already moved. The bridge
+projects a state on every engine `GAME_UPDATE` (dedupe by snapshot id);
+fork commit `a979f0a6` appends each distinct one to a state log
+(`-Dxmage.bridge.stateLog`), and `XMageGame._tail_bridge_state` tails it
+(0.2 s) into `board.state` for that seat. Lines landing within one poll
+are coalesced — newest board, every move since the last one sent — so a
+burst is one event, and the client skips to the final state rather than
+queueing. `_emit_board` gates on *content*, not `game_seq` (the engine's
+seq doesn't tick on every view change, and a priority-stop result and a
+log line can carry the same board). Continuous boards drop `rules` on
+unmodified cards (the printed text the client already has; ~40% of a
+board) — `notTargetable` falls back to oracle text. Warm bridges write in
+the pool dir; the game dir gets a link that cleanup replaces with the real
+file. `board.state` now also carries `stack` and `combat`, so the stack
+panel shows between stops. Sizes: ~2 KB per lean board at turn 3; a long
+four-player game stores every distinct board whole in `events.jsonl` — a
+delta encoding is the next step if replay downloads get heavy.
+
+## Motion (2026-09-16)
+
+Fast, Arena-like, and switchable off. Every motion is a rendering of an
+event, never a diff of two boards on the client: `board.state.moves` (from
+the bridge) drives cards flying between zones — hand → stack on cast,
+stack → battlefield/graveyard on resolution, → graveyard/exile piles,
+draws from the seat — as ghosts in a fixed overlay (`motion.ts`,
+`playMoves`, Web Animations API, 180 ms, pointer-events none; a new burst
+drops ghosts still in flight). Anchors are `data-id` on every rendered
+card, `data-zone="<zone>:<player>"` on piles, battlefields, the hand dock
+and the stack panel, and `data-seat` on seat headers (the fallback for
+hidden zones: library, an opponent's hand). `GameView` captures rects
+after every render (`useLayoutEffect`) so the previous render's rects are
+the "from". Attackers nudge toward the seat they attack when combat
+first appears (`playAttacks`, direction from the seat anchor). Life totals
+flash and float their delta (`lifeChanges`, `.life-tick`). Tap/untap
+transitions were already CSS and now animate because boards are
+continuous. The replay honours the same setting and plays a stop's moves
+when stepping forward one stop (jumps don't animate).
+
+## Settings (2026-09-16)
+
+`settings.ts` is the one place preferences live (`fullpod.settings` in
+localStorage; the old `fullpod.cardScale` migrates once):
+motion (System / On / Off — System resolves `prefers-reduced-motion`),
+card size, full control, show log. `SettingsSheet` opens from the game
+header and the lobby account bar. `.game` / `.replay` carry
+`data-motion="on|off"`, and one rule (`[data-motion="off"] *`) kills every
+animation and transition — a real off, not a slower on — replacing the
+per-rule reduced-motion media queries.
+
 ## Counters (2026-09-16)
 
 Two different things are called counters and they arrive in different
@@ -244,16 +296,16 @@ per-commander) — the obvious sibling and a fork change when it matters.
 
 ## Known gaps
 
-- Board updates arrive on the human's priority windows, not continuously.
-- No animations / motion yet (attack animations toward the targeted seat
-  are the obvious first one).
 - Landscape phones put the ring on the top row; a true circle using the
   left/right edges would fit better.
 - Activated abilities on a permanent ask "play land or activate?" as a
   button panel; a tap-menu on the card would be nicer.
 - Control changes highlight the log line but don't toast.
-- Stack items don't yet glow their targets on the board, and resolution
-  isn't animated.
+- Stack items don't yet glow their targets on the board.
+- Motion covers zone moves, attacks, life; damage landing on a creature
+  and untap-step sweeps have no motion of their own yet. Ring tiles cap at
+  12 thumbs, so a move whose destination is cut by the "+N" lands on the
+  tile instead.
 - Tapping a board card doesn't scroll the log to its last mention.
 - Commander damage isn't sent by the bridge, so it isn't shown anywhere.
 - Closed zones come from the bridge sorted by name, so graveyard order is

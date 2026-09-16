@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, promptReport, saveDeck, setPassword, tables } from "./api";
 import type { GameSetup } from "./NewGame";
+import { SettingsSheet } from "./Settings";
 import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, TableView, UsageSummary } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
@@ -89,6 +90,7 @@ export function Lobby({
   const [status, setStatus] = useState<ServerStatus | null>(null);
   // Owner-only banner (docs/app-health.md): engine down, pool starved, budget, disk, stuck games.
   const [alerts, setAlerts] = useState<OwnerAlert[]>([]);
+  const [showSettings, setShowSettings] = useState(false);
   const [myTables, setMyTables] = useState<TableView[]>([]);
   const [joinCode, setJoinCode] = useState("");
   const [tableError, setTableError] = useState<string | null>(null);
@@ -428,10 +430,12 @@ export function Lobby({
           >
             {me.has_password ? "Change password" : "Set password"}
           </button>
+          <button className="link" onClick={() => setShowSettings(true)}>Settings</button>
           {me.role === "owner" && onAdmin && <button className="link" onClick={onAdmin}>Admin</button>}
           {onLogout && <button className="link" onClick={onLogout}>Sign out</button>}
         </div>
       )}
+      {showSettings && <SettingsSheet onClose={() => setShowSettings(false)} />}
       {features.maintenance && <div className="engine-pill engine-down">Maintenance mode — new games are paused</div>}
       {alerts.length > 0 && (
         <div className="owner-alerts" onClick={onAdmin} title="Open Admin → Health">

@@ -207,6 +207,7 @@ export function layoutBattlefield(cards: BoardCard[], mirrored: boolean): { rows
 /** A battlefield laid out in rows. Empty battlefield: the same "—" as a row. */
 function Battlefield({
   cards,
+  owner,
   mirrored,
   images,
   size,
@@ -215,6 +216,7 @@ function Battlefield({
   lookups,
 }: {
   cards: BoardCard[];
+  owner: string;
   mirrored: boolean;
   images: ImageLookup;
   size: Size;
@@ -223,9 +225,9 @@ function Battlefield({
   lookups?: CardLookups;
 }) {
   const { rows, tucked } = useMemo(() => layoutBattlefield(cards, mirrored), [cards, mirrored]);
-  if (!rows.length) return <div className="zone-empty">—</div>;
+  if (!rows.length) return <div className="zone-empty" data-zone={`battlefield:${owner}`}>—</div>;
   return (
-    <div className="battlefield">
+    <div className="battlefield" data-zone={`battlefield:${owner}`}>
       {rows.map((row, i) => (
         <CardRow key={`${rowOf(row[0])}-${i}`} cards={row} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} tucked={tucked} />
       ))}
@@ -271,6 +273,7 @@ function ZonePile({
   return (
     <button
       type="button"
+      data-zone={`${zone}:${owner}`}
       className={`zone-pile ${n ? "" : "is-empty"} ${live ? "live" : ""}`}
       onClick={(e) => {
         e.stopPropagation();
@@ -369,8 +372,11 @@ function SeatHeader({
   onTargetPlayer,
   onFocus,
   focused,
+  tick,
 }: {
   p: BoardPlayer;
+  /** Life change to flash (motion). */
+  tick?: number;
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
   onFocus?: () => void;
@@ -382,10 +388,13 @@ function SeatHeader({
   // of all, where 10 is lethal.
   const pcounters = counterList(p.counters);
   return (
-    <div className="seat-head" onClick={targetable ? () => onTargetPlayer(p.name) : onFocus}>
+    <div className="seat-head" data-seat={p.name} onClick={targetable ? () => onTargetPlayer(p.name) : onFocus}>
       <div className="seat-line">
         <span className="pname">{p.name}{p.is_you ? " (you)" : ""}</span>
-        <span className="life">♥ {p.life}</span>
+        <span className={`life ${tick ? (tick < 0 ? "life-down" : "life-up") : ""}`} key={tick ? `${p.life}-${tick}` : "life"}>
+          ♥ {p.life}
+          {tick ? <i className="life-tick">{tick > 0 ? `+${tick}` : tick}</i> : null}
+        </span>
         {pcounters.map(([name, n]) => (
           <span key={name} className={`pctr pctr-${counterTone(name)}`} title={`${n} ${name} counter${n === 1 ? "" : "s"}`}>
             {playerCounterLabel(name)} {n}
@@ -422,6 +431,7 @@ function SeatTile({
   onTargetPlayer,
   onFocus,
   onOpenZone,
+  tick,
 }: {
   p: BoardPlayer;
   images: ImageLookup;
@@ -432,12 +442,13 @@ function SeatTile({
   onTargetPlayer: (name: string) => void;
   onFocus: () => void;
   onOpenZone: (zone: ZoneKey) => void;
+  tick?: number;
 }) {
   return (
     <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
-      <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} />
+      <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} tick={tick} />
       <div className="seat-body">
-        <div className="seat-mini" onClick={(e) => e.currentTarget === e.target && onFocus()}>
+        <div className="seat-mini" data-zone={`battlefield:${p.name}`} onClick={(e) => e.currentTarget === e.target && onFocus()}>
           <CardRow cards={miniOrder(p.battlefield ?? [])} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={12} />
         </div>
         <ZoneStrip p={p} images={images} marks={marks} onOpen={onOpenZone} />
@@ -473,7 +484,7 @@ function FocusBoard({
         <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused />
       </div>
       <div className="zone-label">Battlefield</div>
-      <Battlefield cards={p.battlefield ?? []} mirrored={!p.is_you} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
+      <Battlefield cards={p.battlefield ?? []} owner={p.name} mirrored={!p.is_you} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
       {p.graveyard && p.graveyard.length > 0 && (
         <>
           <div className="zone-label">Graveyard ({p.graveyard.length})</div>
@@ -516,6 +527,7 @@ export function Table({
   lookups,
   targetablePlayers = new Set<string>(),
   onTargetPlayer = () => {},
+  lifeTicks,
   focus,
   setFocus,
 }: {
@@ -526,6 +538,8 @@ export function Table({
   lookups?: CardLookups;
   targetablePlayers?: Set<string>;
   onTargetPlayer?: (name: string) => void;
+  /** Life deltas since the previous board, by player (motion: the tick). */
+  lifeTicks?: Map<string, number>;
   focus: Focus;
   setFocus: (f: Focus) => void;
 }) {
@@ -593,6 +607,7 @@ export function Table({
             onTargetPlayer={onTargetPlayer}
             onFocus={() => setFocus({ player: p.name })}
             onOpenZone={(z) => setZone({ player: p.name, zone: z })}
+            tick={lifeTicks?.get(p.name)}
           />
         ))}
       </div>
@@ -603,9 +618,10 @@ export function Table({
             targetable={targetablePlayers.has(you.name)}
             onTargetPlayer={onTargetPlayer}
             onFocus={() => setFocus({ player: you.name })}
+            tick={lifeTicks?.get(you.name)}
           />
           <div className="seat-body">
-            <Battlefield cards={you.battlefield ?? []} mirrored={false} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
+            <Battlefield cards={you.battlefield ?? []} owner={you.name} mirrored={false} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
             <ZoneStrip p={you} images={images} marks={marks} onOpen={(z) => setZone({ player: you.name, zone: z })} />
           </div>
         </div>
@@ -631,7 +647,7 @@ export function HandDock({
 }) {
   const hand = you?.hand ?? [];
   return (
-    <div className="hand-dock">
+    <div className="hand-dock" data-zone={you ? `hand:${you.name}` : undefined}>
       <div className="zone-label">Your hand · {hand.length}</div>
       {hand.length ? (
         <div className="hand-row">

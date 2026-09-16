@@ -27,6 +27,13 @@ reproducible from the pin.
 - Mana-colour auto-pick (`ManaColorChooser` + a GAME_CHOOSE_CHOICE handler
   at the decision boundary; JUnit tests).
 - `rollback_turns` MCP tool + auto-grant of rollback permission (undo).
+- Card types on battlefield permanents and hand cards (`types`, the
+  engine's current `CardType` names) — the board lays itself out in rows.
+- State log (`-Dxmage.bridge.stateLog`): every distinct projected game
+  state as a JSONL line, plus `moves` (zone/controller changes since the
+  previous line, diffed at the source; a spell and the permanent it becomes
+  have different stable ids, so same-name leave+arrive pairs into one move).
+  The host tails it for continuous boards and motion. Off by default.
 - Triggered-ability naming: `AbilityView` hardcodes its name to the literal
   "Ability" and never sets `displayName`, so every option in a "pick
   triggered ability" prompt arrived identically named and its rule text was

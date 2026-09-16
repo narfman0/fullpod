@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, getGameEvents } from "./api";
 import { latestBoard, NO_MARKS, Table, type CardLookups, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import { LogText, type MentionContext } from "./LogText";
+import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
+import { useMotionEnabled, useSettings } from "./settings";
 import type { BoardCard, BoardPlayer, Card, DecisionOption, GameEvent } from "./types";
 
 /** Step through a finished game: the board at each snapshot, decisions as
@@ -58,12 +60,36 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
   }, [events, pov]);
 
   const at = stops[Math.min(cursor, Math.max(0, stops.length - 1))];
+  // Motion in the replay: the same setting as the game, and the same event
+  // data — stepping forward one stop plays that board's moves; jumps don't.
+  const { cardScale } = useSettings();
+  const motionOn = useMotionEnabled();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const rectsRef = useRef<Rects>(new Map());
+  const prevRef = useRef<{ cursor: number; board: BoardPlayer[] | null }>({ cursor: -1, board: null });
+  const [lifeTicks, setLifeTicks] = useState<Map<string, number>>(new Map());
   const upTo = useMemo(() => (events && at ? events.slice(0, at.index + 1) : []), [events, at]);
   const rawBoard = useMemo(() => latestBoard(upTo, pov), [upTo, pov]);
   const board = useMemo<BoardPlayer[] | null>(
     () => rawBoard?.map((p) => ({ ...p, name: labels.display[p.name] ?? p.name })) ?? null,
     [rawBoard, labels],
   );
+  useLayoutEffect(() => {
+    const before = rectsRef.current;
+    const after = captureRects(rootRef.current);
+    rectsRef.current = after;
+    const prev = prevRef.current;
+    prevRef.current = { cursor, board };
+    if (!motionOn || !events || !at || prev.cursor < 0 || cursor !== prev.cursor + 1) return;
+    const name = (x: string | null | undefined) => (x ? labels.display[x] ?? x : x);
+    const moves = ((events[at.index].data.moves as Move[] | undefined) ?? []).map((m) => ({ ...m, from_player: name(m.from_player), to_player: name(m.to_player) }));
+    if (moves.length) playMoves(moves, before, after, (n) => cards.get(n)?.image);
+    const ticks = lifeChanges(prev.board, board);
+    if (ticks.size) {
+      setLifeTicks(ticks);
+      window.setTimeout(() => setLifeTicks(new Map()), 700);
+    }
+  });
   // Log lines up to this stop, plus what was asked/answered right after it.
   const window_ = useMemo(() => {
     if (!events || !at) return [] as GameEvent[];
@@ -168,7 +194,7 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
   if (!stops.length) return <main className="lobby"><p className="muted">This game has no board snapshots to replay.</p><button onClick={onClose}>← Lobby</button></main>;
 
   return (
-    <div className="replay">
+    <div className="replay game-motion" ref={rootRef} data-motion={motionOn ? "on" : "off"} style={{ "--card-scale": cardScale } as React.CSSProperties}>
       <header className="topbar">
         <span className="brand">Replay</span>
         <button className="link" onClick={onClose}>← Lobby</button>
@@ -205,6 +231,7 @@ export function Replay({ gameId, onClose }: { gameId: string; onClose: () => voi
           marks={NO_MARKS}
           handlers={{ onTap: (c) => setSheet(c), onHold: (c) => setSheet(c) }}
           lookups={lookups}
+          lifeTicks={lifeTicks}
           focus={focus}
           setFocus={setFocus}
         />

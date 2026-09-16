@@ -369,11 +369,15 @@ class WarmObserver:
 
 
 class WarmBridge:
-    def __init__(self, proc: asyncio.subprocess.Process, mcp_port: int, username: str, log_path: Path):
+    def __init__(
+        self, proc: asyncio.subprocess.Process, mcp_port: int, username: str, log_path: Path, state_path: Path
+    ):
         self.proc = proc
         self.mcp_port = mcp_port
         self.username = username
         self.log_path = log_path
+        # Every board change the bridge sees, appended as JSONL (BridgeStateLog).
+        self.state_path = state_path
 
     @property
     def alive(self) -> bool:
@@ -507,9 +511,11 @@ class WarmPool:
             "xmage.bridge.username": username,
             "xmage.bridge.keepAlive": "true",
             "xmage.bridge.maxInteractionsPerTurn": "500",
+            "xmage.bridge.stateLog": str(self.data_dir / f"bridge-{tag}-state.jsonl"),
         }
         cmd = java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", props, max_heap=HEAP_BRIDGE)
         log_path = self.data_dir / f"bridge-{tag}.log"
+        state_path = self.data_dir / f"bridge-{tag}-state.jsonl"
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             cwd=str(MAGE_ROOT / "Mage.Client.Bridge"),
@@ -519,7 +525,7 @@ class WarmPool:
             stderr=asyncio.subprocess.STDOUT,
             start_new_session=True,
         )
-        bridge = WarmBridge(proc, mcp_port, username, log_path)
+        bridge = WarmBridge(proc, mcp_port, username, log_path, state_path)
         t0 = time.time()
         self.spawning += 1
         try:

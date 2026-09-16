@@ -21,12 +21,12 @@ export function StackView({
 }) {
   if (!items.length) return null;
   return (
-    <div className="stack-panel" aria-label="The stack">
+    <div className="stack-panel" data-zone="stack" aria-label="The stack">
       <div className="stack-title">Stack · top resolves first</div>
       {items.map((item, i) => {
         const cardName = item.source_card ?? item.name;
         return (
-          <button key={item.id ?? `${item.name}-${i}`} className={`stack-item ${i === 0 ? "stack-top" : ""}`} onClick={() => onInspect(item)}>
+          <button key={item.id ?? `${item.name}-${i}`} data-id={item.id} className={`stack-item ${i === 0 ? "stack-top" : ""}`} onClick={() => onInspect(item)}>
             <CardImage src={images(cardName)} name={cardName} size="small" className="stack-thumb" />
             <span className="stack-info">
               <span className="stack-name">{item.name}</span>

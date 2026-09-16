@@ -15,53 +15,6 @@ Open work only. What is built and why lives in `docs/` (index:
   local authoring CLI whose output is reviewed and committed. Details
   under Golden opponents → "Authoring pipeline".
 
-## Animations: optional, fast, Arena-like — and switchable off
-
-Requested 2026-09-16: motion that makes the board feel alive the way Arena
-does — cards moving to the stack, attacks going somewhere, damage landing —
-kept *fast*, and disableable from a settings menu.
-
-**The blocker is data rate, not CSS.** Board updates only arrive on the
-human's priority windows (`docs/board-ui.md` known gaps), so between stops
-the client jumps from one board to another with everything already moved.
-You cannot animate what you never saw happen. Continuous board updates are
-already a carried-over follow-up; this task depends on it, and doing the
-motion first would just add easing to a teleport.
-
-- **Drive motion from the event stream, never from board diffs.** The
-  non-negotiable rule (`CLAUDE.md`) is that user-visible features hang off
-  the append-only stream; the log, undo and replay already do. An animation
-  is a rendering of an event (`engine.message`, stack push/pop, zone
-  change), which is also the only way replay gets the same motion for free.
-  Diffing two board snapshots would be a second, mutable source of truth.
-- **Events probably need to say more than they do.** Today a card arriving
-  in the graveyard is inferred from a new board; a "moved X from Y to Z"
-  event is what an animation actually needs. Check what the bridge already
-  emits before inventing anything — this is likely a small fork change and
-  should be one, so replays and the headless client see it too.
-- **The motions worth having** (ranked): card → stack on cast; stack →
-  resolution; attackers stepping toward the seat they're attacking (the
-  ring already knows where each seat is); damage / life-total ticks; cards
-  moving to graveyard/exile (lands where the new zone piles are, so the
-  piles are the animation's destination); untap/tap.
-- **Fast means fast**: ~120–200 ms per motion, never blocking input, and
-  never queueing — if events arrive faster than the animation, skip to the
-  final state rather than falling behind. A player holding priority must
-  never wait on motion.
-- **Settings menu — the app has none yet.** Toggles today are scattered and
-  ad-hoc (`fullpod.cardScale` slider in the game header, smart stops /
-  full control, show/hide log, `fullpod.deckView`, all direct
-  `localStorage` reads). This task should create the one place they live —
-  an account/settings sheet — and move the existing ones into it rather
-  than adding a fourth pattern.
-- **Three states, not a checkbox**: System / On / Off, defaulting to
-  System. `prefers-reduced-motion` is already respected ad-hoc in three CSS
-  rules (spinner, actionable glow); consolidate on a single
-  `data-motion` attribute on `.game` (or `:root`) so one rule governs
-  everything and the existing per-rule media queries collapse into it.
-  Reduced-motion must remain a real "off", not a slower version.
-- Replay should honour the same setting — it is the same `Table`.
-
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what
@@ -430,8 +383,9 @@ mage-bench, which is already public and is where the reusable work is.
   not before launch.
 
 **Client** (`docs/board-ui.md`)
-- Continuous board updates (today only on the human's priority windows) —
-  now also the blocker for animations, see that section.
+- Continuous boards are stored whole in `events.jsonl` (every distinct
+  board, ~2 KB lean at turn 3, more late); measure a full Haiku game and
+  move to a delta encoding if replay downloads get heavy.
 - Landscape phones: ring on the left/right edges.
 - Ability picker as a tap-menu on the card.
 - Per-controller printing lookup (opponent's copy of your card shows your

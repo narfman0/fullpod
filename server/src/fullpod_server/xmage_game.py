@@ -111,6 +111,12 @@ class HumanSeat:
     person: str | None = None  # who sits here (account or anon client id)
     warm_bridge: object | None = None
     bridge: BridgeClient | None = None
+    # The bridge's state log (every board change, BridgeStateLog) and the
+    # newest game_seq this seat has been sent, so boards never go backwards
+    # when the log tail and a priority-stop result both carry one.
+    state_path: Path | None = None
+    board_seq: int = -1
+    board_sig: str = ""
 
 
 # Keys whose values are engine usernames on purpose (the client's own map,
@@ -158,6 +164,25 @@ def commander_of(deck: dict) -> str | None:
 def ai_label(deck: dict) -> str:
     """The AI seat is named after what it's piloting: its commander, else the deck."""
     return commander_of(deck) or deck.get("name") or AI_SEAT
+
+
+def _lean_board(players: list[dict]) -> list[dict]:
+    """A continuous board without the rules text of unmodified cards: that text
+    is the printed oracle text the client already has, and it is ~40% of a
+    board. Cards the engine flags `modified` keep theirs — that is the only
+    place the current text differs from the printed card."""
+    out = []
+    for p in players:
+        q = dict(p)
+        for zone in ("hand", "battlefield", "graveyard", "exile"):
+            cards = p.get(zone)
+            if isinstance(cards, list):
+                q[zone] = [
+                    {k: v for k, v in c.items() if k != "rules"} if isinstance(c, dict) and not c.get("modified") else c
+                    for c in cards
+                ]
+        out.append(q)
+    return out
 
 
 def _read_from(path: Path, offset: int) -> bytes:
@@ -458,8 +483,10 @@ class XMageGame:
                     "xmage.bridge.username": h.user,
                     "xmage.bridge.deck": str(h.dck),
                     "xmage.bridge.maxInteractionsPerTurn": "500",
+                    "xmage.bridge.stateLog": str(self.game_dir / f"guest-bridge-{h.seat}-state.jsonl"),
                     **({"xmage.bridge.tableId": table_id} if table_id else {}),
                 }
+                h.state_path = self.game_dir / f"guest-bridge-{h.seat}-state.jsonl"
                 await self._spawn(
                     f"guest-bridge-{h.seat}",
                     java_cmd("Mage.Client.Bridge", "mage.client.bridge.BridgeClient", g_props, max_heap=HEAP_BRIDGE),
@@ -505,6 +532,7 @@ class XMageGame:
             assert joined.get("joined"), f"warm bridge failed to join: {joined}"
             with contextlib.suppress(OSError):
                 (self.game_dir / "human-bridge.log").symlink_to(warm_bridge.log_path)
+            host_state_path = self._adopt_state_log(warm_bridge.state_path, "human-bridge-state.jsonl")
             self.bridge = BridgeClient(warm_bridge.mcp_port)
         else:
             # Human bridge: direct java -cp, pinned to this game's table_id.
@@ -515,7 +543,9 @@ class XMageGame:
                 "xmage.bridge.username": self.human_user,
                 "xmage.bridge.deck": str(human_dck),
                 "xmage.bridge.maxInteractionsPerTurn": "500",
+                "xmage.bridge.stateLog": str(self.game_dir / "human-bridge-state.jsonl"),
             }
+            host_state_path = self.game_dir / "human-bridge-state.jsonl"
             if table_id:
                 bridge_props["xmage.bridge.tableId"] = table_id
             bridge_cmd = java_cmd(
@@ -529,6 +559,7 @@ class XMageGame:
             if h.warm_bridge is not None:
                 assert (joined or {}).get("joined"), f"guest bridge {h.seat} failed to join: {joined}"
                 h.bridge = BridgeClient(h.warm_bridge.mcp_port)  # type: ignore[attr-defined]
+                h.state_path = self._adopt_state_log(h.warm_bridge.state_path, f"guest-bridge-{h.seat}-state.jsonl")  # type: ignore[attr-defined]
         self.human_seats = [
             HumanSeat(
                 seat=HUMAN_SEAT,
@@ -537,12 +568,14 @@ class XMageGame:
                 label=human_label,
                 person=self.host_person,
                 bridge=self.bridge,
+                state_path=host_state_path,
             ),
             *guest_seats,
         ]
 
         tails = [
             asyncio.create_task(self._tail_engine_events()),
+            *(asyncio.create_task(self._tail_bridge_state(h)) for h in self.human_seats if h.state_path),
             *(asyncio.create_task(self._tail_pilot_log(a)) for a in llm_seats),
             asyncio.create_task(self._tee_process_logs()),
         ]
@@ -645,6 +678,70 @@ class XMageGame:
             if asyncio.get_running_loop().time() > deadline:
                 raise TimeoutError(f"{name}: never saw {needle!r}")
             await asyncio.sleep(2)
+
+    def _adopt_state_log(self, warm_path: Path, name: str) -> Path:
+        """A warm bridge writes its state log in the pool dir; link it into the
+        game dir (cleanup moves the real file over the link)."""
+        link = self.game_dir / name
+        with contextlib.suppress(OSError):
+            link.symlink_to(warm_path)
+        return link
+
+    async def _emit_board(self, h: HumanSeat, data: dict) -> None:
+        """board.state for a seat: never older than the last one it was sent
+        (the state-log tail and a priority-stop result both carry boards) and
+        never the same board twice. Same game_seq is not the same board — the
+        engine's seq doesn't tick on every view change — so the gate is content."""
+        seq = data.get("game_seq")
+        if isinstance(seq, int):
+            if seq < h.board_seq:
+                return
+            h.board_seq = seq
+        sig = json.dumps(data.get("board"), sort_keys=True, separators=(",", ":"))
+        if sig == h.board_sig and not data.get("moves"):
+            return
+        h.board_sig = sig
+        await self.stream.append("board.state", data, seat=h.seat)
+
+    async def _tail_bridge_state(self, h: HumanSeat) -> None:
+        """Forward the bridge's state log — every board change it sees, with
+        the zone moves since the last — as board.state for the seat. This is
+        what makes the board move between the seat's own priority stops.
+
+        Lines that land within one poll are coalesced: the newest board goes
+        out carrying every move since the last one sent, so a burst of engine
+        updates is one board for the client (which skips to the final state
+        anyway when it can't keep up) and not a flood in the event log."""
+        assert h.state_path is not None
+        offset = 0
+        partial = b""
+        while True:
+            if h.state_path.exists():
+                chunk = await asyncio.to_thread(_read_from, h.state_path, offset)
+                offset += len(chunk)
+                buf = partial + chunk
+                lines = buf.split(b"\n")
+                partial = lines.pop()  # a line still being written
+                latest: dict | None = None
+                moves: list = []
+                for raw_line in lines:
+                    try:
+                        raw = json.loads(raw_line)
+                    except json.JSONDecodeError:
+                        continue
+                    if raw.get("type") != "board" or not raw.get("players"):
+                        continue
+                    latest = raw
+                    moves.extend(raw.get("moves") or [])
+                if latest is not None:
+                    data: dict = {"board": _lean_board(latest["players"]), "game_seq": latest.get("game_seq")}
+                    if moves:
+                        data["moves"] = moves
+                    for key in ("stack", "combat"):
+                        if latest.get(key):
+                            data[key] = latest[key]
+                    await self._emit_board(h, data)
+            await asyncio.sleep(0.2)
 
     async def _tail_engine_events(self) -> None:
         """Forward server_game_events.jsonl into the stream as it grows."""
@@ -898,9 +995,7 @@ class XMageGame:
 
             board = result.get("board")
             if board:
-                await self.stream.append(
-                    "board.state", {"board": board, "game_seq": result.get("game_seq")}, seat=h.seat
-                )
+                await self._emit_board(h, {"board": board, "game_seq": result.get("game_seq")})
             # "Play instants and activated abilities?" with nothing castable:
             # answer it here so the player isn't asked at every step of every
             # turn. The board above still refreshes on each of these stops.
@@ -962,6 +1057,14 @@ class XMageGame:
                     result = await bridge.call("pass_priority", {})
 
     async def _cleanup(self) -> None:
+        # Warm bridges wrote their state log in the pool dir; keep it with the
+        # game (replays and reports read the game dir) instead of a dangling link.
+        for h in self.human_seats:
+            if h.state_path is not None and h.state_path.is_symlink():
+                with contextlib.suppress(OSError):
+                    real = h.state_path.resolve()
+                    h.state_path.unlink()
+                    os.replace(real, h.state_path)
         if self.bridge is not None:
             await self.bridge.close()
         for h in self.human_seats:
