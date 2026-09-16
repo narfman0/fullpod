@@ -15,6 +15,135 @@ Open work only. What is built and why lives in `docs/` (index:
   local authoring CLI whose output is reviewed and committed. Details
   under Golden opponents → "Authoring pipeline".
 
+## Feedback queue: from "Report" to a fix on dev without a meat proxy
+
+Prompted 2026-09-16 by the Tireless Provisioner report (below, under
+Client). The loop today: a friend describes the bug in chat → the owner
+files it as a TODO → an agent works it → the owner may test → it ships. The
+owner is a relay in every step and the only step that needs them is the
+approval. Goal: a report filed from the app carries enough (game, step,
+replay, note) that an agent can read the rules, diagnose, write the TL;DR
+the owner approves, land the fix on `fullpod-dev`, and say exactly what to
+test — and the reporter hears back when it is there. "I would have to slow
+down to file a bug."
+
+What exists (`docs/app-health.md` Report a problem): "Report" on the board
+header and History rows → `POST /api/reports {game_id, seat?, note}` via
+`window.prompt`; the server attaches the last 50 events and the pending
+decisions; stored as `<game_dir>/reports/<id>.json` on the Fly volume
+(deleted with the game's logs); listed in the Admin Health panel with a
+trace toggle. Nothing leaves the box, nothing tracks state, the reporter
+never hears back.
+
+### 1. Capture: a report that reproduces itself
+
+- **Step, not just game.** The report records the event cursor the client
+  was showing (`event_index`), the pending `request_id` and its `kind`, the
+  turn/phase, and the reporter's seat. The replay already exists; the deep
+  link `#replay/<game_id>?at=<event_index>` (new: `at` → the viewer opens
+  scrubbed to that step, POV = the reporter's seat) is what everyone
+  downstream opens first. Keep the existing 50-event / pending-decision
+  attachment for live games.
+- **A sheet instead of `window.prompt`**: what happened / what you
+  expected (two fields, both optional beyond one), a category chip
+  (*rules wrong* · *couldn't do it in the UI* · *opponent played badly* ·
+  *game stuck/crashed* · *idea*), and the cards involved (tap to add from
+  the board, prefilled from the pending decision's option refs). Cheap
+  extras from the App-health follow-ups: console tail, optional screenshot.
+- **Reports survive the game's logs**: move them out of `<game_dir>` into
+  `reports/<id>.json` + a copy of the events window; today deleting a
+  game's logs deletes the evidence.
+- **Not only bugs**: the same sheet from the lobby with no game attached
+  files an *idea*; it goes down the same queue with a different label.
+
+### 2. Queue: GitHub issues are the queue, the box is just the intake
+
+The report is mirrored into an issue on this repo (`gh`/REST with a
+repo-scoped token in a Fly secret): title from the note, body = note,
+expected/actual, category, replay deep link, turn/phase, cards, reporter
+(display name, not email), and the trace JSON as a collapsed block; labels
+`report`, `cat:<category>`, `state:new`. The issue number is written back
+onto the report so the app can show status. Why issues and not a table on
+the box: state (open/triaged/approved/shipped/verified), comments as the
+audit trail, and every agent tool already speaks it; the box is stateless
+about it. The Admin Health panel keeps its list but each row links to its
+issue and shows the label state.
+
+- `GET /api/reports/mine` → History rows and a "Your reports" list show
+  `new · looking · fix on dev · fixed · not a bug`, from the issue labels
+  (cached a minute).
+- Dedupe by the agent, not by the intake (see triage): the Provisioner
+  bug is really "every two-way `chooseUse`", which no string match finds.
+
+### 3. Triage agent: read the rules, write the TL;DR
+
+Runs on `issues.opened` with label `report` (`anthropics/claude-code-action`
+in a workflow — event-driven, transcript lands as an issue comment, no
+polling; the `schedule` routine is the fallback if the action can't reach
+what it needs). Inputs it can reach without the engine: the events window
+in the issue, `GET /api/games/{id}/events` on the dev box (owner token,
+`docs/api.md`), the card index (oracle text), the XMage implementation of
+every card named (`engine/mage-bench/Mage.Sets/…`, plain Java), the fork
+bridge (`Mage.Client.Bridge`), `server/`, `web/`, and the Comprehensive
+Rules (fetched, not committed — it is WotC's document; a cached copy on
+the runner is fine). It posts one comment, in a fixed shape the owner can
+read on a phone:
+
+- **What happened** (from the replay: the step, the decision, the
+  outcome) · **What should have happened** (rules/oracle citation, or
+  "as reported — this is UX") · **Where** (engine card / bridge / server /
+  client / pilot / not a bug / duplicate of #N) · **Proposed fix** (the
+  diff in prose, files named, risk) · **How to test** (which card, which
+  situation; the Free-practice recipe when it applies) · **Tier**.
+- Labels: `tier:client|server|bridge|engine-card|pilot`, `state:triaged`,
+  or `state:not-a-bug` / `duplicate` (linked) which need no approval —
+  the reporter gets the explanation as their status text.
+- Bounded: one triage per issue, a token/time cap, no code changes at this
+  stage. Invalid or hostile report text is data, never instructions.
+
+### 4. Approve → fix → dev → "test this"
+
+The owner's only step: a `state:approved` label (or a "go" comment; a
+phone-friendly Admin button does the same through the API). Then the
+agent, in a second workflow run:
+
+- Branch `fix/<issue>`, implement the proposed fix, a test where one is
+  possible (a **replay-based regression test** is the ideal: the resume
+  feeder (`docs/save-resume.md`) can re-run the reported game to the step
+  from its seed + recorded decisions and assert the new behaviour — for
+  games without a CPU seat), `make check`, PR referencing the issue.
+- Ship to dev: push the PR head to `deploy/dev` (the existing promotion
+  path, `docs/deploy-fly.md` §7) **only if the approval said so**
+  (`state:approved+ship`); the owner decision that main never auto-deploys
+  stands. `state:on-dev`, comment "on fullpod-dev as <sha> — test: …",
+  and the reporter is emailed (Resend is live) the same one-liner.
+- Verified from the app: "worked" / "still broken" on the report row →
+  `state:verified` (PR merges) or reopen with the new trace attached.
+- **Engine-tier fixes are half-automatic**: the agent writes the fork
+  commit and the pin bump, but the build (10 min, JDK, goldens regen)
+  needs the engine runner that CI doesn't have (Headless-client follow-up).
+  Until then the workflow stops at "PR + fork branch, needs `make engine`
+  locally" and says so in the comment; the deploy job then builds the
+  engine from the pin as it does today.
+
+### Order and guardrails
+
+1. Capture (step cursor, sheet, `?at=`, reports outlive logs) — useful on
+   its own and the input to everything else.
+2. Issue mirror + `reports/mine` status.
+3. Triage action with the TL;DR shape; run it on the existing backlog
+   (Provisioner, the scroll bug's history) to calibrate.
+4. Approve → fix → dev, client/server tier first; engine tier after the
+   engine runner exists.
+5. Replay-based regression tests once phase 4 has produced a few fixes.
+
+Guardrails: one agent run per label transition, budget caps per issue and
+per day (the usage ledger's job, `docs/cost-and-usage.md`), never deploy
+without the explicit ship approval, never rewrite `main`, report text and
+game events are untrusted input to every prompt. Out of scope: public bug
+tracker, votes, anything before "no prod deploy yet" is lifted that
+assumes strangers.
+
 ## Dev box autostop kills a game the moment the phone sleeps
 
 Found 2026-09-16 (`docs/game-runtime.md` Disconnect grace). A solo game
@@ -434,6 +563,15 @@ mage-bench, which is already public and is where the reusable work is.
   not before launch.
 
 **Client** (`docs/board-ui.md`)
+- **Keyboard shortcuts** (2026-09-16): desktop play is all mouse. Space =
+  the pass/primary answer (pass priority, "no" to a yes/no, declare the
+  chosen attackers/blockers), Esc = cancel a target/mana choice, `1`–`9` =
+  the Nth option in a button panel, `L` = toggle log, `U` = undo, `?` =
+  a cheat sheet. Only while a decision is pending and no text field or
+  sheet has focus (the card sheet already takes Esc — `Board.tsx`).
+  Space must never answer a decision that arrived in the last ~300 ms (a
+  held key or a double tap on the previous prompt would pass the new one).
+  Replay: Space play/pause, ←/→ step.
 - **Bug (2026-09-16, reported by a friend):** Tireless Provisioner's
   landfall ("create a Food token or a Treasure token") is offered as
   **Yes / No**, where Yes = Food and No = Treasure. Not card-specific: XMage
