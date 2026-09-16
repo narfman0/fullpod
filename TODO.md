@@ -434,6 +434,21 @@ mage-bench, which is already public and is where the reusable work is.
   not before launch.
 
 **Client** (`docs/board-ui.md`)
+- **Bug (2026-09-16, reported by a friend):** Tireless Provisioner's
+  landfall ("create a Food token or a Treasure token") is offered as
+  **Yes / No**, where Yes = Food and No = Treasure. Not card-specific: XMage
+  asks this through `chooseUse(…, trueText="Food", falseText="Treasure")`,
+  `HumanPlayer.chooseUse` ships the labels as `UI.left.btn.text` /
+  `UI.right.btn.text` on the ASK message, the bridge's `buildAskChoices`
+  (`BridgePublishedQueryBuilder.java`) drops them, and `options_for`
+  (`bridge_protocol.py`) hardcodes `Yes`/`No` for every `boolean` result.
+  Fix: fork commit — boolean results carry `yes_text` / `no_text` when the
+  engine set them; server — `options_for` uses them as the labels (ids stay
+  `yes`/`no`, so pilots, replays and the golden fixtures are untouched);
+  client — the on-board pass button (`passOption.label`) must not show
+  "Treasure" as the pass. Same seam fixes every other two-way `chooseUse`
+  (modes, "which player", cost alternatives). Pilot prompt gets the labels
+  too — Haiku deciding "Yes" for Food is a guess today.
 - Continuous boards are stored whole in `events.jsonl` (every distinct
   board, ~2 KB lean at turn 3, more late); measure a full Haiku game and
   move to a delta encoding if replay downloads get heavy.
