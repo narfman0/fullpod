@@ -124,6 +124,37 @@ their replays. History is public by default and can be made private.
   public / private / hidden); follow/unfollow idempotence.
 - Out of scope: comments, likes, notifications, public (signed-out) pages.
 
+## Make the stack legible
+
+Today a non-empty stack is one muted line of names in the action bar
+(`GameView.tsx` `pending.stack`). When something is on the stack the player
+has to hold a mental model of *what* it is, *who* cast it, *what it targets*
+and *in what order it resolves* — exactly the moment a wrong answer costs
+the game. Goal: the player can see and inspect the stack in the game area
+without leaving the priority prompt.
+
+- **Data**: the engine already emits per-item `name`, ability context,
+  `rules`, `owner` (controller) and `targets` (`BridgeCardFormatter.
+  buildStackItem`); `bridge_protocol.py` keeps only names. Pass the items
+  through (`pending.stack: StackItem[]`, keep a `stack_names` for the LLM
+  prompt) and record them on the `priority` event so replays/undo show
+  the same thing.
+- **Render** the stack in the game area (not the action bar): a small
+  column/pile near the centre of the ring, top of stack visually on top,
+  each item as a mini card (image via the existing `CardImage`, text-only
+  fallback keeps working) with controller colour, an ability blurb for
+  triggered/activated abilities, and target arrows or a "→ target" label.
+  Empty stack = nothing rendered.
+- **Inspect**: tapping a stack item opens the existing `CardSheet` with
+  the item's rules/ability text and targets; long-press semantics same
+  as board cards (`useLongPress`).
+- **Prompt copy**: when the stack is non-empty, the priority bar says
+  what's about to resolve ("Sheoldred's Edict (Opponent) will resolve —
+  respond or pass") instead of the generic "Tap a glowing card".
+- Later: highlight targeted permanents/players on the board while the
+  item is on the stack; animate resolution off the event stream
+  (`docs/board-ui.md` motion follow-up).
+
 ## Code health
 
 Landed 2026-09-15 (so it isn't proposed again): ruff lint + formatter
