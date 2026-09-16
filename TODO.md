@@ -15,134 +15,122 @@ Open work only. What is built and why lives in `docs/` (index:
   local authoring CLI whose output is reviewed and committed. Details
   under Golden opponents → "Authoring pipeline".
 
-## Feedback queue: from "Report" to a fix on dev without a meat proxy
+## Feedback queue: the app keeps reports; something else works them
 
 Prompted 2026-09-16 by the Tireless Provisioner report (below, under
 Client). The loop today: a friend describes the bug in chat → the owner
 files it as a TODO → an agent works it → the owner may test → it ships. The
 owner is a relay in every step and the only step that needs them is the
-approval. Goal: a report filed from the app carries enough (game, step,
-replay, note) that an agent can read the rules, diagnose, write the TL;DR
-the owner approves, land the fix on `fullpod-dev`, and say exactly what to
-test — and the reporter hears back when it is there. "I would have to slow
-down to file a bug."
+approval. "I would have to slow down to file a bug."
+
+**Decision (user, 2026-09-16): decouple.** The app's whole job is to keep
+the report and the game state and expose them well; it never triages,
+diagnoses, opens branches or deploys. Triage and remediation are a separate
+consumer — an agent workflow with its own repo/runner/budget — that works
+off the app's queue through the API and reports status back through it.
+The seam is the API; if the consumer is replaced or switched off, nothing
+in the app changes. So this TODO is mostly the app side, and the consumer
+is specified only by what it needs from the seam.
 
 What exists (`docs/app-health.md` Report a problem): "Report" on the board
 header and History rows → `POST /api/reports {game_id, seat?, note}` via
 `window.prompt`; the server attaches the last 50 events and the pending
 decisions; stored as `<game_dir>/reports/<id>.json` on the Fly volume
-(deleted with the game's logs); listed in the Admin Health panel with a
-trace toggle. Nothing leaves the box, nothing tracks state, the reporter
-never hears back.
+(deleted with the game's logs); listed in the Admin Health panel. Nothing
+tracks state, nothing can be worked from outside, the reporter never hears
+back.
 
-### 1. Capture: a report that reproduces itself
+### App: capture
 
 - **Step, not just game.** The report records the event cursor the client
   was showing (`event_index`), the pending `request_id` and its `kind`, the
   turn/phase, and the reporter's seat. The replay already exists; the deep
   link `#replay/<game_id>?at=<event_index>` (new: `at` → the viewer opens
-  scrubbed to that step, POV = the reporter's seat) is what everyone
-  downstream opens first. Keep the existing 50-event / pending-decision
-  attachment for live games.
+  scrubbed to that step, POV = the reporter's seat) is what every reader
+  opens first. Keep the 50-event / pending-decision attachment for live
+  games.
 - **A sheet instead of `window.prompt`**: what happened / what you
-  expected (two fields, both optional beyond one), a category chip
-  (*rules wrong* · *couldn't do it in the UI* · *opponent played badly* ·
-  *game stuck/crashed* · *idea*), and the cards involved (tap to add from
-  the board, prefilled from the pending decision's option refs). Cheap
-  extras from the App-health follow-ups: console tail, optional screenshot.
-- **Reports survive the game's logs**: move them out of `<game_dir>` into
-  `reports/<id>.json` + a copy of the events window; today deleting a
-  game's logs deletes the evidence.
-- **Not only bugs**: the same sheet from the lobby with no game attached
-  files an *idea*; it goes down the same queue with a different label.
+  expected, a category chip (*rules wrong* · *couldn't do it in the UI* ·
+  *opponent played badly* · *game stuck/crashed* · *idea*), and the cards
+  involved (tap to add from the board, prefilled from the pending
+  decision's option refs). Cheap extras from the App-health follow-ups:
+  console tail, optional screenshot. From the lobby with no game: an
+  *idea*, same queue.
+- **Reports outlive the game's logs**: `reports/<id>.json` at the data
+  root with a copy of the events window and the game's provenance (seed,
+  config, decklists — what a resume needs), not under `<game_dir>`.
+  Sweep keeps them until closed + N days.
 
-### 2. Queue: GitHub issues are the queue, the box is just the intake
+### App: the queue API (the seam)
 
-The report is mirrored into an issue on this repo (`gh`/REST with a
-repo-scoped token in a Fly secret): title from the note, body = note,
-expected/actual, category, replay deep link, turn/phase, cards, reporter
-(display name, not email), and the trace JSON as a collapsed block; labels
-`report`, `cat:<category>`, `state:new`. The issue number is written back
-onto the report so the app can show status. Why issues and not a table on
-the box: state (open/triaged/approved/shipped/verified), comments as the
-audit trail, and every agent tool already speaks it; the box is stateless
-about it. The Admin Health panel keeps its list but each row links to its
-issue and shows the label state.
+A report is a record with a lifecycle the app stores but does not drive:
+`state ∈ new · triaged · approved · in_progress · on_dev · fixed ·
+not_a_bug · duplicate`, plus free `labels`, an `external_ref` (the
+consumer's issue/PR URL) and a `notes[]` log (author, time, markdown —
+the TL;DR, "test this", "not a bug because…"). Everything below is
+token-authenticated (`Auth: personal access tokens` TODO becomes a
+prerequisite — the consumer is a headless client) and owner-scoped except
+where noted.
 
-- `GET /api/reports/mine` → History rows and a "Your reports" list show
-  `new · looking · fix on dev · fixed · not a bug`, from the issue labels
-  (cached a minute).
-- Dedupe by the agent, not by the intake (see triage): the Provisioner
-  bug is really "every two-way `chooseUse`", which no string match finds.
+- `GET /api/reports?state=new` — the work queue, oldest first; each item
+  carries the full capture (note, category, cards, step, seat, events
+  window, pending decision, game provenance, reporter display name — never
+  email) so a consumer needs no second call to decide.
+- `GET /api/reports/{id}` · `PATCH /api/reports/{id} {state?, labels?,
+  external_ref?}` · `POST /api/reports/{id}/notes {text}` — the consumer
+  writes its TL;DR and status here; the app never interprets the text.
+  State transitions are validated (no `fixed` from `new`), timestamped,
+  and logged (`report.state` in the structured log).
+- **Approval is an app action**: `POST /api/reports/{id}/approve {ship:
+  bool}` (owner) → `approved` with `ship` on the record. The consumer
+  polls or is notified; the owner approves from a phone on the Admin
+  row, which shows the consumer's latest note (the TL;DR) inline.
+- Evidence the consumer will want and the app already has: `GET
+  /api/games/{id}/events` (full replay), `GET /api/games/{id}` provenance
+  (seed/config/decklists for a resume-based reproduction,
+  `docs/save-resume.md`), `GET /api/cards?name=` oracle text, and
+  `/api/status` with the deployed SHA (Deploy-drift TODO — the consumer
+  must be able to tell whether its fix is on the box).
+- **Reporter loop**: `GET /api/reports/mine` → History rows and a "Your
+  reports" list show the state in plain words; `POST
+  /api/reports/{id}/verify {worked: bool, note?}` from the app reopens
+  (`new`, with a fresh capture attached) or closes (`fixed`). Email on
+  `on_dev` and `fixed` with the consumer's "test this" note (Resend is
+  live).
+- Optional outbound hook: `FULLPOD_REPORT_WEBHOOK` POSTs each
+  state change (so a consumer can be event-driven instead of polling);
+  off by default, polling is enough for one owner.
+- Admin Health panel: reports table gains state, labels, the latest note,
+  Approve / Approve+ship / Not a bug buttons, and the replay-at-step link.
 
-### 3. Triage agent: read the rules, write the TL;DR
+### Consumer: what it is, kept out of the app
 
-Runs on `issues.opened` with label `report` (`anthropics/claude-code-action`
-in a workflow — event-driven, transcript lands as an issue comment, no
-polling; the `schedule` routine is the fallback if the action can't reach
-what it needs). Inputs it can reach without the engine: the events window
-in the issue, `GET /api/games/{id}/events` on the dev box (owner token,
-`docs/api.md`), the card index (oracle text), the XMage implementation of
-every card named (`engine/mage-bench/Mage.Sets/…`, plain Java), the fork
-bridge (`Mage.Client.Bridge`), `server/`, `web/`, and the Comprehensive
-Rules (fetched, not committed — it is WotC's document; a cached copy on
-the runner is fine). It posts one comment, in a fixed shape the owner can
-read on a phone:
+Not in this repo's product code. Sketch, so the seam above is known to be
+sufficient: a workflow (claude-code-action on a schedule or on the
+webhook, or a `schedule` routine) that pulls `state=new`, reads the replay
+at the step, the cards' oracle text, their XMage implementations in the
+fork, the bridge/server/client, and the Comprehensive Rules (fetched, not
+committed), and writes one note in a fixed phone-readable shape — what
+happened · what should have happened (rules/oracle cite) · where
+(engine card / bridge / server / client / pilot / not a bug / duplicate)
+· proposed fix · how to test · tier — then sets `triaged`. On `approved`
+it branches, fixes, tests (a replay-based regression test from the seed +
+recorded decisions is the ideal), opens a PR, and only with `ship` pushes
+to `deploy/dev`, sets `on_dev` with a "test this" note. Engine-tier fixes
+stop at fork commit + pin until CI has an engine runner. Its guardrails
+(budget per report/day, one run per transition, report text and events
+are untrusted input, never touch `main`) are its own, not the app's.
 
-- **What happened** (from the replay: the step, the decision, the
-  outcome) · **What should have happened** (rules/oracle citation, or
-  "as reported — this is UX") · **Where** (engine card / bridge / server /
-  client / pilot / not a bug / duplicate of #N) · **Proposed fix** (the
-  diff in prose, files named, risk) · **How to test** (which card, which
-  situation; the Free-practice recipe when it applies) · **Tier**.
-- Labels: `tier:client|server|bridge|engine-card|pilot`, `state:triaged`,
-  or `state:not-a-bug` / `duplicate` (linked) which need no approval —
-  the reporter gets the explanation as their status text.
-- Bounded: one triage per issue, a token/time cap, no code changes at this
-  stage. Invalid or hostile report text is data, never instructions.
+### Order
 
-### 4. Approve → fix → dev → "test this"
-
-The owner's only step: a `state:approved` label (or a "go" comment; a
-phone-friendly Admin button does the same through the API). Then the
-agent, in a second workflow run:
-
-- Branch `fix/<issue>`, implement the proposed fix, a test where one is
-  possible (a **replay-based regression test** is the ideal: the resume
-  feeder (`docs/save-resume.md`) can re-run the reported game to the step
-  from its seed + recorded decisions and assert the new behaviour — for
-  games without a CPU seat), `make check`, PR referencing the issue.
-- Ship to dev: push the PR head to `deploy/dev` (the existing promotion
-  path, `docs/deploy-fly.md` §7) **only if the approval said so**
-  (`state:approved+ship`); the owner decision that main never auto-deploys
-  stands. `state:on-dev`, comment "on fullpod-dev as <sha> — test: …",
-  and the reporter is emailed (Resend is live) the same one-liner.
-- Verified from the app: "worked" / "still broken" on the report row →
-  `state:verified` (PR merges) or reopen with the new trace attached.
-- **Engine-tier fixes are half-automatic**: the agent writes the fork
-  commit and the pin bump, but the build (10 min, JDK, goldens regen)
-  needs the engine runner that CI doesn't have (Headless-client follow-up).
-  Until then the workflow stops at "PR + fork branch, needs `make engine`
-  locally" and says so in the comment; the deploy job then builds the
-  engine from the pin as it does today.
-
-### Order and guardrails
-
-1. Capture (step cursor, sheet, `?at=`, reports outlive logs) — useful on
-   its own and the input to everything else.
-2. Issue mirror + `reports/mine` status.
-3. Triage action with the TL;DR shape; run it on the existing backlog
-   (Provisioner, the scroll bug's history) to calibrate.
-4. Approve → fix → dev, client/server tier first; engine tier after the
-   engine runner exists.
-5. Replay-based regression tests once phase 4 has produced a few fixes.
-
-Guardrails: one agent run per label transition, budget caps per issue and
-per day (the usage ledger's job, `docs/cost-and-usage.md`), never deploy
-without the explicit ship approval, never rewrite `main`, report text and
-game events are untrusted input to every prompt. Out of scope: public bug
-tracker, votes, anything before "no prod deploy yet" is lifted that
-assumes strangers.
+1. Capture (step cursor, sheet, `?at=`, reports outlive logs) — useful
+   alone, and the input to everything else.
+2. Report lifecycle + the queue API + Admin buttons + reporter status.
+   Needs personal access tokens. Test with `client.py` acting as a fake
+   consumer.
+3. Reporter loop (verify, email).
+4. Then, separately, the consumer — starting by running it by hand against
+   the backlog (Provisioner, the scroll bug) to calibrate the TL;DR shape.
 
 ## Dev box autostop kills a game the moment the phone sleeps
 
