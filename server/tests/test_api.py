@@ -283,3 +283,92 @@ def test_concurrent_games_are_marked_overlapped(tmp_path, monkeypatch):
         ovl_b = [e for e in ev_b if e["type"] == "game.overlapped"]
         assert ovl_a and ovl_a[0]["data"]["with"] == [b]
         assert ovl_b and ovl_b[0]["data"]["with"] == [a]
+
+
+# ---- resume (docs/save-resume.md): the model gates it, the registry rebuilds it ----
+
+
+def _paused_game(tmp_path, game_id="paused1", *, seed=77, cpu=False, pin="abc", decisions=3):
+    d = tmp_path / game_id
+    d.mkdir()
+    created = {
+        "players": ["You", "AI-1"],
+        "seat_labels": {"You": "Jon", "AI-1": "Rival"},
+        "display": {"You-x": "Jon", "AI1-x": "Rival"},
+        "owner": None,
+        "seat_people": {"You": None},
+        "human_seats": ["You"],
+        "seed": seed,
+        "engine": {"xmage": "1.4.61", "pin": pin},
+        "deck_hashes": {"You": "h1", "AI-1": "h2"},
+        "cpu_seats": ["AI-1"] if cpu else [],
+    }
+    events = [
+        {"seq": 0, "ts": 1.0, "type": "game.created", "data": created},
+        {"seq": 1, "ts": 1.1, "type": "seat.joined", "seat": "You", "data": {"deck": "My Deck"}},
+        {"seq": 2, "ts": 1.2, "type": "seat.joined", "seat": "AI-1", "data": {"deck": "Their Deck", "cpu": cpu}},
+        {"seq": 3, "ts": 2.0, "type": "engine.message", "data": {"text": "— Turn 1 (Jon) —"}},
+    ]
+    (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (d / "My-Deck.dck").write_text("1 Island\n")
+    (d / "ai1-Their-Deck.dck").write_text("1 Swamp\n")
+    record = [{"seq": 0, "type": "game_start", "players": [{"name": "AI1-x"}, {"name": "You-x"}]}]
+    for i in range(decisions):
+        record.append(
+            {
+                "seq": 5 + 4 * i,
+                "type": "decision",
+                "player": "You-x",
+                "query_type": "ASK",
+                "response": {"type": "boolean", "value": False},
+            }
+        )
+    (d / "server_game_events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in record))
+    return d
+
+
+def test_resume_is_refused_with_the_models_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    _paused_game(tmp_path, "cpu1", cpu=True)
+    _paused_game(tmp_path, "old1", seed=None)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        r = client.post("/api/games/cpu1/resume")
+        assert r.status_code == 409 and "XMage-AI seat" in r.json()["detail"]
+        r = client.post("/api/games/old1/resume")
+        assert r.status_code == 409 and "before games were seeded" in r.json()["detail"]
+        # The listing says the same thing, so the lobby never offers a button that fails.
+        rows = {g["game_id"]: g for g in client.get("/api/games").json()["games"]}
+        assert rows["cpu1"]["resume"] == {
+            "state": "paused",
+            "resumable": False,
+            "reason": "cpu_seat",
+            "why": rows["cpu1"]["resume"]["why"],
+        }
+        assert rows["old1"]["resume"]["reason"] == "unseeded"
+
+
+def test_resume_rebuilds_the_game_on_its_own_stream(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "ok1", decisions=3)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        assert client.get("/api/games/ok1").json()["resume"]["resumable"] is True
+        r = client.post("/api/games/ok1/resume")
+        assert r.status_code == 200, r.text
+        assert r.json() == {"game_id": "ok1", "replaying": 3}
+        # Same id, now running; the record was rotated aside for the feeder.
+        assert client.get("/api/games/ok1").json()["status"] == "running"
+        assert (d / "server_game_events.1.jsonl").exists() and not (d / "server_game_events.jsonl").exists()
+        kw = app.state.registry.get("ok1").driver.kw
+        assert kw["resume_hold_seq"] == 13 and kw["resume_total"] == 3 and kw["resume_seed"] == 77
+        assert kw["resume_from"] == d / "server_game_events.1.jsonl"
+        # A second resume while it runs is refused; so is resuming another game meanwhile.
+        assert client.post("/api/games/ok1/resume").status_code == 409
+        _paused_game(tmp_path, "ok2")
+        r = client.post("/api/games/ok2/resume")
+        assert r.status_code == 409 and "another game is running" in r.json()["detail"]

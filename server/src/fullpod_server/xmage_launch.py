@@ -368,11 +368,17 @@ class WarmObserver:
             assert r.status_code == 200, f"warm observer not ready: {r.text}"
 
     async def create_table(
-        self, game_dir: Path, players_config: dict, timeout: float = 240, game_seed: int | None = None
+        self,
+        game_dir: Path,
+        players_config: dict,
+        timeout: float = 240,
+        game_seed: int | None = None,
+        replay_from: Path | None = None,
     ) -> str:
         """Ask the observer to create + auto-start a table; returns its id.
-        `game_seed` seeds the engine RNG for this game (GameOptions.gameSeed):
-        the basis of seed-based resume (docs/save-resume.md)."""
+        `game_seed` seeds the engine RNG for this game (GameOptions.gameSeed);
+        `replay_from` names a recorded engine log whose decisions the server's
+        replay feeder answers first — seed-based resume (docs/save-resume.md)."""
         import httpx
 
         assert self.proc.stdin is not None
@@ -381,6 +387,7 @@ class WarmObserver:
                 "gameDir": str(game_dir),
                 "playersConfig": players_config,
                 **({"gameSeed": game_seed} if game_seed is not None else {}),
+                **({"replayFrom": str(replay_from)} if replay_from is not None else {}),
             }
         )
         self.proc.stdin.write((cmd + "\n").encode())

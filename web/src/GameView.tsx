@@ -100,11 +100,26 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
   const rawBoard = useMemo(() => latestBoard(events, seat), [events, seat]);
   // Display labels from game.created: engine usernames -> names, seat ids -> names.
   const labels = useMemo(() => {
-    const created = events.find((e) => e.type === "game.created");
-    return {
-      display: (created?.data.display as Record<string, string> | undefined) ?? {},
-      seats: (created?.data.seat_labels as Record<string, string> | undefined) ?? {},
-    };
+    // A resumed game keeps its id and stream but gets new engine usernames:
+    // every game.resumed adds to the display map game.created started.
+    const display: Record<string, string> = {};
+    const seats: Record<string, string> = {};
+    for (const e of events) {
+      if (e.type !== "game.created" && e.type !== "game.resumed") continue;
+      Object.assign(display, (e.data.display as Record<string, string> | undefined) ?? {});
+      Object.assign(seats, (e.data.seat_labels as Record<string, string> | undefined) ?? {});
+    }
+    return { display, seats };
+  }, [events]);
+  // While a resume replays the record, say so where "waiting" would be.
+  const replaying = useMemo(() => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.type === "board.state" && e.seq > (events.find((r) => r.type === "game.resumed")?.seq ?? Infinity)) return null;
+      if (e.type === "engine.message" && /^Replaying decisions…/.test(String(e.data.text ?? ""))) return String(e.data.text);
+      if (e.type === "engine.message" && /^Resumed —/.test(String(e.data.text ?? ""))) return null;
+    }
+    return null;
   }, [events]);
   const seatLabel = useCallback((seat?: string) => (seat ? labels.seats[seat] ?? seat : ""), [labels]);
   const board = useMemo(
@@ -648,7 +663,7 @@ export function GameView({ gameId, deckId, onExit }: { gameId: string; deckId?: 
         {buttonPanel}
         {!pending && !status && !finished && (
           <div className="waiting-bar muted">
-            {spectator ? "Spectating" : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…"}
+            {replaying ?? (spectator ? "Spectating" : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
           </div>
         )}
       </div>

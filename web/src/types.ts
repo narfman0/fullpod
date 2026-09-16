@@ -159,7 +159,7 @@ export interface GameSummary {
 export interface ResumeState {
   state: "running" | "paused" | "ended";
   resumable: boolean;
-  reason: "unseeded" | "cpu_seat" | "overlapped" | "engine_changed" | null;
+  reason: "unseeded" | "cpu_seat" | "overlapped" | "engine_changed" | "table" | "diverged" | null;
   why: string;
 }
 

@@ -44,21 +44,20 @@ Investigated 2026-09-16 — design and findings in `docs/save-resume.md`
 and pick it up tomorrow, several games parked per person, and Fly's
 autostop becomes harmless. Phases, in order; each is a commit:
 
-1. **Seed every game and record provenance** — `gameSeed` in the table
-   command; `game.created` gets `seed`, `engine_pin`, deck hashes,
-   `overlapped` (another game ran on the engine meanwhile). No engine
-   change. Do this first regardless: it also makes bug reports replayable.
-2. **`ReplayFeeder` in the fork's `Mage.Server`** + `GameController.
-   replayResponse`, matching by short id + name (never option index — see
-   the experiment in the doc), with the per-decision divergence check; **bridge hold**
-   (`xmage.bridge.holdUntilGameSeq`). Prove it with a golden-style test:
-   scripted game, kill, resume from the log, identical export.
-3. **`POST /api/games/{id}/resume`** on the same game id and stream
-   (`game.resumed` event), refusing CPU-seat / overlapped / other-pin games
-   with a reason; setup spinner "Replaying N decisions…".
+1. ~~Seed every game and record provenance~~ — landed 2026-09-16.
+2. ~~`ReplayFeederCollector` + bridge hold~~ — landed 2026-09-16 (fork).
+3. ~~`POST /api/games/{id}/resume`~~ — landed 2026-09-16.
 4. **Park instead of abandon**: Leave and the solo grace period stop the
    processes and keep the dir; History shows parked games with Resume.
-5. Later: game-scoped RNG in the engine so concurrent games are resumable
+   Today Leave aborts (`game.finished {aborted}` → ended) and a solo game
+   is abandoned after `FULLPOD_ABANDON_SOLO_S`; both should park.
+5. **Tables**: rebuild every human seat on resume (guest decks are in the
+   dir; seat→person map is in `game.created`), then drop the `table`
+   reason.
+6. **Measure divergence in real Haiku games** before promising "pause and
+   come back" prominently: how often `replay_status.json` reports one, and
+   on what. A kill-and-resume golden test in the fork would pin it.
+7. Later: game-scoped RNG in the engine so concurrent games are resumable
    too (`docs/engine-fork.md` RNG note).
 
 Not resumable by this route, ever: games with an XMage CPU seat (its

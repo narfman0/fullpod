@@ -274,6 +274,14 @@ class XMageGame:
     _display: dict = field(default_factory=dict)
     _engine_offset: int = 0
     seed: int | None = None  # the engine RNG seed for this game (game.created)
+    # Resume (docs/save-resume.md): replay this recorded engine log through the
+    # server's feeder while every bridge holds through the last recorded seq.
+    resume_from: Path | None = None
+    resume_hold_seq: int = 0
+    resume_seed: int | None = None
+    resume_total: int = 0
+    _replay_failed: asyncio.Event = field(default_factory=asyncio.Event)
+    _replay_failure: str = ""
     _finished: bool = False
     _started: float = 0.0
 
@@ -327,6 +335,8 @@ class XMageGame:
             warm_obs = await self.pool.acquire_observer()  # type: ignore[attr-defined]
             warm_bridge = await self.pool.acquire_bridge()  # type: ignore[attr-defined]
             self.procs.extend([warm_obs.proc, warm_bridge.proc])
+        if self.resume_from is not None and warm_obs is None:
+            raise RuntimeError("resume needs the warm engine pool: a cold-spawned observer can't seed the game")
         self.human_user = warm_bridge.username if warm_bridge else f"You-{suffix}"
         guest_bridges: list = []
         for _ in self.guests:
@@ -362,6 +372,16 @@ class XMageGame:
                 )
             )
         self.ai_user = self.ai_seats[0].user if self.ai_seats else "AI"  # 1v1 alias
+        if self.resume_from is not None:
+            # Every bridge holds while the feeder replays; a pooled bridge is
+            # already running, so it's told through its MCP port before joining.
+            for wb in [warm_bridge, *guest_bridges, *(a.warm_bridge for a in self.ai_seats)]:
+                if wb is not None:
+                    client = BridgeClient(wb.mcp_port)  # type: ignore[attr-defined]
+                    try:
+                        await client.call("hold_for_replay", {"through_game_seq": self.resume_hold_seq})
+                    finally:
+                        await client.close()
 
         # Display labels: engine usernames -> what people see. The AI is named
         # after its commander; the human after their chosen name.
@@ -412,43 +432,62 @@ class XMageGame:
         # Only the warm observer's table command carries a seed; a cold-spawned
         # observer creates its table unseeded, and the record says so (the game
         # is then read-only, never falsely "resumable").
-        self.seed = rng.getrandbits(62) if warm_obs is not None else None
+        if self.resume_from is not None:
+            self.seed = self.resume_seed
+        else:
+            self.seed = rng.getrandbits(62) if warm_obs is not None else None
         deck_hashes = {HUMAN_SEAT: _dck_hash(human_dck)}
         deck_hashes.update({h.seat: _dck_hash(h.dck) for h in guest_seats})
         deck_hashes.update({a.seat: _dck_hash(a.dck) for a in self.ai_seats})
-        await stream.append(
-            "game.created",
-            {
-                "players": [HUMAN_SEAT, *(h.seat for h in guest_seats), *(a.seat for a in self.ai_seats)],
-                "mode": "xmage",
-                "format": "Commander (1v1)" if n_players == 2 else f"Commander ({n_players} players)",
-                "seat_labels": seat_labels,
-                "display": dict(self._display),
-                "owner": self.owner,
-                "seat_people": seat_people,
-                "human_seats": [HUMAN_SEAT, *(h.seat for h in guest_seats)],
-                "seed": self.seed,
-                "engine": {"xmage": engine_version(), "pin": engine_pin()},
-                "deck_hashes": deck_hashes,
-                "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
-            },
-        )
-        await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
-        for h, g in zip(guest_seats, self.guests, strict=True):
+        if self.resume_from is not None:
+            # Same game id, same stream: the record continues. New engine
+            # usernames map to the same labels; the client folds this into
+            # what game.created said.
             await stream.append(
-                "seat.joined", {"deck": g.get("deck_name") or "Their deck", "strategy": ""}, seat=h.seat
-            )
-        for a in self.ai_seats:
-            await stream.append(
-                "seat.joined",
+                "game.resumed",
                 {
-                    "deck": a.deck["name"],
-                    "strategy": a.deck.get("strategy", ""),
-                    "ai_deck_id": a.deck.get("ai_deck_id"),
-                    "cpu": a.cpu,
+                    "seat_labels": seat_labels,
+                    "display": dict(self._display),
+                    "seed": self.seed,
+                    "replaying": self.resume_total,
+                    "hold_seq": self.resume_hold_seq,
+                    "engine": {"xmage": engine_version(), "pin": engine_pin()},
                 },
-                seat=a.seat,
             )
+        else:
+            await stream.append(
+                "game.created",
+                {
+                    "players": [HUMAN_SEAT, *(h.seat for h in guest_seats), *(a.seat for a in self.ai_seats)],
+                    "mode": "xmage",
+                    "format": "Commander (1v1)" if n_players == 2 else f"Commander ({n_players} players)",
+                    "seat_labels": seat_labels,
+                    "display": dict(self._display),
+                    "owner": self.owner,
+                    "seat_people": seat_people,
+                    "human_seats": [HUMAN_SEAT, *(h.seat for h in guest_seats)],
+                    "seed": self.seed,
+                    "engine": {"xmage": engine_version(), "pin": engine_pin()},
+                    "deck_hashes": deck_hashes,
+                    "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
+                },
+            )
+            await stream.append("seat.joined", {"deck": human_name, "strategy": human_strategy}, seat=HUMAN_SEAT)
+            for h, g in zip(guest_seats, self.guests, strict=True):
+                await stream.append(
+                    "seat.joined", {"deck": g.get("deck_name") or "Their deck", "strategy": ""}, seat=h.seat
+                )
+            for a in self.ai_seats:
+                await stream.append(
+                    "seat.joined",
+                    {
+                        "deck": a.deck["name"],
+                        "strategy": a.deck.get("strategy", ""),
+                        "ai_deck_id": a.deck.get("ai_deck_id"),
+                        "cpu": a.cpu,
+                    },
+                    seat=a.seat,
+                )
 
         # Each AI's gameplan: cached per decklist, generated once. It becomes the
         # pilot's system prompt suffix — the cached stable prefix. In parallel.
@@ -478,7 +517,7 @@ class XMageGame:
             # Warm path: the observer is already connected; one stdin command
             # creates and auto-starts the table.
             table_id: str | None = await warm_obs.create_table(
-                self.game_dir, json.loads(players_config), game_seed=self.seed
+                self.game_dir, json.loads(players_config), game_seed=self.seed, replay_from=self.resume_from
             )
             with contextlib.suppress(OSError):
                 (self.game_dir / "observer.log").symlink_to(warm_obs.log_path)
@@ -604,6 +643,7 @@ class XMageGame:
 
         tails = [
             asyncio.create_task(self._tail_engine_events()),
+            *([asyncio.create_task(self._watch_replay())] if self.resume_from is not None else []),
             *(asyncio.create_task(self._tail_bridge_state(h)) for h in self.human_seats if h.state_path),
             *(asyncio.create_task(self._tail_pilot_log(a)) for a in llm_seats),
             asyncio.create_task(self._tee_process_logs()),
@@ -620,7 +660,7 @@ class XMageGame:
             # back to the bridge's result if the engine never wrote one.
             with contextlib.suppress(Exception):
                 await self._drain_engine_events()
-            if final is not None and not self._finished:
+            if final is not None and not self._finished and not final.get("resume_failed"):
                 await self._emit_finished_from_bridge(final)
 
     async def _spawn_observer(self, env: dict, host: str, port: int, suffix: str, players_config: str) -> str | None:
@@ -762,6 +802,10 @@ class XMageGame:
                         continue
                     latest = raw
                     moves.extend(raw.get("moves") or [])
+                if latest is not None and self.resume_from is not None:
+                    gs = latest.get("game_seq")
+                    if isinstance(gs, int) and gs <= self.resume_hold_seq:
+                        latest = None  # the stream already has these boards
                 if latest is not None:
                     data: dict = {"board": _lean_board(latest["players"]), "game_seq": latest.get("game_seq")}
                     if moves:
@@ -771,6 +815,39 @@ class XMageGame:
                             data[key] = latest[key]
                     await self._emit_board(h, data)
             await asyncio.sleep(0.2)
+
+    async def _watch_replay(self) -> None:
+        """Follow the feeder's replay_status.json: progress into the log, and
+        a divergence into game.resume_failed (the game stays paused, read-only)."""
+        path = self.game_dir / "replay_status.json"
+        last_said = -1
+        while True:
+            status: dict | None = None
+            if path.exists():
+                with contextlib.suppress(OSError, json.JSONDecodeError):
+                    status = json.loads(await asyncio.to_thread(path.read_text))
+            if status:
+                fed, total = int(status.get("fed") or 0), int(status.get("total") or self.resume_total)
+                if status.get("divergence"):
+                    why = str(status["divergence"])
+                    self._replay_failure = why
+                    await self.stream.append("game.resume_failed", {"why": why, "fed": fed, "total": total})
+                    await self.stream.append(
+                        "error",
+                        {
+                            "message": f"Couldn't resume: the game didn't replay the same way ({why}). It stays replayable."
+                        },
+                    )
+                    self._replay_failed.set()
+                    return
+                if status.get("done"):
+                    await self.stream.append("engine.message", {"text": f"Resumed — replayed {fed} decisions."})
+                    return
+                step = max(1, total // 10)
+                if last_said < 0 or fed // step != last_said // step:
+                    last_said = fed
+                    await self.stream.append("engine.message", {"text": f"Replaying decisions… {fed}/{total}"})
+            await asyncio.sleep(0.5)
 
     async def _tail_engine_events(self) -> None:
         """Forward server_game_events.jsonl into the stream as it grows."""
@@ -957,6 +1034,12 @@ class XMageGame:
 
     async def _forward_engine_event(self, raw: dict) -> None:
         etype = raw.get("type")
+        # Replaying a record re-emits everything the stream already has (same
+        # seqs, by construction); only what comes after the record is new.
+        if self.resume_from is not None and etype != "game_end":
+            seq = raw.get("seq")
+            if isinstance(seq, int) and seq <= self.resume_hold_seq:
+                return
         if etype == "turn_change":
             actor = self._display.get(raw.get("active_player"), raw.get("active_player"))
             await self.stream.append(
@@ -991,11 +1074,17 @@ class XMageGame:
         return self.full_control_by_seat.get(seat, self.full_control)
 
     async def _human_loops(self) -> dict:
-        """One loop per human seat; the game is over when any of them sees it."""
+        """One loop per human seat; the game is over when any of them sees it.
+        On a resume, a replay that diverges ends the session too (no
+        game.finished: the game stays paused, read-only, with the reason)."""
         tasks = [asyncio.create_task(self._human_loop(h), name=f"seat-{h.seat}") for h in self.human_seats]
+        if self.resume_from is not None:
+            tasks.append(asyncio.create_task(self._replay_failed.wait(), name="replay-failed"))
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             first = next(iter(done))
+            if first.get_name() == "replay-failed":
+                return {"resume_failed": self._replay_failure}
             return first.result()
         finally:
             for t in tasks:

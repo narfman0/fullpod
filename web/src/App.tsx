@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { abortGame, createGame, getMe, getStatus, logout, renameMe } from "./api";
+import { abortGame, createGame, getMe, getStatus, logout, renameMe, resumeGame } from "./api";
 import { Admin } from "./Admin";
 import { Login } from "./Login";
 import { PodTable } from "./PodTable";
@@ -167,6 +167,10 @@ export default function App() {
         onTable={(code) => { window.location.hash = `#t/${code}`; setView({ screen: "table", code }); }}
         onReplay={(gameId) => setView({ screen: "replay", gameId })}
         onRejoin={(gameId) => setView({ screen: "game", gameId })}
+        onResume={async (gameId) => {
+          await resumeGame(gameId);
+          setView({ screen: "game", gameId });
+        }}
         onLogout={async () => { await logout(); setMe(false); }}
         playerName={playerName}
         setPlayerName={savePlayerName}

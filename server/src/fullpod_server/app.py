@@ -926,6 +926,27 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             }
         )
 
+    @app.post("/api/games/{game_id}/resume")
+    async def resume_game(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
+        """Continue a paused game (docs/save-resume.md). Refused, with the
+        reason, unless the resume model says resumable; the engine has to be
+        idle (one RNG per JVM: a concurrent game would break the replay)."""
+        if registry.get(game_id) is not None:
+            raise HTTPException(409, "this game is already running — rejoin it")
+        s = _history_visible(game_id, ident)
+        state = resume_state(s, False, engine_pin())
+        if not state["resumable"]:
+            raise HTTPException(409, state["why"])
+        if registry.running():
+            raise HTTPException(
+                409, "another game is running — resume needs the engine to itself; try again when it ends"
+            )
+        try:
+            game = registry.resume(game_id)
+        except Exception as exc:
+            raise HTTPException(500, f"couldn't resume: {exc}") from exc
+        return JSONResponse({"game_id": game_id, "replaying": game.resume_total})
+
     @app.delete("/api/games/{game_id}/history")
     async def delete_history(game_id: str, ident: Identity = Depends(identity)) -> JSONResponse:
         if registry.get(game_id) is not None:

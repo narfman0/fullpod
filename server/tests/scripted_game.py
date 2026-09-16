@@ -13,7 +13,9 @@ from fullpod_server.events import EventStream
 
 
 def scripted_driver(stream: EventStream, router: DecisionRouter, **kw):
-    return ScriptedDemoGame(stream, router, owner=kw.get("owner"))
+    game = ScriptedDemoGame(stream, router, owner=kw.get("owner"))
+    game.kw = kw  # what the registry passed (tests read resume_* here)
+    return game
 
 
 @dataclass

@@ -261,3 +261,56 @@ resumable, reason, why}`. Read-only reasons, in reporting order:
 `unseeded`, `cpu_seat`, `overlapped`, `engine_changed`; each has a
 one-line explanation the lobby shows under the game. Product limits are
 therefore part of the record, not a surprise at resume time.
+
+## Phases 2–3 landed (2026-09-16): the feeder, the hold, the route
+
+**Engine (fork).** `ReplayScript` reads a recorded `server_game_events.jsonl`
+back as per-player decision queues (matched by player name and query type,
+answered by the recorded short id / value) plus the game log with `[abc]`
+refs stripped. `ReplayFeederCollector` (a `DataCollector`, always on, no-op
+without `GameOptions.replayFrom`) answers every query from the queues
+through `Player.setResponse*` on its own thread (the query fires on the
+game thread *before* it waits, and `HumanPlayer.setResponse*` blocks until
+the wait opens), reporting each answer to the collectors first so the new
+record is complete and a resumed game is itself resumable. Recorded player
+names map to live ones by position in name order (a bridge pool hands out
+fresh usernames; player short ids were assigned in that same order). Every
+mismatch — query type, an id that doesn't resolve, a log line that differs
+— is a divergence: feeding stops and `<gameLogDir>/replay_status.json`
+says why. `replayFrom` rides the observer's table command like `gameSeed`.
+The bridge holds through the last recorded seq (`hold_for_replay` MCP tool
+for pooled bridges, `-Dxmage.bridge.holdThroughGameSeq` for cold ones):
+held queries still project state (the state log continues) but never
+become a pending action, so neither the human loop nor an LLM pilot acts
+until the record runs out.
+
+**Server.** `GameRegistry.resume(id)` loads the existing stream
+(`EventStream.load`, seqs continue), rotates the engine log aside as the
+record, rotates old state logs, rebuilds seats from `game.created` +
+`seat.joined` + the `.dck` files, and starts `XMageGame` in resume mode:
+same seed, `game.resumed` (new usernames → same labels) instead of
+`game.created`, `hold_for_replay` on every bridge before joining,
+`replayFrom` on the table, engine events and boards with seq ≤ the hold
+suppressed (the stream already has them), and `_watch_replay` turning
+`replay_status.json` into "Replaying decisions… n/N" log lines, "Resumed —
+replayed N decisions", or `game.resume_failed` + an error (the game ends
+without `game.finished`, so it stays paused and read-only with reason
+`diverged`). `POST /api/games/{id}/resume` refuses with the model's reason
+unless resumable, and while any game runs (one RNG per engine). Tables are
+`table` (read-only) until every human seat can be rebuilt.
+
+**Client.** History shows paused games as "paused" with a Resume button or
+"read-only" with the reason under the row; a refused resume shows the
+server's reason inline. In the game, `game.resumed` folds into the label
+maps and the waiting line reads the replay progress.
+
+**Verified (2026-09-16)** with `server/tests/e2e/resume.py`: a Haiku game
+played to turn 3 (7 human decisions, 62 stream events), the server
+SIGKILLed, a new server: the game classified `paused · resumable`, `POST
+…/resume` replayed all 19 recorded decisions in 1.5 s with no divergence
+("Replaying decisions… 12/19" → "Resumed — replayed 19 decisions."), and
+live play continued to turn 5. The new engine record held 38 decisions,
+the first 19 identical to the original — a resumed game is itself
+resumable. One lesson from the first attempt: live log lines are HTML and
+carry the new usernames; the divergence check normalises both the way the
+record does (Jsoup text, refs stripped, usernames mapped by name order).

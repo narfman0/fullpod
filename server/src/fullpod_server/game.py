@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 import uuid
@@ -45,6 +46,8 @@ class Game:
     abandon_task: asyncio.Task | None = None
     # Fire-and-forget appends (overlap markers) kept referenced until done.
     side_tasks: list[asyncio.Task] = field(default_factory=list)
+    # Resume: how many recorded decisions the engine replays before live play.
+    resume_total: int = 0
     created_at: float = field(default_factory=time.time)
     # Set once the stuck detector has put an `error` event in the stream, so
     # a wedged game is reported once, not every sweep.
@@ -221,6 +224,89 @@ class GameRegistry:
     def running(self) -> list[Game]:
         return [g for g in self.games.values() if g.running]
 
+    def resume(self, game_id: str) -> Game:
+        """Bring a paused game back (docs/save-resume.md): same id, same event
+        stream, a fresh engine game from the recorded seed and decklists, the
+        recorded decisions replayed by the engine's feeder. The caller has
+        checked `history.resume_state` says resumable."""
+        from fullpod_server.history import summarize_game
+
+        game_dir = self.data_dir / game_id
+        summary = summarize_game(game_dir)
+        assert summary is not None, "no such game"
+        stream = EventStream.load(game_dir / "events.jsonl")
+        events = stream.snapshot()
+        created = next((e.data for e in events if e.type == "game.created"), {})
+        joined = {e.seat: e.data for e in events if e.type == "seat.joined"}
+        # The record to replay is the engine log of the last session; it is
+        # rotated aside so the new session writes a fresh (complete) one.
+        n = 1 + len(list(game_dir.glob("server_game_events.*.jsonl")))
+        record = game_dir / f"server_game_events.{n}.jsonl"
+        (game_dir / "server_game_events.jsonl").rename(record)
+        for stale in game_dir.glob("*-state.jsonl"):
+            if not stale.is_symlink():
+                stale.rename(stale.with_name(f"{stale.stem}.{n}.jsonl"))
+        hold_seq, total = _record_span(record)
+        human_deck = _dck_for(game_dir, (joined.get("You") or {}).get("deck"))
+        ai_decks = []
+        for seat in created.get("players") or []:
+            if not seat.startswith("AI-"):
+                continue
+            j = joined.get(seat) or {}
+            dck = _dck_for(game_dir, j.get("deck"), prefix=f"ai{seat[3:]}-")
+            ai_decks.append(
+                {
+                    "name": j.get("deck") or seat,
+                    "strategy": j.get("strategy", ""),
+                    "ai_deck_id": j.get("ai_deck_id"),
+                    "cards": dck.read_text().splitlines() if dck else [],
+                    "cpu": bool(j.get("cpu")),
+                }
+            )
+        owner = created.get("owner")
+        host_person = (created.get("seat_people") or {}).get("You")
+        router = DecisionRouter(stream=stream)
+        game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
+        game.seat_people_map = {"You": host_person}
+        game.human_seats = ["You"]
+        game.abandon_after = self.abandon_after_solo
+        game.on_abandoned = lambda: self.abort(game_id, reason="Abandoned — everyone left the table")
+        resume_kw = dict(
+            resume_from=record, resume_hold_seq=hold_seq, resume_seed=summary.get("seed"), resume_total=total
+        )
+        if self.driver_factory is not None:
+            driver = self.driver_factory(
+                stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=[], **resume_kw
+            )  # type: ignore[operator]
+        else:
+            from fullpod_server.xmage_game import XMageGame
+
+            assert self.xmage_server is not None, "shared XMage server not started"
+            assert self.xmage_server.running, "shared XMage server is not running"  # type: ignore[attr-defined]
+            driver = XMageGame(
+                stream,
+                router,
+                game_dir,
+                server_host=self.xmage_server.host,  # type: ignore[attr-defined]
+                server_port=self.xmage_server.port,  # type: ignore[attr-defined]
+                human_deck_dck=human_deck.read_text() if human_deck else None,
+                human_deck_name=(joined.get("You") or {}).get("deck"),
+                card_index=self.cards,
+                ai_decks=ai_decks,
+                player_name=(created.get("seat_labels") or {}).get("You"),
+                owner=owner,
+                host_person=host_person,
+                guests=[],
+                pool=getattr(self.xmage_server, "pool", None),
+                **resume_kw,
+            )
+        game.driver = driver
+        game.resume_total = total
+        game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
+        self.games[game_id] = game
+        log_event(logger, "game.resume", game_id=game_id, owner=owner, replaying=total, hold_seq=hold_seq)
+        return game
+
     def get(self, game_id: str) -> Game | None:
         return self.games.get(game_id)
 
@@ -253,6 +339,35 @@ class GameRegistry:
             await asyncio.wait_for(_all(), timeout)
         except TimeoutError:
             logger.warning("shutdown_all: %d game(s) still open after %.0fs; leaving them", len(self.games), timeout)
+
+
+def _record_span(record: Path) -> tuple[int, int]:
+    """(last decision seq, decision count) of a recorded engine log."""
+    hold, total = 0, 0
+    with open(record, encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("type") == "decision":
+                total += 1
+                hold = max(hold, int(ev.get("seq") or 0))
+    return hold, total
+
+
+def _dck_for(game_dir: Path, deck_name: str | None, prefix: str = "") -> Path | None:
+    """The .dck the engine loaded for a seat (written by the driver as
+    <prefix><name with spaces as dashes>.dck; the human's may be human.dck)."""
+    if deck_name:
+        safe = deck_name.replace(" ", "-").replace("'", "").replace("/", "-")
+        p = game_dir / f"{prefix}{safe}.dck"
+        if p.exists():
+            return p
+    if not prefix and (game_dir / "human.dck").exists():
+        return game_dir / "human.dck"
+    matches = sorted(game_dir.glob(f"{prefix}*.dck")) if prefix else []
+    return matches[0] if matches else None
 
 
 async def _run_driver(driver, stream: EventStream) -> None:

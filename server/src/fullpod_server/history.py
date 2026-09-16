@@ -31,6 +31,8 @@ RESUME_REASONS = {
     "cpu_seat": "Has an XMage-AI seat: its moves aren't recorded, so the game can't be recreated.",
     "overlapped": "Another game ran on the engine at the same time, so its shuffles can't be reproduced.",
     "engine_changed": "The engine was updated since this game was played — card behaviour may differ.",
+    "table": "Multiplayer tables can't be resumed yet.",
+    "diverged": "A resume was tried and the game didn't replay the same way — it can be replayed, not continued.",
 }
 
 
@@ -46,6 +48,10 @@ def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
         reason = "unseeded"
     elif summary.get("cpu_seats"):
         reason = "cpu_seat"
+    elif summary.get("diverged"):
+        reason = "diverged"
+    elif len(summary.get("human_seats") or ["You"]) > 1:
+        reason = "table"
     elif summary.get("overlapped"):
         reason = "overlapped"
     elif engine_pin and summary.get("engine_pin") and summary["engine_pin"] != engine_pin:
@@ -82,6 +88,7 @@ def summarize_game(game_dir: Path) -> dict | None:
     errors = llm_errors = 0
     stuck = False
     overlapped = False
+    diverged = False
     cpu_seats: list[str] = []
     with path.open(encoding="utf-8") as fh:
         for line in fh:
@@ -103,6 +110,8 @@ def summarize_game(game_dir: Path) -> dict | None:
                     cpu_seats.append(seat)
             elif t == "game.overlapped":
                 overlapped = True
+            elif t == "game.resume_failed":
+                diverged = True
             elif t == "engine.message":
                 m = TURN_RE.match(str(data.get("text", "")))
                 if m:
@@ -138,6 +147,8 @@ def summarize_game(game_dir: Path) -> dict | None:
         "engine_pin": (created.get("engine") or {}).get("pin"),
         "cpu_seats": sorted(set(cpu_seats) | set(created.get("cpu_seats") or [])),
         "overlapped": overlapped,
+        "diverged": diverged,
+        "human_seats": created.get("human_seats") or ["You"],
         # Health (docs/app-health.md): the lobby ignores these.
         "ttfd": ttfd,
         "errors": errors,

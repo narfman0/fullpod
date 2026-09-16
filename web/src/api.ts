@@ -137,6 +137,13 @@ export async function getStatus(): Promise<ServerStatus> {
   return jsonOrThrow(await fetch("/api/status"));
 }
 
+/** Resume a paused game (docs/save-resume.md): the server rebuilds it from
+ *  its seed and record; the same game id keeps streaming. */
+export async function resumeGame(gameId: string): Promise<{ game_id: string; replaying: number }> {
+  const r = await fetch(`/api/games/${encodeURIComponent(gameId)}/resume`, { method: "POST" });
+  return jsonOrThrow(r);
+}
+
 /** Is this game still running on the server? "gone" = the server doesn't
  *  have it (404) or it's over on disk; "unknown" = couldn't tell (the box may
  *  be booting behind the proxy — keep retrying). */
