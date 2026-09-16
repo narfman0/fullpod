@@ -46,7 +46,7 @@ export function Login({ error, open }: { error?: string | null; open?: boolean }
         <div className="login-sent">
           <p>
             {how === "resend"
-              ? "If that address is on the list, a sign-in link is on its way — it works for 15 minutes."
+              ? "If that address is on the list, a sign-in link is on its way from login@blastedstudios.com — check spam if it isn't there in a minute. It works for 15 minutes."
               : "If that address is on the list, the host has your sign-in link and will send it to you — it works for 15 minutes."}
           </p>
           <button className="ghost" onClick={() => setState("idle")}>Use a different email</button>
