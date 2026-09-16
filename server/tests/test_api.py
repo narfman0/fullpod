@@ -154,9 +154,8 @@ def test_pasted_flavor_name_is_saved_as_the_real_card(client, monkeypatch):
     """End-to-end over the HTTP layer: decklist sites export flavor names,
     which no oracle row has (the fixture's alias file stands in for the one
     `preprocess.py` generates)."""
-    import fullpod_server.app as appmod
 
-    monkeypatch.setattr(appmod, "resolve_printing_images", lambda wanted: {})
+    monkeypatch.setattr("fullpod_server.routes.decks.resolve_printing_images", lambda wanted: {})
     body = client.post("/api/decks", json={"paste": "1 Widow-Making Infiltrator", "name": "Flavor"}).json()
     card = body["mainboard"][0]
     assert card["name"] == "Dauthi Voidwalker"

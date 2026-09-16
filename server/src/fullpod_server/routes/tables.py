@@ -1,0 +1,244 @@
+"""Tables (pods): host, join by code, pick decks, ready up, start, and the
+live table websocket (docs/multiplayer-pods.md)."""
+
+from __future__ import annotations
+
+import json
+import random
+
+from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+
+from fullpod_server.auth import Identity
+from fullpod_server.decks import to_dck
+from fullpod_server.deps import (
+    Ident,
+    Svc,
+    check_budget,
+    identity_or_none,
+    llm_allowed,
+    public_url,
+    require_llm,
+    require_not_maintenance,
+    ws_services,
+)
+from fullpod_server.features import llm_enabled
+from fullpod_server.models import TableAI, TableCreate, TableJoin, TableReady, TableSeat, TableSize
+from fullpod_server.routes.decks import own_deck
+from fullpod_server.routes.games import person, resolve_ai_deck
+from fullpod_server.services import Services
+from fullpod_server.tables import public_view
+
+router = APIRouter()
+
+
+def _table_or_404(svc: Services, code: str) -> dict:
+    t = svc.tables.by_code(code)
+    if t is None:
+        raise HTTPException(404, "no open table with that code")
+    return t
+
+
+def _view(t: dict, ident: Identity) -> JSONResponse:
+    return JSONResponse(public_view(t, person(ident)))
+
+
+def _mutate(fn, *args):
+    """A table rule broken (full, not the host, …) is a 409 with the reason."""
+    try:
+        return fn(*args)
+    except AssertionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+def _resolve_seat_deck(svc: Services, deck: dict, ident: Identity) -> dict:
+    """A table seat's deck choice, validated for ownership; keeps a label for the join page."""
+    kind = deck.get("kind") or ("deck" if deck.get("deck_id") else "precon" if deck.get("precon_id") else "random")
+    if kind == "deck":
+        d = own_deck(svc, str(deck["deck_id"]), ident)
+        return {"kind": "deck", "deck_id": d.deck_id, "label": d.name}
+    if kind == "precon":
+        p = svc.precons.get(str(deck["precon_id"]), svc.cards.get)
+        if p is None:
+            raise HTTPException(404, "precon not found")
+        return {"kind": "precon", "precon_id": deck["precon_id"], "label": p["name"]}
+    return {"kind": "random", "label": "Random precon"}
+
+
+def _dck_for_human(svc: Services, deck: dict | None) -> tuple[str | None, str | None]:
+    """(dck text, deck name) for a human seat; None = the driver picks a random precon."""
+    if not deck or deck.get("kind") == "random":
+        return None, None
+    if deck.get("kind") == "deck":
+        d = svc.decks.get(deck["deck_id"])
+        if d is None:
+            raise HTTPException(404, "deck not found")
+        return to_dck(d, svc.cards), d.name
+    p = svc.precons.get(deck["precon_id"], svc.cards.get)
+    if p is None:
+        raise HTTPException(404, "precon not found")
+    return "\n".join(p["cards"]) + "\n", p["name"]
+
+
+@router.get("/api/tables")
+async def my_tables(ident: Ident, svc: Svc) -> JSONResponse:
+    me = person(ident)
+    return JSONResponse({"tables": [public_view(t, me) for t in svc.tables.open_for(me)]})
+
+
+@router.post("/api/tables")
+async def create_table(ident: Ident, svc: Svc, body: TableCreate | None = None) -> JSONResponse:
+    body = body or TableCreate()
+    name = (body.name or ident.name or "Host")[:24]
+    return _view(svc.tables.create(person(ident), name, body.seats or 2), ident)
+
+
+@router.get("/api/tables/{code}")
+async def get_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
+    return _view(_table_or_404(svc, code), ident)
+
+
+@router.get("/api/tables/{code}/qr.svg")
+async def table_qr(code: str, request: Request, _: Ident, svc: Svc) -> Response:
+    """QR for the join link (SVG, generated locally — no external service).
+    Points at FULLPOD_PUBLIC_URL when set, else the host this request came in
+    on (the LAN address a phone can reach)."""
+    t = _table_or_404(svc, code)
+    import qrcode
+    import qrcode.image.svg
+
+    link = f"{public_url(request)}/#t/{t['code']}"
+    img = qrcode.make(link, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2)
+    return Response(content=img.to_string(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/tables/{code}/join")
+async def join_table(code: str, ident: Ident, svc: Svc, body: TableJoin | None = None) -> JSONResponse:
+    name = ((body or TableJoin()).name or ident.name or "")[:24]
+    return _view(_mutate(svc.tables.join, _table_or_404(svc, code), person(ident), name), ident)
+
+
+@router.post("/api/tables/{code}/leave")
+async def leave_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
+    return _view(_mutate(svc.tables.leave, _table_or_404(svc, code), person(ident)), ident)
+
+
+@router.post("/api/tables/{code}/seat")
+async def table_seat(code: str, body: TableSeat, ident: Ident, svc: Svc) -> JSONResponse:
+    """Pick your deck: {deck: {kind: deck|precon|random, deck_id|precon_id}, name?}."""
+    deck = _resolve_seat_deck(svc, body.deck.model_dump(exclude_none=True), ident) if body.deck else None
+    return _view(_mutate(svc.tables.set_deck, _table_or_404(svc, code), person(ident), deck, body.name), ident)
+
+
+@router.post("/api/tables/{code}/ready")
+async def table_ready(code: str, ident: Ident, svc: Svc, body: TableReady | None = None) -> JSONResponse:
+    ready = (body or TableReady()).ready
+    return _view(_mutate(svc.tables.set_ready, _table_or_404(svc, code), person(ident), ready), ident)
+
+
+@router.post("/api/tables/{code}/ai")
+async def table_add_ai(code: str, ident: Ident, svc: Svc, body: TableAI | None = None) -> JSONResponse:
+    body = body or TableAI()
+    cpu = bool(body.cpu if body.cpu is not None else not llm_allowed(ident)) or not llm_enabled()
+    if not cpu:
+        require_llm(ident)
+    deck = None
+    if body.deck:
+        d = body.deck
+        deck = {
+            "kind": d.kind or "random",
+            "precon_id": d.precon_id,
+            "ai_deck_id": d.ai_deck_id,
+            "bracket": d.bracket,
+            "label": d.label or "AI deck",
+        }
+    return _view(_mutate(svc.tables.add_ai, _table_or_404(svc, code), person(ident), cpu, deck), ident)
+
+
+@router.delete("/api/tables/{code}/seats/{seat_id}")
+async def table_remove_seat(code: str, seat_id: str, ident: Ident, svc: Svc) -> JSONResponse:
+    return _view(_mutate(svc.tables.remove_seat, _table_or_404(svc, code), person(ident), seat_id), ident)
+
+
+@router.post("/api/tables/{code}/size")
+async def table_resize(code: str, body: TableSize, ident: Ident, svc: Svc) -> JSONResponse:
+    return _view(_mutate(svc.tables.resize, _table_or_404(svc, code), person(ident), body.size or 2), ident)
+
+
+@router.post("/api/tables/{code}/start")
+async def start_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
+    t = _table_or_404(svc, code)
+    if t["host"] != person(ident):
+        raise HTTPException(403, "only the host starts the game")
+    why = svc.tables.can_start(t)
+    if why:
+        raise HTTPException(409, why)
+    humans = [s for s in t["seats"] if s["kind"] == "human"]
+    ai_seats = [s for s in t["seats"] if s["kind"] != "human"]
+    if any(s["kind"] == "ai" for s in ai_seats):
+        check_budget(svc, ident)
+    else:
+        require_not_maintenance(svc)
+    rng = random.Random()
+    host_seat = next(s for s in humans if s["person"] == t["host"])
+    host_dck, host_deck_name = _dck_for_human(svc, host_seat.get("deck"))
+    guests = []
+    for s in humans:
+        if s is host_seat:
+            continue
+        dck, name = _dck_for_human(svc, s.get("deck"))
+        if dck is None:
+            # Random precon for a guest: pick now so the driver's own random
+            # pick (host + AI seats) can't collide with it.
+            p = svc.precons.get(rng.choice(svc.precons.ids()), svc.cards.get)
+            dck, name = "\n".join(p["cards"]) + "\n", p["name"]
+        guests.append({"person": s["person"], "name": s["name"], "dck": dck, "deck_name": name})
+    ai_decks = [
+        await resolve_ai_deck(svc, s.get("deck"), rng=rng, cpu=s["kind"] == "cpu" or not llm_enabled())
+        for s in ai_seats
+    ]
+    if not ai_decks and len(humans) < 2:
+        raise HTTPException(409, "need at least two seats")
+    await svc.await_engine()
+    svc.tables.mark_starting(t)
+    try:
+        game = svc.registry.create(
+            human_deck_dck=host_dck,
+            human_deck_name=host_deck_name,
+            ai_decks=ai_decks,
+            player_name=host_seat["name"],
+            owner=ident.user_id,
+            host_person=t["host"],
+            guests=guests,
+        )
+    except Exception:
+        svc.tables.reopen(t)
+        raise
+    svc.tables.mark_playing(t, game.game_id)
+    return JSONResponse({"game_id": game.game_id, **public_view(t, person(ident))})
+
+
+@router.websocket("/ws/tables/{code}")
+async def table_socket(ws: WebSocket, code: str) -> None:
+    """Live table view for the join page: pushes the public view on every change."""
+    svc = ws_services(ws)
+    t = svc.tables.by_code(code)
+    ident = identity_or_none(svc, ws.cookies, ws.headers)
+    if t is None or ident is None:
+        await ws.close(code=4004, reason="unknown table")
+        return
+    await ws.accept()
+    me = person(ident)
+    q = svc.tables.hub.subscribe(t["table_id"])
+    try:
+        await ws.send_text(json.dumps({"type": "table", "table": public_view(t, me)}))
+        while True:
+            await q.get()  # wake-up only; the fresh table is re-read below
+            full = svc.tables.get(t["table_id"]) or t
+            await ws.send_text(json.dumps({"type": "table", "table": public_view(full, me)}))
+            if full.get("status") in ("playing", "done"):
+                break
+    except WebSocketDisconnect:
+        pass
+    finally:
+        svc.tables.hub.unsubscribe(t["table_id"], q)

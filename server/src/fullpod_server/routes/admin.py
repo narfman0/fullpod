@@ -1,0 +1,146 @@
+"""Owner-only: feature flags, the allowlist, users and plans, pending links,
+health / metrics / alerts, and the admin view of problem reports
+(docs/soft-launch-auth.md, docs/app-health.md)."""
+
+from __future__ import annotations
+
+import asyncio
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
+
+from fullpod_server import reports as rp
+from fullpod_server.auth import PasteSender
+from fullpod_server.deps import Owner, Svc
+from fullpod_server.features import llm_enabled
+from fullpod_server.health import alerts, metrics
+from fullpod_server.models import EmailIn, FlagSet, PlanSet
+from fullpod_server.usage import ledger
+
+router = APIRouter(prefix="/api/admin")
+
+
+@router.get("/flags")
+async def admin_flags(_: Owner, svc: Svc) -> JSONResponse:
+    return JSONResponse({"flags": svc.flags.list()})
+
+
+@router.post("/flags/{key}")
+async def admin_set_flag(key: str, body: FlagSet, ident: Owner, svc: Svc) -> JSONResponse:
+    try:
+        return JSONResponse(svc.flags.set(key, body.enabled, by=ident.email or ident.user_id))
+    except KeyError:
+        raise HTTPException(404, f"unknown flag {key!r}") from None
+
+
+@router.get("/allowlist")
+async def admin_allowlist(_: Owner, svc: Svc) -> JSONResponse:
+    return JSONResponse({"emails": svc.allowlist.emails()})
+
+
+@router.post("/allowlist")
+async def admin_allow(body: EmailIn, _: Owner, svc: Svc) -> JSONResponse:
+    email = body.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(400, "email required")
+    return JSONResponse({"emails": svc.allowlist.add(email)})
+
+
+@router.delete("/allowlist/{email}")
+async def admin_disallow(email: str, _: Owner, svc: Svc) -> JSONResponse:
+    return JSONResponse({"emails": svc.allowlist.remove(email)})
+
+
+@router.post("/users/{user_id}/plan")
+async def admin_set_plan(user_id: str, body: PlanSet, _: Owner, svc: Svc) -> JSONResponse:
+    try:
+        user = svc.users.set_plan(user_id, body.plan.lower())
+    except AssertionError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if user is None:
+        raise HTTPException(404, "unknown user")
+    return JSONResponse({"user_id": user_id, "plan": user["plan"]})
+
+
+@router.get("/pending-links")
+async def admin_pending(_: Owner, svc: Svc) -> JSONResponse:
+    sender = svc.links.sender
+    return JSONResponse({"links": sender.pending() if isinstance(sender, PasteSender) else [], "sender": sender.kind})
+
+
+@router.get("/users")
+async def admin_users(_: Owner, svc: Svc) -> JSONResponse:
+    spend = (await asyncio.to_thread(ledger().summary))["by_user"] if llm_enabled() else {}
+    rows = [
+        {
+            **{k: v for k, v in u.items() if k != "password"},
+            "plan": u.get("plan") or ("pro" if u.get("role") == "owner" else "free"),
+            "total_usd": spend.get(u["user_id"], 0.0),
+            **ledger().user_summary(u["user_id"]),
+        }
+        for u in svc.users.list()
+    ]
+    return JSONResponse({"users": rows})
+
+
+@router.get("/requests")
+async def admin_requests(_: Owner, svc: Svc) -> JSONResponse:
+    return JSONResponse({"requests": svc.links.store.rows("access_requests")[-200:]})
+
+
+# ---- health (docs/app-health.md) ----
+
+
+@router.get("/health")
+async def admin_health(_: Owner, svc: Svc) -> JSONResponse:
+    h = await asyncio.to_thread(svc.health)
+    usage = await asyncio.to_thread(ledger().summary) if llm_enabled() else {}
+    sender = svc.links.sender
+    return JSONResponse(
+        {
+            **h,
+            "alerts": alerts(h, usage),
+            "usage": usage,
+            "notices": sender.notices() if isinstance(sender, PasteSender) else [],
+        }
+    )
+
+
+@router.get("/metrics")
+async def admin_metrics(_: Owner, svc: Svc, days: int = 14) -> JSONResponse:
+    rows = ledger().rows()
+    return JSONResponse(
+        await asyncio.to_thread(
+            metrics, svc.data_dir, rows, live_ids=set(svc.registry.games), days=max(1, min(days, 90))
+        )
+    )
+
+
+@router.get("/alerts")
+async def admin_alerts(_: Owner, svc: Svc) -> JSONResponse:
+    """The lobby banner for the owner: cheap enough to poll."""
+    h = await asyncio.to_thread(svc.health)
+    usage = await asyncio.to_thread(ledger().summary) if llm_enabled() else {}
+    return JSONResponse({"alerts": alerts(h, usage)})
+
+
+@router.get("/reports")
+async def admin_reports(_: Owner, svc: Svc) -> JSONResponse:
+    return JSONResponse({"reports": await asyncio.to_thread(rp.list_reports, svc.data_dir)})
+
+
+@router.get("/reports/{report_id}")
+async def admin_report(report_id: str, _: Owner, svc: Svc) -> JSONResponse:
+    rec = await asyncio.to_thread(rp.load_report, svc.data_dir, report_id)
+    if rec is None:
+        raise HTTPException(404, "unknown report")
+    return JSONResponse(rec)
+
+
+@router.get("/reports/{game_id}/{report_id}")
+async def admin_report_legacy(game_id: str, report_id: str, _: Owner, svc: Svc) -> JSONResponse:
+    """Reports filed before 2026-09-16 live under their game's dir."""
+    rec = await asyncio.to_thread(rp.load_report, svc.data_dir, report_id, game_id)
+    if rec is None:
+        raise HTTPException(404, "unknown report")
+    return JSONResponse(rec)

@@ -1,0 +1,111 @@
+"""The app's shared state, built once by `create_app` and handed to every
+route through `deps.services` — instead of forty routes closing over the
+locals of one 1500-line function. Routers import nothing from `app.py`;
+anything a test wants to patch (data dir, grace periods, the engine pin) is
+read by `create_app` at construction and lives here as a value."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from fastapi import HTTPException
+
+from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore
+from fullpod_server.card_data import CardIndex
+from fullpod_server.deck_gen import AIDeckStore
+from fullpod_server.decks import DeckStore
+from fullpod_server.features import features
+from fullpod_server.flags import FlagStore
+from fullpod_server.game import GameRegistry
+from fullpod_server.health import health as health_view
+from fullpod_server.precons import PreconStore
+from fullpod_server.printings import PrintingsCache
+from fullpod_server.tables import TableStore
+from fullpod_server.usage import ledger
+
+
+@dataclass
+class Services:
+    registry: GameRegistry
+    cards: CardIndex
+    decks: DeckStore
+    ai_decks: AIDeckStore
+    precons: PreconStore
+    printings: PrintingsCache
+    users: UserStore
+    allowlist: Allowlist
+    links: MagicLinks
+    tokens: AccessTokens
+    tables: TableStore
+    flags: FlagStore
+    # `engine=False` is the test/CI app: no JVM, a scripted driver.
+    engine: bool = True
+    engine_pin: Callable[[], str] = field(default=lambda: "unknown")
+    # Deploy provenance (docs/deploy-fly.md §8): the commit and the seeded data.
+    git_sha: str = "dev"
+    data_provenance: dict = field(default_factory=dict)
+    # Reports (docs/app-health.md): retention and the optional webhook.
+    report_keep_days: int = 90
+    report_webhook: str = ""
+    # A dropped seat's decisions are auto-passed after this until it reconnects.
+    disconnect_grace_s: float = 90.0
+
+    @property
+    def data_dir(self) -> Path:
+        return self.registry.data_dir
+
+    def maintenance(self) -> bool:
+        return self.flags.enabled("maintenance")
+
+    def engine_state(self) -> str:
+        server = self.registry.xmage_server
+        if not self.engine:
+            return "off"
+        if server is not None and getattr(server, "starting", False):
+            return "warming"  # the lifespan is booting it in the background
+        if server is None or not getattr(server, "running", False):
+            return "down"
+        pool = getattr(server, "pool", None)
+        return "ready" if pool is None or pool.ready else "warming"
+
+    def status(self) -> dict:
+        """`/api/status`: features, engine state, load, and what is deployed."""
+        running = sum(1 for g in self.registry.games.values() if g.task is None or not g.task.done())
+        return {
+            "features": {**features(), **self.flags.public()},
+            "engine": self.engine_state(),
+            "games_running": running,
+            # Deploy drift (docs/deploy-fly.md §8): the commit this build came
+            # from (stamped by deploy.sh; "dev" when running from a checkout),
+            # the engine pin and each seeded artifact's manifest.
+            "version": {"sha": self.git_sha, "engine_pin": self.engine_pin(), "data": self.data_provenance},
+        }
+
+    async def await_engine(self, timeout: float = 150.0) -> None:
+        """Hold a game-start request while the engine finishes booting (cold
+        wake after auto-stop) instead of bouncing it: the client's "Starting…"
+        becomes the wait. 503 only if it is down or takes far too long."""
+        if not self.engine:
+            return
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            state = self.engine_state()
+            if state == "ready":
+                return
+            if state == "down":
+                raise HTTPException(503, "The game engine is down — a restart is on its way; try again shortly")
+            if asyncio.get_running_loop().time() > deadline:
+                raise HTTPException(503, "The game engine is taking unusually long to warm up — try again in a minute")
+            await asyncio.sleep(1.0)
+
+    def health(self) -> dict:
+        """The owner's health view (docs/app-health.md), with the version."""
+        server = self.registry.xmage_server
+        info = server.info() if server is not None and hasattr(server, "info") else None
+        st = self.status()
+        return health_view(self.registry, engine_info=info, engine_state=st["engine"], ledger_rows=ledger().rows()) | {
+            "version": st["version"]
+        }

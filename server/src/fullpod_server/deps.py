@@ -1,0 +1,145 @@
+"""Request-scoped dependencies and guards shared by every router: the
+services bundle, who is asking (cookie or bearer token), owner-only, the
+LLM/plan gate and the budget check, and two small response helpers."""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Mapping
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request, Response
+from starlette.websockets import WebSocket
+
+from fullpod_server.auth import SESSION_COOKIE, Identity, read_cookie, user_budgets
+from fullpod_server.features import llm_enabled
+from fullpod_server.oplog import log_event
+from fullpod_server.services import Services
+from fullpod_server.usage import ledger
+
+logger = logging.getLogger("fullpod_server.app")
+
+
+def services(request: Request) -> Services:
+    return request.app.state.services
+
+
+def ws_services(ws: WebSocket) -> Services:
+    return ws.app.state.services
+
+
+def identity_or_none(
+    svc: Services, cookies: Mapping[str, str], headers: Mapping[str, str] | None = None
+) -> Identity | None:
+    """None = not signed in. A personal access token (`Authorization: Bearer
+    fp_…`, docs/soft-launch-auth.md) is the user exactly as the cookie would
+    be; it wins when both are present and a bad one never falls back."""
+    auth = (headers or {}).get("authorization") or ""
+    if auth.lower().startswith("bearer "):
+        user_id = svc.tokens.resolve(auth[7:].strip())
+        if user_id is None:
+            return None
+    else:
+        user_id = read_cookie(cookies.get(SESSION_COOKIE))
+    user = svc.users.get(user_id) if user_id else None
+    if user is None:
+        return None
+    svc.users.touch(user_id)
+    return Identity(
+        user_id=user["user_id"],
+        name=user.get("name") or "",
+        role=user.get("role", "friend"),
+        email=user.get("email", ""),
+        plan=user.get("plan") or ("pro" if user.get("role") == "owner" else "free"),
+    )
+
+
+def identity(request: Request, svc: Services = Depends(services)) -> Identity:
+    ident = identity_or_none(svc, request.cookies, request.headers)
+    if ident is None:
+        raise HTTPException(401, "sign in required")
+    return ident
+
+
+def owner_only(ident: Identity = Depends(identity)) -> Identity:
+    if not ident.is_owner:
+        raise HTTPException(403, "owner only")
+    return ident
+
+
+Svc = Annotated[Services, Depends(services)]
+Ident = Annotated[Identity, Depends(identity)]
+Owner = Annotated[Identity, Depends(owner_only)]
+
+
+# ---- gates ----
+
+
+def llm_allowed(ident: Identity) -> bool:
+    """LLM opponents/generation for this account: the server switch AND the plan."""
+    return llm_enabled() and ident.llm_plan
+
+
+def require_llm(ident: Identity) -> None:
+    if not llm_enabled():
+        raise HTTPException(503, "LLM opponents are disabled on this server (no ANTHROPIC_API_KEY)")
+    if not ident.llm_plan:
+        raise HTTPException(403, "LLM opponents are part of the paid plan — ask the host to upgrade your account")
+
+
+def require_not_maintenance(svc: Services) -> None:
+    if svc.maintenance():
+        raise HTTPException(503, "Full Pod is in maintenance mode — back soon")
+
+
+def check_budget(svc: Services, ident: Identity | None = None) -> None:
+    """Refuse LLM spend past the global or the account's budget (402)."""
+    require_not_maintenance(svc)
+    if not llm_enabled():
+        return  # nothing can spend
+    summary = ledger().summary()
+    if summary["over_budget"]:
+        log_event(logger, "budget.refused", logging.WARNING, scope="global", user=ident.user_id if ident else None)
+        raise HTTPException(
+            402,
+            f"Daily budget reached (${summary['today_usd']:.2f} of ${summary['daily_budget_usd']:.2f}); "
+            "running games finish, new games and generation wait until tomorrow.",
+        )
+    if ident is not None and not ident.is_owner:
+        daily, monthly = user_budgets()
+        mine = ledger().user_summary(ident.user_id)
+        if daily is not None and mine["today_usd"] >= daily:
+            log_event(logger, "budget.refused", logging.WARNING, scope="user_daily", user=ident.user_id)
+            raise HTTPException(
+                402,
+                f"Your daily budget is used up (${mine['today_usd']:.2f} of ${daily:.2f}); free XMage-AI games still work.",
+            )
+        if monthly is not None and mine["month_usd"] >= monthly:
+            log_event(logger, "budget.refused", logging.WARNING, scope="user_monthly", user=ident.user_id)
+            raise HTTPException(
+                402,
+                f"Your monthly budget is used up (${mine['month_usd']:.2f} of ${monthly:.2f}); free XMage-AI games still work.",
+            )
+
+
+# ---- response helpers ----
+
+
+def public_url(request: Request) -> str:
+    return (
+        os.environ.get("FULLPOD_PUBLIC_URL")
+        or f"{request.url.scheme}://{request.headers.get('host', request.url.netloc)}"
+    )
+
+
+def set_cookie(resp: Response, name: str, value: str, request: Request, days: int) -> None:
+    resp.set_cookie(
+        name,
+        value,
+        max_age=days * 86400,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        path="/",
+    )
