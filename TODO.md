@@ -38,6 +38,33 @@ bare "Select a creature with total power and toughness 5 or less".
 - Long-press on an opponent's mini card should open `CardSheet` with the
   *current* rules (granted abilities included), not the printed text.
 
+## Log lines link to cards
+
+The game log is plain text (`GameView.tsx` `logLine` → `ManaText`), so
+"Oloro casts Swiftfoot Boots [58c] from hand" can't be tapped to see what
+Swiftfoot Boots does — the player has to know the card or find it on the
+board. Goal: every card name in the log is a tap target that opens the
+existing `CardSheet` (image + rules, text-only fallback).
+
+- **Recognise names**: the engine's messages carry the card name followed
+  by its observer short id (`Name [58c]`); parse `Name [id]` spans into
+  links rather than fuzzy-matching names. Strip the `[58c]` from the
+  visible text (keep it as `data-ref`).
+- **Resolve the card**: by name via the card-data lookup the sheet
+  already uses (`cards.get(name)`); when the id is a permanent that is
+  still on the board, prefer the board card so the sheet shows current
+  state (granted abilities, counters — see "Board legibility"). Fall back
+  to name-only for cards in hand/library/graveyard.
+- **Highlight on the board**: hovering/holding a log link glows the
+  matching permanent(s) if present; tapping a board card could scroll the
+  log to its last mention (later).
+- Same treatment for `decision.taken` labels (the chosen card/target) and
+  the stack line, so one component renders "card mention" everywhere.
+- Also want: `engine.message` texts are already emitted server-side —
+  consider having the server pre-split them into `{text, refs:[{name,
+  id}]}` so replays/headless clients and the LLM prompt agree on what a
+  mention is, instead of regexing in the client.
+
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what
