@@ -279,24 +279,30 @@ not re-measured yet; the ≈ 7 min in §1 is the figure from before this change.
    first deploy on `<app>.fly.dev` (no domain purchase needed to start),
    auto-stop tuning, then a custom domain when there is one.
 
-## 7. CI deploys: promotion from a `release` branch (2026-09-16)
+## 7. CI deploys: promotion from a `deploy/dev` branch (2026-09-16)
 
-Pushing to `release` deploys `fullpod-dev`; **main never auto-deploys**.
+Pushing to `deploy/dev` deploys `fullpod-dev`; **main never auto-deploys**.
 Several agents commit to main, and main being green is CI's claim — deciding
 to ship is the owner's. Promotion is therefore an explicit act on a vetted
 SHA:
 
 ```sh
-git push origin main:release          # or: git push origin <sha>:release
+git push origin main:deploy/dev       # or: git push origin <sha>:deploy/dev
 ```
 
-A single release branch fast-forwarded to a chosen SHA is the whole
-mechanism; tags and GitHub Environments are more ceremony than a one-person
-repo needs.
+A single branch fast-forwarded to a chosen SHA is the whole mechanism; tags
+and GitHub Environments are more ceremony than a one-person repo needs.
+
+The name is deliberate. Not `release` — this is a testing box and prod is
+deferred, so nothing here is released to anyone. Not `dev` — in git-flow that
+is the *unstable* integration branch, which is exactly main's role here, so a
+`dev` branch holding the vetted SHA would read backwards. `deploy/<target>`
+says what pushing does and where it lands, and leaves `deploy/prod` free for
+the same shape later.
 
 `.github/workflows/deploy-dev.yml`:
 
-- `on: push: branches: [release]`, plus `workflow_dispatch` to re-run a
+- `on: push: branches: [deploy/dev]`, plus `workflow_dispatch` to re-run a
   promotion without moving the branch.
 - `concurrency: deploy-dev` with `cancel-in-progress: false` — two
   promotions queue rather than race Fly's remote builder, and a deploy that

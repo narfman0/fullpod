@@ -1,6 +1,9 @@
-# Promotion deploy: `git push origin <vetted-sha>:release` puts that SHA on
+# Promotion deploy: `git push origin <vetted-sha>:deploy/dev` puts that SHA on
 # fullpod-dev. main deliberately never auto-deploys — several agents commit
-# there, and main being green is CI's claim, not permission to ship.
+# there, and main being green is CI's claim, not permission to ship. The branch
+# is named for what pushing to it does and where it lands: not `release` (this
+# is a testing box, and prod is deferred) and not `dev` (which in git-flow means
+# the unstable integration branch — that is main's job here).
 #
 # The steps are not reimplemented here: this runs ./deploy.sh dev, the same
 # script a by-hand deploy uses, so the two cannot drift. Needs one secret,
@@ -11,7 +14,7 @@ name: Deploy dev
 
 on:
   push:
-    branches: [release]
+    branches: [deploy/dev]
   workflow_dispatch:
 
 # Two promotions queue instead of racing Fly's remote builder; never cancel a

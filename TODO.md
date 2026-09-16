@@ -139,7 +139,7 @@ use a password (or a browser cookie) — the standard is a token.
 ## Code health
 
 Landed 2026-09-16 (so it isn't proposed again): CI deploys from a
-`release` branch (`docs/deploy-fly.md` §7). One owner step is outstanding:
+`deploy/dev` branch (`docs/deploy-fly.md` §7). One owner step is outstanding:
 set the `FLY_API_TOKEN` repo secret (the `fly tokens create deploy` line in
 that section) — until it is, a promotion fails at the deploy job.
 
