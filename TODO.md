@@ -303,4 +303,4 @@ mage-bench, which is already public and is where the reusable work is.
 
 **Launch** (`docs/roadmap.md`, `docs/soft-launch-auth.md`) — parked until
 the testing days are done: prod deploy + secrets, machine size, domain,
-Resend sender, invite list.
+invite list. (Resend sender is live on dev since 2026-09-15 via grimoire's key.)

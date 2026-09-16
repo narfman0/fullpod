@@ -11,6 +11,7 @@ from fullpod_server.auth import (
     Allowlist,
     MagicLinks,
     PasteSender,
+    ResendSender,
     UserStore,
     make_cookie,
     read_cookie,
@@ -280,3 +281,24 @@ def test_free_plan_gets_xmage_ai_only(client, monkeypatch):
     assert me["plan"] == "pro" and me["llm_allowed"] is True
     # pro is still bounded by the per-user budget (no spend yet → allowed past the plan gate; scripted game)
     assert client.post("/api/games", json={"opponents": [{"cpu": False}]}).status_code == 200
+
+
+def test_resend_sender_sends_user_agent_and_surfaces_error_body(monkeypatch):
+    """Cloudflare fronts api.resend.com and 403s urllib's default UA from
+    datacenter IPs with an opaque body; we must send our own UA and keep the
+    body in the error."""
+    import io
+    import urllib.error
+    import urllib.request
+
+    seen = {}
+
+    def fake_urlopen(req, timeout=0):
+        seen["ua"] = req.get_header("User-agent")
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"error code: 1010\n"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    sender = ResendSender("re_x", "Full Pod <login@example.com>")
+    with pytest.raises(RuntimeError, match="HTTP 403.*1010"):
+        sender.send("a@example.com", "https://x/auth/verify?token=t")
+    assert seen["ua"].startswith("fullpod-server/")

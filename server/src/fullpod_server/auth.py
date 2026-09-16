@@ -22,6 +22,7 @@ import os
 import secrets
 import threading
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
@@ -350,14 +351,23 @@ class ResendSender(Sender):
         self.post({"from": self.sender, "to": [email], "subject": subject, "text": text})
 
     def _post(self, body: dict) -> None:
+        # Resend is behind Cloudflare, which rejects urllib's default User-Agent
+        # from datacenter IPs (Fly) with an opaque "error code: 1010" 403.
         req = urllib.request.Request(
             "https://api.resend.com/emails",
             data=json.dumps(body).encode(),
-            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "fullpod-server/1 (+https://github.com/narfman0/fullpod)",
+            },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=15) as r:
-            assert r.status < 300, f"resend: HTTP {r.status}"
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                assert r.status < 300, f"resend: HTTP {r.status}"
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"resend: HTTP {e.code}: {e.read()[:300]!r}") from e
 
 
 def make_sender(store: DocumentStore) -> Sender:
