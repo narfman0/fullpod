@@ -124,6 +124,28 @@ their replays. History is public by default and can be made private.
   public / private / hidden); follow/unfollow idempotence.
 - Out of scope: comments, likes, notifications, public (signed-out) pages.
 
+## Auth without the email dance: API tokens (and maybe a password)
+
+The magic-link-only model (`docs/soft-launch-auth.md`: no passwords by
+design) is fine for browsers — the 90-day cookie means one email per
+quarter — but it makes every headless/API use a round trip through the
+owner's inbox (hit 2026-09-15 pushing decks via the API). `open_signin`
+covers testing days but is all-or-nothing ("anyone who knows an address
+is that person").
+
+- **Personal access tokens** (recommended; what APIs use instead of
+  passwords): signed-in `POST /api/auth/tokens {label}` → a long-lived
+  token shown once, stored hashed next to the magic-link tokens;
+  `Authorization: Bearer` accepted wherever the cookie is; list/revoke in
+  the account sheet; `python -m fullpod_server.client --token`. Same
+  stdlib-only posture as the rest of auth.
+- **Password (optional, second)**: only if typing a password in the
+  browser beats clicking an emailed link. Costs hashing
+  (argon2/bcrypt = a new dependency, or pbkdf2 from hashlib), a set/change
+  flow, and a reset flow that is… the magic link — so it removes no email
+  infrastructure, it just adds a login form. Decide whether that's worth
+  it after tokens land.
+
 ## CI deploys: GitHub -> Fly from a release branch
 
 Goal: pushing to a `release` branch deploys `fullpod-dev`; main never
