@@ -477,7 +477,10 @@ class GameRegistry:
 
 
 def _record_span(record: Path) -> tuple[int, int]:
-    """(last decision seq, decision count) of a recorded engine log."""
+    """(last answered decision seq, answered decision count) of a recorded
+    engine log. A question the game ended on is in the record with an
+    "open" response; the feeder skips it and the live game asks it again,
+    so it must not be held."""
     hold, total = 0, 0
     with open(record, encoding="utf-8") as fh:
         for line in fh:
@@ -485,7 +488,7 @@ def _record_span(record: Path) -> tuple[int, int]:
                 ev = json.loads(line)
             except ValueError:
                 continue
-            if ev.get("type") == "decision":
+            if ev.get("type") == "decision" and (ev.get("response") or {}).get("type") != "open":
                 total += 1
                 hold = max(hold, int(ev.get("seq") or 0))
     return hold, total

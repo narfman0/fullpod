@@ -55,7 +55,7 @@ async def test_golden_resumes_through_the_feeder(engine, golden_dir, tmp_path):
     assert not goldens.known_failure(golden_dir, "resume"), (
         "the engine no longer fails this: drop the known_failures entry"
     )
-    recorded = sum(1 for e in goldens.read_jsonl(golden_dir / goldens.RECORD) if e.get("type") == "decision")
+    recorded = len(goldens.answered(goldens.read_jsonl(golden_dir / goldens.RECORD)))
     assert result.status.get("fed") == result.status.get("total") == recorded
 
 
@@ -113,6 +113,15 @@ def test_compare_records_reports_the_first_differing_event():
     assert goldens.compare_records([two], [swapped]) is None
 
 
+def test_answered_leaves_out_the_question_the_game_ended_on():
+    events = [
+        {"seq": 5, "type": "decision", "response": {"type": "boolean", "value": False}},
+        {"seq": 9, "type": "decision", "message": "Play spells and abilities", "response": {"type": "open"}},
+        {"seq": 10, "type": "game_end"},
+    ]
+    assert [e["seq"] for e in goldens.answered(events)] == [5]
+
+
 def test_trim_ending_drops_what_end_game_writes():
     events = [
         {"seq": 1, "type": "game_action", "message": "P1 plays Forest"},
@@ -127,6 +136,9 @@ def test_trim_ending_drops_what_end_game_writes():
     turn = {"seq": 3, "type": "turn_change", "turn": 8, "active_player": "P1"}
     assert goldens.trim_ending([events[0], events[1], turn, events[2], events[3]]) == events[:1]
     assert goldens.trim_ending([events[0], turn]) == [events[0], turn]
+    # The question the game ended on is written by the ending too (after the "won" line).
+    open_q = {"seq": 2, "type": "decision", "message": "Play spells and abilities", "response": {"type": "open"}}
+    assert goldens.trim_ending([events[0], events[1], events[2], open_q, events[3]]) == events[:1]
 
 
 def test_compare_decision_ignores_request_noise_and_card_text():

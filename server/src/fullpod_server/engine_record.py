@@ -62,6 +62,8 @@ async def forward_engine_event(game: XMageGame, raw: dict) -> None:
     elif etype == "decision" and raw.get("player") in {a.user for a in game.ai_seats}:
         seat = next(a.seat for a in game.ai_seats if a.user == raw.get("player"))
         response = raw.get("response") or {}
+        if response.get("type") == "open":
+            return  # the question the game ended on, never answered
         label = response.get("name") or response.get("value") or response.get("type")
         await game.stream.append(
             "decision.taken",

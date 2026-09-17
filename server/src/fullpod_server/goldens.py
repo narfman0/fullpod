@@ -197,6 +197,13 @@ def has_decisions(golden_dir: Path) -> bool:
     return (golden_dir / DECISIONS).exists()
 
 
+def answered(events: list[dict]) -> list[dict]:
+    """The record's decisions that were answered — not the question a game
+    ended on, which the engine writes with an "open" response and a replay
+    skips."""
+    return [e for e in events if e.get("type") == "decision" and (e.get("response") or {}).get("type") != "open"]
+
+
 def known_failure(golden_dir: Path, mode: str) -> str | None:
     """Why this golden is expected to fail its `mode` ("resume" or "seats")
     replay on the current engine — a golden that documents a bug carries
@@ -287,7 +294,12 @@ def trim_ending(events: list[dict]) -> list[dict]:
     for i in range(len(events) - 1, -1, -1):
         e = events[i]
         kind = e.get("type")
-        if kind == "game_end" or (kind == "game_action" and END_OF_GAME.search(str(e.get("message", "")))):
+        is_open = kind == "decision" and (e.get("response") or {}).get("type") == "open"
+        if (
+            kind == "game_end"
+            or is_open  # the question the game ended on, written by the ending
+            or (kind == "game_action" and END_OF_GAME.search(str(e.get("message", ""))))
+        ):
             saw_end = True
             cut = i
         elif kind in ("turn_change", "phase_change"):
@@ -587,7 +599,7 @@ async def record(
             "policy": "scripted",
             "ended": "game over" if counts.get("game_over") else f"stopped after turn {turns}",
             "decisions": len(decisions),
-            "record_decisions": sum(1 for e in events if e.get("type") == "decision"),
+            "record_decisions": len(answered(events)),
             "events": len(events),
             "reached_turn": counts["turn"],
             "casts": counts["casts"],
@@ -636,8 +648,8 @@ async def replay_resume(client: SeatClient, golden_dir: Path, work_dir: Path, ro
     """Replay one golden through the engine's feeder and diff the record."""
     meta = load_meta(golden_dir)
     golden = read_jsonl(golden_dir / RECORD)
-    decisions = [e for e in golden if e.get("type") == "decision"]
-    # Hold the seats through the last recorded decision; the question after
+    decisions = answered(golden)
+    # Hold the seats through the last answered decision; the question after
     # it (the one the recording stopped at) reaches a seat, as it did then.
     hold = max((int(e["seq"]) for e in decisions), default=0)
     game_id = f"golden-{meta['name']}-resume-{time.time_ns()}"
@@ -817,7 +829,7 @@ def import_game(game_dir: Path, name: str, out_dir: Path = GOLDENS_DIR, note: st
         "seats": seats,
         "offer_mana_sources": True,
         "policy": "played",
-        "decisions": sum(1 for e in record if e.get("type") == "decision"),
+        "decisions": len(answered(record)),
         "events": len(record),
         "recorded_on": str((created.get("engine") or {}).get("pin", "unknown")),
         "source_game": game_dir.name,

@@ -86,8 +86,11 @@ it is what a resume replays: `create_game` with `replay_from` and
 `hold_through_seq` makes the engine's `ReplayFeederCollector` answer the
 recorded decisions first while no seat sees a question at or below the
 hold; `replay_status.json` reports progress and any divergence
-(`save-resume.md`). A decision still open when a game ends is not yet
-written — the collector buffers until the answer (TODO).
+(`save-resume.md`). A decision still open when a game ends — the app
+ended or parked it, or a report was filed at that very question — is
+written last with an `open` response (pin 2026-09-17i), so the record
+shows what was being asked; a replay skips it and the live game asks it
+again, and the server's resume hold stops at the last answered one.
 
 ## The server side
 
