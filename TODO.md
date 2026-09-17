@@ -106,6 +106,33 @@ Where: `GameView.tsx` option panel + `Board.tsx` card marks (`onClick` →
 "Decisions" gets the rule. Check with the Playwright recipe (hover on
 desktop viewport; touch long-press via `page.touchscreen`/pointer events).
 
+## Command zone on the board: show the commander card
+
+Asked 2026-09-17 (user): on my battlefield I want to see my commander card
+somewhere, the way a normal board has a command zone. Today the commander
+is only a `★ Name` text in the seat header (`Board.tsx` `SeatHeader`); the
+engine sends `commanders` as names only (`Views.players` →
+`commanders: [name]`).
+
+- Engine: send the command zone as cards — `id` (short id), `name`,
+  `cast_count`/tax if XMage exposes it on `CommandObjectView`, and whether
+  it is currently in the command zone vs on the battlefield / elsewhere
+  (`Views.java`, the `commanders` entry becomes objects; keep the names
+  for old records — `commanderNames` already accepts both shapes).
+- Client: a small command-zone slot on every seat's board (own seat first),
+  card image like the hand/battlefield cards, greyed or absent when the
+  commander is out (on the battlefield it shows there instead); tap = the
+  same decision handling as any card ref (cast from the command zone is a
+  `cast` option the engine already offers), long-press/hover = detail
+  (see the card-detail task). Commander damage taken per source could live
+  on the same slot later.
+- Replays read the same board shape (`board.state`), so old games keep the
+  name-only header.
+
+Where: `Views.java` (+ harness assertion in `CommanderGameTest`),
+`types.ts` `BoardPlayer.commanders`, `Board.tsx`, `app.css`,
+`docs/board-ui.md`.
+
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what
