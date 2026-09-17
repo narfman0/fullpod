@@ -136,8 +136,20 @@
 .seat.targetable, .my-board.targetable, .focus-board.targetable { border-color: var(--accent); }
 .seat-head { position: relative; cursor: pointer; border-radius: 8px; padding-right: 22px; }
 .seat-line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.seat-head .counts { margin-top: 1px; }
-.cmdr { color: var(--accent-ink); }
+/* Name + life are one unit: the name gives way (ellipsis) before life wraps. */
+.seat-id { display: inline-flex; gap: 8px; align-items: baseline; min-width: 0; max-width: 100%; }
+.seat-id .pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat-id .life { flex: none; }
+/* Commander line + counts: one row where there is room, the counts on their
+   own row where there isn't; the commander name never wraps (ellipsis). */
+.seat-head .counts { margin-top: 1px; display: flex; flex-wrap: wrap; column-gap: 8px; }
+.cmdr { color: var(--accent-ink); min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.counts .stats { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.l-short { display: none; }
+/* Commander damage taken, per source, next to life: red like life, filled at 21. */
+.pctr-cdmg { color: #f0a0a0; border-color: #f0a0a0; }
+.pctr-cdmg .cdmg-src { font-weight: 400; opacity: 0.85; }
+.pctr-lethal { color: #fff; background: var(--bad); border-color: var(--bad); }
 .seat-zoom { position: absolute; right: 2px; top: 0; color: var(--muted); font-size: 0.9rem; }
 .seat-mini { margin-top: 6px; min-height: 52px; cursor: pointer; }
 .targetable .seat-head { animation: glow 1.6s ease-in-out infinite; padding: 2px 6px; margin: -2px -6px 2px; }
@@ -215,6 +227,8 @@
   .ring { gap: 8px; }
   .ring-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .seat { padding: 6px 8px; }
+  .seat-line { gap: 4px 6px; }
+  .seat-id { gap: 6px; }
   .seat-line .pname { font-size: 0.9rem; }
   .seat-head .counts { font-size: 0.72rem; }
   .bcard-mini .card-small { width: 30px; height: 42px; }
@@ -225,6 +239,31 @@
   .my-board .zone-pile { width: 38px; height: 53px; }
   .zone-pile-n { font-size: 0.85rem; }
 }
+/* Compact ring tiles: a tile narrower than ~230 px (three across a phone,
+   two across a small one, the edge columns of a landscape phone) compacts
+   itself by its own width, not the viewport's. The ⤢ hint goes (the whole
+   tile focuses on tap) and its 22 px come back; pills and labels shrink;
+   the damage source is the tooltip's (my own board and the focus view keep
+   the label); the command/GY/EX strip goes under the miniature battlefield
+   at the mini's thumb size — beside it, the strip alone (~110 px) was
+   wider than the tile and the battlefield was squeezed to nothing. */
+.ring .seat { container-type: inline-size; }
+@container (max-width: 230px) {
+  .seat-head { padding-right: 0; }
+  .seat-zoom { display: none; }
+  .l-long { display: none; }
+  .l-short { display: inline; }
+  .pctr { font-size: 0.7rem; padding: 0 4px; }
+  .pctr-cdmg .cdmg-src { display: none; }
+  .turn-badge { font-size: 0.7rem; padding: 0 5px; }
+  .counts .stats { word-spacing: -0.12em; }  /* "7 hand · 87 lib · 2 gy" fits ~100 px */
+  .seat-body { flex-direction: column; gap: 4px; }
+  .seat-body > :first-child { flex: none; width: 100%; }
+  .seat-mini { margin-top: 4px; min-height: 42px; }
+  .zone-strip { gap: 3px; padding-top: 0; flex-wrap: wrap; }  /* partners: four slots, two rows */
+  .cmd-slot, .zone-pile { width: 30px; height: 42px; }
+}
+
 /* Landscape phones / short screens: opponents take the left and right edges
    (a true ring) instead of a top row, so my board keeps its height. */
 @media (max-height: 520px) and (min-width: 640px) {

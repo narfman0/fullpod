@@ -493,10 +493,52 @@ the `★ Name` line in the seat header and the engine sent names.
   happens, and the board then shows `zone: battlefield`, `cast_count: 1`,
   `tax: 2` under the same id.
 
+## Compact seat tiles (2026-09-17)
+
+At 390 px with three opponents a ring tile is ~118 px wide (102 inside).
+Before: the commander name wrapped the header to four or five lines, and
+the command/GY/EX strip alone (38 + 32 + 32 px and gaps) was wider than
+the tile, so the miniature battlefield beside it was squeezed to nothing —
+the ring took half the screen and showed no boards.
+
+- **Header**: name and life are one non-wrapping unit (`.seat-id`; the
+  name gives way with an ellipsis — AI seats are named after their
+  commander, so the start is the useful part). The commander line and the
+  counts are separate spans of `.counts`, one row where there is room,
+  otherwise the counts on their own row; neither wraps (ellipsis), and
+  `library` reads `lib` in a compact tile. Pills (commander damage, poison,
+  turn) wrap under the name.
+- **Compact tiles** are a container query on `.ring .seat` (≤ 230 px),
+  keyed to the tile's own width rather than the viewport: three tiles on a
+  portrait phone, two on a small one, and the edge columns of a landscape
+  phone all qualify. In a compact tile the ⤢ hint goes (the whole tile
+  focuses on tap) and its 22 px come back, pills shrink, and the
+  command/GY/EX strip moves under the miniature battlefield at the mini's
+  thumb size (30 × 42), wrapping when partners make it four slots. On phone
+  widths the mini shows 5 thumbs before "+N" (12 elsewhere) so the "+N"
+  shares the last row instead of taking one of its own.
+- Verified in a throwaway harness (the table with a fake four-seat board,
+  headless Firefox) at 390, 360, 844 × 390 and 1440 px: with three
+  opponents the ring is ~290 of 844 px and every mini board is visible.
+
+## Commander damage taken (2026-09-17)
+
+The engine sends damage *dealt* per commander (`damage_dealt`, by victim
+name); the number a player watches is the one on their own head, so the
+client inverts it (`Board.tsx` `commanderDamageTaken`) into damage *taken*
+per source and shows it on every seat header beside life: one pill per
+source, `⚔ N Name` (the legend's short name, before the comma), red like
+life and filled at 21, highest first; the title carries the controller and
+the full name. Compact ring tiles drop the name (the tooltip keeps it; your
+own board and the focus view show it). The command zone slot keeps its
+`⚔N` dealt. Replays get it for free (same `Table`).
+
 ## Known gaps
 
-- Landscape phones put the ring on the top row; a true circle using the
-  left/right edges would fit better.
+- Landscape phones (`max-height: 520px`) do put the ring on the left and
+  right edges, but the default card scale there is 2 (the ≥ 761 px
+  default), so my board's cards are wider than their column and overflow
+  behind its zone strip; a landscape-aware default scale is the fix.
 - Activated abilities on a permanent ask "play land or activate?" as a
   button panel; a tap-menu on the card would be nicer (the same panel
   picks between a source's mana abilities).
@@ -507,8 +549,6 @@ the `★ Name` line in the seat header and the engine sent names.
   12 thumbs, so a move whose destination is cut by the "+N" lands on the
   tile instead.
 - Tapping a board card doesn't scroll the log to its last mention.
-- Commander damage *dealt* is on the command zone; damage *taken* per
-  source has no home on the seat header yet.
 - Closed zones come from the engine sorted by name, so graveyard order is
   unavailable, and exile is flat rather than grouped into XMage's named
   exile windows. Both are engine-side changes (`Views`) if they ever matter.

@@ -393,6 +393,37 @@ export function commanderCards(p: BoardPlayer): CommanderCard[] {
   return (p.commanders ?? []).filter((c): c is CommanderCard => typeof c !== "string" && !!c.name);
 }
 
+/** One source of commander damage a seat has taken. */
+export interface DamageTaken {
+  /** the commander's controller */
+  from: string;
+  commander: string;
+  n: number;
+}
+
+/**
+ * Commander damage *taken* per seat, inverted from the `damage_dealt` (by
+ * victim name) each commander carries: the number a player watches is the
+ * one on their own head, because 21 from any single commander ends their
+ * game. Sources are sorted highest first; seats that took none are absent.
+ */
+export function commanderDamageTaken(board: BoardPlayer[]): Map<string, DamageTaken[]> {
+  const taken = new Map<string, DamageTaken[]>();
+  for (const p of board)
+    for (const c of commanderCards(p))
+      for (const [who, n] of Object.entries(c.damage_dealt ?? {})) {
+        if (!n) continue;
+        taken.set(who, [...(taken.get(who) ?? []), { from: p.name, commander: c.name, n }]);
+      }
+  for (const list of taken.values()) list.sort((a, b) => b.n - a.n);
+  return taken;
+}
+
+/** "Atraxa" for "Atraxa, Praetors' Voice": the part of a legend's name people say. */
+function shortName(name: string): string {
+  return name.split(",")[0].trim();
+}
+
 const ZONE_SHORT: Record<string, string> = { battlefield: "BF", graveyard: "GY", exile: "EX", hand: "HAND", library: "LIB", stack: "STACK", command: "CMD" };
 
 /**
@@ -461,10 +492,13 @@ function SeatHeader({
   onFocus,
   focused,
   tick,
+  taken,
 }: {
   p: BoardPlayer;
   /** Life change to flash (motion). */
   tick?: number;
+  /** Commander damage this seat has taken, per source (`commanderDamageTaken`). */
+  taken?: DamageTaken[];
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
   onFocus?: () => void;
@@ -479,11 +513,22 @@ function SeatHeader({
   return (
     <div className="seat-head" data-seat={p.name} onClick={targetable ? () => onTargetPlayer(p.name) : onFocus}>
       <div className="seat-line">
-        <span className="pname">{p.name}{p.is_you ? " (you)" : ""}</span>
-        <span className={`life ${tick ? (tick < 0 ? "life-down" : "life-up") : ""}`} key={tick ? `${p.life}-${tick}` : "life"}>
-          ♥ {p.life}
-          {tick ? <i className="life-tick">{tick > 0 ? `+${tick}` : tick}</i> : null}
+        <span className="seat-id">
+          <span className="pname">{p.name}{p.is_you ? " (you)" : ""}</span>
+          <span className={`life ${tick ? (tick < 0 ? "life-down" : "life-up") : ""}`} key={tick ? `${p.life}-${tick}` : "life"}>
+            ♥ {p.life}
+            {tick ? <i className="life-tick">{tick > 0 ? `+${tick}` : tick}</i> : null}
+          </span>
         </span>
+        {(taken ?? []).map((d) => (
+          <span
+            key={`${d.from}:${d.commander}`}
+            className={`pctr pctr-cdmg ${d.n >= 21 ? "pctr-lethal" : ""}`}
+            title={`Commander damage taken from ${d.from}'s ${d.commander}: ${d.n} (21 is lethal)`}
+          >
+            ⚔ {d.n} <span className="cdmg-src">{shortName(d.commander)}</span>
+          </span>
+        ))}
         {pcounters.map(([name, n]) => (
           <span key={name} className={`pctr pctr-${counterTone(name)}`} title={`${n} ${name} counter${n === 1 ? "" : "s"}`}>
             {playerCounterLabel(name)} {n}
@@ -498,8 +543,10 @@ function SeatHeader({
         {targetable && <span className="turn-badge target-badge">tap to target</span>}
       </div>
       <div className="counts">
-        {cmd.length > 0 && <span className="cmdr" title={cmd.join(", ")}>★ {cmd[0]}{cmd.length > 1 ? ` +${cmd.length - 1}` : ""} · </span>}
-        {p.hand_size ?? p.hand?.length ?? 0} hand · {p.library_size ?? 0} library · {p.graveyard?.length ?? 0} gy
+        {cmd.length > 0 && <span className="cmdr" title={cmd.join(", ")}>★ {cmd[0]}{cmd.length > 1 ? ` +${cmd.length - 1}` : ""}</span>}
+        <span className="stats">
+          {p.hand_size ?? p.hand?.length ?? 0} hand · {p.library_size ?? 0} <span className="l-long">library</span><span className="l-short">lib</span> · {p.graveyard?.length ?? 0} gy
+        </span>
       </div>
       {onFocus && !focused && !targetable && <span className="seat-zoom" aria-hidden>⤢</span>}
     </div>
@@ -531,6 +578,8 @@ function SeatTile({
   onTargetPlayer,
   onFocus,
   onOpenZone,
+  taken,
+  miniLimit,
   tick,
 }: {
   p: BoardPlayer;
@@ -543,13 +592,16 @@ function SeatTile({
   onFocus: () => void;
   onOpenZone: (zone: ZoneKey) => void;
   tick?: number;
+  taken?: DamageTaken[];
+  /** Thumbs before the "+N" (fewer on a phone, where the mini is a column's width). */
+  miniLimit: number;
 }) {
   return (
     <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
-      <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} tick={tick} />
+      <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} tick={tick} taken={taken} />
       <div className="seat-body">
         <div className="seat-mini" data-zone={`battlefield:${p.name}`} onClick={(e) => e.currentTarget === e.target && onFocus()}>
-          <CardRow cards={miniOrder(p.battlefield ?? [])} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={12} />
+          <CardRow cards={miniOrder(p.battlefield ?? [])} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={miniLimit} />
         </div>
         <ZoneStrip p={p} images={images} marks={marks} handlers={handlers} onOpen={onOpenZone} />
       </div>
@@ -567,6 +619,7 @@ function FocusBoard({
   targetable,
   onTargetPlayer,
   onBack,
+  taken,
 }: {
   p: BoardPlayer;
   images: ImageLookup;
@@ -576,12 +629,13 @@ function FocusBoard({
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
   onBack: () => void;
+  taken?: DamageTaken[];
 }) {
   return (
     <div className={`focus-board ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
       <div className="focus-top">
         <button className="link" onClick={onBack}>← Table</button>
-        <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused />
+        <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused taken={taken} />
       </div>
       {commanderCards(p).length > 0 && (
         <>
@@ -607,6 +661,19 @@ function FocusBoard({
       )}
     </div>
   );
+}
+
+/** True on a phone-width viewport (the same 760 px breakpoint as `board.css`). */
+function usePhone(): boolean {
+  const q = "(max-width: 760px)";
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
 }
 
 export function latestBoard(events: GameEvent[], seat?: string | null): BoardPlayer[] | null {
@@ -653,6 +720,8 @@ export function Table({
 }) {
   const you = useMemo(() => board?.find((p) => p.is_you) ?? null, [board]);
   const opponents = useMemo(() => board?.filter((p) => !p.is_you) ?? [], [board]);
+  const taken = useMemo(() => commanderDamageTaken(board ?? []), [board]);
+  const phone = usePhone();
   // Which closed zone is expanded, by seat name (the board is replaced on
   // every update, so hold the name and re-look-up rather than the player).
   const [zone, setZone] = useState<{ player: string; zone: ZoneKey } | null>(null);
@@ -694,6 +763,7 @@ export function Table({
           targetable={targetablePlayers.has(focused.name)}
           onTargetPlayer={onTargetPlayer}
           onBack={() => setFocus(null)}
+          taken={taken.get(focused.name)}
         />
         {zoneViewer}
       </div>
@@ -716,6 +786,8 @@ export function Table({
             onFocus={() => setFocus({ player: p.name })}
             onOpenZone={(z) => setZone({ player: p.name, zone: z })}
             tick={lifeTicks?.get(p.name)}
+            taken={taken.get(p.name)}
+            miniLimit={phone ? 5 : 12}
           />
         ))}
       </div>
@@ -727,6 +799,7 @@ export function Table({
             onTargetPlayer={onTargetPlayer}
             onFocus={() => setFocus({ player: you.name })}
             tick={lifeTicks?.get(you.name)}
+            taken={taken.get(you.name)}
           />
           <div className="seat-body">
             <Battlefield cards={you.battlefield ?? []} owner={you.name} mirrored={false} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
