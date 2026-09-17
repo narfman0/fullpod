@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getBoardAt, getCardByName, getGameEvents } from "./api";
-import { NO_MARKS, Table, type CardLookups, type Focus } from "./Board";
+import { type CardLookups, faces, type Focus, NO_MARKS, Table } from "./Board";
 import { CardSheet } from "./CardSheet";
 import { LogText, type MentionContext } from "./LogText";
 import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
@@ -166,7 +166,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   useEffect(() => {
     if (!board) return;
     const names = new Set<string>();
-    for (const p of board) for (const c of [...(p.hand ?? []), ...(p.battlefield ?? [])]) names.add(c.name);
+    for (const p of board) for (const c of faces(p)) names.add(c.name);
     const missing = [...names].filter((n) => !cards.has(n));
     if (!missing.length) return;
     let live = true;

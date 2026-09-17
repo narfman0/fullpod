@@ -374,6 +374,16 @@ function commanderNames(p: BoardPlayer): string[] {
   return (p.commanders ?? []).map((c) => (typeof c === "string" ? c : c.name)).filter(Boolean);
 }
 
+/**
+ * Every card the table shows a face for on a seat: hand, battlefield, the
+ * command zone, and the top of each closed pile. The views fetch card data
+ * (Scryfall art) for exactly these names; a name not fetched renders as the
+ * bordered text fallback, which is what a missing image looks like.
+ */
+export function faces(p: BoardPlayer): BoardCard[] {
+  return [...commanderCards(p), ...(p.hand ?? []), ...(p.battlefield ?? []), ...(p.graveyard ?? []).slice(0, 1), ...(p.exile ?? []).slice(0, 1)];
+}
+
 /** The commanders the engine sent as cards (older records carry names only, and get no slot). */
 export function commanderCards(p: BoardPlayer): CommanderCard[] {
   return (p.commanders ?? []).filter((c): c is CommanderCard => typeof c !== "string" && !!c.name);
