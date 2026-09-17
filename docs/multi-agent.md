@@ -3,8 +3,7 @@
 Several agent sessions (and the owner, by hand) change this app at
 the same time. This records what collided, what was decided, and the
 conventions every session follows. The open pieces are in `todo/`
-(`worktree-bootstrap.md`, `scope-orphan-sweep-to-own-home.md`,
-`split-hot-files.md`).
+(`scope-orphan-sweep-to-own-home.md`, `split-hot-files.md`).
 
 ## What collided (measured 2026-09-17)
 
@@ -61,7 +60,9 @@ conventions every session follows. The open pieces are in `todo/`
 
 ## Running a server from a worktree
 
-Until `make bootstrap` lands (`todo/worktree-bootstrap.md`), by hand: own
+Bootstrapping a worktree (venv, node_modules, dist, engine checkout) is
+the owner's own tooling, outside this repo (decision 2026-09-17). What a
+second server needs from the environment, by hand: own
 `FULLPOD_HOME` with `engine/seat/db` copied in from `~/.fullpod`;
 `FULLPOD_CARD_DB`, `FULLPOD_XMAGE_CARDS`, `FULLPOD_ORACLE_JSONL` pointed at
 `~/.fullpod`'s (read-only); `FULLPOD_MAGE_ROOT` at the main checkout's
