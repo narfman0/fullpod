@@ -18,7 +18,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + Views: controller on stack cards, lands played on players
  + HumanPlayer: response window that survives a slow client
  + Mage.Player.Seat                  our module (upstream has no such path)
- + .github/workflows/seat.yml        CI: build the engine modules, run the harness
+ + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
 
 The engine commits are what is left of mage-bench's engine delta after
