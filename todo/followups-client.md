@@ -13,5 +13,3 @@
   Shift+[1–9] shows that player's board and hides it on release — a
   held-modifier temporary reveal, like the held-Ctrl full control above.
 - Ability picker as a tap-menu on the card.
-- Per-controller printing lookup (opponent's copy of your card shows your
-  art).
