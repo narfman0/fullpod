@@ -77,9 +77,9 @@ note on the AI tab. The owner flips plans on the Admin page
 - **Blockers are engine-verified**: the callback does not carry per-blocker
   legal attackers, so the driver diffs the requested `blk:` pairs against
   the `combat` groups in the next result and posts "X can't block Y — the
-  engine left it unassigned" for any pair XMage dropped. The fork also
-  exposes `can_block` per blocker choice, and the client lights only legal
-  pairings.
+  engine left it unassigned" for any pair XMage dropped. (A per-blocker
+  legality hint the fork once published was dropped on 2026-09-17: the
+  engine's own next question already lists only legal attackers.)
 - **Mana colour auto-pick** (fork, `ManaColorChooser`): the engine already
   auto-taps; the only prompt was a two-colour cost payable by an any-colour
   source (Command Tower + `{U}{B}`), where the wrong pick strands a pip.

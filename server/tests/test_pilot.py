@@ -75,7 +75,7 @@ def test_question_and_legality():
         "response_type": "select",
         "combat_phase": "declare_blockers",
         "incoming_attackers": [{"id": "p2", "name": "Ogre", "power": "3", "toughness": "3"}],
-        "choices": [{"index": 0, "id": "p5", "name": "Bear", "choice_type": "blocker", "can_block": ["p2"]}],
+        "choices": [{"index": 0, "id": "p5", "name": "Bear", "choice_type": "blocker"}],
     }
     _, ids = render_question(block)
     assert legal("blk:p5:p2", ids, block) and not legal("blk:p5:p9", ids, block)

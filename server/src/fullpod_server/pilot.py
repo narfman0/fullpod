@@ -161,12 +161,7 @@ def render_question(result: dict) -> tuple[str, list[str]]:
     if kind == "attackers":
         lines.append("(declare attackers: atk:all, atk:id,id, or no)")
     if kind == "blockers":
-        can = []
-        for c in result.get("choices") or []:
-            if c.get("choice_type") == "blocker":
-                can.append(f"{c.get('id')} may block {', '.join(c.get('can_block') or []) or 'nothing'}")
-        if can:
-            lines.append("(declare blockers: blk:blocker:attacker,...; " + "; ".join(can) + ")")
+        lines.append("(declare blockers: blk:blocker:attacker,... using ids from the attackers above, or no)")
     for o in options:
         extra = f" — {o.detail.splitlines()[0]}" if o.detail else ""
         lines.append(f"  {o.id}: {o.label}{extra}")
@@ -183,13 +178,16 @@ def legal(option: str, ids: list[str], result: dict) -> bool:
         picked = [x for x in option[4:].split(",") if x]
         return bool(picked) and all(x in attackers for x in picked)
     if option.startswith("blk:") and decision_kind(result) == "blockers":
-        can = {str(c.get("id")): set(c.get("can_block") or []) for c in choices if c.get("choice_type") == "blocker"}
+        # Blockers and attackers must be listed; whether a pair is legal is the
+        # engine's call (an illegal one becomes the engine's own next question).
+        blockers = {str(c.get("id")) for c in choices if c.get("choice_type") == "blocker"}
+        attackers = {str(a.get("id")) for a in result.get("incoming_attackers") or []}
         pairs = [x for x in option[4:].split(",") if x]
         if not pairs:
             return False
         for pair in pairs:
             b, _, a = pair.partition(":")
-            if b not in can or (can[b] and a not in can[b]):
+            if b not in blockers or a not in attackers:
                 return False
         return True
     if option.startswith("amt:") and decision_kind(result) == "amount":

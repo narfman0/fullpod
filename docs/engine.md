@@ -58,7 +58,7 @@ client; the shape is documented there): `action_type` (`GAME_ASK`,
 `GAME_CHOOSE_CHOICE`, `GAME_CHOOSE_PILE`, `GAME_GET_AMOUNT`,
 `GAME_GET_MULTI_AMOUNT`), `response_type`, `message`, `choices` with
 `index` / `id` (short id) / `name` / `action` (`cast`, `land`, `activate`,
-`mana`) / cost / `can_block`, `combat_phase`, `already_attacking`,
+`mana`) / cost, `combat_phase`, `already_attacking`,
 `incoming_attackers`, `yes_text` / `no_text` (the engine's button labels),
 `required`, piles, amount bounds, `context` (`T7 Precombat Main/Precombat
 Main (You) YOUR_MAIN`), and the board (`Views`: every seat's life, hand
@@ -71,7 +71,8 @@ with `from: "command"`; a double-faced card's face is not a second choice.
 Batch combat answers (`attackers=p1,p2`, `blockers=p5:p1`) are played out
 against the engine's own re-asks — one id per loop, the attacker on the
 engine's target question, then the confirm — and abandoned with a message
-if a trigger interrupts.
+if a trigger interrupts or a pair turns out illegal (the engine's own
+"select attacker to block" then reaches the seat with the legal list).
 
 ## The record
 

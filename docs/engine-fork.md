@@ -15,7 +15,7 @@ tagged; no product code lives in the fork.
 xmage_1.4.61V1                       upstream release tag, untouched
  + Build: Java 21 release and H2 2.4
  + Engine: seeded games, stable ids, game-event and replay-feeder collectors
- + Views: controller and short id on cards, blockable attackers, game view extras
+ + Views: controller and short id on cards, game view extras
  + HumanPlayer: response window that survives a slow client
  + Card DB and logging: H2 open-with-retry, no lazy loads during the scan
  + Mage.Player.Seat                  our module (upstream has no such path)
@@ -24,8 +24,8 @@ xmage_1.4.61V1                       upstream release tag, untouched
 
 The five engine commits are the half of mage-bench's engine delta the
 in-process route needs (+3.3 k lines; the server/remoting half was
-dropped). x = 5 is the number to keep small: seed-on-game, the blocker
-hints and the H2 bump are upstreamable.
+dropped). x = 5 is the number to keep small: seed-on-game and the H2
+bump are upstreamable.
 
 ## Mage.Player.Seat
 
@@ -45,7 +45,7 @@ changed upstream except `GameImpl`, `PlayerImpl`, `GameState`,
 
 | change | verdict | why |
 |---|---|---|
-| **Blockable attackers per blocker** on the declare-blockers select (`BLOCKABLE_ATTACKERS`, 27 lines in `Constants` + `HumanPlayer.selectBlockers`) | **PR-ready** — branch `upstream/blockable-attackers` on our fork, rebased on `master`, builds against Java 8 | generic: any client or bot benefits; same `canBlock()` the engine validates with; GUI unchanged |
+| ~~Blockable attackers per blocker~~ | **dropped from the fork 2026-09-17** | the engine's own next question ("Select attacker to block") already lists only the legal attackers; the hint duplicated it one step early and could be misread as whole-declaration legality (menace). Not worth carrying, let alone upstreaming. |
 | **Response window opened before the callback fires; a pre-arrived answer is kept** (`HumanPlayer.prepareForResponse` / `waitForResponse`, `PlayerResponse.hasSyncResponse`) | **worth a PR, with care** — a real race (an answer landing before `waitForResponse` was stranded until the next prompt); needs the test rewritten to Java 8 and `Mage.Player.Human`'s pom given a test dir, or the test dropped | correctness for every client; upstream saw it only as rare "frozen dialog" reports |
 | **`LinkedHashMap`/`LinkedHashSet` where `HashMap` order leaked into play** (`Exile`, `GameState.lookedAt`, `LookedAt`, `Revealed`, `PlayerImpl` key choices, `Deck` card set) | **PR-ready, small** — 6 one-line swaps | deterministic iteration under a seed; also makes revealed/looked-at lists render in a stable order |
 | **H2 open-with-retry, no lazy loads during the card scan** (`DatabaseUtils.openH2ConnectionWithRetry`, `CardScanner.scanning`) | **PR-able but reshaped** — upstream is on H2 1.4.197; our retry was for several JVMs sharing one DB file, which upstream's topology doesn't do; the no-lazy-load-during-scan part stands alone | robustness; ask first whether they want the retry |
@@ -57,8 +57,8 @@ changed upstream except `GameImpl`, `PlayerImpl`, `GameState`,
 | `Mage.Player.Seat` | **fork-only for now** — a "headless game host" module might interest them as a test/bot harness; ask before writing a PR | our product's seam |
 | The DFC-face-as-playable fix | not an engine change — it lives in our renderer; upstream's own GUI relies on the face being marked playable | — |
 
-Order to open: blockable attackers (ready) → the `LinkedHashMap` swaps →
-the response window with a Java 8 test → then ask about the seed. Every
+Order to open: the `LinkedHashMap` swaps → the response window with a
+Java 8 test → then ask about the seed. Every
 merged one is one fewer commit to rebase (`engine-refresh.md`).
 
 ## Building

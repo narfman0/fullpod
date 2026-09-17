@@ -421,23 +421,6 @@ def test_unassigned_blocks_diffs_requested_pairs_against_combat():
     assert unassigned_blocks("no", result) == [] and unassigned_blocks("blk:p6:p2", {}) == []
 
 
-def test_blocker_options_carry_legal_attackers():
-    from fullpod_server.bridge_protocol import options_for
-
-    result = {
-        "response_type": "select",
-        "combat_phase": "declare_blockers",
-        "choices": [
-            {"index": 0, "id": "p5", "name": "Elf", "choice_type": "blocker", "can_block": ["p1"]},
-            {"index": 1, "id": "p6", "name": "Bird", "choice_type": "blocker", "can_block": []},
-            {"index": 2, "id": "p7", "name": "Old", "choice_type": "blocker"},
-        ],
-        "incoming_attackers": [{"id": "p1", "name": "Bear"}, {"id": "p2", "name": "Drake"}],
-    }
-    refs = {o.ref["card"]: o.ref for o in options_for(result) if o.ref}
-    assert refs["p5"]["can_block"] == ["p1"] and refs["p6"]["can_block"] == [] and "can_block" not in refs["p7"]
-
-
 def test_stack_items_pass_through_structured():
     result = {
         "action_type": "GAME_SELECT",

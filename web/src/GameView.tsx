@@ -519,8 +519,6 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
           }
           if (incoming.has(id) && pendingBlocker) {
             const blocker = pendingBlocker;
-            const legal = refMap.get(blocker)?.ref?.can_block;
-            if (legal && !legal.includes(id)) return; // engine says this pairing is illegal
             setBlocks((prev) => new Map(prev).set(blocker, id));
             setPendingBlocker(null);
           }
@@ -535,10 +533,10 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
     if (!onBoard) return highlight.size ? { ...NO_MARKS, highlight } : NO_MARKS;
     const actionable = new Set([...refMap.keys()].filter((id) => !manaIds.has(id)));
     if (kind === "blockers" && pendingBlocker) {
-      // Only the attackers this blocker may legally block light up (when the
-      // engine tells us); otherwise every incoming attacker, as before.
-      const legal = refMap.get(pendingBlocker)?.ref?.can_block;
-      for (const id of incoming) if (!legal || legal.includes(id)) actionable.add(id);
+      // Every incoming attacker is a candidate; legality is the engine's call
+      // (an illegal pair is left unassigned and said so, or becomes the
+      // engine's own "select attacker to block" question).
+      for (const id of incoming) actionable.add(id);
     }
     const attacking = new Set<string>(pending?.already_attacking ?? []);
     if (kind === "blockers") for (const id of incoming) attacking.add(id);

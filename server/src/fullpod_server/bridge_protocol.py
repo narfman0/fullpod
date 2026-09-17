@@ -111,11 +111,6 @@ def _choice_ref(choice: dict) -> dict | None:
     name = choice.get("name")
     if name:
         ref["name"] = str(name)
-    # Declare blockers: the engine now says which attackers THIS blocker may
-    # legally block (same canBlock() it validates with), so the client can
-    # light up only legal pairings instead of learning after the fact.
-    if kind == "blocker" and isinstance(choice.get("can_block"), list):
-        ref["can_block"] = [str(x) for x in choice["can_block"]]
     return ref
 
 

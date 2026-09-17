@@ -136,11 +136,11 @@ write up (`docs/multi-agent.md`), then do the cheap parts:
 ## Upstream PRs to magefree/mage
 
 Investigated 2026-09-17; the sort is in `docs/engine-fork.md` "What could
-go upstream". Branch `upstream/blockable-attackers` on narfman0/mage is
-rebased on upstream `master`, builds against Java 8, and is ready to open
-— **not opened** (an outward-facing action; say so). Next in order: the
-six `LinkedHashMap` swaps, the HumanPlayer response-window race with a
-Java 8 test, then a conversation about a per-game seed.
+go upstream". The blockable-attackers hint turned out not worth carrying
+(the engine's next question already narrows attackers) and was dropped
+from the fork instead. Next in order, none opened yet (say so): the six
+`LinkedHashMap` swaps, the HumanPlayer response-window race with a Java 8
+test, then a conversation about a per-game seed.
 
 ## Command zone on the board — done 2026-09-17
 
