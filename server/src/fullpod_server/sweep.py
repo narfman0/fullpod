@@ -13,15 +13,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# The engine JVM, and the previous engine's processes (a dev box may still
-# have one running from before 2026-09-16).
-MARKERS = (
-    "mage.client.observer.ObserverMain",
-    "mage.client.bridge.BridgeClient",
-    "magebench.pilot.pilot",
-    "mage.server.Main",
-    "mage.player.seat.SeatHost",
-)
+MARKERS = ("mage.player.seat.SeatHost",)
 
 
 def find_orphans(proc_root: Path = Path("/proc"), me: int | None = None) -> list[tuple[int, str]]:

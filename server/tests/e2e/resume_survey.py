@@ -1,6 +1,6 @@
 """Divergence survey (docs/save-resume.md phase 6): pause and resume real games
 and record what the engine's replay feeder reports. Needs the built engine;
-scenarios with an LLM seat need an Anthropic key in engine/mage-bench/.env
+scenarios with an LLM seat need an Anthropic key in the environment or .env
 (Haiku, a few cents per game). Run from server/:
 
     uv run python tests/e2e/resume_survey.py /tmp/some-dir [scenario ...]

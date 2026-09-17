@@ -1,4 +1,4 @@
-"""End to end (needs the built engine and an Anthropic key in engine/mage-bench/.env):
+"""End to end (needs the built engine and an Anthropic key in the environment or .env):
 play a Haiku game to turn 3, SIGKILL the server, start a new one, resume the
 game, keep playing to turn 5. Prints E2E OK / FAILED. Run from server/:
 
@@ -50,9 +50,6 @@ def kill_engine_orphans():
         except OSError:
             continue
         if b"java" in cmd and ("/workspace/fullpod/" in cwd or "/.fullpod/" in cwd):
-            with contextlib.suppress(OSError):
-                os.kill(int(pid), signal.SIGKILL)
-        if b"magebench.pilot" in cmd:
             with contextlib.suppress(OSError):
                 os.kill(int(pid), signal.SIGKILL)
 

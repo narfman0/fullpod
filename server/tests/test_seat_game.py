@@ -1,5 +1,5 @@
-"""The seat driver: the same decision handling as the bridge driver, over
-one socket. A fake client stands in for the SeatHost JVM."""
+"""The game driver's decision loop over the engine socket. A fake client
+stands in for the SeatHost JVM."""
 
 import asyncio
 import json

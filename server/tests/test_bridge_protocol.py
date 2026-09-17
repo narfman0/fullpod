@@ -245,8 +245,8 @@ def test_multi_amount_decision():
 
 
 def test_pile_choice_is_answerable():
-    # Fact or Fiction: the bridge lists two piles and takes pile=1|2 — no
-    # choices, so this used to come out as a lone "Pass / decline" the bridge rejected.
+    # Fact or Fiction: the engine lists two piles and takes pile=1|2 — no
+    # choices, so this used to come out as a lone "Pass / decline" the engine rejected.
     result = {
         "action_type": "GAME_CHOOSE_PILE",
         "response_type": "pile",
@@ -263,7 +263,7 @@ def test_pile_choice_is_answerable():
     assert action_args_for("pile:2") == {"pile": 2}
 
 
-def test_choice_and_boolean_windows_offer_only_what_the_bridge_takes():
+def test_choice_and_boolean_windows_offer_only_what_the_engine_takes():
     # Modes / colours / types: the engine's own Cancel is a listed choice when allowed; "no" is rejected.
     mode = {
         "action_type": "GAME_CHOOSE_CHOICE",

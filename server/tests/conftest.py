@@ -13,8 +13,8 @@ os.environ.setdefault("ANTHROPIC_API_KEY", "test-key")
 os.environ.setdefault("FULLPOD_OWNER_EMAIL", "owner@example.com")
 os.environ.setdefault("FULLPOD_SECRET", "test-secret")
 
-# The bundled precons live in the engine checkout (engine/mage-bench — a 25 GB
-# gitignored clone), and a few tests need at least one to exist. Point the whole
-# suite at a two-deck fixture instead: it runs on a machine that has never built
-# the engine (CI), and it doesn't drift when the checkout's decks change.
+# The implemented-card list derives from the engine checkout (engine/mage, a
+# large gitignored clone). Point the suite at a small fixture tree instead: it
+# runs on a machine that has never built the engine (CI), and it doesn't drift
+# when the checkout changes.
 os.environ.setdefault("FULLPOD_MAGE_ROOT", str(Path(__file__).parent / "data" / "mage-root"))

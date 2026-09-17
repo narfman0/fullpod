@@ -102,10 +102,10 @@ async def test_event_stream_rewrite_hook():
     assert e.data == {"text": "hi", "seen": "engine.message"}
 
 
-# ---- continuous boards: the bridge state log → board.state ----
+# ---- boards: never backwards, never the same twice ----
 
 
-def _seat(tmp_path, name="human-bridge-state.jsonl"):
+def _seat(tmp_path):
     from fullpod_server.xmage_game import HumanSeat
 
     return HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
