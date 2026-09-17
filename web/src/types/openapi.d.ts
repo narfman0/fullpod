@@ -636,8 +636,8 @@ export interface paths {
         /**
          * Resume Game
          * @description Continue a paused game (docs/save-resume.md). Refused, with the
-         *     reason, unless the resume model says resumable; the engine has to be
-         *     idle (one RNG per JVM: a concurrent game would break the replay).
+         *     reason, unless the resume model says resumable. Other games may be
+         *     running: each seeded game has its own generator on the engine.
          */
         post: operations["resume_game_api_games__game_id__resume_post"];
         delete?: never;
