@@ -207,14 +207,14 @@ def test_a_private_game_is_private_from_creation(client):
 
 
 def test_create_game_with_unknown_deck_404(client):
-    assert client.post("/api/games", json={"deck_id": "nope"}).status_code == 404
+    assert client.post("/api/games", json={"seat": {"deck_id": "nope"}}).status_code == 404
 
 
 def test_create_game_rejects_a_deck_with_an_unknown_card_name(client):
     """Unknown names used to reach XMage as a placeholder printing and blow up
     mid-launch ("Card not found ... PLST ... in deck"). Fail at creation instead."""
     deck_id = client.post("/api/decks", json={"paste": "1 Sol Ring\n1 Widow-Making Assassin"}).json()["deck_id"]
-    r = client.post("/api/games", json={"deck_id": deck_id})
+    r = client.post("/api/games", json={"seat": {"deck_id": deck_id}})
     assert r.status_code == 422
     assert "Widow-Making Assassin" in r.json()["detail"]
 

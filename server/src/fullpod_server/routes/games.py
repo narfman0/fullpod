@@ -30,7 +30,6 @@ from fullpod_server.deps import (
 from fullpod_server.events import EventStream
 from fullpod_server.features import llm_enabled
 from fullpod_server.game import normalize_visibility
-from fullpod_server.game_config import normalize_game_config
 from fullpod_server.history import (
     TURN_RE,
     delete_game_dir,
@@ -40,7 +39,7 @@ from fullpod_server.history import (
     spend_by_game,
     summarize_game,
 )
-from fullpod_server.models import SkipSeat, Visibility
+from fullpod_server.models import GameCreate, SkipSeat, Visibility
 from fullpod_server.routes.decks import api_key, own_deck
 from fullpod_server.services import Services
 from fullpod_server.usage import ledger
@@ -343,15 +342,12 @@ async def delete_history(game_id: str, ident: Ident, svc: Svc) -> S.Deleted:
 
 
 @router.post("/api/games")
-async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> S.GameCreated:
-    try:
-        cfg = normalize_game_config(config)
-    except AssertionError as exc:
-        raise HTTPException(400, str(exc)) from exc
+async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) -> S.GameCreated:
+    cfg = config or GameCreate()
     await svc.await_engine()
     # The config names each seat explicitly (the wizard sends cpu true/false);
     # resolve_cpu refuses an LLM seat this account may not have.
-    cpu_seats = [resolve_cpu(ident, bool(o.get("cpu"))) for o in cfg["opponents"]]
+    cpu_seats = [resolve_cpu(ident, o.cpu) for o in cfg.opponents]
     if not all(cpu_seats):
         check_budget(svc, ident)
     else:
@@ -360,9 +356,9 @@ async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> S.G
     # Your seat: one of your decks, a bundled precon, or a random precon.
     deck_dck: str | None = None
     deck_name: str | None = None
-    seat = cfg["seat"]
-    if seat.get("deck_id"):
-        deck = own_deck(svc, seat["deck_id"], ident)
+    seat = cfg.seat
+    if seat.deck_id:
+        deck = own_deck(svc, seat.deck_id, ident)
         check = validate(deck, svc.cards)
         # Names the index can't resolve at all (a typo, or a flavor name from
         # a deck saved before we knew them) reach XMage as a placeholder
@@ -382,8 +378,8 @@ async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> S.G
             )
         deck_dck = to_dck(deck, svc.cards)
         deck_name = deck.name
-    elif seat.get("precon_id"):
-        precon = svc.precons.get(seat["precon_id"], svc.cards.get)
+    elif seat.precon_id:
+        precon = svc.precons.get(seat.precon_id, svc.cards.get)
         if precon is None:
             raise HTTPException(404, "precon not found")
         deck_dck = "\n".join(precon["cards"]) + "\n"
@@ -391,17 +387,18 @@ async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> S.G
 
     rng = random.Random()
     ai_decks = [
-        await resolve_ai_deck(svc, o, rng=rng, cpu=cpu) for o, cpu in zip(cfg["opponents"], cpu_seats, strict=True)
+        await resolve_ai_deck(svc, o.model_dump(), rng=rng, cpu=cpu)
+        for o, cpu in zip(cfg.opponents, cpu_seats, strict=True)
     ]
 
     game = svc.registry.create(
         human_deck_dck=deck_dck,
         human_deck_name=deck_name,
         ai_decks=ai_decks,
-        player_name=cfg["player_name"] or (ident.name or None),
+        player_name=cfg.player_name or (ident.name or None),
         owner=ident.user_id,
         host_person=person(ident),
-        visibility=cfg["visibility"],
+        visibility=cfg.visibility,
     )
     return {"game_id": game.game_id, "ai_decks": [(d or {}).get("name") for d in ai_decks]}
 

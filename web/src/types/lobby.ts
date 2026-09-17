@@ -9,6 +9,8 @@ type S = components["schemas"];
  *  watch with hands hidden); private = only the people at it and the owner
  *  (docs/multiplayer-pods.md "Visibility"). */
 export type Visibility = S["TableView"]["visibility"];
+/** The `POST /api/games` body: your seat, 1–3 opponents, a name, who may watch. */
+export type GameCreate = S["GameCreate"];
 export type TableSeat = S["TableSeat"];
 export type TableView = S["TableView"];
 export type GameSummary = S["GameSummary"];

@@ -12,6 +12,8 @@ export type BracketEstimate = S["BracketEstimate"];
 export type DeckValidation = S["DeckValidation"];
 export type Deck = S["Deck"];
 export type ParsedDeck = S["ParsedDeck"];
+/** The `POST /api/decks` body: a pasted list, or the builder's structured deck. */
+export type DeckSave = S["DeckSave"];
 export type AIDeckSummary = S["AIDeckSummary"];
 export type AIDeckRecord = S["AIDeckRecord"];
 export type Precon = S["Precon"];

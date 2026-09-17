@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npx --yes openapi-typescript@7.13.0 openapi.json -o src/types/openapi.d.ts && git diff --exit-code src/types/openapi.d.ts
+      - run: npx --yes openapi-typescript@7.13.0 openapi.json --default-non-nullable=false -o src/types/openapi.d.ts && git diff --exit-code src/types/openapi.d.ts
         working-directory: web
 
   web:

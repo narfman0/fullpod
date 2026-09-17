@@ -28,7 +28,7 @@ web:              ## build the React client into web/dist (served by the server)
 # hand-written files in web/src/types/ alias. Committed; CI fails if it is stale.
 types:            ## regenerate web/src/types/openapi.d.ts from the server's OpenAPI document
 	cd server && uv run python -m fullpod_server.openapi > ../web/openapi.json
-	cd web && npx openapi-typescript openapi.json -o src/types/openapi.d.ts && rm openapi.json
+	cd web && npx openapi-typescript openapi.json --default-non-nullable=false -o src/types/openapi.d.ts && rm openapi.json
 
 test:
 	cd server && uv run pytest -q

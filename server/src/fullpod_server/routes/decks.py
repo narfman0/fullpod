@@ -13,7 +13,7 @@ from fullpod_server.deck_gen import generate_ai_deck
 from fullpod_server.decks import Deck, DeckCard, canonicalize, parse_decklist, validate
 from fullpod_server.deps import Ident, Svc, check_budget, require_llm
 from fullpod_server.features import anthropic_api_key
-from fullpod_server.models import AIDeckCreate, DeckParse
+from fullpod_server.models import AIDeckCreate, DeckParse, DeckSave
 from fullpod_server.printings import resolve_printing_images
 from fullpod_server.services import Services
 
@@ -79,23 +79,23 @@ async def parse_deck_text(body: DeckParse, ident: Ident, svc: Svc) -> S.ParsedDe
 
 
 @router.post("/decks")
-async def save_deck(payload: dict, ident: Ident, svc: Svc) -> S.Deck:
+async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
     """Two shapes: `{paste, name?, deck_id?}` imports a list; otherwise a
     structured `{name, commanders, mainboard, deck_id?}` from the builder."""
-    if payload.get("deck_id"):
-        own_deck(svc, str(payload["deck_id"]), ident)  # can't overwrite someone else's
-    if "paste" in payload:
-        deck = parse_decklist(payload["paste"], name=payload.get("name", "Imported deck"))
-        if payload.get("deck_id"):
-            deck.deck_id = str(payload["deck_id"])  # re-import updates in place
+    if body.deck_id:
+        own_deck(svc, body.deck_id, ident)  # can't overwrite someone else's
+    if body.paste is not None:
+        deck = parse_decklist(body.paste, name=body.name or "Imported deck")
+        if body.deck_id:
+            deck.deck_id = body.deck_id  # re-import updates in place
         await asyncio.to_thread(canonicalize, deck, svc.cards)
         await asyncio.to_thread(_fill_printing_images, deck)
     else:
         deck = Deck(
-            name=payload.get("name", "Untitled"),
-            commanders=list(payload.get("commanders", [])),
-            mainboard=[DeckCard.from_dict(c) for c in payload.get("mainboard", [])],
-            deck_id=payload.get("deck_id") or Deck(name="x").deck_id,
+            name=body.name or "Untitled",
+            commanders=list(body.commanders),
+            mainboard=[DeckCard.from_dict(c.model_dump()) for c in body.mainboard],
+            deck_id=body.deck_id or Deck(name="x").deck_id,
         )
     deck.user_id = ident.user_id
     svc.decks.save(deck)

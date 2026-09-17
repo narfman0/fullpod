@@ -1204,7 +1204,7 @@ export interface components {
              * Bracket
              * @default 2
              */
-            bracket: number;
+            bracket?: number;
             /** Commander */
             commander?: string | null;
         };
@@ -1556,13 +1556,52 @@ export interface components {
             /** Set Code */
             set_code?: string;
         };
+        /**
+         * DeckCardIn
+         * @description A mainboard line from the builder; the chosen printing rides along.
+         */
+        DeckCardIn: {
+            /** Collector Number */
+            collector_number?: string | null;
+            /**
+             * Count
+             * @default 1
+             */
+            count?: number;
+            /** Image */
+            image?: string | null;
+            /** Image Small */
+            image_small?: string | null;
+            /** Name */
+            name: string;
+            /** Set Code */
+            set_code?: string | null;
+        };
         /** DeckParse */
         DeckParse: {
             /**
              * Text
              * @default
              */
-            text: string;
+            text?: string;
+        };
+        /**
+         * DeckSave
+         * @description `POST /api/decks`, two shapes: `paste` imports a list (with `name`;
+         *     `deck_id` re-imports in place), otherwise the structured deck from the
+         *     builder (`name`, `commanders`, `mainboard`; `deck_id` to update).
+         */
+        DeckSave: {
+            /** Commanders */
+            commanders?: string[];
+            /** Deck Id */
+            deck_id?: string | null;
+            /** Mainboard */
+            mainboard?: components["schemas"]["DeckCardIn"][];
+            /** Name */
+            name?: string | null;
+            /** Paste */
+            paste?: string | null;
         };
         /**
          * DeckSummary
@@ -1632,7 +1671,7 @@ export interface components {
              * Email
              * @default
              */
-            email: string;
+            email?: string;
         };
         /** Emails */
         Emails: {
@@ -1718,7 +1757,25 @@ export interface components {
              * Enabled
              * @default false
              */
-            enabled: boolean;
+            enabled?: boolean;
+        };
+        /**
+         * GameCreate
+         * @description `POST /api/games` (docs/api.md). A solo game against AI is public unless
+         *     asked otherwise: nothing to hide, and a replay is the thing worth showing.
+         */
+        GameCreate: {
+            /** Opponents */
+            opponents?: components["schemas"]["OpponentIn"][];
+            /** Player Name */
+            player_name?: string | null;
+            seat?: components["schemas"]["SeatIn"];
+            /**
+             * Visibility
+             * @default public
+             * @enum {string}
+             */
+            visibility?: "public" | "private";
         };
         /** GameCreated */
         GameCreated: {
@@ -2139,7 +2196,7 @@ export interface components {
              * Text
              * @default
              */
-            text: string;
+            text?: string;
         };
         /** Notice */
         Notice: {
@@ -2156,6 +2213,25 @@ export interface components {
         Ok: {
             /** Ok */
             ok: boolean;
+        };
+        /**
+         * OpponentIn
+         * @description An AI seat: a precon, a registry deck, a random registry deck of a
+         *     bracket, or `{}` for a random precon; `cpu` = XMage's own AI pilots it
+         *     (the default, free), `cpu: false` seats an LLM pilot.
+         */
+        OpponentIn: {
+            /** Ai Deck Id */
+            ai_deck_id?: string | null;
+            /** Bracket */
+            bracket?: number | null;
+            /**
+             * Cpu
+             * @default true
+             */
+            cpu?: boolean;
+            /** Precon Id */
+            precon_id?: string | null;
         };
         /** OwnerAlert */
         OwnerAlert: {
@@ -2184,12 +2260,12 @@ export interface components {
              * Current
              * @default
              */
-            current: string;
+            current?: string;
             /**
              * Password
              * @default
              */
-            password: string;
+            password?: string;
         };
         /** PasswordSet */
         PasswordSet: {
@@ -2204,12 +2280,12 @@ export interface components {
              * Email
              * @default
              */
-            email: string;
+            email?: string;
             /**
              * Password
              * @default
              */
-            password: string;
+            password?: string;
         };
         /** PendingLink */
         PendingLink: {
@@ -2248,7 +2324,7 @@ export interface components {
              * Plan
              * @default
              */
-            plan: string;
+            plan?: string;
         };
         /** PlanSet */
         PlanSet: {
@@ -2454,7 +2530,7 @@ export interface components {
              * Name
              * @default
              */
-            name: string;
+            name?: string;
         };
         /** ReportFiled */
         ReportFiled: {
@@ -2473,7 +2549,7 @@ export interface components {
              * Category
              * @default
              */
-            category: string;
+            category?: string;
             /** Console */
             console?: string[];
             /** Context */
@@ -2484,7 +2560,7 @@ export interface components {
              * Expected
              * @default
              */
-            expected: string;
+            expected?: string;
             /** Game Id */
             game_id?: string | null;
             /** Kind */
@@ -2493,7 +2569,7 @@ export interface components {
              * Note
              * @default
              */
-            note: string;
+            note?: string;
             /** Request Id */
             request_id?: string | null;
             /** Seat */
@@ -2568,6 +2644,16 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * SeatIn
+         * @description Your seat: one of your decks, a bundled precon, or `{}` for a random precon.
+         */
+        SeatIn: {
+            /** Deck Id */
+            deck_id?: string | null;
+            /** Precon Id */
+            precon_id?: string | null;
+        };
         /** SeatPick */
         SeatPick: {
             deck?: components["schemas"]["SeatDeck"] | null;
@@ -2606,7 +2692,7 @@ export interface components {
              * Seat
              * @default
              */
-            seat: string;
+            seat?: string;
         };
         /** Skipped */
         Skipped: {
@@ -2625,12 +2711,12 @@ export interface components {
              * Name
              * @default
              */
-            name: string;
+            name?: string;
             /**
              * Seats
              * @default 2
              */
-            seats: number;
+            seats?: number;
             /** Visibility */
             visibility?: string | null;
         };
@@ -2640,7 +2726,7 @@ export interface components {
              * Name
              * @default
              */
-            name: string;
+            name?: string;
         };
         /** TableReady */
         TableReady: {
@@ -2648,7 +2734,7 @@ export interface components {
              * Ready
              * @default true
              */
-            ready: boolean;
+            ready?: boolean;
         };
         /** TableSeat */
         TableSeat: {
@@ -2677,7 +2763,7 @@ export interface components {
              * Size
              * @default 2
              */
-            size: number;
+            size?: number;
         };
         /** TableStarted */
         TableStarted: {
@@ -2752,7 +2838,7 @@ export interface components {
              * Label
              * @default
              */
-            label: string;
+            label?: string;
         };
         /**
          * UsagePartial
@@ -2834,12 +2920,12 @@ export interface components {
              * Note
              * @default
              */
-            note: string;
+            note?: string;
             /**
              * Worked
              * @default false
              */
-            worked: boolean;
+            worked?: boolean;
         };
         /**
          * Visibility
@@ -2850,7 +2936,7 @@ export interface components {
              * Visibility
              * @default
              */
-            visibility: string;
+            visibility?: string;
         };
     };
     responses: never;
@@ -3657,9 +3743,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["DeckSave"];
             };
         };
         responses: {
@@ -3819,9 +3903,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                } | null;
+                "application/json": components["schemas"]["GameCreate"] | null;
             };
         };
         responses: {

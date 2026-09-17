@@ -27,11 +27,15 @@ it that way. Code: `app.py`, `services.py`, `deps.py`, `models.py`,
   `llm_allowed`, `resolve_cpu`, `require_not_maintenance`, `check_budget` —
   and `public_url` / `set_cookie`.
 - **`models.py`** — pydantic request bodies for the state-changing routes
-  (account, admin, reports, tables, AI decks, deck parse). `extra="ignore"`
+  (account, admin, reports, tables, AI decks, decks, games). `extra="ignore"`
   keeps older clients working; optional fields default to the same "absent"
-  the old dict code used. Not modelled, on purpose: game creation (a
-  normaliser in `game_config.py` owns that union) and deck save (paste vs
-  structured, the builder's shape).
+  the old dict code used. The last two joined 2026-09-17: `GameCreate`
+  (`seat: SeatIn`, `opponents: list[OpponentIn]` 1–3, each "one of these
+  keys" checked by a validator rather than a discriminator, so the wire
+  shape the wizard sends is unchanged; the no-LLM-key coercion to CPU
+  seats lives on `OpponentIn`) and `DeckSave` (`paste` present = import,
+  else the builder's structured deck). With those, every request body and
+  every response is in the OpenAPI document.
 - **`routes/`** — one `APIRouter` per domain, none importing `app.py`:
   `system` (status, healthz), `auth` (sign-in, passwords, tokens, `/api/me`),
   `admin` (flags, allowlist, users, health/metrics/alerts, report admin),
@@ -142,7 +146,8 @@ Protocol shapes are generated from the server (2026-09-17): `make types`
 prints the app's OpenAPI document (`python -m fullpod_server.openapi`, an
 engine-less app under a throwaway home) and runs `openapi-typescript`
 over it into `web/src/types/openapi.d.ts`, committed, and CI regenerates
-it and fails on a diff. The five hand-written files in `web/src/types/`
+it and fails on a diff (`--default-non-nullable=false`: a request field
+with a server default is optional to send). The five hand-written files in `web/src/types/`
 are now mostly aliases onto it — `export type Card = components["schemas"]["Card"]`
 — one file per domain (`decks.ts`, `lobby.ts`, `health.ts`; `game.ts`
 for the event envelope) so every component still imports from

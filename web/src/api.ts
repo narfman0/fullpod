@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -38,7 +38,7 @@ export async function getDeck(deckId: string): Promise<Deck> {
   return get(`/api/decks/${deckId}`);
 }
 
-export async function saveDeck(payload: Partial<Deck> & { paste?: string }): Promise<Deck> {
+export async function saveDeck(payload: DeckSave): Promise<Deck> {
   return post("/api/decks", payload);
 }
 
@@ -217,7 +217,7 @@ export async function deleteAIDeck(deckId: string): Promise<void> {
   await fetch(`/api/ai-decks/${deckId}`, { method: "DELETE" });
 }
 
-export async function createGame(config: Record<string, unknown> = {}): Promise<string> {
+export async function createGame(config: GameCreate): Promise<string> {
   return (await post<{ game_id: string }>("/api/games", config)).game_id;
 }
 

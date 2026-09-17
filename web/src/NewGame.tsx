@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getDeck, getStatus, listAIDecks, listDecks, listPrecons } from "./api";
-import type { AIDeckSummary, DeckSummary, Features, Precon, Visibility } from "./types";
+import type { AIDeckSummary, DeckSummary, Features, GameCreate, Precon, Visibility } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
@@ -23,7 +23,7 @@ export interface GameSetup {
   visibility?: Visibility;
 }
 
-export function setupToConfig(s: GameSetup): Record<string, unknown> {
+export function setupToConfig(s: GameSetup): GameCreate {
   const seat = s.seat.kind === "deck" ? { deck_id: s.seat.deck_id } : s.seat.kind === "precon" ? { precon_id: s.seat.precon_id } : {};
   const opponents = s.opponents.map((o) => ({
     ...(o.kind === "bracket" ? { bracket: o.bracket } : o.kind === "ai_deck" ? { ai_deck_id: o.deck_id } : o.kind === "precon" ? { precon_id: o.precon_id } : {}),

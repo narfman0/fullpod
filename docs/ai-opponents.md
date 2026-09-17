@@ -1,7 +1,7 @@
 # AI opponents — design (as built, 2026-09-17)
 
 How an AI seat gets a deck, a plan, a name and a brain. Server code:
-`deck_gen.py`, `gameplan.py`, `precons.py`, `game_config.py`, the driver in
+`deck_gen.py`, `gameplan.py`, `precons.py`, `models.py` (the create body), the driver in
 `xmage_game.py` (seats in `seats.py`); the pilot is `pilot.py`.
 
 ## Principles
@@ -36,7 +36,7 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
   (no callback), so they show as log actions, not `decision.taken`.
 
 Without an `ANTHROPIC_API_KEY` every opponent is coerced to the CPU pilot
-(`normalize_game_config`) — see `game-runtime.md` § Features.
+(`models.OpponentIn`) — see `game-runtime.md` § Features.
 
 ## Gameplans
 

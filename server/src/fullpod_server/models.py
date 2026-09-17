@@ -1,12 +1,15 @@
 """Request bodies for the state-changing routes (pydantic), so validation is
-declared rather than hand-rolled and the OpenAPI schema stops being empty.
+declared rather than hand-rolled and the OpenAPI document carries every body.
 Optional fields default to the same "absent" the dict-reading code used, and
-`extra="ignore"` keeps older clients working. The game-creation config keeps
-its own normaliser (`game_config.py`): its shape is a union the client builds."""
+`extra="ignore"` keeps older clients working. Responses are `shapes.py`."""
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from fullpod_server.features import llm_enabled
 
 
 class Body(BaseModel):
@@ -141,3 +144,86 @@ class AIDeckCreate(Body):
 
 class DeckParse(Body):
     text: str = ""
+
+
+class DeckCardIn(Body):
+    """A mainboard line from the builder; the chosen printing rides along."""
+
+    name: str
+    count: int = 1
+    set_code: str | None = None
+    collector_number: str | None = None
+    image: str | None = None
+    image_small: str | None = None
+
+
+class DeckSave(Body):
+    """`POST /api/decks`, two shapes: `paste` imports a list (with `name`;
+    `deck_id` re-imports in place), otherwise the structured deck from the
+    builder (`name`, `commanders`, `mainboard`; `deck_id` to update)."""
+
+    deck_id: str | None = None
+    name: str | None = None
+    paste: str | None = None
+    commanders: list[str] = Field(default_factory=list)
+    mainboard: list[DeckCardIn] = Field(default_factory=list)
+
+
+# ---- games ----
+
+MAX_OPPONENTS = 3
+# An unspecified seat is XMage's built-in AI (free); LLM pilots are opt-in per seat.
+DEFAULT_CPU = True
+
+
+class SeatIn(Body):
+    """Your seat: one of your decks, a bundled precon, or `{}` for a random precon."""
+
+    deck_id: str | None = None
+    precon_id: str | None = None
+
+    @model_validator(mode="after")
+    def _one_of(self):
+        assert not (self.deck_id and self.precon_id), "a seat is a deck or a precon, not both"
+        return self
+
+
+class OpponentIn(Body):
+    """An AI seat: a precon, a registry deck, a random registry deck of a
+    bracket, or `{}` for a random precon; `cpu` = XMage's own AI pilots it
+    (the default, free), `cpu: false` seats an LLM pilot."""
+
+    precon_id: str | None = None
+    ai_deck_id: str | None = None
+    bracket: int | None = Field(default=None, ge=1, le=5)
+    cpu: bool = DEFAULT_CPU
+
+    @model_validator(mode="after")
+    def _one_of(self):
+        assert sum(1 for v in (self.precon_id, self.ai_deck_id, self.bracket) if v) <= 1, (
+            "an opponent is a precon, an AI deck or a bracket, not several"
+        )
+        if not llm_enabled():
+            self.cpu = True  # no Anthropic key: XMage's AI pilots every opponent
+        return self
+
+
+class GameCreate(Body):
+    """`POST /api/games` (docs/api.md). A solo game against AI is public unless
+    asked otherwise: nothing to hide, and a replay is the thing worth showing."""
+
+    seat: SeatIn = Field(default_factory=SeatIn)
+    opponents: list[OpponentIn] = Field(default_factory=lambda: [OpponentIn()], min_length=1, max_length=MAX_OPPONENTS)
+    player_name: str | None = None
+    visibility: Literal["public", "private"] = "public"
+
+    @field_validator("player_name", mode="before")
+    @classmethod
+    def _trim_name(cls, v):
+        return str(v or "").strip()[:24] or None
+
+    @field_validator("visibility", mode="before")
+    @classmethod
+    def _lower_visibility(cls, v):
+        v = str(v or "").strip().lower()
+        return v if v in ("public", "private") else "public"

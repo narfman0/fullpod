@@ -1,7 +1,7 @@
 # Game runtime — design (as built, 2026-09-17)
 
 How a game is created, seated, kept hot, kept alive and torn down. Server
-code: `routes/games.py`, `services.py`, `game_config.py`, `seat_engine.py` (the engine JVM +
+code: `routes/games.py`, `services.py`, `models.py` (`GameCreate`), `seat_engine.py` (the engine JVM +
 its socket client), `xmage_game.py` (driver; `seat_loop.py` the human seats, `engine_record.py` the engine's record), `pilot.py` (LLM seats), `features.py`, `sweep.py`; client:
 `NewGame.tsx`, `GameView.tsx`.
 
@@ -14,8 +14,8 @@ bracket with no deck yet, which generates on start) → Start. Lobby
 "Play", "Quick game", AI-deck rows and precon "vs it / Play it" open the
 wizard pre-filled. Seats default to a random precon.
 
-`POST /api/games {seat, opponents[], player_name}` (flat legacy params are
-aliases; `normalize_game_config` produces one shape). The driver seats
+`POST /api/games {seat, opponents[], player_name, visibility}` (`models.GameCreate`;
+the flat pre-wizard aliases were dropped 2026-09-17, nothing sent them). The driver seats
 1–3 AIs with per-seat engine usernames, decks, gameplans (generated in
 parallel) and pilots; seat ids are `AI-1..3`; every seat is in the
 engine's `create_game` call; `game.created.format` says "Commander (N
