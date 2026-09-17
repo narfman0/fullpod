@@ -84,6 +84,28 @@ at four seats checked (no overflow). Still open:
   (one RNG per JVM); LLM seats at a pod cost 3× per decision (CPU is the
   default fill); no table chat.
 
+## Card detail on hover / long-press, not a link inside the button
+
+Asked 2026-09-17 (user): at a card selection (a decision shown as
+buttons — cast/play/target options with a card behind them), the option is
+a big button with a small hyperlink inside it that opens the card detail
+(`CardSheet`). Two controls in one button is easy to mis-tap. Change it:
+
+- Desktop: hovering the option (or the card) shows the card detail; the
+  click is only ever the action. No inner link.
+- Mobile: a short press actions the button; a long press (~400 ms, no
+  movement) opens the card detail instead, and releasing it does not fire
+  the action. Same rule for cards on the board and in hand where a tap is
+  already an action (tap-to-cast, tap-to-target, tap-to-attack).
+- Keep the keyboard path: the numbered shortcuts still action the button;
+  `?`/help unchanged. Sheets must not open on hover while a sheet is
+  already open.
+
+Where: `GameView.tsx` option panel + `Board.tsx` card marks (`onClick` →
+`CardSheet`), `app.css` for the hover affordance; `docs/board-ui.md`
+"Decisions" gets the rule. Check with the Playwright recipe (hover on
+desktop viewport; touch long-press via `page.touchscreen`/pointer events).
+
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 
 Goal: a full table at any of brackets 2, 3 or 4 that looks like what
