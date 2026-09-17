@@ -220,43 +220,67 @@ instead of the engine's internals. The server-side fixtures
 the same code; the regen recipe becomes `mvn test -pl Mage.Player.Seat`
 rather than a sequential make target that needs the whole pool up.
 
-## 7. Where the code lives: `fullpod-engine`, a fork of upstream XMage
+## 7. Where the code lives: `narfman0/mage`, a fork of upstream XMage
 
-Decided 2026-09-16 (user): a new project we own, not a second fork of
-mage-bench. mage-bench vendors XMage 1.4.61V1 as a tree snapshot; what our
-fork of it carries on the engine side is **5 patches, 796 lines across 12
-files** (seed on the game; the resume replay feeder and `replayFrom`;
-legal-blocker hints; seat by config order) — everything else we use from
-it is client-side and is exactly what goes away. So:
+Decided 2026-09-16 (user): a plain public fork of `magefree/mage`, not a
+second fork of mage-bench, and managed as branches on top of upstream's
+release tags. Done the same day: **github.com/narfman0/mage**, branch
+`fullpod`, tag `pin/2026-09-16`, checked out at `engine/mage`
+(gitignored).
 
-- `narfman0/fullpod-engine` is a **git fork of `magefree/mage`**. One
-  branch, `fullpod`: the upstream release tag, then the engine patches,
-  then our module directory (which upstream doesn't have, so it never
-  conflicts), then the harness. x ≈ 5 engine patches today; the goal is
-  to shrink x by upstreaming the generic ones (seed-on-game, blocker
-  hints) — the replay feeder is ours forever.
+**What mage-bench actually carries on the engine side.** mage-bench
+vendors XMage 1.4.61V1 as a tree snapshot, and its *git history* since
+that refresh shows only our 5 later commits (796 lines) — but the refresh
+itself carried mage-bench's own engine changes forward, invisibly. The
+real delta against the upstream `xmage_1.4.61V1` tag is **86 files,
++7,289 / −373 lines**, none of it in `Mage.Sets`. Sorted:
+
+| carried onto `fullpod` (45 files, +3,285 / −98, 5 themed commits) | dropped (the rest) |
+|---|---|
+| Build: Java 21 release, H2 2.4 (the DB format the card DB files use) | mage-bench's other root-pom edits (cache, timestamps, plugin bumps) |
+| Engine: seed on `GameOptions`/`MatchOptions`, `LinkedHashMap` where `HashMap` leaked order, `ShortIdRegistry`, `ServerGameEventLogCollector` (the event stream fullpod reads), `ReplayFeederCollector`/`ReplayScript` (resume) | `Mage.Server` entirely (928 lines: tables, watch, seeding through the remoting) |
+| Views: `controllerId`/`shortId` on cards, `BLOCKABLE_ATTACKERS`, `GameView` extras | `Mage.Common` remoting (`WatchResult`, `SessionImpl`, `MageServer`, jboss shims) |
+| `HumanPlayer`: the response window that survives a slow client | `Mage.Tests`/`Mage.Verify`/log4j/jumpstart data tweaks |
+| Card DB: H2 open-with-retry, no lazy loads during the scan, microsecond log layout | |
+
+The dropped half is exactly the client/server protocol the in-process
+route makes unnecessary. x is therefore 5 engine commits of ~3.3 k lines
+today, larger than the doc first claimed and honest; the goal is still to
+shrink it by upstreaming the generic ones (seed-on-game, blocker hints,
+the H2 bump).
+
+**Build.** Against an isolated local repo so it never clobbers the
+mage-bench build the product still runs on (same `org.mage:*:1.4.61`
+coordinates): `~/.m2-fullpod-engine`, seeded from `~/.m2` plus the
+unchanged `mage-sets` / AI / game-type jars, which are byte-identical
+between the two trees. `mvn -Dmaven.repo.local=~/.m2-fullpod-engine/repository
+install -DskipTests -pl Mage,Mage.Common,Mage.Server.Plugins/Mage.Player.Human`
+(plus the two parent poms with `-N`) takes **34 s**; the spike passes
+against it unchanged (10 ms to first decision, 331 ms to turn 3).
+
+**How the branches are managed:**
+
+- `fullpod` = upstream release tag + the engine commits + our module
+  directory (which upstream doesn't have, so it never conflicts) + the
+  harness. Only the engine commits can conflict on a rebase.
 - **Pin release tags, not `master`.** Upstream tags every release
   (`xmage_1.4.60V3`, `xmage_1.4.61V1` is current); the tag is what the
   public server runs. `master` gets daily card churn.
 - **Refresh = rebase.** `git rebase --onto xmage_1.4.62V1 xmage_1.4.61V1
-  fullpod`, fix conflicts (only the engine patches can conflict; cost is
-  proportional to x), rebuild, goldens, force-push.
-- **Tag every pin** (`pin/2026-09-17`) before rebasing: a rebase orphans
-  the old `fullpod` commits, so `engine/fullpod-engine.pin` would point
-  at a SHA GitHub may GC. The CI check becomes "the pin is a tag on the
-  fork". Any old product commit still builds.
-- **Clone size** is upstream's history (mage-bench's checkout is already
-  a 2.2 GiB pack). CI and the Docker build clone `--filter=blob:none
-  --depth 1` at the pin; developers who refresh need full history once.
+  fullpod`, fix conflicts, rebuild, goldens, force-push.
+- **Tag every pin** (`pin/<date>`) before rebasing: a rebase orphans the
+  old `fullpod` commits, so a pin file pointing at a bare SHA could be
+  GC'd. The CI check becomes "the pin is a tag on the fork".
+- **Clone size**: `git clone --filter=blob:none` at the tag is **200 MB
+  and 5 s** (mage-bench's checkout is a 2.2 GiB pack).
 - **No product code in it** — only what the engine needs to be
-  embeddable. The socket protocol and the pilot live in `fullpod`. The
-  pilot loop (`magebench.pilot`, 3.3 k lines of Python we already patch)
-  moves into `fullpod_server`, which removes the second venv and the last
-  runtime dependency on mage-bench.
+  embeddable. The socket protocol and the pilot live in `fullpod`; the
+  pilot loop (`magebench.pilot`) moves into `fullpod_server`.
 
 ## 8. Spike result (step 1, done 2026-09-16)
 
-Branch `spike/seat` on the mage-bench fork, module `Mage.Player.Seat`,
+First on branch `spike/seat` of the mage-bench fork, then re-run
+unchanged on `narfman0/mage:fullpod` (§7); module `Mage.Player.Seat`,
 one JUnit test (`SeatSpikeTest`): a `TwoPlayerDuel` in one JVM, a
 `HumanPlayer` seat whose `PlayerQueryEvent`s are answered by an
 in-process listener (GameController's role, minus the network) against
@@ -302,8 +326,7 @@ yet; C never on current evidence.
 
 1. **Spike** — done, §8. The `HumanPlayer`-reuse variant holds, so the
    module is a listener plus answer plumbing, not a `Player`.
-2. **`fullpod-engine` repo (§7) + the module + socket host.** Fork
-   upstream at `xmage_1.4.61V1`, apply the 5 patches, add the module:
+2. **The fork (§7, done) + the module + socket host.** Add the module:
    the listener rendering each of the 15 query kinds into the decision
    JSON `bridge_protocol.py` already reads (projection lifted from
    `BridgePublishedQueryBuilder` where it helps), the local newline-JSON

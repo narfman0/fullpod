@@ -181,9 +181,12 @@ not-on-current-evidence.
       `docs/rearch.md` §8): a game in one JVM, `HumanPlayer` answered by an
       in-process listener vs `ComputerPlayer7`, to turn 3 — 8 ms to the
       first decision, 286 ms for three turns, 855 MB RSS for the JVM.
-- [ ] `narfman0/fullpod-engine`: fork `magefree/mage` at `xmage_1.4.61V1`,
-      apply the 5 engine patches from the mage-bench fork, tag the pin;
-      CI clones `--filter=blob:none --depth 1` (`docs/rearch.md` §7).
+- [x] `narfman0/mage` (2026-09-16): fork of `magefree/mage`, branch
+      `fullpod` = `xmage_1.4.61V1` + 5 engine commits carried from
+      mage-bench (+3.3 k lines; server/remoting parts dropped) + the spike
+      module; tag `pin/2026-09-16`; checkout `engine/mage`; builds in 34 s
+      into `~/.m2-fullpod-engine` and the spike passes (`docs/rearch.md` §7).
+- [ ] CI for it: build + spike test on push; later the goldens.
 - [ ] The module in it: the `PlayerQueryEvent` listener rendering all 15
       query kinds into today's decision JSON, answers via `setResponse*`,
       local newline-JSON socket with `create_game`/`end_game`, board views
