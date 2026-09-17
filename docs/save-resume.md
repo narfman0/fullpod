@@ -267,8 +267,9 @@ Every game created through the warm observer is seeded (`gameSeed` in the
 table command; a cold-spawned observer can't take one, and the record then
 says `seed: null`). `game.created` carries `seed`, `engine` (`xmage`
 version + fork `pin`), `deck_hashes` per seat (sha256 of the `.dck` the
-engine loaded) and `cpu_seats`; `GameRegistry.create` appends
-`game.overlapped` to every stream involved when games run concurrently.
+engine loaded) and `cpu_seats`; `GameRegistry.create` appended
+`game.overlapped` to every stream involved when games ran concurrently
+(until phase 7 below; old records keep the mark and stay read-only).
 
 `history.resume_state` puts every game in exactly one state — **running**,
 **paused** (resumable, or read-only with a reason), **ended** — and
@@ -312,7 +313,7 @@ suppressed (the stream already has them), and `_watch_replay` turning
 replayed N decisions", or `game.resume_failed` + an error (the game ends
 without `game.finished`, so it stays paused and read-only with reason
 `diverged`). `POST /api/games/{id}/resume` refuses with the model's reason
-unless resumable, and while any game runs (one RNG per engine). Tables are
+unless resumable (and, until phase 7, while any other game ran). Tables are
 `table` (read-only) until every human seat can be rebuilt.
 
 **Client.** History shows paused games as "paused" with a Resume button or
@@ -429,3 +430,39 @@ X costs, which the content fallback covers by design but no game here has
 hit yet. Any divergence on `fullpod-dev` shows as a read-only game with
 reason `diverged`, a "resume diverged" anomaly, and the engine's
 `replay_status.json` in the game dir naming the seq and the two log lines.
+
+## Phase 7 landed (2026-09-17): a generator per game
+
+The last open phase: one `java.util.Random` per JVM meant two tables at
+once ran fine but neither could be replayed from its seed, so
+`GameRegistry.create` marked both `game.overlapped` (read-only for ever)
+and `POST /api/games/{id}/resume` waited for an idle engine.
+
+**Engine (fork, `pin/2026-09-17k`).** `RandomUtil` keeps its shared
+generator and adds a thread-bound one: `bindThread(seed)` gives the calling
+thread a `Random` of its own, and every static draw (`nextInt`, `nextBoolean`,
+`getRandom()` for `Collections.shuffle`, …) reads the current thread's if
+one is bound, else the shared one. `GameImpl.init` binds it where it used
+to call `setSeed` — on the game thread, right before the first shuffle —
+so a seeded game's shuffles, toss and coin flips come from its own stream
+whatever else the JVM is doing; `GameHost` unbinds when the game thread
+ends. Every caller is unchanged; unseeded games keep the shared generator
+(`setSeed` reseeds whichever is current, so upstream's test path is
+untouched). XMage's CPU player simulates on its own threads and so draws
+from the shared one — a CPU game was never resumable, so nothing is lost,
+and its simulations no longer perturb a seeded stream either. Proof: the
+harness's `ConcurrentGamesTest` plays one seed alone and then again beside
+a second game and compares the records line by line (decisions, actions,
+turns and phases up to the stop turn; the `[abc]` refs and the offered
+lists' order excluded); `test_goldens.py` replays two goldens through the
+feeder at the same time on one engine.
+
+**Server.** `game.overlapped` is no longer written; records that carry it
+stay read-only with the same reason (worded as "before every game had its
+own generator"). Resume no longer needs the engine to itself: a paused
+game resumes while others run. The client's pause rule
+(`useGameRecord`) still reads the old mark, which only old streams have.
+
+What is still never resumable: a game with an XMage-AI seat (its choices
+are not query events — `cpu_seat`), a game recorded unseeded, one
+recorded on another engine pin, and one whose replay diverged.

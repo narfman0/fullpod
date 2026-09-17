@@ -6,6 +6,7 @@ same engine record. The engine tests skip when no engine is built (CI never
 builds one); FULLPOD_GOLDENS=require makes that a failure (`make goldens`).
 The diff and the policy are tested without an engine."""
 
+import asyncio
 import os
 import shutil
 
@@ -73,6 +74,27 @@ async def test_golden_renders_the_same_through_the_seats(engine, golden_dir, tmp
         "the engine no longer fails this: drop the known_failures entry"
     )
     assert result.answered == goldens.load_meta(golden_dir)["decisions"]
+
+
+async def test_goldens_resume_side_by_side(engine, tmp_path):
+    """Two games at once on one engine, each replayed from its own seed: every
+    seeded game has a generator of its own (docs/save-resume.md phase 7), so
+    neither run disturbs the other's shuffles."""
+    pair = [g for g in GOLDENS if not goldens.known_failure(g, "resume")][:2]
+    assert len(pair) == 2, "two goldens to run side by side"
+    clients = [await engine.connect() for _ in pair]
+    try:
+        results = await asyncio.gather(
+            *(
+                goldens.replay_resume(c, g, tmp_path / g.name, root=engine.root)
+                for c, g in zip(clients, pair, strict=True)
+            )
+        )
+    finally:
+        for c in clients:
+            await c.close()
+    for r in results:
+        assert r.ok, r.report()
 
 
 def test_compare_records_reports_the_first_differing_event():

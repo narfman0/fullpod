@@ -312,16 +312,14 @@ async def set_visibility(game_id: str, body: Visibility, ident: Ident, svc: Svc)
 @router.post("/api/games/{game_id}/resume")
 async def resume_game(game_id: str, ident: Ident, svc: Svc) -> S.GameResumed:
     """Continue a paused game (docs/save-resume.md). Refused, with the
-    reason, unless the resume model says resumable; the engine has to be
-    idle (one RNG per JVM: a concurrent game would break the replay)."""
+    reason, unless the resume model says resumable. Other games may be
+    running: each seeded game has its own generator on the engine."""
     if svc.registry.get(game_id) is not None:
         raise HTTPException(409, "this game is already running — rejoin it")
     s = history_visible(svc, game_id, ident)
     state = resume_state(s, False, svc.engine_pin())
     if not state["resumable"]:
         raise HTTPException(409, state["why"])
-    if svc.registry.running():
-        raise HTTPException(409, "another game is running — resume needs the engine to itself; try again when it ends")
     try:
         game = svc.registry.resume(game_id)
     except Exception as exc:

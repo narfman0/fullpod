@@ -7,7 +7,6 @@
 - "XMage as a pinned upstream tag + patch series instead of a vendored
   copy" — done by the fork itself (`docs/engine-fork.md`); refresh on each
   XMage release (~monthly) per `docs/engine-refresh.md`.
-- Game-scoped RNG: `game-scoped-rng.md`.
 - Found by the golden games' first run (2026-09-17, `docs/engine.md`
   "Golden games"):
   - `DecisionRenderer.targetChoices` walks the query's target set (a

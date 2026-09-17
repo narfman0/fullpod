@@ -365,21 +365,19 @@ def test_game_start_waits_for_a_warming_engine(tmp_path, monkeypatch):
     registry.xmage_server = None
 
 
-def test_concurrent_games_are_marked_overlapped(tmp_path, monkeypatch):
-    # One RNG per engine JVM: two games running at once can't be replayed from
-    # their seeds, so both streams say so (docs/save-resume.md).
+def test_concurrent_games_are_not_marked_overlapped(tmp_path, monkeypatch):
+    # Every seeded game has its own generator on the engine (docs/save-resume.md
+    # phase 7): two games at once leave no `game.overlapped` on either stream,
+    # and a record from before that still reads as overlapped (test_history).
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     app = make_app()
     with TestClient(app) as client:
         sign_in(client)
         a = client.post("/api/games", json={}).json()["game_id"]
         b = client.post("/api/games", json={}).json()["game_id"]
-        ev_a = client.get(f"/api/games/{a}/events").json()["events"]
-        ev_b = client.get(f"/api/games/{b}/events").json()["events"]
-        ovl_a = [e for e in ev_a if e["type"] == "game.overlapped"]
-        ovl_b = [e for e in ev_b if e["type"] == "game.overlapped"]
-        assert ovl_a and ovl_a[0]["data"]["with"] == [b]
-        assert ovl_b and ovl_b[0]["data"]["with"] == [a]
+        for gid in (a, b):
+            ev = client.get(f"/api/games/{gid}/events").json()["events"]
+            assert not [e for e in ev if e["type"] == "game.overlapped"]
 
 
 # ---- resume (docs/save-resume.md): the model gates it, the registry rebuilds it ----
@@ -469,11 +467,13 @@ def test_resume_rebuilds_the_game_on_its_own_stream(tmp_path, monkeypatch):
         kw = app.state.registry.get("ok1").driver.kw
         assert kw["resume_hold_seq"] == 13 and kw["resume_total"] == 3 and kw["resume_seed"] == 77
         assert kw["resume_from"] == d / "server_game_events.1.jsonl"
-        # A second resume while it runs is refused; so is resuming another game meanwhile.
+        # A second resume while it runs is refused; another game resumes alongside
+        # it (each seeded game has its own generator on the engine).
         assert client.post("/api/games/ok1/resume").status_code == 409
         _paused_game(tmp_path, "ok2")
         r = client.post("/api/games/ok2/resume")
-        assert r.status_code == 409 and "another game is running" in r.json()["detail"]
+        assert r.status_code == 200, r.text
+        assert {g.game_id for g in app.state.registry.running()} == {"ok1", "ok2"}
 
 
 def test_resume_rebuilds_every_human_seat_of_a_table(tmp_path, monkeypatch):

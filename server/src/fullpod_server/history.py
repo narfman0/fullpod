@@ -29,7 +29,7 @@ _CACHE: dict[Path, tuple[tuple[int, float], dict]] = {}
 RESUME_REASONS = {
     "unseeded": "Played before games were seeded — it can be replayed, not resumed.",
     "cpu_seat": "Has an XMage-AI seat: its moves aren't recorded, so the game can't be recreated.",
-    "overlapped": "Another game ran on the engine at the same time, so its shuffles can't be reproduced.",
+    "overlapped": "Another game ran on the engine at the same time (before every game had its own generator), so its shuffles can't be reproduced.",
     "engine_changed": "The engine was updated since this game was played — card behaviour may differ.",
     "diverged": "A resume was tried and the game didn't replay the same way — it can be replayed, not continued.",
 }

@@ -263,17 +263,10 @@ class GameRegistry:
             )
 
         game.driver = driver
-        # The engine's RNG is one per JVM: games running at the same time
-        # interleave draws, so neither can be replayed from its seed. Say so on
-        # every stream involved (docs/save-resume.md); resumability reads it.
-        others = [g for g in self.running() if g.game_id != game_id]
-        if others:
-            loop = asyncio.get_running_loop()
-            game.side_tasks.append(
-                loop.create_task(stream.append("game.overlapped", {"with": [g.game_id for g in others]}))
-            )
-            for g in others:
-                g.side_tasks.append(loop.create_task(g.stream.append("game.overlapped", {"with": [game_id]})))
+        # Games running at the same time no longer touch each other's shuffles:
+        # every seeded game draws from a generator of its own on the engine
+        # (pin 2026-09-17k, docs/save-resume.md phase 7). Records from before
+        # carry `game.overlapped` and stay read-only; nothing writes it now.
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
         # A cancelled task is a pause or an abort (abort reports itself below).
         game.task.add_done_callback(

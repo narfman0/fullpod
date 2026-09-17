@@ -85,7 +85,10 @@ engine's collectors (`ServerGameEventLogCollector`: `game_start`,
 `turn_change`, `phase_change`, `game_action`, every `decision` with its
 `response`, `game_end` — no board snapshots; a game to turn 3 is ~10 KB).
 Deck cards get their short ids at `create_game` in seat-then-decklist
-order, so a card is the same `p12` in a game and in its replay. The server tails it into the event stream, and
+order, so a card is the same `p12` in a game and in its replay. A seeded
+game draws from a generator of its own, bound to its game thread
+(`RandomUtil.bindThread`, `save-resume.md` phase 7), so games running at
+once replay independently. The server tails it into the event stream, and
 it is what a resume replays: `create_game` with `replay_from` and
 `hold_through_seq` makes the engine's `ReplayFeederCollector` answer the
 recorded decisions first while no seat sees a question at or below the

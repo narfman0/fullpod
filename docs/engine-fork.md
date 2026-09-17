@@ -14,7 +14,7 @@ tagged; no product code lives in the fork.
 ```
 xmage_1.4.61V1                       upstream release tag, untouched
  + Build: Java 21 release and H2 2.4
- + Engine: seeded games, short ids, the game-event and replay-feeder collectors
+ + Engine: seeded games (a generator per game), short ids, the game-event and replay-feeder collectors
  + Views: controller on stack cards, lands played on players
  + HumanPlayer: response window that survives a slow client
  + Mage.Player.Seat                  our module (upstream has no such path)
@@ -48,7 +48,7 @@ changed upstream except `GameImpl`, `PlayerImpl`, `GameState`,
 | **Response window opened before the callback fires; a pre-arrived answer is kept** (`HumanPlayer.prepareForResponse` / `waitForResponse`, `PlayerResponse.hasSyncResponse`) | **worth a PR, with care** — a real race (an answer landing before `waitForResponse` was stranded until the next prompt); needs the test rewritten to Java 8 and `Mage.Player.Human`'s pom given a test dir, or the test dropped | correctness for every client; upstream saw it only as rare "frozen dialog" reports |
 | **`LinkedHashMap`/`LinkedHashSet` where `HashMap` order leaked into play** (`Exile`, `GameState.lookedAt`, `LookedAt`, `Revealed`, `PlayerImpl` key choices, `Deck` card set) | **PR-ready, small** — 6 one-line swaps | deterministic iteration under a seed; also makes revealed/looked-at lists render in a stable order |
 | ~~H2 open-with-retry, lazy single-card load~~ | **dropped from the fork 2026-09-17** | served several JVMs on one DB file and clients that skipped the scan; neither exists now |
-| **Per-game seed** (`GameOptions.gameSeed`, `MatchOptions`, `GameImpl.resolveGameSeed`, seats sorted by name when seeded) | **reshape first** — upstream has only the JVM-wide `-Dxmage.game.seed`; a per-game seed is a small improvement for their tests, but ours also carries the name-order seating rule | plausible, needs a conversation on their Discord |
+| **Per-game seed** (`GameOptions.gameSeed`, `MatchOptions`, `GameImpl.resolveGameSeed`, seats sorted by name when seeded) and **a generator per game** (`RandomUtil.bindThread`, 2026-09-17) | **reshape first** — upstream has only the JVM-wide `-Dxmage.game.seed`; a per-game seed is a small improvement for their tests, but ours also carries the name-order seating rule; the thread-bound generator is the part that lets their one server replay a game while others run | plausible, needs a conversation on their Discord |
 | `controllerId` on `CardView`, `landsPlayed` on `PlayerView`, `GameView.getPlayerName` | generic and tiny | could ride along with another PR |
 | `ShortIdRegistry`, `ServerGameEventLogCollector`, `ReplayFeederCollector`/`ReplayScript`, `gameSeq` | **fork-only** | our record format and resume model |
 | Java 21 release / H2 2.4 build | **fork-only** | upstream stays on 8 for the client |
