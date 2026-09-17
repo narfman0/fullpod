@@ -715,10 +715,17 @@ h1 { color: var(--accent); }
 .ev-control { border-left: 3px solid var(--bad); padding-left: 6px; background: rgba(217, 127, 114, 0.08); }
 .sheet-granted { font-size: 0.8rem; color: var(--good); margin-top: 2px; }
 
-/* A card name inside a decision button: tap the name to read the card, the
-   rest of the button to answer. */
-.action-buttons button .mention, .decision-options button .mention { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
-.action-buttons button .mention:hover, .decision-options button .mention:hover { color: var(--accent); }
+/* Decision buttons are one control: press to answer, hold (or right-click) to
+   read the card. No selection or callout on the hold, same as .bcard. */
+.action-buttons button, .decision-options button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* Desktop hover reader: the sheet's body beside the hovered card, no backdrop,
+   never under the pointer (pointer-events: none) so the click stays the
+   action. Above the sheet backdrop so a zone viewer's cards peek too; the
+   reader sheet itself closes and replaces it (GameView). */
+.card-peek { position: fixed; z-index: 21; pointer-events: none; width: min(520px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
+.card-peek .card-large { width: 190px; }
+.card-peek .sheet-body { overflow: hidden; }
 
 /* Battlefield rows by type (creatures / other permanents / lands), and
    attachments tucked behind their host with just the top peeking out — the

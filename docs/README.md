@@ -16,8 +16,9 @@ the product plan is the artifact linked from `../CLAUDE.md`.
   status/health/features, plans, smart stops / blockers / mana / undo,
   lifecycle and connection honesty.
 - `board-ui.md` — lobby tabs, table ring layout, interactive board, mana
-  glyphs, tap-your-own-mana, labelled yes/no questions, keyboard
-  shortcuts, history and replay, known UI gaps.
+  glyphs, tap-your-own-mana, labelled yes/no questions, the card reader
+  (hover / hold / right-click), keyboard shortcuts, history and replay,
+  known UI gaps.
 - `cost-and-usage.md` — cost levers, usage ledger, budgets, compute.
 - `app-health.md` — structured log, owner health/metrics/alerts, engine
   watchdog, stuck detection, daily digest, problem reports: capture with

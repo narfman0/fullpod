@@ -4,6 +4,7 @@ import { badgeCounter, counterList, counterTone, describeCounters, playerCounter
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
 import { ManaText } from "./ManaText";
 import type { BoardCard, BoardPlayer, CommanderCard, GameEvent } from "./types";
+import { type PeekProps, withPeek } from "./CardPeek";
 import { useLongPress } from "./useLongPress";
 
 // Board card images: we only have names from the engine, so map name -> image
@@ -40,6 +41,8 @@ export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(),
 export interface Handlers {
   onTap: (card: BoardCard) => void;
   onHold: (card: BoardCard) => void;
+  /** Desktop hover reader (`usePeek().bind`); absent where nothing peeks. */
+  peek?: (card: BoardCard) => PeekProps;
 }
 
 /** What the table is showing: the whole ring, or one player's board up close. */
@@ -65,7 +68,7 @@ export function BoardCardView({
   const id = card.id ?? "";
   const actionable = marks.actionable.has(id);
   const manaSource = !actionable && marks.mana.has(id);
-  const press = useLongPress(actionable || manaSource ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card));
+  const press = withPeek(useLongPress(actionable || manaSource ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card)), handlers.peek?.(card));
   const cls = [
     "bcard",
     `bcard-${size}`,
@@ -350,6 +353,7 @@ function ZoneViewer({
       onClose();
     },
     onHold: handlers.onHold,
+    peek: handlers.peek,
   };
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -415,7 +419,7 @@ function CommandSlot({
   const id = card.id ?? "";
   const inZone = !card.zone || card.zone === "command";
   const actionable = inZone && marks.actionable.has(id);
-  const press = useLongPress(actionable ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card));
+  const press = withPeek(useLongPress(actionable ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card)), handlers.peek?.(card));
   const dealt = Object.entries(card.damage_dealt ?? {});
   const worst = dealt.reduce((m, [, n]) => Math.max(m, n), 0);
   const where = inZone ? "in the command zone" : `on the ${card.zone}`;

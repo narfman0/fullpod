@@ -48,8 +48,10 @@ phones; slider 0.75–3 in the game header, remembered as
 
 ## Interactive board
 
-Press-and-hold any card for a reader sheet (full art, oracle/engine rules
-text, counters/tapped/summoning-sick state). Tap-to-cast / tap-to-play-land
+Press-and-hold any card (or right-click it) for a reader sheet (full art,
+oracle/engine rules text, counters/tapped/summoning-sick state); with a
+mouse, hovering shows the same detail beside the card ("One control per
+button" below). Tap-to-cast / tap-to-play-land
 on glowing hand cards; attackers by tapping creatures + "Attack with N";
 blockers by tapping blocker then attacker (only legal pairings light up);
 targets by tapping permanents or the player strip; mana sources by
@@ -135,11 +137,12 @@ else". An option only becomes a tappable board card when its `ref.card` is
 visible; everything else (library search, graveyard/exile picks,
 reveal-and-choose, hidden zones) was a plain label. `_choice_ref` now
 carries the card's exact `name` (`OptionRef.name`; abilities are named
-after their source card by the renderer), and `OptionButton` renders that
-prefix of the label as a `NameLink`: tap the name → card sheet (the live
-permanent when `ref.card` is on the board, else the printed card by name),
-tap the rest of the button → answer. The click is stopped at the link so
-reading never answers. `NamedText` (`LogText.tsx`) links exact, known
+after their source card by the renderer), and `OptionButton` knows which
+card is behind it (the live permanent when `ref.card` is on the board,
+else the printed card by name). It first rendered the name as a link
+inside the button — tap the name to read, the rest to answer — which was
+two controls in one hit target; superseded 2026-09-17 by "One control per
+button" below. `NamedText` (`LogText.tsx`) links exact, known
 names in free text — the prompt body ("Your hand: …", "Incoming
 attackers: …"), the not-targetable hint, and decision lines in the live
 log and the replay (`LogText names=`). Names come from the server (option
@@ -414,6 +417,48 @@ the next one. Not mapped, on purpose: Arena's Enter / Shift+Enter
 (pass the turn) — smart stops already skip the routine windows, and an
 "until end of turn" needs a server-side stop rule first; Q (tap all
 lands) — tapping a source is one click now (above).
+
+## One control per button: hover, hold, right-click to read (2026-09-17)
+
+Asked by the user: a card option was a big button with a small link inside
+it that opened the card sheet, "two controls in one button is easy to
+mis-tap". The rule now, the same for an option button as for a card on
+the board or in hand:
+
+- **The press is only ever the action.** `OptionButton` is a single
+  control on `useLongPress`, like `.bcard`: a short press answers; a hold
+  (~450 ms, no movement) opens the reader sheet instead and releasing
+  does not answer; right-click opens the sheet. A hold on a button with
+  no card behind it (Yes / No, a mode) is just a slow tap — the hook only
+  arms its timer when there is something to hold for. Keyboard activation
+  (Enter/Space, a `click` with `detail === 0`) answers; `1`–`9` unchanged.
+  The buttons carry `user-select: none` and `-webkit-touch-callout: none`
+  and the hook cancels `contextmenu`, so the hold never becomes a text
+  selection, a callout or Android's context menu.
+- **Desktop hovers.** `CardPeek.tsx`: a mouse resting on an option, a
+  board or hand card, a command-zone slot, a card in a zone viewer or a
+  card mention in the prompt/log shows the card's detail beside it after
+  180 ms — the sheet's body (`CardDetail`, shared with `CardSheet`) in a
+  fixed box with no backdrop and `pointer-events: none`, placed right of
+  the element, else left, else above, else below, always inside the
+  viewport. It closes on leave, on any pointerdown (the click is the
+  action; a hold becomes the sheet), on scroll, and when its anchor leaves
+  the DOM (the option was answered). Keyboard focus (`:focus-visible`)
+  peeks too, so tabbing through options reads them. Nothing peeks while
+  the reader sheet is open (`openSheet` closes the peek, the render
+  guards on `!sheet`).
+- **A phone never peeks**, and it took three gates: `pointerType ===
+  "mouse"`, `(hover: hover)`, and no touch in the last second. The first
+  alone failed in the headless check — after a tap plays a land the hand
+  shifts, and Chrome's post-layout hover update fires `pointerenter` *as
+  a mouse* on the card that slid under the last touch point, so a peek
+  appeared on a phone after every play. The media query is the real
+  gate; the touch-quiet window covers a laptop with a touchscreen, where
+  `hover: hover` is true.
+- **Plumbing.** `Handlers.peek` / `MentionContext.peek` carry
+  `usePeek().bind`, which returns the enter/leave/focus/blur props;
+  `withPeek` merges them with the press props (both want `pointerleave`).
+  The replay wires the same hook, so scrubbing a game reads the same way.
 
 ## The command zone (2026-09-17)
 

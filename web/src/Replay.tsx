@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getBoardAt, getCardByName, getGameEvents } from "./api";
 import { type CardLookups, faces, type Focus, NO_MARKS, Table } from "./Board";
+import { CardPeek, usePeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
 import { LogText, type MentionContext } from "./LogText";
 import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
@@ -219,9 +220,17 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
     },
     [cards],
   );
+  const { peek, bind: peekFor, close: closePeek } = usePeek(ensureCard);
+  const openSheet = useCallback(
+    (c: BoardCard) => {
+      closePeek();
+      setSheet(c);
+    },
+    [closePeek],
+  );
   const mentionCtx = useMemo<MentionContext>(
-    () => ({ card: (name) => cards.get(name), ensure: ensureCard, byUid, open: setSheet }),
-    [cards, ensureCard, byUid],
+    () => ({ card: (name) => cards.get(name), ensure: ensureCard, byUid, open: openSheet, peek: peekFor }),
+    [cards, ensureCard, byUid, openSheet, peekFor],
   );
 
   const optionNames = useMemo(() => {
@@ -281,7 +290,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
           board={board}
           images={(name) => cards.get(name)?.image}
           marks={NO_MARKS}
-          handlers={{ onTap: (c) => setSheet(c), onHold: (c) => setSheet(c) }}
+          handlers={{ onTap: openSheet, onHold: openSheet, peek: peekFor }}
           lookups={lookups}
           lifeTicks={lifeTicks}
           focus={focus}
@@ -304,6 +313,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
           ) : null;
         })}
       </ol>
+      {peek && !sheet && <CardPeek peek={peek} info={cards.get(peek.card.name)} lookups={lookups} board={board} onGone={closePeek} />}
       {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} board={board} onClose={() => setSheet(null)} />}
     </div>
   );

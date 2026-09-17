@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, getDeck, skipSeat, useGameSocket } from "./api";
 import { type CardLookups, type CardMarks, commanderCards, faces, type Focus, HandDock, latestBoard, NO_MARKS, Table } from "./Board";
+import { CardPeek, usePeek, withPeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
 import { keywordsIn } from "./keywords";
 import { LogText, NamedText, NameLink, type MentionContext } from "./LogText";
@@ -12,6 +13,7 @@ import { SettingsSheet } from "./Settings";
 import { updateSettings, useMotionEnabled, useSettings } from "./settings";
 import { captureRects, lifeChanges, playAttacks, playMoves, type Move, type Rects } from "./motion";
 import type { BoardCard, BoardPlayer, Card, DecisionOption, DecisionRequest, GameEvent, StackItem } from "./types";
+import { useLongPress } from "./useLongPress";
 
 function logLine(e: GameEvent, label: (seat?: string) => string): string | null {
   switch (e.type) {
@@ -32,21 +34,26 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
   }
 }
 
-/** A decision button whose card name is a sheet link: tap the name to read the
- *  card, tap the rest of the button to answer. Labels are "name (action · cost)". */
+/** A decision button: one control, one action. Press to answer; read the card
+ *  behind it the way you read a card on the board — hover (desktop), hold or
+ *  right-click — never by a second target inside the button. Keyboard
+ *  activation (Enter/Space, `click` with detail 0) answers; pointer clicks are
+ *  already handled by the press. Labels are "name (action · cost)". */
 function OptionButton({ o, card, ctx, onAnswer }: { o: DecisionOption; card?: BoardCard; ctx: MentionContext; onAnswer: (id: string) => void }) {
   const name = o.ref?.name;
-  const linked = !!name && o.label.startsWith(name);
+  const target = name ? (card ?? { name }) : undefined;
+  const press = useLongPress(
+    () => onAnswer(o.id),
+    target
+      ? () => {
+          void ctx.ensure(target.name);
+          ctx.open(target);
+        }
+      : undefined,
+  );
   return (
-    <button title={o.detail} onClick={() => onAnswer(o.id)}>
-      {linked ? (
-        <>
-          <NameLink name={name} card={card} ctx={ctx} />
-          <ManaText text={o.label.slice(name.length)} />
-        </>
-      ) : (
-        <ManaText text={o.label} />
-      )}
+    <button title={o.detail} {...withPeek(press, target && ctx.peek?.(target))} onClick={(e) => e.detail === 0 && onAnswer(o.id)}>
+      <ManaText text={o.label} />
     </button>
   );
 }
@@ -348,6 +355,17 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
     },
     [cards],
   );
+  // Reading a card: hover peeks (desktop), hold / right-click opens the sheet.
+  // The sheet replaces any peek, and nothing peeks while a sheet is up (its
+  // backdrop takes the pointer).
+  const { peek, bind: peekFor, close: closePeek } = usePeek(ensureCard);
+  const openSheet = useCallback(
+    (c: BoardCard) => {
+      closePeek();
+      setSheet(c);
+    },
+    [closePeek],
+  );
   // Hovering/holding a log mention glows the matching board permanent.
   const [mentionUid, setMentionUid] = useState<string | null>(null);
   const highlight = useMemo(() => {
@@ -359,10 +377,11 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
       card: (name) => cards.get(name),
       ensure: ensureCard,
       byUid,
-      open: (c) => setSheet(c),
+      open: openSheet,
       highlight: setMentionUid,
+      peek: peekFor,
     }),
-    [cards, ensureCard, byUid],
+    [cards, ensureCard, byUid, openSheet, peekFor],
   );
   // Names the pending prompt may mention as plain text (option refs, incoming
   // attackers, everything on the board): NamedText links exactly these.
@@ -396,10 +415,10 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   const inspectStack = useCallback(
     (item: StackItem) => {
       const name = item.source_card ?? item.name;
-      for (const p of board ?? []) for (const c of p.battlefield ?? []) if (c.name === name) return setSheet(c);
-      setSheet({ name });
+      for (const p of board ?? []) for (const c of p.battlefield ?? []) if (c.name === name) return openSheet(c);
+      openSheet({ name });
     },
-    [board],
+    [board, openSheet],
   );
 
   // ---- decision -> board wiring ----
@@ -550,7 +569,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
     };
   }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, pending, selected, blocks, highlight]);
 
-  const handlers = useMemo(() => ({ onTap, onHold: (c: BoardCard) => setSheet(c) }), [onTap]);
+  const handlers = useMemo(() => ({ onTap, onHold: openSheet, peek: peekFor }), [onTap, openSheet, peekFor]);
 
   // Report a problem at exactly this step: the newest event shown, the
   // decision we're on, and the cards it names (then the board) as chips.
@@ -875,6 +894,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
         </ol>
       </section>
 
+      {peek && !sheet && <CardPeek peek={peek} info={cards.get(peek.card.name)} lookups={lookups} board={board} onGone={closePeek} />}
       {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} board={board} onClose={() => setSheet(null)} />}
       {showSettings && <SettingsSheet inGame onClose={() => setShowSettings(false)} />}
       {showKeys && <ShortcutsSheet onClose={() => setShowKeys(false)} />}

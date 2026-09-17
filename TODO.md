@@ -84,28 +84,6 @@ at four seats checked (no overflow). Still open:
   (one RNG per JVM); LLM seats at a pod cost 3× per decision (CPU is the
   default fill); no table chat.
 
-## Card detail on hover / long-press, not a link inside the button
-
-Asked 2026-09-17 (user): at a card selection (a decision shown as
-buttons — cast/play/target options with a card behind them), the option is
-a big button with a small hyperlink inside it that opens the card detail
-(`CardSheet`). Two controls in one button is easy to mis-tap. Change it:
-
-- Desktop: hovering the option (or the card) shows the card detail; the
-  click is only ever the action. No inner link.
-- Mobile: a short press actions the button; a long press (~400 ms, no
-  movement) opens the card detail instead, and releasing it does not fire
-  the action. Same rule for cards on the board and in hand where a tap is
-  already an action (tap-to-cast, tap-to-target, tap-to-attack).
-- Keep the keyboard path: the numbered shortcuts still action the button;
-  `?`/help unchanged. Sheets must not open on hover while a sheet is
-  already open.
-
-Where: `GameView.tsx` option panel + `Board.tsx` card marks (`onClick` →
-`CardSheet`), `app.css` for the hover affordance; `docs/board-ui.md`
-"Decisions" gets the rule. Check with the Playwright recipe (hover on
-desktop viewport; touch long-press via `page.touchscreen`/pointer events).
-
 ## Investigate: a multi-agent-friendly repo
 
 Asked 2026-09-17 (user): several agents (or people) working the TODO at
@@ -117,7 +95,16 @@ write up (`docs/multi-agent.md`), then do the cheap parts:
   and `~/.m2-fullpod-engine` shared read-only, `FULLPOD_HOME` per
   worktree so two servers don't share `~/.fullpod` (ports too: `PORT=`).
   What `make server` / `make smoke` / the Playwright recipe need to be
-  worktree-aware.
+  worktree-aware. **Found 2026-09-17, first worktree server**: the
+  startup `sweep_orphans` SIGKILLs every `SeatHost` JVM that isn't its
+  own child — it killed the main checkout's engine (restarted in 7 s, no
+  game running, so nothing lost). Scope the sweep to the server's own
+  `FULLPOD_HOME` (the JVM's cwd is `$FULLPOD_HOME/engine/seat`) before
+  two servers run on one box. The rest of the recipe worked: own
+  `FULLPOD_HOME` with `engine/seat/db` copied in (else the JVM rebuilds
+  the card DB), `FULLPOD_CARD_DB`/`FULLPOD_XMAGE_CARDS` pointed at
+  `~/.fullpod`, `FULLPOD_MAGE_ROOT` at the main checkout's engine,
+  `PORT=8585`, `open_signin` set through `FlagStore` in the new home.
 - **Steve Yegge's "beads"** (a persistent, structured issue/task store for
   agents, replacing a monolithic TODO.md that every task edits): would a
   per-task file under `todo/` or an issue tracker cut the one file every

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { PeekProps } from "./CardPeek";
 import { ManaText } from "./ManaText";
 import type { BoardCard, Card } from "./types";
 
@@ -23,6 +24,8 @@ export interface MentionContext {
   open: (card: BoardCard) => void;
   /** Glow the matching board card while a mention is hovered/held. */
   highlight?: (uid: string | null) => void;
+  /** Desktop hover reader props for a card (`usePeek().bind`). */
+  peek?: (card: BoardCard) => PeekProps;
 }
 
 // The log ref tells us *where* the name ends but not where it starts, and card
@@ -84,6 +87,7 @@ function Mention({ span, uid, ctx }: { span: string; uid: string; ctx: MentionCo
         onClick={() => ctx.open(ctx.byUid(uid) ?? { name })}
         onMouseEnter={() => ctx.highlight?.(uid)}
         onMouseLeave={() => ctx.highlight?.(null)}
+        {...ctx.peek?.(boardCard ?? { name })}
       >
         {name}
       </a>
@@ -116,9 +120,8 @@ export function NamedText({ text, names, ctx, className }: { text: string; names
   return <span className={className}>{nodes}</span>;
 }
 
-/** A card name that opens the sheet: the live permanent when `card` (a board
- *  card) is given, else the printed card by name. Stops the click so a link
- *  inside a decision button doesn't also answer the decision. */
+/** A card name in prompt text that opens the sheet: the live permanent when
+ *  `card` (a board card) is given, else the printed card by name. */
 export function NameLink({ name, card, ctx }: { name: string; card?: BoardCard; ctx: MentionContext }) {
   return (
     <a
@@ -130,6 +133,7 @@ export function NameLink({ name, card, ctx }: { name: string; card?: BoardCard; 
         void ctx.ensure(name);
         ctx.open(card ?? { name });
       }}
+      {...ctx.peek?.(card ?? { name })}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
