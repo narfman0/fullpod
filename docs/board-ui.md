@@ -35,13 +35,45 @@ Your hand is a docked, horizontally scrolling row at the bottom with the
 action bar above it. Opponents are compact seat tiles in a ring across the
 top (1 = centre, 2 = side by side, 3 = left/top/right with the far seat
 raised); each tile shows name, life, commander, hand/library/graveyard
-counts, a miniature battlefield (capped at 12 thumbs with "+N"; cards
-the pending decision refers to are always shown) and graveyard/exile piles
-at its right edge (see "Closed zones"). Tap a seat to focus it:
+counts, a miniature battlefield (two lines of thumbs, "+N" for the rest;
+cards the pending decision refers to are always shown) and graveyard/exile
+piles at its right edge (see "Closed zones"). Tap a seat to focus it:
 that board at full size with graveyard/exile, other seats in a rail, "←
 Table" back. Your own board focuses the same way. Decisions work in every
 view (glow/tap by card id; player targets on the seat head). Verified
 with 3 opponents at 1440 px.
+
+**Ring tiles are one size** (2026-09-17, owner: "make opponents board
+state consistent size"). The ring's grid rows stretch their tiles to the
+tallest (`align-items: stretch`; the `ring-3` far seat keeps its raise),
+and a tile's mini battlefield is a fixed two lines of thumbs
+(`MINI_LINES` in `Board.tsx`; `.seat-mini`'s `min-height` in `board.css`
+is two lines whether the board is empty or full, a line being the thumb's
+face — `--mini-w` / `--mini-h` on `.game` — or its turned box at 45°),
+so a seat never grows because someone played more lands and never jumps
+when the first permanent lands. How many thumbs fit is measured, not a
+constant: `useMiniLimit` reads the row's width (a ResizeObserver) and
+one rendered thumb's face after each render and packs the row the way
+flex-wrap does (`miniFit`: greedy lines, turned cards as wide as the tap
+setting makes them, the "+N" reserved on the last line), re-rendering
+only when the cap changes — so it follows card scale and every
+breakpoint. Decision cards move to the front of the cut row, so they
+stay visible past the cap. Checked at 390 (three across, two across),
+844 × 390 and 1440 px with 1–3 opponents, scale 1–3, all three tap
+settings.
+
+**Landscape phones** (`(max-height: 520px) and (min-width: 560px)`,
+2026-09-17): opponents take the left and right edges instead of a top
+row so my board keeps its height — a three-column grid with two rows
+per edge (seat 1 top-left, 2 top-right, 3 bottom-left, 4 bottom-right;
+my board spans both rows and, with one opponent, the right edge too), so
+two seats on one edge sit one above the other. Everything that is "phone
+chrome" — the collapsed log, the compact header, the phone card faces,
+the tighter table and seat padding — is keyed on *narrow or short*
+(`(max-width: 760px), (max-height: 520px)`), and the short-screen rule
+trims the header, action bar (buttons beside the text, not a row of
+their own) and hand dock (no "Your hand" label) further: 390 px tall has
+none to spare. Checked at 844 × 390 (1 and 3 opponents) and 568 × 320.
 
 Every row of cards (`.card-row`: battlefield rows, ring minis, the zone
 sheet) centres its cards, the way cards sit in the middle of a table,
@@ -50,11 +82,13 @@ row's last line centres on its own. The hand is the one row that doesn't:
 it scrolls, and a centred scrolling row would put its first card out of
 reach.
 
-**Card scale**: `--card-scale` on `.game` / `.replay` (default 2 on ≥761
-px, 1 on phones; the settings sheet's slider, 0.75–3). Every `.bcard`
-carries its face size as `--cw` / `--ch` (per size and breakpoint, times
-the scale); the image fills it and the turned-card margins are computed
-from it, so there is one place a card's size is decided.
+**Card scale**: `--card-scale` on `.game` / `.replay` (default 2 on a
+screen at least 761 px wide *and* 521 px tall, else 1 — a landscape phone
+is wide but not tall, and at 2× my board overflowed its column there; the
+settings sheet's slider, 0.75–3). Every `.bcard` carries its face size as
+`--cw` / `--ch` (per size and breakpoint, times the scale); the image
+fills it and the turned-card margins are computed from it, so there is
+one place a card's size is decided.
 
 ## Interactive board
 
@@ -179,6 +213,22 @@ tap to inspect (live board card preferred). With a non-empty stack the
 priority bar says "<top> (<owner>) will resolve — respond or pass". Old
 games recorded bare name lists; the client renders those name-only.
 
+**Draggable** (2026-09-17, owner: "make the stack window draggable, so we
+can move it wherever we want"). Home is the top-right of the table
+(sticky, zero height, so it takes no room in the column) and it covers
+whatever is under it — a ring tile, the right end of your creature row on
+a phone. Drag it by its title bar (pointer events, so mouse and touch
+both work; `setPointerCapture`; a tap on the title with no movement is
+nothing) and it becomes `position: fixed` where it was dropped, clamped
+inside the table area on *every* render — never under the hand dock or
+the action bar, and the viewport changes with the keyboard and
+orientation — and remembered per browser (`settings.stackPos`, null until
+moved; ↺ on the title takes it home; a saved spot that is off the screen
+entirely, the phone turned, is dropped rather than pinned to an edge).
+The panel re-renders on every event, so the position lives in the
+settings store, and the live spot during a drag is a ref, not component
+state a re-render would reset.
+
 ## Closed zones: graveyard and exile (2026-09-16)
 
 Graveyard and exile were only reachable by focusing a seat, so in practice
@@ -250,9 +300,11 @@ stack → battlefield/graveyard on resolution, → graveyard/exile piles,
 draws from the seat — as ghosts in a fixed overlay (`motion.ts`,
 `playMoves`, Web Animations API, 180 ms, pointer-events none; a new burst
 drops ghosts still in flight). Anchors are `data-id` on every rendered
-card, `data-zone="<zone>:<player>"` on piles, battlefields, the hand dock
-and the stack panel, and `data-seat` on seat headers (the fallback for
-hidden zones: library, an opponent's hand). `useBoardMotion` (`game/`)
+card, `data-more="<zone>:<player>"` on a row's "+N" marker (where a card
+the ring tile's cap hides is — a move to or from it lands there, sized
+like the source), `data-zone="<zone>:<player>"` on piles, battlefields,
+the hand dock and the stack panel, and `data-seat` on seat headers (the
+fallback for hidden zones: library, an opponent's hand). `useBoardMotion` (`game/`)
 captures rects after every render (`useLayoutEffect`) so the previous
 render's rects are the "from". Attackers nudge toward the seat they attack when combat
 first appears (`playAttacks`, direction from the seat anchor; the nudge
@@ -268,7 +320,8 @@ when stepping forward one stop (jumps don't animate).
 `settings.ts` is the one place preferences live (`fullpod.settings` in
 localStorage; the old `fullpod.cardScale` migrates once):
 motion (System / On / Off — System resolves `prefers-reduced-motion`),
-card size, tapped cards, full control, show log. `SettingsSheet` opens
+card size, tapped cards, full control, show log, and where the stack
+panel was dragged to (`stackPos`; "The stack"). `SettingsSheet` opens
 from the game header and the lobby account bar. `.game` / `.replay` carry
 `data-motion="on|off"`, and one rule (`[data-motion="off"] *`) kills every
 animation and transition — a real off, not a slower on — replacing the
@@ -585,9 +638,9 @@ the ring took half the screen and showed no boards.
   phone all qualify. In a compact tile the ⤢ hint goes (the whole tile
   focuses on tap) and its 22 px come back, pills shrink, and the
   command/GY/EX strip moves under the miniature battlefield at the mini's
-  thumb size (30 × 42), wrapping when partners make it four slots. On phone
-  widths the mini shows 5 thumbs before "+N" (12 elsewhere) so the "+N"
-  shares the last row instead of taking one of its own.
+  thumb size (30 × 42), wrapping when partners make it four slots. The
+  mini's thumb cap is measured to its two lines ("Table layout"), so the
+  "+N" always shares the last line instead of taking one of its own.
 - Verified in a throwaway harness (the table with a fake four-seat board,
   headless Firefox) at 390, 360, 844 × 390 and 1440 px: with three
   opponents the ring is ~290 of 844 px and every mini board is visible.
@@ -606,19 +659,15 @@ own board and the focus view show it). The command zone slot keeps its
 
 ## Known gaps
 
-- Landscape phones (`max-height: 520px`) do put the ring on the left and
-  right edges, but the default card scale there is 2 (the ≥ 761 px
-  default), so my board's cards are wider than their column and overflow
-  behind its zone strip; a landscape-aware default scale is the fix.
+- Landscape under 560 px wide (an old small phone) gets the portrait
+  layout in a ~320 px tall viewport; nobody has looked.
 - Activated abilities on a permanent ask "play land or activate?" as a
   button panel; a tap-menu on the card would be nicer (the same panel
   picks between a source's mana abilities).
 - Control changes highlight the log line but don't toast.
 - Stack items don't yet glow their targets on the board.
 - Motion covers zone moves, attacks, life; damage landing on a creature
-  and untap-step sweeps have no motion of their own yet. Ring tiles cap at
-  12 thumbs, so a move whose destination is cut by the "+N" lands on the
-  tile instead.
+  and untap-step sweeps have no motion of their own yet.
 - Tapping a board card doesn't scroll the log to its last mention.
 - Closed zones come from the engine sorted by name, so graveyard order is
   unavailable, and exile is flat rather than grouped into XMage's named

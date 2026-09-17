@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CardImage } from "./CardImage";
 import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
 import { ManaText } from "./ManaText";
+import { type TapSetting, useSettings } from "./settings";
 import type { BoardCard, BoardPlayer, CommanderCard, GameEvent } from "./types";
 import { type PeekProps, withPeek } from "./CardPeek";
 import { useLongPress } from "./useLongPress";
@@ -120,6 +121,18 @@ export function BoardCardView({
   );
 }
 
+/** A row cut to `limit` cards keeps any card the pending decision refers to
+ *  visible past the cut (they move to the front); uncut, the order is as given. */
+function cutRow(cards: BoardCard[], marks: CardMarks, limit: number | undefined): BoardCard[] {
+  if (limit === undefined || cards.length <= limit) return cards;
+  return hotFirst(cards, marks).slice(0, limit);
+}
+
+function hotFirst(cards: BoardCard[], marks: CardMarks): BoardCard[] {
+  const hot = (c: BoardCard) => marks.actionable.has(c.id ?? "");
+  return [...cards.filter(hot), ...cards.filter((c) => !hot(c))];
+}
+
 function CardRow({
   cards,
   images,
@@ -129,6 +142,7 @@ function CardRow({
   lookups,
   limit,
   tucked,
+  moreAnchor,
 }: {
   cards: BoardCard[];
   images: ImageLookup;
@@ -139,10 +153,11 @@ function CardRow({
   limit?: number;
   /** Attachments by host id: rendered tucked behind the host, not loose. */
   tucked?: Map<string, BoardCard[]>;
+  /** `data-more` on the "+N" marker: the motion anchor for a card cut by it. */
+  moreAnchor?: string;
 }) {
   if (!cards.length) return <div className="zone-empty">—</div>;
-  // Keep any card the pending decision refers to visible even past the limit.
-  const shown = limit && cards.length > limit ? [...cards.filter((c) => marks.actionable.has(c.id ?? "")), ...cards.filter((c) => !marks.actionable.has(c.id ?? ""))].slice(0, limit) : cards;
+  const shown = cutRow(cards, marks, limit);
   return (
     <div className={`card-row card-row-${size}`}>
       {shown.map((c, i) => {
@@ -163,7 +178,11 @@ function CardRow({
           </div>
         );
       })}
-      {shown.length < cards.length && <div className="more-cards">+{cards.length - shown.length}</div>}
+      {shown.length < cards.length && (
+        <div className="more-cards" data-more={moreAnchor}>
+          +{cards.length - shown.length}
+        </div>
+      )}
     </div>
   );
 }
@@ -559,12 +578,75 @@ function floatingMana(pool: Record<string, number> | undefined): string {
   return ["W", "U", "B", "R", "G", "C"].map((s) => `{${s}}`.repeat(pool[s] ?? 0)).join("");
 }
 
-/** Ring tiles are ~50 px thumbs capped at 12: rows there would be worse than
- *  one line, so they stay flat but in row order — creatures first (what you
+/** Ring tiles are thumbs on MINI_LINES lines: rows there would be worse than
+ *  a flat wrap, so they stay flat but in row order — creatures first (what you
  *  are being attacked by), lands last (what gets cut by the "+N"). */
 function miniOrder(cards: BoardCard[]): BoardCard[] {
   const rank = (c: BoardCard) => ROW_ORDER.indexOf(rowOf(c));
   return [...cards].sort((a, b) => rank(a) - rank(b));
+}
+
+/** Lines of thumbs a ring tile's mini battlefield holds — its height comes
+ *  from this (`.seat-mini` in board.css), never from the board. */
+const MINI_LINES = 2;
+const MINI_GAP = 3; // .card-row-mini gap
+const MORE_W = 34; // the "+N" marker, ~"+12" plus its padding
+
+/** How many leading cards fit on MINI_LINES lines of a `width`-px row when a
+ *  thumb's face is `cw` × `ch` and turned cards take the box the tap setting
+ *  gives them (board.css "Tapped cards"), keeping `reserve` px free at the end
+ *  of the last line. Greedy, the way flex-wrap fills lines. */
+export function miniFit(cards: BoardCard[], cw: number, ch: number, tap: TapSetting, width: number, reserve: number): number {
+  const boxW = (c: BoardCard) => (!c.tapped || tap === "tilt" ? cw : tap === "90" ? ch : (cw + ch) * 0.7072);
+  let line = 1;
+  let x = 0;
+  let n = 0;
+  for (const c of cards) {
+    const w = boxW(c);
+    const room = line === MINI_LINES ? width - reserve : width;
+    if (x === 0 ? w <= room : x + MINI_GAP + w <= room) {
+      x = x === 0 ? w : x + MINI_GAP + w;
+      n++;
+      continue;
+    }
+    if (line === MINI_LINES) break;
+    line++;
+    if (line === MINI_LINES && w > width - reserve) break;
+    x = w;
+    n++;
+  }
+  return n;
+}
+
+/** The thumb cap for a mini battlefield, measured rather than constant: the
+ *  row's width (a ResizeObserver) and one rendered thumb's face, so it follows
+ *  the card scale and every breakpoint. Undefined while everything fits. The
+ *  measure runs after each render and only re-renders when the cap changes;
+ *  the row's width doesn't depend on what it shows, so it settles at once. */
+function useMiniLimit(ref: React.RefObject<HTMLDivElement>, ordered: BoardCard[], marks: CardMarks, tap: TapSetting): number | undefined {
+  const [limit, setLimit] = useState<number | undefined>(undefined);
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => bump());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const thumb = el?.querySelector<HTMLElement>(".bcard-mini");
+    const width = el?.clientWidth ?? 0;
+    let next: number | undefined;
+    if (thumb && width) {
+      const { offsetWidth: cw, offsetHeight: ch } = thumb;
+      // Everything fits as ordered: no cap. Otherwise count on the cut order
+      // (decision cards first, as CardRow shows it) with the "+N" at the end.
+      if (miniFit(ordered, cw, ch, tap, width, 0) < ordered.length) next = miniFit(hotFirst(ordered, marks), cw, ch, tap, width, MINI_GAP + MORE_W);
+    }
+    if (next !== limit) setLimit(next);
+  });
+  return limit;
 }
 
 /** Compact seat in the ring: header + miniature battlefield. */
@@ -579,7 +661,6 @@ function SeatTile({
   onFocus,
   onOpenZone,
   taken,
-  miniLimit,
   tick,
 }: {
   p: BoardPlayer;
@@ -593,15 +674,17 @@ function SeatTile({
   onOpenZone: (zone: ZoneKey) => void;
   tick?: number;
   taken?: DamageTaken[];
-  /** Thumbs before the "+N" (fewer on a phone, where the mini is a column's width). */
-  miniLimit: number;
 }) {
+  const { tap } = useSettings();
+  const mini = useRef<HTMLDivElement>(null);
+  const ordered = useMemo(() => miniOrder(p.battlefield ?? []), [p.battlefield]);
+  const limit = useMiniLimit(mini, ordered, marks, tap);
   return (
     <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
       <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} tick={tick} taken={taken} />
       <div className="seat-body">
-        <div className="seat-mini" data-zone={`battlefield:${p.name}`} onClick={(e) => e.currentTarget === e.target && onFocus()}>
-          <CardRow cards={miniOrder(p.battlefield ?? [])} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={miniLimit} />
+        <div ref={mini} className="seat-mini" data-zone={`battlefield:${p.name}`} onClick={(e) => e.currentTarget === e.target && onFocus()}>
+          <CardRow cards={ordered} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={limit} moreAnchor={`battlefield:${p.name}`} />
         </div>
         <ZoneStrip p={p} images={images} marks={marks} handlers={handlers} onOpen={onOpenZone} />
       </div>
@@ -663,19 +746,6 @@ function FocusBoard({
   );
 }
 
-/** True on a phone-width viewport (the same 760 px breakpoint as `board.css`). */
-function usePhone(): boolean {
-  const q = "(max-width: 760px)";
-  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(q);
-    const on = () => setPhone(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return phone;
-}
-
 export function latestBoard(events: GameEvent[], seat?: string | null): BoardPlayer[] | null {
   // Prefer the latest board seen from our own seat (it carries our hand);
   // fall back to any seat's (hands stripped) so a table renders before our
@@ -721,7 +791,6 @@ export function Table({
   const you = useMemo(() => board?.find((p) => p.is_you) ?? null, [board]);
   const opponents = useMemo(() => board?.filter((p) => !p.is_you) ?? [], [board]);
   const taken = useMemo(() => commanderDamageTaken(board ?? []), [board]);
-  const phone = usePhone();
   // Which closed zone is expanded, by seat name (the board is replaced on
   // every update, so hold the name and re-look-up rather than the player).
   const [zone, setZone] = useState<{ player: string; zone: ZoneKey } | null>(null);
@@ -787,7 +856,6 @@ export function Table({
             onOpenZone={(z) => setZone({ player: p.name, zone: z })}
             tick={lifeTicks?.get(p.name)}
             taken={taken.get(p.name)}
-            miniLimit={phone ? 5 : 12}
           />
         ))}
       </div>

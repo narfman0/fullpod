@@ -25,7 +25,8 @@ export const MOVE_MS = 180;
 const EASE = "cubic-bezier(0.2, 0.7, 0.2, 1)";
 
 /** Anchor keys the board marks with data attributes:
- *  card:<id> (any rendered card), zone:<zone>:<player> (piles, hand, stack,
+ *  card:<id> (any rendered card), more:<zone>:<player> (a row's "+N" marker —
+ *  where a card cut by it is), zone:<zone>:<player> (piles, hand, stack,
  *  battlefield), seat:<player> (the seat header — the fallback for anything
  *  a player controls that has no visible zone, e.g. their hidden hand). */
 export type Rects = Map<string, DOMRect>;
@@ -33,10 +34,11 @@ export type Rects = Map<string, DOMRect>;
 export function captureRects(root: HTMLElement | null): Rects {
   const out: Rects = new Map();
   if (!root) return out;
-  for (const el of root.querySelectorAll<HTMLElement>("[data-id],[data-zone],[data-seat]")) {
+  for (const el of root.querySelectorAll<HTMLElement>("[data-id],[data-more],[data-zone],[data-seat]")) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;
     if (el.dataset.id) out.set(`card:${el.dataset.id}`, r);
+    if (el.dataset.more) out.set(`more:${el.dataset.more}`, r);
     if (el.dataset.zone) out.set(`zone:${el.dataset.zone}`, r);
     if (el.dataset.seat) out.set(`seat:${el.dataset.seat}`, r);
   }
@@ -49,7 +51,8 @@ function anchor(rects: Rects, id: string | null | undefined, zone: string | null
     if (r) return r;
   }
   if (zone && player) {
-    const r = rects.get(`zone:${zone}:${player}`);
+    // A card the row's cap hides is behind its "+N"; else the zone itself.
+    const r = (id && rects.get(`more:${zone}:${player}`)) || rects.get(`zone:${zone}:${player}`);
     if (r) return r;
   }
   if (zone === "stack") {
@@ -93,9 +96,11 @@ export function playMoves(moves: Move[], before: Rects, after: Rects, imageFor: 
     } else {
       ghost.textContent = m.name;
     }
-    // Size like the destination when it's a card, else like the source. A
-    // turned card's box is landscape; the ghost is always a portrait card.
-    const box = dst.width > 20 && dst.width < 260 ? dst : src;
+    // Size like the destination when it's a card, else like the source (a
+    // "+N" marker is neither). A turned card's box is landscape; the ghost
+    // is always a portrait card.
+    const dstIsMore = !after.has(`card:${m.id}`) && after.get(`more:${m.to}:${m.to_player}`) === dst;
+    const box = !dstIsMore && dst.width > 20 && dst.width < 260 ? dst : src;
     const size = box.width > box.height ? { width: box.height, height: box.width } : box;
     Object.assign(ghost.style, {
       position: "fixed",

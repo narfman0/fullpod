@@ -22,6 +22,9 @@ export interface Settings {
   fullControl: boolean;
   /** Show the game log beside the table. */
   showLog: boolean;
+  /** Where the stack panel was dragged to (viewport px, its top-left), or
+   *  null for its home spot at the top-right of the table. */
+  stackPos: { x: number; y: number } | null;
 }
 
 const KEY = "fullpod.settings";
@@ -30,11 +33,14 @@ const LEGACY_SCALE = "fullpod.cardScale"; // pre-settings slider, migrated once
 function defaults(): Settings {
   return {
     motion: "system",
-    // 2× on wide screens by default (the phone sizes were tuned for 390px).
-    cardScale: typeof window !== "undefined" && window.matchMedia("(min-width: 761px)").matches ? 2 : 1,
+    // 2× on a screen that is wide *and* tall enough (the phone sizes were
+    // tuned for 390px); a landscape phone is wide but not tall, and at 2× my
+    // board overflowed its column there.
+    cardScale: typeof window !== "undefined" && window.matchMedia("(min-width: 761px) and (min-height: 521px)").matches ? 2 : 1,
     tap: "90",
     fullControl: false,
     showLog: false,
+    stackPos: null,
   };
 }
 
@@ -48,6 +54,8 @@ function load(): Settings {
       s.cardScale = Math.min(3, Math.max(0.75, Number(s.cardScale) || base.cardScale));
       if (!["system", "on", "off"].includes(s.motion)) s.motion = "system";
       if (!TAP_SETTINGS.includes(s.tap)) s.tap = base.tap;
+      const pos = saved.stackPos;
+      s.stackPos = pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) ? { x: pos.x, y: pos.y } : null;
       return s;
     }
     const legacy = localStorage.getItem(LEGACY_SCALE);

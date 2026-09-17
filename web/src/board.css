@@ -104,7 +104,8 @@
 .log li { font-size: 0.84rem; padding: 2px 4px; border-radius: 4px; }
 .ev-decision-taken { color: var(--muted); }
 .ev-error { color: var(--bad); }
-@media (max-width: 760px) {
+/* Phone chrome: a narrow screen, or a short one (a landscape phone). */
+@media (max-width: 760px), (max-height: 520px) {
   /* Game: log collapses to a drawer under the board. */
   .game { grid-template: "header" auto "table" 1fr "action" auto "hand" auto "log" auto / minmax(0, 1fr); }
   .game header { padding: 6px 10px; gap: 4px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -128,7 +129,10 @@
 }
 /* ---------- Table: ring of opponents, my board, docked hand ---------- */
 .table-ring { display: flex; flex-direction: column; gap: 12px; }
-.ring { display: grid; gap: 10px; align-items: start; }
+/* Tiles are one size: the row's tiles stretch to its tallest, and the mini
+   battlefield is a fixed two lines (below), so a board of three lands and a
+   full board are the same tile and nothing moves as boards grow. */
+.ring { display: grid; gap: 10px; align-items: stretch; }
 .ring-1 { grid-template-columns: minmax(0, 520px); justify-content: center; }
 .ring-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ring-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -155,7 +159,12 @@
 .pctr-cdmg .cdmg-src { font-weight: 400; opacity: 0.85; }
 .pctr-lethal { color: #fff; background: var(--bad); border-color: var(--bad); }
 .seat-zoom { position: absolute; right: 2px; top: 0; color: var(--muted); font-size: 0.9rem; }
-.seat-mini { margin-top: 6px; min-height: 52px; cursor: pointer; }
+/* The mini battlefield is MINI_LINES (Board.tsx) lines of thumbs, whatever the
+   board: this is its height, empty or full (the thumb cap is measured to fit
+   it). A line is a thumb's face, or its turned box at 45°, the tallest. */
+.seat-mini { --mini-line: var(--mini-h); margin-top: 6px; min-height: calc(2 * var(--mini-line) + 3px); cursor: pointer; }
+[data-tap="45"] .seat-mini { --mini-line: calc((var(--mini-w) + var(--mini-h)) * 0.7072); }
+.seat-mini .card-row { align-content: flex-start; }
 .targetable .seat-head { animation: glow 1.6s ease-in-out infinite; padding: 2px 6px; margin: -2px -6px 2px; }
 .my-board { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .my-board.active { border-color: var(--accent); }
@@ -225,7 +234,7 @@
 .hand-row { display: flex; gap: 8px; overflow-x: auto; overflow-y: visible; padding: 8px 2px 4px; scrollbar-width: thin; }
 .hand-row .bcard { flex: none; }
 .hand-row .bcard.selected { translate: 0 -4px; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 520px) {
   .table { padding: 10px; gap: 10px; }
   .ring { gap: 8px; }
   .ring-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -260,22 +269,37 @@
   .counts .stats { word-spacing: -0.12em; }  /* "7 hand · 87 lib · 2 gy" fits ~100 px */
   .seat-body { flex-direction: column; gap: 4px; }
   .seat-body > :first-child { flex: none; width: 100%; }
-  .seat-mini { margin-top: 4px; min-height: 42px; }
+  .seat-mini { margin-top: 4px; }
   .zone-strip { gap: 3px; padding-top: 0; flex-wrap: wrap; }  /* partners: four slots, two rows */
   .cmd-slot, .zone-pile { width: 30px; height: 42px; }
 }
 
 /* Landscape phones / short screens: opponents take the left and right edges
-   (a true ring) instead of a top row, so my board keeps its height. */
-@media (max-height: 520px) and (min-width: 640px) {
-  .table-ring { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); grid-template-areas: "left mine right"; gap: 10px; }
+   (a true ring) instead of a top row, so my board keeps its height. Each
+   edge is two grid rows — seat 1 top-left, 2 top-right, 3 bottom-left, 4
+   bottom-right — so two seats on one edge sit one above the other instead
+   of on top of each other; my board spans both rows. One opponent: the
+   board takes the right edge too. The header, table, action bar and hand
+   dock give up their portrait padding: 390 px tall has none to spare. */
+@media (max-height: 520px) and (min-width: 560px) {
+  .table-ring { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: auto auto; grid-template-areas: "left mine right" "left2 mine right2"; gap: 8px; align-items: start; }
   .ring { display: contents; }
-  .ring > .seat:nth-child(odd) { grid-area: left; }
-  .ring > .seat:nth-child(even) { grid-area: right; }
-  .ring-3 > .seat:nth-child(2) { grid-area: right; margin-top: 0; }
-  .ring-3 > .seat:nth-child(3) { grid-area: left; align-self: end; }
-  .ring-3 > .seat:nth-child(1) { margin-top: 0; }
+  .ring > .seat:nth-child(n) { margin-top: 0; }  /* over the ring-3 raise */
+  .ring > .seat:nth-child(1) { grid-area: left; }
+  .ring > .seat:nth-child(2) { grid-area: right; }
+  .ring > .seat:nth-child(3) { grid-area: left2; align-self: end; }
+  .ring > .seat:nth-child(4) { grid-area: right2; align-self: end; }
+  .ring-1 + .my-board { grid-area: 1 / 2 / 3 / 4; }
   .my-board { grid-area: mine; }
+  .game header { padding: 4px 10px; }
+  .table { padding: 8px; gap: 8px; }
+  .action-area { padding: 0 8px; }
+  .action-bar { margin: 4px 0; padding: 6px 10px; }
+  .action-buttons { margin-left: auto; width: auto; }  /* beside the text, not a row of their own */
+  .action-buttons button { flex: 0 0 auto; }
+  .hand-dock { padding: 2px 10px calc(4px + env(safe-area-inset-bottom)); }
+  .hand-dock .zone-label { display: none; }
+  .hand-row { padding: 6px 2px 2px; }
 }
 .game header .undo:disabled { opacity: 0.4; cursor: default; }
 /* Card size on the board: every .bcard carries its face (--cw × --ch), the
@@ -284,19 +308,24 @@
    sheet (default 2 on desktop, 1 on phones). The box is sized explicitly so
    a flex row can't stretch it past the face. */
 .game { --card-scale: 1; }
+/* The mini thumb's face is a pair of variables on the game so the ring tile
+   (its fixed lines) can size itself from the same numbers. */
+.game, .replay { --mini-w: calc(36px * var(--card-scale, 1)); --mini-h: calc(50px * var(--card-scale, 1)); }
 .bcard { --cw: calc(104px * var(--card-scale, 1)); --ch: calc(145px * var(--card-scale, 1)); width: var(--cw); height: var(--ch); }
 .bcard-small { --cw: calc(68px * var(--card-scale, 1)); --ch: calc(95px * var(--card-scale, 1)); }
-.bcard-mini { --cw: calc(36px * var(--card-scale, 1)); --ch: calc(50px * var(--card-scale, 1)); }
 .bcard > .card-img, .bcard > .card-fallback { width: var(--cw); height: var(--ch); }
-@media (max-width: 760px) {
+/* Phone faces: a narrow screen, or a short one (a landscape phone is wide
+   enough for the desktop faces and nowhere near tall enough). */
+@media (max-width: 760px), (max-height: 520px) {
+  .game, .replay { --mini-w: calc(30px * var(--card-scale, 1)); --mini-h: calc(42px * var(--card-scale, 1)); }
   .bcard { --cw: calc(80px * var(--card-scale, 1)); --ch: calc(112px * var(--card-scale, 1)); }
   .bcard-small { --cw: calc(58px * var(--card-scale, 1)); --ch: calc(81px * var(--card-scale, 1)); }
-  .bcard-mini { --cw: calc(30px * var(--card-scale, 1)); --ch: calc(42px * var(--card-scale, 1)); }
   .hand-row .bcard { --cw: calc(64px * var(--card-scale, 1)); --ch: calc(89px * var(--card-scale, 1)); }
 }
-@media (max-height: 520px) and (min-width: 640px) {
+@media (max-height: 520px) and (min-width: 560px) {
   .hand-row .bcard { --cw: calc(56px * var(--card-scale, 1)); --ch: calc(78px * var(--card-scale, 1)); }
 }
+.bcard-mini { --cw: var(--mini-w); --ch: var(--mini-h); }  /* after the breakpoints' .bcard rules */
 
 /* ---- Tapped cards (docs/board-ui.md "Settings") ----
    How far a tapped card turns is one attribute, data-tap on .game / .replay:
@@ -317,9 +346,16 @@
 .bcard.tapped { rotate: var(--tap); }
 [data-tap="90"] .bcard.tapped { margin: calc((var(--cw) - var(--ch)) / 2) calc((var(--ch) - var(--cw)) / 2); }
 [data-tap="45"] .bcard.tapped { margin: calc((var(--cw) + var(--ch)) * 0.3536 - var(--ch) / 2) calc((var(--cw) + var(--ch)) * 0.3536 - var(--cw) / 2); }
-/* ---- the stack (rendered in the game area while a decision is pending) ---- */
+/* ---- the stack (rendered in the game area while a decision is pending) ----
+   Home is the top-right of the table (sticky, zero height so it takes no
+   room in the column). Dragged by its title it becomes fixed at the spot
+   (StackView clamps it inside the table area on every render). */
 .stack-panel { position: sticky; top: 4px; z-index: 6; align-self: flex-end; width: min(250px, 60%); height: 0; overflow: visible; display: flex; flex-direction: column; gap: 6px; }
-.stack-title { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-ink); background: var(--surface); border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; padding: 3px 8px; }
+.stack-panel.stack-moved { height: auto; width: min(250px, 60vw); }
+.stack-title { display: flex; align-items: center; gap: 6px; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-ink); background: var(--surface); border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; padding: 3px 8px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.stack-title:active { cursor: grabbing; }
+.stack-title > span { flex: 1; }
+.stack-home { flex: none; padding: 0 5px; min-height: 0; font-size: 0.85rem; line-height: 1.2; border-radius: 6px; }
 .stack-item { display: flex; gap: 8px; align-items: flex-start; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
 .stack-item.stack-top { border-color: var(--accent); box-shadow: 0 0 10px rgba(210, 178, 94, 0.35); }
 .stack-thumb { width: 34px; height: 47px; border-radius: 3px; flex: none; }
