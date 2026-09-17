@@ -1,0 +1,131 @@
+# The engine — as built (2026-09-17)
+
+XMage is the rules engine and the only authority on legality. It runs as
+**one JVM per box**, `mage.player.seat.SeatHost`, built from our own XMage
+fork (github.com/narfman0/mage, branch `fullpod`, checked out at
+`engine/mage`, pinned by `engine/mage.pin` — `engine-fork.md`). The Python
+server talks to it over a loopback socket in newline-delimited JSON. Every
+seat — a person in a browser, an LLM pilot, XMage's own AI — is a player
+object inside that JVM. Nothing else runs: no XMage server, no client
+JVMs, no display. Why it is this shape and what it replaced: `rearch.md`.
+
+## The seat host
+
+`SeatHost` (Java, `Mage.Player.Seat` in the fork) scans the card DB at
+start (pre-built in the image; ~4 s warm), prints `SEATHOST_PORT=<n>` and
+serves. Requests carry an `id` their response echoes; requests on one
+connection are handled concurrently, so one seat's blocking
+`next_decision` never holds another. Commands:
+
+| command | does |
+|---|---|
+| `create_game {game_id, format, seed, game_log_dir, seats[], offer_mana_sources, replay_from?, hold_through_seq?}` | creates and starts a game; each seat is `{name, kind: seat\|cpu, deck (.dck path), skill}` |
+| `next_decision {game_id, seat, timeout_ms}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart) |
+| `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text` |
+| `state {game_id, seat}` | the board as that seat sees it, without a question |
+| `rollback {game_id, seat, turns}` | undo (`game.rollbackTurns`) |
+| `concede`, `set {offer_mana_sources, auto_pay}`, `end_game`, `ping` | |
+| `SeatHost --scan-only` | builds the card DB in `./db` and exits (image builds) |
+
+Inside, per game (`GameHost`): the game is created the way XMage's own
+tests create one — `TwoPlayerDuel` / `CommanderFreeForAll`, players added
+with their decks, a `Match` for the AI's simulations — no table, room,
+chat or user. A `PlayerQueryEvent` listener does what `GameController`
+does in the XMage server minus the network: each question the engine
+asks a seat is recorded to the collectors, rendered, and parked on the
+seat until an answer arrives; answers go back through the player's
+`setResponse*` from a non-game thread. The game thread blocks inside
+`HumanPlayer` while a question is open, exactly as it does for the
+official client.
+
+**`SeatPlayer extends HumanPlayer`** is the seat. Everything HumanPlayer
+does — priority stops, holding priority, the combat loops, the response
+window — is inherited. One override: mana is paid without a click.
+`playManaHandling` scores every plain tap-for-mana ability on the seat's
+permanents against what is still owed (an ability covering a coloured pip
+first, fixed colours before any-colour, generic last), activates exactly
+that ability, and asks only when nothing obvious pays; abilities with a
+real cost (sacrifice, life, a counter, mana) are never used for you. A
+spell that cares which colours paid for it, or a cast past its convoke /
+delve step, still asks. Floating mana is spent before any source is
+touched, so "tap your own lands, then cast" works. When nothing can pay,
+the cast is cancelled with a message.
+
+**`DecisionRenderer`** turns each of the engine's 15 query kinds into the
+decision JSON the server reads (`bridge_protocol.py` translates it for the
+client; the shape is documented there): `action_type` (`GAME_ASK`,
+`GAME_SELECT`, `GAME_TARGET`, `GAME_PLAY_MANA`, `GAME_CHOOSE_ABILITY`,
+`GAME_CHOOSE_CHOICE`, `GAME_CHOOSE_PILE`, `GAME_GET_AMOUNT`,
+`GAME_GET_MULTI_AMOUNT`), `response_type`, `message`, `choices` with
+`index` / `id` (short id) / `name` / `action` (`cast`, `land`, `activate`,
+`mana`) / cost / `can_block`, `combat_phase`, `already_attacking`,
+`incoming_attackers`, `yes_text` / `no_text` (the engine's button labels),
+`required`, piles, amount bounds, `context` (`T7 Precombat Main/Precombat
+Main (You) YOUR_MAIN`), and the board (`Views`: every seat's life, hand
+for the seat itself, battlefield, graveyard, exile, mana pool, counters,
+command zone), stack and combat. Short ids come from the game's own
+`ShortIdRegistry`, so a card keeps its id from hand to stack to
+battlefield. The commander in the command zone is offered as a `cast`
+with `from: "command"`; a double-faced card's face is not a second choice.
+
+Batch combat answers (`attackers=p1,p2`, `blockers=p5:p1`) are played out
+against the engine's own re-asks — one id per loop, the attacker on the
+engine's target question, then the confirm — and abandoned with a message
+if a trigger interrupts.
+
+## The record
+
+Every game writes `server_game_events.jsonl` in its game dir through the
+engine's collectors (`ServerGameEventLogCollector`: `game_start`,
+`turn_change`, `phase_change`, `game_action`, every `decision` with its
+`response`, `game_end`). The server tails it into the event stream, and
+it is what a resume replays: `create_game` with `replay_from` and
+`hold_through_seq` makes the engine's `ReplayFeederCollector` answer the
+recorded decisions first while no seat sees a question at or below the
+hold; `replay_status.json` reports progress and any divergence
+(`save-resume.md`). A decision still open when a game ends is not yet
+written — the collector buffers until the answer (TODO).
+
+## The server side
+
+`seat_engine.py`: `SeatEngine` starts the JVM (classpath from the fork's
+own Maven repo, `FULLPOD_SEAT_M2`; the card DB seeded from the checkout),
+waits for the port line, restarts it if it dies (`app.py`'s watchdog);
+`SeatClient` is the socket with id-matched futures. `xmage_game.py` is
+the game driver: decide seats and decks, announce the game, generate
+gameplans, `create_game`, then one loop per human seat — `next_decision`
+→ routine windows auto-passed (`bridge_protocol.should_auto_pass`,
+Arena-style stops) → the rest routed to the browser through the
+`DecisionRouter` → `choose_action` — and one `LLMPilot` (`pilot.py`) per
+LLM seat doing the same with a model choosing among `options_for(result)`,
+the very list a person sees (routine windows need no call; an illegal
+answer is reprompted once with the legal list, then the safe default;
+errors and a reached budget put the seat on autopilot, loudly). Undo is
+`rollback`; leaving is `end_game`.
+
+## Numbers (dev box, JDK 25; Fly dev, shared-cpu-4x 8 GB)
+
+| | |
+|---|---|
+| app start → engine ready | 5 s (dev box); 20 s from a cold wake on Fly |
+| idle RSS | 0.9 GB (JVM ~0.9 GB + uvicorn 62 MB); Fly container 0.93 GB |
+| "Play" → first decision | 0.1–0.4 s (1.1 s on Fly) |
+| a CPU game to turn 6 | 0.6–4 s |
+| per game | tens of MB; the JVM's heap grows into `FULLPOD_JVM_HEAP_SEAT` under the CPU player's simulations, so size a box by that ceiling |
+| image | 999 MB |
+
+## Building and testing
+
+`make engine` clones the fork at the pin and builds
+`mvn install -pl Mage.Player.Seat -am` into `~/.m2-fullpod-engine`
+(kept apart from any other XMage build with the same coordinates),
+writes the runtime classpath and the card DB. The harness (`mvn test -pl
+Mage.Player.Seat`, also the fork's CI on every push): a scripted seat vs
+`ComputerPlayer7` with bears and with two real commander precons, a
+commander cast from the command zone and taxed, undo from turn 3, a
+double-faced card as one choice, the socket round trip. Refresh onto the
+next XMage release is a rebase (`engine-refresh.md`).
+
+Known gaps, in `TODO.md`: harness coverage for piles, amounts, modes and X
+costs; goldens diffing decision streams; the one-open-decision gap in the
+record; Playwright checks in CI.

@@ -112,8 +112,8 @@ gameplan, **~6–7s to first decision** with the warm engine pool. Details:
 - `docs/save-resume.md` — investigation + recommendation for resuming games.
 - `TODO.md` — what's next (friends & multiplayer, save/resume, undo, …).
 
-`server/`: FastAPI + event stream + card/deck/precon/AI-deck services + XMage
-driver (N-seat) + warm pool. `web/`: React (lobby, wizard, deckbuilder, ring
+`server/`: FastAPI + event stream + card/deck/precon/AI-deck services + the
+engine driver (N-seat) + the LLM pilot. `web/`: React (lobby, wizard, deckbuilder, ring
 board). ~100 server tests.
 
 ## Phase 0 status

@@ -1,16 +1,13 @@
 # Friends & multiplayer pods — design (2026-09-15)
 
-> **2026-09-16, one-JVM engine:** a human seat is a `SeatPlayer` in the
-> engine, not a bridge JVM; every seat drives its own `next_decision` /
-> `choose_action` loop over the game's one socket, so "a warm bridge per
-> seat", `reserve_bridges` and the observer's players config are gone.
-> A two-human pod starts in 0.0 s and reaches turn 3 in 0.7 s.
-
-Today: one human seat (`HUMAN_SEAT = "You"`), N AI/CPU seats, one warm
-human bridge, one `_human_loop`, one `DecisionRouter` keyed by seat, one
+Starting point (2026-09-15): one human seat (`HUMAN_SEAT = "You"`), N
+AI/CPU seats, one `_human_loop`, one `DecisionRouter` keyed by seat, one
 websocket that streams the whole game to whoever connects. The engine runs
 Commander Free-for-All with any number of seats already. Multiplayer is
-mostly server plumbing plus per-seat privacy.
+mostly server plumbing plus per-seat privacy. As built today, a human
+seat is a `SeatPlayer` in the engine (`engine.md`) and every seat drives
+its own `next_decision` / `choose_action` loop over the game's one
+socket; a two-human pod starts in 0.0 s and reaches turn 3 in 0.7 s.
 
 ## Identity for tables
 
@@ -41,13 +38,11 @@ asyncio broadcast.
 
 ## Driver changes (`xmage_game.py`)
 
-- `HumanSeat(seat, user, dck, label, warm_bridge)` list instead of one;
-  `WarmPool.acquire_bridge()` once per human (pool `size` becomes the
-  expected table size; spawn more on demand — a bridge is ~105 MB).
+- A `HumanSeat(seat, user, dck, label)` list instead of one; every human
+  is a seat in the engine's `create_game`.
 - One `_human_loop(seat)` task per human; each calls `router.ask(seat, …)`
-  and drives its own bridge. The observer's `players` config lists every
-  human as `type: "pilot"` with their bridge username, as today.
-- `board.state` today is the human bridge's view (its hand visible). Emit
+  and drives its own `next_decision` / `choose_action` loop.
+- `board.state` was one seat's view (its hand visible). Emit
   one `board.state` **per human seat** (`seat=` field), and have the
   websocket forward `board.state`/`decision.requested` only for the
   caller's seat (plus a hand-less public snapshot for spectators).
@@ -72,8 +67,8 @@ asyncio broadcast.
 ## Cost and limits
 
 3 Haiku pilots at a 4-seat table ≈ 3× the per-decision spend; CPU seats
-are free — default AI fill to CPU for pods, LLM by choice. Bridges/observer
-memory per table is unchanged (one observer per game).
+are free — default AI fill to CPU for pods, LLM by choice. Engine memory
+per table is a few tens of MB regardless of seats.
 
 ## Order
 
@@ -88,8 +83,8 @@ memory per table is unchanged (one observer per game).
 link (the join page shows a QR code from `GET /api/tables/{code}/qr.svg`,
 local SVG, using `FULLPOD_PUBLIC_URL` or the request host); seat / ready /
 leave; the host adds XMage-AI or LLM seats, resizes 2–4, starts; live
-join page over `/ws/tables/{code}`. The driver runs one warm bridge +
-`_human_loop` per human seat (`HumanSeat`; seats "You", "P2"…), per-seat
+join page over `/ws/tables/{code}`. The driver runs one `_human_loop`
+per human seat (`HumanSeat`; seats "You", "P2"…), per-seat
 smart stops, and `board.state` carries `seat`. The game websocket tells
 the client its seat, forwards other humans' boards with hands stripped,
 turns their decisions into `decision.waiting` markers ("Waiting for
@@ -119,12 +114,10 @@ or four humans, never a second human on `fullpod-dev`. What landed:
   P2–P4, turn 3 in 13 s). The deploy job runs the two-human variant
   against the box after the solo smoke (`FULLPOD_SMOKE_GUEST_TOKEN`, the
   `ci-guest` account), so a promotion proves a pod starts.
-- **A warm bridge per seat.** `WarmPool.reserve_bridges(n)` is called as
-  a table is created and each human joins, so the start doesn't pay a
-  cold JVM boot per guest (the 4-human e2e still shows `pool.starved`
-  ×3 because it joins and starts within 30 ms; real joins are minutes
-  apart). The driver announces "Seating Bob…" / "Bob seated" so the
-  wait is legible.
+- **Seating is instant.** (With the previous engine a JVM per guest had
+  to be warmed as people joined; today every seat is a player object in
+  the one engine, seated by the `create_game` call.) The driver still
+  announces "Bob seated" so the start is legible.
 - **A present-but-idle player.** After 60 s of an unanswered
   `decision.waiting` the others see "Bob is taking a while"; the host
   (seat "You", or the owner) gets **Skip** → `POST

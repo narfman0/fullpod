@@ -1,4 +1,4 @@
-# Game runtime — design (as built, 2026-09-15)
+# Game runtime — design (as built, 2026-09-17)
 
 How a game is created, seated, kept hot, kept alive and torn down. Server
 code: `routes/games.py`, `services.py`, `game_config.py`, `seat_engine.py` (the engine JVM +
@@ -17,8 +17,8 @@ wizard pre-filled. Seats default to a random precon.
 `POST /api/games {seat, opponents[], player_name}` (flat legacy params are
 aliases; `normalize_game_config` produces one shape). The driver seats
 1–3 AIs with per-seat engine usernames, decks, gameplans (generated in
-parallel), pilots and log tails; seat ids are `AI-1..3`; the observer's
-players list carries all seats; `game.created.format` says "Commander (N
+parallel) and pilots; seat ids are `AI-1..3`; every seat is in the
+engine's `create_game` call; `game.created.format` says "Commander (N
 players)". Multi-human tables are in `multiplayer-pods.md`.
 
 ## Always-hot engine
@@ -34,10 +34,9 @@ nothing to warm and no pool. The driver holds one socket connection per
 game; each seat's loop is `next_decision` (long-poll) → `choose_action`.
 
 Measured on the dev box (2026-09-16): app start → engine ready 5 s; game
-created 0.0 s; first decision **0.1–0.4 s** (was 6–8 s with the warm pool,
-21–24 s before that). A gameplan cache miss still adds 30–60 s (Sonnet).
-The previous topology (XMage server + observer + bridge JVMs + Xvfb, the
-warm pool, `xmage_launch.py`) is described in `rearch.md` §1 and gone.
+created 0.0 s; first decision **0.1–0.4 s**. A gameplan cache miss still
+adds 30–60 s (Sonnet). The engine itself: `engine.md`; what it replaced
+and why: `rearch.md`.
 
 ## Status, health, features
 
@@ -48,10 +47,10 @@ warm pool, `xmage_launch.py`) is described in `rearch.md` §1 and gone.
   to 150 s) rather than bounced; the wizard/table show "Warming up… starts
   automatically". 503 only when down or far too slow.
 - `features.py`: LLM features are on exactly when `ANTHROPIC_API_KEY` is
-  configured (env, or `engine/mage-bench/.env` on a dev box; set it to ""
+  configured (env, or `.env` at the repo root on a dev box; set it to ""
   to force off). Without a key every opponent is coerced to the
   CPU pilot, `POST /api/ai-decks` and on-the-fly bracket generation return
-  503, no budget checks, no warm AI bridges, no "(CPU)" suffix, and the
+  503, no budget checks, no "(CPU)" suffix, and the
   Anthropic key is not needed to boot or play. The client hides the pilot
   toggle, ✦ hints, the usage pill and the generator; a "Warming up the
   engine…" pill polls `/api/status`.
@@ -86,11 +85,10 @@ note on the AI tab. The owner flips plans on the Admin page
   source (Command Tower + `{U}{B}`), where the wrong pick strands a pip.
   The chooser answers with the needed colour the other untapped sources
   can't produce, else any needed colour; other prompts are untouched.
-- **Undo**: fork MCP tool `rollback_turns(turns)` → `PlayerAction.
-  ROLLBACK_TURNS` (in-process: `GameHost.rollback` → `game.rollbackTurns`; no permissions to grant); previously every bridge auto-granted `ADD_PERMISSION_TO_ROLLBACK_
-  TURN` (CPU seats are never asked). Websocket `{type:"undo", turns}`
-  answers the caller's pending decision with `__undo__:N`; the driver calls
-  the tool, waits 1.5 s and resyncs via `get_action_choices`. Client: "↶
+- **Undo**: websocket `{type:"undo", turns}` answers the caller's pending
+  decision with `__undo__:N`; the driver sends the engine `rollback`
+  (`GameHost.rollback` → `game.rollbackTurns`; no permissions to grant,
+  CPU seats are never asked) and takes the next decision. Client: "↶
   Undo" in the game header (tap = start of this turn; long-press = previous
   turn), enabled while the game waits on you. XMage only honours it while
   you hold priority.
@@ -121,28 +119,23 @@ note on the AI tab. The owner flips plans on the Admin page
   game the server no longer had, forever. The client also treats 4401 as
   final and, after two drops in a row, asks `GET /api/games/{id}` whether
   the game still exists before retrying more.
-- **Leaving ends the game on the engine too** (2026-09-16): abort and
-  pause first send the warm observer `{"command":"end_table"}`
-  (`WarmObserver.end_table`), which removes the table it created —
-  `TableManager.removeTable` → `game.end()`. Before this, killing our
-  processes left the match running with its CPU players playing each
-  other on the shared JVM: an abandoned game ran eleven minutes of "AI
-  player thinks too long" and stalled a live game's bridge (report
-  `f4c67e2c56`). Cold-spawned observers have no stdin loop, so a cold
-  game still leaks until the next engine restart — the warm path is every
-  game on the dev box.
-- **The bridge's own messages reach the board**: "[System] …" lines the
-  bridge attaches to a result as `recent_chat` — "Couldn't pay for
-  Return of the Wildspeaker — {4}{G} still owed: not enough mana" when the
-  auto-payer cancels a cast — are relayed to that seat as engine messages
-  (`_relay_chat`). Before this a cast that died for mana vanished without
-  a word and the card was hidden for the rest of the turn (report
+- **Leaving ends the game on the engine too**: abort and pause send the
+  engine `end_game`, which ends the game and frees its seats. (Before the
+  one-JVM engine, an abandoned game's CPU players kept playing each other
+  on the shared server and stalled a live game — report `f4c67e2c56`;
+  the shape of the engine made that impossible rather than fixed.)
+- **The engine's own messages reach the board**: "[System] …" lines the
+  engine attaches to a seat's next result as `recent_chat` — "Couldn't
+  pay {4}{G}: no mana source can pay it" when the auto-payer cancels a
+  cast — are relayed to that seat as engine messages (`_relay_chat`).
+  Before this a cast that died for mana vanished without a word (report
   `642a561a1a`).
 - **Abandoned tables**: when every human seat has been gone for
   `FULLPOD_ABANDON_S` (600 s) the game is aborted ("Abandoned — everyone
   left the table") so a closed tab can't leave pilots spending.
-- **Orphan sweep** (`sweep.py`) at startup kills stale `ObserverMain` /
-  engine JVMs (`SeatHost`, and the previous engine's processes) from a crashed server.
+- **Orphan sweep** (`sweep.py`) at startup kills stale engine JVMs
+  (`SeatHost`; the previous engine's process names are still matched)
+  from a crashed server.
 - Engine "Card not found" at seating fails the game in ~2 s with the card
   named (`decks.md`).
 

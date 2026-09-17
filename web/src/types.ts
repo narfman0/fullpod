@@ -10,7 +10,7 @@ export interface GameEvent {
 
 // What on the board an option refers to (server: bridge_protocol._choice_ref).
 export interface OptionRef {
-  card?: string; // bridge stable id, matches BoardCard.id
+  card?: string; // engine short id, matches BoardCard.id
   /** Exact card name (abilities: their source card) — the card sheet key for
    *  options whose card isn't on the board (library search, graveyard picks). */
   name?: string;
@@ -225,7 +225,7 @@ export interface Deck extends DeckSummary {
   validation?: DeckValidation;
 }
 
-// A card as seen in board.state (bridge shape; partial).
+// A card as seen in board.state (the engine's board shape; partial).
 /** A commander for the command zone: the card, where it is, what casting it costs now. */
 export interface CommanderCard extends BoardCard {
   /** "command" while it sits in the zone; else where the card is (battlefield, graveyard, exile, hand, library, stack). */
@@ -281,7 +281,7 @@ export interface BoardPlayer {
   exile?: BoardCard[];
   /** The command zone: each commander as a card (engine ≥ pin/2026-09-17b), or a bare name in older records. */
   commanders?: (string | CommanderCard)[];
-  /** Player-level counters: experience, poison, energy (bridge: player.getCounters). */
+  /** Player-level counters: experience, poison, energy (engine: player.getCounters). */
   counters?: Record<string, number>;
   /** Floating mana by symbol (W U B R G C), present only while non-empty. */
   mana_pool?: Record<string, number>;
@@ -401,21 +401,9 @@ export interface HealthView {
     restarts?: number;
     port?: number;
     heap?: Record<string, string>;
-    pool?: {
-      observers: number;
-      bridges: number;
-      ai_bridges: number;
-      size: number;
-      ai_size: number;
-      spawning: number;
-      last_spawn: number | null;
-      cold_spawns: number;
-      last_cold_spawn: number | null;
-      spawn_failures: number;
-      ready: boolean;
-    } | null;
+    /** The engine fork commit the JVM was built from. */
+    pin?: string;
   };
-  pool_starved: boolean;
   disk: { free_bytes: number | null; total_bytes: number | null; low: boolean };
   games: HealthGame[];
   stuck_seconds: number;

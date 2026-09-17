@@ -81,8 +81,8 @@ Shareable replay links and seed-based resume are open (`save-resume.md`).
 ## Board legibility (2026-09-15)
 
 Born from a false bug report ("Cut Down only lets me pick my own creature"
-— the target had stolen-creature hexproof the UI never showed). The bridge
-now exposes on every battlefield permanent: `owner` (only when someone else
+— the target had stolen-creature hexproof the UI never showed). The engine's
+board (`Views`) exposes on every battlefield permanent: `owner` (only when someone else
 controls it), `attached_to` / `attachments` (stable short ids), and `uid`
 (first 3 chars of the engine UUID — the ref engine log lines embed as
 "Name [58c]"). The client renders badges on cards (`Board.tsx` `.badges`):
@@ -111,16 +111,15 @@ Used by the live log and the replay log.
 ## Battlefield rows by type (2026-09-16)
 
 "Creatures on top, artifacts and enchantments in the middle, lands at the
-bottom — how a real board is arranged." The bridge sent no types (it used
-`isCreature()` internally for P/T and only `is_land` for hand cards); fork
-commit `199890d6` puts `types` — the engine's *current* `CardType` names —
-on every battlefield permanent and hand card, so an animated land or an
+bottom — how a real board is arranged." The board carries `types` — the
+engine's *current* `CardType` names — on every battlefield permanent and
+hand card, so an animated land or an
 Opalescence'd enchantment lands where the rules say, not where the printed
 type does. `layoutBattlefield` (`Board.tsx`) splits a board into
 creatures / other nonland permanents (artifacts, enchantments,
 planeswalkers, battles) / lands, first matching row wins (an artifact
 creature is a creature), empty rows collapse; order within a row is the
-bridge's name-stable sort so nothing shuffles under a tap. Opponent boards
+engine's name-stable sort so nothing shuffles under a tap. Opponent boards
 in the focus view are mirrored (their lands nearest them), as paper boards
 face each other. Ring tiles stay one line but in row order — creatures
 first, lands last (what the "+N" cuts). Attachments are tucked behind
@@ -136,7 +135,7 @@ else". An option only becomes a tappable board card when its `ref.card` is
 visible; everything else (library search, graveyard/exile picks,
 reveal-and-choose, hidden zones) was a plain label. `_choice_ref` now
 carries the card's exact `name` (`OptionRef.name`; abilities are named
-after their source card by the bridge), and `OptionButton` renders that
+after their source card by the renderer), and `OptionButton` renders that
 prefix of the label as a `NameLink`: tap the name → card sheet (the live
 permanent when `ref.card` is on the board, else the printed card by name),
 tap the rest of the button → answer. The click is stopped at the link so
@@ -161,8 +160,7 @@ the prompt text and the hand dock stay where they are.
 `bridge_protocol.decision_meta` passes structured stack items through
 (`_stack_item`: id, name, source_card, ability_text, owner, targets) —
 recorded on `decision.requested`, so replays and undo see the same thing;
-the bridge builds them top-of-stack-first and keeps ids in action results
-(fork commit). `StackView.tsx` renders a sticky panel in the game area:
+the engine builds them top-of-stack-first with ids (`Views.stackItems`). `StackView.tsx` renders a sticky panel in the game area:
 top item highlighted, thumbnail, controller, ability blurb, "→ targets";
 tap to inspect (live board card preferred). With a non-empty stack the
 priority bar says "<top> (<owner>) will resolve — respond or pass". Old
@@ -200,18 +198,18 @@ spectator views get the zones for free — both render the same `Table`.
 clue is a bare name in the button row.
 
 **Opponents' zones are readable too**, deliberately: reading an opponent's
-graveyard is normal Commander decision-making, and the bridge already sends
+graveyard is normal Commander decision-making, and the board carries
 every seat's zones.
 
-Limits, both engine-side (`BridgeGameStateBuilder`):
+Limits, both in the engine's board rendering (`Views.players`):
 
-- **There is no "top of the graveyard".** The bridge sorts graveyard and
+- **There is no "top of the graveyard".** The board sorts graveyard and
   exile by card name, not zone order, so the viewer says "sorted by name"
   and the pile art is explicitly decorative. Cards that care about graveyard
   order can't be reasoned about from this UI (nor from the LLM's board
   state, which reads the same data).
 - **Exile is one flat pile per player.** XMage groups exile into named
-  windows ("exiled by X", face-down vs revealed); the bridge flattens that,
+  windows ("exiled by X", face-down vs revealed); the board flattens that,
   so a Bojuka Bog exile and an adventure card sit in the same list. Hidden
   information is still safe — names come from `CardView.getDisplayName()`,
   which the engine builds per-player, and `face_down` already renders as
@@ -220,29 +218,21 @@ Limits, both engine-side (`BridgeGameStateBuilder`):
 ## Continuous boards (2026-09-16)
 
 Board updates used to arrive only at the human's own priority stops, so
-between them the board jumped with everything already moved. The bridge
-projects a state on every engine `GAME_UPDATE` (dedupe by snapshot id);
-fork commit `a979f0a6` appends each distinct one to a state log
-(`-Dxmage.bridge.stateLog`), and `XMageGame._tail_bridge_state` tails it
-(0.2 s) into `board.state` for that seat. Lines landing within one poll
-are coalesced — newest board, every move since the last one sent — so a
-burst is one event, and the client skips to the final state rather than
-queueing. `_emit_board` gates on *content*, not `game_seq` (the engine's
-seq doesn't tick on every view change, and a priority-stop result and a
-log line can carry the same board). Continuous boards drop `rules` on
-unmodified cards (the printed text the client already has; ~40% of a
-board) — `notTargetable` falls back to oracle text. Warm bridges write in
-the pool dir; the game dir gets a link that cleanup replaces with the real
-file. `board.state` now also carries `stack` and `combat`, so the stack
-panel shows between stops. Sizes: ~2 KB per lean board at turn 3; a long
-four-player game stores every distinct board whole in `events.jsonl` — a
-delta encoding is the next step if replay downloads get heavy.
+between them the board jumped with everything already moved. Today every
+decision the engine asks a seat — including the routine windows the
+driver auto-passes, several per turn — carries that seat's board, stack
+and combat, and `_emit_board` sends each distinct one as `board.state`.
+It gates on *content*, not `game_seq` (the engine's seq doesn't tick on
+every view change). The stack panel therefore shows between the seat's
+own stops, and cards move as the engine moves them. (The previous engine
+achieved this with a per-seat state log tailed by the server; the shape
+is the same to the client.) Sizes: ~2 KB per lean board at turn 3.
 
 ## Motion (2026-09-16)
 
 Fast, Arena-like, and switchable off. Every motion is a rendering of an
-event, never a diff of two boards on the client: `board.state.moves` (from
-the bridge) drives cards flying between zones — hand → stack on cast,
+event, never a diff of two boards on the client: `board.state.moves` (zone
+changes since the previous board) drives cards flying between zones — hand → stack on cast,
 stack → battlefield/graveyard on resolution, → graveyard/exile piles,
 draws from the seat — as ghosts in a fixed overlay (`motion.ts`,
 `playMoves`, Web Animations API, 180 ms, pointer-events none; a new burst
@@ -274,8 +264,8 @@ per-rule reduced-motion media queries.
 Two different things are called counters and they arrive in different
 places, which is why Meren's experience was invisible: counters *on a
 permanent* (+1/+1, charge, stun) ride on `BoardCard.counters`, counters *on
-a player* (experience, poison, energy) on `BoardPlayer.counters`. The bridge
-had always sent both (`player.getCounters()`); the client had no field for
+a player* (experience, poison, energy) on `BoardPlayer.counters`. The board
+had always carried both (`player.getCounters()`); the client had no field for
 the player half and parsed it away. `counters.ts` now owns the presentation
 rules for both so the three render sites can't drift.
 
@@ -310,7 +300,7 @@ Reported by a friend: Crystal Vein (`{T}: Add {C}` / `{T}, Sacrifice: Add
 sacrifice the Vein and keep the Forest up, and there was no way to say so.
 The TODO's first diagnosis (two options with the same card collapsing in
 `refMap`) turned out not to be the path: no human game has ever received a
-`mana` decision. The bridge auto-taps every payment for humans (battlefield
+`mana` decision. The engine auto-tapped every payment for humans (battlefield
 order, pool first), so the Vein's "1 or sacrifice for 2" ability question
 only arrived after the Forest was already tapped, and picking the
 sacrifice then overpaid.
@@ -318,9 +308,10 @@ sacrifice then overpaid.
 The fix is Arena's model: **tap your own sources before you cast, and the
 payment spends the floating mana first.**
 
-- Fork: the `offer_mana_sources` MCP tool (sticky per bridge, off by
-  default) adds permanents whose only plays are mana abilities to
-  `GAME_SELECT` choices as `action: "mana"` with their `mana_abilities`.
+- Engine: `offer_mana_sources` (a per-seat setting on `create_game` /
+  `set`, on for people, off for pilots) adds permanents whose only plays
+  are mana abilities to `GAME_SELECT` choices as `action: "mana"` with
+  their `mana_abilities`.
   Choosing one sends the permanent; XMage activates the ability (asking
   which when there are several — that prompt is a normal button panel) and
   the mana floats. `pass_priority`'s playable check ignores them, so a seat
@@ -345,8 +336,7 @@ an overpaid cast.
 Tireless Provisioner's landfall ("create a Food or a Treasure") reached
 the board as Yes / No. XMage asks through `chooseUse(trueText, falseText)`
 and ships the labels as `UI.left.btn.text` / `UI.right.btn.text`; the
-bridge now publishes them as `yes_text` / `no_text` (and names them in
-`respond_with`, so Haiku sees them too), and `options_for` uses them as
+renderer publishes them as `yes_text` / `no_text`, and `options_for` uses them as
 the button labels. Ids stay `yes` / `no`: pilots, replays and the golden
 fixtures are untouched. `confirm` is a button panel, never the on-board
 pass button, so a labelled answer can't be mistaken for "pass"; Space
@@ -356,7 +346,7 @@ pass button, so a labelled answer can't be mistaken for "pass"; Space
 
 Two of the first friend reports were decision kinds the client had no
 answer for — the same shape as Crystal Vein: an engine question that
-`options_for` turned into "Pass / decline" the bridge then rejected, and
+`options_for` turned into "Pass / decline" the engine then rejected, and
 the player was re-asked until they hit Undo.
 
 - **`multi_amount`** (Selvala, Heart of the Wilds: "Distribute mana among
@@ -376,12 +366,12 @@ the player was re-asked until they hit Undo.
   connected right now — your answer wasn't sent", with the decision
   still pending.
 
-**The audit** (2026-09-16), every callback the bridge can publish versus
-what the board offers and what the bridge accepts back — the rule is that
+**The audit** (2026-09-16), every question the engine can ask versus
+what the board offers and what the engine accepts back — the rule is that
 each row has a real answer and, where the engine allows one, a real
-cancel; nothing is offered that the bridge rejects:
+cancel; nothing is offered that the engine rejects:
 
-| Bridge callback → `response_type` | Board kind | Answers offered (id) | Cancel |
+| Engine question → `response_type` | Board kind | Answers offered (id) | Cancel |
 |---|---|---|---|
 | `GAME_ASK` boolean | confirm | Yes / No, or the engine's labels (`yes` / `no`) | — (the No) |
 | `GAME_SELECT` select | priority / attackers / blockers | tap a card (`idx:N`), `atk:…`, `blk:…` | Pass / No attacks / No blocks (`no`) |
@@ -472,10 +462,11 @@ the `★ Name` line in the seat header and the engine sent names.
   12 thumbs, so a move whose destination is cut by the "+N" lands on the
   tile instead.
 - Tapping a board card doesn't scroll the log to its last mention.
-- Commander damage isn't sent by the bridge, so it isn't shown anywhere.
-- Closed zones come from the bridge sorted by name, so graveyard order is
+- Commander damage *dealt* is on the command zone; damage *taken* per
+  source has no home on the seat header yet.
+- Closed zones come from the engine sorted by name, so graveyard order is
   unavailable, and exile is flat rather than grouped into XMage's named
-  exile windows. Both are fork-side changes if they ever matter.
+  exile windows. Both are engine-side changes (`Views`) if they ever matter.
 - `engine.message` could be pre-split server-side into `{text, refs}` so
   replays/headless clients and the LLM prompt agree on what a mention is,
   instead of the client regexing `Name [id]`.

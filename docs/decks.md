@@ -50,8 +50,8 @@ downstream of the index — the engine-implemented check, the `.dck` writer
 — uses the resolved `card["name"]`, never what the user typed, so a deck
 saved before the alias file existed still exports correctly. Decks
 persist per account through `DeckStore`; export is XMage `.dck` in the
-`1 [SET:NUM] Name` form the engine parser requires (the bridge falls back
-to name resolution when the engine lacks that printing).
+`1 [SET:NUM] Name` form the engine parser requires (the engine's deck
+importer falls back to name resolution when it lacks that printing).
 
 `POST /api/decks/parse` parses without saving — used by the bulk text
 editor so unknown names are flagged rather than dropped.
@@ -86,7 +86,7 @@ version so stored estimates recompute.
   cards use your chosen art (`GameView` reads the seat deck's images).
   Limits: tokens/copies have no printing; the image lookup is by name, so
   the same card on an opponent's side shows your printing too
-  (per-controller lookup would need the bridge's owner field).
+  (per-controller lookup would need the board's owner field).
 - **Unsupported cards** are badged "⚠ no engine" in both views.
 
 ## Engine-supported cards
@@ -102,7 +102,7 @@ game engine doesn't have … Swap them out") instead of hanging at
 "Seating players…". It refuses `unresolved` names the same way (422, with
 the names) — those used to render as the placeholder printing `[PLST:1]`,
 which the engine rejects mid-launch. As a second line of defence a "Card
-not found" line in the bridge log fails the game within ~2 s with the card
+not found" from the engine fails the game at creation with the card
 named. Both lists are badged per card in the deckbuilder ("⚠ no engine",
 "⚠ unknown card") and reported in `warnings`.
 

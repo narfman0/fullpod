@@ -4,7 +4,7 @@
 github.com/narfman0/mage:fullpod, pinned by engine/mage.pin). The product
 talks to it over a loopback socket in newline-delimited JSON: create_game,
 next_decision, choose_action, state, rollback, concede, set, end_game.
-Decisions arrive in the JSON mage-bench's bridge used to publish, which
+Decisions arrive as the JSON described in docs/engine.md, which
 bridge_protocol.py translates for the client.
 """
 

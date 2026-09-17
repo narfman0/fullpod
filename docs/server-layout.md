@@ -59,29 +59,25 @@ caller of `resolve_ai_deck` computed `cpu` its own way.
 
 ## The game driver (`xmage_game.py`)
 
-`XmageGame._run` was 344 lines of warm-pool acquisition, seat assembly,
-deck picking, gameplans, observer spawn, joins and loops inline — the
-hardest code in the repo to change safely. It is now fourteen lines
-calling named steps, each with one job and a docstring:
+`XMageGame._run` was once 344 lines of process acquisition, seat
+assembly, deck picking, gameplans, spawns, joins and loops inline — the
+hardest code in the repo to change safely. It is a handful of named
+steps, each with one job and a docstring:
 
-1. `_take_warm_processes()` → `_Warm` (observer, human bridge, guest
-   bridges from the pool; the cold path leaves them `None`).
-2. `_assemble_seats(rng, warm)` → `_SeatPlan` (who sits where, with which
-   deck and engine username; sets `ai_seats`, `human_user`, `_display`,
-   `seed`; tells warm bridges to hold on a resume).
-3. `_announce_seats(plan)` — `game.created` / `game.resumed` and the
+1. `_assemble_seats(rng)` → `_SeatPlan` (who sits where, with which deck
+   and engine username; sets `ai_seats`, `human_user`, `_display`, `seed`).
+2. `_announce_seats(plan)` — `game.created` / `game.resumed` and the
    `seat.joined` events, the record everything downstream derives from.
-4. `_prepare_gameplans(llm_seats, env)` — cached per decklist, in parallel.
-5. `_start_observer(env, warm, plan)` → table id (warm: one stdin command;
-   cold: a fresh observer JVM).
-6. `_join_seats(env, warm, plan, table_id)` — human bridge, guests and
-   pilots, joining in parallel; ends with `self.bridge` and
-   `self.human_seats` set.
-7. `_play(started, llm_seats)` — the tails and the human loops to the end;
-   the winner reaches the stream.
+3. `_prepare_gameplans(llm_seats)` — cached per decklist, in parallel.
+4. `create_game` on the engine (`engine.md`): every seat, the seed, the
+   game dir for the record, `replay_from` on a resume; then a pilot task
+   per LLM seat.
+5. `_play(started)` — the engine-record tail (and the replay watch) plus
+   one `_human_loop` per human seat to the end; the winner reaches the
+   stream. `_cleanup` sends `end_game`.
 
-Proven the same way as before the change: the unit suite (which stubs the
-driver) plus real-engine smoke games — solo and a hosted table — to turn 3.
+Proven by the unit suite (which stubs the driver) plus real-engine smoke
+games — solo and a hosted table — to turn 3.
 
 ## Client
 

@@ -34,17 +34,20 @@ the product plan is the artifact linked from `../CLAUDE.md`.
   streams, disconnect grace.
 - `server-layout.md` — how the server is put together: services, deps,
   routers, request models, the game driver's steps, the one AI-seat rule.
+- `engine.md` — the engine as built: one JVM, the seat host's socket
+  protocol, `SeatPlayer` / `DecisionRenderer` / `GameHost`, the record,
+  resume and undo, the pilot, the harness, the numbers.
 - `engine-fork.md` — our XMage fork (narfman0/mage): the branch, the engine
-  commits, `Mage.Player.Seat` (the engine as a local service), how it is
-  built. `engine-refresh.md` is the rebase recipe for the next XMage release.
+  commits, how it is built. `engine-refresh.md` is the rebase recipe for
+  the next XMage release.
 
 ## Investigations and plans
 
-- `save-resume.md` — pause/resume by seed + recorded decisions: the engine's
-  replay feeder, the resume model, tables, the divergence survey.
-- `rearch.md` — the re-architecture record: what the five JVMs cost
-  (measured), the `Player` surface, XMage in-process vs a Rust host vs a
-  port, the fork, the module, the product switch and what it bought.
+- `save-resume.md` — pause/resume by seed + recorded decisions: as built
+  at the top, then the investigation, the phases and the divergence survey.
+- `rearch.md` — the re-architecture decision record: what the five JVMs
+  cost (measured), the `Player` surface, the options (in-process vs Rust
+  vs a port), what was chosen and what it bought.
 - `replay-notation.md` — what a game record is (seed + ~100 KB of
   decisions; boards are keyframes), why boards aren't derivable without the
   engine, a game notation (FPN) as a rendering, and the keyframe split

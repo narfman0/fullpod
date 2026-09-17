@@ -8,7 +8,7 @@ box or read from Fly's current docs/pricing pages on 2026-09-15.
 
 **Since 2026-09-16 the engine is one JVM** (`rearch.md` §10–11; the fork's
 seat host, `seat_engine.py`): no XMage server, observer, bridges, warm pool
-or Xvfb. Measured on the dev box: app start → engine ready **5 s**; idle
+or Xvfb (`engine.md`). Measured on the dev box: app start → engine ready **5 s**; idle
 RSS **0.9 GB** (894 MB JVM + 62 MB uvicorn); "Play" → first decision
 **0.1–0.4 s**; the JVM's RSS grows into its heap ceiling under the CPU
 player's simulations (+0.6 GB seen after three games), so size the box by
@@ -70,13 +70,11 @@ engine boot was moved off uvicorn's startup path the same wake was 45 s of
 **One machine, one image, one volume.** The split into `web` + `engine`
 services in the original proposal is premature: `web` is a few MB of RSS
 and the websocket is the only thing that must stay on the same host as the
-game's bridge anyway. Run uvicorn + engine + pool in a single Fly Machine
-(one process group), mount a volume at `/data` (= `FULLPOD_HOME`), and
-scale by adding regions/machines later if a friends group ever needs it.
-Everything user-facing goes through uvicorn on `:8484`; the XMage port
-(17171) and the bridge/observer HTTP ports bind `127.0.0.1` and are never
-exposed (the bridge/observer Java already bind loopback; the XMage server
-config says `serverAddress="0.0.0.0"` — change it to `127.0.0.1`).
+game's engine anyway. Run uvicorn + the engine JVM in a single Fly
+Machine (one process group), mount a volume at `/data` (= `FULLPOD_HOME`),
+and scale by adding regions/machines later if a friends group ever needs
+it. Everything user-facing goes through uvicorn on `:8484`; the engine's
+socket binds `127.0.0.1` and is never exposed.
 
 **Storage stays file-based.** Managed Postgres starts at $38/mo — more than
 the compute — and every store (`DeckStore`, `AIDeckStore`, gameplans,
@@ -115,8 +113,8 @@ idle pool + 1 game with heaps capped and is the cheapest thing that works.
 auto-stop the real number is running-hours × size: 45 h/month of evening
 play on the 8 GB machine ≈ $2.66 (+ $1.80 volume/rootfs) — see
 `hosting-options.md` for the full friends-group model and the GCP
-comparison. The warm pool does not change the running cost; it only adds
-≈ 1 GB of RAM headroom to the size you pick.
+comparison. The engine JVM's heap ceiling (`FULLPOD_JVM_HEAP_SEAT`) is
+what sets the size you pick.
 
 Compute is the small number. A weekend of play at 4 Haiku pilots/table is
 still dominated by API spend (today's ledger: ~$3.5/day of heavy dev use
@@ -133,31 +131,32 @@ fall back to `"stop"`. A game in progress holds a websocket, so the proxy
 never stops a machine mid-game. `kill_timeout = 60` (default 5 s) so the
 lifespan shutdown can abort games and kill the JVM process groups cleanly.
 
-## 4. Dockerfile plan (multi-stage; local parity with podman, which is on the dev box)
+## 4. The image (multi-stage; local parity with podman, which is on the dev box)
+
+As built (2026-09-17; the 2026-09-15 plan built the previous engine —
+mage-bench, Xvfb, a second Python venv — and is gone with it):
 
 1. `web` — `node:22-alpine`: `npm ci && npm run build` → `web/dist`.
-2. `engine` — `eclipse-temurin:25-jdk` + Maven: clone mage-bench at the pin,
-   `git apply engine/patches/mage-bench.patch`, `mvn -q -DskipTests install`
-   (cache `~/.m2` as a build-cache mount; ~6 min cold), then
-   `mvn dependency:build-classpath` for `Mage.Server`, `Mage.Client.Observer`,
-   `Mage.Client.Bridge` into `classpath/<module>.deps.txt`, and boot the
-   server once to generate `Mage.Server/db/cards.h2.mv.db`. Copy out only
-   `*/target/classes`, `Mage.Sets/target/classes`, the jars named in the
-   classpath files (prunes `~/.m2` from 501 MB to what's used), `config/`,
-   `plugins/`, `db/`, `data/`.
-3. `cards` — `python:3.12-slim`: download the Scryfall bulk `oracle_cards`
-   file (from `https://api.scryfall.com/bulk-data`), build
-   `cards.sqlite3` with `CardIndex.build()`, build `xmage-cards.txt` from
-   `Mage.Sets` sources (`xmage_cards.py`).
-4. runtime — `python:3.12-slim` + JRE 25 + `xvfb` + a font package (Swing
-   needs one): `uv sync --frozen` for `server/` and for the mage-bench
-   Python (`magebench.pilot` runs from `engine/mage-bench/.venv`; both
-   require ≥3.11/3.12 — pin 3.12 in the image), copy stages 1–3, set
-   `FULLPOD_HOME=/data`, `FULLPOD_MAGE_ROOT=/opt/mage`, expose 8484,
-   `CMD uvicorn fullpod_server.app:app --host 0.0.0.0 --port 8484`.
+2. `engine` — `maven:3.9-eclipse-temurin-25`: clone `narfman0/mage` at
+   `engine/mage.pin` (`--build-arg MAGE_PIN=` overrides), `mvn install -pl
+   Mage.Player.Seat -am` with javac forked out of the Maven JVM (compiling
+   `Mage.Sets` in-process ran the remote builder's heap out; ~6 min cold,
+   `~/.m2` as a cache mount), the runtime classpath into
+   `Mage.Player.Seat/target/classpath.txt`, only the jars it names copied
+   to `/opt/m2` (reactor jars are swapped for `target/classes` at
+   runtime, so the 62 MB `mage-sets.jar` stays out), and the card DB built
+   once with `SeatHost --scan-only`. `engine-slim` drops sources, jars,
+   tests and the client modules.
+3. `oracle` — the Scryfall bulk in its own stage (no product code in its
+   cache key; `ORACLE_REFRESH` busts it deliberately).
+4. runtime — `python:3.12-slim` + JRE 25, no X libs: the server venv
+   (deps keyed on the lockfile, then our package), `server/data`
+   (the bundled precons), the engine tree and `/opt/m2`, the derived data
+   (implemented-card list from the fork's sources, flavor names, the card
+   index) bind-mounted off the earlier stages, the client bundle last.
+   `FULLPOD_HOME=/data`, `FULLPOD_SEAT_M2=/opt/m2`, expose 8484.
 
-Image estimate: JRE 150 MB + classes/jars ~600 MB + Python venvs ~300 MB +
-cards 30 MB ≈ 1.1 GB. Fine.
+Image: **999 MB** (was 2.0 GB); `run` → engine ready in 5 s.
 
 ## 5. 12-factor audit — concrete changes
 
@@ -165,38 +164,34 @@ Config (all env, one root):
 - Introduce `FULLPOD_HOME` (default `~/.fullpod`) and derive every store
   path from it; today each module hardcodes `Path.home() / ".fullpod" / …`
   (`app.py`, `decks.py`, `deck_gen.py`, `gameplan.py`, `printings.py`,
-  `usage.py`, `card_data.py`, `xmage_cards.py`, `xmage_launch.py`).
+  `usage.py`, `card_data.py`, `xmage_cards.py`, the engine launcher).
   (Per-store `FULLPOD_*_DIR` overrides were later removed — `FULLPOD_HOME`
   is the only root; `docs/configuration.md`.)
 - Drop dev-box defaults that leak into prod: `FULLPOD_ORACLE_JSONL` →
   `~/workspace/mtg/oracle-cards.jsonl` (build-time only in prod),
   `FULLPOD_IMPORT_DECKS` (optional import dir), `FULLPOD_MAGE_ROOT` →
-  `~/workspace/fullpod/engine/mage-bench` (make it relative to the repo, or
+  the dev box's engine checkout (make it relative to the repo, or
   env), `FULLPOD_MAVEN_BIN`.
 - `compute_classpath` must not need Maven at runtime: if
   `$FULLPOD_HOME/classpath/<module>.deps.txt` (or a file shipped in the
   image) exists, use it; only shell out to Maven when it doesn't.
 - The Anthropic key comes from the environment (`ANTHROPIC_API_KEY` via
   `fly secrets`); the `.env` in `MAGE_ROOT` remains a dev convenience.
-- JVM heaps from env; pool sizes already are (`FULLPOD_WARM_AI_BRIDGES`).
+- JVM heap from env (`FULLPOD_JVM_HEAP_SEAT`).
 
 Processes / lifecycle:
 - Signals: uvicorn turns SIGINT/SIGTERM into the lifespan shutdown, which
   already aborts games and `killpg`s the JVM process groups. Needs
   `kill_timeout = 60` in `fly.toml` and a bounded shutdown (today it waits
   for every abort).
-- Startup sweep of orphaned `ObserverMain` / `BridgeClient` /
-  `magebench.pilot` processes from a crashed previous server (also in the
-  lifecycle task) — in a container this is moot after a restart but real
-  after a uvicorn reload.
-- Xvfb stays (the observer is a Swing client). One shared display per
-  server, already the case.
+- Startup sweep of orphaned engine JVMs from a crashed previous server
+  (also in the lifecycle task) — in a container this is moot after a
+  restart but real after a uvicorn reload.
 
 Observability:
-- `GET /healthz` → 200 only when the engine port answers and the warm pool
-  has ≥1 observer + ≥1 human bridge ready; `GET /api/status` (public) →
-  `{engine: "ready"|"warming"|"down", games_running, pool_ready}` for the
-  lobby banner and for Fly's `[checks]`.
+- `GET /healthz` → liveness (200 unless the engine is down); `GET
+  /api/status` (public) → `{engine: "ready"|"warming"|"down",
+  games_running, version}` for the lobby banner and for Fly's `[checks]`.
 - Logs: uvicorn to stdout (Fly captures); per-game logs stay on the volume
   under the game dir; a one-line structured `game.created` /
   `game.finished` / `usage` summary also to stdout for `fly logs`.
@@ -221,7 +216,7 @@ Security (needed before any public URL):
 (`fullpod-dev`). `make deploy` (= `./deploy.sh dev`) is the whole routine:
 preflight (`fly auth whoami`, dirty-tree warning), `fly deploy -c fly.dev.toml
 --remote-only --ha=false`, then poll `/healthz` until 200. `make deploy-prod`
-asks first. The Dockerfile reads `engine/mage-bench.pin` from the build
+asks first. The Dockerfile reads `engine/mage.pin` from the build
 context, so a bare `fly deploy` ships the pinned engine too. Same machine
 shape, volume and checks — the only differences are `app`,
 `FULLPOD_PUBLIC_URL` (magic links are built from it, so it must track the app
@@ -242,7 +237,7 @@ deploy only redoes what actually moved. Fastest-changing input goes last:
 | `web/**` (most deploys) | the `web` stage + one small `COPY` |
 | `server/src/**` | server venv (project only), prewarm, the three seeds |
 | `server/uv.lock` | + the dependency install |
-| `engine/mage-bench.pin` | + the Maven build and the engine tree |
+| `engine/mage.pin` | + the Maven build and the engine tree |
 | `ORACLE_REFRESH` | the bulk download, then the card index below it (an axis of its own, not a superset of the rows above) |
 
 The bug this replaced: `COPY --from=web /w/dist` sat *above* the prewarm and
@@ -330,7 +325,7 @@ the same shape later.
   uses, so the two cannot drift. It polls `/healthz` and fails the job if
   the box never comes back (§5b).
 - Preflight: the engine pin must be an ancestor of `fullpod` on the fork
-  (`gh api repos/narfman0/mage-bench/compare/fullpod...<pin>`, accepting
+  (`gh api repos/narfman0/mage/compare/fullpod...<pin>`, accepting
   `identical`/`behind`). The Dockerfile clones the fork at that pin, so an
   unpushed pin is lost work (CLAUDE.md) — better to fail in seconds than
   after ten minutes of remote build.
@@ -366,7 +361,7 @@ promotion checkable from outside: `curl -s https://fullpod-dev.fly.dev/api/statu
 Staleness), so "how old is the card index on the box" is the same call.
 
 The first stamped deploy answered `engine_pin: "unknown"`: the final image
-copied the slim engine checkout (no `.git`) but never `engine/mage-bench.pin`,
+copied the slim engine checkout (no `.git`) but never the pin file,
 so every game recorded on Fly since the pin existed carried `unknown` — the
 value a resume compares against. The pin is now copied next to the checkout.
 Exactly the class of drift the stamp is for.
@@ -380,7 +375,7 @@ on the box (Account sheet) and stored as a repo secret — then prints
 `/api/status.version`. The smoke is a CPU game (no LLM seat, free) played to
 turn 3 over the websocket with the token, aborted afterwards; it shows in
 the owner's History as a "Smoke" game. It covers what health can't: the
-engine booting in the container, a bridge joining, decisions flowing. A
+engine booting in the container, a game created, decisions flowing. A
 failing smoke fails the job but the deploy has already happened — the
 signal is "don't trust this box", not a rollback. `setup-flyctl` is pinned
 (`@1.6`), the last moving action in the repo.

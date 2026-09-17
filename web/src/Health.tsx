@@ -49,9 +49,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
 
   if (!health) return <p className="muted">{error ?? "Loading health…"}</p>;
   const eng = health.engine;
-  const pool = eng.pool;
   const gb = (n: number | null) => (n === null ? "—" : `${(n / (1 << 30)).toFixed(1)} GB`);
-  const ago = (t: number | null | undefined) => (t ? `${fmtAge(Date.now() / 1000 - t)} ago` : "never");
 
   return (
     <>
@@ -81,16 +79,8 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
             {eng.pid ? `pid ${eng.pid} · ` : ""}
             {eng.uptime_s != null ? `up ${fmtAge(eng.uptime_s)}` : "not running"}
             {eng.restarts ? ` · restarted ${eng.restarts}×` : ""}
-            {eng.heap ? ` · heap ${eng.heap.server}/${eng.heap.observer}/${eng.heap.bridge}` : ""}
-          </div>
-        </div>
-        <div className={`health-card ${health.pool_starved ? "warn" : pool?.ready ? "good" : ""}`}>
-          <div className="health-k">Warm pool</div>
-          <div className="health-v">{pool ? `${pool.observers} obs · ${pool.bridges} you · ${pool.ai_bridges} ai` : "—"}</div>
-          <div className="recent-meta muted">
-            {pool
-              ? `${pool.spawning} spawning · last spawn ${ago(pool.last_spawn)} · ${pool.cold_spawns} cold start${pool.cold_spawns === 1 ? "" : "s"}${pool.spawn_failures ? ` · ${pool.spawn_failures} failed` : ""}`
-              : "no pool"}
+            {eng.heap?.seat ? ` · heap ${eng.heap.seat}` : ""}
+            {eng.pin ? ` · engine ${eng.pin.slice(0, 10)}` : ""}
           </div>
         </div>
         <div className={`health-card ${health.disk.low ? "bad" : "good"}`}>

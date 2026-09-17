@@ -29,20 +29,9 @@ hints and the H2 bump are upstreamable.
 
 ## Mage.Player.Seat
 
-| class | role |
-|---|---|
-| `SeatPlayer extends HumanPlayer` | the seat: everything HumanPlayer does, plus `playManaHandling` taps the obvious source itself (a plain tap-for-mana ability covering a coloured pip still owed, else generic; fixed colours before any-colour; never anything with a real cost), asks only when nothing obvious pays, cancels with a message when nothing can. Floating mana is spent first. |
-| `DecisionRenderer` | `PlayerQueryEvent` + live `GameView` → the decision JSON (`action_type`, `response_type`, `choices` with `index`/`id`/`name`, `combat_phase`, `already_attacking`, `incoming_attackers`, `can_block`, `yes_text`/`no_text`, piles, amounts, board/stack/combat/context). All 15 query kinds. |
-| `Views` | board, stack, combat and target rendering; short ids from the game's own `ShortIdRegistry`. |
-| `GameHost` | one game: created as the engine's tests do it (no table, no room, no remoting); a `PlayerQueryEvent` listener (GameController's job minus the network); answers via `setResponse*` from a non-game thread; batch attackers/blockers answered across the engine's re-asks; decisions recorded to `server_game_events.jsonl` by the collectors; `replay_from` + `hold_through_seq` for resume (the engine's feeder answers the record). API: `awaitDecision`, `chooseAction`, `state`, `rollback`, `concede`, `end`. |
-| `SeatHost` | the service: newline-JSON over a loopback socket, many games per JVM, requests handled concurrently. `create_game`, `next_decision`, `choose_action` (`choice` index / short id / yes / no, `attackers`, `blockers`, `amount`, `amounts`, `pile`, `text`), `state`, `rollback`, `concede`, `set` (`offer_mana_sources`, `auto_pay`), `end_game`, `ping`. Prints `SEATHOST_PORT=<n>` when ready; `--scan-only` builds the card DB and exits (image builds). |
-
-Harness (`mvn test -pl Mage.Player.Seat`): a scripted seat vs
-`ComputerPlayer7` with bears and with two real commander precons (lands, a
-creature cast with **no mana prompt reaching the seat**, an all-attack
-confirmed across the engine's re-ask, commanders in the command zone, the
-record on disk), undo from turn 3, the socket round trip. Goldens against
-the product's fixtures are still to come.
+Our module: the engine as a local service. What it is and how the pieces
+fit — `SeatHost`, `GameHost`, `SeatPlayer`, `DecisionRenderer`, `Views`,
+the record, the harness — is `engine.md`.
 
 ## Building
 

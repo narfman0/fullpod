@@ -1,5 +1,10 @@
 # Hosting options: Fly auto-stop behaviour, practical monthly cost, GCP alternatives (2026-09-15)
 
+> Written against the previous engine (a JVM pool + Xvfb, ~2 GB idle).
+> The workload today is one JVM, 0.9 GB idle, 20 s cold wake
+> (`engine.md`, `deploy-fly.md` §1); the cost model and the Fly behaviour
+> below still apply, the sizes are smaller.
+
 Follow-up to `deploy-fly.md`. Answers three questions: how often Fly would
 actually stop the machine, what a friends-group month really costs, and
 what the GCP-native version (App Engine / Cloud Run + Cloud SQL Postgres)

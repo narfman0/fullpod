@@ -1,12 +1,4 @@
-# App health — design (as built, 2026-09-15)
-
-> **2026-09-16, one-JVM engine:** there is no warm pool, no observer or
-> bridge logs and no pilot `_llm.jsonl` any more. The engine card shows the
-> one JVM (pid, port, uptime, restarts, heap); the pilots' calls, errors,
-> invalid answers and autopilot state come from the driver
-> (`XMageGame.health()`); the engine's own log is `engine/seat-host.log`.
-> Pool alerts are moot. The text below is kept for the parts that still
-> hold (reports, the queue, digests, restarts).
+# App health — design (as built, 2026-09-17)
 
 For the testing days: from a phone, in under 30 seconds, is the box
 healthy, what is running, is anything stuck — and for every game that went
@@ -17,8 +9,7 @@ on the board and in History.
 
 Nothing here is a new source of truth. Everything is computed from what
 already existed: the in-memory games, the persisted event streams, the
-pilots' `<user>_llm.jsonl` logs, the usage ledger, the warm pool's own
-counters.
+drivers' pilot counters, the usage ledger, the engine process.
 
 ## Structured server log
 
@@ -43,20 +34,14 @@ Events emitted (grep `"event":`):
 | `game.error` (WARN) | every `error` event | game_id, seat, message |
 | `game.crashed` (ERROR) | driver exception | game_id, error + traceback |
 | `game.stuck` (ERROR) | ops loop | game_id, quiet_s |
-| `pool.spawned` / `pool.take` / `pool.starved` (WARN) | warm pool | kind, user, seconds, cold_spawns |
-| `pilot.llm_error` (WARN) | pilot log tail | game_id, seat, n, error_type, message |
-| `process.log` (WARN) | per-game tee | game_id, file, line |
+| `pilot.llm_error` / `pilot.invalid` / `pilot.rejected` (WARN) | `pilot.py` | game_id, seat, n, message / option |
 | `engine.ready` / `engine.exited` (ERROR) / `engine.restarted` / `engine.games_aborted` | engine + watchdog | pid, port, returncode, restarts |
 | `budget.refused` (WARN) | `_check_budget` | scope, user |
 | `report.filed` (WARN) | `POST /api/reports` | game_id, user, report_id, note |
 | `digest.sent` | ops loop | date, sender |
 
-The **process-log tee** (`XMageGame._tee_process_logs`) tails each game's
-`observer.log`, `human-bridge.log`, `ai-pilot-*.log` and `*_bridge.log`
-every 5 s and forwards lines matching `ERROR|Exception|Traceback|FATAL`,
-minus known JVM noise (native-access nags, missing sound files, JavaFX
-module warnings, "Ping failed"), capped at 20 lines per file per game
-(`process.log.muted` marks the cap). The files stay on disk untouched.
+The engine's own log is `$FULLPOD_HOME/engine/seat-host.log` (the JVM's
+stdout and stderr); each game's record is in its game dir.
 
 `oplog.recent` keeps the last 50 WARN+ records in memory for the health
 page; `errors_10m` counts them.
@@ -65,19 +50,15 @@ page; `errors_10m` counts them.
 
 `health.health()`:
 
-- **engine**: `_status()`'s state plus `XMageServer.info()` — pid,
+- **engine**: `_status()`'s state plus `SeatEngine.info()` — pid,
   returncode, port, started_at, uptime, `restarts` (boots after the first),
-  the heap flags, and the pool: alive observers / human bridges / AI
-  bridges, spawns in flight, last spawn, `cold_spawns` + `last_cold_spawn`,
-  spawn failures, ready.
-- **pool_starved**: a cold spawn in the last 15 minutes (a game found the
-  pool empty and paid the JVM boot itself).
+  the heap ceiling, the engine pin.
 - **disk**: `shutil.disk_usage` of the games dir; `low` under 1 GB.
 - **games**: one row per game the registry holds (`game_row`): seat
   labels, which human seats have a socket, turn (last "— Turn N" message),
   age, last-event age, `waiting_on` (seats with a pending decision),
   `errors`, `usd` (ledger), pilot counters from the driver
-  (`XMageGame.health()`: LLM calls / errors / gave-up per pilot seat, CPU
+  (`XMageGame.health()`: LLM calls / errors / invalid answers / gave-up per pilot seat, CPU
   seats), and `stuck`.
 - **recent_errors** / **errors_10m**: the ring buffer.
 - plus `alerts` (below), the usage summary, and the last paste-sender
@@ -119,13 +100,11 @@ per-file cache makes this cheap) and the pilots' logs
 `_ops_loop` runs every `FULLPOD_OPS_INTERVAL_S` (5 s) for the life of the
 app, each step guarded so one failure can't stop the others:
 
-1. **Engine watchdog**: `XMageServer.exited` (started once, JVM gone) →
+1. **Engine watchdog**: `SeatEngine.exited` (started once, JVM gone) →
    `engine.exited`, every running game is aborted with "The game engine
-   crashed — it is being restarted; start a new game" (their observers
-   and bridges were logged in to the dead server), the old warm pool is
-   stopped, `server.start()` again (`restarts` += 1, a new pool), with
-   exponential backoff on failure (10 s · 2ⁿ, capped at 5 min). Verified
-   by `kill -9` on the JVM: abort + restart + pool refill in ~10 s.
+   crashed — it is being restarted; start a new game" (their players
+   lived in the dead JVM), `server.start()` again (`restarts` += 1), with
+   exponential backoff on failure (10 s · 2ⁿ, capped at 5 min).
 2. **Stuck detector** (above).
 3. **Daily digest**: after `FULLPOD_DIGEST_HOUR` UTC (default 8; empty
    disables), once per date (recorded in the document store, so restarts
@@ -245,8 +224,8 @@ and events are untrusted input, never touch `main`).
 
 ## Health panel (`Health.tsx`)
 
-Top of Admin. Alerts → four cards (engine, warm pool, disk, server errors +
-today's spend and cache rate) → running games table (● connected / ○
+Top of Admin. Alerts → cards (engine, disk, server errors + today's
+spend and cache rate) → running games table (● connected / ○
 absent human seats, turn, age, quiet, waiting on, pilots, errors, $; stuck
 rows in red) → last 14 days table + per-model row → games that went wrong
 with Replay → problem reports → recent server errors (collapsed) → last

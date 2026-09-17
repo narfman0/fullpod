@@ -6,7 +6,7 @@ import { ManaText } from "./ManaText";
 import type { BoardCard, BoardPlayer, CommanderCard, GameEvent } from "./types";
 import { useLongPress } from "./useLongPress";
 
-// Board card images: we only have names from the bridge, so map name -> image
+// Board card images: we only have names from the engine, so map name -> image
 // via the card cache the game view maintains (fetched lazily as names appear).
 export type ImageLookup = (name: string) => string | undefined;
 
@@ -15,7 +15,7 @@ export type ImageLookup = (name: string) => string | undefined;
 export interface CardLookups {
   /** printed oracle text by name, to derive granted keywords from the delta */
   oracle?: (name: string) => string | undefined;
-  /** board card by bridge stable id (attachments name their host and back) */
+  /** board card by engine short id (attachments name their host and back) */
   byId?: (id: string) => BoardCard | undefined;
 }
 
@@ -185,7 +185,7 @@ const ROW_ORDER: BoardRow[] = ["creatures", "other", "lands"];
 /** Split a battlefield into rows (empty rows dropped) and tuck attachments
  *  behind their host. `mirrored` flips the order for a seat across the table
  *  (their lands nearest them, their creatures nearest you — how paper boards
- *  face each other). Order within a row is the bridge's (name-stable), so
+ *  face each other). Order within a row is the engine's (name-stable), so
  *  cards don't shuffle under a tap when the board updates. */
 export function layoutBattlefield(cards: BoardCard[], mirrored: boolean): { rows: BoardCard[][]; tucked: Map<string, BoardCard[]> } {
   const ids = new Set(cards.map((c) => c.id));
@@ -248,8 +248,8 @@ const ZONE_TITLE: Record<ZoneKey, string> = { graveyard: "Graveyard", exile: "Ex
  * One closed zone as a compact pile: a count you can read at a glance and tap
  * to open. Piles stay in place when empty so the zone has a fixed home.
  *
- * The face is decorative. The bridge sorts these zones by card name, not by
- * zone order (`BridgeGameStateBuilder`), so there is no "top of your
+ * The face is decorative. The engine sorts these zones by card name, not by
+ * zone order (`Views.players`), so there is no "top of your
  * graveyard" to show and we must not imply one.
  */
 function ZonePile({

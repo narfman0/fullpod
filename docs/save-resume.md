@@ -1,13 +1,20 @@
 # Save / resume a game in progress — investigation (2026-09-15)
 
-> **2026-09-16, one-JVM engine:** the mechanism is unchanged — a record is
-> the seed + the decisions, the engine's replay feeder answers them — but
-> the plumbing below that names bridges and the observer is now
-> `create_game {replay_from, hold_through_seq}` on the seat host: the
-> feeder (in the engine) answers every question with a seq at or below the
-> hold, no seat sees one, `replay_status.json` is written in the game dir
-> as before. Proven: a game paused at turn 3 resumed (29 decisions
-> replayed) and played on with no errors.
+## As built (2026-09-17)
+
+A record is the seed plus every decision with its response
+(`server_game_events.jsonl`, written by the engine's collector). Pause
+keeps it; resume creates a new game on the engine with the same seed and
+decklists and `replay_from` + `hold_through_seq`, and the engine's
+`ReplayFeederCollector` answers the recorded decisions itself while no
+seat sees a question at or below the hold; `replay_status.json` reports
+progress and any divergence, which pauses the game read-only with the
+reason. Proven on the one-JVM engine: a game paused at turn 3 resumed
+with 29 decisions replayed and played on with no errors. CPU seats are
+not resumable (their moves are engine-internal and unrecorded); the
+engine pin recorded on `game.created` must match. The rest of this file
+is the investigation and the phases that got here, on the previous
+engine's plumbing (bridges, an observer) — the mechanism is the same.
 
 Question: can a Full Pod game be put down and picked up later (or survive a
 server restart)?

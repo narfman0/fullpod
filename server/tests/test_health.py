@@ -266,7 +266,6 @@ def test_alerts():
         "engine": {"state": "ready", "restarts": 0},
         "games": [],
         "stuck_seconds": 300,
-        "pool_starved": False,
         "disk": {"free_bytes": 50 << 30, "low": False},
     }
     assert h.alerts(base, {}) == []
@@ -274,7 +273,6 @@ def test_alerts():
         **base,
         "engine": {"state": "down", "restarts": 2},
         "games": [{"stuck": True}],
-        "pool_starved": True,
         "disk": {"free_bytes": 1 << 29, "low": True},
     }
     keys = [
@@ -290,7 +288,7 @@ def test_alerts():
             },
         )
     ]
-    assert keys == ["engine_down", "engine_restarted", "stuck", "pool_starved", "disk_low", "cache", "budget"]
+    assert keys == ["engine_down", "engine_restarted", "stuck", "disk_low", "cache", "budget"]
     assert [a["key"] for a in h.alerts(base, {"over_budget": True})] == ["budget"]
 
 

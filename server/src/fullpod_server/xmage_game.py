@@ -6,8 +6,8 @@ drives every human seat (`next_decision` / `choose_action`, routed to the
 browser through the DecisionRouter) and every LLM seat (`pilot.py`), and
 tails the engine's own record (`server_game_events.jsonl`, written in the
 game dir by the engine's collector) into the event stream. The decision
-JSON is what mage-bench's bridge published, translated by
-`bridge_protocol.py`; the client sees only the event stream.
+JSON (docs/engine.md) is translated by `bridge_protocol.py`; the client
+sees only the event stream.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ class AISeat:
     dck: Path
     label: str
     prompt_path: Path | None = None
-    cpu: bool = False  # XMage's built-in AI: no LLM pilot, no gameplan, no bridge
+    cpu: bool = False  # XMage's built-in AI: no LLM pilot, no gameplan, no spend
     llm_errors: int = 0  # from the pilot's log tail (health page)
     llm_calls: int = 0
     llm_invalid: int = 0  # answers the engine or the option list rejected (in-house pilot)
@@ -83,7 +83,7 @@ class AISeat:
 @dataclass
 class HumanSeat:
     seat: str  # stream seat id: "You" for the host, "P2".. for guests at a table
-    user: str  # engine username (the bridge's login)
+    user: str  # engine username (the seat's name in the engine)
     dck: Path
     label: str
     person: str | None = None  # who sits here (account or anon client id)

@@ -1,7 +1,8 @@
-"""Pure translation between bridge ActionResults and human-facing decisions.
+"""Pure translation between the engine's decision results and human-facing decisions.
 
-The bridge returns a pending decision as an ActionResult (message,
-response_type, choices, combat info, ...). These functions turn that into
+The engine (docs/engine.md) returns a pending decision as a result (message,
+response_type, choices, combat info, ...) — the shape mage-bench's bridge
+once published, kept because pilots, replays and fixtures speak it. These functions turn that into
 DecisionOptions for the browser, and a chosen option id back into
 choose_action arguments. Pure functions — unit tested without any JVM.
 

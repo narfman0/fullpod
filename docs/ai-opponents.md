@@ -1,8 +1,8 @@
-# AI opponents — design (as built, 2026-09-15)
+# AI opponents — design (as built, 2026-09-17)
 
 How an AI seat gets a deck, a plan, a name and a brain. Server code:
 `deck_gen.py`, `gameplan.py`, `precons.py`, `game_config.py`, the driver in
-`xmage_game.py`; the pilot itself lives in the mage-bench fork.
+`xmage_game.py`; the pilot is `pilot.py`.
 
 ## Principles
 
@@ -20,15 +20,16 @@ How an AI seat gets a deck, a plan, a name and a brain. Server code:
 
 The New game wizard (and table host controls) pick a pilot per AI seat:
 
-- **LLM** — a mage-bench pilot (Haiku) with the deck's gameplan in its
-  cached system prompt. Since 2026-09-16 the pilot is `pilot.py` in this
-  server (docs/rearch.md §12): the seat is a `SeatPlayer` in the engine and
-  the model picks among `options_for(result)` — the same list a person is
-  shown — with routine windows passed without a call, one reprompt on an
-  illegal answer, then the safe default. Before that it attached to a pre-warmed bridge JVM (see
-  `game-runtime.md`).
-- **XMage AI (free)** — the observer seats a `type: "cpu"` player with the
-  chosen deck: no gameplan, pilot, bridge or ledger entry. API:
+- **LLM** — `pilot.py` (Haiku) with the deck's gameplan in its cached
+  system prompt: the seat is a `SeatPlayer` in the engine and the model
+  picks among `options_for(result)` — the same list a person is shown —
+  with routine windows passed without a call (empty windows, Arena-style
+  stops, mulligans by land count, the starting player, trigger order),
+  one reprompt on an illegal answer, then the safe default; errors and a
+  reached budget put the seat on autopilot, loudly. Its reasons stream as
+  `ai.thought`; usage goes to the ledger per call.
+- **XMage AI (free)** — a `ComputerPlayer7` seat in the engine with the
+  chosen deck: no gameplan, pilot or ledger entry. API:
   `opponents[].cpu: true`, and it is the default for any seat that doesn't
   say otherwise (LLM pilots are opt-in per seat); lobby "Free practice" =
   random precon vs a CPU seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side

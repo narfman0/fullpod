@@ -290,7 +290,7 @@ def to_dck(deck: Deck, index: CardIndex) -> str:
     def dck_line(name: str, count: int, prefix: str = "", chosen: DeckCard | None = None) -> str:
         # XMage's .dck parser REQUIRES the "COUNT [SET:NUM] Name" bracket form
         # (plain "COUNT Name" is rejected). Use the chosen printing when there
-        # is one (the bridge falls back by name if the engine lacks it), else
+        # is one (the engine falls back by name if it lacks the printing), else
         # the index's default printing. The name is always the index's — a deck
         # saved before canonicalization can still hold a flavor name, which the
         # engine would reject.

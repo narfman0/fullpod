@@ -13,8 +13,8 @@ validation numbers. Code: `usage.py`, budgets in `auth.py` / `deps.py` (`check_b
    (`phase0-metrics.md`); a short 1v1 ≈ $0.06 (29 Haiku calls, ~95% hits).
 3. Smart stops and server-side auto-pass of empty priority windows: fewer
    decisions reach any pilot.
-4. Warm-pool reuse of bridge JVMs (compute, not tokens, but it is what
-   makes "one game = one machine-minute" true).
+4. One engine JVM for every game (compute, not tokens: a game costs tens
+   of MB and starts in under a second).
 5. Free plan = XMage's own AI: $0 per game.
 
 ## Ledger
@@ -22,9 +22,8 @@ validation numbers. Code: `usage.py`, budgets in `auth.py` / `deps.py` (`check_b
 Every LLM call appends to the usage ledger (`usage.jsonl` / the SQLite
 store): kind (pilot / gameplan / draft), model, tokens (input, cache read,
 cache write, output), a USD estimate at Anthropic first-party rates
-(cache read 0.1×, write 1.25×), user, `game_id`, seat. Pilot usage comes
-from the pilot's llm log tail (cache writes aren't broken out there, so
-they're priced as input — a slight over-estimate). AI seats' spend is
+(cache read 0.1×, write 1.25×), user, `game_id`, seat. Pilot usage is
+recorded per call by `pilot.py` (cache reads and writes broken out). AI seats' spend is
 charged to the human who started the game.
 
 `GET /api/usage`: today / month / total, by kind, by user, plus a rolling
@@ -43,9 +42,9 @@ shows "today $x.xx", turns amber at 80% of budget.
 
 ## Compute
 
-One machine runs uvicorn + the engine JVM + the warm pool + per-game
-processes; size it from the pool config (observer ~1.5 GB heap, bridges
-~0.5 GB each, pilots) rather than CPU. Fly auto-stop makes an idle box
+One machine runs uvicorn + the one engine JVM; size it from the JVM's
+heap ceiling (`FULLPOD_JVM_HEAP_SEAT`, 3 GB on the 8 GB dev box) rather
+than CPU. Fly auto-stop makes an idle box
 ~$0; an always-on 4–8 GB shared-cpu machine is ~$22–43/month
 (`deploy-fly.md`, `hosting-options.md`). Card images and mana symbols are
 Scryfall hotlinks (no bandwidth cost to us); the client is ~160 kB.

@@ -43,8 +43,6 @@ Design records for what is built: `docs/README.md`. Open work only: `TODO.md`
   fresh clone. No product code inside it. Refresh = rebase onto the next
   upstream tag: `docs/engine-refresh.md`. Build it into its own Maven repo
   (`~/.m2-fullpod-engine`, `FULLPOD_SEAT_M2`; `make engine` does).
-- `engine/mage-bench` (gitignored, may still exist on a dev box) is the
-  previous engine — five JVMs per game. Nothing reads it any more.
 - Java: system JDK 25 (`java-25-openjdk-devel`) works — the project compiles
   with `--release 21`. Maven is project-local at `tools/maven/bin` (installed
   by `make engine`; add to PATH for manual mvn). Build the engine with

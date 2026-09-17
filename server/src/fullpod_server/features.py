@@ -5,8 +5,8 @@ LLM opponents are on exactly when an Anthropic key is configured — there is
 no separate switch. `ANTHROPIC_API_KEY` in the environment wins (set it to
 "" to force LLM features off even on a dev box); otherwise the dev
 convenience file `.env` at the repo root is consulted. Without a key every
-opponent seat is XMage's built-in AI, deck generation is disabled, no warm
-AI bridges are spawned and there are no budget checks. The client learns
+opponent seat is XMage's built-in AI, deck generation is disabled and
+there are no budget checks. The client learns
 this from GET /api/status and hides the LLM controls.
 """
 

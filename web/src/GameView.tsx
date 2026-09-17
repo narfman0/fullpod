@@ -198,10 +198,10 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
     return null;
   }, [events, seat]);
   // The stack, top first (older games recorded bare names — render those name-only).
-  // The newest board.state for this seat, with what the bridge sent along
+  // The newest board.state for this seat, with what the engine sent along
   // with it: zone moves since the previous board (motion), the stack and
-  // combat (visible between this seat's own stops now that boards are
-  // continuous — server: XMageGame._tail_bridge_state).
+  // combat (every decision the engine asks carries a board, so these are
+  // visible between this seat's own stops).
   const lastBoardEvent = useMemo(() => {
     for (let i = events.length - 1; i >= 0; i--) if (events[i].type === "board.state" && (events[i].seat ?? seat) === seat) return events[i];
     return null;
@@ -310,7 +310,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   const imageFor = useCallback((name: string) => chosenArt.get(name) ?? cards.get(name)?.image, [cards, chosenArt]);
 
   // ---- board legibility wiring ----
-  // Board cards by bridge id (attachment names) and by log uid (log mentions).
+  // Board cards by engine short id (attachment names) and by log uid (log mentions).
   const byId = useMemo(() => {
     const m = new Map<string, BoardCard>();
     for (const p of board ?? [])

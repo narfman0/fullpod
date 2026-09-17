@@ -15,6 +15,3 @@ make engine            # clone @ mage.pin + build (engine/setup-engine.sh)
 make server            # the app starts the engine JVM itself
 cd engine/mage/Mage.Player.Seat && mvn -Dmaven.repo.local=$HOME/.m2-fullpod-engine/repository test   # the harness
 ```
-
-`configs/` holds the XMage server config the previous (mage-bench) engine
-used; kept for reference until the docs that cite it are gone.

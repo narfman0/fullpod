@@ -58,7 +58,7 @@ def FIRST(req: dict, _events: list[dict]) -> str:
 
 def PLAY_LANDS(req: dict, events: list[dict]) -> str:
     """Play a land when a priority window offers one, otherwise PASS — enough
-    to see the bridge accept an action every turn (what `make smoke` uses)."""
+    to see the engine accept an action every turn (what `make smoke` uses)."""
     if req.get("kind") == "priority":
         for o in req["options"]:
             if (o.get("ref") or {}).get("kind") == "land":

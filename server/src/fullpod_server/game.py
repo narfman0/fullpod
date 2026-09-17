@@ -304,8 +304,8 @@ class GameRegistry:
         # Every human seat comes back (docs/save-resume.md phase 5): the
         # guests' decklists are in the game dir (guest<N>.dck, written at
         # creation), their names and people in game.created. Seat order is
-        # what it was, so the bridges are acquired in the same order and the
-        # engine's name-order mapping lands each record on the same seat.
+        # what it was, so the engine's name-order mapping lands each record
+        # on the same seat.
         guests = []
         for seat in created.get("human_seats") or ["You"]:
             if seat == "You":

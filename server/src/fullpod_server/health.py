@@ -4,7 +4,7 @@ from what already exists (the in-memory games, the persisted event streams,
 the pilots' logs, the usage ledger). Nothing here is a new source of truth.
 
 Three views, all owner-only in `app.py`:
-  - `health()`      — now: engine JVM, warm pool, disk, every running game
+  - `health()`      — now: engine JVM, disk, every running game
                       (turn, ages, who it waits on, pilot errors, $), the
                       last server errors. A game is **stuck** when it has
                       been quiet for `FULLPOD_STUCK_S` while nobody human is
@@ -39,7 +39,6 @@ def stuck_seconds() -> float:
     return float(os.environ.get("FULLPOD_STUCK_S", "300"))
 
 
-STARVED_WINDOW_S = 15 * 60
 SLOW_TTFD_S = 20.0
 DISK_LOW_BYTES = 1 << 30
 
@@ -120,12 +119,9 @@ def health(
         disk = {"free_bytes": du.free, "total_bytes": du.total, "low": du.free < DISK_LOW_BYTES}
     except OSError:
         disk = {"free_bytes": None, "total_bytes": None, "low": False}
-    pool = (engine_info or {}).get("pool") or None
-    starved = bool(pool and pool.get("last_cold_spawn") and now - pool["last_cold_spawn"] < STARVED_WINDOW_S)
     return {
         "ts": now,
         "engine": {"state": engine_state, **(engine_info or {})},
-        "pool_starved": starved,
         "disk": disk,
         "games": games,
         "stuck_seconds": stuck_seconds(),
@@ -409,14 +405,6 @@ def alerts(h: dict, usage: dict) -> list[dict]:
                 "key": "stuck",
                 "level": "error",
                 "text": f"{len(stuck)} game{'s' if len(stuck) > 1 else ''} stuck (quiet for over {int(h['stuck_seconds'] // 60)} min)",
-            }
-        )
-    if h.get("pool_starved"):
-        out.append(
-            {
-                "key": "pool_starved",
-                "level": "warn",
-                "text": "The warm pool ran dry — a game had to cold-start its engine processes",
             }
         )
     if h["disk"].get("low"):

@@ -2,7 +2,7 @@ import type { BoardPlayer } from "./types";
 
 /**
  * Board motion, driven by events: a `board.state` carries `moves` (cards that
- * changed zone since the last board, diffed by the bridge), and this module
+ * changed zone since the last board), and this module
  * renders each as a ghost of the card flying from where it was to where it
  * is. Nothing here reads or diffs board state — it only needs the DOM before
  * and after React applied the new board.

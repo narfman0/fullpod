@@ -106,44 +106,32 @@ Where: `GameView.tsx` option panel + `Board.tsx` card marks (`onClick` →
 "Decisions" gets the rule. Check with the Playwright recipe (hover on
 desktop viewport; touch long-press via `page.touchscreen`/pointer events).
 
-## Docs: describe the system as it is; retire the rearch narrative and mage-bench
+## Investigate: a multi-agent-friendly repo
 
-Asked 2026-09-17 (user). The docs grew by accretion through the
-re-architecture: `rearch.md` is a 13-section investigation-plus-diary
-(options A/B/C, a spike, a module, a flip), and nine other docs still
-describe the previous engine (observer, bridges, warm pool, MCP, Xvfb)
-with a "since 2026-09-16" note pinned on top. A reader today should find
-one description of the engine that exists, with the history in one place.
+Asked 2026-09-17 (user): several agents (or people) working the TODO at
+once should not spend their time on merge conflicts. Investigate and
+write up (`docs/multi-agent.md`), then do the cheap parts:
 
-- **`docs/engine.md`** (new): the engine as built — one JVM, `SeatHost`
-  over a loopback socket, `SeatPlayer`/`DecisionRenderer`/`GameHost`, the
-  decision JSON, the record (`server_game_events.jsonl`), resume via the
-  feeder, undo, the pilot, the CI harness, the numbers (5 s boot, 0.9 GB,
-  0.1–0.4 s to first decision; Fly 20 s cold wake). Sections of
-  `rearch.md` §9–12 and `engine-fork.md` fold into it.
-- **`docs/rearch.md`** becomes the *decision record*: why (§1–2, the
-  measurements of the five-JVM stack), the options (§3–5), what was chosen
-  and what it bought (one table) — history, not a description of the
-  present. Drop the step-by-step diary and the interim "done" sections.
-- **Legacy references**: `game-runtime.md`, `save-resume.md`,
-  `multiplayer-pods.md`, `app-health.md`, `deploy-fly.md`, `board-ui.md`,
-  `server-layout.md`, `ai-opponents.md`, `phase0-metrics.md`,
-  `cost-and-usage.md`, `decks.md` — rewrite the parts that say bridge /
-  observer / warm pool / MCP / Xvfb / `xmage_launch` / mage-bench to say
-  what happens now, instead of the pinned notes; keep a one-line "before
-  2026-09-16 this was …" only where the history explains a design
-  decision. `bridge_protocol.py`'s docstring and `decision JSON … the
-  bridge published` phrasings in code comments: the JSON is ours now.
-- **mage-bench**: `engine/mage-bench/` stays gitignored and unread; the
-  `engine/configs/` server config it needed goes; the golden fixtures the
-  server tests replay (`tests/fixtures/*.jsonl`) keep working and get a
-  note on where they came from; `CLAUDE.md` drops the mage-bench bullet
-  once nothing cites it.
-- **`docs/README.md`** index and `README.md` architecture paragraph
-  re-read end to end for the current shape.
-
-Done when `grep -ri "mage-bench\|observer\|warm pool\|MCP" docs README.md CLAUDE.md`
-returns only history in `rearch.md` and `engine-fork.md`.
+- **Git worktrees** as the unit of parallel work: one worktree per task
+  (`git worktree add ../fullpod-<task> -b <task>`), the engine checkout
+  and `~/.m2-fullpod-engine` shared read-only, `FULLPOD_HOME` per
+  worktree so two servers don't share `~/.fullpod` (ports too: `PORT=`).
+  What `make server` / `make smoke` / the Playwright recipe need to be
+  worktree-aware.
+- **Steve Yegge's "beads"** (a persistent, structured issue/task store for
+  agents, replacing a monolithic TODO.md that every task edits): would a
+  per-task file under `todo/` or an issue tracker cut the one file every
+  branch conflicts on? `TODO.md` and `docs/*.md` are edited by every
+  change today; so is `docs/README.md`.
+- **Refactors that reduce conflict surface**: `xmage_game.py` (764 lines,
+  every engine change touches it), `GameView.tsx` (~900 lines, every UI
+  change), `app.css` (one file for every style), `types.ts`; split by
+  feature so two tasks rarely touch the same file. `bridge_protocol.py`
+  and `pilot.py` are already narrow.
+- **Guard rails**: `make check` in CI on every branch (already), the
+  engine pin as the one cross-repo coupling, a rule for who bumps it.
+- Weigh against the cost: a solo dev most days; keep what a second agent
+  would actually use.
 
 ## Upstream: which of our engine changes could be PRs to magefree/mage
 
