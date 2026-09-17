@@ -167,56 +167,31 @@ unbounded Opus spend out of a user-triggered path.
   win/loss record from History, to spot duds (already wanted above).
   Generation stays a CLI.
 
-## Investigate: re-architect away from mage-bench (engine as a library)
+## Re-architect: XMage in-process as our own `Player` (docs/rearch.md)
 
-Prompted 2026-09-16 (user): the engine seam today is mage-bench — a
-vendored XMage plus a bridge JVM per seat speaking MCP over HTTP, an
-observer JVM, and a Python server driving all of it through
-`get_action_choices` / `choose_action`. It works and it is the only thing
-that has ever been rules-correct here, but every gap in the product loop
-has been a gap in that seam: the auto-tapper, chooseUse labels, mana
-sources at priority, resume holds, the pin that wasn't in the image, four
-JVMs per game, ≈60 s cold boot on Fly, a 1 GB heap each. In scope for the
-investigation, from cheapest to most ambitious:
+Investigated 2026-09-16; the record with measurements is `docs/rearch.md`.
+Today one game is five JVMs (+1.05 GB per game, ~105 MB of it the engine)
+because XMage's only human `Player` is a network client, so mage-bench has
+to be an observer + a bridge per seat. The engine's real API is 18 blocking
+methods on `Player`; `Mage.Tests` already runs whole games in one JVM
+through a scripted one. Rust and a port are recorded there as not-now /
+not-on-current-evidence.
 
-- **XMage as a library the backend calls directly.** One JVM (or none —
-  see below) hosting the rules engine in-process: the server creates the
-  game, seats players whose `Player` implementations *are* the human
-  websocket and the LLM pilot, and every query the engine makes
-  (`chooseUse`, `choose`, `chooseTarget`, mana payment) is a typed call,
-  not a client callback parsed out of `GameClientMessage` options. The
-  bridge's projection layer (`BridgePublishedQueryBuilder`, ~1000 lines of
-  view-to-JSON) becomes the one place that renders a decision, shared by
-  the human client and the pilot prompt. Keeps XMage's card corpus
-  (~30k implementations — the reason not to port). Questions: does
-  `mage.server` come apart from `Mage.Server` (the JBoss remoting, tables,
-  chat), or is `GameImpl` + `PlayerImpl` usable headless; how the pilot
-  loop (`magebench.pilot`) is fed without MCP; what of mage-bench's
-  harness (goldens, blunder audit) is worth keeping as a dev tool.
-- **A Rust backend.** The Python server is I/O glue — processes, streams,
-  websockets, a document store — and the JVM is the cost. A Rust service
-  owning the game loop, the event stream and the API would cut startup
-  (no uvicorn + venv, no warm pool of bridge JVMs), binary size (one
-  static binary + the engine), and memory; the JVM would remain only for
-  the rules engine, called over a narrow in-process (JNI / GraalVM native
-  image) or local-socket boundary. Worth measuring before believing: what
-  fraction of the 60 s boot and the 4 GB RSS is the engine itself vs the
-  bridges and observer we could delete under the first option.
-- **Porting XMage** (the rules engine and cards) to Rust: in scope, not
-  high on the list — the card corpus is the moat and it is decades of
-  contributor-hours; a port would have to be generative (transpile the
-  card classes) and verified against the goldens, or start from a
-  different, data-driven card model. Only a real option if the first two
-  hit a wall in the engine's own design.
-
-Deliverable of the investigation: a `docs/rearch.md` with measurements
-(boot, RSS, per-game processes today vs the library route in a spike),
-the XMage API surface a headless host needs, what the golden harness
-would look like without mage-bench, and a recommendation with a phased
-path that keeps the product playable throughout (the engine seam is
-behind `xmage_game.py` and the bridge protocol; the client sees only the
-event stream). Not started; sits behind the code-health split of
-`app.py` / `xmage_game.py`, which is the same seam being made explicit.
+- [ ] **Spike** (fork, JUnit, no product change): a two-seat game via
+      `GameFactory` with one `ComputerPlayer7` and a `SeatPlayer` whose
+      answers are hard-coded, to turn 3, printing the projection JSON per
+      decision. The one step that can still say no.
+- [ ] `Mage.Player.Seat` module: lift `BridgePublishedQueryBuilder`'s
+      projection into a `PlayerImpl` subclass; local newline-JSON socket
+      with `create_game`/`end_game`, decisions, answers, board views, log.
+- [ ] `FULLPOD_ENGINE=seat` in `xmage_game.py`: same decision JSON so
+      `bridge_protocol.py` and the pilot are unchanged; run smoke/pod and
+      Playwright on both paths; goldens diff the decision streams.
+- [ ] Flip the default; delete observer, bridge JVMs, Xvfb, the warm pool;
+      new `deploy-fly.md` §1 table. Targets: idle ≤ 1.2 GB, per game
+      ≤ 200 MB, Fly cold wake ≤ 30 s, Play → first decision < 1 s.
+- [ ] Then: AppCDS/CRaC for the 5 s engine boot; revisit a Rust host only
+      once the seam is a socket protocol.
 
 ## Generic LLM provider (Anthropic first)
 

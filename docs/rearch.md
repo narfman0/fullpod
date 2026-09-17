@@ -1,0 +1,254 @@
+# Re-architecture: the engine as a library
+
+Investigation, 2026-09-16 (prompted by the user: "moving away from mage
+bench, probably via a library the backend uses directly with xmage; a Rust
+backend is in scope; even porting xmage is in scope though not high on the
+list"). Measurements are from this machine (local `make server`, JDK 25)
+and the Fly dev box (`deploy-fly.md` §1). The recommendation is at the end;
+nothing here is started.
+
+## 1. What runs today, measured
+
+One game in the browser is five JVMs and two Python processes:
+
+| process | what | idle RSS | with one game |
+|---|---|---|---|
+| `mage.server.Main` | the XMage server: rules engine, tables, JBoss remoting | 998 MB | 1,103 MB |
+| `ObserverMain` (warm) | a headless Swing client that creates the table and joins seats | 791 MB | 823 MB (consumed) + 762 MB (pool refill) |
+| `BridgeClient` × 3 (warm) | per-seat client speaking MCP to Python | 104 + 101 + 101 MB | 153 + 103 + 101 + 101 MB |
+| uvicorn + worker | the product server | 68 + 32 MB | 72 + 32 MB |
+| **total** | | **2.2 GB** | **3.25 GB** |
+
+So one game costs **+1.05 GB**, of which the engine's own game state is
+**~105 MB** (the server JVM's delta); the rest is an observer JVM whose
+only job is to click "create table" and "join". Fly measures the same
+shape: idle ~2.1 GB, +1.2 GB per game, and Xvfb because the observer is a
+`MageFrame` subclass (19 Swing/AWT files; `ObserverMain` skips the card
+scan but not the frame).
+
+Boot, local, warm disk:
+
+- uvicorn answers in 4 s; engine + warm pool ready in **14 s**.
+- Inside that, the server JVM takes **5.2 s** from `Starting MAGE SERVER`
+  to `listening`: 1.4 s class-loading, **2.5 s "Loading cards"** (the
+  32,122 card classes into the H2 card DB, 41 MB), 1.3 s user-stats DB.
+- The remaining ~9 s is the observer's Swing client and three bridge JVMs
+  booting in parallel and logging in.
+- Fly: ~60 s cold wake (container 20 s + the above on a slower disk), then
+  ~7 s from "Play" to the first decision (table create, three logins, seat
+  join, mulligan).
+
+Code we carry (lines, excluding card implementations):
+
+| part | size | fate under option A |
+|---|---|---|
+| `Mage/` rules engine | 278,888 lines / 3,738 files | keep as is |
+| `Mage.Sets/` cards | 32,122 classes (jar 62 MB) | keep as is — the moat |
+| `Mage.Server/` | 14,157 | keep `PlayerFactory`, config, card loading; drop remoting, chat, tables, users |
+| `Mage.Client.Bridge/` | 13,371 | ~1,000 (the query projection) survives as a `Player` |
+| `Mage.Client.Observer/` | 4,665 | deleted |
+| `magebench` Python | 27,985 (pilot 3,347) | pilot loop kept as a dev tool; runtime path deleted |
+| our seam: `xmage_game.py` 1,289 + `xmage_launch.py` 695 + `bridge_protocol.py` 405 | 2,389 | rewritten once, against a typed interface |
+
+## 2. The engine's actual API surface
+
+The engine talks to a seat through one interface, `mage.players.Player`
+(291 methods; `PlayerImpl` 5,795 lines implements the mechanics). The
+decision surface a host has to answer is 18 methods:
+
+`chooseMulligan`, `chooseUse` (yes/no with the engine's button labels),
+`choose` (a `Choice`: modes, colours, names), `chooseTarget`,
+`chooseTargetAmount`, `choosePile`, `chooseMode`, `chooseAbilityForCast`,
+`chooseLandOrSpellAbility`, `chooseTriggeredAbility`,
+`chooseReplacementEffect`, `chooseRingBearer`, `playMana`, `announceX`,
+`getAmount`, `getMultiAmount`, `selectAttackers`, `selectBlockers` — plus
+`priority`, which is where "pass or act" lives.
+
+Every one of these is a synchronous call on the game thread that returns
+the answer. `HumanPlayer` (3,040 lines) is what turns that into a network
+protocol: 26 `game.fire*Event` calls publish a `PlayerQueryEvent`, then
+`waitForResponse` parks the game thread on a `PlayerResponse` monitor
+until a client thread `notifyAll`s with the click. `GameController` in
+`Mage.Server` listens to those events and knows 15 kinds (`ASK`, `SELECT`,
+`PICK_TARGET`, `PLAY_MANA`, `PLAY_X_MANA`, `AMOUNT`, `MULTI_AMOUNT`,
+`CHOOSE_ABILITY`, `CHOOSE_CHOICE`, `CHOOSE_MODE`, `CHOOSE_PILE`,
+`PICK_ABILITY`, …). `HumanPlayer` has no `mage.server` import; the
+coupling is all through the event and the response object.
+
+This is the whole reason the current stack is five processes: XMage's only
+`Player` implementations are a network human, three AIs, and a scripted
+test player, so mage-bench had to be a *client* — an observer to create
+the table, a bridge per seat to receive `GameClientMessage`s, and the
+bridge's `BridgePublishedQueryBuilder` (~1,000 lines) to re-derive the
+question from the message's option list. Every bug we've fixed in the seam
+(the auto-tapper hiding mana sources, Yes/No labels, pile choices being
+unanswerable, empty priority windows, the resume hold) was lost
+information on that round trip. The typed calls above never lose it:
+`chooseUse` *has* the labels; `playMana` *has* the unpaid cost; `choosePile`
+*has* the two piles.
+
+`Mage.Tests` already proves games run in one JVM with no remoting:
+`TestPlayer` (4,727 lines) is a scripted `Player`, and the test base links
+against `Mage.Server` only for `GameFactory`, `ConfigSettings` and card
+loading — never a socket. Our headless host is the same shape as a test.
+
+## 3. Option A — XMage in-process, our own `Player`
+
+One JVM (`fullpod-engine`) that links `Mage`, `Mage.Sets`, the AI player
+plugins and the slice of `Mage.Server` the tests use, and exposes a small
+local protocol to the product server. Inside it:
+
+- `SeatPlayer extends PlayerImpl` — implements the 18 methods by
+  rendering the question with the projection code lifted from
+  `BridgePublishedQueryBuilder` into exactly the JSON `bridge_protocol.py`
+  understands today (`response_type`, options, `yes_text`/`no_text`,
+  amount bounds, piles), posting it to the host, and blocking on a future
+  for the answer. The same class serves the human seat and the pilot seat;
+  the host decides who answers. `ComputerPlayer7` stays as the free CPU
+  opponent, unchanged.
+- Board views come from `game.getState()` via the existing `GameView`
+  (585 lines) / `CardView` (1,640) — the same objects the bridge already
+  serialises, minus a network hop. The engine's log lines come from the
+  `TableEvent` listener (`addTableEventListener`) instead of `recent_chat`.
+- Game creation is `GameFactory.createMatch` + `PlayerFactory.createPlayer`
+  + `game.addPlayer` + `game.loadCards` + `game.start` — the sequence
+  `CardTestPlayerAPIImpl` runs before every test. No table, no room, no
+  chat, no user. Seeds, decklists, mulligan type are constructor arguments.
+- Undo/resume: `game.rollbackTurns` is a `Game` method; the replay feeder
+  we built for resume (`save-resume.md`) becomes "a `SeatPlayer` whose
+  answers come from a list", which is also the golden harness (§5).
+
+Protocol between JVM and product server: a local socket with newline JSON,
+the three messages we already have — `decision` (out), `answer` (in),
+`state`/`event` (out) — plus `create_game`/`end_game`. That is
+`xmage_launch.py`'s stdin command channel generalised. gRPC or JNI later
+if the JSON hop ever shows up in a profile; it won't at one decision per
+few seconds.
+
+What it buys, against the table in §1:
+
+- Processes per game: 5 JVMs → 1, shared. Per-game memory: ~1.05 GB →
+  ~100–150 MB (the engine state only). Idle: 2.2 GB → ~1.1 GB (one JVM;
+  no pool needed since seating is a method call).
+- Boot: 14 s → ~6 s locally (the server JVM's 5.2 s, dominated by card
+  loading — the AppCDS/JVM checkpoint route in §4 attacks that). Fly cold
+  wake ~60 s → ~30 s; "Play" to first decision ~7 s → well under 1 s
+  (no logins, no table, no seat race).
+- Xvfb gone. `mage-bench.pin` becomes a pin of our own engine module; the
+  fork shrinks to XMage + `Mage.Player.Seat`.
+- Every seam bug class in §2 becomes impossible, not fixed.
+
+What it costs: rewriting our 2.4 k-line seam (once — it was just split into
+steps for this), porting ~1,000 lines of projection Java into a `Player`,
+and losing mage-bench's pilot harness *as the runtime* (it stays as a dev
+tool that can still drive the old client path, or is re-pointed at the new
+socket — the pilot only needs `get_action_choices`/`choose_action`, which
+the socket provides verbatim).
+
+Risks, in order: (1) `PlayerImpl` has a lot of state the engine mutates
+directly; `HumanPlayer`'s 3,040 lines are mostly *not* protocol — they're
+the "smart stop"/auto-pass logic (`passPriorityUntilNextYourTurn`, the
+holding-priority rules, the auto-pay-mana that we already fought). Read
+it as the spec for what `SeatPlayer` must reproduce, and expect half of
+it to come along. (2) Threading: the game thread blocks in our `Player`,
+exactly as it does in `HumanPlayer`; timeouts and concede must be done the
+way `PlayerResponse` does them (the 30 s `RESPONSE_WAITING_TIME_SECS` loop),
+not by interrupting the game thread. (3) Card loading wants the H2 DB and
+`Mage.Server`'s config XML; the tests show what the minimum is.
+
+## 4. Option B — a Rust backend
+
+The product server is I/O glue: processes, streams, websockets, a document
+store, an HTTP API, a card index. Measured, it is **100 MB and 4 s** of the
+picture; the JVMs are the other 2.1 GB and 10 s. A Rust rewrite of the
+Python (~14 k lines across `server/` today) buys a single static binary
+and a faster, smaller *product* process, but does nothing about the number
+that matters until option A has happened — and after A, the JVM boundary
+is one socket, which Rust speaks as easily as Python.
+
+Where Rust would actually move the numbers, after A:
+
+- **Startup**: the 5.2 s engine boot is class loading + card DB, not
+  Python. JVM-side fixes reach it directly: AppCDS archives (~2× on class
+  loading, free), CRaC checkpoint/restore (sub-second restore of a warm
+  engine, needs a CRaC JDK on the box), GraalVM native-image of the
+  engine (32 k card classes through native-image is a real project, and
+  reflection over card classes — `CardRepository` scans them — needs
+  config; unproven). None of these need Rust.
+- **Binary size**: today's runtime is 2.2 GB of build tree, of which
+  `Mage.Sets` (62 MB jar) + `Mage` (7 MB) + deps (~200 MB of `~/.m2`) are
+  what actually runs. A single fat jar + a Rust binary is ~300 MB; the
+  Python venv + uvicorn is ~100 MB of that today. Modest.
+- **Memory**: the product process is 100 MB of the 3.25 GB. Rust makes it
+  ~10 MB.
+
+So: Rust is the right language for the *host* if the product server is
+being rewritten anyway, and a fine home for the socket client, the event
+store and the websocket fan-out. It is not a route to smaller/faster on
+its own, and it costs the Python surface we test against (210 tests, the
+`client.py` smoke/pod harness, Playwright checks, the Anthropic pilot
+adapter). Recommendation: **not now**; revisit after A when the seam is a
+socket protocol and the question is "who should own the game loop".
+
+## 5. Option C — porting XMage
+
+The rules engine is 279 k lines; the cards are 32,122 classes written by
+hand over fifteen years against that engine's ability/effect/watcher
+model. A port is either (a) a transpiler from the card Java to the target
+(the card classes are stylised enough — `Ability`/`Effect`/`Cost`/`Target`
+composition — that a mechanical translation of most of them is plausible,
+but "most" is not "all", and the ~10 % that need hand work are the
+complex ones), verified against goldens we'd have to generate from the
+Java engine first; or (b) a different, data-driven card model, i.e. a new
+rules engine — which is the thing that has never been finished by anyone
+outside WotC and the XMage/Forge projects.
+
+Not a route to anything on this list (startup, size, memory, seam bugs)
+within a year. The only thing that would make it current is XMage's design
+blocking A, and §2–3 say it doesn't. Recorded as in scope, not planned.
+
+## 6. The golden harness without mage-bench
+
+mage-bench's value that isn't the runtime: scripted pilots
+(`golden_*` scenarios), the blunder audit, the decision fixtures the
+server's tests replay, and the `TestPlayer`-like ability to say "at this
+decision, pick that". Under A all of these are a `SeatPlayer` whose
+`answer` comes from a script, run in the same JVM as JUnit — i.e. what
+`Mage.Tests` is, with our projection JSON as the assertable surface
+instead of the engine's internals. The server-side fixtures
+(`tests/fixtures/*.jsonl`) stay byte-compatible because the projection is
+the same code; the regen recipe becomes `mvn test -pl Mage.Player.Seat`
+rather than a sequential make target that needs the whole pool up.
+
+## 7. Recommendation and phased path
+
+Do **A**, in a way that keeps `main` playable at every step. Do not do B
+yet; C never on current evidence.
+
+1. **Spike (1–2 days, no product change).** In the fork, a JUnit test that
+   creates a two-seat game with `GameFactory`, one `ComputerPlayer7` and one
+   `SeatPlayer` whose answers are hard-coded, runs to turn 3, and prints
+   the projection JSON for each decision. Proves: engine runs without the
+   server's remoting, our `Player` gets every question with its full
+   information, the game thread blocks and resumes correctly. This is
+   the one thing that could still say "no".
+2. **`Mage.Player.Seat` module + socket host.** Lift
+   `BridgePublishedQueryBuilder`'s projection into it, add the local
+   newline-JSON socket, `create_game`/`end_game`, board views and log
+   events. Ship it as a jar the fork builds; `xmage_launch.py` learns to
+   launch it beside the existing pool.
+3. **Server switch behind a flag.** `FULLPOD_ENGINE=seat` makes
+   `xmage_game.py` create games through the socket instead of the
+   observer/bridges; the pilot is fed from the same decision JSON (its
+   two tools map 1:1). `bridge_protocol.py` is unchanged because the JSON
+   is. Run both paths through `client.py smoke`/`pod` and the Playwright
+   checks; goldens diff the decision stream between paths.
+4. **Flip the default, delete the pool.** Observer, bridge JVMs, Xvfb, the
+   warm pool and its reservation logic go; `deploy-fly.md` §1 gets the
+   new table. The fork drops the mage-bench runtime modules; the pilot
+   harness stays as a dev tool pointed at the socket.
+5. **Then measure again**, and only then decide about AppCDS/CRaC for
+   the 5 s boot, and about a Rust host.
+
+Numbers to hold ourselves to after step 4: idle ≤ 1.2 GB, per game
+≤ 200 MB, Fly cold wake ≤ 30 s, "Play" to first decision < 1 s.

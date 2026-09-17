@@ -41,6 +41,9 @@ the product plan is the artifact linked from `../CLAUDE.md`.
 
 - `save-resume.md` — pause/resume by seed + recorded decisions: the engine's
   replay feeder, the resume model, tables, the divergence survey.
+- `rearch.md` — the engine as a library: what the five JVMs cost (measured),
+  the 18-method `Player` surface a headless host needs, XMage in-process vs
+  a Rust host vs a port, and the phased path (spike first).
 - `replay-notation.md` — what a game record is (seed + ~100 KB of
   decisions; boards are keyframes), why boards aren't derivable without the
   engine, a game notation (FPN) as a rendering, and the keyframe split
