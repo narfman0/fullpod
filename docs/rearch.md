@@ -354,7 +354,48 @@ against a CPU attack (the CPU in the harness never attacks). Those come
 with the goldens when the product path is switched (step 3) and real
 decks run through it.
 
-## 10. Recommendation and phased path
+## 10. The product on the seat engine (step 3, done 2026-09-16)
+
+`FULLPOD_ENGINE=seat` (`docs/configuration.md`): the app starts one
+`SeatHost` JVM (`seat_engine.py`: classpath from the fork's own Maven
+repo, card DB seeded from the checkout, waits for `SEATHOST_PORT=`)
+instead of the XMage server + observer + bridge pool, and the registry
+hands games to `SeatGame` — `XMageGame` with the seam swapped:
+`create_game` instead of observer + bridges, `next_decision` /
+`choose_action` instead of `pass_priority` / `choose_action` over MCP.
+The decision JSON is the bridge's, so `bridge_protocol.py`, the event
+stream and the client are untouched; the engine record
+(`server_game_events.jsonl`) is written by the same collector into the
+same game dir. CPU opponents only until the pilot loop moves in; resume
+not yet (the replay feeder is in the fork; wiring `replayFrom` is small).
+
+Measured locally (JDK 25, warm disk), `make smoke` and three consecutive
+CPU games to turn 6 against one server:
+
+| | bridge engine (§1) | seat engine |
+|---|---|---|
+| processes | 5 JVMs + Xvfb | **1 JVM** |
+| app start → engine ready | 14 s | **5 s** |
+| idle RSS | 2.2 GB | **0.9 GB** (894 MB JVM + 62 MB uvicorn) |
+| "Play" → first decision | ~7 s | **0.1–0.4 s** |
+| game created | 0.1 s | 0.0 s |
+| turn 6, CPU opponent | — | 0.6–4.1 s |
+| RSS after 3 games | +1.05 GB per game | +41 MB, +6 MB, then +578 MB |
+
+The last row is honest: the JVM's heap grows into its `-Xmx` (2 GB here)
+under the CPU player's simulations and RSS doesn't come back down after
+GC. That is headroom, not a per-game cost — the third game's turn 6
+took 4 s of AI thinking and the heap expanded once — but it means the
+Fly number to plan for is the heap ceiling, not the idle figure:
+`FULLPOD_JVM_HEAP_SEAT=1536m` on the 4 GB box leaves room for the app
+and the card index, against 4 GB of ceilings for the old pool alone.
+
+Not exercised yet on this path: a browser session (Playwright), a
+two-human pod, undo, concede from the UI, and every decision kind the
+harness can't reach (§9). The bridge engine stays the default; nothing
+about the deployed box changed.
+
+## 11. Recommendation and phased path
 
 Do **A**, in a way that keeps `main` playable at every step. Do not do B
 yet; C never on current evidence.
@@ -363,12 +404,9 @@ yet; C never on current evidence.
    module is a listener plus answer plumbing, not a `Player`.
 2. **The fork (§7) and the module (§9) — done.** `xmage_launch.py` still
    has to learn to launch `SeatHost` beside the existing pool.
-3. **Server switch behind a flag.** `FULLPOD_ENGINE=seat` makes
-   `xmage_game.py` create games through the socket instead of the
-   observer/bridges; the pilot is fed from the same decision JSON (its
-   two tools map 1:1). `bridge_protocol.py` is unchanged because the JSON
-   is. Run both paths through `client.py smoke`/`pod` and the Playwright
-   checks; goldens diff the decision stream between paths.
+3. **Server switch behind a flag — done, §10.** Still to run on it:
+   `client.py pod`, the Playwright checks, undo/concede from the UI;
+   goldens diff the decision stream between paths.
 4. **Flip the default, delete the pool.** Observer, bridge JVMs, Xvfb, the
    warm pool and its reservation logic go; `deploy-fly.md` §1 gets the
    new table. The fork drops the mage-bench runtime modules; the pilot

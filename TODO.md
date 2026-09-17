@@ -196,12 +196,16 @@ not-on-current-evidence.
       goldens (decision-stream diffs against the bridge path).
 - [ ] Move the pilot loop (`magebench.pilot`) into `fullpod_server`; drop
       the second venv.
-- [ ] `FULLPOD_ENGINE=seat` in `xmage_game.py`: `xmage_launch.py` starts one
-      `SeatHost` JVM (waits for `SEATHOST_PORT=`), the driver does
-      `create_game` / `next_decision` / `choose_action` instead of
-      observer + bridges + `pass_priority`; same decision JSON so
-      `bridge_protocol.py` is unchanged; the pilot keeps the old path until
-      its loop moves in; run smoke/pod and Playwright on both paths.
+- [x] `FULLPOD_ENGINE=seat` (2026-09-16, `docs/rearch.md` §10):
+      `seat_engine.py` + `seat_game.py`; smoke passes — engine ready in 5 s,
+      first decision 0.1–0.4 s, 0.9 GB idle, one JVM.
+- [ ] Prove the rest on the seat engine: `client.py pod` (two humans),
+      the Playwright checks, undo and concede from the UI; then LLM seats
+      (move the pilot loop into `fullpod_server`, fed from `next_decision`)
+      and resume (`GameOptions.replayFrom` is already in the fork).
+- [ ] Image + Fly: build `engine/mage` in the Dockerfile (own Maven repo,
+      shipped `classpath.txt`, card DB), `FULLPOD_JVM_HEAP_SEAT=1536m`;
+      deploy to dev with `FULLPOD_ENGINE=seat` — with permission.
 - [ ] Flip the default; delete observer, bridge JVMs, Xvfb, the warm pool;
       new `deploy-fly.md` §1 table. Targets: idle ≤ 1.2 GB, per game
       ≤ 200 MB, Fly cold wake ≤ 30 s, Play → first decision < 1 s.
