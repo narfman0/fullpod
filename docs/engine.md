@@ -40,16 +40,42 @@ official client.
 
 **`SeatPlayer extends HumanPlayer`** is the seat. Everything HumanPlayer
 does — priority stops, holding priority, the combat loops, the response
-window — is inherited. One override: mana is paid without a click.
-`playManaHandling` scores every plain tap-for-mana ability on the seat's
-permanents against what is still owed (an ability covering a coloured pip
-first, fixed colours before any-colour, generic last), activates exactly
-that ability, and asks only when nothing obvious pays; abilities with a
-real cost (sacrifice, life, a counter, mana) are never used for you. A
-spell that cares which colours paid for it, or a cast past its convoke /
-delve step, still asks. Floating mana is spent before any source is
-touched, so "tap your own lands, then cast" works. When nothing can pay,
-the cast is cancelled with a message.
+window — is inherited. One override: how mana is paid. `playManaHandling`
+hands what is still owed and the seat's untapped sources to **`AutoPay`**
+(pin 2026-09-17m; the rule is an owner decision, 2026-09-17: the engine
+must not make a mana choice for a person that changes what they have
+left), which enumerates every way to pay and keeps the ways no other way
+leaves at least as much up — plan A leaves at least as much as plan B
+when B's untapped sources map one-to-one onto A's with each A source
+making everything its B source makes, so a Forest leaves a dual up, a
+dual leaves an any-colour rock up, and which of three Forests pays {G} is
+one plan, not three. One plan left: it is paid without a word, one tap
+per call (the pay loop calls back until the cost is met). More than one:
+the payment is *ambiguous* — Forest or Island for a generic pip, a rock
+or a land for {1}, two Forests or Ring-plus-Forest for {1}{G} — and a
+person's seat gets the engine's own mana prompt, while a pilot's takes
+the plan that wastes least, taps the fewest unclean sources, and keeps
+the most kinds of mana up. Which seat is which is the
+`offer_mana_sources` switch (`GameHost.setOfferManaSources`): the
+product's one signal that a person sits here.
+
+Only *tap-only* abilities are ever planned with — a sacrifice, life,
+counter or mana cost (Crystal Vein's second ability, Mana Confluence, a
+Signet) is nobody's to pay but the player — and never conditional mana (a
+Powerstone's; the condition isn't modelled). A source is *clean* when
+nothing but the mana happens: no effect beyond it (Ancient Tomb's damage),
+no becomes-tapped trigger (City of Brass), not a creature, no attachment.
+A person's seat plans over clean sources only; an unclean one is theirs
+to tap at priority or in the prompt, and its being on the board does not
+make a payment ambiguous — or Ancient Tomb would turn every cast into a
+prompt. A pilot plans over every tap-only source (it has no one to ask)
+and prefers the clean. A spell that cares which colours paid for it, or
+a cast past its convoke / delve step, still asks; so do the rare pips the
+planner doesn't model (snow, {2/W}). Floating mana is spent before any
+source is touched, so "tap your own lands, then cast" always wins. When
+nothing at all can pay, the cast is cancelled with a message.
+`AutoPayTest` is the planner on hand-built boards; `AutoPayGameTest` is
+the rule on the cards themselves, through the engine with cheated boards.
 
 **`DecisionRenderer`** turns each of the engine's 15 query kinds into the
 decision JSON the server reads (`bridge_protocol.py` translates it for the

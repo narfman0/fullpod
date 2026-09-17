@@ -1,6 +1,6 @@
 # The mana prompt as one multi-select: sources lit, a running total, "Pay"
 
-Companion to `todo/auto-pay-only-when-unambiguous.md`: once the engine
+Companion to the engine rule (`docs/engine.md` "SeatPlayer", pin 2026-09-17m): once the engine
 asks whenever the choice matters, the ask has to be cheap. Today the
 `mana` decision kind (`GameView.tsx`; server `decision_kind` for
 `GAME_PLAY_MANA` / `GAME_PLAY_XMANA`) is the engine's own loop — "Tap a

@@ -331,18 +331,24 @@ payment spends the floating mana first.**
   floating pool as mana glyphs (`mana_pool` on `BoardPlayer`) so a tapped
   source is visibly banked rather than lost.
 
-Since pin 2026-09-17b the auto-payer (`SeatPlayer.pickSource`) scores
-each mana ability rather than walking permanents in order: tap-only
-abilities only, a fixed-colour source before an any-colour one for an owed
-colour pip, and never an ability with a real cost (sacrifice, life, mana,
-counters) — so the Vein's sacrifice is never taken for you, and a filter
-land like Twilight Mire (its ability has a mana cost) is never auto-used.
-Ties still fall to battlefield order, and side effects are not costs
-(Ancient Tomb ranks as clean). Owner decision (2026-09-17): auto-pay only
-when the choice is forced or indistinguishable, ask otherwise —
-`todo/auto-pay-only-when-unambiguous.md` and, for the ask itself,
-`todo/mana-pay-prompt-multi-select.md`. ↶ Undo remains the escape hatch
-after a cast you didn't mean.
+**Auto-pay only when the choice is forced or indistinguishable**
+(owner decision, 2026-09-17; engine pin 2026-09-17m, `docs/engine.md`
+"SeatPlayer"): the engine never makes a mana choice for a person that
+changes what they have left. Which of three Forests pays {G}, tapping
+out, a Forest when the dual could be kept up: paid without a word. Forest
+or Island for a generic pip, a rock or a land for {1}, a source with a
+side effect (Ancient Tomb), a mana creature, a Powerstone: the engine's
+mana prompt, the `mana` decision kind — one source per prompt today, the
+multi-select is `todo/mana-pay-prompt-multi-select.md`. The Vein's
+sacrifice, a filter land's cost, a Signet's {1}: never the engine's to
+pay. Tapping sources yourself at priority still comes first, and the
+prompt never appears for a payment the pool already covers. ↶ Undo
+remains the escape hatch after a cast you didn't mean.
+
+Known: on a Commander board a generic pip with mixed basics up is
+ambiguous by this rule, so the prompt is common until the multi-select
+lands; a Signet or a filter land is never auto-used for a pilot either
+(`todo/followups-engine.md`).
 
 ## Two-way questions keep their labels (2026-09-16)
 

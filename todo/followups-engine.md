@@ -7,6 +7,13 @@
 - "XMage as a pinned upstream tag + patch series instead of a vendored
   copy" — done by the fork itself (`docs/engine-fork.md`); refresh on each
   XMage release (~monthly) per `docs/engine-refresh.md`.
+- Pilots never use a mana ability with a mana cost — a Signet ({1}, {T}:
+  add two), a filter land — so a precon pilot with Signets and two basics
+  can't cast its four-drop (seen re-recording `precon-pod`, 2026-09-17:
+  Kaalia of the Vast prompted with Boros Signet, Plains, Swamp, Swamp up,
+  and the pilot's driver cancels every prompt). `AutoPay` could plan a
+  Signet as "tap a basic into it": the {1} is itself a payment to plan.
+  Not a person's problem (they tap the Signet themselves).
 - Found by the golden games' first run (2026-09-17, `docs/engine.md`
   "Golden games"):
   - `DecisionRenderer.targetChoices` walks the query's target set (a
