@@ -1,0 +1,295 @@
+"""The seat engine: one JVM hosting games in-process (docs/rearch.md §9).
+
+`FULLPOD_ENGINE=seat` replaces the shared XMage server + observer + bridge
+JVMs with a single `mage.player.seat.SeatHost` from our own engine fork
+(engine/mage, github.com/narfman0/mage:fullpod). The product talks to it over
+a loopback socket in newline-delimited JSON: create_game, next_decision,
+choose_action, state, rollback, concede, set, end_game. Decisions arrive in
+the same JSON the bridge published, so bridge_protocol.py is unchanged.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from fullpod_server.oplog import log_event
+from fullpod_server.paths import data_path, repo_root
+
+logger = logging.getLogger(__name__)
+
+SEAT_ROOT = Path(os.environ.get("FULLPOD_SEAT_ROOT", str(repo_root() / "engine" / "mage")))
+# The fork builds into its own Maven repo so it never clobbers the mage-bench
+# build the bridge engine runs on (same org.mage:*:1.4.61 coordinates).
+SEAT_M2 = Path(os.environ.get("FULLPOD_SEAT_M2", "~/.m2-fullpod-engine/repository")).expanduser()
+HEAP_SEAT = os.environ.get("FULLPOD_JVM_HEAP_SEAT", "2048m")
+SEAT_MODULE = "Mage.Player.Seat"
+MAIN_CLASS = "mage.player.seat.SeatHost"
+JVM_OPENS = "--add-opens=java.base/java.io=ALL-UNNAMED"
+
+
+def engine_kind() -> str:
+    """`bridge` (mage-bench: server + observer + bridge JVMs) or `seat` (one JVM)."""
+    return os.environ.get("FULLPOD_ENGINE", "bridge")
+
+
+def seat_pin() -> str:
+    """The fork commit the seat engine was built from (engine/mage.pin, else the checkout's HEAD)."""
+    pin = SEAT_ROOT.parent / "mage.pin"
+    if pin.exists():
+        return pin.read_text().strip()
+    head = SEAT_ROOT / ".git" / "HEAD"
+    try:
+        ref = head.read_text().strip()
+        if ref.startswith("ref: "):
+            return (SEAT_ROOT / ".git" / ref[5:]).read_text().strip()
+        return ref
+    except OSError:
+        return "unknown"
+
+
+def _reactor_classes(root: Path) -> dict[str, Path]:
+    """artifactId -> target/classes for every compiled module under a Maven reactor."""
+    modules: dict[str, Path] = {}
+
+    def scan(parent: Path) -> None:
+        pom = parent / "pom.xml"
+        if not pom.exists():
+            return
+        content = pom.read_text()
+        parent_end = content.find("</parent>")
+        search = content[parent_end:] if parent_end >= 0 else content
+        m = re.search(r"<artifactId>([^<]+)</artifactId>", search)
+        if m and (parent / "target" / "classes").is_dir():
+            modules[m.group(1)] = parent / "target" / "classes"
+        for child in re.findall(r"<module>([^<]+)</module>", content):
+            scan(parent / child)
+
+    scan(root)
+    return modules
+
+
+def seat_classpath() -> str:
+    """Classpath for SeatHost: the module's classes, the fork's compiled
+    modules, and the jars its build resolved. Resolved once per pin with
+    Maven (against SEAT_M2), or shipped as target/classpath.txt in the image."""
+    cache_dir = data_path("classpath")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_dir / f"seat-{seat_pin()[:12]}.deps.txt"
+    module_dir = SEAT_ROOT / SEAT_MODULE
+    shipped = module_dir / "target" / "classpath.txt"
+    if not cache_file.exists() and shipped.exists():
+        cache_file.write_text(shipped.read_text())
+    if not cache_file.exists():
+        mvn = shutil.which("mvn") or str(repo_root() / "tools" / "maven" / "bin" / "mvn")
+        result = subprocess.run(
+            [
+                mvn,
+                "-q",
+                "-o",
+                f"-Dmaven.repo.local={SEAT_M2}",
+                "dependency:build-classpath",
+                f"-Dmdep.outputFile={shipped}",
+            ],
+            cwd=module_dir,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, f"seat classpath build failed: {result.stderr[-500:] or result.stdout[-500:]}"
+        cache_file.write_text(shipped.read_text())
+    reactor = _reactor_classes(SEAT_ROOT)
+    entries = []
+    for entry in cache_file.read_text().strip().split(":"):
+        m = re.search(r"/org/mage/([^/]+)/", entry)
+        if entry.endswith(".jar") and m and m.group(1) in reactor:
+            entries.append(str(reactor[m.group(1)]))
+        else:
+            entries.append(entry)
+    return ":".join([str(module_dir / "target" / "classes"), *entries])
+
+
+class SeatEngine:
+    """One long-lived SeatHost JVM, shared by all games (the app starts it).
+    Same surface as XMageServer where the app looks: running / exited /
+    starting / info() / start() / stop(); `pool` is None (seating is a call)."""
+
+    kind = "seat"
+
+    def __init__(self, data_dir: Path):
+        self.data_dir = data_dir
+        self.host = "127.0.0.1"
+        self.port = 0
+        self.pool = None
+        self._proc: asyncio.subprocess.Process | None = None
+        self._starting = False
+        self._log = None
+        self._drain: asyncio.Task | None = None
+        self.started_at: float | None = None
+        self.restarts = 0
+
+    @property
+    def running(self) -> bool:
+        return self._proc is not None and self._proc.returncode is None and self.port > 0
+
+    @property
+    def exited(self) -> bool:
+        return self._proc is not None and self._proc.returncode is not None
+
+    @property
+    def starting(self) -> bool:
+        return self._starting
+
+    def info(self) -> dict:
+        return {
+            "kind": self.kind,
+            "running": self.running,
+            "starting": self.starting,
+            "pid": self._proc.pid if self._proc is not None else None,
+            "returncode": self._proc.returncode if self._proc is not None else None,
+            "port": self.port,
+            "started_at": self.started_at,
+            "uptime_s": round(time.time() - self.started_at) if self.started_at and self.running else None,
+            "restarts": self.restarts,
+            "heap": {"seat": HEAP_SEAT},
+            "pool": None,
+            "pin": seat_pin(),
+        }
+
+    async def start(self) -> None:
+        if self.running:
+            return
+        self._starting = True
+        try:
+            await self._start()
+        finally:
+            self._starting = False
+
+    async def _start(self) -> None:
+        if self._proc is not None:
+            self.restarts += 1
+        cwd = self.data_dir / "seat"
+        cwd.mkdir(parents=True, exist_ok=True)
+        # The card DB is relative to the working directory; seed it from the
+        # checkout's copy so the first boot doesn't rebuild it from 32k classes.
+        seed_db = SEAT_ROOT / SEAT_MODULE / "db"
+        if not (cwd / "db").exists() and seed_db.is_dir():
+            shutil.copytree(seed_db, cwd / "db")
+        self.port = 0
+        cmd = ["java", JVM_OPENS, f"-Xmx{HEAP_SEAT}", "-cp", seat_classpath(), MAIN_CLASS, "--port", "0"]
+        self._log = (self.data_dir / "seat-host.log").open("ab")
+        logger.info("Starting the seat engine (%s)", seat_pin()[:12])
+        self._proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            cwd=str(cwd),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=self._log,
+            start_new_session=True,
+        )
+        assert self._proc.stdout is not None
+        deadline = time.time() + 300
+        while True:
+            line = await asyncio.wait_for(self._proc.stdout.readline(), timeout=max(1, deadline - time.time()))
+            if not line:
+                raise RuntimeError(f"seat engine exited during boot (rc={self._proc.returncode}); see seat-host.log")
+            self._log.write(line)
+            self._log.flush()
+            if line.startswith(b"SEATHOST_PORT="):
+                self.port = int(line.split(b"=", 1)[1].strip())
+                break
+        self._drain = asyncio.create_task(self._drain_stdout(), name="seat-host-stdout")
+        self.started_at = time.time()
+        log_event(logger, "engine.ready", kind="seat", port=self.port, pid=self._proc.pid, restarts=self.restarts)
+
+    async def _drain_stdout(self) -> None:
+        assert self._proc is not None and self._proc.stdout is not None and self._log is not None
+        while True:
+            line = await self._proc.stdout.readline()
+            if not line:
+                return
+            self._log.write(line)
+            self._log.flush()
+
+    async def connect(self) -> SeatClient:
+        client = SeatClient(self.host, self.port)
+        await client.connect()
+        return client
+
+    async def stop(self) -> None:
+        if self._drain is not None:
+            self._drain.cancel()
+        if self._proc is not None and self._proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(os.getpgid(self._proc.pid), 15)
+        if self._log is not None:
+            self._log.close()
+
+
+class SeatClient:
+    """One connection to the seat host: requests carry an id, responses are
+    matched by it, so several seats' blocking next_decision calls share a socket."""
+
+    def __init__(self, host: str, port: int):
+        self.host = host
+        self.port = port
+        self._reader: asyncio.StreamReader | None = None
+        self._writer: asyncio.StreamWriter | None = None
+        self._pending: dict[int, asyncio.Future] = {}
+        self._next_id = 0
+        self._reader_task: asyncio.Task | None = None
+
+    async def connect(self) -> None:
+        self._reader, self._writer = await asyncio.open_connection(self.host, self.port)
+        self._reader_task = asyncio.create_task(self._read_loop(), name="seat-client-reader")
+
+    async def _read_loop(self) -> None:
+        assert self._reader is not None
+        try:
+            while True:
+                line = await self._reader.readline()
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    logger.warning("seat host sent a non-JSON line: %r", line[:200])
+                    continue
+                fut = self._pending.pop(int(msg.get("id") or 0), None)
+                if fut is not None and not fut.done():
+                    fut.set_result(msg)
+        finally:
+            for fut in self._pending.values():
+                if not fut.done():
+                    fut.set_exception(ConnectionError("seat host connection closed"))
+            self._pending.clear()
+
+    async def call(self, cmd: str, args: dict | None = None, timeout: float = 120.0) -> dict:
+        """Send one request; returns the host's response (`ok` false carries `error`)."""
+        assert self._writer is not None, "not connected"
+        self._next_id += 1
+        rid = self._next_id
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self._pending[rid] = fut
+        payload = {"id": rid, "cmd": cmd, **(args or {})}
+        self._writer.write((json.dumps(payload) + "\n").encode())
+        await self._writer.drain()
+        try:
+            return await asyncio.wait_for(fut, timeout=timeout)
+        finally:
+            self._pending.pop(rid, None)
+
+    async def close(self) -> None:
+        if self._reader_task is not None:
+            self._reader_task.cancel()
+        if self._writer is not None:
+            self._writer.close()
+            with contextlib.suppress(Exception):
+                await self._writer.wait_closed()

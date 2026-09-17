@@ -35,6 +35,7 @@ from fullpod_server.precons import PreconStore
 from fullpod_server.preprocess import provenance
 from fullpod_server.printings import PrintingsCache
 from fullpod_server.routes import admin, auth, cards, decks, games, reports, system, tables
+from fullpod_server.seat_engine import engine_kind, seat_pin
 from fullpod_server.services import Services
 from fullpod_server.sweep import sweep_orphans
 from fullpod_server.tables import TableStore
@@ -101,7 +102,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         tables=tables,
         flags=FlagStore(),
         engine=engine,
-        engine_pin=engine_pin,
+        engine_pin=seat_pin if engine_kind() == "seat" else engine_pin,
         git_sha=GIT_SHA,
         data_provenance=DATA_PROVENANCE,
         report_keep_days=REPORT_KEEP_DAYS,
@@ -225,10 +226,15 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         server = None
         boot: asyncio.Task | None = None
         if engine:
-            from fullpod_server.xmage_launch import XMageServer
-
             await asyncio.to_thread(sweep_orphans)
-            server = XMageServer(data_dir=data_path("engine"))
+            if engine_kind() == "seat":
+                from fullpod_server.seat_engine import SeatEngine
+
+                server = SeatEngine(data_dir=data_path("engine"))
+            else:
+                from fullpod_server.xmage_launch import XMageServer
+
+                server = XMageServer(data_dir=data_path("engine"))
             svc.registry.xmage_server = server
             # Boot the engine in the background: uvicorn must listen within a
             # couple of seconds (Fly's proxy gives up on a cold machine after

@@ -35,6 +35,10 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 |---|---|---|
 | `FULLPOD_HOME` | `~/.fullpod` | the one root for everything persisted (games, decks, gameplans, ai-decks, classpath cache, engine dir, usage ledger, secret) |
 | `FULLPOD_DB_URL` | `sqlite:///$FULLPOD_HOME/fullpod.sqlite3` | the document store (Postgres URL works) |
+| `FULLPOD_ENGINE` | `bridge` | `seat` runs games on our engine fork in one JVM (`docs/rearch.md`): no XMage server, observer or bridges; CPU opponents only until the pilot loop moves in |
+| `FULLPOD_SEAT_ROOT` | `<repo>/engine/mage` | the seat engine checkout (narfman0/mage, branch `fullpod`, pinned by `engine/mage.pin`) |
+| `FULLPOD_SEAT_M2` | `~/.m2-fullpod-engine/repository` | the Maven repo the seat engine was built into (kept apart from mage-bench's) |
+| `FULLPOD_JVM_HEAP_SEAT` | `2048m` | heap ceiling of the seat engine JVM |
 | `FULLPOD_MAGE_ROOT` | `<repo>/engine/mage-bench` | the engine checkout (prod image sets it) |
 | `FULLPOD_MAVEN_BIN` | `<repo>/tools/maven/bin` | only needed to build the classpath cache |
 | `FULLPOD_ORACLE_JSONL` | `$FULLPOD_HOME/oracle-cards.jsonl` (dev: `~/workspace/mtg/…`) | Scryfall oracle bulk; read-only input |

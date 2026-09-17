@@ -18,6 +18,7 @@ MARKERS = (
     "mage.client.bridge.BridgeClient",
     "magebench.pilot.pilot",
     "mage.server.Main",
+    "mage.player.seat.SeatHost",
 )
 
 

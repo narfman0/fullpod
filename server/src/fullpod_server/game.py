@@ -203,11 +203,8 @@ class GameRegistry:
                 stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=list(guests or [])
             )  # type: ignore[operator]
         else:
-            from fullpod_server.xmage_game import XMageGame
-
-            assert self.xmage_server is not None, "shared XMage server not started"
-            assert self.xmage_server.running, "shared XMage server is not running"  # type: ignore[attr-defined]
-            driver = XMageGame(
+            cls, engine_kw = self._driver_class()
+            driver = cls(
                 stream,
                 router,
                 game_dir,
@@ -221,7 +218,7 @@ class GameRegistry:
                 owner=owner,
                 host_person=host_person,
                 guests=list(guests or []),
-                pool=getattr(self.xmage_server, "pool", None),
+                **engine_kw,
             )
 
         game.driver = driver
@@ -251,6 +248,19 @@ class GameRegistry:
             ai=[("cpu" if (d or {}).get("cpu") else "llm") for d in (ai_decks or [None])],
         )
         return game
+
+    def _driver_class(self):
+        """Which engine driver a real game gets: `SeatGame` on the seat engine
+        (one JVM, docs/rearch.md), else `XMageGame` on the bridge engine."""
+        assert self.xmage_server is not None, "shared XMage server not started"
+        assert self.xmage_server.running, "shared XMage server is not running"  # type: ignore[attr-defined]
+        if getattr(self.xmage_server, "kind", "bridge") == "seat":
+            from fullpod_server.seat_game import SeatGame
+
+            return SeatGame, {"engine": self.xmage_server}
+        from fullpod_server.xmage_game import XMageGame
+
+        return XMageGame, {"pool": getattr(self.xmage_server, "pool", None)}
 
     def running(self) -> list[Game]:
         return [g for g in self.games.values() if g.running]
@@ -331,11 +341,8 @@ class GameRegistry:
                 stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=guests, **resume_kw
             )  # type: ignore[operator]
         else:
-            from fullpod_server.xmage_game import XMageGame
-
-            assert self.xmage_server is not None, "shared XMage server not started"
-            assert self.xmage_server.running, "shared XMage server is not running"  # type: ignore[attr-defined]
-            driver = XMageGame(
+            cls, engine_kw = self._driver_class()
+            driver = cls(
                 stream,
                 router,
                 game_dir,
@@ -349,7 +356,7 @@ class GameRegistry:
                 owner=owner,
                 host_person=host_person,
                 guests=guests,
-                pool=getattr(self.xmage_server, "pool", None),
+                **engine_kw,
                 **resume_kw,
             )
         game.driver = driver
