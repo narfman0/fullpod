@@ -40,6 +40,13 @@ Design records for what is built: `docs/README.md`. Open work only: `TODO.md`
   written to `engine/mage-bench.pin` and committed here — an unpushed edit is
   lost on the next fresh clone. Don't accumulate product code inside it.
   Engine refresh recipe: `docs/engine-refresh.md`.
+- `engine/mage` is a checkout (gitignored) of the NEW engine fork
+  github.com/narfman0/mage, branch `fullpod` = upstream XMage release tag +
+  our engine commits + `Mage.Player.Seat` (`docs/rearch.md` §7–9). Build it
+  against its own local repo so it never clobbers the mage-bench build the
+  product still runs on (same `org.mage:*:1.4.61` coordinates):
+  `mvn -Dmaven.repo.local=$HOME/.m2-fullpod-engine/repository ...`. Pins are
+  tags (`pin/<date>`); refresh is a rebase onto the next upstream tag.
 - Java: system JDK 25 (`java-25-openjdk-devel`) works — the project compiles
   with `--release 21`. Maven is project-local at `tools/maven/bin` (installed
   by `make engine`; add to PATH for manual mvn). Build the engine:

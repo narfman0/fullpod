@@ -186,17 +186,22 @@ not-on-current-evidence.
       mage-bench (+3.3 k lines; server/remoting parts dropped) + the spike
       module; tag `pin/2026-09-16`; checkout `engine/mage`; builds in 34 s
       into `~/.m2-fullpod-engine` and the spike passes (`docs/rearch.md` §7).
-- [ ] CI for it: build + spike test on push; later the goldens.
-- [ ] The module in it: the `PlayerQueryEvent` listener rendering all 15
-      query kinds into today's decision JSON, answers via `setResponse*`,
-      local newline-JSON socket with `create_game`/`end_game`, board views
-      from `GameView`, log from `TableEvent`; JUnit harness with scripted
-      seats.
+- [x] `Mage.Player.Seat` (2026-09-16, `pin/2026-09-16b`, `docs/rearch.md`
+      §9): renderer for all 15 query kinds into today's decision JSON,
+      `SeatPlayer` with engine-side auto-pay, batch combat, `SeatHost`
+      newline-JSON loopback service, harness (scripted seat vs CPU: lands,
+      a cast with no mana prompt, an attack; socket round trip), CI on push.
+- [ ] Harness coverage for what the bears can't reach: piles, amounts,
+      modes, X, blocks against a CPU attack, a commander game; then the
+      goldens (decision-stream diffs against the bridge path).
 - [ ] Move the pilot loop (`magebench.pilot`) into `fullpod_server`; drop
       the second venv.
-- [ ] `FULLPOD_ENGINE=seat` in `xmage_game.py`: same decision JSON so
-      `bridge_protocol.py` and the pilot are unchanged; run smoke/pod and
-      Playwright on both paths; goldens diff the decision streams.
+- [ ] `FULLPOD_ENGINE=seat` in `xmage_game.py`: `xmage_launch.py` starts one
+      `SeatHost` JVM (waits for `SEATHOST_PORT=`), the driver does
+      `create_game` / `next_decision` / `choose_action` instead of
+      observer + bridges + `pass_priority`; same decision JSON so
+      `bridge_protocol.py` is unchanged; the pilot keeps the old path until
+      its loop moves in; run smoke/pod and Playwright on both paths.
 - [ ] Flip the default; delete observer, bridge JVMs, Xvfb, the warm pool;
       new `deploy-fly.md` §1 table. Targets: idle ≤ 1.2 GB, per game
       ≤ 200 MB, Fly cold wake ≤ 30 s, Play → first decision < 1 s.
