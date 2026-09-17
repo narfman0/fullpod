@@ -48,7 +48,7 @@ Code carried then (lines, excluding card implementations):
 | `Mage.Server/` | 14,157 | keep `PlayerFactory`, config, card loading; drop remoting, chat, tables, users |
 | `Mage.Client.Bridge/` | 13,371 | ~1,000 (the query projection) survives as a `Player` |
 | `Mage.Client.Observer/` | 4,665 | deleted |
-| `magebench` Python | 27,985 (pilot 3,347) | pilot loop kept as a dev tool; runtime path deleted |
+| `magebench` Python | 27,985 (pilot 3,347) | deleted with its venv; the pilot loop rewritten in-house (`pilot.py`, `ai-opponents.md`) |
 | our seam: `xmage_game.py` 1,289 + `xmage_launch.py` 695 + `bridge_protocol.py` 405 | 2,389 | rewritten once, against a typed interface |
 
 

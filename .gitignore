@@ -1,6 +1,5 @@
 # engine checkout (our XMage fork, see engine/README.md) and local toolchain
 engine/mage/
-engine/mage-bench/
 tools/
 
 node_modules/

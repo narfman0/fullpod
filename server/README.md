@@ -10,8 +10,8 @@ cd server
 uv sync
 # Demo mode (no engine, instant — for UI work):
 uv run uvicorn fullpod_server.app:app --port 8484
-# Real games need the engine toolchain + a built mage-bench + ANTHROPIC_API_KEY
-# in engine/mage-bench/.env; then create games with {"mode":"xmage"}.
+# Real games need the built engine (`make engine` at the repo root) and
+# FULLPOD_OWNER_EMAIL; ANTHROPIC_API_KEY turns LLM opponents on (`docs/configuration.md`).
 ```
 
 Build the web client (`cd web && npm install && npm run build`) so the server
