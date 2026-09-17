@@ -80,7 +80,7 @@ CI (`.github/workflows/ci.yml`) runs the server checks on Python 3.12 (what the
 image ships) and builds the client with `tsc -b`. It never builds the engine:
 `mage-scripts` is skipped at install time and the tests get their precons from
 `server/tests/data/mage-root`, so the whole suite runs on a machine that has
-never cloned `engine/mage-bench`.
+never cloned `engine/mage`.
 
 AI opponents: the lobby can play a random precon, a generated deck at
 bracket 1–5 (generated on first use, then reused), or a specific generated
@@ -119,7 +119,7 @@ board). ~100 server tests.
 ## Phase 0 status
 
 - [x] Toolchain: Java 25, Maven 3.9 (local, `tools/`), Python + uv, Node 22, ffmpeg
-- [x] mage-bench cloned and Python deps synced
+- [x] engine cloned and built (originally mage-bench; now our XMage fork, `docs/rearch.md`)
 - [x] Java build (~4 min)
 - [x] Free CPU-vs-CPU game runs (no API keys) — full game to GAME_OVER in ~1 min.
       Known wart: the Swing spectator window doesn't exit after game over and

@@ -25,7 +25,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 
 | variable | effect when set |
 |---|---|
-| `ANTHROPIC_API_KEY` | LLM opponents, deck generation, gameplans. Env wins; `""` forces off; unset falls back to `engine/mage-bench/.env` on a dev box. |
+| `ANTHROPIC_API_KEY` | LLM opponents, deck generation, gameplans. Env wins; `""` forces off; unset falls back to `.env` at the repo root on a dev box. |
 | `RESEND_API_KEY` | magic links are emailed through Resend instead of couriered from the log/Admin page. `FULLPOD_MAIL_FROM` sets the from-address; it must be on a domain verified in that Resend account (we share grimoire's key and its verified `blastedstudios.com`, sending as `Full Pod <login@blastedstudios.com>`). |
 | `FULLPOD_SECRET` | HMAC secret for cookies/tokens; generated into `$FULLPOD_HOME/secret` when unset. |
 
