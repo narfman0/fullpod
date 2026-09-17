@@ -19,7 +19,8 @@ MB); card DB 41 MB, built at image time. **Container** (podman, `--memory
 `run` → engine ready **5 s** (was 20 s); a CPU game to turn 6 in 1.2 s,
 first decision 0.3 s; RSS 0.93 GB idle, 0.98 GB after the game (was 1.64
 GB during one). The table below is the previous engine, kept as the
-baseline.
+baseline. On Fly (dev, 2026-09-17): cold wake → first HTTP 200 in 4 s,
+engine ready in **20 s** (was ~60 s); smoke first decision 1.1 s.
 
 Resident memory of the idle warm pool right after boot (24-core dev box,
 **before 2026-09-16**):

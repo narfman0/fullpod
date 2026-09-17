@@ -290,9 +290,11 @@ not-on-current-evidence.
 - [x] Flipped (2026-09-16, `docs/rearch.md` §11): the seat engine is the
       engine; `xmage_launch.py`, the pool, observer, bridges and Xvfb are
       gone; image and CI build the fork at `engine/mage.pin`.
-- [ ] Deploy to dev on the new engine (with permission): measure Fly cold
-      wake (target ≤ 30 s) and set `FULLPOD_JVM_HEAP_SEAT=1536m` there;
-      Playwright checks and a browser session on the new engine.
+- [x] Deployed to dev on the new engine (2026-09-17, with permission):
+      cold wake → engine ready in 20 s (target ≤ 30 s; was ~60 s), smoke
+      and pod green on the box; `FULLPOD_JVM_HEAP_SEAT=3072m` on the 8 GB
+      machine. The image build forks javac (the remote builder OOM'd).
+- [ ] Playwright checks in CI on the new engine (the local recipe works).
 - [ ] Then: AppCDS/CRaC for the 5 s engine boot; revisit a Rust host only
       once the seam is a socket protocol.
 

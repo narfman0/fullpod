@@ -424,10 +424,15 @@ the implemented-card list derives from the fork's `Mage.Sets` sources
 
 In the container (`make image`, 999 MB, was 2.0 GB): engine ready 5 s after
 `run` (was 20 s), a CPU game to turn 6 in 1.2 s, RSS 0.93 → 0.98 GB across
-a game. Numbers held against §10's targets: idle 0.9 GB (target ≤ 1.2), per game
+a game. **On Fly (dev, 2026-09-17, shared-cpu-4x, 8 GB, `FULLPOD_JVM_HEAP_SEAT=3072m`):**
+first HTTP 200 **4 s** after a cold wake, engine ready **20 s** (was ~60 s);
+the post-deploy smoke got its first decision 1.1 s after Start and turn 3
+in 2.5 s; the two-human pod reached turn 3 in 1.8 s. The remote image
+build needs javac forked out of Maven (`-Dmaven.compiler.fork=true`) —
+the in-process compile of `Mage.Sets` ran the builder's heap out.
+Numbers held against §10's targets: idle 0.9 GB (target ≤ 1.2), per game
 ≈ +50 MB with the JVM's heap headroom on top (target ≤ 200), "Play" →
-first decision 0.1–0.4 s (target < 1 s). Fly cold wake is to be measured
-on the first deploy.
+first decision 0.1–0.4 s (target < 1 s); Fly cold wake 20 s (target ≤ 30 s).
 
 ## 13. Recommendation and phased path
 
