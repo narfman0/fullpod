@@ -725,6 +725,13 @@ class TableSeat(TypedDict):
     deck: SeatDeckChoice | None
 
 
+class RulesView(TypedDict):
+    """The table's rules (`models.TableRules`)."""
+
+    free_mulligans: int
+    starting_player: Literal["host", "toss", "roll", "random"]
+
+
 class TableView(TypedDict):
     """`tables.public_view`: what the join page sees."""
 
@@ -733,6 +740,7 @@ class TableView(TypedDict):
     status: Literal["open", "starting", "playing", "done"]
     visibility: Visibility
     size: int
+    rules: RulesView
     seats: list[TableSeat]
     game_id: str | None
     you_are_host: bool

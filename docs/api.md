@@ -200,7 +200,7 @@ WS /ws/games/2bd64bdad48c?since=0    Cookie: fp_session=$C
 ← … engine.message "Creating table on the shared engine…", "Table up. Seating players…", "— Turn 1 (…) —"
 ← {"type": "event", "event": {"seq": 9, "type": "engine.message", "data": {"text": "Table ready in 6s", "setup_seconds": 5.7}}}
 ← {"type": "event", "event": {"seq": 10, "type": "board.state", "seat": "You", "data": {"board": [{"name": "You", "life": 40, "hand_size": 7, "is_you": true, "hand": [...], …}, {"name": "Lord Windgrace", "life": 40, …}]}}}
-← {"type": "event", "event": {"seq": 11, "type": "decision.requested", "seat": "You", "data": {"kind": "confirm", "request_id": "82984a75…", "message": "[T1 ()] Mulligan for free, draw another 7 cards? Your hand: …", "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]}}}
+← {"type": "event", "event": {"seq": 11, "type": "decision.requested", "seat": "You", "data": {"kind": "confirm", "request_id": "82984a75…", "message": "[T1 ()] Mulligan down to 6 cards? Your hand: …", "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]}}}
 → {"type": "decision", "request_id": "82984a75…", "choice": "no"}
 ← {"type": "event", "event": {"seq": 12, "type": "decision.taken", "seat": "You", "data": {"request_id": "82984a75…", "choice": "no", "label": "No"}}}
 ← … board.state ×3

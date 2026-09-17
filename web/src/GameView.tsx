@@ -8,6 +8,7 @@ import { useBoardMotion } from "./game/useBoardMotion";
 import { useCardReader } from "./game/useCardReader";
 import { useDecision } from "./game/useDecision";
 import { roundAt } from "./game/rounds";
+import { rulesLabel } from "./TableRules";
 import { useGameRecord } from "./game/useGameRecord";
 import { LogText } from "./LogText";
 import { openReport } from "./report";
@@ -15,7 +16,7 @@ import { ShortcutsSheet, useShortcuts, type ShortcutAction, type ShortcutState }
 import { StackView } from "./StackView";
 import { SettingsSheet } from "./Settings";
 import { updateSettings, useMotionEnabled, useSettings } from "./settings";
-import type { Card, GameEvent } from "./types";
+import type { Card, GameEvent, TableRules } from "./types";
 
 function logLine(e: GameEvent, label: (seat?: string) => string): string | null {
   switch (e.type) {
@@ -176,6 +177,8 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   useShortcuts(!status, keyState, runKey);
 
   const round = useMemo(() => roundAt(events), [events]);
+  // The table's rules as recorded on game.created (docs/game-runtime.md "Table rules"); "" for the rulebook.
+  const rules = useMemo(() => rulesLabel(events.find((e) => e.type === "game.created")?.data.rules as Partial<TableRules> | undefined), [events]);
   const ctx = prettyContext(pending?.context, rawBoard?.find((p) => p.is_you)?.name).replace(
     /(\S.*?)'s turn/,
     (m, who) => `${labels.display[who] ?? who}'s turn`,
@@ -194,6 +197,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
       <header>
         <h1>Full Pod</h1>
         {round > 0 && <span className="round" title="Rounds of the table (every player has had a turn)">Round {round}</span>}
+        {rules && <span className="round rules" title="This table's rules">{rules}</span>}
         {pausable && onPause && (
           <button className="link" title="Stop for now and pick this game up later from History — it costs nothing while paused" onClick={() => void onPause()}>
             Pause

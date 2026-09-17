@@ -15,6 +15,7 @@ tagged; no product code lives in the fork.
 xmage_1.4.61V1                       upstream release tag, untouched
  + Build: Java 21 release and H2 2.4
  + Engine: seeded games (a generator per game), short ids, the game-event and replay-feeder collectors
+ + Engine: GameOptions.startingPlayer — a d20 roll-off or a random seat instead of the 103.2 prompt
  + Views: controller on stack cards, lands played on players
  + HumanPlayer: response window that survives a slow client
  + Mage.Player.Seat                  our module (upstream has no such path)

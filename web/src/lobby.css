@@ -204,3 +204,14 @@
 /* People (docs/share-replays.md): a follow link sits right after a seat's name. */
 .follow-link { font-size: 0.8em; padding: 0 0 0 4px; }
 .person-name { font-size: 1em; color: var(--ink); padding-left: 0; }
+/* The table's rules (TableRules.tsx): two option rows, the way the wizard's other options read. */
+.table-rules { display: flex; flex-direction: column; gap: 6px; }
+.table-rules .opp-count { flex-wrap: wrap; }
+.table-rules .opp-count > .muted { flex: 0 0 7.5rem; }  /* the label holds a column */
+.table-rules button { white-space: nowrap; }
+@media (max-width: 760px) {
+  .table-rules .opp-count > .muted { flex-basis: 100%; }  /* the label on its own line, the four buttons under it */
+  .table-rules .opp-count button { flex: 1 1 auto; }
+}
+.table-rules button:disabled { opacity: 1; cursor: default; }
+.table-rules button:disabled:not(.on) { opacity: 0.55; }

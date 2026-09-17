@@ -208,6 +208,23 @@ class OpponentIn(Body):
         return self
 
 
+class TableRules(Body):
+    """The table's rules (docs/game-runtime.md "Table rules"): the London
+    mulligan's free count — 0 as the rule is written, 1 the common multiplayer
+    table rule — and who goes first: the host chooses (the engine's way),
+    a coin toss picks who chooses, a d20 roll-off (highest first, ties
+    re-roll, every roll a log line), or a random seat with no prompt."""
+
+    free_mulligans: int = Field(default=0, ge=0, le=1)
+    starting_player: Literal["host", "toss", "roll", "random"] = "host"
+
+    @field_validator("starting_player", mode="before")
+    @classmethod
+    def _known_rule(cls, v):
+        v = str(v or "").strip().lower()
+        return v if v in ("host", "toss", "roll", "random") else "host"
+
+
 class GameCreate(Body):
     """`POST /api/games` (docs/api.md). A solo game against AI is public unless
     asked otherwise: nothing to hide, and a replay is the thing worth showing."""
@@ -216,6 +233,7 @@ class GameCreate(Body):
     opponents: list[OpponentIn] = Field(default_factory=lambda: [OpponentIn()], min_length=1, max_length=MAX_OPPONENTS)
     player_name: str | None = None
     visibility: Literal["public", "private"] = "public"
+    rules: TableRules = Field(default_factory=TableRules)
 
     @field_validator("player_name", mode="before")
     @classmethod

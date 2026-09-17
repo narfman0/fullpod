@@ -94,6 +94,7 @@ def test_table_http_flow_two_people(client):
     code = t["code"]
     assert t["you_are_host"] and t["seats"][0]["name"] == "Alice"
     assert t["visibility"] == "private"  # a code is an invitation, not an announcement
+    assert t["rules"] == {"free_mulligans": 0, "starting_player": "host"}  # the engine's own rules
     assert client.get("/api/tables").json()["tables"][0]["code"] == code
 
     # Person B on another browser, another account.
@@ -111,9 +112,21 @@ def test_table_http_flow_two_people(client):
     assert v["seats"][1]["ready"]
     b_cookies = dict(client.cookies)
 
+    # Bob can't set the rules; Alice can, and they are what the game is created with.
+    assert (
+        client.post(f"/api/tables/{code}/rules", json={"free_mulligans": 1, "starting_player": "roll"}).status_code
+        == 409
+    )
+
     # Back to A: add a CPU seat, ready up, start (scripted driver → a game with 2 human seats).
     client.cookies.clear()
     client.cookies.update(a_cookies)
+    v = client.post(f"/api/tables/{code}/rules", json={"free_mulligans": 1, "starting_player": "roll"}).json()
+    assert v["rules"] == {"free_mulligans": 1, "starting_player": "roll"}
+    assert client.post(f"/api/tables/{code}/rules", json={"free_mulligans": 3}).status_code == 422
+    v = client.post(f"/api/tables/{code}/rules", json={"starting_player": "coin"}).json()  # unknown → host
+    assert v["rules"] == {"free_mulligans": 0, "starting_player": "host"}
+    v = client.post(f"/api/tables/{code}/rules", json={"free_mulligans": 1, "starting_player": "roll"}).json()
     v = client.post(f"/api/tables/{code}/ai", json={"cpu": True}).json()
     assert v["seats"][2]["kind"] == "cpu" and v["can_start"] == "everyone must be ready"
     assert client.post(f"/api/tables/{code}/start").status_code == 409
@@ -121,6 +134,9 @@ def test_table_http_flow_two_people(client):
     started = client.post(f"/api/tables/{code}/start").json()
     assert started["status"] == "playing" and started["game_id"]
     assert client.get(f"/api/tables/{code}").status_code == 200
+    assert client.post(f"/api/tables/{code}/rules", json={"free_mulligans": 0}).status_code == 409  # started
+    registry = client.app.state.services.registry  # the scripted driver keeps the registry's kwargs
+    assert registry.get(started["game_id"]).driver.kw["rules"] == {"free_mulligans": 1, "starting_player": "roll"}
     assert client.get(f"/api/games/{started['game_id']}").json()["visibility"] == "private"  # the game follows
     # unknown code
     assert client.get("/api/tables/ZZZZZZ").status_code == 404

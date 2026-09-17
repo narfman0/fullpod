@@ -24,7 +24,17 @@ from fullpod_server.deps import (
 )
 from fullpod_server.features import llm_enabled
 from fullpod_server.game import normalize_visibility
-from fullpod_server.models import EmailIn, SeatPick, TableAI, TableCreate, TableJoin, TableReady, TableSize, Visibility
+from fullpod_server.models import (
+    EmailIn,
+    SeatPick,
+    TableAI,
+    TableCreate,
+    TableJoin,
+    TableReady,
+    TableRules,
+    TableSize,
+    Visibility,
+)
 from fullpod_server.routes.decks import own_deck
 from fullpod_server.routes.games import person, resolve_ai_deck
 from fullpod_server.services import Services
@@ -160,6 +170,12 @@ async def table_remove_seat(code: str, seat_id: str, ident: Ident, svc: Svc) -> 
     return _view(_mutate(svc.tables.remove_seat, _table_or_404(svc, code), person(ident), seat_id), ident)
 
 
+@router.post("/api/tables/{code}/rules")
+async def table_rules(code: str, body: TableRules, ident: Ident, svc: Svc) -> S.TableView:
+    """The host sets the table's rules (free mulligans, who goes first) while it is open."""
+    return _view(_mutate(svc.tables.set_rules, _table_or_404(svc, code), person(ident), body.model_dump()), ident)
+
+
 @router.post("/api/tables/{code}/size")
 async def table_resize(code: str, body: TableSize, ident: Ident, svc: Svc) -> S.TableView:
     return _view(_mutate(svc.tables.resize, _table_or_404(svc, code), person(ident), body.size or 2), ident)
@@ -267,6 +283,7 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
             host_person=t["host"],
             guests=guests,
             visibility=t.get("visibility") or "private",
+            rules=TableRules.model_validate(t.get("rules") or {}).model_dump(),
         )
     except Exception:
         svc.tables.reopen(t)

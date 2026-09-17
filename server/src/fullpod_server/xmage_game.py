@@ -157,6 +157,9 @@ class XMageGame:
     owner: str | None = None  # account the game (and its spend) belongs to
     host_person: str | None = None  # person id of the "You" seat (websocket → seat mapping)
     visibility: str = "public"  # public | private, recorded on game.created (docs/multiplayer-pods.md)
+    # The table's rules (models.TableRules): free mulligans, who goes first.
+    # Passed to the engine at create_game and recorded on game.created.
+    rules: dict = field(default_factory=dict)
     # Extra human seats at a table: [{person, name, dck, deck_name}] (docs/multiplayer-pods.md).
     guests: list[dict] = field(default_factory=list)
     human_seats: list[HumanSeat] = field(default_factory=list)
@@ -231,6 +234,8 @@ class XMageGame:
                 # A person decides what pays for a spell by tapping sources first
                 # (Crystal Vein's sacrifice, not the Forest); the engine pays the rest.
                 "offer_mana_sources": True,
+                "free_mulligans": int(self.rules.get("free_mulligans") or 0),
+                "starting_player": str(self.rules.get("starting_player") or "host"),
                 # Resume: the engine's replay feeder answers the recorded decisions
                 # first; no seat sees a question at or below the hold.
                 **(
@@ -379,6 +384,10 @@ class XMageGame:
                 "engine": self._engine_info(),
                 "deck_hashes": plan.deck_hashes,
                 "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
+                "rules": {
+                    "free_mulligans": int(self.rules.get("free_mulligans") or 0),
+                    "starting_player": str(self.rules.get("starting_player") or "host"),
+                },
             },
         )
         await stream.append("seat.joined", {"deck": plan.human_name, "strategy": plan.human_strategy}, seat=HUMAN_SEAT)

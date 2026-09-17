@@ -23,6 +23,42 @@ name into a datalist. There is no "no decks yet" apology — most people's
 first game is a precon and they are right there. `SeatChoice` and the
 `GameCreate` seat shape are unchanged; this is presentation.
 
+## Table rules (2026-09-17)
+
+Two rules a table sets, the same control (`TableRules.tsx`) in the
+wizard's Opponents step next to "who can watch" and on the pod table
+(the host sets them while the table is open, `POST
+/api/tables/{code}/rules`; guests see the choice read-only). They travel
+`GameCreate.rules` / the table record → `registry.create(rules=)` →
+`XMageGame.rules` → the seat host's `create_game` (`free_mulligans`,
+`starting_player`) → `GameHost.Config` (engine `pin/2026-09-17q`), and
+are recorded on `game.created.rules`, so every viewer and the replay
+know; the game header shows what differs from the rulebook ("1 free
+mulligan · roll-off"). `models.TableRules` validates; unknown values fall
+back to the engine's own.
+
+- **Mulligans** — London, as XMage's `GAME_DEFAULT` always was (draw
+  seven, bottom one per mulligan taken), with the table's free count:
+  0 as the rule is written, or 1 (the common multiplayer table rule).
+  Verified through the seat host (`TableRulesTest` in the engine): with
+  one free, the first ask is "Mulligan for free, draw another 7 cards?",
+  the next "Mulligan down to 6 cards?", then "Select a card (1 more) to
+  put on the bottom of your library" as a required `GAME_TARGET` over the
+  hand — the client renders that like any target pick (options carry the
+  card refs) and an LLM pilot answers it like any target question
+  (`pilot.routine` decides the yes/no by land count; XMage's AI plays its
+  own cpu seats) — then "Mulligan down to 5 cards?", six cards kept.
+  Vancouver/Paris are not offered.
+- **Who goes first** — *Host chooses* (the first seat gets the
+  "starting player" question; what the engine did before), *Coin toss*
+  (XMage's toss picks who chooses), *Roll-off* (everyone rolls a d20,
+  highest goes first, ties re-roll among the tied, each round a log line
+  everyone sees: "CPU rolls 17, You rolls 5", "CPU goes first") or
+  *Random* (a seat, no prompt). Roll-off and Random are
+  `GameOptions.StartingPlayer` in the engine, decided in `GameImpl.init`
+  after the game's generator is bound, so a seeded game rolls the same
+  dice on replay.
+
 `POST /api/games {seat, opponents[], player_name, visibility}` (`models.GameCreate`;
 the flat pre-wizard aliases were dropped 2026-09-17, nothing sent them). The driver seats
 1–3 AIs with per-seat engine usernames, decks, gameplans (generated in

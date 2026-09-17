@@ -397,6 +397,7 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
         owner=ident.user_id,
         host_person=person(ident),
         visibility=cfg.visibility,
+        rules=cfg.rules.model_dump(),
     )
     return {"game_id": game.game_id, "ai_decks": [(d or {}).get("name") for d in ai_decks]}
 

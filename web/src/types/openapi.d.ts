@@ -1103,6 +1103,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tables/{code}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Table Rules
+         * @description The host sets the table's rules (free mulligans, who goes first) while it is open.
+         */
+        post: operations["table_rules_api_tables__code__rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tables/{code}/seat": {
         parameters: {
             query?: never;
@@ -1907,6 +1927,7 @@ export interface components {
             opponents?: components["schemas"]["OpponentIn"][];
             /** Player Name */
             player_name?: string | null;
+            rules?: components["schemas"]["TableRules"];
             seat?: components["schemas"]["SeatIn"];
             /**
              * Visibility
@@ -2830,6 +2851,19 @@ export interface components {
             /** Why */
             why: string;
         };
+        /**
+         * RulesView
+         * @description The table's rules (`models.TableRules`).
+         */
+        RulesView: {
+            /** Free Mulligans */
+            free_mulligans: number;
+            /**
+             * Starting Player
+             * @enum {string}
+             */
+            starting_player: "host" | "toss" | "roll" | "random";
+        };
         /** SeatDeck */
         SeatDeck: {
             /** Ai Deck Id */
@@ -2954,6 +2988,27 @@ export interface components {
              */
             ready?: boolean;
         };
+        /**
+         * TableRules
+         * @description The table's rules (docs/game-runtime.md "Table rules"): the London
+         *     mulligan's free count — 0 as the rule is written, 1 the common multiplayer
+         *     table rule — and who goes first: the host chooses (the engine's way),
+         *     a coin toss picks who chooses, a d20 roll-off (highest first, ties
+         *     re-roll, every roll a log line), or a random seat with no prompt.
+         */
+        TableRules: {
+            /**
+             * Free Mulligans
+             * @default 0
+             */
+            free_mulligans?: number;
+            /**
+             * Starting Player
+             * @default host
+             * @enum {string}
+             */
+            starting_player?: "host" | "toss" | "roll" | "random";
+        };
         /** TableSeat */
         TableSeat: {
             deck: components["schemas"]["SeatDeckChoice"] | null;
@@ -2991,6 +3046,7 @@ export interface components {
             code: string;
             /** Game Id */
             game_id: string;
+            rules: components["schemas"]["RulesView"];
             /** Seats */
             seats: components["schemas"]["TableSeat"][];
             /** Size */
@@ -3021,6 +3077,7 @@ export interface components {
             code: string;
             /** Game Id */
             game_id: string | null;
+            rules: components["schemas"]["RulesView"];
             /** Seats */
             seats: components["schemas"]["TableSeat"][];
             /** Size */
@@ -5174,6 +5231,41 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["TableReady"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    table_rules_api_tables__code__rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableRules"];
             };
         };
         responses: {

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { getDeck, getStatus, listAIDecks, listDecks, listPrecons } from "./api";
 import { DeckList, Pips } from "./DeckList";
-import type { AIDeckSummary, DeckSummary, Features, GameCreate, Precon, Visibility } from "./types";
+import { DEFAULT_RULES, TableRulesPicker } from "./TableRules";
+import type { AIDeckSummary, DeckSummary, Features, GameCreate, Precon, TableRules, Visibility } from "./types";
 
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
@@ -21,6 +22,8 @@ export interface GameSetup {
   opponents: OpponentChoice[];
   /** Who may watch: public (the default for a solo game) or private. */
   visibility?: Visibility;
+  /** The table's rules (free mulligans, who goes first); the engine's own when absent. */
+  rules?: TableRules;
 }
 
 export function setupToConfig(s: GameSetup): GameCreate {
@@ -29,7 +32,7 @@ export function setupToConfig(s: GameSetup): GameCreate {
     ...(o.kind === "bracket" ? { bracket: o.bracket } : o.kind === "ai_deck" ? { ai_deck_id: o.deck_id } : o.kind === "precon" ? { precon_id: o.precon_id } : {}),
     cpu: !!o.cpu,
   }));
-  return { seat, opponents, ...(s.visibility ? { visibility: s.visibility } : {}) };
+  return { seat, opponents, ...(s.visibility ? { visibility: s.visibility } : {}), ...(s.rules ? { rules: s.rules } : {}) };
 }
 
 function seatLabel(s: SeatChoice): string {
@@ -87,6 +90,7 @@ export function NewGame({
     (initial?.opponents ?? [{ kind: "random" }]).map((o) => (llm ? o : { ...o, cpu: true })),
   );
   const [visibility, setVisibility] = useState<Visibility>(initial?.visibility ?? "public");
+  const [rules, setRules] = useState<TableRules>(initial?.rules ?? DEFAULT_RULES);
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
@@ -141,7 +145,7 @@ export function NewGame({
       const check = () => getStatus().then((s) => setWarming(s.engine === "warming")).catch(() => {});
       void check();
       poll = setInterval(check, 4000);
-      await onStart({ mode, seat, opponents, visibility });
+      await onStart({ mode, seat, opponents, visibility, rules });
     } catch (e) {
       setError(String(e));
       setStarting(false);
@@ -201,6 +205,7 @@ export function NewGame({
                 <button className={visibility === "public" ? "on" : ""} title="Anyone signed in may open the game and its replay (hands hidden)" onClick={() => setVisibility("public")}>Public</button>
                 <button className={visibility === "private" ? "on" : ""} title="Only you and the host see this game — in History, replays, everywhere" onClick={() => setVisibility("private")}>Private</button>
               </div>
+              <TableRulesPicker rules={rules} onChange={setRules} />
               {opponents.map((o, i) => (
                 <div key={i} className="opp-seat">
                   <div className="zone-label">Seat {i + 1} · {opponentLabel(o, llm)}</div>

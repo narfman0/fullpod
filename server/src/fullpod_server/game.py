@@ -218,6 +218,7 @@ class GameRegistry:
         host_person: str | None = None,
         guests: list[dict] | None = None,
         visibility: str = "public",
+        rules: dict | None = None,
     ) -> Game:
         game_id = uuid.uuid4().hex[:12]
         game_dir = self.data_dir / game_id
@@ -243,6 +244,7 @@ class GameRegistry:
                 host_person=host_person,
                 guests=list(guests or []),
                 visibility=game.visibility,
+                rules=dict(rules or {}),
             )  # type: ignore[operator]
         else:
             cls, engine_kw = self._driver_class()
@@ -259,6 +261,7 @@ class GameRegistry:
                 host_person=host_person,
                 guests=list(guests or []),
                 visibility=game.visibility,
+                rules=dict(rules or {}),
                 **engine_kw,
             )
 

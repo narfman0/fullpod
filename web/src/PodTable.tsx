@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getStatus, listDecks, listPrecons, tables, useTable } from "./api";
 import { DeckList } from "./DeckList";
+import { TableRulesPicker } from "./TableRules";
 import type { SeatChoice } from "./NewGame";
 import type { DeckSummary, Features, Precon, TableView } from "./types";
 
@@ -122,6 +123,13 @@ export function PodTable({
           )}
         </p>
       </div>
+
+      {table.status === "open" && (
+        <>
+          <h2 className="decks-title">Rules{!table.you_are_host && <span className="muted"> · the host's choice</span>}</h2>
+          <TableRulesPicker rules={table.rules} disabled={busy !== null} onChange={table.you_are_host ? (r) => act("rules", () => tables.setRules(code, r)) : undefined} />
+        </>
+      )}
 
       {table.status === "open" && table.you_are_host && (
         <form

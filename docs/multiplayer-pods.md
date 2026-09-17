@@ -30,6 +30,8 @@ asyncio broadcast.
 - `GET /api/tables/{code}` → public view (names, readiness, no decks).
 - `POST /api/tables/{code}/join` → next open human seat, or spectator.
 - `POST /api/tables/{code}/seat {deck}`, `/ready`, `/leave`.
+- `POST /api/tables/{code}/rules {free_mulligans, starting_player}` (host,
+  while open; `game-runtime.md` "Table rules") — the view carries `rules`.
 - `POST /api/tables/{code}/start` (owner; all humans ready) → builds the
   game config: humans in seat order, AI/CPU seats, creates the game with
   `humans=[{seat, user_id, name, dck}]`, sets `status: playing`.

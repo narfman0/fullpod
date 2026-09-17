@@ -24,6 +24,12 @@ MAX_SEATS = 4
 TABLE_IDLE_S = 6 * 3600
 
 
+# The table's rules as the engine plays them unless the host says otherwise
+# (models.TableRules): the London mulligan with no free one, the host choosing
+# who goes first.
+DEFAULT_RULES: dict = {"free_mulligans": 0, "starting_player": "host"}
+
+
 def new_code() -> str:
     return "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
 
@@ -101,6 +107,7 @@ class TableStore:
             # signed in may watch (docs/multiplayer-pods.md "Visibility").
             "visibility": visibility if visibility in ("public", "private") else "private",
             "size": seats,
+            "rules": dict(DEFAULT_RULES),
             "seats": [
                 {
                     "seat": "P1",
@@ -184,6 +191,14 @@ class TableStore:
     def resize(self, t: dict, host: str, size: int) -> dict:
         assert t["host"] == host, "only the host resizes"
         t["size"] = max(max(2, len(t["seats"])), min(MAX_SEATS, int(size)))
+        return self._save(t)
+
+    def set_rules(self, t: dict, host: str, rules: dict) -> dict:
+        """The table's rules (models.TableRules, validated by the route); the host
+        sets them while the table is open — they ride on the game at start."""
+        assert t["host"] == host, "only the host sets the rules"
+        assert t["status"] == "open", "the game has started"
+        t["rules"] = {**DEFAULT_RULES, **{k: rules[k] for k in DEFAULT_RULES if k in rules}}
         return self._save(t)
 
     def set_visibility(self, t: dict, host: str | None, visibility: str) -> dict:
@@ -282,6 +297,7 @@ def public_view(t: dict, person: str | None = None) -> dict:
         "status": t["status"],
         "visibility": t.get("visibility") or "private",
         "size": t["size"],
+        "rules": {**DEFAULT_RULES, **(t.get("rules") or {})},
         "seats": seats,
         "game_id": t.get("game_id"),
         "you_are_host": person is not None and t["host"] == person,

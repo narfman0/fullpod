@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -420,6 +420,7 @@ export const tables = {
   start: async (code: string): Promise<TableView & { game_id: string }> => post(`/api/tables/${q(code)}/start`),
   /** Host only: who may watch — public (anyone signed in with the code) or private (players only). */
   setVisibility: async (code: string, visibility: Visibility): Promise<TableView> => post(`/api/tables/${q(code)}/visibility`, { visibility }),
+  setRules: async (code: string, rules: TableRules): Promise<TableView> => post(`/api/tables/${q(code)}/rules`, rules),
   /** Watch a started table's game read-only (anyone signed in with the code; a private table refuses). */
   watch: async (code: string): Promise<{ game_id: string }> => post(`/api/tables/${q(code)}/watch`),
   /** Host only: allowlist an email and send it a sign-in link that lands on this table. */

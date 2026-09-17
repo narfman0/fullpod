@@ -11,6 +11,8 @@ type S = components["schemas"];
 export type Visibility = S["TableView"]["visibility"];
 /** The `POST /api/games` body: your seat, 1–3 opponents, a name, who may watch. */
 export type GameCreate = S["GameCreate"];
+/** The table's rules: free mulligans, who goes first (`models.TableRules`). */
+export type TableRules = S["RulesView"];
 export type TableSeat = S["TableSeat"];
 export type TableView = S["TableView"];
 export type GameSummary = S["GameSummary"];
