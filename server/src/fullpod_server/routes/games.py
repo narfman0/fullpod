@@ -140,17 +140,50 @@ async def recent_games(ident: Ident, svc: Svc, limit: int = 20) -> JSONResponse:
     return JSONResponse({"games": games})
 
 
-@router.get("/api/games/{game_id}/events")
-async def game_events(game_id: str, ident: Ident, svc: Svc, since: int = 0) -> JSONResponse:
-    """The event stream of a game (for replays): live from memory, else from
-    disk. `?since=<seq>` returns only events from that seq on (cheap resume)."""
+def strip_boards(events: list[dict]) -> list[dict]:
+    """Boards are 85–97 % of a game's stream (docs/replay-notation.md); a
+    replay only needs one at a time. Each board.state keeps everything but
+    the board itself (moves, stack, combat — what motion reads) and gains
+    `board_ref`, the seq to fetch it by."""
+    out = []
+    for e in events:
+        if e.get("type") == "board.state" and "board" in (e.get("data") or {}):
+            data = {k: v for k, v in e["data"].items() if k != "board"}
+            data["board_ref"] = e.get("seq")
+            e = {**e, "data": data}
+        out.append(e)
+    return out
+
+
+async def _events_for(svc: Services, game_id: str, ident: Identity, since: int = 0) -> list[dict]:
+    """A game's events, live from memory or from disk, with the visibility rule."""
     game = svc.registry.get(game_id)
     if game is not None:
         if not may_touch(game, ident):
             raise HTTPException(404, "unknown game")
-        return JSONResponse({"events": [e.to_dict() for e in game.stream.snapshot(max(0, since))]})
+        return [e.to_dict() for e in game.stream.snapshot(max(0, since))]
     history_visible(svc, game_id, ident)
-    return JSONResponse({"events": await asyncio.to_thread(load_events, svc, game_id, max(0, since))})
+    return await asyncio.to_thread(load_events, svc, game_id, max(0, since))
+
+
+@router.get("/api/games/{game_id}/events")
+async def game_events(game_id: str, ident: Ident, svc: Svc, since: int = 0, boards: int = 1) -> JSONResponse:
+    """The event stream of a game (for replays): live from memory, else from
+    disk. `?since=<seq>` returns only events from that seq on (cheap resume);
+    `?boards=0` leaves the board payloads out (fetch one with /board?at=)."""
+    events = await _events_for(svc, game_id, ident, since)
+    return JSONResponse({"events": strip_boards(events) if not boards else events})
+
+
+@router.get("/api/games/{game_id}/board")
+async def game_board(game_id: str, at: int, ident: Ident, svc: Svc) -> JSONResponse:
+    """One keyframe: the board.state event with seq `at` (from a `board_ref`)."""
+    for e in await _events_for(svc, game_id, ident, at):
+        if e.get("seq") == at and e.get("type") == "board.state":
+            return JSONResponse({"seq": at, "seat": e.get("seat"), "board": (e.get("data") or {}).get("board")})
+        if e.get("seq", 0) > at:
+            break
+    raise HTTPException(404, "no board at that seq")
 
 
 @router.get("/api/games/{game_id}")

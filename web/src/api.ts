@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -179,8 +179,16 @@ export async function gameLiveness(gameId: string): Promise<"running" | "gone" |
   }
 }
 
-export async function getGameEvents(gameId: string): Promise<GameEvent[]> {
-  return (await get<{ events: GameEvent[] }>(`/api/games/${gameId}/events`)).events;
+/** A game's stream. `boards: false` leaves board payloads out (each board.state
+ *  carries `board_ref` instead) — the replay fetches keyframes with getBoardAt. */
+export async function getGameEvents(gameId: string, opts: { boards?: boolean } = {}): Promise<GameEvent[]> {
+  const q = opts.boards === false ? "?boards=0" : "";
+  return (await get<{ events: GameEvent[] }>(`/api/games/${gameId}/events${q}`)).events;
+}
+
+/** One keyframe: the board.state at that seq (docs/replay-notation.md). */
+export async function getBoardAt(gameId: string, seq: number): Promise<{ seq: number; seat: string | null; board: BoardPlayer[] }> {
+  return get(`/api/games/${gameId}/board?at=${seq}`);
 }
 
 export async function deleteHistory(gameId: string): Promise<void> {

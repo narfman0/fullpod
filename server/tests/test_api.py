@@ -1,6 +1,7 @@
 """API tests for card search + deck CRUD over the HTTP layer."""
 
 import json
+from functools import partial
 
 import pytest
 from helpers import make_app, sign_in
@@ -148,6 +149,38 @@ def test_create_game_rejects_a_deck_with_an_unknown_card_name(client):
     r = client.post("/api/games", json={"deck_id": deck_id})
     assert r.status_code == 422
     assert "Widow-Making Assassin" in r.json()["detail"]
+
+
+def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    with TestClient(make_app()) as client:
+        sign_in(client)
+        gid = client.post("/api/games", json={}).json()["game_id"]
+        # The scripted driver plays no boards; append two the way the driver would.
+        game = client.app.state.registry.get(gid)
+        board = [{"name": "You", "life": 40, "is_you": True, "hand": [{"name": "Sol Ring"}], "battlefield": []}]
+        for i in range(2):
+            client.portal.call(
+                partial(
+                    game.stream.append, "board.state", {"board": board, "moves": [], "game_seq": 10 + i}, seat="You"
+                )
+            )
+        full = client.get(f"/api/games/{gid}/events").json()["events"]
+        boards = [e for e in full if e["type"] == "board.state"]
+        assert boards and boards[0]["data"]["board"]
+        # Without boards: same events, each board.state carries a board_ref instead of the board.
+        lean = client.get(f"/api/games/{gid}/events?boards=0").json()["events"]
+        assert [e["seq"] for e in lean] == [e["seq"] for e in full]
+        lb = [e for e in lean if e["type"] == "board.state"]
+        assert all("board" not in e["data"] and e["data"]["board_ref"] == e["seq"] for e in lb)
+        assert len(json.dumps(lean)) < len(json.dumps(full))
+        # One keyframe by seq, live and — after the game ends — from disk.
+        k = client.get(f"/api/games/{gid}/board?at={boards[0]['seq']}").json()
+        assert k["board"] == boards[0]["data"]["board"] and k["seat"] == boards[0].get("seat")
+        assert client.get(f"/api/games/{gid}/board?at=0").status_code == 404  # game.created isn't a board
+        client.delete(f"/api/games/{gid}")
+        k = client.get(f"/api/games/{gid}/board?at={boards[0]['seq']}").json()
+        assert k["board"] == boards[0]["data"]["board"]
 
 
 def test_pasted_flavor_name_is_saved_as_the_real_card(client, monkeypatch):

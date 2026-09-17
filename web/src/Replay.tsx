@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getCardByName, getGameEvents } from "./api";
-import { latestBoard, NO_MARKS, Table, type CardLookups, type Focus } from "./Board";
+import { getBoardAt, getCardByName, getGameEvents } from "./api";
+import { NO_MARKS, Table, type CardLookups, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import { LogText, type MentionContext } from "./LogText";
 import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
@@ -23,8 +23,25 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   const logRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
-    getGameEvents(gameId).then(setEvents).catch((e) => setError(String(e)));
+    // Without boards: a long game is ~100 KB instead of megabytes; each stop's
+    // board is one keyframe, fetched as you scrub (docs/replay-notation.md).
+    getGameEvents(gameId, { boards: false }).then(setEvents).catch((e) => setError(String(e)));
   }, [gameId]);
+  // Keyframes by seq. The current stop's is fetched on demand and the next
+  // one prefetched; a stop whose board hasn't arrived keeps showing the last.
+  const [keyframes, setKeyframes] = useState<Map<number, BoardPlayer[]>>(new Map());
+  const inflight = useRef<Set<number>>(new Set());
+  const fetchKeyframe = useCallback(
+    (seq: number | undefined) => {
+      if (seq === undefined || keyframes.has(seq) || inflight.current.has(seq)) return;
+      inflight.current.add(seq);
+      getBoardAt(gameId, seq)
+        .then((k) => setKeyframes((m) => new Map(m).set(seq, k.board)))
+        .catch(() => {})
+        .finally(() => inflight.current.delete(seq));
+    },
+    [gameId, keyframes],
+  );
 
   const labels = useMemo(() => {
     const created = events?.find((e) => e.type === "game.created");
@@ -81,8 +98,16 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   const rectsRef = useRef<Rects>(new Map());
   const prevRef = useRef<{ cursor: number; board: BoardPlayer[] | null }>({ cursor: -1, board: null });
   const [lifeTicks, setLifeTicks] = useState<Map<string, number>>(new Map());
-  const upTo = useMemo(() => (events && at ? events.slice(0, at.index + 1) : []), [events, at]);
-  const rawBoard = useMemo(() => latestBoard(upTo, pov), [upTo, pov]);
+  useEffect(() => {
+    fetchKeyframe(at?.seq);
+    fetchKeyframe(stops[cursor + 1]?.seq);
+  }, [at?.seq, cursor, stops, fetchKeyframe]);
+  const lastShown = useRef<BoardPlayer[] | null>(null);
+  const rawBoard = useMemo(() => {
+    const b = at ? keyframes.get(at.seq) : undefined;
+    if (b) lastShown.current = b;
+    return b ?? lastShown.current;
+  }, [at, keyframes]);
   const board = useMemo<BoardPlayer[] | null>(
     () => rawBoard?.map((p) => ({ ...p, name: labels.display[p.name] ?? p.name })) ?? null,
     [rawBoard, labels],
