@@ -1,0 +1,34 @@
+{
+ "name": "satoru-ninjutsu",
+ "format": "commander",
+ "seed": 13,
+ "seats": [
+  {
+   "name": "P1",
+   "deck": "seat1-satoru.dck"
+  },
+  {
+   "name": "P2",
+   "deck": "seat2-wall.dck"
+  }
+ ],
+ "offer_mana_sources": false,
+ "prefer": [
+  "Blightsteel Colossus",
+  "Ornithopter",
+  "Satoru Umezawa"
+ ],
+ "turns": 12,
+ "policy": "scripted",
+ "ended": "game over",
+ "decisions": 73,
+ "record_decisions": 75,
+ "events": 138,
+ "reached_turn": 7,
+ "casts": 3,
+ "activations": 0,
+ "attacks": 2,
+ "blocks": 0,
+ "recorded_on": "621aacc6fa061da80e4abcb0c9a160a55f9d881e",
+ "note": "Satoru Umezawa grants ninjutsu to the hand: an Ornithopter attacks unblocked, Blightsteel Colossus ninjutsus in for it, Satoru's look-at-three trigger resolves, and the opponent (a wall of Mountains with an uncastable commander) dies to infect on turn 7"
+}

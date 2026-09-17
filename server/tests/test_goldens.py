@@ -149,3 +149,28 @@ def test_scripted_answer_is_the_harness_policy():
     assert goldens.scripted_answer({"action_type": "GAME_ASK", "response_type": "boolean"}) == {"choice": "no"}
     assert goldens.scripted_answer({"action_type": "GAME_GET_AMOUNT", "min": 2, "max": 5}) == {"amount": 2}
     assert goldens.scripted_answer({"action_type": "GAME_CHOOSE_PILE"}) == {"pile": 1}
+
+
+def test_scripted_answer_prefers_named_cards_when_offered():
+    window = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "choices": [
+            {"index": 0, "action": "land", "name": "Island"},
+            {"index": 1, "action": "cast", "name": "Blightsteel Colossus"},
+            {"index": 2, "action": "mana", "name": "Blightsteel Colossus"},
+        ],
+    }
+    assert goldens.scripted_answer(window, ("Blightsteel Colossus",)) == {"choice": "1"}  # never the mana tap
+    assert goldens.scripted_answer(window, ("Ornithopter",)) == {"choice": "0"}  # not offered: the usual rule
+    attackers = {
+        "action_type": "GAME_SELECT",
+        "combat_phase": "declare_attackers",
+        "choices": [{"choice_type": "attacker", "name": "Ornithopter", "index": 0}],
+    }
+    assert goldens.scripted_answer(attackers, ("Ornithopter",)) == {"attackers": "all"}  # declarations stay batch
+    target = {
+        "action_type": "GAME_TARGET",
+        "choices": [{"index": 0, "name": "Satoru Umezawa"}, {"index": 1, "name": "Ornithopter"}],
+    }
+    assert goldens.scripted_answer(target, ("Ornithopter",)) == {"choice": "1"}

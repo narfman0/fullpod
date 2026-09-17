@@ -286,16 +286,26 @@ def _diff(golden: dict, new: dict, limit: int = 80) -> str:
 # ---- the scripted policy ---------------------------------------------------
 
 
-def scripted_answer(result: dict) -> dict:
+def scripted_answer(result: dict, prefer: tuple[str, ...] = ()) -> dict:
     """`choose_action` arguments for one decision: the fork harness's
     ScriptedSeat — keep, play a land, cast what it can, attack with
     everything, block with the first pairing, take the first target or
     ability, decline the rest. Deterministic, so the same seed and decks
-    record the same game."""
+    record the same game. `prefer` names cards to pick first whenever a
+    priority window or a target question offers them (any play but a mana
+    tap), which is how a golden is steered into a scenario."""
     action = result.get("action_type")
     response = result.get("response_type")
     combat = result.get("combat_phase")
     choices = [c for c in (result.get("choices") or []) if isinstance(c, dict)]
+    preferred = next(
+        (c for c in choices if c.get("name") in prefer and c.get("action") != "mana" and c.get("index") is not None),
+        None,
+    )
+    if preferred is not None and (
+        (action == "GAME_SELECT" and response == "select" and not combat) or action == "GAME_TARGET"
+    ):
+        return {"choice": str(preferred["index"])}
     if action == "GAME_SELECT":
         if combat == "declare_attackers":
             if any(c.get("choice_type") == "attacker" for c in choices):
@@ -419,6 +429,7 @@ async def record(
     turns: int,
     fmt: str = "commander",
     note: str = "",
+    prefer: tuple[str, ...] = (),
     out_dir: Path = GOLDENS_DIR,
     root: Path | None = None,
 ) -> Path:
@@ -438,12 +449,14 @@ async def record(
         dck.write_text(text)
         seats.append({"name": f"P{i}", "deck": dck.name})
     meta = {"name": name, "format": fmt, "seed": seed, "seats": seats, "offer_mana_sources": False}
+    if prefer:
+        meta["prefer"] = list(prefer)
     work = golden_dir / "work"
     game_id = f"golden-{name}-{time.time_ns()}"
     await _create(client, game_id, meta, golden_dir, work)
     stop = asyncio.Event()
     decisions: list[dict] = []
-    counts = {"turn": 0, "casts": 0, "attacks": 0, "blocks": 0}
+    counts = {"turn": 0, "casts": 0, "activations": 0, "attacks": 0, "blocks": 0}
 
     async def drive(seat: str) -> None:
         answered = 0
@@ -466,7 +479,7 @@ async def record(
             answered += 1
             if answered > MAX_DECISIONS_PER_SEAT:
                 raise RuntimeError(f"{seat} answered {answered} questions by turn {turn}: the script is looping")
-            answer = scripted_answer(r)
+            answer = scripted_answer(r, prefer)
             # The engine re-asks a question answered with an illegal choice (a
             # library search picked a non-basic), or alternates two forever (a
             # cast whose mana prompt is cancelled is offered again): the third
@@ -506,6 +519,7 @@ async def record(
             elif answer.get("choice", "no") != "no" and r.get("response_type") == "select":
                 chosen = next((c for c in r.get("choices") or [] if str(c.get("id")) == answer["choice"]), {})
                 counts["casts"] += chosen.get("action") == "cast"
+                counts["activations"] += chosen.get("action") == "activate"
 
     try:
         await asyncio.gather(*(drive(s["name"]) for s in seats))
@@ -532,6 +546,7 @@ async def record(
             "events": len(events),
             "reached_turn": counts["turn"],
             "casts": counts["casts"],
+            "activations": counts["activations"],
             "attacks": counts["attacks"],
             "blocks": counts["blocks"],
             "recorded_on": engine_pin(root) if root else "unknown",
@@ -779,6 +794,7 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--seed", type=int, default=1)
     rec.add_argument("--turns", type=int, default=8, help="stop at the end of this turn")
     rec.add_argument("--format", default="commander", choices=["commander", "duel"])
+    rec.add_argument("--prefer", action="append", default=[], help="a card name to play or target first when offered")
     rec.add_argument("--note", default="")
     rep = sub.add_parser("replay", help="replay goldens both ways and diff (all by default)")
     rep.add_argument("names", nargs="*")
@@ -819,12 +835,13 @@ async def _run(proc: SeatProcess, args) -> int:
                 turns=args.turns,
                 fmt=args.format,
                 note=args.note,
+                prefer=tuple(args.prefer),
                 root=proc.root,
             )
             m = load_meta(out)
             print(
                 f"wrote {out}: {m['decisions']} decisions, {m['events']} events, reached turn {m['reached_turn']}; "
-                f"{m['casts']} casts, {m['attacks']} attacks, {m['blocks']} blocks",
+                f"{m['casts']} casts, {m['activations']} activations, {m['attacks']} attacks, {m['blocks']} blocks",
                 file=sys.stderr,
             )
             return 0

@@ -20,3 +20,12 @@
     library and the engine re-asks, silently, on a pick that doesn't
     match the filter. Offer only what the target accepts, or say why the
     pick was refused.
+  - A card in hand whose only play is a granted ability renders as a
+    `cast` with the card's own mana cost: in `satoru-ninjutsu` the
+    declare-blockers window offers "Blightsteel Colossus, cast, {12}"
+    when what is playable is Satoru's ninjutsu {2}{U}{B}
+    (`DecisionRenderer`: a hand card is a cast unless it is nowhere in the
+    view). A pilot reads that as a twelve-mana cast and the client labels
+    it so. When the object's playable abilities hold no spell ability, the
+    choice should be `activate` with `playable_abilities` ("Ninjutsu
+    {2}{U}{B}"), as the same card would be from any other zone.

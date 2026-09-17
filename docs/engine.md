@@ -164,21 +164,35 @@ which seat was waiting, so a golden stopped at a turn is trimmed of its
 ending and must be a prefix of the replay's record.
 
 `python -m fullpod_server.goldens record NAME --deck SLUG --deck SLUG
-[--seed N] [--turns N] [--format duel]` plays the fork harness's scripted
-policy (keep, land, cast, attack with everything, block with the first
-pairing, first target, decline the rest; a question that comes round a
-third time in eight is declined) and writes the golden, answering by
-short id so the record does not depend on list order; `replay [NAME…]`
-runs both replays from the shell; `import GAME_DIR NAME` turns a played
-game into a record-only golden (no CPU seats: their choices are not query
+[--seed N] [--turns N] [--format duel] [--prefer CARD…]` plays the fork
+harness's scripted policy (keep, land, cast, attack with everything, block
+with the first pairing, first target, decline the rest; a question that
+comes round a third time in eight is declined) and writes the golden,
+answering by short id so the record does not depend on list order;
+`--prefer` names cards to play or target first whenever they are offered,
+which is how a golden is steered into a scenario. `replay [NAME…]` runs
+both replays from the shell; `import GAME_DIR NAME` turns a played game
+into a record-only golden (no CPU seats: their choices are not query
 events). Regenerating a golden is a reviewed change — the diff says what
-the engine now does differently. Committed on 2026-09-17: `bears-duel`
-(the harness deck against itself, duel: casts, attacks and blocks),
-`precon-duel` (two precons, a library search answered wrongly then
-declined), `precon-pod` (four precon seats: turn order, a removal target,
-discards, cancelled mana prompts). The JVM boots in 2 s; a feeder replay
-takes under a second and a seat replay 2–3 s per golden; the file runs in
-12 s. Without a built engine the engine tests skip (CI never builds one);
+the engine now does differently.
+
+**A scenario golden** is a small deck built so the draws can't miss, a
+seed picked by running a handful, and a `--prefer` list: `satoru-ninjutsu`
+(2026-09-17) is 16 basics, six Blightsteel Colossus and five Ornithopter
+under Satoru Umezawa against a wall of Mountains whose commander can never
+be cast, preferring Blightsteel, Ornithopter and Satoru. On seed 13 an
+Ornithopter attacks unblocked on turn 7, Blightsteel ninjutsus in for it
+(the engine asks which attacker to return, then Satoru's look-at-three
+trigger asks what to keep and what goes to the bottom), and the wall dies
+to infect: 73 decisions, the whole combo in the seat's own view. Twelve of
+fourteen seeds produced it, so the deck, not the seed, carries the
+scenario; the rest of what a scripted game happens to reach is in the
+three general goldens: `bears-duel` (the harness deck against itself,
+duel: casts, attacks and blocks), `precon-duel` (two precons, a library
+search answered wrongly then declined), `precon-pod` (four precon seats:
+turn order, a removal target, discards, cancelled mana prompts). The JVM
+boots in 2 s; a feeder replay takes under a second and a seat replay 2–3 s
+per golden; the file runs in 15 s. Without a built engine the engine tests skip (CI never builds one);
 `make goldens` requires it — run it on every pin bump, next to `make
 smoke`. What the first run found is in `todo/followups-engine.md` and
 `todo/followups-ai-opponents.md`; a golden per golden deck is part of
