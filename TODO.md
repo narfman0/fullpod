@@ -502,9 +502,8 @@ mage-bench, which is already public and is where the reusable work is.
   85–97 % boards at 5–10 KB per decision stop. The record is already the
   seed + ~100 KB of decisions (the resume feeder replays it); boards are
   keyframes and are not derivable client-side (the engine is the
-  reducer). Order: (1) split the replay stream — events without board
-  payloads + `GET /api/games/{id}/board?at=` fetched as you scrub
-  (~100 KB first paint instead of megabytes); (2) fork: the engine record
+  reducer). Order: (1) ~~split the replay stream~~ — landed 2026-09-16
+  (1.07 MB → 182 KB first paint, keyframes as you scrub); (2) fork: the engine record
   keeps a `state_hash` instead of a full state per decision (1.7 MB →
   ~100 KB); (3) render FPN, the notation in the note, from the record —
   "Copy game" on History and at the top of a report; (4) later, import

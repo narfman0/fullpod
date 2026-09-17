@@ -82,7 +82,12 @@ below, which the notation sits on top of.
 
 ## The practical shape
 
-1. **Split the stream for replays** (the size win, no notation needed):
+1. **Split the stream for replays** — landed 2026-09-16:
+   `GET /api/games/{id}/events?boards=0` and `GET /api/games/{id}/board?at=`;
+   the replay fetches the current stop's keyframe and prefetches the next
+   (`Replay.tsx`). Measured on `28b3eaca51ad`: 1.07 MB → 182 KB first
+   paint, ~1.8 KB per keyframe while scrubbing. Live play unchanged.
+   The original plan, for the record:
    `GET /api/games/{id}/events?boards=0` returns the stream without board
    payloads (~100 KB for a long game) and `GET /api/games/{id}/board?at=
    <seq>` returns one keyframe; the replay viewer fetches boards as you

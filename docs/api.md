@@ -54,7 +54,8 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `POST /api/games` | `{seat?: {deck_id}\|{precon_id}\|{}, opponents: [{precon_id}\|{ai_deck_id}\|{bracket: 1-5}\|{}, cpu?: bool] (1–3), player_name?}` → `{game_id, ai_decks: [name]}`. `{}` = a random precon. `cpu` defaults true (XMage's own AI, free); `cpu: false` seats an LLM pilot. Waits for the engine to warm (up to 150 s) before answering. |
 | `GET /api/games?limit=` | history rows (`GameSummary`: seats, turns, finished/aborted/live, result, winner, usd, duration) |
 | `GET /api/games/{id}` | `{game_id, live, status: running\|finished\|aborted\|interrupted, format, seats: [{seat, label, deck, human}], human_seats, my_seat, turn, last_seq, waiting_on, result, winner}` — live from memory, else from disk |
-| `GET /api/games/{id}/events?since=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk |
+| `GET /api/games/{id}/events?since=&boards=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk. `boards=0` leaves board payloads out — each `board.state` carries `board_ref` instead — which is what the replay uses (`replay-notation.md`) |
+| `GET /api/games/{id}/board?at=<seq>` | one keyframe: `{seq, seat, board}` for the `board.state` at that seq |
 | `DELETE /api/games/{id}` | leave = abort (kills the game's engine processes) |
 | `POST /api/games/{id}/skip` | host or owner: `{seat}` → that human seat's pending decisions answered with the safe default; `{skipped: [request ids]}` |
 | `DELETE /api/games/{id}/history` | delete a finished game's directory; `409` while an open problem report points at it |
