@@ -88,6 +88,17 @@ purpose: the 401-aware `getMe`, `logout`, and the fire-and-forget deletes.
 The lobby footer carries the Scryfall attribution and the unofficial-fan-
 content line (`deploy-fly.md` §2).
 
+Protocol shapes are `web/src/types/`, one file per domain (2026-09-17):
+`game.ts` (the game websocket: events, decisions, the stack), `board.ts`
+(what `board.state` carries), `decks.ts` (cards, decks, printings,
+validation, the AI registry, precons), `lobby.ts` (tables, history,
+features, account, admin, server status) and `health.ts` (owner health,
+metrics, problem reports). `index.ts` re-exports them all, so every
+component still imports from `"./types"`; a new shape goes in the file of
+the route that returns it. The server stays the source of truth
+(`todo/code-health.md`: generate these from the OpenAPI schema once the
+last two `payload: dict` routes have models).
+
 Styles are one file per feature, imported from `main.tsx` in cascade order
 (2026-09-17, `todo/split-hot-files.md`): `app.css` is the base — tokens,
 controls, card images, the bottom sheet and card reader, `.badge`, `.pip`,

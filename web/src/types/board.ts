@@ -1,0 +1,61 @@
+// A board as board.state carries it (the engine's shape; partial).
+/** A commander for the command zone: the card, where it is, what casting it costs now. */
+export interface CommanderCard extends BoardCard {
+  /** "command" while it sits in the zone; else where the card is (battlefield, graveyard, exile, hand, library, stack). */
+  zone?: string;
+  /** Casts from the command zone so far; the tax is {2} per cast. */
+  cast_count?: number;
+  tax?: number;
+  /** Combat damage this commander has dealt to each player, by name (21 is lethal). */
+  damage_dealt?: Record<string, number>;
+}
+
+export interface BoardCard {
+  id?: string;
+  name: string;
+  mana_cost?: string;
+  tapped?: boolean;
+  rules?: string[];
+  playable?: boolean;
+  power?: string;
+  toughness?: string;
+  loyalty?: number;
+  counters?: Record<string, number>;
+  summoning_sick?: boolean;
+  token?: boolean;
+  face_down?: boolean;
+  copy?: boolean;
+  original_card?: string;
+  /** Engine says current rules differ from the printed card. */
+  modified?: boolean;
+  /** Owner's name, only when someone else controls it (stolen permanents). */
+  owner?: string;
+  /** Host permanent's id, for equipment/auras on the battlefield. */
+  attached_to?: string;
+  /** Ids of equipment/auras attached to this permanent. */
+  attachments?: string[];
+  /** First 3 chars of the engine UUID — what log lines embed ("Name [58c]"). */
+  uid?: string;
+  /** Current card types from the engine ("Artifact", "Creature", …) — not
+   *  printed: an animated land is a creature here. Absent in older replays. */
+  types?: string[];
+}
+
+export interface BoardPlayer {
+  name: string;
+  life: number;
+  is_you?: boolean;
+  is_active?: boolean;
+  library_size?: number;
+  hand_size?: number;
+  hand?: BoardCard[];
+  battlefield?: BoardCard[];
+  graveyard?: BoardCard[];
+  exile?: BoardCard[];
+  /** The command zone: each commander as a card (engine ≥ pin/2026-09-17b), or a bare name in older records. */
+  commanders?: (string | CommanderCard)[];
+  /** Player-level counters: experience, poison, energy (engine: player.getCounters). */
+  counters?: Record<string, number>;
+  /** Floating mana by symbol (W U B R G C), present only while non-empty. */
+  mana_pool?: Record<string, number>;
+}

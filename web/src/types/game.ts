@@ -1,0 +1,75 @@
+// The game websocket: events, decisions, the stack, server messages.
+// Server is the source of truth (bridge_protocol.py, docs/api.md).
+export interface GameEvent {
+  seq: number;
+  ts: number;
+  type: string;
+  seat?: string;
+  data: Record<string, unknown>;
+}
+
+// What on the board an option refers to (server: bridge_protocol._choice_ref).
+export interface OptionRef {
+  card?: string; // engine short id, matches BoardCard.id
+  /** Exact card name (abilities: their source card) — the card sheet key for
+   *  options whose card isn't on the board (library search, graveyard picks). */
+  name?: string;
+  player?: string; // player name (targets)
+  kind: string; // cast | land | activate | attacker | blocker | target | permanent | card | tap_source | mana_source
+}
+
+export interface DecisionOption {
+  id: string;
+  label: string;
+  detail?: string;
+  ref?: OptionRef;
+}
+
+// Interaction the client should offer (server: bridge_protocol.decision_kind).
+export type DecisionKind = "priority" | "attackers" | "blockers" | "target" | "mana" | "confirm" | "amount" | "multi_amount" | "pile" | "choice";
+
+export interface DecisionRequest {
+  request_id: string;
+  message: string;
+  options: DecisionOption[];
+  kind?: DecisionKind;
+  multi?: boolean;
+  context?: string;
+  required?: boolean;
+  can_cancel?: boolean;
+  combat_phase?: string;
+  note?: string;
+  incoming_attackers?: { id?: string; name?: string }[];
+  already_attacking?: string[];
+  /** amount: the bounds for the number input; pile: the two piles' card names. */
+  min?: number;
+  max?: number;
+  pile1?: string[];
+  pile2?: string[];
+  /** multi_amount: one stepper per item, and a total the engine holds you to (server: bridge_protocol.decision_meta). */
+  items?: { description: string; min: number; max: number; default: number }[];
+  total_min?: number;
+  total_max?: number;
+  /** Top of stack first (server: bridge_protocol._stack_item). Bare strings
+   *  are what older games recorded — render those name-only. */
+  stack?: (string | StackItem)[];
+}
+
+/** One object on the stack (spell or ability), as the priority event records it. */
+export interface StackItem {
+  id?: string;
+  name: string;
+  /** For a triggered/activated ability: the card the ability belongs to. */
+  source_card?: string;
+  ability_text?: string;
+  /** Controller's display name. */
+  owner?: string;
+  targets?: { id?: string; name: string }[];
+}
+
+export type ServerMessage =
+  | { type: "event"; event: GameEvent }
+  | { type: "error"; message: string }
+  | { type: "seat"; seat: string | null; human_seats: string[] }
+  | { type: "stops"; full_control: boolean; applied: boolean }
+  | { type: "pong" };

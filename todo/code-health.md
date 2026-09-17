@@ -9,7 +9,7 @@ Scryfall attribution in the lobby footer. Still open:
 - Request models for the two routes left on `payload: dict`: game
   creation (fold `game_config.normalize_game_config` into a pydantic
   model with a discriminated seat union) and deck save (paste vs
-  structured). Then `web/src/types.ts` can be generated from the OpenAPI
+  structured). Then `web/src/types/` can be generated from the OpenAPI
   schema instead of maintained by hand.
 - `routes/games.py` is the largest router (436 lines) because the game
   websocket and the creation path live together; if it grows, the

@@ -8,7 +8,6 @@ removed the worst offender; the source files are still hot. Measured
 | file | touches | lines | now |
 |---|---|---|---|
 | `server/.../app.py` | 54 | — | already split 2026-09-16 (`docs/server-layout.md`); most touches predate it |
-| `web/src/types.ts` | 45 | 487 | one file for every protocol shape |
 | `server/.../xmage_game.py` | 35 | 765 | carved into named steps, still one class |
 | `web/src/GameView.tsx` | 34 | 906 | one 780-line component plus three small ones |
 | `web/src/api.ts` | 32 | — | four helpers; every route adds a line |
@@ -20,13 +19,10 @@ in the same sprint:
 - ~~`app.css` by feature~~ — landed 2026-09-17 (`docs/server-layout.md`
   "Client"): `app.css` (base) + `lobby.css`, `deckbuilder.css`,
   `board.css`, `report.css`, `health.css`, imported in that order.
-- **`types.ts` by domain**, or generate it. `code-health.md` already
-  wants `types.ts` generated from the OpenAPI schema once the last two
-  `payload: dict` routes have models; that ends the hand-edits entirely.
-  Until then, split it along its own comments: `types/protocol.ts` (WS +
-  decisions), `types/board.ts` (the board shape), `types/lobby.ts`
-  (tables, decks, history), `types/health.ts`. Re-export from `types.ts`
-  so imports don't move.
+- ~~`types.ts` by domain~~ — landed 2026-09-17 (`docs/server-layout.md`
+  "Client"): `web/src/types/{game,board,decks,lobby,health}.ts` behind an
+  `index.ts` barrel; imports unchanged. Generating it from the OpenAPI
+  schema stays in `code-health.md`.
 - **`GameView.tsx`**: the three decision widgets (`OptionButton`,
   `MultiAmount`, `Amount`) and the decision prompt they serve are one
   `DecisionPanel.tsx`; the websocket / replay-stream plumbing is one
