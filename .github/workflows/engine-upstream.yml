@@ -1,0 +1,123 @@
+# Stage one of an engine refresh (docs/engine-refresh.md): once a week, if
+# magefree/mage has published a stable release newer than the one the fork's
+# `fullpod` branch sits on, rebase the branch onto it and push it — in the
+# good case nobody touches anything. A conflict fails the run (GitHub mails a
+# failed run to the owner) with the stopping commit and the conflicting files
+# in the summary, and nothing is pushed; the rebase is then done by hand.
+# A clean push dispatches engine-pin.yml, which builds and tests the new head
+# and lands the pin here.
+#
+# Secret: ENGINE_FORK_TOKEN — a fine-grained personal access token for
+# narfman0/mage alone, Contents: read and write. Nothing else is needed: the
+# dispatch below uses the repository token (workflow_dispatch is one of the
+# two events it may trigger).
+name: Engine upstream refresh
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays; upstream releases every month or two
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "upstream tag to rebase onto (default: the newest stable release)"
+        required: false
+
+permissions:
+  contents: read
+  actions: write  # dispatch engine-pin.yml
+
+concurrency:
+  group: engine-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Upstream tags every release xmage_<version>V<n>; betas are marked
+      # pre-release, and `master` gets daily card churn — releases only.
+      - name: Newest stable release upstream
+        id: upstream
+        run: |
+          tag="${{ inputs.tag }}"
+          [ -n "$tag" ] || tag=$(gh release list --repo magefree/mage --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          case "$tag" in
+            xmage_*) echo "tag=$tag" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::unexpected upstream tag '$tag'"; exit 1 ;;
+          esac
+
+      # Upstream's history is 2 GB; the blob filter fetches what the rebase
+      # touches. The fork carries upstream's release tags, so the release the
+      # branch sits on is the nearest xmage_* tag behind it.
+      - name: Clone the fork and find the release it is on
+        id: base
+        run: |
+          git clone -q --filter=blob:none --branch fullpod \
+            "https://x-access-token:${{ secrets.ENGINE_FORK_TOKEN }}@github.com/narfman0/mage.git" mage
+          cd mage
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/magefree/mage.git
+          git fetch -q --no-tags upstream tag "${{ steps.upstream.outputs.tag }}"
+          base=$(git describe --tags --match 'xmage_*' --abbrev=0 fullpod)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
+          if [ "$base" = "${{ steps.upstream.outputs.tag }}" ]; then
+            echo "fullpod is on $base, the newest stable release; nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only our engine commits can conflict (Mage.Player.Seat is ours alone);
+      # when one does, stop, report, push nothing — docs/engine-refresh.md is
+      # the by-hand recipe from here.
+      - name: Rebase the engine commits onto the release
+        if: steps.base.outputs.current != 'true'
+        working-directory: mage
+        env:
+          OLD: ${{ steps.base.outputs.base }}
+          NEW: ${{ steps.upstream.outputs.tag }}
+        run: |
+          {
+            echo "## fullpod: $OLD → $NEW"
+            echo '```'
+            git log --oneline "$OLD..fullpod"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if ! git rebase --onto "$NEW" "$OLD" fullpod; then
+            stopped=$(git log -1 --format=%s REBASE_HEAD)
+            files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
+            git rebase --abort
+            echo "::error::rebase stopped on \"$stopped\" — conflicts in: $files"
+            {
+              echo "**Rebase stopped on** \`$stopped\` — conflicts in: $files"
+              echo "Nothing was pushed. Rebase by hand: docs/engine-refresh.md."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      # pre-refresh/<tag> keeps the branch as it was (every pin is a pin/* tag
+      # already, but the head need not be pinned yet). The lease refuses to
+      # overwrite a push that landed since the clone.
+      - name: Push the branch and the tags
+        if: steps.base.outputs.current != 'true'
+        id: push
+        working-directory: mage
+        env:
+          NEW: ${{ steps.upstream.outputs.tag }}
+        run: |
+          git tag "pre-refresh/$NEW" "${{ steps.base.outputs.head }}"
+          git push -q origin "refs/tags/$NEW" "refs/tags/pre-refresh/$NEW"
+          git push -q --force-with-lease=fullpod:"${{ steps.base.outputs.head }}" origin fullpod
+          echo "sha=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
+          echo "Pushed fullpod at $(git rev-parse --short fullpod) on $NEW (was ${{ steps.base.outputs.head }}, kept as pre-refresh/$NEW)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Hand the new head to the pin workflow
+        if: steps.base.outputs.current != 'true'
+        run: |
+          gh workflow run engine-pin.yml --ref "${{ github.ref_name }}" \
+            -f sha="${{ steps.push.outputs.sha }}" -f upstream="${{ steps.upstream.outputs.tag }}"
+          echo "Dispatched engine-pin.yml for ${{ steps.push.outputs.sha }}." >> "$GITHUB_STEP_SUMMARY"

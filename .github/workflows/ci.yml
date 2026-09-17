@@ -1,7 +1,8 @@
 # Lint + tests on every push and PR. Deliberately does NOT build the engine:
 # engine/mage is a large clone of our XMage fork and nothing here needs it —
 # the server talks to the engine JVM over a socket rather than importing it,
-# and the tests point FULLPOD_MAGE_ROOT at tests/data/mage-root.
+# and the tests point FULLPOD_MAGE_ROOT at tests/data/mage-root. The one job
+# that builds it is engine-pin.yml, on every pin bump.
 name: CI
 
 on:

@@ -1,0 +1,202 @@
+# Stage two of an engine refresh (docs/engine-refresh.md), and the only CI
+# that builds the engine (ci.yml deliberately does not): for a commit of the
+# fork's `fullpod`, build the engine, run the seat harness and the golden
+# games, then land the pin — a `pin/<date>` tag on the fork, a one-file
+# commit here on its own branch, a PR, merged when both passed. When
+# something failed the PR stays open naming what, the tag is not pushed, and
+# the run fails (GitHub mails a failed run to the owner): a golden that
+# changed wants eyes, not a merge.
+#
+# Dispatched by engine-upstream.yml after a clean rebase; run it by hand
+# (Actions → Engine pin → Run workflow) for any fork commit, with no input
+# for the head of fullpod. Secret: ENGINE_FORK_TOKEN (engine-upstream.yml),
+# only to push the pin tag. The branch push, the PR and the merge use the
+# repository token, so ci.yml does not run on the PR — the same checks run
+# here first instead.
+name: Engine pin
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "fork commit to pin (default: the head of fullpod)"
+        required: false
+      upstream:
+        description: "upstream release the branch was rebased onto (names the commit; default: derived)"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: engine-pin
+  cancel-in-progress: false
+
+jobs:
+  # What a push to main gets, so the merge below is as vetted as any other
+  # landing. They run on main as it is now; the PR changes only
+  # engine/mage.pin, which none of them read.
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  target:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      skip: ${{ steps.resolve.outputs.skip }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Resolve the commit and check it is on fullpod
+        id: resolve
+        run: |
+          sha="${{ inputs.sha }}"
+          [ -n "$sha" ] || sha=$(gh api repos/narfman0/mage/branches/fullpod --jq .commit.sha)
+          status=$(gh api "repos/narfman0/mage/compare/fullpod...$sha" --jq .status) || {
+            echo "::error::$sha is not a commit on narfman0/mage"; exit 1; }
+          case "$status" in
+            identical|behind) ;;
+            *) echo "::error::$sha is not an ancestor of fullpod ($status)"; exit 1 ;;
+          esac
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$(cat engine/mage.pin)" = "$sha" ]; then
+            echo "engine/mage.pin is $sha already; nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  pin:
+    needs: [checks, target]
+    if: needs.target.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.target.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - run: uv sync --frozen --python 3.12
+        working-directory: server
+      # Third-party jars only: org/mage is what the build produces.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2-fullpod-engine/repository
+            !~/.m2-fullpod-engine/repository/org/mage
+          key: engine-m2-${{ runner.os }}-${{ needs.target.outputs.sha }}
+          restore-keys: engine-m2-${{ runner.os }}-
+
+      # The same script a fresh dev box runs: clone at the pin, build the seat
+      # modules, the classpath, the card DB.
+      - name: Pin and build the engine
+        run: |
+          echo "$SHA" > engine/mage.pin
+          engine/setup-engine.sh
+
+      - name: Name the pin
+        id: name
+        working-directory: engine/mage
+        run: |
+          upstream="${{ inputs.upstream }}"
+          [ -n "$upstream" ] || upstream=$(git describe --tags --match 'xmage_*' --abbrev=0 HEAD)
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          # pin/<date>, then b, c, … on the same day (the convention on the fork).
+          date=$(date -u +%F)
+          taken=$(git ls-remote --tags origin "refs/tags/pin/$date*" | sed -e 's#.*refs/tags/##' -e 's/\^{}$//' | sort -u)
+          for letter in "" b c d e f g h i j k l m n o p q r s t u v w x y z; do
+            grep -qx "pin/$date$letter" <<<"$taken" || { echo "pin=$date$letter" >> "$GITHUB_OUTPUT"; break; }
+          done
+
+      - name: Seat harness
+        id: harness
+        continue-on-error: true
+        working-directory: engine/mage
+        run: mvn -B -Dmaven.repo.local="$HOME/.m2-fullpod-engine/repository" -Dmaven.build.cache.enabled=false test -pl Mage.Player.Seat
+      - name: Golden games
+        id: goldens
+        continue-on-error: true
+        run: make goldens
+
+      # The commit is the pin bump alone, on its own branch, so a failed run
+      # still leaves the branch for whoever finishes it by hand. No smoke game
+      # here: it needs the Scryfall oracle bulk for the card index, the
+      # goldens already boot a seat JVM the server's way, and the deploy plays
+      # the real one against the box (deploy-dev.yml).
+      - name: Commit, tag, open the PR, merge when green
+        env:
+          PIN: ${{ steps.name.outputs.pin }}
+          UPSTREAM: ${{ steps.name.outputs.upstream }}
+          HARNESS: ${{ steps.harness.outcome }}
+          GOLDENS: ${{ steps.goldens.outcome }}
+          FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
+        run: |
+          green=false
+          [ "$HARNESS" = success ] && [ "$GOLDENS" = success ] && green=true
+          if [ -n "${{ inputs.upstream }}" ]; then
+            subject="Engine pin $PIN: fullpod rebased onto XMage $UPSTREAM"
+          else
+            subject="Engine pin $PIN: fullpod ${SHA:0:12}"
+          fi
+          msg="$RUNNER_TEMP/message.md"
+          {
+            echo "$subject"
+            echo
+            echo "Fork commit $SHA, on $UPSTREAM. Seat harness: $HARNESS; golden games: $GOLDENS."
+            echo "The branch on top of the release:"
+            echo
+            git -C engine/mage log --format='  %h %s' "$UPSTREAM..HEAD"
+            echo
+            echo "Co-Authored-By: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+          } > "$msg"
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo '```'
+            sed -n '3,$p' "$msg" | sed '/^Co-Authored-By/d'
+            echo '```'
+            if [ "$green" = true ]; then
+              echo "Harness and goldens passed on this build; merged by the run. Tagged \`pin/$PIN\` on the fork."
+            else
+              echo "**Not merged**: harness \`$HARNESS\`, goldens \`$GOLDENS\` — the run's log has the failure."
+              echo "The tag \`pin/$PIN\` is not pushed; when this lands:"
+              echo "\`git -C engine/mage tag pin/$PIN $SHA && git -C engine/mage push origin pin/$PIN\`."
+            fi
+            echo
+            echo "After pulling: \`make engine && make data FORCE=--force\` (the image derives both at build time)."
+          } > "$body"
+
+          if [ "$green" = true ]; then
+            git -C engine/mage tag "pin/$PIN" "$SHA"
+            git -C engine/mage push -q "https://x-access-token:$FORK_TOKEN@github.com/narfman0/mage.git" "refs/tags/pin/$PIN"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="engine-pin/$PIN"
+          git checkout -q -b "$branch"
+          git commit -q -F "$msg" -- engine/mage.pin
+          git push -q origin "$branch"
+          url=$(gh pr create --base main --head "$branch" --title "$subject" --body-file "$body")
+          echo "$subject — $url" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$green" = true ]; then
+            gh pr merge --rebase --delete-branch "$url"
+            echo "Merged." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::not merged — harness: $HARNESS, goldens: $GOLDENS ($url)"
+            exit 1
+          fi
+
+      - name: Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: engine/mage/Mage.Player.Seat/target/surefire-reports/
+          if-no-files-found: ignore
