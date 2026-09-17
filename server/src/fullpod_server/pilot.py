@@ -5,14 +5,14 @@ enumerated — the same `options_for(result)` list a person is shown. Routine
 windows are passed without a call (cost discipline is not a retrofit:
 AGENTS.md), an invalid answer is reprompted once with the legal list, then
 the safe default is taken (pass / no blocks / the first required target).
-The gameplan sits in the cached system prefix; each decision is one message.
+The gameplan sits in the cached system prefix; each decision is one message
+to the `pilot` tier of whichever `llm.Provider` is configured.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,12 +24,12 @@ from fullpod_server.bridge_protocol import (
     options_for,
     should_auto_pass,
 )
+from fullpod_server.llm import Provider, Tool
 from fullpod_server.oplog import log_event
 from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
 
-PILOT_MODEL = os.environ.get("FULLPOD_PILOT_MODEL", "claude-haiku-4-5")
 MAX_CONSECUTIVE_ERRORS = 5
 MEMORY = 6  # recent decisions carried into the next prompt
 
@@ -54,10 +54,10 @@ shown (for example `idx:2`, `no`, `atk:p3,p5`, `blk:p7:p2`, `amt:3`, `pile:1`).
 Give one short sentence of reasoning in `reason`.
 """
 
-TOOL = {
-    "name": "choose_action",
-    "description": "Answer the current question with exactly one of the legal option ids.",
-    "input_schema": {
+TOOL = Tool(
+    name="choose_action",
+    description="Answer the current question with exactly one of the legal option ids.",
+    input_schema={
         "type": "object",
         "properties": {
             "option": {"type": "string", "description": "one option id from the list, exactly as shown"},
@@ -65,7 +65,7 @@ TOOL = {
         },
         "required": ["option"],
     },
-}
+)
 
 
 @dataclass
@@ -236,14 +236,12 @@ def routine(result: dict, user: str) -> str | None:
 class LLMPilot:
     """Drives one AI seat through the seat host with an LLM choosing among the engine's options."""
 
-    def __init__(self, game: Any, seat: Any, system_prompt: str, api_key: str, model: str = PILOT_MODEL):
+    def __init__(self, game: Any, seat: Any, system_prompt: str, provider: Provider):
         self.game = game  # XMageGame: next_decision/answer/stream/display/owner/game_dir
         self.seat = seat  # AISeat: user, label, llm_calls, llm_errors, gave_up
         self.system_prompt = system_prompt
-        self.api_key = api_key
-        self.model = model
+        self.provider = provider  # one instance per pilot: it keeps the connection pool
         self.stats = PilotStats()
-        self._client = None
 
     async def run(self) -> None:
         from fullpod_server.xmage_game import HumanSeat
@@ -354,35 +352,22 @@ class LLMPilot:
             return None
 
     async def _call_model(self, prompt: str) -> str | None:
-        import anthropic
-
-        if self._client is None:
-            self._client = anthropic.AsyncAnthropic(api_key=self.api_key, max_retries=2, timeout=60)
-        response = await self._client.messages.create(
-            model=self.model,
-            max_tokens=200,
-            system=[{"type": "text", "text": self.system_prompt, "cache_control": {"type": "ephemeral"}}],
-            tools=[TOOL],
-            tool_choice={"type": "tool", "name": "choose_action"},
-            messages=[{"role": "user", "content": prompt}],
+        completion = await self.provider.acomplete(
+            "pilot", self.system_prompt, prompt, max_tokens=200, timeout=60, tool=TOOL, cache_system=True
         )
         self.stats.llm_calls += 1
         self.seat.llm_calls = self.stats.llm_calls
-        ledger().record_anthropic(
+        ledger().record_completion(
             "pilot",
-            self.model,
-            response.usage,
+            completion,
             user=self.game.owner or self.game.player_name,
             game_id=self.game.game_dir.name,
             seat=self.seat.seat,
         )
-        for block in response.content:
-            if block.type == "tool_use" and isinstance(block.input, dict):
-                option = str(block.input.get("option") or "").strip()
-                reason = str(block.input.get("reason") or "").strip()
-                if reason:
-                    await self.game.stream.append(
-                        "ai.thought", {"text": reason[:300], "option": option}, seat=self.seat.seat
-                    )
-                return option or None
-        return None
+        if completion.tool_input is None:
+            return None
+        option = str(completion.tool_input.get("option") or "").strip()
+        reason = str(completion.tool_input.get("reason") or "").strip()
+        if reason:
+            await self.game.stream.append("ai.thought", {"text": reason[:300], "option": option}, seat=self.seat.seat)
+        return option or None

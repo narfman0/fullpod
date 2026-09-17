@@ -20,10 +20,11 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from fullpod_server import llm
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.engine_record import drain_engine_events, emit_finished_from_host, tail_engine_events, watch_replay
 from fullpod_server.events import EventStream
-from fullpod_server.features import anthropic_api_key, llm_enabled
+from fullpod_server.features import llm_enabled
 from fullpod_server.gameplan import (
     compose_system_prompt,
     entries_from_dck,
@@ -185,7 +186,7 @@ class XMageGame:
     async def run(self) -> None:
         specs_preview = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
         if any(not (d and d.get("cpu")) for d in specs_preview):
-            assert anthropic_api_key(), "ANTHROPIC_API_KEY required for LLM seats (env or .env)"
+            llm.require()  # LLM seats need a provider; the assertion names the switch
         rng = random.Random()
         try:
             await self._run(rng)
@@ -245,7 +246,7 @@ class XMageGame:
             # Pilots keep the auto-tapper: mana sources aren't offered at priority.
             await self.client.call("set", {"game_id": self.game_dir.name, "seat": a.user, "offer_mana_sources": False})  # type: ignore[attr-defined]
             system_prompt = a.prompt_path.read_text() if a.prompt_path else PILOT_RULES
-            pilot = LLMPilot(self, a, system_prompt, anthropic_api_key())
+            pilot = LLMPilot(self, a, system_prompt, llm.require())
             self._pilots.append(asyncio.create_task(pilot.run(), name=f"pilot-{a.seat}"))
         await self._play(started)
 
@@ -411,13 +412,7 @@ class XMageGame:
         deck = seat.deck
         try:
             entries = entries_from_dck(deck["cards"])
-            plan = await asyncio.to_thread(
-                get_or_generate,
-                deck["name"],
-                entries,
-                self.card_index.get,
-                anthropic_api_key(),
-            )
+            plan = await asyncio.to_thread(get_or_generate, deck["name"], entries, self.card_index.get)
             seat.prompt_path = self.game_dir / f"{seat.seat}-system-prompt.md"
             seat.prompt_path.write_text(compose_system_prompt(PILOT_RULES, deck["name"], plan["plan"]))
             await self.stream.append(

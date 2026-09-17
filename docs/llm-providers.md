@@ -1,0 +1,91 @@
+# LLM providers (2026-09-17)
+
+Every model call — pilot decisions, gameplans, deck drafts — goes through
+one seam, `server/src/fullpod_server/llm/`. "Is an LLM available?" means
+"does any configured provider have a key", and switching providers is a
+config change: nothing outside `llm/` names a provider, an SDK or a model.
+
+## The seam
+
+`llm.Provider` has a `name`, a `key_env`, a tier→model `defaults` table,
+and two calls with one shape: `complete(tier, system, user, *,
+max_tokens, timeout, tool=None, cache_system=False)` and its async twin
+`acomplete`. Both return a `Completion`: `text`, `tool_input` (the
+arguments of the forced tool call when one was asked for), `usage`
+(`input_tokens` = the UNCACHED remainder, `output_tokens`, `cache_read`,
+`cache_write`), `model`, `provider`, and `usd` when the provider reports
+its own charge. `Tool` is the neutral (Anthropic-shaped) description
+`name / description / input_schema`; each provider translates it.
+
+Product code names a **tier**, never a model:
+
+| tier | who | Anthropic default | OpenRouter default |
+|---|---|---|---|
+| `pilot` | one call per decision (`pilot.py`) | `claude-haiku-4-5` | `anthropic/claude-haiku-4.5` |
+| `gameplan` | once per decklist, cached (`gameplan.py`) | `claude-sonnet-5` | `anthropic/claude-sonnet-5` |
+| `draft` | once per AI deck (`deck_gen.py`) | `claude-opus-5` | `anthropic/claude-opus-5` |
+
+`FULLPOD_PILOT_MODEL` / `FULLPOD_GAMEPLAN_MODEL` / `FULLPOD_DRAFT_MODEL`
+override a tier for whichever provider is active (so an override is a
+model id in that provider's namespace). The tiers encode the owner
+decision of 2026-09-15: Haiku pilots, a stronger model where the call is
+one-time and cached.
+
+## Selection
+
+`llm.providers()` is every provider whose key resolves, in preference
+order (Anthropic first); a key comes from the environment (`""` forces
+that provider off) or, unset, from the dev `.env` at the repo root.
+`llm.provider()` is the active one: `FULLPOD_LLM_PROVIDER=<name>` when
+set — and if the named provider has no key the answer is *none*, not a
+silent fallback — else the first available. `features.llm_enabled()` is
+`provider() is not None`; `llm.require()` is the same with an assertion
+that names the switch, for code that is only reached when LLM features
+are on.
+
+Callers that generate (`gameplan.get_or_generate`,
+`deck_gen.generate_ai_deck`) take a `generate(system, user) -> str`
+seam that defaults to the active provider; tests pass a function. The
+pilot takes a `Provider` instance and keeps it for the game (the async
+client's connection pool lives on it); `tests/helpers.py` has
+`FakeProvider`, a scripted one.
+
+## Providers
+
+- **`anthropic`** (`ANTHROPIC_API_KEY`) — the official SDK, sync and async
+  clients, the SDK's own retries (2). `cache_system=True` puts a
+  prompt-cache breakpoint on the system prompt (the pilot's gameplan
+  prefix — `docs/ai-opponents.md`); a `Tool` is a forced `tool_choice`.
+  Priced by the rate table in `usage.py`.
+- **`openrouter`** (`OPENROUTER_API_KEY`) — the OpenAI-compatible
+  chat-completions API over `httpx` (already a dependency; no OpenAI SDK),
+  one POST with its own 429/5xx/transport retry (2, backing off 1 s then
+  2 s). The system prompt's `cache_control` is passed through to
+  Anthropic models and ignored by the rest; a `Tool` becomes a function
+  with `tool_choice` forced to it, and its arguments (a JSON string) are
+  parsed into `tool_input`. Every response carries `usage.cost` (USD) and
+  `prompt_tokens_details.cached_tokens`, so the ledger records the exact
+  charge. It is the proof of the seam and the cheapest way to try another
+  model family: `FULLPOD_LLM_PROVIDER=openrouter FULLPOD_PILOT_MODEL=<slug>`.
+
+Adding a provider is one module under `llm/` and one entry in `llm._all()`.
+
+## The ledger
+
+`usage.UsageLedger.record_completion(kind, completion, ...)` writes one row
+per call with `provider` and `model`; the price is the provider's own
+`usd` when it reports one, else the Anthropic table estimates, else the
+row is `priced: false` at $0. Rows from before this seam have no
+`provider` and count as `anthropic`. `summary()` adds `by_provider`,
+shown in the lobby's usage pill and on the Health page next to today's
+spend and the cache-hit rate.
+
+## Known limits
+
+- The `FULLPOD_<TIER>_MODEL` overrides are not per provider: setting one
+  and then switching providers means re-setting it in the new namespace.
+- OpenRouter's cache-hit accounting depends on the upstream model; the
+  Health page's cache-hit rate is meaningful for Anthropic models there
+  and 0 for models without prompt caching.
+- Only the two providers exist. A direct OpenAI or Gemini provider would
+  be a copy of `openrouter.py` with a different base URL and defaults.

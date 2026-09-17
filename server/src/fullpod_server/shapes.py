@@ -240,6 +240,7 @@ class UsageSummary(TypedDict):
     calls: int
     by_kind: dict[str, float]
     by_user: dict[str, float]
+    by_provider: dict[str, float]
     daily_budget_usd: float | None
     over_budget: bool
     budget_warning: bool
@@ -256,6 +257,7 @@ class UsagePartial(TypedDict, total=False):
     calls: int
     by_kind: dict[str, float]
     by_user: dict[str, float]
+    by_provider: dict[str, float]
     daily_budget_usd: float | None
     over_budget: bool
     budget_warning: bool

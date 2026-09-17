@@ -3,6 +3,8 @@ model says, the reprompt, and the safe default."""
 
 import json
 
+from helpers import FakeProvider
+
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.pilot import LLMPilot, legal, render_question, render_situation, routine, safe_default
@@ -89,7 +91,7 @@ async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):
     game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
     game.display = {"You-x": "Jon"}
     seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "d", "cards": []}, dck=tmp_path / "d.dck", label="Rival")
-    pilot = LLMPilot(game, seat, "rules", "key")
+    pilot = LLMPilot(game, seat, "rules", FakeProvider())
     answers = iter(["idx:9", "idx:0"])
     prompts = []
 

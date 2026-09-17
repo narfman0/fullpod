@@ -83,7 +83,7 @@ def llm_allowed(ident: Identity) -> bool:
 
 def require_llm(ident: Identity) -> None:
     if not llm_enabled():
-        raise HTTPException(503, "LLM opponents are disabled on this server (no ANTHROPIC_API_KEY)")
+        raise HTTPException(503, "LLM opponents are disabled on this server (no LLM provider key)")
     if not ident.llm_plan:
         raise HTTPException(403, "LLM opponents are part of the paid plan — ask the host to upgrade your account")
 

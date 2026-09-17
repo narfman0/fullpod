@@ -2851,6 +2851,10 @@ export interface components {
             by_kind?: {
                 [key: string]: number;
             };
+            /** By Provider */
+            by_provider?: {
+                [key: string]: number;
+            };
             /** By User */
             by_user?: {
                 [key: string]: number;
@@ -2878,6 +2882,10 @@ export interface components {
             budget_warning: boolean;
             /** By Kind */
             by_kind: {
+                [key: string]: number;
+            };
+            /** By Provider */
+            by_provider: {
                 [key: string]: number;
             };
             /** By User */

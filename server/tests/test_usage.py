@@ -51,18 +51,22 @@ def test_summary_buckets_by_day(tmp_path):
     assert abs(s["today_usd"] - 2.0) < 1e-6 and abs(s["total_usd"] - 3.0) < 1e-6
 
 
-def test_record_anthropic_shape(tmp_path):
-    from types import SimpleNamespace
+def test_record_completion_prices_by_table_or_by_provider(tmp_path):
+    from fullpod_server.llm import Completion, Usage
 
     led = UsageLedger(_db(tmp_path, "u"))
-    r = led.record_anthropic(
+    estimated = led.record_completion(
         "deck_draft",
-        "claude-opus-5",
-        SimpleNamespace(
-            input_tokens=100, output_tokens=10, cache_read_input_tokens=None, cache_creation_input_tokens=50
-        ),
+        Completion(text="", usage=Usage(100, 10, 0, 50), model="claude-opus-5", provider="anthropic"),
     )
-    assert r["input_tokens"] == 100 and r["cache_read"] == 0 and r["cache_write"] == 50 and r["usd"] > 0
+    assert estimated["provider"] == "anthropic" and estimated["cache_write"] == 50 and estimated["usd"] > 0
+    charged = led.record_completion(
+        "pilot",
+        Completion(text="", usage=Usage(100, 10), model="some/other-model", provider="openrouter", usd=0.0123),
+    )
+    assert charged["priced"] and charged["usd"] == 0.0123  # the provider's charge, not the table
+    s = led.summary()
+    assert set(s["by_provider"]) == {"anthropic", "openrouter"} and s["by_provider"]["openrouter"] == 0.0123
 
 
 def test_cache_hit_rate_and_warning(tmp_path):

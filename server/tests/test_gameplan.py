@@ -63,17 +63,15 @@ def test_validate_plan_reports_missing_sections():
 def test_get_or_generate_caches_by_hash(tmp_path):
     calls = []
 
-    def fake_generate(system, user, api_key):
+    def fake_generate(system, user):
         calls.append(user)
         return GOOD_PLAN
 
     entries = [(1, "Sol Ring"), (1, "Demonic Tutor")]
-    first = get_or_generate(
-        "D", entries, lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate
-    )
+    first = get_or_generate("D", entries, lookup, store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate)
     assert first["cached"] is False and first["plan"] == GOOD_PLAN
     second = get_or_generate(
-        "D", list(reversed(entries)), lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate
+        "D", list(reversed(entries)), lookup, store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate
     )
     assert second["cached"] is True and second["hash"] == first["hash"]
     assert len(calls) == 1
@@ -85,12 +83,12 @@ def test_get_or_generate_retries_once_when_sections_missing(tmp_path):
     answers = iter(["## Deck identity\nhalf", GOOD_PLAN])
     prompts = []
 
-    def fake_generate(system, user, api_key):
+    def fake_generate(system, user):
         prompts.append(user)
         return next(answers)
 
     result = get_or_generate(
-        "D", [(1, "Sol Ring")], lookup, "key", store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate
+        "D", [(1, "Sol Ring")], lookup, store=SqliteStore(tmp_path / "db.sqlite3"), generate=fake_generate
     )
     assert result["plan"] == GOOD_PLAN
     assert len(prompts) == 2 and "omitted these headings" in prompts[1]

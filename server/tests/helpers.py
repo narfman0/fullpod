@@ -1,5 +1,5 @@
-"""Shared test plumbing: an engine-less app with the scripted driver, and
-cookie-based sign-in (auth is always on)."""
+"""Shared test plumbing: an engine-less app with the scripted driver,
+cookie-based sign-in (auth is always on), and a scripted LLM provider."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from scripted_game import scripted_driver
 
 from fullpod_server.app import create_app
 from fullpod_server.auth import SESSION_COOKIE, UserStore, make_cookie
+from fullpod_server.llm import Completion, Provider, Usage
 
 
 def make_app(**kw):
@@ -23,3 +24,36 @@ def sign_in(client, email: str | None = None) -> str:
         user_id = UserStore().upsert_by_email(email)["user_id"]
     client.cookies.set(SESSION_COOKIE, make_cookie(user_id))
     return user_id
+
+
+class FakeProvider(Provider):
+    """An `llm.Provider` that answers from a script: each entry is the text (or
+    the tool input dict) of the next completion. Records every call."""
+
+    name = "fake"
+    key_env = "FAKE_KEY"
+    defaults = {"pilot": "fake-pilot", "gameplan": "fake-gameplan", "draft": "fake-draft"}
+
+    def __init__(self, answers=()):
+        self.answers = list(answers)
+        self.calls: list[dict] = []
+
+    def available(self):
+        return True
+
+    def _next(self, tier, system, user, tool, cache_system):
+        self.calls.append({"tier": tier, "system": system, "user": user, "tool": tool, "cache_system": cache_system})
+        answer = self.answers.pop(0) if self.answers else ""
+        return Completion(
+            text=answer if isinstance(answer, str) else "",
+            usage=Usage(input_tokens=10, output_tokens=5),
+            model=self.model(tier),
+            provider=self.name,
+            tool_input=answer if isinstance(answer, dict) else None,
+        )
+
+    def complete(self, tier, system, user, *, max_tokens, timeout, tool=None, cache_system=False):
+        return self._next(tier, system, user, tool, cache_system)
+
+    async def acomplete(self, tier, system, user, *, max_tokens, timeout, tool=None, cache_system=False):
+        return self._next(tier, system, user, tool, cache_system)

@@ -12,7 +12,6 @@ from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.deck_gen import generate_ai_deck
 from fullpod_server.decks import Deck, DeckCard, canonicalize, parse_decklist, validate
 from fullpod_server.deps import Ident, Svc, check_budget, require_llm
-from fullpod_server.features import anthropic_api_key
 from fullpod_server.models import AIDeckCreate, DeckParse, DeckSave
 from fullpod_server.printings import resolve_printing_images
 from fullpod_server.services import Services
@@ -26,13 +25,6 @@ def own_deck(svc: Services, deck_id: str, ident: Identity) -> S.Deck:
     if deck is None or (deck.user_id or OWNER_ID) != ident.user_id:
         raise HTTPException(404, "deck not found")
     return deck
-
-
-def api_key() -> str:
-    key = anthropic_api_key()
-    if not key:
-        raise HTTPException(503, "LLM features are disabled on this server (no ANTHROPIC_API_KEY)")
-    return key
 
 
 def _fill_printing_images(deck: Deck) -> None:
@@ -134,11 +126,10 @@ async def create_ai_deck(ident: Ident, svc: Svc, body: AIDeckCreate | None = Non
     if commander and svc.cards.get(commander) is None:
         raise HTTPException(404, f"unknown commander: {commander}")
     require_llm(ident)
-    key = api_key()
     check_budget(svc, ident)
     try:
         record = await asyncio.to_thread(
-            generate_ai_deck, svc.cards, body.bracket, api_key=key, commander=commander, store=svc.ai_decks
+            generate_ai_deck, svc.cards, body.bracket, commander=commander, store=svc.ai_decks
         )
     except AssertionError as exc:
         raise HTTPException(422, f"generation failed: {exc}") from exc

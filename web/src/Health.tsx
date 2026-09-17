@@ -94,6 +94,9 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
           <div className="recent-meta muted">
             {health.usage.today_usd != null ? `today $${health.usage.today_usd.toFixed(2)}` : "LLM off"}
             {health.usage.cache_hit_rate != null ? ` · cache ${Math.round(health.usage.cache_hit_rate * 100)}%` : ""}
+            {health.usage.by_provider
+              ? Object.entries(health.usage.by_provider).map(([p, v]) => ` · ${p} $${v.toFixed(2)}`).join("")
+              : ""}
           </div>
         </div>
       </div>

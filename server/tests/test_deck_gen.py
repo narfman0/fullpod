@@ -227,7 +227,7 @@ GOOD_PLAN = "\n".join(f"## {s}\ntext" for s in SECTIONS)
 
 
 def test_generate_ai_deck_persists_record_with_plan(index, tmp_path):
-    def fake_draft(system, user, key):
+    def fake_draft(system, user):
         assert "Meren of Clan Nel Toth" in user and "bracket 2" in system
         return json.dumps(
             {
@@ -238,7 +238,7 @@ def test_generate_ai_deck_persists_record_with_plan(index, tmp_path):
             }
         )
 
-    def fake_plan(system, user, key):
+    def fake_plan(system, user):
         return GOOD_PLAN
 
     from fullpod_server.storage import SqliteStore
@@ -248,7 +248,6 @@ def test_generate_ai_deck_persists_record_with_plan(index, tmp_path):
     rec = generate_ai_deck(
         index,
         2,
-        api_key="k",
         commander="Meren of Clan Nel Toth",
         rng=random.Random(0),
         generate=fake_draft,

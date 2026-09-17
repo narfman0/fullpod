@@ -1,21 +1,18 @@
 """Server-wide feature switches, read from the environment at call time so
 tests can flip them with monkeypatch.
 
-LLM opponents are on exactly when an Anthropic key is configured — there is
-no separate switch. `ANTHROPIC_API_KEY` in the environment wins (set it to
-"" to force LLM features off even on a dev box); otherwise the dev
-convenience file `.env` at the repo root is consulted. Without a key every
-opponent seat is XMage's built-in AI, deck generation is disabled and
-there are no budget checks. The client learns
+LLM opponents are on exactly when an LLM provider has a key (`llm/`:
+`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) — there is no separate switch.
+The environment wins (set a key to "" to force it off even on a dev box);
+otherwise the dev convenience file `.env` at the repo root is consulted.
+Without a provider every opponent seat is XMage's built-in AI, deck
+generation is disabled and there are no budget checks. The client learns
 this from GET /api/status and hides the LLM controls.
 """
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
-
-from fullpod_server.paths import repo_root
 
 
 def dotenv_values(path: Path) -> dict[str, str]:
@@ -31,16 +28,10 @@ def dotenv_values(path: Path) -> dict[str, str]:
     return values
 
 
-def anthropic_api_key() -> str:
-    """The configured key, or "" when LLM features are off."""
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if key is not None:
-        return key.strip()
-    return dotenv_values(repo_root() / ".env").get("ANTHROPIC_API_KEY", "").strip()
-
-
 def llm_enabled() -> bool:
-    return bool(anthropic_api_key())
+    from fullpod_server.llm import enabled  # llm reads keys through dotenv_values above
+
+    return enabled()
 
 
 def features() -> dict:

@@ -20,8 +20,8 @@ How an AI seat gets a deck, a plan, a name and a brain. Server code:
 
 The New game wizard (and table host controls) pick a pilot per AI seat:
 
-- **LLM** — `pilot.py` (Haiku) with the deck's gameplan in its cached
-  system prompt: the seat is a `SeatPlayer` in the engine and the model
+- **LLM** — `pilot.py` (the `pilot` tier: Haiku; `llm-providers.md`)
+  with the deck's gameplan in its cached system prompt: the seat is a `SeatPlayer` in the engine and the model
   picks among `options_for(result)` — the same list a person is shown —
   with routine windows passed without a call (empty windows, Arena-style
   stops, mulligans by land count, the starting player, trigger order),
@@ -35,12 +35,12 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
   random precon vs a CPU seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side
   (no callback), so they show as log actions, not `decision.taken`.
 
-Without an `ANTHROPIC_API_KEY` every opponent is coerced to the CPU pilot
+Without an LLM provider key every opponent is coerced to the CPU pilot
 (`models.OpponentIn`) — see `game-runtime.md` § Features.
 
 ## Gameplans
 
-`gameplan.py`: one call per decklist (Sonnet; cached in the gameplans
+`gameplan.py`: one call per decklist (the `gameplan` tier: Sonnet; cached in the gameplans
 store by decklist hash, scoped by `GAMEPLAN_VERSION`, currently 3)
 produces a ~900-word plan with fixed sections: identity, win conditions,
 key pieces, mulligan guide, sequencing by turn, tutor targets,

@@ -46,12 +46,13 @@ and why: `rearch.md`.
 - Game creation on a not-yet-ready engine is **held** (`_await_engine`, up
   to 150 s) rather than bounced; the wizard/table show "Warming up… starts
   automatically". 503 only when down or far too slow.
-- `features.py`: LLM features are on exactly when `ANTHROPIC_API_KEY` is
-  configured (env, or `.env` at the repo root on a dev box; set it to ""
-  to force off). Without a key every opponent is coerced to the
+- `features.py`: LLM features are on exactly when an LLM provider has a
+  key (`ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`; env, or `.env` at the
+  repo root on a dev box; set it to "" to force off — `llm-providers.md`).
+  Without one every opponent is coerced to the
   CPU pilot, `POST /api/ai-decks` and on-the-fly bracket generation return
-  503, no budget checks, no "(CPU)" suffix, and the
-  Anthropic key is not needed to boot or play. The client hides the pilot
+  503, no budget checks, no "(CPU)" suffix, and no
+  key is needed to boot or play. The client hides the pilot
   toggle, ✦ hints, the usage pill and the generator; a "Warming up the
   engine…" pill polls `/api/status`.
 - Owner-toggled feature flags (`flags.py`, Admin page): `maintenance`

@@ -21,7 +21,6 @@ registry grows into a library of opponents per bracket.
 from __future__ import annotations
 
 import json
-import os
 import random
 import re
 import time
@@ -30,6 +29,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
+from fullpod_server import llm
 from fullpod_server.brackets import (
     allowed_in_bracket,
     estimate_bracket,
@@ -46,8 +46,8 @@ from fullpod_server.xmage_cards import implemented_cards, is_implemented
 AI_DECKS_DIR = data_path("ai-decks")  # legacy JSON files, imported once
 AI_COLLECTION = "ai_decks"
 # Deck building is a one-time, cached call per deck and quality matters most
-# here (user decision 2026-09-15): frontier model by default. Pilots stay Haiku.
-DRAFT_MODEL = os.environ.get("FULLPOD_DRAFT_MODEL", "claude-opus-5")
+# here (user decision 2026-09-15): the `draft` tier is the frontier model
+# (Opus on Anthropic; `FULLPOD_DRAFT_MODEL` overrides). Pilots stay Haiku.
 NONLAND_TARGET = 63
 LAND_TARGET = 36  # + commander = 100
 MAX_UTILITY_LANDS = 8
@@ -193,17 +193,12 @@ def build_draft_prompt(commander: dict, bracket: int, nonland: list[dict], lands
     return system, user
 
 
-def _default_generate(system: str, user: str, api_key: str) -> str:
-    import anthropic
-
-    client = anthropic.Anthropic(api_key=api_key, max_retries=2, timeout=300)
-    response = client.messages.create(
-        model=DRAFT_MODEL, max_tokens=6000, system=system, messages=[{"role": "user", "content": user}]
-    )
+def _default_generate(system: str, user: str) -> str:
     from fullpod_server.usage import ledger
 
-    ledger().record_anthropic("deck_draft", DRAFT_MODEL, response.usage)
-    return "".join(b.text for b in response.content if b.type == "text")
+    completion = llm.require().complete("draft", system, user, max_tokens=6000, timeout=300)
+    ledger().record_completion("deck_draft", completion)
+    return completion.text
 
 
 def parse_draft(text: str) -> dict:
@@ -429,11 +424,10 @@ def generate_ai_deck(
     index: CardIndex,
     bracket: int,
     *,
-    api_key: str,
     commander: str | None = None,
     rng: random.Random | None = None,
-    generate: Callable[[str, str, str], str] = _default_generate,
-    plan_generate: Callable[[str, str, str], str] | None = None,
+    generate: Callable[[str, str], str] = _default_generate,
+    plan_generate: Callable[[str, str], str] | None = None,
     store: AIDeckStore | None = None,
     engine_cards: bool = True,
     plan_store: DocumentStore | None = None,
@@ -449,7 +443,7 @@ def generate_ai_deck(
     assert len(nonland_pool) >= NONLAND_TARGET, f"pool too small for {cmd['name']}: {len(nonland_pool)} nonland"
 
     system, user = build_draft_prompt(cmd, bracket, nonland_pool, land_pool)
-    draft = parse_draft(generate(system, user, api_key))
+    draft = parse_draft(generate(system, user))
     entries, info = assemble(cmd, draft, nonland_pool, land_pool, bracket, rng)
 
     deck = entries_to_deck(draft["name"], cmd["name"], entries)
@@ -461,7 +455,7 @@ def generate_ai_deck(
     plan_kwargs: dict = {"generate": plan_generate} if plan_generate else {}
     if plan_store is not None:
         plan_kwargs["store"] = plan_store
-    plan = get_or_generate(deck.name, entries_from_dck(dck.splitlines()), index.get, api_key, **plan_kwargs)
+    plan = get_or_generate(deck.name, entries_from_dck(dck.splitlines()), index.get, **plan_kwargs)
 
     record = {
         "deck_id": uuid.uuid4().hex[:12],
@@ -471,7 +465,7 @@ def generate_ai_deck(
         "archetype": draft.get("archetype", ""),
         "colors": "".join(sorted(identity)),
         "created": time.time(),
-        "model": DRAFT_MODEL,
+        "model": llm.model_for("draft"),
         "estimate": estimate,
         "cards": [{"name": n, "count": c} for c, n in entries],
         "dck": dck,

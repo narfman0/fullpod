@@ -16,20 +16,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+from fullpod_server import llm
 from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
 
-# v2: plans are written by Sonnet (one-time per deck, cached; user decision
-# 2026-09-15 — pilots stay Haiku, the plan is where quality is cheap).
+# v2: plans are written by the `gameplan` tier — Sonnet on Anthropic (one-time
+# per deck, cached; user decision 2026-09-15 — pilots stay Haiku, the plan is
+# where quality is cheap).
 GAMEPLAN_VERSION = 3  # v3: cite-only-listed-cards + no invented combos rules
-GAMEPLAN_MODEL = os.environ.get("FULLPOD_GAMEPLAN_MODEL", "claude-sonnet-5")
 
 CACHE_DIR = data_path("gameplans")  # legacy JSON files, imported once
 PLAN_COLLECTION = "gameplans"
@@ -119,20 +119,12 @@ def build_prompt(
     return system, user
 
 
-def _default_generate(system: str, user: str, api_key: str) -> str:
-    import anthropic
-
-    client = anthropic.Anthropic(api_key=api_key, max_retries=2, timeout=240)
-    response = client.messages.create(
-        model=GAMEPLAN_MODEL,
-        max_tokens=2500,
-        system=system,
-        messages=[{"role": "user", "content": user}],
-    )
+def _default_generate(system: str, user: str) -> str:
     from fullpod_server.usage import ledger
 
-    ledger().record_anthropic("gameplan", GAMEPLAN_MODEL, response.usage)
-    return "".join(block.text for block in response.content if block.type == "text").strip()
+    completion = llm.require().complete("gameplan", system, user, max_tokens=2500, timeout=240)
+    ledger().record_completion("gameplan", completion)
+    return completion.text.strip()
 
 
 def validate_plan(plan: str) -> list[str]:
@@ -144,10 +136,9 @@ def get_or_generate(
     deck_name: str,
     entries: list[tuple[int, str]],
     lookup: Callable[[str], dict | None],
-    api_key: str,
     *,
     store: DocumentStore | None = None,
-    generate: Callable[[str, str, str], str] = _default_generate,
+    generate: Callable[[str, str], str] = _default_generate,
 ) -> dict:
     """Return {"plan", "hash", "cached", "model", "deck_name"}; generates + caches on a miss."""
     store = store or default_store()
@@ -156,18 +147,16 @@ def get_or_generate(
     if data and data.get("version") == GAMEPLAN_VERSION and data.get("plan"):
         return {**data, "cached": True}
     system, user = build_prompt(deck_name, entries, lookup)
-    plan = generate(system, user, api_key)
+    plan = generate(system, user)
     missing = validate_plan(plan)
     if missing:
         # One retry with the omission spelled out; then take what we got.
-        plan = generate(
-            system, user + "\n\nYour previous answer omitted these headings: " + ", ".join(missing), api_key
-        )
+        plan = generate(system, user + "\n\nYour previous answer omitted these headings: " + ", ".join(missing))
     data = {
         "version": GAMEPLAN_VERSION,
         "hash": h,
         "deck_name": deck_name,
-        "model": GAMEPLAN_MODEL,
+        "model": llm.model_for("gameplan"),
         "created": time.time(),
         "plan": plan,
     }
@@ -207,16 +196,14 @@ def compose_system_prompt(default_prompt: str, deck_name: str, plan: str) -> str
 def main(argv: list[str]) -> int:
     """Pre-generate plans for precon JSON files ({"name", "cards": [dck lines]})."""
     from fullpod_server.card_data import CardIndex
-    from fullpod_server.features import anthropic_api_key
 
-    api_key = anthropic_api_key()
-    assert api_key, "ANTHROPIC_API_KEY required (env or .env at the repo root)"
+    llm.require()
     index = CardIndex()
     index.build()
     for arg in argv:
         deck = json.loads(Path(arg).read_text())
         entries = entries_from_dck(deck["cards"])
-        result = get_or_generate(deck["name"], entries, index.get, api_key)
+        result = get_or_generate(deck["name"], entries, index.get)
         print(
             f"{'cached ' if result['cached'] else 'generated'} {result['hash']}  {deck['name']}  ({len(result['plan'])} chars)"
         )

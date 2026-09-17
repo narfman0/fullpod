@@ -38,7 +38,7 @@ from fullpod_server.history import (
     summarize_game,
 )
 from fullpod_server.models import GameCreate, SkipSeat, Visibility
-from fullpod_server.routes.decks import api_key, own_deck
+from fullpod_server.routes.decks import own_deck
 from fullpod_server.services import Services
 from fullpod_server.usage import ledger
 
@@ -136,9 +136,9 @@ async def resolve_ai_deck(svc: Services, spec: dict | None, *, rng: random.Rando
         if rec is None:
             if not llm_enabled():
                 raise HTTPException(
-                    503, f"no generated deck at bracket {bracket} and generation is disabled (no ANTHROPIC_API_KEY)"
+                    503, f"no generated deck at bracket {bracket} and generation is disabled (no LLM provider key)"
                 )
-            rec = await asyncio.to_thread(generate_ai_deck, svc.cards, bracket, api_key=api_key(), store=svc.ai_decks)
+            rec = await asyncio.to_thread(generate_ai_deck, svc.cards, bracket, store=svc.ai_decks)
         deck = as_engine_deck(rec)
     if cpu:
         # XMage's built-in AI pilots this seat: no LLM, no gameplan, no pilot process.

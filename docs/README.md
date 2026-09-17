@@ -13,6 +13,8 @@ plan is the artifact linked from `../AGENTS.md`.
   checkout, the one-derivation-per-artifact rule, staleness and provenance.
 - `ai-opponents.md` — pilots (LLM vs XMage CPU), gameplans, generated
   decks by bracket, precons, naming, pilot error visibility.
+- `llm-providers.md` — the one seam every model call goes through:
+  tiers, provider selection by key, Anthropic and OpenRouter, the ledger.
 - `game-runtime.md` — game creation, always-hot engine and timings,
   status/health/features, plans, smart stops / blockers / mana / undo,
   lifecycle and connection honesty.

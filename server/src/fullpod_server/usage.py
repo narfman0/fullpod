@@ -4,9 +4,11 @@ spend is visible and a daily budget can refuse new games/generation before
 the bill runs away. Per-user attribution uses the player display name until
 accounts exist.
 
-Prices: Anthropic first-party rates per MTok (input, output); cache reads
-0.1x input, cache writes 1.25x input (5-minute TTL). Unknown models are
-recorded with usd=0 and priced=false so they still show up.
+Prices: a call is priced by its provider when it reports a charge
+(`Completion.usd`: OpenRouter does); otherwise by the Anthropic first-party
+table below, per MTok (input, output), cache reads 0.1x input, cache writes
+1.25x input (5-minute TTL). Unknown models are recorded with usd=0 and
+priced=false so they still show up.
 """
 
 from __future__ import annotations
@@ -17,9 +19,13 @@ import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
+
+if TYPE_CHECKING:
+    from fullpod_server.llm import Completion
 
 LEDGER_PATH = data_path("usage.jsonl")  # legacy JSONL, imported once
 USAGE_LOG = "usage"
@@ -89,11 +95,16 @@ class UsageLedger:
         user: str | None = None,
         game_id: str | None = None,
         seat: str | None = None,
+        provider: str = "anthropic",
+        usd: float | None = None,
     ) -> dict:
-        usd = estimate_usd(model, input_tokens, output_tokens, cache_read, cache_write)
+        """`usd` is the provider's own charge when it reports one; else the rate table estimates."""
+        if usd is None:
+            usd = estimate_usd(model, input_tokens, output_tokens, cache_read, cache_write)
         row = {
             "ts": time.time(),
             "kind": kind,
+            "provider": provider,
             "model": model,
             "input_tokens": input_tokens,
             "cache_read": cache_read,
@@ -109,15 +120,18 @@ class UsageLedger:
             self.store.append(USAGE_LOG, row)
         return row
 
-    def record_anthropic(self, kind: str, model: str, usage: object, **attrs) -> dict:
-        """From an anthropic.types.Usage (input_tokens excludes cache buckets)."""
+    def record_completion(self, kind: str, completion: Completion, **attrs) -> dict:
+        """One row for one `Provider` call."""
+        u = completion.usage
         return self.record(
             kind,
-            model,
-            input_tokens=int(getattr(usage, "input_tokens", 0) or 0),
-            output_tokens=int(getattr(usage, "output_tokens", 0) or 0),
-            cache_read=int(getattr(usage, "cache_read_input_tokens", 0) or 0),
-            cache_write=int(getattr(usage, "cache_creation_input_tokens", 0) or 0),
+            completion.model,
+            input_tokens=u.input_tokens,
+            output_tokens=u.output_tokens,
+            cache_read=u.cache_read,
+            cache_write=u.cache_write,
+            provider=completion.provider,
+            usd=completion.usd,
             **attrs,
         )
 
@@ -131,6 +145,7 @@ class UsageLedger:
         today = this_month = total = 0.0
         by_kind: dict[str, float] = {}
         by_user: dict[str, float] = {}
+        by_provider: dict[str, float] = {}
         calls = 0
         for r in self.rows():
             usd = float(r.get("usd") or 0)
@@ -138,6 +153,8 @@ class UsageLedger:
             total += usd
             calls += 1
             by_kind[r["kind"]] = by_kind.get(r["kind"], 0.0) + usd
+            provider = r.get("provider") or "anthropic"  # rows from before the seam
+            by_provider[provider] = by_provider.get(provider, 0.0) + usd
             by_user[r.get("user") or "anon"] = by_user.get(r.get("user") or "anon", 0.0) + usd
             if d == day:
                 today += usd
@@ -157,6 +174,7 @@ class UsageLedger:
             "calls": calls,
             "by_kind": {k: round(v, 4) for k, v in sorted(by_kind.items())},
             "by_user": {k: round(v, 4) for k, v in sorted(by_user.items())},
+            "by_provider": {k: round(v, 4) for k, v in sorted(by_provider.items())},
             "daily_budget_usd": self.daily_budget_usd,
             "over_budget": self.daily_budget_usd is not None and today >= self.daily_budget_usd,
             "budget_warning": self.daily_budget_usd is not None and today >= 0.8 * self.daily_budget_usd,

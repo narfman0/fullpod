@@ -239,7 +239,7 @@ export function Lobby({
             {llm && usage && (me?.role ?? "owner") === "owner" && (
               <span
                 className={`usage-pill ${usage.over_budget ? "over" : usage.budget_warning ? "warn" : ""}`}
-                title={`month $${usage.month_usd.toFixed(2)} · all time $${usage.total_usd.toFixed(2)} · ${usage.calls} calls · ${Object.entries(usage.by_kind).map(([k, v]) => `${k} $${v.toFixed(2)}`).join(", ")}`}
+                title={`month $${usage.month_usd.toFixed(2)} · all time $${usage.total_usd.toFixed(2)} · ${usage.calls} calls · ${Object.entries(usage.by_kind).map(([k, v]) => `${k} $${v.toFixed(2)}`).join(", ")} · ${Object.entries(usage.by_provider).map(([p, v]) => `${p} $${v.toFixed(2)}`).join(", ")}`}
               >
                 today ${usage.today_usd.toFixed(2)}
                 {usage.daily_budget_usd !== null ? ` of $${usage.daily_budget_usd.toFixed(2)}` : ""}
