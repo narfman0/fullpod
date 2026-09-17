@@ -220,6 +220,31 @@ def test_create_game_rejects_a_deck_with_an_unknown_card_name(client):
     assert "Widow-Making Assassin" in r.json()["detail"]
 
 
+def test_create_game_rejects_a_deck_with_no_commander(client):
+    """A Commander game with a commanderless deck seats a player with an empty
+    command zone and the commander buried in the library (reports f99f3bc05f
+    and d85d02cf79). Refuse it at creation."""
+    deck_id = client.post(
+        "/api/decks", json={"name": "No commander", "commanders": [], "mainboard": [{"name": "Sol Ring", "count": 1}]}
+    ).json()["deck_id"]
+    r = client.post("/api/games", json={"seat": {"deck_id": deck_id}})
+    assert r.status_code == 422
+    assert "no commander" in r.json()["detail"].lower()
+
+
+def test_clone_a_precon_into_your_decks(client, monkeypatch):
+    """`POST /api/decks {precon_id}` copies a bundled precon, commander and all,
+    so it can be adapted without losing the original (docs/decks.md)."""
+    monkeypatch.setattr("fullpod_server.routes.decks._fill_printing_images", lambda _deck: None)
+    r = client.post("/api/decks", json={"precon_id": "chaos-incarnate", "name": "My Chaos"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["name"] == "My Chaos" and body["card_count"] == 100
+    assert body["commanders"] == ["Kardur, Doomscourge"]
+    assert any(d["deck_id"] == body["deck_id"] for d in client.get("/api/decks").json()["decks"])
+    assert client.post("/api/decks", json={"precon_id": "no-such-precon"}).status_code == 404
+
+
 def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     with TestClient(make_app()) as client:

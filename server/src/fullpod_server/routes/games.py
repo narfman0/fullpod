@@ -17,7 +17,7 @@ from fullpod_server import reports as rp
 from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.deck_gen import as_engine_deck, generate_ai_deck
-from fullpod_server.decks import to_dck, validate
+from fullpod_server.decks import commander_error, to_dck, validate
 from fullpod_server.deps import (
     Ident,
     Svc,
@@ -374,6 +374,11 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
                 422,
                 f"The game engine doesn't have {len(bad)} card(s) in this deck yet: {', '.join(bad[:8])}{'…' if len(bad) > 8 else ''}. Swap them out to play.",
             )
+        # Every game is Commander, so a deck with no commander would seat a
+        # player with an empty command zone (the commander buried in the
+        # library). Refuse it before the engine is asked to start.
+        if why := commander_error(deck):
+            raise HTTPException(422, why)
         deck_dck = to_dck(deck, svc.cards)
         deck_name = deck.name
     elif seat.precon_id:

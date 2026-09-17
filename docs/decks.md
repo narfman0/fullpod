@@ -43,7 +43,12 @@ Endpoints: `GET /api/cards/search`, `GET /api/cards/by-name/{name}`,
 the Moxfield `.txt` layout: mainboard, blank line, commander). Moxfield's
 `(SET) NUM` and `*F*` suffixes are kept as the chosen printing.
 `validate()` checks 100 cards, commander colour identity, unresolved names,
-engine-unsupported cards (below) and returns the bracket estimate. Import
+engine-unsupported cards (below) and returns the bracket estimate. A deck
+with no commander is flagged and refused (`commander_error`): every game
+is Commander, and a commanderless deck used to seat a player with an empty
+command zone, the commander buried in the library (reports `f99f3bc05f`
+and `d85d02cf79`). `POST /api/games` and a pod table's seat both stop with
+"this deck has no commander". Import
 and save run `canonicalize()` first: flavor names become the names XMage
 knows, adopting that printing when the line didn't choose one. Everything
 downstream of the index — the engine-implemented check, the `.dck` writer
@@ -55,6 +60,12 @@ importer falls back to name resolution when it lacks that printing).
 
 `POST /api/decks/parse` parses without saving — used by the bulk text
 editor so unknown names are flagged rather than dropped.
+
+**Precons are playable and clonable.** `GET /api/precons` lists the
+bundled decks (`server/data/precons/*.json`); a seat can play one as-is,
+and `POST /api/decks {precon_id, name?}` clones one into your decks
+(commander and printings kept) so it can be adapted. The lobby's precons
+list has a "Clone" button that clones and opens the deckbuilder.
 
 ## Bracket estimate
 
@@ -109,4 +120,4 @@ named. Both lists are badged per card in the deckbuilder ("⚠ no engine",
 Why this matters: the original symptom was a deck hanging for 240 s at
 seating with no hint; the engine's H2 DB has 88 288 cards / 30 917 names,
 so nearly everything is playable, but the few gaps must be visible before
-a game starts. All 97 precons are clean.
+a game starts. All 98 precons are clean.

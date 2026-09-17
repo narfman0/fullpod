@@ -186,6 +186,13 @@ export function Lobby({
     onEdit(d.deck_id);
   };
 
+  // A precon copied into your decks, so it can be adapted (docs/decks.md).
+  const clonePrecon = async (preconId: string, name: string) => {
+    const d = await saveDeck({ precon_id: preconId, name: `${name} (copy)` });
+    await refresh();
+    onEdit(d.deck_id);
+  };
+
   const generate = async () => {
     setGenerating(true);
     setGenError(null);
@@ -416,6 +423,9 @@ export function Lobby({
                       <div className="ai-deck-meta">{p.commander ? `★ ${p.commander}` : "commander unknown"} · {p.card_count} cards</div>
                     </div>
                     <div className="precon-actions">
+                      <button title="Copy this precon into your decks and edit it" onClick={() => void clonePrecon(p.precon_id, p.name)}>
+                        Clone
+                      </button>
                       <button title="New game against this precon" onClick={() => onNewGame({ opponents: [{ kind: "precon", precon_id: p.precon_id, name: p.name }] })}>
                         vs it
                       </button>

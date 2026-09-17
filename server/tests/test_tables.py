@@ -262,3 +262,15 @@ def test_table_start_resolves_ai_decks_like_game_creation(client, monkeypatch, s
     assert via_table.status_code == status, via_table.text
     assert via_table.json()["detail"] == direct.json()["detail"]
     assert client.get(f"/api/tables/{code}").json()["status"] == "open"  # still startable after a fix
+
+
+def test_a_table_seat_refuses_a_deck_with_no_commander(client):
+    """Seating a commanderless deck fails at the pick, not at start: a pod is
+    Commander too (reports f99f3bc05f / d85d02cf79)."""
+    deck_id = client.post(
+        "/api/decks", json={"name": "No commander", "commanders": [], "mainboard": [{"name": "Sol Ring", "count": 1}]}
+    ).json()["deck_id"]
+    code = client.post("/api/tables", json={"name": "Host"}).json()["code"]
+    r = client.post(f"/api/tables/{code}/seat", json={"deck": {"kind": "deck", "deck_id": deck_id}})
+    assert r.status_code == 422
+    assert "no commander" in r.json()["detail"].lower()

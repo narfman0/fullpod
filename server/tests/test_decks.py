@@ -10,6 +10,7 @@ from fullpod_server.decks import (
     DeckCard,
     DeckStore,
     canonicalize,
+    commander_error,
     parse_decklist,
     to_dck,
     validate,
@@ -256,3 +257,14 @@ def test_validate_flags_banned_and_non_singleton(index):
     v = validate(deck, index)
     assert v["duplicates"] == ["Sol Ring"] and any("singleton" in w for w in v["warnings"])
     assert v["banned"] == []
+
+
+def test_a_deck_with_no_commander_is_flagged(index):
+    """Every game is Commander, so a seat's deck needs a commander; validate
+    warns and the game/table paths refuse it (report f99f3bc05f / d85d02cf79)."""
+    bare = Deck(name="D", mainboard=[DeckCard("Sol Ring", 1)], commanders=[])
+    assert any("no commander" in w.lower() for w in validate(bare, index)["warnings"])
+    assert commander_error(bare)
+    has = Deck(name="D", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Island", 1)])
+    assert not any("no commander" in w.lower() for w in validate(has, index)["warnings"])
+    assert commander_error(has) is None

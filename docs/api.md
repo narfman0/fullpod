@@ -43,7 +43,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/cards/search?q=&limit=` | `{cards: [Card]}` |
 | `GET /api/cards/by-name/{name}` | one Card |
 | `GET /api/cards/{oracle_id}/printings` | `{printings}` (Scryfall, cached) |
-| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` or `{deck_id?, name, commanders, mainboard}`; responses carry `validation` |
+| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` to import, `{precon_id, name?}` to clone a bundled precon, or `{deck_id?, name, commanders, mainboard}`; responses carry `validation` |
 | `POST /api/decks/parse` | `{text}` → `{mainboard, commanders, unknown}` without saving |
 | `GET /api/precons` | bundled decks `[{precon_id, name, …}]` |
 | `GET /api/ai-decks` · `GET /api/ai-decks/{id}` · `POST /api/ai-decks {bracket, commander?}` · `DELETE` | generated opponent decks (Opus, cached) |

@@ -21,7 +21,8 @@ Tabs (URL hash `#play|#decks|#ai|#history` wins, then `localStorage`
 - **Your decks** — deck grid (Play / Edit / Delete), + New deck, Paste a
   decklist; cards show commander, count, colour pips, bracket estimate.
 - **AI opponents** — the generate box, generated decks grouped by bracket
-  (delete, "vs it"), and the precons list with filter ("vs it" / "Play it").
+  (delete, "vs it"), and the precons list with filter ("Clone" / "vs it" /
+  "Play it"; Clone copies one into your decks to adapt).
 - **History** — every game with result, turns, duration, $ from the ledger
   by `game_id`, Delete (`DELETE /api/games/{id}/history`), Replay.
 
