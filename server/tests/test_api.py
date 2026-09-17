@@ -1,6 +1,7 @@
 """API tests for card search + deck CRUD over the HTTP layer."""
 
 import json
+import time
 from functools import partial
 
 import pytest
@@ -224,6 +225,15 @@ def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):
     with TestClient(make_app()) as client:
         sign_in(client)
         gid = client.post("/api/games", json={}).json()["game_id"]
+        # The driver runs on after POST returns; wait until it is parked on the
+        # human's first decision, or its events race the two reads below.
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            if any(e["type"] == "decision.requested" for e in client.get(f"/api/games/{gid}/events").json()["events"]):
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError("scripted driver never asked the human")
         # The scripted driver plays no boards; append two the way the driver would.
         game = client.app.state.registry.get(gid)
         board = [{"name": "You", "life": 40, "is_you": True, "hand": [{"name": "Sol Ring"}], "battlefield": []}]

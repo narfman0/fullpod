@@ -36,7 +36,11 @@ asks a seat is recorded to the collectors, rendered, and parked on the
 seat until an answer arrives; answers go back through the player's
 `setResponse*` from a non-game thread. The game thread blocks inside
 `HumanPlayer` while a question is open, exactly as it does for the
-official client.
+official client. The answer wakes that thread, which may ask and park
+the *next* question before the answering thread returns, so the seat
+forgets only the question that was answered, never "whatever is
+pending" — the unconditional clear was a CI stall (engine waiting in
+`chooseMulligan`, nothing pending) on loaded runners, 2026-09-17.
 
 **`SeatPlayer extends HumanPlayer`** is the seat. Everything HumanPlayer
 does — priority stops, holding priority, the combat loops, the response
