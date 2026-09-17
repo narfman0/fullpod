@@ -477,6 +477,44 @@ def test_report_lifecycle(tmp_path):
     assert rp.summary(rp.load_report(tmp_path, rid))["latest_note"]["text"] == "still happens"
 
 
+def test_report_queue_lists_legacy_records(tmp_path, monkeypatch):
+    """A record from before the report form grew its fields (no category,
+    expected, cards, step, client, pending, provenance, console) must list
+    through both owner routes: one such record used to 500 the whole queue."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    legacy = tmp_path / "reports"
+    legacy.mkdir()
+    (legacy / "89e175786e.json").write_text(
+        json.dumps(
+            {
+                "id": "89e175786e",
+                "ts": 1_000_000,
+                "game_id": "abc123abc123",
+                "user": "tester.b@example.com",
+                "seat": "You",
+                "note": "ability picker",
+                "events": [{"seq": 0, "type": "game.started", "data": {}}],
+                "state": "in_progress",
+                "labels": ["client"],
+                "history": [{"ts": 1_000_000, "by": "owner", "from": "new", "to": "in_progress"}],
+            }
+        )
+    )
+    with TestClient(make_app(driver_factory=scripted_driver)) as client:
+        sign_in(client)
+        q = client.get("/api/reports?state=in_progress")
+        assert q.status_code == 200, q.text
+        (rec,) = q.json()["reports"]
+        assert rec["id"] == "89e175786e" and rec["reporter"] == "tester.b" and "user" not in rec
+        assert rec["category"] == "" and rec["cards"] == [] and rec["step"] == {} and rec["provenance"] == {}
+        assert rec["pending"] == [] and rec["console"] == [] and len(rec["events"]) == 1
+        rows = client.get("/api/admin/reports")
+        assert rows.status_code == 200, rows.text
+        (row,) = rows.json()["reports"]
+        assert row["id"] == "89e175786e" and row["events"] == 1 and row["latest_note"] is None
+        assert client.get("/api/admin/reports/89e175786e").status_code == 200
+
+
 def test_report_queue_api(tmp_path, monkeypatch):
     """The seam: a headless consumer (bearer token) works the queue, the owner
     approves, the reporter verifies and is told."""

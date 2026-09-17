@@ -202,7 +202,9 @@ def _read(f: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     # Records from before the lifecycle existed read as new, unlabelled; the
-    # first lifecycle's eight states read as today's three.
+    # first lifecycle's eight states read as today's three. Every field the
+    # response models require is defaulted here: one legacy record short of a
+    # field is otherwise a 500 for the whole list (`ResponseValidationError`).
     rec["state"] = _LEGACY_STATES.get(rec.get("state") or "new", rec.get("state") or "new")
     rec.setdefault("labels", [])
     rec.setdefault("external_ref", "")
@@ -210,6 +212,18 @@ def _read(f: Path) -> dict | None:
     rec.setdefault("history", [])
     rec.setdefault("ship", False)
     rec.setdefault("updated", rec.get("ts"))
+    rec.setdefault("game_id", None)
+    rec.setdefault("seat", None)
+    rec.setdefault("category", "")
+    rec.setdefault("note", "")
+    rec.setdefault("expected", "")
+    rec.setdefault("cards", [])
+    rec.setdefault("step", {})
+    rec.setdefault("client", "")
+    rec.setdefault("events", [])
+    rec.setdefault("pending", [])
+    rec.setdefault("provenance", {})
+    rec.setdefault("console", [])
     if "reporter" not in rec:
         # Legacy: `user` held the email; show what is safe.
         rec["reporter"] = str(rec.get("user") or "").split("@")[0]

@@ -191,7 +191,12 @@ the reporter's list and the queue (`GET /api/reports?state=closed` still
 answers on purpose), and the sweep deletes it `FULLPOD_REPORT_KEEP_DAYS`
 after its last change. The first lifecycle's eight states are read as
 these three (`triaged` → no status; `approved` / `on_dev` → in progress;
-`fixed` / `not_a_bug` / `duplicate` → closed). The record also carries
+`fixed` / `not_a_bug` / `duplicate` → closed). Records are read through
+one place, `reports._read`, which defaults every field a later form
+added (category, expected, cards, step, client, pending, provenance,
+console, and the lifecycle fields): the response models require them,
+and one old record short of a field was a 500 for the whole list
+(2026-09-17, report `89e175786e`). The record also carries
 `labels[]`, `external_ref`, `history[]` (every change, who and when,
 logged as `report.state`) and **`notes[]` — "what was done"**: the
 consumer's TL;DR, the owner's own line, anything; the app never
