@@ -141,6 +141,16 @@ h1 { color: var(--accent); }
 .pod-invite { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .pod-invite input { flex: 1 1 260px; }
 .idle-seat button.link { padding: 0 6px; color: var(--accent-ink); }
+/* Report rows: the text column must be allowed to shrink and wrap (a flex
+   child defaults to min-width:auto, so a long note pushed the buttons off the
+   phone instead of wrapping); the TL;DR keeps its line breaks. */
+.recent-game > div:first-child { min-width: 0; flex: 1 1 auto; }
+.recent-seats, .recent-why, .recent-meta { overflow-wrap: anywhere; }
+.recent-why { white-space: pre-wrap; }
+@media (max-width: 760px) {
+  .admin-row { flex-wrap: wrap; }
+  .admin-row .recent-actions { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-start; }
+}
 .keys-sheet h3 { margin: 4px 0 8px; }
 .keys { border-collapse: collapse; margin-bottom: 8px; }
 .keys td { padding: 4px 10px 4px 0; vertical-align: top; }
