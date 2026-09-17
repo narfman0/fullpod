@@ -319,20 +319,50 @@ views render in-process. The 855 MB is one JVM holding the whole card
 corpus, against 2.2 GB idle today; per game it is the ~100 MB the
 server JVM's delta already showed.
 
-## 9. Recommendation and phased path
+## 9. The module (step 2, done 2026-09-16)
+
+`Mage.Player.Seat` on `narfman0/mage:fullpod` (`c5ddccd`, tag
+`pin/2026-09-16b`), 1,900 lines of Java, in the reactor, with CI
+(`.github/workflows/seat.yml`: build the engine modules, run the harness).
+
+| class | role |
+|---|---|
+| `SeatPlayer extends HumanPlayer` | the seat. Everything HumanPlayer does is inherited; `playManaHandling` is overridden to tap the obvious source itself (a plain tap-for-mana ability covering a coloured pip still owed, else generic; fixed colours before any-colour; never anything with a real cost — that stays the person's call), asking only when nothing obvious pays, cancelling with a message when nothing can. Floating mana is spent first, so "tap your own, then cast" keeps working. |
+| `DecisionRenderer` | `PlayerQueryEvent` + live `GameView` → the decision JSON the product reads today (`action_type`, `response_type`, `choices` with `index`/`id`/`name`, `combat_phase`, `already_attacking`, `incoming_attackers`, `can_block`, `yes_text`/`no_text`, piles, amounts, board/stack/combat/context). All 15 query kinds. Ported from the bridge's projection; the input is engine objects, not a client message re-parsed. |
+| `Views` | board, stack, combat and target rendering from views; short ids come from the game's own `ShortIdRegistry`, so a view's id and a lookup can never disagree. |
+| `GameHost` | one game in this JVM: created as the engine's tests do it, a `PlayerQueryEvent` listener (GameController's job minus the network), answers via `setResponse*` from a non-game thread, batch attackers/blockers answered across the engine's re-asks, decisions recorded to `server_game_events.jsonl` through the data collectors exactly as before. API: `awaitDecision(seat, timeout)`, `chooseAction(seat, args)`, `state`, `rollback`, `concede`, `end`. |
+| `SeatHost` | the service: newline-JSON over a loopback socket, one JVM for many games, requests handled concurrently so one seat's blocking `next_decision` never holds another. `create_game`, `next_decision`, `choose_action` (same arguments as the bridge's tool: `choice` index / short id / yes / no, `attackers`, `blockers`, `amount`, `amounts`, `pile`, `text`), `state`, `rollback`, `concede`, `set` (`offer_mana_sources`, `auto_pay`), `end_game`, `ping`. Prints `SEATHOST_PORT=<n>` when ready. |
+
+Harness (`GameHostTest`, `SeatHostTest`): a scripted seat against
+`ComputerPlayer7` through the host API — plays lands, casts Grizzly Bears
+with **no mana prompt reaching the seat**, declares an all-attack that the
+batch confirms across the engine's re-ask, asserts every decision's
+shape and that the record is on disk — and the same over the socket.
+**34 decisions in 0.7 s** including the CPU's thinking, 35 ms to the first.
+
+What the answer side maps to, for the record: `yes`/`no` → boolean
+(cancel of an ability picker is a null UUID, of a choice a null string);
+index → the backing engine object (UUID, `ManaType`, choice key,
+`special`); `attackers=all` → the engine's special button then a confirm;
+`attackers=p1,p2` → one UUID per re-ask then confirm; `blockers=p5:p1` →
+blocker UUID, the attacker on the engine's target question (or skipped
+when it auto-assigned), confirm; `amount` → integer; `amounts` →
+space-joined string (`MultiAmountType.parseAnswer`); `pile` → boolean.
+
+Not yet exercised by the harness: piles, amounts, modes, X, blocks
+against a CPU attack (the CPU in the harness never attacks). Those come
+with the goldens when the product path is switched (step 3) and real
+decks run through it.
+
+## 10. Recommendation and phased path
 
 Do **A**, in a way that keeps `main` playable at every step. Do not do B
 yet; C never on current evidence.
 
 1. **Spike** — done, §8. The `HumanPlayer`-reuse variant holds, so the
    module is a listener plus answer plumbing, not a `Player`.
-2. **The fork (§7, done) + the module + socket host.** Add the module:
-   the listener rendering each of the 15 query kinds into the decision
-   JSON `bridge_protocol.py` already reads (projection lifted from
-   `BridgePublishedQueryBuilder` where it helps), the local newline-JSON
-   socket, `create_game`/`end_game`, board views from `GameView`, log
-   from the `TableEvent` listener. Build one jar; `xmage_launch.py` learns
-   to launch it beside the existing pool.
+2. **The fork (§7) and the module (§9) — done.** `xmage_launch.py` still
+   has to learn to launch `SeatHost` beside the existing pool.
 3. **Server switch behind a flag.** `FULLPOD_ENGINE=seat` makes
    `xmage_game.py` create games through the socket instead of the
    observer/bridges; the pilot is fed from the same decision JSON (its
