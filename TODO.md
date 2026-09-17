@@ -199,16 +199,14 @@ not-on-current-evidence.
 - [x] `FULLPOD_ENGINE=seat` (2026-09-16, `docs/rearch.md` §10):
       `seat_engine.py` + `seat_game.py`; smoke passes — engine ready in 5 s,
       first decision 0.1–0.4 s, 0.9 GB idle, one JVM.
-- [ ] Prove the rest on the seat engine: `client.py pod` (two humans),
-      the Playwright checks, undo and concede from the UI; then LLM seats
-      (move the pilot loop into `fullpod_server`, fed from `next_decision`)
-      and resume (`GameOptions.replayFrom` is already in the fork).
-- [ ] Image + Fly: build `engine/mage` in the Dockerfile (own Maven repo,
-      shipped `classpath.txt`, card DB), `FULLPOD_JVM_HEAP_SEAT=1536m`;
-      deploy to dev with `FULLPOD_ENGINE=seat` — with permission.
-- [ ] Flip the default; delete observer, bridge JVMs, Xvfb, the warm pool;
-      new `deploy-fly.md` §1 table. Targets: idle ≤ 1.2 GB, per game
-      ≤ 200 MB, Fly cold wake ≤ 30 s, Play → first decision < 1 s.
+- [x] Proven on the seat engine (2026-09-16): two-human pod, undo (harness),
+      LLM seats (`pilot.py`, in-house), resume (feeder in the engine).
+- [x] Flipped (2026-09-16, `docs/rearch.md` §11): the seat engine is the
+      engine; `xmage_launch.py`, the pool, observer, bridges and Xvfb are
+      gone; image and CI build the fork at `engine/mage.pin`.
+- [ ] Deploy to dev on the new engine (with permission): measure Fly cold
+      wake (target ≤ 30 s) and set `FULLPOD_JVM_HEAP_SEAT=1536m` there;
+      Playwright checks and a browser session on the new engine.
 - [ ] Then: AppCDS/CRaC for the 5 s engine boot; revisit a Rust host only
       once the seam is a socket protocol.
 

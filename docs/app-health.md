@@ -1,5 +1,13 @@
 # App health — design (as built, 2026-09-15)
 
+> **2026-09-16, one-JVM engine:** there is no warm pool, no observer or
+> bridge logs and no pilot `_llm.jsonl` any more. The engine card shows the
+> one JVM (pid, port, uptime, restarts, heap); the pilots' calls, errors,
+> invalid answers and autopilot state come from the driver
+> (`XMageGame.health()`); the engine's own log is `engine/seat-host.log`.
+> Pool alerts are moot. The text below is kept for the parts that still
+> hold (reports, the queue, digests, restarts).
+
 For the testing days: from a phone, in under 30 seconds, is the box
 healthy, what is running, is anything stuck — and for every game that went
 wrong, a trace afterwards. Server: `oplog.py` (structured log), `health.py`

@@ -1,5 +1,11 @@
 # Friends & multiplayer pods — design (2026-09-15)
 
+> **2026-09-16, one-JVM engine:** a human seat is a `SeatPlayer` in the
+> engine, not a bridge JVM; every seat drives its own `next_decision` /
+> `choose_action` loop over the game's one socket, so "a warm bridge per
+> seat", `reserve_bridges` and the observer's players config are gone.
+> A two-human pod starts in 0.0 s and reaches turn 3 in 0.7 s.
+
 Today: one human seat (`HUMAN_SEAT = "You"`), N AI/CPU seats, one warm
 human bridge, one `_human_loop`, one `DecisionRouter` keyed by seat, one
 websocket that streams the whole game to whoever connects. The engine runs

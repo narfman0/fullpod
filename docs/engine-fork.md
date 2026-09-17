@@ -1,119 +1,58 @@
-# Engine: the mage-bench fork — design (as built, 2026-09-15)
+# Engine: our XMage fork — design (as built, 2026-09-16)
 
-`engine/mage-bench` is a gitignored checkout of our fork
-github.com/narfman0/mage-bench, branch `fullpod`, pinned by
-`engine/mage-bench.pin`. Upstream is GregorStocks/mage-bench. Refresh
-recipe: `engine-refresh.md`. Conventions (also in `CLAUDE.md`): every
-change is one PR-shaped commit on `fullpod`, pushed to the fork, with the
-new HEAD written to the pin and committed here; no product code lives in
-the fork.
+`engine/mage` is a gitignored checkout of **github.com/narfman0/mage**, a
+plain public fork of `magefree/mage`, branch `fullpod`, pinned by
+`engine/mage.pin`. It replaced the mage-bench fork (five JVMs per game:
+XMage server, a Swing observer, a bridge JVM per seat, Xvfb) with one JVM
+hosting games in-process — the investigation, measurements and the
+phased path are `rearch.md`. Conventions (also in `CLAUDE.md`): every
+change is a commit on `fullpod`, pushed to the fork, the pin bumped and
+tagged; no product code lives in the fork.
 
-## Why a fork, not a patch file
+## What the branch is
 
-The former single patch file became the reviewable commits below, plus
-"engine: refresh vendored XMage to 1.4.61V1". Upstream PRs can be opened
-per commit; a refresh is a rebase rather than a re-diff. Fresh clones are
-reproducible from the pin.
+```
+xmage_1.4.61V1                       upstream release tag, untouched
+ + Build: Java 21 release and H2 2.4
+ + Engine: seeded games, stable ids, game-event and replay-feeder collectors
+ + Views: controller and short id on cards, blockable attackers, game view extras
+ + HumanPlayer: response window that survives a slow client
+ + Card DB and logging: H2 open-with-retry, no lazy loads during the scan
+ + Mage.Player.Seat                  our module (upstream has no such path)
+ + .github/workflows/seat.yml        CI: build the engine modules, run the harness
+```
 
-## Our commits on `fullpod`
+The five engine commits are the half of mage-bench's engine delta the
+in-process route needs (+3.3 k lines; the server/remoting half was
+dropped). x = 5 is the number to keep small: seed-on-game, the blocker
+hints and the H2 bump are upstreamable.
 
-- Pilot cache-stable context (chunked context window, true-tail cache
-  breakpoint) and the native Anthropic client — the basis of the 88% cache
-  hit rate. Includes the `cache_control`-on-`tool_result` fix.
-- Warm-bridge attach (`connect_bridge_http`, keepAlive `join_table`).
-- Deck-line name fallback: XMage resolves `[SET:NUM]` strictly; Scryfall's
-  newest printing is often absent, so each deck line falls back to
-  `CardRepository` by name.
-- Mana-colour auto-pick (`ManaColorChooser` + a GAME_CHOOSE_CHOICE handler
-  at the decision boundary; JUnit tests).
-- `rollback_turns` MCP tool + auto-grant of rollback permission (undo).
-- Card types on battlefield permanents and hand cards (`types`, the
-  engine's current `CardType` names) — the board lays itself out in rows.
-- State log (`-Dxmage.bridge.stateLog`): every distinct projected game
-  state as a JSONL line, plus `moves` (zone/controller changes since the
-  previous line, diffed at the source; a spell and the permanent it becomes
-  have different stable ids, so same-name leave+arrive pairs into one move).
-  The host tails it for continuous boards and motion. Off by default.
-- Golden fixtures regenerated for `types`/`uid`; `buildStateSignature`
-  skips `uid` and golden normalisation pins it. **Rule:** any bridge change
-  that alters the published state (new fields on cards/players/stack)
-  needs `make regen-golden` in the fork — run it *sequentially*; four
-  engines in parallel ran the 32 GB dev box out of memory — and a re-run
-  of a few `-m golden` tests to prove the fixtures are stable across runs.
-  Anything derived from a UUID is per-run and must stay out of them.
-- Triggered-ability naming: `AbilityView` hardcodes its name to the literal
-  "Ability" and never sets `displayName`, so every option in a "pick
-  triggered ability" prompt arrived identically named and its rule text was
-  dropped. `safeDisplayName` now unwraps `AbilityView` to its source card
-  (as it already did `StackAbilityView`) and target entries carry the rule
-  text as `rules` + `text` under `target_type: "ability"`.
-- Resume (`save-resume.md`): `ReplayScript` + `ReplayFeederCollector`
-  answer a game's recorded decisions inside the server from a
-  `server_game_events.jsonl` (`GameOptions.replayFrom`, set through the
-  observer's table command like `gameSeed`); the bridge holds through the
-  last recorded seq (`hold_for_replay` MCP tool / `-Dxmage.bridge.
-  holdThroughGameSeq`). The hold is handler config that survives
-  `join_table`'s fresh handler — the first version set it on the handler
-  that join_table then replaced, so the bridges acted during the replay and
-  a two-human table diverged on the first real try. Ability choices and
-  same-name cards replay by content (rule text / index / name), not by
-  short id — abilities have none until they are answered. Headless players
-  are seated by config order (`MatchOptions.seatNames`), so a pod's turn
-  order is the host's, not the join race — a resumed three-pilot pod used
-  to diverge at the mulligans. `tests/test_golden_resume_from_record.py`
-  pins it: full game, half game + concede, resume from the half's record
-  with both bridges polling, decisions and log identical, an ability
-  choice inside the recorded half.
-- Two-way `chooseUse` labels: `HumanPlayer` ships `trueText` /
-  `falseText` as `UI.left.btn.text` / `UI.right.btn.text` on the GAME_ASK
-  message; `ActionResult` carries them as `yes_text` / `no_text` and names
-  them in `respond_with`. Tireless Provisioner's Food / Treasure was a
-  bare Yes / No before (`board-ui.md`).
-- `choice=no` on `GAME_CHOOSE_ABILITY` cancels the activation (a null
-  ability, XMage's own back-out); the spell-cancel system message names
-  the spell and the cost still owed. Observer keepAlive command
-  `{"command":"end_table"}` removes the table it created, ending the game
-  on the server (`game-runtime.md` Leaving ends the game).
-- `offer_mana_sources` MCP tool: mana-only permanents in GAME_SELECT
-  choices (`action: "mana"`, `mana_abilities`) so a human seat can tap a
-  source itself before casting; sticky handler config like
-  `maxInteractionsPerTurn`, off for pilots. Golden
-  `test_golden_crystal_vein_manual_mana.py` (`board-ui.md` "Tap your own
-  mana first").
-- Cherry-picks, authorship kept — from ouhenio: per-blocker legal
-  attackers (`can_block`), per-game RNG seed (`GameOptions.gameSeed`,
-  also accepted by the observer's create-table command), observer fixes
-  for a second game in one JVM, per-bot AI skill, readiness for all-bot
-  tables; from AlexSenko37: mana auto-tap off-colour fix, LLM timeout no
-  longer costs a move (retries first), malformed tool args reported to the
-  model, and ten harness faults (mana/counters/lands, decision-specific
-  error text, choice-by-name, text-only-reply nudge). Deliberately left
-  out: draft bot, websites, published games, export-schema changes, RL
-  recorders, deterministic tie-break, their human seat, thinking capture.
+## Mage.Player.Seat
 
-## XMage version
+| class | role |
+|---|---|
+| `SeatPlayer extends HumanPlayer` | the seat: everything HumanPlayer does, plus `playManaHandling` taps the obvious source itself (a plain tap-for-mana ability covering a coloured pip still owed, else generic; fixed colours before any-colour; never anything with a real cost), asks only when nothing obvious pays, cancels with a message when nothing can. Floating mana is spent first. |
+| `DecisionRenderer` | `PlayerQueryEvent` + live `GameView` → the decision JSON (`action_type`, `response_type`, `choices` with `index`/`id`/`name`, `combat_phase`, `already_attacking`, `incoming_attackers`, `can_block`, `yes_text`/`no_text`, piles, amounts, board/stack/combat/context). All 15 query kinds. |
+| `Views` | board, stack, combat and target rendering; short ids from the game's own `ShortIdRegistry`. |
+| `GameHost` | one game: created as the engine's tests do it (no table, no room, no remoting); a `PlayerQueryEvent` listener (GameController's job minus the network); answers via `setResponse*` from a non-game thread; batch attackers/blockers answered across the engine's re-asks; decisions recorded to `server_game_events.jsonl` by the collectors; `replay_from` + `hold_through_seq` for resume (the engine's feeder answers the record). API: `awaitDecision`, `chooseAction`, `state`, `rollback`, `concede`, `end`. |
+| `SeatHost` | the service: newline-JSON over a loopback socket, many games per JVM, requests handled concurrently. `create_game`, `next_decision`, `choose_action` (`choice` index / short id / yes / no, `attackers`, `blockers`, `amount`, `amounts`, `pile`, `text`), `state`, `rollback`, `concede`, `set` (`offer_mana_sources`, `auto_pay`), `end_game`, `ping`. Prints `SEATHOST_PORT=<n>` when ready; `--scan-only` builds the card DB and exits (image builds). |
 
-Vendored XMage is 1.4.61V1: +3 751 cards / 14 sets over the previous
-tree; mutate is implemented upstream (Cubwarden loads); Dina's Guidance is
-in. Refresh roughly monthly with each XMage release. The classpath cache
-is keyed by engine version.
+Harness (`mvn test -pl Mage.Player.Seat`): a scripted seat vs
+`ComputerPlayer7` with bears and with two real commander precons (lands, a
+creature cast with **no mana prompt reaching the seat**, an all-attack
+confirmed across the engine's re-ask, commanders in the command zone, the
+record on disk), undo from turn 3, the socket round trip. Goldens against
+the product's fixtures are still to come.
 
-## RNG note
+## Building
 
-XMage has one static `Random` per JVM. With `gameSeed` a *sequential*
-game is reproducible; concurrent games on the shared engine interleave
-draws, so the host marks overlapping games non-resumable and refuses a
-resume while another game runs. A game-scoped RNG would lift both limits
-(`save-resume.md`, phase 7).
-
-## Upstream status
-
-- #1544 engine bump — open, ready.
-- #1545 mana chooser and #1546 rollback tool — closed for now; reopen
-  rebased once #1544 lands (branches `mana-color-chooser` /
-  `rollback-turns` on the fork).
-- Consider depending on XMage as a pinned upstream tag + patch series
-  instead of a vendored copy.
-
-Verification baseline: 1 318 Python tests, 112 bridge JUnit tests, a live
-CPU game with `can_block` populated.
+`make engine` (= `engine/setup-engine.sh`): clone at the pin
+(`--filter=blob:none`, 200 MB), `mvn install -pl Mage.Player.Seat -am`
+into the engine's own Maven repo (`~/.m2-fullpod-engine`, `FULLPOD_SEAT_M2`)
+so another XMage build on the box with the same `org.mage:*:1.4.61`
+coordinates is never clobbered, the runtime classpath
+(`Mage.Player.Seat/target/classpath.txt`), and the card DB
+(`python -m fullpod_server.prewarm` = `SeatHost --scan-only`). The app
+starts the JVM itself (`seat_engine.py`); reactor jars on the classpath
+are swapped for `target/classes`, so `Mage.Sets` is served from its
+classes directory, not a 62 MB jar.

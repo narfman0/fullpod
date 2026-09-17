@@ -6,7 +6,19 @@ box or read from Fly's current docs/pricing pages on 2026-09-15.
 
 ## 1. What we actually run (measured)
 
-Resident memory of the idle warm pool right after boot (24-core dev box):
+**Since 2026-09-16 the engine is one JVM** (`rearch.md` §10–11; the fork's
+seat host, `seat_engine.py`): no XMage server, observer, bridges, warm pool
+or Xvfb. Measured on the dev box: app start → engine ready **5 s**; idle
+RSS **0.9 GB** (894 MB JVM + 62 MB uvicorn); "Play" → first decision
+**0.1–0.4 s**; the JVM's RSS grows into its heap ceiling under the CPU
+player's simulations (+0.6 GB seen after three games), so size the box by
+`FULLPOD_JVM_HEAP_SEAT` (1536m on a 4 GB machine) rather than by idle.
+Disk: engine tree ~1 GB (`Mage.Sets/target/classes` 244 MB, `/opt/m2` ~200
+MB); card DB 41 MB, built at image time. The table below is the previous
+engine, kept as the baseline.
+
+Resident memory of the idle warm pool right after boot (24-core dev box,
+**before 2026-09-16**):
 
 | process | `-Xmx` | RSS |
 |---|---|---|

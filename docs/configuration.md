@@ -13,7 +13,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 `FULLPOD_START_ENGINE`, `FULLPOD_WARM_POOL`, `FULLPOD_ORPHAN_SWEEP`,
 `FULLPOD_DEFAULT_OPPONENT`, `FULLPOD_DATA_DIR`, `FULLPOD_DECKS_DIR`,
 `FULLPOD_AI_DECKS_DIR`, `FULLPOD_GAMEPLAN_DIR`, `FULLPOD_USAGE_LOG`,
-`FULLPOD_CLASSPATH_DIR`, `FULLPOD_ENGINE_DIR`.
+`FULLPOD_CLASSPATH_DIR`, `FULLPOD_ENGINE_DIR`; on 2026-09-16 (one-JVM engine): `FULLPOD_ENGINE`, `FULLPOD_SEAT_ROOT`, `FULLPOD_WARM_AI_BRIDGES`, `FULLPOD_JVM_HEAP_SERVER/_OBSERVER/_BRIDGE`.
 
 ## Required
 
@@ -35,11 +35,9 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 |---|---|---|
 | `FULLPOD_HOME` | `~/.fullpod` | the one root for everything persisted (games, decks, gameplans, ai-decks, classpath cache, engine dir, usage ledger, secret) |
 | `FULLPOD_DB_URL` | `sqlite:///$FULLPOD_HOME/fullpod.sqlite3` | the document store (Postgres URL works) |
-| `FULLPOD_ENGINE` | `bridge` | `seat` runs games on our engine fork in one JVM (`docs/rearch.md`): no XMage server, observer or bridges; CPU opponents only until the pilot loop moves in |
-| `FULLPOD_SEAT_ROOT` | `<repo>/engine/mage` | the seat engine checkout (narfman0/mage, branch `fullpod`, pinned by `engine/mage.pin`) |
-| `FULLPOD_SEAT_M2` | `~/.m2-fullpod-engine/repository` | the Maven repo the seat engine was built into (kept apart from mage-bench's) |
-| `FULLPOD_JVM_HEAP_SEAT` | `2048m` | heap ceiling of the seat engine JVM |
-| `FULLPOD_MAGE_ROOT` | `<repo>/engine/mage-bench` | the engine checkout (prod image sets it) |
+| `FULLPOD_MAGE_ROOT` | `<repo>/engine/mage` | the engine checkout (narfman0/mage, branch `fullpod`, pinned by `engine/mage.pin`; the image sets it) |
+| `FULLPOD_SEAT_M2` | `~/.m2-fullpod-engine/repository` | the Maven repo the engine was built into (`/opt/m2` in the image) |
+| `FULLPOD_JVM_HEAP_SEAT` | `2048m` | heap ceiling of the engine JVM (the number to plan a box around: the heap grows into it under the CPU player's simulations) |
 | `FULLPOD_MAVEN_BIN` | `<repo>/tools/maven/bin` | only needed to build the classpath cache |
 | `FULLPOD_ORACLE_JSONL` | `$FULLPOD_HOME/oracle-cards.jsonl` (dev: `~/workspace/mtg/…`) | Scryfall oracle bulk; read-only input |
 | `FULLPOD_FLAVOR_NAMES` | `$FULLPOD_HOME/flavor-names.json` | flavor-name aliases (`preprocess.py`); read-only input |
@@ -52,8 +50,6 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 
 | variable | default |
 |---|---|
-| `FULLPOD_WARM_AI_BRIDGES` | 2 keepAlive pilot bridges (0 disables; forced 0 without an LLM key) |
-| `FULLPOD_JVM_HEAP_SERVER` / `_OBSERVER` / `_BRIDGE` | JVM heap ceilings |
 | `FULLPOD_DISCONNECT_GRACE_S` | 90 — a dropped table seat auto-passes after this |
 | `FULLPOD_ABANDON_S` / `FULLPOD_ABANDON_SOLO_S` | 600 / 3600 — abort when every human is gone this long |
 | `FULLPOD_STUCK_S` | 300 — a running game quiet this long with no human decision pending is flagged stuck (`app-health.md`) |

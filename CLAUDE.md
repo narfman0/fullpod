@@ -32,25 +32,23 @@ Design records for what is built: `docs/README.md`. Open work only: `TODO.md`
 
 ## Repo conventions
 
-- `engine/mage-bench` is a checkout (gitignored) of OUR FORK
-  github.com/narfman0/mage-bench, branch `fullpod`, pinned by
-  `engine/mage-bench.pin`. Upstream is GregorStocks/mage-bench. Every change
-  under `engine/mage-bench` must be a commit on `fullpod` (one per fix,
-  PR-shaped), pushed to the fork (`git push fork fullpod`), with the new HEAD
-  written to `engine/mage-bench.pin` and committed here — an unpushed edit is
-  lost on the next fresh clone. Don't accumulate product code inside it.
-  Engine refresh recipe: `docs/engine-refresh.md`.
-- `engine/mage` is a checkout (gitignored) of the NEW engine fork
-  github.com/narfman0/mage, branch `fullpod` = upstream XMage release tag +
-  our engine commits + `Mage.Player.Seat` (`docs/rearch.md` §7–9). Build it
-  against its own local repo so it never clobbers the mage-bench build the
-  product still runs on (same `org.mage:*:1.4.61` coordinates):
-  `mvn -Dmaven.repo.local=$HOME/.m2-fullpod-engine/repository ...`. Pins are
-  tags (`pin/<date>`); refresh is a rebase onto the next upstream tag.
+- `engine/mage` is a checkout (gitignored) of OUR FORK github.com/narfman0/mage
+  (a plain fork of magefree/mage), branch `fullpod` = an upstream XMage
+  release tag + our engine commits + `Mage.Player.Seat` (the engine as a
+  local service; `docs/engine-fork.md`, `docs/rearch.md`). Pinned by
+  `engine/mage.pin`; every pin is also a tag `pin/<date>` on the fork. Every
+  change under `engine/mage` must be a commit on `fullpod`, pushed
+  (`git -C engine/mage push origin fullpod`), tagged, with the new HEAD in
+  `engine/mage.pin` and committed here — an unpushed edit is lost on the next
+  fresh clone. No product code inside it. Refresh = rebase onto the next
+  upstream tag: `docs/engine-refresh.md`. Build it into its own Maven repo
+  (`~/.m2-fullpod-engine`, `FULLPOD_SEAT_M2`; `make engine` does).
+- `engine/mage-bench` (gitignored, may still exist on a dev box) is the
+  previous engine — five JVMs per game. Nothing reads it any more.
 - Java: system JDK 25 (`java-25-openjdk-devel`) works — the project compiles
   with `--release 21`. Maven is project-local at `tools/maven/bin` (installed
-  by `make engine`; add to PATH for manual mvn). Build the engine:
-  `cd engine/mage-bench && PATH="$PWD/../../tools/maven/bin:$HOME/.local/bin:$PATH" make build`
-  or just `make engine` from the root (idempotent clone+patch+build).
+  by `make engine`; add to PATH for manual mvn). Build the engine with
+  `make engine` (idempotent clone + build); run its harness with
+  `cd engine/mage && mvn -Dmaven.repo.local=$HOME/.m2-fullpod-engine/repository test -pl Mage.Player.Seat`.
 - Free smoke test, no API keys: `make server` with `FULLPOD_OWNER_EMAIL` set,
   then "Free practice" (you vs XMage's AI). Env rules: `docs/configuration.md`.

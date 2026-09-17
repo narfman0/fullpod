@@ -9,9 +9,9 @@ browser against 1–3 AI opponents that actually pilot their decks.
 ## Layout
 
 ```
-engine/mage-bench/   XMage engine + bridge/observer/pilot from our mage-bench fork (cloned, not committed —
-                    see engine/README.md). Validates cost / latency / invalid-action
-                    rate before any product code.
+engine/mage/         XMage engine: our fork narfman0/mage @ engine/mage.pin (cloned, not
+                    committed — see engine/README.md). One JVM hosts the games;
+                    Mage.Player.Seat is our module in it (docs/rearch.md).
 tools/              Project-local toolchain (Maven). Not committed.
 server/             (Phase 1) Orchestrator: sessions, event store, LLM routing.
 web/                (Phase 1) React client: board, log, animations.
@@ -20,10 +20,11 @@ docs/               Decisions and notes.
 
 ## Architecture (one paragraph)
 
-An unmodified, headless XMage server (MIT) is the sole authority on rules and
-legality. A Java bridge (forked from mage-bench) translates XMage's per-decision
-callbacks — "choose among these castable spells / targets / blocks" — into LLM
-tool calls, so the model only ever picks from engine-enumerated legal options.
+XMage (MIT) is the sole authority on rules and legality. Our fork hosts games
+in one JVM and renders XMage's per-decision questions — "choose among these
+castable spells / targets / blocks" — as JSON over a loopback socket; the
+browser and the LLM pilots answer from that list, so the model only ever picks
+from engine-enumerated legal options.
 An orchestrator normalizes all engine messages into an append-only event stream,
 which powers the game log ("what happened and why"), client-paced animations,
 and undo. AI decks come from a registry where each deck carries a one-time
@@ -31,17 +32,16 @@ generated, cached gameplan. Precons seed the registry.
 
 ## Setup (fresh clone)
 
-This repo is Full Pod's own code. The XMage + LLM-pilot engine harness
-(`engine/mage-bench`) is a large third-party clone and is **not committed** — set
-it up alongside:
+This repo is Full Pod's own code. The engine (`engine/mage`, our XMage fork)
+is a large clone and is **not committed** — set it up alongside:
 
 ```bash
-# 0. System deps (Fedora): JDK + Xvfb (the headless observer needs a display)
-sudo dnf install java-25-openjdk-devel xorg-x11-server-Xvfb
+# 0. System deps (Fedora): a JDK
+sudo dnf install java-25-openjdk-devel
 pip install --user uv
-# 1. Engine harness: clones GregorStocks/mage-bench at a pinned commit, applies
-#    engine/patches/mage-bench.patch, syncs its venv, downloads Maven into
-#    tools/maven and builds Java (~6 min first time). Idempotent.
+# 1. Engine: clones narfman0/mage at engine/mage.pin, downloads Maven into
+#    tools/maven, builds the seat host (~10 min first time: Mage.Sets) and the
+#    card DB. Idempotent.
 make engine            # = engine/setup-engine.sh
 # 2. Card data: point FULLPOD_ORACLE_JSONL at your copy of Scryfall's oracle
 #    bulk (the dev box keeps one under ~/workspace/), then build the derived
@@ -54,7 +54,7 @@ make data              # = python -m fullpod_server.preprocess
 export FULLPOD_OWNER_EMAIL=you@example.com
 # 4. API key for LLM pilots (optional — without it every opponent is XMage's
 #    free built-in AI). Export ANTHROPIC_API_KEY, or on a dev box:
-echo 'ANTHROPIC_API_KEY=sk-ant-...' > engine/mage-bench/.env
+echo 'ANTHROPIC_API_KEY=sk-ant-...' > .env
 # 5. Server + web client (see Makefile below):
 make setup && make server   # then open http://localhost:8484
 ```
@@ -66,12 +66,12 @@ target binds `0.0.0.0:8484` so a phone on the same LAN can hit
 `http://<this-machine's-ip>:8484` (override with `HOST=`/`PORT=`).
 
 ```bash
-make engine   # clone+patch+build the XMage harness (step 1 above); safe to re-run
-make setup    # uv sync + npm install (needs engine/mage-bench cloned for the path dep)
+make engine   # clone+build the engine (step 1 above); safe to re-run
+make setup    # uv sync + npm install
 make server   # build web + run with the XMage engine (steps 1–4 done)
 make dev      # Vite dev server with HMR on the LAN, proxying /api + /ws to :8484
 make data     # derived data: engine card list, flavor-name aliases, card index
-make test     # server pytest (164 tests, ~7s; no engine checkout needed)
+make test     # server pytest (210 tests, ~7s; no engine checkout needed)
 make lint     # ruff check + ruff format --check
 make check    # both — this is exactly what CI runs
 ```

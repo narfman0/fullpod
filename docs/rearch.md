@@ -395,7 +395,39 @@ two-human pod, undo, concede from the UI, and every decision kind the
 harness can't reach (§9). The bridge engine stays the default; nothing
 about the deployed box changed.
 
-## 11. Recommendation and phased path
+## 11. The flip (step 4, done 2026-09-16)
+
+The seat engine is the engine. `xmage_launch.py` (XMage server, warm pool,
+observer and bridge JVMs, Xvfb) is deleted; `xmage_game.py` is the merged
+driver; `FULLPOD_ENGINE` is gone; the image builds the fork at
+`engine/mage.pin` with `mvn -pl Mage.Player.Seat -am`, one classpath, no X
+libs; `deploy.sh` and the CI pin check read the new pin; the precons the
+product bundles moved into `server/data/precons` (from mage-bench, MIT);
+the implemented-card list derives from the fork's `Mage.Sets` sources
+(32,283 names, identical). mage-bench is no longer read by anything.
+
+## 12. What else moved in
+
+- **The LLM pilot** (`pilot.py`): an AI seat is a `SeatPlayer` answered by
+  the model, which only picks among `options_for(result)`. Routine windows
+  need no call (empty, Arena-style passes, mulligans by land count, the
+  starting player, trigger order, a failed auto-pay); an illegal answer is
+  reprompted once with the legal list, then the safe default; errors and a
+  reached budget put the seat on autopilot, loudly; the gameplan is the
+  cached system prefix; usage goes to the ledger; reasons stream as
+  `ai.thought`. mage-bench's 3.3 k-line pilot and its venv are not shipped.
+- **Resume**: `create_game {replay_from, hold_through_seq}`; the engine's
+  feeder answers the record, no seat sees a held question. Proven: paused at
+  turn 3, resumed with 29 decisions replayed, played on with no errors.
+- **Undo**: `rollback` → `game.rollbackTurns` in-process (harness: from turn
+  3 back to 2). Two-human pods: 0.7 s to turn 3.
+
+Numbers held against §10's targets: idle 0.9 GB (target ≤ 1.2), per game
+≈ +50 MB with the JVM's heap headroom on top (target ≤ 200), "Play" →
+first decision 0.1–0.4 s (target < 1 s). Fly cold wake is to be measured
+on the first deploy.
+
+## 13. Recommendation and phased path
 
 Do **A**, in a way that keeps `main` playable at every step. Do not do B
 yet; C never on current evidence.
@@ -407,10 +439,7 @@ yet; C never on current evidence.
 3. **Server switch behind a flag — done, §10.** Still to run on it:
    `client.py pod`, the Playwright checks, undo/concede from the UI;
    goldens diff the decision stream between paths.
-4. **Flip the default, delete the pool.** Observer, bridge JVMs, Xvfb, the
-   warm pool and its reservation logic go; `deploy-fly.md` §1 gets the
-   new table. The fork drops the mage-bench runtime modules; the pilot
-   harness stays as a dev tool pointed at the socket.
+4. **Flip the default, delete the pool — done, §11–12.**
 5. **Then measure again**, and only then decide about AppCDS/CRaC for
    the 5 s boot, and about a Rust host.
 

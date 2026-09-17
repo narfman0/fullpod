@@ -21,7 +21,11 @@ How an AI seat gets a deck, a plan, a name and a brain. Server code:
 The New game wizard (and table host controls) pick a pilot per AI seat:
 
 - **LLM** — a mage-bench pilot (Haiku) with the deck's gameplan in its
-  cached system prompt. Attaches to a pre-warmed bridge JVM (see
+  cached system prompt. Since 2026-09-16 the pilot is `pilot.py` in this
+  server (docs/rearch.md §12): the seat is a `SeatPlayer` in the engine and
+  the model picks among `options_for(result)` — the same list a person is
+  shown — with routine windows passed without a call, one reprompt on an
+  illegal answer, then the safe default. Before that it attached to a pre-warmed bridge JVM (see
   `game-runtime.md`).
 - **XMage AI (free)** — the observer seats a `type: "cpu"` player with the
   chosen deck: no gameplan, pilot, bridge or ledger entry. API:

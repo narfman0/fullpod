@@ -1,8 +1,8 @@
 # Game runtime — design (as built, 2026-09-15)
 
 How a game is created, seated, kept hot, kept alive and torn down. Server
-code: `routes/games.py`, `services.py`, `game_config.py`, `xmage_launch.py` (engine + warm pool),
-`xmage_game.py` (driver), `features.py`, `sweep.py`; client:
+code: `routes/games.py`, `services.py`, `game_config.py`, `seat_engine.py` (the engine JVM +
+its socket client), `xmage_game.py` (driver), `pilot.py` (LLM seats), `features.py`, `sweep.py`; client:
 `NewGame.tsx`, `GameView.tsx`.
 
 ## Creating a game
@@ -23,31 +23,21 @@ players)". Multi-human tables are in `multiplayer-pods.md`.
 
 ## Always-hot engine
 
-One XMage server JVM per box, started in the background at boot so uvicorn
-listens in ~2 s (Fly's proxy 502'd cold wakes while the JVM booted).
-`xmage_launch.WarmPool` pre-starts and replaces in the background:
+One engine JVM per box (`seat_engine.SeatEngine`: `mage.player.seat.SeatHost`
+from our XMage fork, `engine-fork.md`), started in the background at boot so
+uvicorn listens in ~2 s (Fly's proxy 502'd cold wakes while a JVM booted).
+It scans the card DB (pre-built in the image; ~4 s warm) and prints
+`SEATHOST_PORT=`; from then on a game is a `create_game` call over the
+loopback socket — the players are seated in-process (`SeatPlayer` for
+humans and LLM pilots, `ComputerPlayer7` for CPU seats), so there is
+nothing to warm and no pool. The driver holds one socket connection per
+game; each seat's loop is `next_decision` (long-poll) → `choose_action`.
 
-- one **observer** in keepAlive mode (table created by a JSON line on
-  stdin; readiness + table id via its health server);
-- one **human bridge** in keepAlive mode (`join_table` MCP call);
-- `FULLPOD_WARM_AI_BRIDGES` (default 2) keepAlive bridges for pilots — the
-  pilot attaches with `--bridge-url` (fork: `connect_bridge_http`) and
-  calls `join_table` itself.
-
-Pilot bridge JVMs launch from a cached classpath (keyed by engine version)
-instead of `mvn exec:java`. One shared **Xvfb** per server (`DISPLAY`
-exported to children) replaces `xvfb-run` per JVM, which leaked an X server
-on every kill. Ports come from a per-pool cursor (concurrent `free_port`
-calls handed the human's port to an AI seat once). The image-build
-prewarm boots the engine without the pool (`XMageServer(pool=False)`).
-
-Measured on the dev box: table 0.7 s → pilot attached+joined 1.5 s →
-engine match start ~3.4 s → first decision **6–8 s** (was 21–24 s). The
-engine's own start is the floor; below ~6 s means XMage-side work. A
-gameplan cache miss adds 30–60 s (Sonnet). Pool size 1 means two games
-started within ~15 s make the second wait for a fresh spawn (~13 s).
-On Fly (shared-cpu, iad): first HTTP 200 in 5 s after a cold wake, engine
-+ pool ready ≈ 60 s; engine boot is ~4× slower than the dev box.
+Measured on the dev box (2026-09-16): app start → engine ready 5 s; game
+created 0.0 s; first decision **0.1–0.4 s** (was 6–8 s with the warm pool,
+21–24 s before that). A gameplan cache miss still adds 30–60 s (Sonnet).
+The previous topology (XMage server + observer + bridge JVMs + Xvfb, the
+warm pool, `xmage_launch.py`) is described in `rearch.md` §1 and gone.
 
 ## Status, health, features
 
@@ -97,7 +87,7 @@ note on the AI tab. The owner flips plans on the Admin page
   The chooser answers with the needed colour the other untapped sources
   can't produce, else any needed colour; other prompts are untouched.
 - **Undo**: fork MCP tool `rollback_turns(turns)` → `PlayerAction.
-  ROLLBACK_TURNS`; every bridge auto-grants `ADD_PERMISSION_TO_ROLLBACK_
+  ROLLBACK_TURNS` (in-process: `GameHost.rollback` → `game.rollbackTurns`; no permissions to grant); previously every bridge auto-granted `ADD_PERMISSION_TO_ROLLBACK_
   TURN` (CPU seats are never asked). Websocket `{type:"undo", turns}`
   answers the caller's pending decision with `__undo__:N`; the driver calls
   the tool, waits 1.5 s and resyncs via `get_action_choices`. Client: "↶
@@ -108,8 +98,8 @@ note on the AI tab. The owner flips plans on the Admin page
 ## Lifecycle
 
 - `POST /api/games/{id}/pause` parks a resumable game (Pause in the game
-  header); `DELETE /api/games/{id}` aborts: cancels the driver, kills observer,
-  pilots and bridges (process groups). The client's Leave button calls it;
+  header); `DELETE /api/games/{id}` aborts: cancels the driver, which ends the
+  game on the engine (`end_game`) and cancels the pilots. The client's Leave button calls it;
   app shutdown aborts all games; a dev restart refuses while
   `games_running > 0`.
 - **Disconnect grace** (`FULLPOD_DISCONNECT_GRACE_S`, 90 s): at a table a
@@ -152,7 +142,7 @@ note on the AI tab. The owner flips plans on the Admin page
   `FULLPOD_ABANDON_S` (600 s) the game is aborted ("Abandoned — everyone
   left the table") so a closed tab can't leave pilots spending.
 - **Orphan sweep** (`sweep.py`) at startup kills stale `ObserverMain` /
-  `magebench.pilot` / `BridgeClient` processes from a crashed server.
+  engine JVMs (`SeatHost`, and the previous engine's processes) from a crashed server.
 - Engine "Card not found" at seating fails the game in ~2 s with the card
   named (`decks.md`).
 
