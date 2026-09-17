@@ -2,7 +2,7 @@
 
 How a game is created, seated, kept hot, kept alive and torn down. Server
 code: `routes/games.py`, `services.py`, `game_config.py`, `seat_engine.py` (the engine JVM +
-its socket client), `xmage_game.py` (driver), `pilot.py` (LLM seats), `features.py`, `sweep.py`; client:
+its socket client), `xmage_game.py` (driver; `seat_loop.py` the human seats, `engine_record.py` the engine's record), `pilot.py` (LLM seats), `features.py`, `sweep.py`; client:
 `NewGame.tsx`, `GameView.tsx`.
 
 ## Creating a game

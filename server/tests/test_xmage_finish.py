@@ -6,14 +6,16 @@ import json
 import pytest
 
 from fullpod_server.decisions import DecisionRouter
+from fullpod_server.engine_record import drain_engine_events, emit_finished_from_host, forward_engine_event
 from fullpod_server.events import EventStream
+from fullpod_server.seat_loop import emit_board
 from fullpod_server.xmage_game import XMageGame
 
 
 def _game(tmp_path):
     stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
     game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
-    game._display = {"You-1": "You", "AI-1": "Haiku Rival"}
+    game.display = {"You-1": "You", "AI-1": "Haiku Rival"}
     return game, stream
 
 
@@ -25,7 +27,7 @@ async def test_drain_forwards_game_end_with_display_names(tmp_path):
         + json.dumps({"seq": 2, "type": "game_end", "winner": "You-1", "life_totals": {"You-1": 38, "AI-1": 13}})
         + "\n"
     )
-    await game._drain_engine_events()
+    await drain_engine_events(game)
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     finished = [e for e in events if e["type"] == "game.finished"]
     assert len(finished) == 1
@@ -33,23 +35,23 @@ async def test_drain_forwards_game_end_with_display_names(tmp_path):
         "You": 38,
         "Haiku Rival": 13,
     }
-    assert game._finished is True
+    assert game.finished is True
     # Draining again forwards nothing new (offset advanced), and a second game_end is ignored.
-    await game._drain_engine_events()
-    await game._forward_engine_event({"type": "game_end", "winner": "AI-1"})
+    await drain_engine_events(game)
+    await forward_engine_event(game, {"type": "game_end", "winner": "AI-1"})
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     assert len([e for e in events if e["type"] == "game.finished"]) == 1
 
 
 async def test_host_fallback_when_engine_never_wrote_game_end(tmp_path):
     game, _ = _game(tmp_path)
-    await game._emit_finished_from_host({"game_over": True, "winner": "You-1"})
+    await emit_finished_from_host(game, {"game_over": True, "winner": "You-1"})
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     assert events[-1]["type"] == "game.finished" and events[-1]["data"] == {"result": "Winner: You", "source": "host"}
     game2, _ = _game(tmp_path / "b")
     (tmp_path / "b").mkdir()
     game2.stream = EventStream(jsonl_path=tmp_path / "b" / "events.jsonl")
-    await game2._emit_finished_from_host({"game_over": True, "player_dead": True})
+    await emit_finished_from_host(game2, {"game_over": True, "player_dead": True})
     events = [json.loads(line) for line in (tmp_path / "b" / "events.jsonl").read_text().splitlines()]
     assert events[-1]["data"]["result"] == "You lost"
 
@@ -116,14 +118,14 @@ async def test_emit_board_gates_on_content_not_game_seq(tmp_path):
     game, stream = _game(tmp_path)
     h = _seat(tmp_path)
     board = [{"name": "You-1", "life": 40, "battlefield": [{"id": "p1", "name": "Forest", "tapped": False}]}]
-    await game._emit_board(h, {"board": board, "game_seq": 5})
+    await emit_board(game, h, {"board": board, "game_seq": 5})
     # Same seq, different board (a tap): still a change worth sending.
     tapped = [{"name": "You-1", "life": 40, "battlefield": [{"id": "p1", "name": "Forest", "tapped": True}]}]
-    await game._emit_board(h, {"board": tapped, "game_seq": 5})
+    await emit_board(game, h, {"board": tapped, "game_seq": 5})
     # Same board again (the priority-stop result after the log line): dropped.
-    await game._emit_board(h, {"board": tapped, "game_seq": 5})
+    await emit_board(game, h, {"board": tapped, "game_seq": 5})
     # Older seq (a lagging log line): dropped.
-    await game._emit_board(h, {"board": board, "game_seq": 4})
+    await emit_board(game, h, {"board": board, "game_seq": 4})
     boards = [e for e in stream.snapshot(0) if e.type == "board.state"]
     assert [e.data["board"][0]["battlefield"][0]["tapped"] for e in boards] == [False, True]
     assert all(e.seat == "You" for e in boards)

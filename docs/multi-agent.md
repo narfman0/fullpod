@@ -2,8 +2,8 @@
 
 Several agent sessions (and the owner, by hand) change this app at
 the same time. This records what collided, what was decided, and the
-conventions every session follows. The open pieces are in `todo/`
-(`scope-orphan-sweep-to-own-home.md`, `split-hot-files.md`).
+conventions every session follows. The open piece is in `todo/`
+(`scope-orphan-sweep-to-own-home.md`).
 
 ## What collided (measured 2026-09-17)
 
@@ -20,6 +20,14 @@ conventions every session follows. The open pieces are in `todo/`
   startup orphan sweep killed the main checkout's engine JVM.
 - The box can afford parallelism: 30 GB RAM, 24 cores; the seat engine is
   one JVM at ~0.9 GB idle (`engine.md`).
+- Four source files were touched by a fifth to a quarter of the 195
+  commits of 2026-09-14..17 — `app.css` (52), `types.ts` (45),
+  `xmage_game.py` (35), `GameView.tsx` (34) — so any two tasks met in
+  them. All four were split by concern on 2026-09-17 (`server-layout.md`
+  "Client" and "The game driver"): styles one file per view, protocol
+  shapes one file per domain, the game view into its hooks and panels,
+  the driver into the seat loop and the engine-record relay. `api.ts`
+  (32) stays one file: a new route is one line and a rebase resolves it.
 
 ## Decisions (user, 2026-09-17)
 

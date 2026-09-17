@@ -237,7 +237,7 @@ class LLMPilot:
     """Drives one AI seat through the seat host with an LLM choosing among the engine's options."""
 
     def __init__(self, game: Any, seat: Any, system_prompt: str, api_key: str, model: str = PILOT_MODEL):
-        self.game = game  # SeatGame: _next/_answer/stream/_display/owner/game_dir
+        self.game = game  # XMageGame: next_decision/answer/stream/display/owner/game_dir
         self.seat = seat  # AISeat: user, label, llm_calls, llm_errors, gave_up
         self.system_prompt = system_prompt
         self.api_key = api_key
@@ -249,18 +249,18 @@ class LLMPilot:
         from fullpod_server.xmage_game import HumanSeat
 
         h = HumanSeat(seat=self.seat.seat, user=self.seat.user, dck=self.seat.dck, label=self.seat.label)
-        result = await self.game._next(h)
+        result = await self.game.next_decision(h)
         while True:
             if is_game_over(result):
                 return
             if not result.get("action_pending"):
-                result = await self.game._next(h)
+                result = await self.game.next_decision(h)
                 continue
             option = routine(result, self.seat.user)
             question, ids = render_question(result)
             if option is None:
                 option = await self.decide(result, question, ids)
-            answered = await self.game._answer(h, action_args_for(option))
+            answered = await self.game.answer(h, action_args_for(option))
             if not answered.get("success"):
                 self.stats.invalid += 1
                 log_event(
@@ -274,9 +274,9 @@ class LLMPilot:
                 )
                 fallback = safe_default(ids, result)
                 if fallback != option:
-                    await self.game._answer(h, action_args_for(fallback))
+                    await self.game.answer(h, action_args_for(fallback))
             self._remember(result, option)
-            result = await self.game._next(h)
+            result = await self.game.next_decision(h)
 
     def _remember(self, result: dict, option: str) -> None:
         ctx = str(result.get("context") or "").split(" (")[0]
@@ -292,7 +292,7 @@ class LLMPilot:
                     "error", {"message": f"{self.seat.label}: budget reached — on autopilot (safe defaults)"}
                 )
             return safe_default(ids, result)
-        prompt = render_situation(result, self.game._display) + "\n\n" + question
+        prompt = render_situation(result, self.game.display) + "\n\n" + question
         if self.stats.memory:
             prompt = "Your recent decisions:\n" + "\n".join(self.stats.memory) + "\n\n" + prompt
         option = await self._call(prompt)

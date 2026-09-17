@@ -14,25 +14,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import random
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fullpod_server.bridge_protocol import (
-    action_args_for,
-    decision_meta,
-    is_empty_priority_window,
-    is_game_over,
-    label_for_choice,
-    options_for,
-    should_auto_pass,
-    summarize_decision,
-    unassigned_blocks,
-)
 from fullpod_server.decisions import DecisionRouter
+from fullpod_server.engine_record import drain_engine_events, emit_finished_from_host, tail_engine_events, watch_replay
 from fullpod_server.events import EventStream
 from fullpod_server.features import anthropic_api_key, llm_enabled
 from fullpod_server.gameplan import (
@@ -42,11 +31,11 @@ from fullpod_server.gameplan import (
 )
 from fullpod_server.pilot import PILOT_RULES, LLMPilot
 from fullpod_server.seat_engine import engine_pin, engine_version
+from fullpod_server.seat_loop import human_loops
+from fullpod_server.seats import AI_SEAT, HUMAN_SEAT, AISeat, HumanSeat
 
 logger = logging.getLogger(__name__)
 
-HUMAN_SEAT = "You"
-AI_SEAT = "Haiku Rival"
 
 # How long one next_decision may wait on the host before it comes back empty
 # (the loop just asks again); the socket call gets a little longer.
@@ -63,33 +52,6 @@ def _pick_decks(rng: random.Random, n: int = 2, lookup=None) -> list[dict]:
     assert len(ids) >= n, f"need at least {n} precons in {store.precon_dir}"
     decks = [store.get(i, lookup) for i in rng.sample(ids, n)]
     return [d for d in decks if d is not None]
-
-
-@dataclass
-class AISeat:
-    seat: str  # stream seat id, "AI-1"
-    user: str  # engine username, "AI1-<gid>"
-    deck: dict
-    dck: Path
-    label: str
-    prompt_path: Path | None = None
-    cpu: bool = False  # XMage's built-in AI: no LLM pilot, no gameplan, no spend
-    llm_errors: int = 0  # from the pilot's log tail (health page)
-    llm_calls: int = 0
-    llm_invalid: int = 0  # answers the engine or the option list rejected (in-house pilot)
-    gave_up: bool = False
-
-
-@dataclass
-class HumanSeat:
-    seat: str  # stream seat id: "You" for the host, "P2".. for guests at a table
-    user: str  # engine username (the seat's name in the engine)
-    dck: Path
-    label: str
-    person: str | None = None  # who sits here (account or anon client id)
-    # The newest game_seq this seat has been sent, so boards never go backwards.
-    board_seq: int = -1
-    board_sig: str = ""
 
 
 # Keys whose values are engine usernames on purpose (the client's own map,
@@ -203,8 +165,8 @@ class XMageGame:
     # Stops: False = Arena-style (main phases, blocks, EOT, non-empty stack);
     # True = ask at every priority window. Toggled live from the client.
     full_control: bool = False
-    _display: dict = field(default_factory=dict)
-    _engine_offset: int = 0
+    display: dict = field(default_factory=dict)
+    engine_offset: int = 0
     seed: int | None = None  # the engine RNG seed for this game (game.created)
     # Resume (docs/save-resume.md): the engine's replay feeder answers this
     # recorded log first; no seat sees a question at or below the hold.
@@ -212,10 +174,10 @@ class XMageGame:
     resume_hold_seq: int = 0
     resume_seed: int | None = None
     resume_total: int = 0
-    _replay_failed: asyncio.Event = field(default_factory=asyncio.Event)
-    _replay_failure: str = ""
-    _finished: bool = False
-    _started: float = 0.0
+    replay_failed: asyncio.Event = field(default_factory=asyncio.Event)
+    replay_failure: str = ""
+    finished: bool = False
+    started: float = 0.0
 
     async def run(self) -> None:
         specs_preview = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
@@ -286,7 +248,7 @@ class XMageGame:
 
     async def _assemble_seats(self, rng: random.Random) -> _SeatPlan:
         """Who sits where, with which deck and which engine username. Sets
-        `ai_seats`, `human_user`, `_display` (engine usernames → labels; from
+        `ai_seats`, `human_user`, `display` (engine usernames → labels; from
         here on nothing downstream sees a username) and `seed`; returns the
         plan the later steps read."""
         # Per-game unique XMage usernames so a stray process from a prior game
@@ -333,12 +295,12 @@ class XMageGame:
                     person=g.get("person"),
                 )
             )
-        self._display = {
+        self.display = {
             self.human_user: human_label,
             **{h.user: h.label for h in guest_seats},
             **{a.user: a.label for a in self.ai_seats},
         }
-        self.stream.rewrite = make_prettifier(self._display)
+        self.stream.rewrite = make_prettifier(self.display)
 
         # Use the player's chosen deck if provided, else a random precon.
         if self.human_deck_dck:
@@ -386,7 +348,7 @@ class XMageGame:
                 "game.resumed",
                 {
                     "seat_labels": plan.seat_labels,
-                    "display": dict(self._display),
+                    "display": dict(self.display),
                     "seed": self.seed,
                     "replaying": self.resume_total,
                     "hold_seq": self.resume_hold_seq,
@@ -402,7 +364,7 @@ class XMageGame:
                 "mode": "xmage",
                 "format": "Commander (1v1)" if n_players == 2 else f"Commander ({n_players} players)",
                 "seat_labels": plan.seat_labels,
-                "display": dict(self._display),
+                "display": dict(self.display),
                 "owner": self.owner,
                 "seat_people": plan.seat_people,
                 "human_seats": [HUMAN_SEAT, *(h.seat for h in plan.guest_seats)],
@@ -474,13 +436,13 @@ class XMageGame:
         replay watch on a resume) alongside; then make sure the winner reaches
         the stream."""
         tails = [
-            asyncio.create_task(self._tail_engine_events()),
-            *([asyncio.create_task(self._watch_replay())] if self.resume_from is not None else []),
+            asyncio.create_task(tail_engine_events(self)),
+            *([asyncio.create_task(watch_replay(self))] if self.resume_from is not None else []),
         ]
         final: dict | None = None
-        self._started = started
+        self.started = started
         try:
-            final = await self._human_loops()
+            final = await human_loops(self)
         finally:
             for t in tails:
                 t.cancel()
@@ -488,91 +450,9 @@ class XMageGame:
             # tailed; drain once more so the winner reaches the stream, and fall
             # back to the host's result if the engine never wrote one.
             with contextlib.suppress(Exception):
-                await self._drain_engine_events()
-            if final is not None and not self._finished and not final.get("resume_failed"):
-                await self._emit_finished_from_host(final)
-
-    async def _emit_board(self, h: HumanSeat, data: dict) -> None:
-        """board.state for a seat: never older than the last one it was sent and
-        never the same board twice. Same game_seq is not the same board — the
-        engine's seq doesn't tick on every view change — so the gate is content."""
-        seq = data.get("game_seq")
-        if isinstance(seq, int):
-            if seq < h.board_seq:
-                return
-            h.board_seq = seq
-        sig = json.dumps(data.get("board"), sort_keys=True, separators=(",", ":"))
-        if sig == h.board_sig and not data.get("moves"):
-            return
-        h.board_sig = sig
-        await self.stream.append("board.state", data, seat=h.seat)
-
-    async def _watch_replay(self) -> None:
-        """Follow the feeder's replay_status.json: progress into the log, and
-        a divergence into game.resume_failed (the game stays paused, read-only)."""
-        path = self.game_dir / "replay_status.json"
-        last_said = -1
-        while True:
-            status: dict | None = None
-            if path.exists():
-                with contextlib.suppress(OSError, json.JSONDecodeError):
-                    status = json.loads(await asyncio.to_thread(path.read_text))
-            if status:
-                fed, total = int(status.get("fed") or 0), int(status.get("total") or self.resume_total)
-                if status.get("divergence"):
-                    why = str(status["divergence"])
-                    self._replay_failure = why
-                    await self.stream.append("game.resume_failed", {"why": why, "fed": fed, "total": total})
-                    await self.stream.append(
-                        "error",
-                        {
-                            "message": f"Couldn't resume: the game didn't replay the same way ({why}). It stays replayable."
-                        },
-                    )
-                    self._replay_failed.set()
-                    return
-                if status.get("done"):
-                    await self.stream.append("engine.message", {"text": f"Resumed — replayed {fed} decisions."})
-                    return
-                step = max(1, total // 10)
-                if last_said < 0 or fed // step != last_said // step:
-                    last_said = fed
-                    await self.stream.append("engine.message", {"text": f"Replaying decisions… {fed}/{total}"})
-            await asyncio.sleep(0.5)
-
-    async def _tail_engine_events(self) -> None:
-        """Forward server_game_events.jsonl into the stream as it grows."""
-        while True:
-            await self._drain_engine_events()
-            await asyncio.sleep(0.5)
-
-    async def _drain_engine_events(self) -> None:
-        """Forward every complete new line of the engine's event log."""
-        path = self.game_dir / "server_game_events.jsonl"
-        if not path.exists():
-            return
-        text = await asyncio.to_thread(path.read_text)
-        for line in text[self._engine_offset :].splitlines(keepends=True):
-            if not line.endswith("\n"):
-                break
-            self._engine_offset += len(line)
-            try:
-                raw = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            await self._forward_engine_event(raw)
-
-    async def _emit_finished_from_host(self, result: dict) -> None:
-        """game.finished from the host's own game-over result (no engine game_end seen)."""
-        winner = result.get("winner")
-        if result.get("player_dead") and not winner:
-            text = "You lost"
-        elif winner:
-            text = f"Winner: {self._display.get(winner, winner)}"
-        else:
-            text = "Game over"
-        self._finished = True
-        await self.stream.append("game.finished", {"result": text, "source": "host"})
+                await drain_engine_events(self)
+            if final is not None and not self.finished and not final.get("resume_failed"):
+                await emit_finished_from_host(self, final)
 
     def _engine_info(self) -> dict:
         """What the game was played on, recorded on game.created; a resume needs the same."""
@@ -595,77 +475,10 @@ class XMageGame:
             "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
         }
 
-    async def _forward_engine_event(self, raw: dict) -> None:
-        etype = raw.get("type")
-        # Replaying a record re-emits everything the stream already has (same
-        # seqs, by construction); only what comes after the record is new.
-        if self.resume_from is not None and etype != "game_end":
-            seq = raw.get("seq")
-            if isinstance(seq, int) and seq <= self.resume_hold_seq:
-                return
-        if etype == "turn_change":
-            actor = self._display.get(raw.get("active_player"), raw.get("active_player"))
-            await self.stream.append(
-                "engine.message", {"text": f"— Turn {raw.get('turn')} ({actor}) —", "game_seq": raw.get("seq")}
-            )
-        elif etype == "game_action":
-            await self.stream.append("engine.message", {"text": raw.get("message", ""), "game_seq": raw.get("seq")})
-        elif etype == "decision" and raw.get("player") in {a.user for a in self.ai_seats}:
-            seat = next(a.seat for a in self.ai_seats if a.user == raw.get("player"))
-            response = raw.get("response") or {}
-            label = response.get("name") or response.get("value") or response.get("type")
-            await self.stream.append(
-                "decision.taken",
-                {"request_id": f"engine-{raw.get('seq')}", "choice": str(label), "label": str(label)},
-                seat=seat,
-            )
-        elif etype == "game_end":
-            if self._finished:
-                return
-            self._finished = True
-            winner = raw.get("winner")
-            await self.stream.append(
-                "game.finished",
-                {
-                    "result": f"Winner: {self._display.get(winner, winner)}",
-                    "winner": self._display.get(winner, winner),
-                    "life_totals": {self._display.get(k, k): v for k, v in (raw.get("life_totals") or {}).items()},
-                },
-            )
-
     def stops_for(self, seat: str) -> bool:
         return self.full_control_by_seat.get(seat, self.full_control)
 
-    async def _human_loops(self) -> dict:
-        """One loop per human seat; the game is over when any of them sees it.
-        On a resume, a replay that diverges ends the session too (no
-        game.finished: the game stays paused, read-only, with the reason)."""
-        tasks = [asyncio.create_task(self._human_loop(h), name=f"seat-{h.seat}") for h in self.human_seats]
-        if self.resume_from is not None:
-            tasks.append(asyncio.create_task(self._replay_failed.wait(), name="replay-failed"))
-        try:
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            first = next(iter(done))
-            if first.get_name() == "replay-failed":
-                return {"resume_failed": self._replay_failure}
-            return first.result()
-        finally:
-            for t in tasks:
-                t.cancel()
-            for t in tasks:
-                with contextlib.suppress(BaseException):
-                    await t
-
-    async def _relay_chat(self, h: HumanSeat, result: dict) -> None:
-        """The engine's messages to this seat — "[System] Couldn't pay for X…"
-        when a cast is cancelled for lack of mana — arrive as `recent_chat` on
-        the next result. Each is delivered once, to that seat."""
-        for line in result.get("recent_chat") or []:
-            text = str(line)
-            if text.startswith("[System] "):
-                await self.stream.append("engine.message", {"text": text.removeprefix("[System] ")}, seat=h.seat)
-
-    async def _next(self, h: HumanSeat) -> dict:
+    async def next_decision(self, h: HumanSeat) -> dict:
         assert self.client is not None
         return await self.client.call(  # type: ignore[attr-defined]
             "next_decision",
@@ -673,83 +486,9 @@ class XMageGame:
             timeout=DECISION_WAIT_MS / 1000 + 15,
         )
 
-    async def _answer(self, h: HumanSeat, args: dict) -> dict:
+    async def answer(self, h: HumanSeat, args: dict) -> dict:
         assert self.client is not None
         return await self.client.call("choose_action", {"game_id": self.game_dir.name, "seat": h.user, **args})  # type: ignore[attr-defined]
-
-    async def _human_loop(self, h: HumanSeat) -> dict:
-        """Drive one human seat until the game ends; returns the final result."""
-        result = await self._next(h)
-        if h.seat == HUMAN_SEAT:
-            elapsed = asyncio.get_running_loop().time() - self._started
-            await self.stream.append(
-                "engine.message", {"text": f"Table ready in {elapsed:.0f}s", "setup_seconds": round(elapsed, 1)}
-            )
-        while True:
-            await self._relay_chat(h, result)
-            if is_game_over(result):
-                return result
-            if not result.get("action_pending"):
-                result = await self._next(h)
-                continue
-            board = result.get("board")
-            if board:
-                await self._emit_board(h, {"board": board, "game_seq": result.get("game_seq")})
-            if is_empty_priority_window(result) or should_auto_pass(result, h.user, self.stops_for(h.seat)):
-                await self._answer(h, {"choice": "no"})
-                result = await self._next(h)
-                continue
-            choice = await self.router.ask(
-                h.seat,
-                summarize_decision(result),
-                options_for(result),
-                meta=decision_meta(result),
-                labeler=lambda c: (
-                    "Undo (to the start of this turn)"
-                    if c == "__undo__:0"
-                    else "Undo (to the start of last turn)"
-                    if c.startswith("__undo__")
-                    else label_for_choice(c)
-                ),
-            )
-            if choice.startswith("__undo__:"):
-                turns = int(choice.split(":", 1)[1] or 0)
-                rb = await self.client.call("rollback", {"game_id": self.game_dir.name, "seat": h.user, "turns": turns})  # type: ignore[attr-defined]
-                if not rb.get("success"):
-                    await self.stream.append(
-                        "engine.message",
-                        {"text": f"Undo not possible: {rb.get('error') or 'the engine declined'}"},
-                        seat=h.seat,
-                    )
-                result = await self._next(h)
-                continue
-            answered = await self._answer(h, action_args_for(choice))
-            if not answered.get("success"):
-                note = f"Engine rejected that: {answered.get('error')}"
-                if answered.get("retryable", True):
-                    # The question is still pending; next_decision returns it again.
-                    await self.stream.append("engine.message", {"text": note}, seat=h.seat)
-                else:
-                    await self.stream.append("error", {"message": note}, seat=h.seat)
-                result = await self._next(h)
-                continue
-            result = await self._next(h)
-            if choice.startswith("blk:"):
-                lost = unassigned_blocks(choice, result)
-                if lost:
-                    names = {
-                        c.get("id"): c.get("name")
-                        for p in (result.get("board") or [])
-                        for c in (p.get("battlefield") or [])
-                    }
-                    for b_id, a_id in lost:
-                        await self.stream.append(
-                            "engine.message",
-                            {
-                                "text": f"{names.get(b_id, b_id)} can't block {names.get(a_id, a_id)} — the engine left it unassigned"
-                            },
-                            seat=h.seat,
-                        )
 
     async def _cleanup(self) -> None:
         for t in self._pilots:

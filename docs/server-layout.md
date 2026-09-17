@@ -3,7 +3,7 @@
 How `server/src/fullpod_server` is put together after the code-health pass
 that split a 1625-line `app.py`. What lives where, and the rules that keep
 it that way. Code: `app.py`, `services.py`, `deps.py`, `models.py`,
-`routes/*.py`, `xmage_game.py`.
+`routes/*.py`, `xmage_game.py` with `seats.py`, `seat_loop.py`, `engine_record.py`.
 
 ## Request path
 
@@ -57,7 +57,7 @@ each seat), adding an AI to a table, and starting a table all go through
 it — before this, creation refused, tables silently downgraded, and each
 caller of `resolve_ai_deck` computed `cpu` its own way.
 
-## The game driver (`xmage_game.py`)
+## The game driver (`xmage_game.py`, `seat_loop.py`, `engine_record.py`)
 
 `XMageGame._run` was once 344 lines of process acquisition, seat
 assembly, deck picking, gameplans, spawns, joins and loops inline — the
@@ -65,7 +65,7 @@ hardest code in the repo to change safely. It is a handful of named
 steps, each with one job and a docstring:
 
 1. `_assemble_seats(rng)` → `_SeatPlan` (who sits where, with which deck
-   and engine username; sets `ai_seats`, `human_user`, `_display`, `seed`).
+   and engine username; sets `ai_seats`, `human_user`, `display`, `seed`).
 2. `_announce_seats(plan)` — `game.created` / `game.resumed` and the
    `seat.joined` events, the record everything downstream derives from.
 3. `_prepare_gameplans(llm_seats)` — cached per decklist, in parallel.
@@ -73,8 +73,24 @@ steps, each with one job and a docstring:
    game dir for the record, `replay_from` on a resume; then a pilot task
    per LLM seat.
 5. `_play(started)` — the engine-record tail (and the replay watch) plus
-   one `_human_loop` per human seat to the end; the winner reaches the
+   one `human_loop` per human seat to the end; the winner reaches the
    stream. `_cleanup` sends `end_game`.
+
+Since 2026-09-17 the driver's two halves that every engine change and
+every runtime change touched are their own modules, each a set of
+functions taking the game as the first argument: `seat_loop.py` (the
+human seats — `human_loops`, `human_loop`, `emit_board`, `relay_chat`:
+ask the engine, auto-pass the trivial windows, route the rest through
+the DecisionRouter, answer, relay what the engine said) and
+`engine_record.py` (`tail_engine_events`, `drain_engine_events`,
+`forward_engine_event`, `watch_replay`, `emit_finished_from_host`: the
+engine's own record into the stream). `seats.py` holds `HumanSeat`,
+`AISeat` and the seat constants the three files and the pilot share.
+What those modules read and write on the game is plain state (`display`,
+`finished`, `engine_offset`, `replay_failed`, `started`), and the two
+socket calls the seat loop and the pilot both make are `next_decision`
+/ `answer` on the game. `xmage_game.py` keeps the seating, the
+announcement, the gameplans, `create_game` and cleanup.
 
 Proven by the unit suite (which stubs the driver) plus real-engine smoke
 games — solo and a hosted table — to turn 3.

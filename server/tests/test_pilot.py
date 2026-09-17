@@ -87,7 +87,7 @@ def test_question_and_legality():
 async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):
     stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
     game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
-    game._display = {"You-x": "Jon"}
+    game.display = {"You-x": "Jon"}
     seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "d", "cards": []}, dck=tmp_path / "d.dck", label="Rival")
     pilot = LLMPilot(game, seat, "rules", "key")
     answers = iter(["idx:9", "idx:0"])

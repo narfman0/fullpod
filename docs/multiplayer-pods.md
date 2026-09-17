@@ -36,11 +36,11 @@ asyncio broadcast.
 - `WS /ws/tables/{id}` pushes table changes to everyone on the join page.
 - Share: the join page is `/#/t/<code>`; QR code rendered client-side.
 
-## Driver changes (`xmage_game.py`)
+## Driver changes (`xmage_game.py`; the loop is `seat_loop.py` since 2026-09-17)
 
 - A `HumanSeat(seat, user, dck, label)` list instead of one; every human
   is a seat in the engine's `create_game`.
-- One `_human_loop(seat)` task per human; each calls `router.ask(seat, …)`
+- One `human_loop(game, seat)` task per human; each calls `router.ask(seat, …)`
   and drives its own `next_decision` / `choose_action` loop.
 - `board.state` was one seat's view (its hand visible). Emit
   one `board.state` **per human seat** (`seat=` field), and have the

@@ -2,7 +2,7 @@
 
 How an AI seat gets a deck, a plan, a name and a brain. Server code:
 `deck_gen.py`, `gameplan.py`, `precons.py`, `game_config.py`, the driver in
-`xmage_game.py`; the pilot is `pilot.py`.
+`xmage_game.py` (seats in `seats.py`); the pilot is `pilot.py`.
 
 ## Principles
 

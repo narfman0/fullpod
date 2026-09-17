@@ -96,7 +96,7 @@ own Maven repo, `FULLPOD_SEAT_M2`; the card DB seeded from the checkout),
 waits for the port line, restarts it if it dies (`app.py`'s watchdog);
 `SeatClient` is the socket with id-matched futures. `xmage_game.py` is
 the game driver: decide seats and decks, announce the game, generate
-gameplans, `create_game`, then one loop per human seat — `next_decision`
+gameplans, `create_game`, then one loop per human seat (`seat_loop.py`) — `next_decision`
 → routine windows auto-passed (`bridge_protocol.should_auto_pass`,
 Arena-style stops) → the rest routed to the browser through the
 `DecisionRouter` → `choose_action` — and one `LLMPilot` (`pilot.py`) per

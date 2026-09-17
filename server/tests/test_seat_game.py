@@ -7,6 +7,7 @@ import json
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.seat_engine import SeatClient
+from fullpod_server.seat_loop import human_loop
 from fullpod_server.xmage_game import HumanSeat, XMageGame
 
 
@@ -27,7 +28,7 @@ def _game(tmp_path, client):
     stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
     game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
     game.client = client
-    game._display = {"You-1": "You"}
+    game.display = {"You-1": "You"}
     return game, stream
 
 
@@ -46,7 +47,7 @@ async def test_loop_passes_empty_windows_emits_boards_and_ends(tmp_path):
     client = FakeClient([empty_window, {"ok": True, "success": True}, over])
     game, _ = _game(tmp_path, client)
     h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
-    result = await game._human_loop(h)
+    result = await human_loop(game, h)
     assert result["game_over"]
     assert [c for c, _ in client.calls] == ["next_decision", "choose_action", "next_decision"]
     assert client.calls[1][1] == {"game_id": tmp_path.name, "seat": "You-1", "choice": "no"}
@@ -84,7 +85,7 @@ async def test_rejected_answer_is_reported_and_the_question_asked_again(tmp_path
                 return
             await asyncio.sleep(0.01)
 
-    result, _ = await asyncio.gather(game._human_loop(h), answer_when_asked())
+    result, _ = await asyncio.gather(human_loop(game, h), answer_when_asked())
     assert result["game_over"]
     assert client.calls[1] == ("choose_action", {"game_id": tmp_path.name, "seat": "You-1", "choice": "yes"})
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
