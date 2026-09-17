@@ -127,6 +127,9 @@
 .recent-seats { font-weight: 600; }
 .recent-meta { font-size: 0.82rem; margin-top: 3px; }
 .badge-live { color: var(--good); border-color: var(--good); }
+.history-scope { display: block; margin: -6px 0 12px; font-size: 0.9rem; }
+.history-scope input { margin-right: 6px; }
+.pod-visibility .badge { margin-right: 8px; }
 .badge-won { color: var(--accent-ink); border-color: var(--accent); }
 .badge-lost { color: var(--bad); border-color: var(--bad); }
 @media (max-width: 600px) {

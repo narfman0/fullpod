@@ -1,4 +1,10 @@
 // The lobby's REST shapes: tables (pods), history, features, account, admin, server status.
+
+/** Who may see a game or table: public = anyone signed in (open, replay,
+ *  watch with hands hidden); private = only the people at it and the owner
+ *  (docs/multiplayer-pods.md "Visibility"). */
+export type Visibility = "public" | "private";
+
 /** A table (pod) as the join page sees it. */
 export interface TableSeat {
   seat: string;
@@ -14,6 +20,8 @@ export interface TableView {
   table_id: string;
   code: string;
   status: "open" | "starting" | "playing" | "done";
+  /** Private (the default): the code seats invited players and admits no watchers. */
+  visibility: Visibility;
   size: number;
   seats: TableSeat[];
   game_id: string | null;
@@ -36,6 +44,7 @@ export interface GameSummary {
   usd?: number;
   duration?: number | null;
   owner?: string | null;
+  visibility?: Visibility;
   /** The resume model (server: history.resume_state): every game is running,
    *  paused (resumable, or read-only with a reason) or ended. */
   resume?: ResumeState;

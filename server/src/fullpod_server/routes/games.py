@@ -1,6 +1,8 @@
 """Games: history, event streams, creation, pause / resume / leave, and the
 game websocket (docs/game-runtime.md, docs/api.md). The visibility and seat
-helpers here are shared with tables and reports."""
+helpers here are shared with tables and reports: `may_see` is the read
+rule (participants, admitted spectators, anyone for a public game),
+`may_touch` the act rule (participants only)."""
 
 from __future__ import annotations
 
@@ -9,7 +11,7 @@ import contextlib
 import json
 import random
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from fullpod_server import reports as rp
@@ -25,10 +27,20 @@ from fullpod_server.deps import (
     resolve_cpu,
     ws_services,
 )
+from fullpod_server.events import EventStream
 from fullpod_server.features import llm_enabled
+from fullpod_server.game import normalize_visibility
 from fullpod_server.game_config import normalize_game_config
-from fullpod_server.history import TURN_RE, delete_game_dir, list_games, resume_state, spend_by_game, summarize_game
-from fullpod_server.models import SkipSeat
+from fullpod_server.history import (
+    TURN_RE,
+    delete_game_dir,
+    is_participant,
+    list_games,
+    resume_state,
+    spend_by_game,
+    summarize_game,
+)
+from fullpod_server.models import SkipSeat, Visibility
 from fullpod_server.routes.decks import api_key, own_deck
 from fullpod_server.services import Services
 from fullpod_server.usage import ledger
@@ -56,29 +68,40 @@ def my_seat(game, ident: Identity) -> str | None:
 
 
 def may_touch(game, ident: Identity) -> bool:
-    return (
-        ident.is_owner
-        or game.owner in (None, ident.user_id)
-        or my_seat(game, ident) is not None
-        or ident.user_id in game.spectators
-    )
+    """Act on a live game (pause, leave, answer, skip): the owner, whoever
+    created it, and everyone seated. Watching is not touching."""
+    return ident.is_owner or game.owner in (None, ident.user_id) or my_seat(game, ident) is not None
+
+
+def may_see(game, ident: Identity) -> bool:
+    """Read a live game (info, events, the socket as a spectator): the
+    participants, the spectators its table's code admitted, and — when the
+    game is public — anyone signed in (docs/multiplayer-pods.md)."""
+    return may_touch(game, ident) or ident.user_id in game.spectators or game.visibility == "public"
 
 
 def is_host(game, ident: Identity) -> bool:
-    """The table's host (seat "You") or the owner: who may skip a seat."""
+    """The table's host (seat "You") or the owner: who may skip a seat, and
+    who decides whether the game is public or private."""
     return ident.is_owner or game.owner == ident.user_id or my_seat(game, ident) == "You"
 
 
 def history_visible(svc: Services, game_id: str, ident: Identity) -> dict:
-    """A recorded game is visible to the owner, whoever created it, and
-    everyone who sat at it (a table's guests need their paused game)."""
+    """A recorded game is visible to the owner, whoever created it, everyone
+    who sat at it (a table's guests need their paused game), and — when it
+    is public — anyone signed in. A private game a stranger asks for is
+    404, not 403: the id is not theirs to confirm."""
     s = summarize_game(svc.data_dir / game_id)
     if s is None:
         raise HTTPException(404, "unknown game")
-    mine = (s.get("owner") or OWNER_ID) == ident.user_id or ident.user_id in (s.get("seat_people") or {}).values()
-    if not ident.is_owner and not mine:
+    if not ident.is_owner and not is_participant(s, ident.user_id) and s.get("visibility") != "public":
         raise HTTPException(404, "unknown game")
     return s
+
+
+def record_host(summary: dict, ident: Identity) -> bool:
+    """`is_host` for a game that is on disk only."""
+    return ident.is_owner or (summary.get("owner") or OWNER_ID) == ident.user_id
 
 
 def load_events(svc: Services, game_id: str, since: int = 0) -> list[dict]:
@@ -130,12 +153,14 @@ async def resolve_ai_deck(svc: Services, spec: dict | None, *, rng: random.Rando
 
 
 @router.get("/api/games")
-async def recent_games(ident: Ident, svc: Svc, limit: int = 20) -> JSONResponse:
+async def recent_games(ident: Ident, svc: Svc, limit: int = 20, everyone: int = Query(0, alias="all")) -> JSONResponse:
+    """Your games: the ones you created or sat at, newest first. `?all=1`
+    (owner only; ignored for anyone else) lists every game on the box."""
     live = {gid for gid, g in svc.registry.games.items() if g.task is None or not g.task.done()}
-    owner = None if ident.is_owner else ident.user_id
+    person = None if (everyone and ident.is_owner) else ident.user_id
     spend = spend_by_game(ledger().rows()) if llm_enabled() else {}
     games = await asyncio.to_thread(
-        list_games, svc.data_dir, max(1, min(limit, 100)), live, owner, spend, svc.engine_pin()
+        list_games, svc.data_dir, max(1, min(limit, 100)), live, person, spend, svc.engine_pin()
     )
     return JSONResponse({"games": games})
 
@@ -159,7 +184,7 @@ async def _events_for(svc: Services, game_id: str, ident: Identity, since: int =
     """A game's events, live from memory or from disk, with the visibility rule."""
     game = svc.registry.get(game_id)
     if game is not None:
-        if not may_touch(game, ident):
+        if not may_see(game, ident):
             raise HTTPException(404, "unknown game")
         return [e.to_dict() for e in game.stream.snapshot(max(0, since))]
     history_visible(svc, game_id, ident)
@@ -192,7 +217,7 @@ async def game_info(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
     and labels, which seat is mine, status, turn, last seq, who it waits on."""
     game = svc.registry.get(game_id)
     if game is not None:
-        if not may_touch(game, ident):
+        if not may_see(game, ident):
             raise HTTPException(404, "unknown game")
         events = game.stream.snapshot()
         created = next((e.data for e in events if e.type == "game.created"), {})
@@ -223,6 +248,8 @@ async def game_info(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
                 ],
                 "human_seats": list(game.human_seats),
                 "my_seat": my_seat(game, ident),
+                "visibility": game.visibility,
+                "can_host": is_host(game, ident),
                 "turn": turn,
                 "last_seq": events[-1].seq if events else -1,
                 "waiting_on": sorted(set(game.router._seats.values())),
@@ -248,6 +275,8 @@ async def game_info(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
             "seats": [{**seat, "human": seat["seat"] in humans} for seat in s["seats"]],
             "human_seats": humans,
             "my_seat": mine,
+            "visibility": s["visibility"],
+            "can_host": record_host(s, ident),
             "turn": s["turns"],
             "last_seq": events[-1]["seq"] if events else -1,
             "waiting_on": [],
@@ -255,6 +284,34 @@ async def game_info(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
             "winner": s.get("winner"),
         }
     )
+
+
+@router.post("/api/games/{game_id}/visibility")
+async def set_visibility(game_id: str, body: Visibility, ident: Ident, svc: Svc) -> JSONResponse:
+    """The host makes a game public or private, live or from History. Live:
+    recorded on the stream (`game.visibility`) and its table follows; on
+    disk: appended to the record the same way."""
+    visibility = normalize_visibility(body.visibility, "")
+    if not visibility:
+        raise HTTPException(400, "visibility is public or private")
+    game = svc.registry.get(game_id)
+    if game is not None:
+        if not may_see(game, ident):
+            raise HTTPException(404, "unknown game")
+        if not is_host(game, ident):
+            raise HTTPException(403, "only the host changes who can watch")
+        await game.set_visibility(visibility, by=ident.user_id)
+    else:
+        s = history_visible(svc, game_id, ident)
+        if not record_host(s, ident):
+            raise HTTPException(403, "only the host changes who can watch")
+        if s["visibility"] != visibility:
+            stream = await asyncio.to_thread(EventStream.load, svc.data_dir / game_id / "events.jsonl")
+            await stream.append("game.visibility", {"visibility": visibility, "by": ident.user_id})
+    table = svc.tables.by_game(game_id)
+    if table is not None and table.get("visibility") != visibility:
+        svc.tables.set_visibility(table, None, visibility)
+    return JSONResponse({"game_id": game_id, "visibility": visibility})
 
 
 @router.post("/api/games/{game_id}/resume")
@@ -348,6 +405,7 @@ async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> JSO
         player_name=cfg["player_name"] or (ident.name or None),
         owner=ident.user_id,
         host_person=person(ident),
+        visibility=cfg["visibility"],
     )
     return JSONResponse({"game_id": game.game_id, "ai_decks": [(d or {}).get("name") for d in ai_decks]})
 
@@ -369,7 +427,7 @@ async def skip_seat(game_id: str, body: SkipSeat, ident: Ident, svc: Svc) -> JSO
     safe default (pass / no blocks), the same path the disconnect grace uses.
     Says so on the stream so the table knows it wasn't the player."""
     game = svc.registry.get(game_id)
-    if game is None or not may_touch(game, ident):
+    if game is None or not may_see(game, ident):
         raise HTTPException(404, "unknown game")
     if not is_host(game, ident):
         raise HTTPException(403, "only the host skips a seat")
@@ -415,7 +473,7 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
     if ident is None:
         await ws.close(code=4401, reason="sign in required")
         return
-    if not may_touch(game, ident):
+    if not may_see(game, ident):
         await ws.close(code=4403, reason="not your game")
         return
     seat = my_seat(game, ident)
@@ -454,6 +512,10 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
 
     async def pump_events() -> None:
         async for event in game.stream.subscribe(since_seq=since):
+            # A watcher of a game the host just made private is shown out.
+            if seat is None and event.type == "game.visibility" and not may_see(game, ident):
+                await ws.close(code=4403, reason="this game is now private")
+                return
             out = visible(event)
             if out is not None:
                 await ws.send_text(json.dumps({"type": "event", "event": out}))

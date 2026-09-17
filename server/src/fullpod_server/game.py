@@ -22,6 +22,28 @@ from fullpod_server.oplog import log_event
 
 logger = logging.getLogger(__name__)
 
+# Who may look at a game (docs/multiplayer-pods.md "Visibility"). Public: any
+# signed-in account may read it (list, replay, watch with hands stripped).
+# Private: only the people at it (creator, seated humans) and the owner.
+VISIBILITIES = ("public", "private")
+
+
+def normalize_visibility(value: object, default: str = "public") -> str:
+    v = str(value or "").strip().lower()
+    return v if v in VISIBILITIES else default
+
+
+def record_visibility(events, default: str = "private") -> str:
+    """A recorded game's visibility: what `game.created` said, then the last
+    `game.visibility` change. `events` are Events or their dicts."""
+    out = default
+    for e in events:
+        t = e.type if hasattr(e, "type") else e.get("type")
+        data = (e.data if hasattr(e, "data") else e.get("data")) or {}
+        if t in ("game.created", "game.visibility"):
+            out = normalize_visibility(data.get("visibility"), out)
+    return out
+
 
 @dataclass
 class Game:
@@ -56,6 +78,18 @@ class Game:
     # People watching read-only: reached the game through its table's code
     # after the start (docs/multiplayer-pods.md). They get the hand-less view.
     spectators: set[str] = field(default_factory=set)
+    visibility: str = "public"
+
+    async def set_visibility(self, visibility: str, by: str | None = None) -> str:
+        """Public or private, changed by the host mid-game; recorded on the
+        stream so history, replays and a resume read the same answer."""
+        visibility = normalize_visibility(visibility, self.visibility)
+        if visibility != self.visibility:
+            self.visibility = visibility
+            if visibility == "private":
+                self.spectators.clear()
+            await self.stream.append("game.visibility", {"visibility": visibility, "by": by})
+        return self.visibility
 
     def skip(self, seat: str) -> list[str]:
         """Answer a seat's pending decisions with the safe default — what the
@@ -183,6 +217,7 @@ class GameRegistry:
         owner: str | None = None,
         host_person: str | None = None,
         guests: list[dict] | None = None,
+        visibility: str = "public",
     ) -> Game:
         game_id = uuid.uuid4().hex[:12]
         game_dir = self.data_dir / game_id
@@ -190,6 +225,7 @@ class GameRegistry:
         stream = EventStream(jsonl_path=game_dir / "events.jsonl")
         router = DecisionRouter(stream=stream)
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
+        game.visibility = normalize_visibility(visibility)
         game.seat_people_map = {
             "You": host_person,
             **{f"P{i}": g.get("person") for i, g in enumerate(guests or [], start=2)},
@@ -200,7 +236,13 @@ class GameRegistry:
 
         if self.driver_factory is not None:
             driver = self.driver_factory(
-                stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=list(guests or [])
+                stream,
+                router,
+                owner=owner,
+                game_dir=game_dir,
+                host_person=host_person,
+                guests=list(guests or []),
+                visibility=game.visibility,
             )  # type: ignore[operator]
         else:
             cls, engine_kw = self._driver_class()
@@ -216,6 +258,7 @@ class GameRegistry:
                 owner=owner,
                 host_person=host_person,
                 guests=list(guests or []),
+                visibility=game.visibility,
                 **engine_kw,
             )
 
@@ -244,6 +287,7 @@ class GameRegistry:
             owner=owner,
             humans=len(game.human_seats),
             ai=[("cpu" if (d or {}).get("cpu") else "llm") for d in (ai_decks or [None])],
+            visibility=game.visibility,
         )
         return game
 
@@ -322,6 +366,7 @@ class GameRegistry:
             )
         router = DecisionRouter(stream=stream)
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
+        game.visibility = record_visibility(events)
         game.seat_people_map = {"You": host_person, **{f"P{i}": g["person"] for i, g in enumerate(guests, start=2)}}
         game.human_seats = list(game.seat_people_map)
         game.abandon_after = self.abandon_after if guests else self.abandon_after_solo

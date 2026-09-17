@@ -103,6 +103,15 @@ export function PodTable({
           Friends join with the code (Play → Join a table) or this link.{" "}
           <button className="link" onClick={copy}>{copied ? "copied ✓" : "copy link"}</button>
         </p>
+        <p className="muted pod-visibility">
+          <span className="badge">{table.visibility}</span>
+          {table.visibility === "private" ? "Only the players can see this game." : "Anyone signed in with the code can watch."}{" "}
+          {table.you_are_host && table.status !== "done" && (
+            <button className="link" disabled={busy !== null} onClick={() => act("visibility", () => tables.setVisibility(code, table.visibility === "private" ? "public" : "private"))}>
+              {table.visibility === "private" ? "make public" : "make private"}
+            </button>
+          )}
+        </p>
       </div>
 
       {table.status === "open" && table.you_are_host && (

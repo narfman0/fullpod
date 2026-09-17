@@ -153,6 +153,7 @@ class XMageGame:
     player_name: str | None = None
     owner: str | None = None  # account the game (and its spend) belongs to
     host_person: str | None = None  # person id of the "You" seat (websocket → seat mapping)
+    visibility: str = "public"  # public | private, recorded on game.created (docs/multiplayer-pods.md)
     # Extra human seats at a table: [{person, name, dck, deck_name}] (docs/multiplayer-pods.md).
     guests: list[dict] = field(default_factory=list)
     human_seats: list[HumanSeat] = field(default_factory=list)
@@ -366,6 +367,7 @@ class XMageGame:
                 "seat_labels": plan.seat_labels,
                 "display": dict(self.display),
                 "owner": self.owner,
+                "visibility": self.visibility,
                 "seat_people": plan.seat_people,
                 "human_seats": [HUMAN_SEAT, *(h.seat for h in plan.guest_seats)],
                 "seed": self.seed,

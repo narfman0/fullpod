@@ -1,6 +1,6 @@
 """Normalize the create-game payload.
 
-New shape:  {"seat": {...}, "opponents": [{...}, ...], "player_name": "..."}
+New shape:  {"seat": {...}, "opponents": [{...}, ...], "player_name": "...", "visibility": "public"|"private"}
   seat:      {"deck_id": ..} | {"precon_id": ..} | {} (random precon)
   opponent:  {"precon_id": ..} | {"ai_deck_id": ..} | {"bracket": 1-5} | {} (random precon)
              + optional "cpu": true — XMage's built-in AI pilots the seat (no LLM, free)
@@ -11,6 +11,7 @@ is accepted as an alias for one opponent.
 from __future__ import annotations
 
 from fullpod_server.features import llm_enabled
+from fullpod_server.game import normalize_visibility
 
 MAX_OPPONENTS = 3
 # An unspecified seat is XMage's built-in AI (free); LLM pilots are opt-in per seat.
@@ -48,4 +49,7 @@ def normalize_game_config(config: dict | None) -> dict:
             o["cpu"] = True  # no Anthropic key: XMage's AI pilots every opponent
 
     player_name = str(config.get("player_name") or "").strip()[:24] or None
-    return {"seat": seat, "opponents": opponents, "player_name": player_name}
+    # A solo game against AI is public unless asked otherwise: nothing to
+    # hide, and a replay is the thing worth showing someone.
+    visibility = normalize_visibility(config.get("visibility"), "public")
+    return {"seat": seat, "opponents": opponents, "player_name": player_name, "visibility": visibility}

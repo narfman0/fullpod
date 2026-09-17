@@ -23,7 +23,8 @@ from fullpod_server.deps import (
     ws_services,
 )
 from fullpod_server.features import llm_enabled
-from fullpod_server.models import EmailIn, TableAI, TableCreate, TableJoin, TableReady, TableSeat, TableSize
+from fullpod_server.game import normalize_visibility
+from fullpod_server.models import EmailIn, TableAI, TableCreate, TableJoin, TableReady, TableSeat, TableSize, Visibility
 from fullpod_server.routes.decks import own_deck
 from fullpod_server.routes.games import person, resolve_ai_deck
 from fullpod_server.services import Services
@@ -90,7 +91,8 @@ async def my_tables(ident: Ident, svc: Svc) -> JSONResponse:
 async def create_table(ident: Ident, svc: Svc, body: TableCreate | None = None) -> JSONResponse:
     body = body or TableCreate()
     name = (body.name or ident.name or "Host")[:24]
-    return _view(svc.tables.create(person(ident), name, body.seats or 2), ident, svc)
+    visibility = normalize_visibility(body.visibility, "private")
+    return _view(svc.tables.create(person(ident), name, body.seats or 2, visibility), ident, svc)
 
 
 @router.get("/api/tables/{code}")
@@ -163,17 +165,38 @@ async def table_resize(code: str, body: TableSize, ident: Ident, svc: Svc) -> JS
     return _view(_mutate(svc.tables.resize, _table_or_404(svc, code), person(ident), body.size or 2), ident)
 
 
+@router.post("/api/tables/{code}/visibility")
+async def table_visibility(code: str, body: Visibility, ident: Ident, svc: Svc) -> JSONResponse:
+    """The host makes the table public or private, before or during the
+    game; a playing table's game follows (docs/multiplayer-pods.md)."""
+    t = _table_or_404(svc, code)
+    if t["host"] != person(ident):
+        raise HTTPException(403, "only the host changes who can watch")
+    visibility = normalize_visibility(body.visibility, "")
+    if not visibility:
+        raise HTTPException(400, "visibility is public or private")
+    t = _mutate(svc.tables.set_visibility, t, person(ident), visibility)
+    game = svc.registry.get(t["game_id"]) if t.get("game_id") else None
+    if game is not None:
+        await game.set_visibility(visibility, by=ident.user_id)
+    return _view(t, ident)
+
+
 @router.post("/api/tables/{code}/watch")
 async def watch_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
-    """The code after the start: anyone signed in who has it may watch the
-    game read-only (hands stripped, no decisions). Returns the game to open."""
+    """The code after the start: on a public table anyone signed in who has
+    it may watch the game read-only (hands stripped, no decisions); a
+    private table admits only its players. Returns the game to open."""
     t = _table_or_404(svc, code)
     if t.get("status") != "playing" or not t.get("game_id"):
         raise HTTPException(409, "nothing to watch yet")
     game = svc.registry.get(t["game_id"])
     if game is None:
         raise HTTPException(409, "that game is over")
-    if not any(s.get("person") == person(ident) for s in t["seats"]):
+    seated = any(s.get("person") == person(ident) for s in t["seats"])
+    if not seated and not ident.is_owner:
+        if game.visibility != "public":
+            raise HTTPException(403, "this table is private — only its players can watch")
         game.spectators.add(person(ident))
     return JSONResponse({"game_id": t["game_id"]})
 
@@ -243,6 +266,7 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
             owner=ident.user_id,
             host_person=t["host"],
             guests=guests,
+            visibility=t.get("visibility") or "private",
         )
     except Exception:
         svc.tables.reopen(t)

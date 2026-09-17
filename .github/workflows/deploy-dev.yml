@@ -8,11 +8,15 @@
 # The steps are not reimplemented here: this runs ./deploy.sh dev, the same
 # script a by-hand deploy uses, so the two cannot drift. Secrets: FLY_API_TOKEN
 # — a deploy token scoped to the app (`fly tokens create deploy -a
-# fullpod-dev`), never a personal token — and FULLPOD_SMOKE_TOKEN, an owner
-# access token minted on the box (Account sheet; docs/soft-launch-auth.md)
-# for the post-deploy smoke game, and FULLPOD_SMOKE_GUEST_TOKEN, a second
-# account's token for the two-human pod. Deploys stay dev-only while the "no
-# prod deploy yet" decision holds (AGENTS.md).
+# fullpod-dev`), never a personal token — and two personal access tokens
+# (Account sheet; docs/soft-launch-auth.md) of two *friend* accounts made
+# for CI and nothing else: FULLPOD_SMOKE_TOKEN (the `ci` account, hosts the
+# smoke game and the pod) and FULLPOD_SMOKE_GUEST_TOKEN (the `ci-guest`
+# account, the pod's second human). Neither is the owner's: the games CI
+# plays belong to the CI accounts and are private (`--private`), so they
+# appear in nobody's History but their own (docs/multiplayer-pods.md
+# "Visibility"). Deploys stay dev-only while the "no prod deploy yet"
+# decision holds (AGENTS.md).
 name: Deploy dev
 
 on:
@@ -65,8 +69,8 @@ jobs:
       # /healthz only proves uvicorn is up. A CPU game to turn 3 proves the
       # engine boots, a bridge joins, and decisions flow — the thing a deploy
       # can break without anything going red (docs/deploy-fly.md §9). Free:
-      # no LLM seat. The game is aborted afterwards and shows in the owner's
-      # History as a "Smoke" game.
+      # no LLM seat. The game is aborted afterwards; private, and owned by
+      # the CI account, it shows in nobody else's History.
       - uses: astral-sh/setup-uv@v10.1.0
         with:
           enable-cache: true
@@ -77,17 +81,17 @@ jobs:
         env:
           FULLPOD_TOKEN: ${{ secrets.FULLPOD_SMOKE_TOKEN }}
         working-directory: server
-        run: uv run --no-sync python -m fullpod_server.client --base https://fullpod-dev.fly.dev smoke --turns 3 --timeout 480
+        run: uv run --no-sync python -m fullpod_server.client --base https://fullpod-dev.fly.dev smoke --turns 3 --timeout 480 --private
 
-      # A pod, not only a solo game: a second account (FULLPOD_SMOKE_GUEST_TOKEN,
-      # the "ci-guest" account's token) joins the owner's table by code and both
-      # seats play their own websocket to turn 3 (docs/multiplayer-pods.md).
+      # A pod, not only a solo game: the ci-guest account joins the ci
+      # account's (private) table by code and both seats play their own
+      # websocket to turn 3 (docs/multiplayer-pods.md).
       - name: Two-human pod against the box
         env:
           FULLPOD_TOKEN: ${{ secrets.FULLPOD_SMOKE_TOKEN }}
           FULLPOD_GUEST_TOKENS: ${{ secrets.FULLPOD_SMOKE_GUEST_TOKEN }}
         working-directory: server
-        run: uv run --no-sync python -m fullpod_server.client --base https://fullpod-dev.fly.dev pod --turns 3 --timeout 480
+        run: uv run --no-sync python -m fullpod_server.client --base https://fullpod-dev.fly.dev pod --turns 3 --timeout 480 --private
 
       - name: What is on the box
         run: curl -sf https://fullpod-dev.fly.dev/api/status | python3 -c 'import sys,json; v=json.load(sys.stdin)["version"]; print("sha", v["sha"], "engine", v["engine_pin"])'

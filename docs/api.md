@@ -51,9 +51,10 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 
 | route | body → response |
 |---|---|
-| `POST /api/games` | `{seat?: {deck_id}\|{precon_id}\|{}, opponents: [{precon_id}\|{ai_deck_id}\|{bracket: 1-5}\|{}, cpu?: bool] (1–3), player_name?}` → `{game_id, ai_decks: [name]}`. `{}` = a random precon. `cpu` defaults true (XMage's own AI, free); `cpu: false` seats an LLM pilot. Waits for the engine to warm (up to 150 s) before answering. |
-| `GET /api/games?limit=` | history rows (`GameSummary`: seats, turns, finished/aborted/live, result, winner, usd, duration) |
-| `GET /api/games/{id}` | `{game_id, live, status: running\|finished\|aborted\|interrupted, format, seats: [{seat, label, deck, human}], human_seats, my_seat, turn, last_seq, waiting_on, result, winner}` — live from memory, else from disk |
+| `POST /api/games` | `{seat?: {deck_id}\|{precon_id}\|{}, opponents: [{precon_id}\|{ai_deck_id}\|{bracket: 1-5}\|{}, cpu?: bool] (1–3), player_name?, visibility?: public\|private}` → `{game_id, ai_decks: [name]}`. `{}` = a random precon. `cpu` defaults true (XMage's own AI, free); `cpu: false` seats an LLM pilot. `visibility` defaults to `public` for a solo game (`multiplayer-pods.md` "Visibility"). Waits for the engine to warm (up to 150 s) before answering. |
+| `GET /api/games?limit=&all=` | your games — created or sat at — as history rows (`GameSummary`: seats, turns, finished/aborted/live, result, winner, usd, duration, visibility). `all=1`, owner only, lists every game on the box; anyone else's `all=` is ignored |
+| `GET /api/games/{id}` | `{game_id, live, status: running\|finished\|aborted\|interrupted, format, seats: [{seat, label, deck, human}], human_seats, my_seat, visibility, can_host, turn, last_seq, waiting_on, result, winner}` — live from memory, else from disk. A private game you are not at is `404` (here, on `/events`, `/board`, the socket) |
+| `POST /api/games/{id}/visibility` | host (seat "You", the creator, or the owner): `{visibility: public\|private}` → `{game_id, visibility}`; live or from History; a playing table follows; `403` for anyone else who can see the game |
 | `GET /api/games/{id}/events?since=&boards=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk. `boards=0` leaves board payloads out — each `board.state` carries `board_ref` instead — which is what the replay uses (`replay-notation.md`) |
 | `GET /api/games/{id}/board?at=<seq>` | one keyframe: `{seq, seat, board}` for the `board.state` at that seq |
 | `DELETE /api/games/{id}` | leave = abort (kills the game's engine processes) |
@@ -70,14 +71,14 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 ## Tables (pods)
 
 All take/return the public table view: `{table_id, code, status: open\|
-starting\|playing\|done, size, seats: [{seat, kind: human\|ai\|cpu, name,
-ready, is_host, you, deck_label, deck?}], game_id, you_are_host,
-can_start: null\|reason}`.
+starting\|playing\|done, visibility: public\|private, size, seats: [{seat,
+kind: human\|ai\|cpu, name, ready, is_host, you, deck_label, deck?}],
+game_id, you_are_host, can_start: null\|reason}`.
 
 | route | body |
 |---|---|
 | `GET /api/tables` | `{tables: [...]}` — the ones you sit at |
-| `POST /api/tables` | `{name?, seats?: 2-4}` — host |
+| `POST /api/tables` | `{name?, seats?: 2-4, visibility?: public\|private}` — host; private by default (the game it starts is private too) |
 | `GET /api/tables/{code}` · `GET /api/tables/{code}/qr.svg` | |
 | `POST /api/tables/{code}/join` | `{name?}` |
 | `POST /api/tables/{code}/leave` | |
@@ -85,8 +86,9 @@ can_start: null\|reason}`.
 | `POST /api/tables/{code}/ready` | `{ready: bool}` |
 | `POST /api/tables/{code}/ai` | `{cpu: bool, deck?: {kind, precon_id?, ai_deck_id?, bracket?, label?}}` — host only |
 | `DELETE /api/tables/{code}/seats/{seat}` · `POST /api/tables/{code}/size {size}` | host only |
+| `POST /api/tables/{code}/visibility` | host: `{visibility: public\|private}`, before or during the game (a playing game follows); `403` for anyone else |
 | `POST /api/tables/{code}/start` | → the view plus `game_id`; `409` with the reason from `can_start` |
-| `POST /api/tables/{code}/watch` | after the start: anyone signed in with the code watches read-only → `{game_id}` |
+| `POST /api/tables/{code}/watch` | after the start: on a public table anyone signed in with the code watches read-only → `{game_id}`; on a private one `403` unless you sit at it (the owner may always watch) |
 | `POST /api/tables/{code}/invite` | host: `{email}` → allowlisted and sent a sign-in link that lands on this table |
 
 `WS /ws/tables/{code}` pushes `{type: "table", table}` on every change and
@@ -138,7 +140,8 @@ under the append lock, so nothing falls between the backlog and live.
 
 | type | data | seat |
 |---|---|---|
-| `game.created` | `players`, `format`, `seat_labels`, `display`, `owner`, `seat_people`, `human_seats`, `mode` | |
+| `game.created` | `players`, `format`, `seat_labels`, `display`, `owner`, `visibility`, `seat_people`, `human_seats`, `mode` | |
+| `game.visibility` | `visibility: public\|private`, `by` — the host changed who may watch; the last one wins over `game.created` (a record with neither is private) | |
 | `seat.joined` | `deck`, `strategy`, `ai_deck_id?`, `cpu?` | the seat |
 | `ai.gameplan` | `deck`, `hash`, `cached`, `plan` | AI seat |
 | `engine.message` | `text` (`— Turn N (who) —` marks turns; `setup_seconds` on "Table ready in Ns"), `game_seq?` | sometimes |

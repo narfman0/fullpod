@@ -370,11 +370,13 @@ Exactly the class of drift the stamp is for.
 
 `deploy-dev.yml` no longer stops at `/healthz`. After the deploy it installs
 the server package and runs `client.py --base https://fullpod-dev.fly.dev
-smoke --turns 3` with `FULLPOD_SMOKE_TOKEN` — an owner access token minted
-on the box (Account sheet) and stored as a repo secret — then prints
-`/api/status.version`. The smoke is a CPU game (no LLM seat, free) played to
-turn 3 over the websocket with the token, aborted afterwards; it shows in
-the owner's History as a "Smoke" game. It covers what health can't: the
+smoke --turns 3` with `FULLPOD_SMOKE_TOKEN` — a personal access token
+minted on the box (Account sheet) and stored as a repo secret; since
+2026-09-17 it is meant to be a CI friend account's, not the owner's, and
+the run passes `--private` — then prints `/api/status.version`. The smoke
+is a CPU game (no LLM seat, free) played to turn 3 over the websocket with
+the token, aborted afterwards; private, it shows in no History but the
+token's account's (`multiplayer-pods.md` "Visibility"). It covers what health can't: the
 engine booting in the container, a game created, decisions flowing. A
 failing smoke fails the job but the deploy has already happened — the
 signal is "don't trust this box", not a rollback. `setup-flyctl` is pinned

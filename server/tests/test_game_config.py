@@ -18,10 +18,24 @@ def test_flat_aliases_map_to_one_opponent():
         "seat": {"precon_id": "hp"},
         "opponents": [{"precon_id": "op", "cpu": True}],
         "player_name": None,
+        "visibility": "public",
     }
     assert normalize_game_config({"ai_deck_id": "x"})["opponents"] == [{"ai_deck_id": "x", "cpu": True}]
     assert normalize_game_config({"ai_bracket": 4})["opponents"] == [{"bracket": 4, "cpu": True}]
-    assert normalize_game_config(None) == {"seat": {}, "opponents": [{"cpu": True}], "player_name": None}
+    assert normalize_game_config(None) == {
+        "seat": {},
+        "opponents": [{"cpu": True}],
+        "player_name": None,
+        "visibility": "public",
+    }
+
+
+def test_visibility_is_public_unless_asked():
+    """A solo game is public by default; anything but "private" is public."""
+    assert normalize_game_config({"visibility": "private"})["visibility"] == "private"
+    assert normalize_game_config({"visibility": " Private "})["visibility"] == "private"
+    assert normalize_game_config({"visibility": "secret"})["visibility"] == "public"
+    assert normalize_game_config({"visibility": None})["visibility"] == "public"
 
 
 def test_limits():

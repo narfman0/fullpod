@@ -6,6 +6,7 @@ from functools import partial
 import pytest
 from helpers import make_app, sign_in
 from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 CARDS = [
     {
@@ -136,6 +137,73 @@ def test_recent_games_and_deck_summary_fields(client):
     assert r.status_code == 200
     row = next(d for d in client.get("/api/decks").json()["decks"] if d["name"] == "Summary Deck")
     assert row["colors"] == "R" and row["bracket"] in range(1, 6)
+
+
+def test_public_game_is_readable_private_is_not(client):
+    """A solo game is public: any signed-in account may read it (info,
+    events, the socket as a spectator) but not act on it. The host makes
+    it private and it vanishes for everyone else — live, and on disk."""
+    gid = client.post("/api/games", json={}).json()["game_id"]
+    info = client.get(f"/api/games/{gid}").json()
+    assert info["visibility"] == "public" and info["can_host"] and info["my_seat"] == "You"
+    owner_cookies = dict(client.cookies)
+    client.cookies.clear()
+    sign_in(client, "friend@example.com")
+    info = client.get(f"/api/games/{gid}").json()
+    assert info["visibility"] == "public" and not info["can_host"] and info["my_seat"] is None
+    assert client.get(f"/api/games/{gid}/events").status_code == 200
+    with client.websocket_connect(f"/ws/games/{gid}") as ws:
+        assert ws.receive_json()["seat"] is None
+    # Reading is not touching: no pause, leave, or changing who may watch.
+    assert client.post(f"/api/games/{gid}/pause").status_code == 404
+    assert client.delete(f"/api/games/{gid}").status_code == 404
+    assert client.post(f"/api/games/{gid}/visibility", json={"visibility": "private"}).status_code == 403
+    # Not in the friend's History either: that list is the games you were at.
+    assert gid not in {g["game_id"] for g in client.get("/api/games").json()["games"]}
+    friend_cookies = dict(client.cookies)
+
+    client.cookies.clear()
+    client.cookies.update(owner_cookies)
+    assert client.post(f"/api/games/{gid}/visibility", json={"visibility": "hidden"}).status_code == 400
+    r = client.post(f"/api/games/{gid}/visibility", json={"visibility": "private"})
+    assert r.status_code == 200 and r.json()["visibility"] == "private"
+    ev = client.get(f"/api/games/{gid}/events").json()["events"]
+    assert ev[-1]["type"] == "game.visibility" and ev[-1]["data"]["visibility"] == "private"
+    client.cookies.clear()
+    client.cookies.update(friend_cookies)
+    assert client.get(f"/api/games/{gid}").status_code == 404
+    assert client.get(f"/api/games/{gid}/events").status_code == 404
+    with pytest.raises(WebSocketDisconnect) as info, client.websocket_connect(f"/ws/games/{gid}") as ws:
+        ws.receive_json()
+    assert info.value.code == 4403  # not your game
+
+    # Over and on disk: the record carries the answer, and the host can still change it there.
+    client.cookies.clear()
+    client.cookies.update(owner_cookies)
+    client.delete(f"/api/games/{gid}")
+    assert client.get(f"/api/games/{gid}").json()["visibility"] == "private"
+    assert client.get("/api/games").json()["games"][0]["visibility"] == "private"
+    client.cookies.clear()
+    client.cookies.update(friend_cookies)
+    assert client.get(f"/api/games/{gid}").status_code == 404
+    client.cookies.clear()
+    client.cookies.update(owner_cookies)
+    assert client.post(f"/api/games/{gid}/visibility", json={"visibility": "public"}).json()["visibility"] == "public"
+    client.cookies.clear()
+    client.cookies.update(friend_cookies)
+    assert client.get(f"/api/games/{gid}").json()["visibility"] == "public"
+    assert client.get(f"/api/games/{gid}/events").status_code == 200
+
+
+def test_a_private_game_is_private_from_creation(client):
+    gid = client.post("/api/games", json={"visibility": "private"}).json()["game_id"]
+    assert client.get(f"/api/games/{gid}").json()["visibility"] == "private"
+    ev = client.get(f"/api/games/{gid}/events").json()["events"]
+    assert ev[0]["data"]["visibility"] == "private"
+    sign_in(client, "friend@example.com")
+    assert client.get(f"/api/games/{gid}").status_code == 404
+    assert client.get(f"/api/games/{gid}/events").status_code == 404
+    assert client.get(f"/api/games/{gid}/board?at=0").status_code == 404
 
 
 def test_create_game_with_unknown_deck_404(client):

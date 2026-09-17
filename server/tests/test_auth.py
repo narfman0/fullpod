@@ -153,9 +153,10 @@ def test_api_requires_session_and_scopes_data(client):
     assert client.get("/api/admin/allowlist").status_code == 403  # friend, not owner
     friend_cookies = dict(client.cookies)
 
-    # A game the friend starts is theirs; the owner can also see it.
+    # A game the friend starts is theirs; the owner can also see it (with ?all=1).
     gid = client.post("/api/games", json={}).json()["game_id"]
     assert client.get("/api/games").json()["games"][0]["game_id"] == gid
+    assert client.get("/api/games?all=1").json()["games"][0]["game_id"] == gid  # a friend's all= is their own list
     client.delete(f"/api/games/{gid}")
 
     client.cookies.clear()
@@ -171,8 +172,9 @@ def test_api_requires_session_and_scopes_data(client):
     assert {u["role"] for u in users} == {"owner", "friend"}
     assert client.get("/api/admin/requests").json()["requests"][0]["email"] == "stranger@x.y"
     assert client.get("/api/admin/pending-links").json()["sender"] == "paste"
-    # owner sees everyone's recent games
-    assert any(g["game_id"] == gid for g in client.get("/api/games").json()["games"])
+    # The owner's History is the owner's games; every game on the box is a choice (?all=1).
+    assert not any(g["game_id"] == gid for g in client.get("/api/games").json()["games"])
+    assert any(g["game_id"] == gid for g in client.get("/api/games?all=1").json()["games"])
 
     # logout drops the session
     client.post("/api/auth/logout")

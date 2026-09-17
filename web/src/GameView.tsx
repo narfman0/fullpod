@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { skipSeat, useGameSocket } from "./api";
+import { setGameVisibility, skipSeat, useGameSocket } from "./api";
 import { type Focus, HandDock, Table } from "./Board";
 import { CardPeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
@@ -78,6 +78,14 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   const IDLE_MS = 60_000;
   const idleSeats = [...waitingSince].filter(([, t]) => now - t > IDLE_MS).map(([s]) => s);
   const amHost = seat === "You";
+  // Who may watch, read off the stream: game.created says, game.visibility changes it.
+  const visibility = useMemo(() => {
+    let v: "public" | "private" = "private";
+    for (const e of events) {
+      if ((e.type === "game.created" || e.type === "game.visibility") && (e.data.visibility === "public" || e.data.visibility === "private")) v = e.data.visibility;
+    }
+    return v;
+  }, [events]);
   // My own decision has sat for a while: nudge the phone and the tab title.
   const pendingRequestId = pending?.request_id;
   useEffect(() => {
@@ -182,6 +190,15 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
         <button className="link" title="Something wrong? Attach where you are, the last events and the pending decision to a note for the host." onClick={report}>
           Report
         </button>
+        {amHost && (
+          <button
+            className="link"
+            title={visibility === "private" ? "Private: only the players and the owner can see this game. Click to let anyone signed in watch." : "Public: anyone signed in can watch (hands hidden). Click to make it private."}
+            onClick={() => void setGameVisibility(gameId, visibility === "private" ? "public" : "private").catch(() => {})}
+          >
+            {visibility === "private" ? "Private" : "Public"}
+          </button>
+        )}
         <button className="link log-toggle" onClick={() => updateSettings({ showLog: !showLog })}>
           {showLog ? "Hide log" : "Show log"}
         </button>

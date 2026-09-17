@@ -91,6 +91,8 @@ export function Lobby({
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [games, setGames] = useState<GameSummary[]>([]);
+  // Owner only: History shows the owner's own games unless this is on.
+  const [allGames, setAllGames] = useState(false);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   // Owner-only banner (docs/app-health.md): engine down, pool starved, budget, disk, stuck games.
@@ -154,7 +156,7 @@ export function Lobby({
       listDecks().then(setDecks),
       listAIDecks().then(setAiDecks),
       listPrecons().then(setPrecons),
-      listGames(tab === "history" ? 100 : 8).then(setGames).catch(() => {}),
+      listGames(tab === "history" ? 100 : 8, tab === "history" && allGames && me?.role === "owner").then(setGames).catch(() => {}),
       llm ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
       getStatus().then(setStatus).catch(() => {}),
       tables.mine().then(setMyTables).catch(() => {}),
@@ -162,7 +164,7 @@ export function Lobby({
   useEffect(() => {
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [llm, tab === "history"]);
+  }, [llm, tab === "history", allGames]);
   useEffect(() => {
     if (me?.role !== "owner") return;
     const poll = () => admin.alerts().then(setAlerts).catch(() => {});
@@ -431,7 +433,12 @@ export function Lobby({
 
       {tab === "history" && (
         <section className="tab-panel" role="tabpanel">
-          <h2 className="decks-title">All games · {games.length}</h2>
+          <h2 className="decks-title">{allGames ? "Every game on the box" : "Your games"} · {games.length}</h2>
+          {me?.role === "owner" && (
+            <label className="muted history-scope">
+              <input type="checkbox" checked={allGames} onChange={(e) => setAllGames(e.target.checked)} /> Everyone's games (owner view)
+            </label>
+          )}
           {games.length === 0 && <p className="muted">Nothing yet.</p>}
           {resumeError && <p className="gen-error">{resumeError}</p>}
           <GameList games={games} onReplay={onReplay} onRejoin={onRejoin} onResume={resume} onDelete={async (id) => { await deleteHistory(id); await refresh(); }} showSpend={llm} />
@@ -526,6 +533,7 @@ function GameList({ games, onReplay, onRejoin, onResume, onDelete, showSpend }: 
               </div>
               <div className="recent-meta muted">
                 {status === "live" && <span className="badge badge-live">live</span>}
+                {g.visibility === "private" && <span className="badge" title="Only the people at this game and the owner can see it">private</span>}
                 {status === "won" && <span className="badge badge-won">won</span>}
                 {status === "lost" && <span className="badge badge-lost">lost</span>}
                 {status === "aborted" && <span className="badge">left</span>}

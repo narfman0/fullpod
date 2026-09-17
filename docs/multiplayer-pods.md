@@ -95,6 +95,56 @@ abandonment rules are in `game-runtime.md`. Replays offer a point of view
 per seat. Verified with two headless browsers + a CPU seat: each saw its
 own hand, decisions routed per seat. Open: spectator link, hosted play.
 
+## Visibility: public or private, per game (2026-09-17)
+
+Owner request: the owner's History showed every game on the box — friends'
+games, the two CI games after each dev deploy — and anyone holding a table
+code could watch a game meant for four friends. Every game and table now
+carries `visibility: public | private`, chosen when it is made and changed
+by the host at any time.
+
+- **Private** means the game is not in anyone's listing but its
+  participants' (creator, seated humans, and the owner), and nobody else
+  can read it: `GET /api/games/{id}`, `/events`, `/board`, the socket
+  and `POST /api/tables/{code}/watch` all answer as if it did not exist
+  (`404`; watch is `403`). The code still seats invited players — a
+  private table is still a table with a QR — it just admits no watchers
+  once the game is on. The replay follows the same rule.
+- **Public** means any signed-in account may read it: open it, replay
+  it, watch it by code with hands stripped. Reading is not touching:
+  pause, leave, skip and the visibility itself stay with the
+  participants (`may_touch`) and the host (`is_host`). Before this
+  change a spectator the code admitted could pause or leave the game;
+  `may_touch` no longer includes spectators.
+- **Defaults.** Tables are private — a code is an invitation, not an
+  announcement. Solo games against AI are public — nothing to hide, and a
+  replay is the thing worth showing someone. A record from before the
+  field existed is private (strangers never saw it).
+- **Where it lives.** On the table document (`tables.visibility`), on
+  `game.created` (`data.visibility`) so the record carries it, and on a
+  `game.visibility` event whenever the host changes it (the last one
+  wins). `Game.visibility` mirrors the record in memory; a resume reads
+  it back; `history.summarize_game` reports it per row; going private
+  clears `game.spectators` and closes their sockets (`4403`). A change on
+  a playing table's game updates the table and the other way round, so
+  the two never disagree.
+- **Listings.** `GET /api/games` is now *your* games for everyone,
+  the owner included: created or sat at (`history.is_participant`). The
+  box-wide view the owner used to get by default is `?all=1`, offered as
+  "Everyone's games (owner view)" on History. A public game shows up in
+  no listing yet — that is `todo/share-replays.md`'s surface; this flag
+  is what it will filter on.
+- **Client.** The wizard's last step has Public / Private (solo games
+  default public); the table page shows the badge and gives the host
+  "make public" / "make private"; the board header gives the host the
+  same toggle while the game runs; History rows carry a `private` badge.
+- **CI.** `client.py smoke --private` and `pod --private` create private
+  games; `deploy-dev.yml` passes both. The smoke used to run as the
+  *owner's* access token, which is why "Smoke" games sat in the owner's
+  History: the tokens are meant to be two friend accounts made for CI
+  (`ci`, `ci-guest`) — `todo/ci-accounts-on-dev.md` is the owner's step
+  of minting them on the box and rotating the two repo secrets.
+
 ## Towards end-to-end pods (2026-09-16)
 
 An investigation (TODO "End-to-end multiplayer pods") found the pieces
@@ -128,9 +178,10 @@ or four humans, never a second human on `fullpod-dev`. What landed:
   after 45 s.
 - **Spectators by code.** After the start the code still answers: `POST
   /api/tables/{code}/watch` adds the caller to `game.spectators`,
-  `may_touch` admits them, and the game websocket already gives a
+  `may_see` admits them, and the game websocket already gives a
   seat-less viewer the hand-stripped view. The table page does this for
-  anyone who opens the link late instead of bouncing them.
+  anyone who opens the link late instead of bouncing them — on a public
+  table; a private one refuses ("Visibility" below).
 - **Invite by email.** The host's table page has an invite field → `POST
   /api/tables/{code}/invite {email}` adds the address to the allowlist and
   sends a magic link carrying `next: "#t/CODE"`, so the friend lands on

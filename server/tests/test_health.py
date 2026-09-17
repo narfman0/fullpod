@@ -296,7 +296,9 @@ def test_report_problem_live_and_from_history(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     with TestClient(make_app(driver_factory=scripted_driver)) as client:
         sign_in(client)
-        gid = client.post("/api/games", json={}).json()["game_id"]
+        gid = client.post("/api/games", json={"visibility": "private"}).json()[
+            "game_id"
+        ]  # private: the stranger below sees nothing
         with client.websocket_connect(f"/ws/games/{gid}") as ws:
             req = None
             for _ in range(50):

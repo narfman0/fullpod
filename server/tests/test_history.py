@@ -70,6 +70,51 @@ def test_summarize_and_list(tmp_path: Path):
     assert list_games(tmp_path / "missing") == []
 
 
+def test_summary_reads_visibility_from_the_record(tmp_path: Path):
+    """game.created says public or private; a later game.visibility wins; a
+    record from before the field existed is private (strangers never saw it)."""
+    _write(tmp_path / "legacy", [{"seq": 0, "ts": 1.0, "type": "game.created", "data": {"players": ["You"]}}])
+    _write(
+        tmp_path / "pub",
+        [{"seq": 0, "ts": 2.0, "type": "game.created", "data": {"players": ["You"], "visibility": "public"}}],
+    )
+    _write(
+        tmp_path / "flipped",
+        [
+            {"seq": 0, "ts": 3.0, "type": "game.created", "data": {"players": ["You"], "visibility": "public"}},
+            {"seq": 1, "ts": 3.5, "type": "game.visibility", "data": {"visibility": "private", "by": "owner"}},
+        ],
+    )
+    assert summarize_game(tmp_path / "legacy")["visibility"] == "private"
+    assert summarize_game(tmp_path / "pub")["visibility"] == "public"
+    assert summarize_game(tmp_path / "flipped")["visibility"] == "private"
+
+
+def test_list_is_the_persons_games(tmp_path: Path):
+    """`person=` keeps what that account created or sat at; a legacy record
+    with no owner is the owner account's."""
+    _write(
+        tmp_path / "mine",
+        [{"seq": 0, "ts": 1.0, "type": "game.created", "data": {"players": ["You"], "owner": "abc"}}],
+    )
+    _write(
+        tmp_path / "guest",
+        [
+            {
+                "seq": 0,
+                "ts": 2.0,
+                "type": "game.created",
+                "data": {"players": ["You", "P2"], "owner": "host", "seat_people": {"You": "host", "P2": "abc"}},
+            }
+        ],
+    )
+    _write(tmp_path / "legacy", [{"seq": 0, "ts": 3.0, "type": "game.created", "data": {"players": ["You"]}}])
+    assert {r["game_id"] for r in list_games(tmp_path, person="abc")} == {"mine", "guest"}
+    assert {r["game_id"] for r in list_games(tmp_path, person="host")} == {"guest"}
+    assert {r["game_id"] for r in list_games(tmp_path, person="owner")} == {"legacy"}
+    assert len(list_games(tmp_path)) == 3
+
+
 def test_summary_cache_tracks_file_changes(tmp_path: Path):
     d = tmp_path / "ccc"
     _write(d, [{"seq": 0, "ts": 1.0, "type": "game.created", "data": {"players": ["You"]}}])

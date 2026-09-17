@@ -79,7 +79,13 @@ class TableStore:
         self.hub.publish(t["table_id"], public_view(t))
         return t
 
-    def create(self, host: str, host_name: str, seats: int = 2) -> dict:
+    def by_game(self, game_id: str) -> dict | None:
+        """The table a game was started from, while it is still playing."""
+        return next(
+            (t for t in self.store.list(COLLECTION) if t.get("game_id") == game_id and t.get("status") != "done"), None
+        )
+
+    def create(self, host: str, host_name: str, seats: int = 2, visibility: str = "private") -> dict:
         seats = max(2, min(MAX_SEATS, int(seats)))
         code = new_code()
         while self.by_code(code):
@@ -90,6 +96,10 @@ class TableStore:
             "host": host,
             "created": time.time(),
             "status": "open",  # open | starting | playing | done
+            # private (default): the code seats invited players but admits no
+            # watchers, and the game it starts is private too. Public: anyone
+            # signed in may watch (docs/multiplayer-pods.md "Visibility").
+            "visibility": visibility if visibility in ("public", "private") else "private",
             "size": seats,
             "seats": [
                 {
@@ -174,6 +184,15 @@ class TableStore:
     def resize(self, t: dict, host: str, size: int) -> dict:
         assert t["host"] == host, "only the host resizes"
         t["size"] = max(max(2, len(t["seats"])), min(MAX_SEATS, int(size)))
+        return self._save(t)
+
+    def set_visibility(self, t: dict, host: str | None, visibility: str) -> dict:
+        """Public or private; the host decides, before or during the game
+        (None = the server itself, following a change made on the game)."""
+        assert host is None or t["host"] == host, "only the host changes who can watch"
+        assert visibility in ("public", "private"), "visibility is public or private"
+        assert t["status"] != "done", "the table is closed"
+        t["visibility"] = visibility
         return self._save(t)
 
     @staticmethod
@@ -261,6 +280,7 @@ def public_view(t: dict, person: str | None = None) -> dict:
         "table_id": t["table_id"],
         "code": t["code"],
         "status": t["status"],
+        "visibility": t.get("visibility") or "private",
         "size": t["size"],
         "seats": seats,
         "game_id": t.get("game_id"),

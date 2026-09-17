@@ -5,6 +5,7 @@ import json
 import pytest
 from helpers import make_app, sign_in
 from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from fullpod_server.storage import SqliteStore
 from fullpod_server.tables import TableStore, public_view
@@ -92,6 +93,7 @@ def test_table_http_flow_two_people(client):
     t = client.post("/api/tables", json={"name": "Alice", "seats": 3}).json()
     code = t["code"]
     assert t["you_are_host"] and t["seats"][0]["name"] == "Alice"
+    assert t["visibility"] == "private"  # a code is an invitation, not an announcement
     assert client.get("/api/tables").json()["tables"][0]["code"] == code
 
     # Person B on another browser, another account.
@@ -119,6 +121,7 @@ def test_table_http_flow_two_people(client):
     started = client.post(f"/api/tables/{code}/start").json()
     assert started["status"] == "playing" and started["game_id"]
     assert client.get(f"/api/tables/{code}").status_code == 200
+    assert client.get(f"/api/games/{started['game_id']}").json()["visibility"] == "private"  # the game follows
     # unknown code
     assert client.get("/api/tables/ZZZZZZ").status_code == 404
 
@@ -131,15 +134,44 @@ def test_table_http_flow_two_people(client):
     with client.websocket_connect(f"/ws/games/{started['game_id']}") as ws:
         hello = ws.receive_json()
         assert hello["type"] == "seat"
-    # A third person with the code watches: not seated, hands stripped, may open the socket.
+    # A third person with the code: a private table seats nobody new after
+    # the start and admits no watchers — the game is invisible to them.
     client.cookies.clear()
     sign_in(client, "carol@example.com")
+    carol_cookies = dict(client.cookies)
     assert client.post(f"/api/tables/{code}/join", json={"name": "Carol"}).status_code == 409  # started
+    assert client.post(f"/api/tables/{code}/watch").status_code == 403
+    assert client.get(f"/api/games/{started['game_id']}").status_code == 404
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(f"/ws/games/{started['game_id']}") as ws:
+        ws.receive_json()  # closed 4403: not your game
+    # Only the host makes it public; then Carol watches: not seated, hands stripped, may open the socket.
+    assert client.post(f"/api/tables/{code}/visibility", json={"visibility": "public"}).status_code == 403
+    client.cookies.clear()
+    client.cookies.update(a_cookies)
+    assert client.post(f"/api/tables/{code}/visibility", json={"visibility": "loud"}).status_code == 400
+    v = client.post(f"/api/tables/{code}/visibility", json={"visibility": "public"}).json()
+    assert v["visibility"] == "public"
+    assert client.get(f"/api/games/{started['game_id']}").json()["visibility"] == "public"
+    client.cookies.clear()
+    client.cookies.update(carol_cookies)
     w = client.post(f"/api/tables/{code}/watch")
     assert w.status_code == 200 and w.json()["game_id"] == started["game_id"]
     with client.websocket_connect(f"/ws/games/{started['game_id']}") as ws:
         assert ws.receive_json()["seat"] is None  # a spectator
     assert client.post(f"/api/games/{started['game_id']}/skip", json={"seat": "P2"}).status_code == 403  # not the host
+    assert client.delete(f"/api/games/{started['game_id']}").status_code == 404  # watching is not touching
+    # Made private again from the game side, the table follows and Carol is out.
+    client.cookies.clear()
+    client.cookies.update(a_cookies)
+    assert (
+        client.post(f"/api/games/{started['game_id']}/visibility", json={"visibility": "private"}).json()["visibility"]
+        == "private"
+    )
+    assert client.get(f"/api/tables/{code}").json()["visibility"] == "private"
+    client.cookies.clear()
+    client.cookies.update(carol_cookies)
+    assert client.post(f"/api/tables/{code}/watch").status_code == 403
+    assert client.get(f"/api/games/{started['game_id']}").status_code == 404
     # The host skips Bob's pending decision (the scripted driver asks P2 right away).
     client.cookies.clear()
     client.cookies.update(a_cookies)

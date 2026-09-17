@@ -87,6 +87,13 @@ class Verify(Body):
 class TableCreate(Body):
     name: str = ""
     seats: int = 2
+    visibility: str | None = None  # public | private (default private: a code is an invitation)
+
+
+class Visibility(Body):
+    """`POST …/visibility` for a table or a game: {visibility: public|private}."""
+
+    visibility: str = ""
 
 
 class TableJoin(Body):

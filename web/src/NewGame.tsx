@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getDeck, getStatus, listAIDecks, listDecks, listPrecons } from "./api";
-import type { AIDeckSummary, DeckSummary, Features, Precon } from "./types";
+import type { AIDeckSummary, DeckSummary, Features, Precon, Visibility } from "./types";
 
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
@@ -19,6 +19,8 @@ export interface GameSetup {
   mode: "single" | "multi";
   seat: SeatChoice;
   opponents: OpponentChoice[];
+  /** Who may watch: public (the default for a solo game) or private. */
+  visibility?: Visibility;
 }
 
 export function setupToConfig(s: GameSetup): Record<string, unknown> {
@@ -27,7 +29,7 @@ export function setupToConfig(s: GameSetup): Record<string, unknown> {
     ...(o.kind === "bracket" ? { bracket: o.bracket } : o.kind === "ai_deck" ? { ai_deck_id: o.deck_id } : o.kind === "precon" ? { precon_id: o.precon_id } : {}),
     cpu: !!o.cpu,
   }));
-  return { seat, opponents };
+  return { seat, opponents, ...(s.visibility ? { visibility: s.visibility } : {}) };
 }
 
 function Pips({ colors }: { colors: string }) {
@@ -94,6 +96,7 @@ export function NewGame({
   const [opponents, setOpponents] = useState<OpponentChoice[]>(() =>
     (initial?.opponents ?? [{ kind: "random" }]).map((o) => (llm ? o : { ...o, cpu: true })),
   );
+  const [visibility, setVisibility] = useState<Visibility>(initial?.visibility ?? "public");
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
@@ -148,7 +151,7 @@ export function NewGame({
       const check = () => getStatus().then((s) => setWarming(s.engine === "warming")).catch(() => {});
       void check();
       poll = setInterval(check, 4000);
-      await onStart({ mode, seat, opponents });
+      await onStart({ mode, seat, opponents, visibility });
     } catch (e) {
       setError(String(e));
       setStarting(false);
@@ -220,6 +223,11 @@ export function NewGame({
                     {n}
                   </button>
                 ))}
+              </div>
+              <div className="opp-count">
+                <span className="muted">Who can watch</span>
+                <button className={visibility === "public" ? "on" : ""} title="Anyone signed in may open the game and its replay (hands hidden)" onClick={() => setVisibility("public")}>Public</button>
+                <button className={visibility === "private" ? "on" : ""} title="Only you and the host see this game — in History, replays, everywhere" onClick={() => setVisibility("private")}>Private</button>
               </div>
               {opponents.map((o, i) => (
                 <div key={i} className="opp-seat">

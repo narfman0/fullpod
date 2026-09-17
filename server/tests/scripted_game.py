@@ -13,7 +13,7 @@ from fullpod_server.events import EventStream
 
 
 def scripted_driver(stream: EventStream, router: DecisionRouter, **kw):
-    game = ScriptedDemoGame(stream, router, owner=kw.get("owner"))
+    game = ScriptedDemoGame(stream, router, owner=kw.get("owner"), visibility=kw.get("visibility") or "public")
     game.kw = kw  # what the registry passed (tests read resume_* here)
     return game
 
@@ -25,12 +25,16 @@ class ScriptedDemoGame:
     stream: EventStream
     router: DecisionRouter
     owner: str | None = None
+    visibility: str = "public"
 
     async def run(self) -> None:
         # Same human seat label as the XMage driver so the client (which only
         # surfaces decisions addressed to "You") can play the demo.
         you = "You"
-        await self.stream.append("game.created", {"players": [you, "Haiku Rival"], "mode": "demo", "owner": self.owner})
+        await self.stream.append(
+            "game.created",
+            {"players": [you, "Haiku Rival"], "mode": "demo", "owner": self.owner, "visibility": self.visibility},
+        )
         await self.stream.append("seat.joined", {"deck": "Your Deck"}, seat=you)
         await self.stream.append("seat.joined", {"deck": "Evasive Maneuvers"}, seat="Haiku Rival")
         await self.stream.append("engine.message", {"text": f"Turn 1 — {you}"})

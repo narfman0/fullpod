@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSummary, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -50,8 +50,9 @@ export async function deleteDeck(deckId: string): Promise<void> {
   await fetch(`/api/decks/${deckId}`, { method: "DELETE" });
 }
 
-export async function listGames(limit = 20): Promise<GameSummary[]> {
-  return (await get<{ games: GameSummary[] }>(`/api/games?limit=${limit}`)).games;
+/** Your games (created or sat at). `all` — owner only — every game on the box. */
+export async function listGames(limit = 20, all = false): Promise<GameSummary[]> {
+  return (await get<{ games: GameSummary[] }>(`/api/games?limit=${limit}${all ? "&all=1" : ""}`)).games;
 }
 
 export class AuthRequired extends Error {}
@@ -218,6 +219,11 @@ export async function deleteAIDeck(deckId: string): Promise<void> {
 
 export async function createGame(config: Record<string, unknown> = {}): Promise<string> {
   return (await post<{ game_id: string }>("/api/games", config)).game_id;
+}
+
+/** The host makes a game public or private, live or from History (docs/multiplayer-pods.md). */
+export async function setGameVisibility(gameId: string, visibility: Visibility): Promise<{ visibility: Visibility }> {
+  return post(`/api/games/${q(gameId)}/visibility`, { visibility });
 }
 
 /** The host skips a present-but-idle seat's decision (safe default); the table is told. */
@@ -399,7 +405,7 @@ export function useGameSocket(gameId: string | null) {
 // ---- tables (pods) ----
 export const tables = {
   mine: async (): Promise<TableView[]> => (await get<{ tables: TableView[] }>("/api/tables")).tables,
-  create: async (name: string, seats: number): Promise<TableView> => post("/api/tables", { name, seats }),
+  create: async (name: string, seats: number, visibility?: Visibility): Promise<TableView> => post("/api/tables", { name, seats, ...(visibility ? { visibility } : {}) }),
   get: async (code: string): Promise<TableView> => get(`/api/tables/${q(code)}`),
   join: async (code: string, name: string): Promise<TableView> => post(`/api/tables/${q(code)}/join`, { name }),
   leave: async (code: string): Promise<TableView> => post(`/api/tables/${q(code)}/leave`),
@@ -409,7 +415,9 @@ export const tables = {
   removeSeat: async (code: string, seat: string): Promise<TableView> => del(`/api/tables/${q(code)}/seats/${seat}`),
   resize: async (code: string, size: number): Promise<TableView> => post(`/api/tables/${q(code)}/size`, { size }),
   start: async (code: string): Promise<TableView & { game_id: string }> => post(`/api/tables/${q(code)}/start`),
-  /** Watch a started table's game read-only (anyone signed in with the code). */
+  /** Host only: who may watch — public (anyone signed in with the code) or private (players only). */
+  setVisibility: async (code: string, visibility: Visibility): Promise<TableView> => post(`/api/tables/${q(code)}/visibility`, { visibility }),
+  /** Watch a started table's game read-only (anyone signed in with the code; a private table refuses). */
   watch: async (code: string): Promise<{ game_id: string }> => post(`/api/tables/${q(code)}/watch`),
   /** Host only: allowlist an email and send it a sign-in link that lands on this table. */
   invite: async (code: string, email: string): Promise<{ invited: string; sent?: string }> => post(`/api/tables/${q(code)}/invite`, { email }),

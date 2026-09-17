@@ -211,8 +211,14 @@ class FullPod:
         await self._json("DELETE", f"/api/games/{game_id}")
 
     # tables (pods)
-    async def host_table(self, name: str = "Host", seats: int = 2) -> dict:
-        return await self._json("POST", "/api/tables", json={"name": name, "seats": seats})
+    async def host_table(self, name: str = "Host", seats: int = 2, visibility: str | None = None) -> dict:
+        body: dict = {"name": name, "seats": seats}
+        if visibility:
+            body["visibility"] = visibility
+        return await self._json("POST", "/api/tables", json=body)
+
+    async def set_visibility(self, game_id: str, visibility: str) -> dict:
+        return await self._json("POST", f"/api/games/{game_id}/visibility", json={"visibility": visibility})
 
     async def table(self, code: str) -> dict:
         return await self._json("GET", f"/api/tables/{code}")
@@ -338,21 +344,27 @@ async def smoke(
     timeout: float = 240.0,
     table: bool = False,
     token: str | None = None,
+    private: bool = False,
 ) -> PlayResult:
     """End to end against a live engine: a CPU game (or a hosted table with a
-    CPU seat) reaches turn `turns` with no `error` events. Raises on failure."""
+    CPU seat) reaches turn `turns` with no `error` events. Raises on failure.
+    `private` keeps the game out of everyone else's sight (what CI runs)."""
     async with FullPod(base_url, cookie=cookie or None, token=token) as fp:
         me = await fp.me()
         s = await fp.wait_engine(timeout)
         print(f"engine {s['engine']}; signed in as {me.get('email') or me['user_id']}", file=sys.stderr)
         t0 = time.monotonic()
+        visibility = "private" if private else None
         if table:
-            t = await fp.host_table("Smoke", 2)
+            t = await fp.host_table("Smoke", 2, visibility=visibility)
             await fp.add_ai(t["code"], cpu=True)
             await fp.ready(t["code"], True)
             game_id = await fp.start_table(t["code"])
         else:
-            game_id = await fp.create_game({"opponents": [{"cpu": True}]})
+            config: dict = {"opponents": [{"cpu": True}]}
+            if visibility:
+                config["visibility"] = visibility
+            game_id = await fp.create_game(config)
         print(f"game {game_id} created in {time.monotonic() - t0:.1f}s", file=sys.stderr)
         try:
             r = await fp.play(game_id, PLAY_LANDS, until_turn=turns, timeout=timeout)
@@ -381,6 +393,7 @@ async def pod(
     timeout: float = 300.0,
     cpu_seats: int = 0,
     host_cookie: str | None = None,
+    private: bool = False,
 ) -> list[PlayResult]:
     """End to end multiplayer (docs/multiplayer-pods.md): one account hosts a
     table, the others join by its code, everyone picks a random precon and
@@ -396,7 +409,7 @@ async def pod(
             ]
             s = await host.wait_engine(timeout)
             print(f"engine {s['engine']}; pod of {1 + len(guests)} humans + {cpu_seats} CPU", file=sys.stderr)
-            t = await host.host_table(names[0], 1 + len(guests) + cpu_seats)
+            t = await host.host_table(names[0], 1 + len(guests) + cpu_seats, visibility="private" if private else None)
             code = t["code"]
             for g, name in zip(guests, names[1:], strict=True):
                 v = await g.join_table(code, name)
@@ -506,6 +519,7 @@ def main(argv: list[str] | None = None) -> int:
     sm.add_argument("--turns", type=int, default=3)
     sm.add_argument("--timeout", type=float, default=240)
     sm.add_argument("--table", action="store_true", help="host a table and seat a CPU instead of POST /api/games")
+    sm.add_argument("--private", action="store_true", help="a private game: listed and watchable by nobody else (CI)")
     sm.add_argument("--spawn", action="store_true", help="start a server on a free port for the run (make smoke)")
     pd = sub.add_parser("pod", help="host a table, guests join by code, everyone plays to turn N (multiplayer smoke)")
     pd.add_argument(
@@ -515,6 +529,7 @@ def main(argv: list[str] | None = None) -> int:
         help="a guest account's token (repeat for more seats); or FULLPOD_GUEST_TOKENS, comma-separated",
     )
     pd.add_argument("--cpu", type=int, default=0, help="CPU seats to add")
+    pd.add_argument("--private", action="store_true", help="a private table: nobody but its players can watch (CI)")
     pd.add_argument("--turns", type=int, default=3)
     pd.add_argument("--timeout", type=float, default=300)
     pd.add_argument("--spawn", action="store_true", help="start a server on a free port for the run")
@@ -555,6 +570,7 @@ def main(argv: list[str] | None = None) -> int:
                         timeout=args.timeout,
                         cpu_seats=args.cpu,
                         host_cookie=cookie,
+                        private=args.private,
                     )
             else:
                 await pod(
@@ -565,6 +581,7 @@ def main(argv: list[str] | None = None) -> int:
                     timeout=args.timeout,
                     cpu_seats=args.cpu,
                     host_cookie=cookie,
+                    private=args.private,
                 )
             print("pod: OK", file=sys.stderr)
             return 0
@@ -572,11 +589,23 @@ def main(argv: list[str] | None = None) -> int:
             if args.spawn:
                 async with spawned_server() as base:
                     await smoke(
-                        base, cookie or "", turns=args.turns, timeout=args.timeout, table=args.table, token=token
+                        base,
+                        cookie or "",
+                        turns=args.turns,
+                        timeout=args.timeout,
+                        table=args.table,
+                        token=token,
+                        private=args.private,
                     )
             else:
                 await smoke(
-                    args.base, cookie or "", turns=args.turns, timeout=args.timeout, table=args.table, token=token
+                    args.base,
+                    cookie or "",
+                    turns=args.turns,
+                    timeout=args.timeout,
+                    table=args.table,
+                    token=token,
+                    private=args.private,
                 )
             print("smoke: OK", file=sys.stderr)
             return 0

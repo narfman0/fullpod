@@ -88,6 +88,7 @@ def summarize_game(game_dir: Path) -> dict | None:
     diverged = False
     resumes = 0
     cpu_seats: list[str] = []
+    visibility = "private"  # a record from before visibility existed was never readable by strangers
     with path.open(encoding="utf-8") as fh:
         for line in fh:
             try:
@@ -99,6 +100,8 @@ def summarize_game(game_dir: Path) -> dict | None:
             if t == "game.created" and created is None:  # a resume never re-creates; the first record is the one
                 created = data
                 started = ev.get("ts")
+                if data.get("visibility") in ("public", "private"):
+                    visibility = data["visibility"]
                 for p in data.get("players") or []:
                     seats[p] = {"seat": p, "label": (data.get("seat_labels") or {}).get(p, p), "deck": None}
             elif t == "seat.joined":
@@ -106,6 +109,9 @@ def summarize_game(game_dir: Path) -> dict | None:
                 seats.setdefault(seat, {"seat": seat, "label": seat, "deck": None})["deck"] = data.get("deck")
                 if data.get("cpu"):
                     cpu_seats.append(seat)
+            elif t == "game.visibility":
+                if data.get("visibility") in ("public", "private"):
+                    visibility = data["visibility"]
             elif t == "game.overlapped":
                 overlapped = True
             elif t == "game.resumed":
@@ -136,6 +142,7 @@ def summarize_game(game_dir: Path) -> dict | None:
         "ended": ended,
         "format": created.get("format"),
         "owner": created.get("owner"),
+        "visibility": visibility,
         "seats": list(seats.values()),
         "turns": turns,
         "finished": finished is not None,
@@ -170,18 +177,26 @@ def spend_by_game(rows: list[dict]) -> dict[str, float]:
     return out
 
 
+def is_participant(summary: dict, person: str) -> bool:
+    """Did this account create the game or sit at it? (A game recorded
+    before owners were stamped belongs to the owner account.)"""
+    return (summary.get("owner") or "owner") == person or person in (summary.get("seat_people") or {}).values()
+
+
 def list_games(
     data_dir: Path,
     limit: int = 20,
     live_ids: set[str] | None = None,
-    owner: str | None = None,
+    person: str | None = None,
     spend: dict[str, float] | None = None,
     engine_pin: str | None = None,
 ) -> list[dict]:
     """Newest first. `live_ids` marks games the server still holds in memory;
     an unfinished game that is not live is paused (resumable or read-only —
-    `resume` says which and why). `spend` (game_id -> USD, from the usage
-    ledger) adds a `usd` per row; `engine_pin` is the running engine's."""
+    `resume` says which and why). `person` keeps only the games that account
+    created or sat at (None = every game on the box). `spend` (game_id ->
+    USD, from the usage ledger) adds a `usd` per row; `engine_pin` is the
+    running engine's."""
     if not data_dir.exists():
         return []
     dirs = sorted((d for d in data_dir.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
@@ -190,7 +205,7 @@ def list_games(
         if len(out) >= limit:
             break
         s = summarize_game(d)
-        if s is None or (owner is not None and (s.get("owner") or "owner") != owner):
+        if s is None or (person is not None and not is_participant(s, person)):
             continue
         s["live"] = d.name in (live_ids or set()) and not s["finished"]
         s["resume"] = resume_state(s, s["live"], engine_pin)
