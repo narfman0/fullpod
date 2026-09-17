@@ -158,13 +158,15 @@ class DeckCardIn(Body):
 
 
 class DeckSave(Body):
-    """`POST /api/decks`, two shapes: `paste` imports a list (with `name`;
-    `deck_id` re-imports in place), otherwise the structured deck from the
-    builder (`name`, `commanders`, `mainboard`; `deck_id` to update)."""
+    """`POST /api/decks`, three shapes: `paste` imports a list (with `name`;
+    `deck_id` re-imports in place), `precon_id` clones a bundled precon into
+    your decks (with `name`), otherwise the structured deck from the builder
+    (`name`, `commanders`, `mainboard`; `deck_id` to update)."""
 
     deck_id: str | None = None
     name: str | None = None
     paste: str | None = None
+    precon_id: str | None = None
     commanders: list[str] = Field(default_factory=list)
     mainboard: list[DeckCardIn] = Field(default_factory=list)
 

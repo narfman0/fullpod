@@ -446,8 +446,9 @@ export interface paths {
         put?: never;
         /**
          * Save Deck
-         * @description Two shapes: `{paste, name?, deck_id?}` imports a list; otherwise a
-         *     structured `{name, commanders, mainboard, deck_id?}` from the builder.
+         * @description Three shapes: `{paste, name?, deck_id?}` imports a list; `{precon_id,
+         *     name?}` clones a bundled precon into your decks; otherwise a structured
+         *     `{name, commanders, mainboard, deck_id?}` from the builder.
          */
         post: operations["save_deck_api_decks_post"];
         delete?: never;
@@ -1738,9 +1739,10 @@ export interface components {
         };
         /**
          * DeckSave
-         * @description `POST /api/decks`, two shapes: `paste` imports a list (with `name`;
-         *     `deck_id` re-imports in place), otherwise the structured deck from the
-         *     builder (`name`, `commanders`, `mainboard`; `deck_id` to update).
+         * @description `POST /api/decks`, three shapes: `paste` imports a list (with `name`;
+         *     `deck_id` re-imports in place), `precon_id` clones a bundled precon into
+         *     your decks (with `name`), otherwise the structured deck from the builder
+         *     (`name`, `commanders`, `mainboard`; `deck_id` to update).
          */
         DeckSave: {
             /** Commanders */
@@ -1753,6 +1755,8 @@ export interface components {
             name?: string | null;
             /** Paste */
             paste?: string | null;
+            /** Precon Id */
+            precon_id?: string | null;
         };
         /**
          * DeckSummary

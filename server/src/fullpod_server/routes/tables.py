@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebS
 
 from fullpod_server import shapes as S
 from fullpod_server.auth import Identity
-from fullpod_server.decks import to_dck
+from fullpod_server.decks import commander_error, to_dck
 from fullpod_server.deps import (
     Ident,
     Svc,
@@ -67,6 +67,8 @@ def _resolve_seat_deck(svc: Services, deck: dict, ident: Identity) -> dict:
     kind = deck.get("kind") or ("deck" if deck.get("deck_id") else "precon" if deck.get("precon_id") else "random")
     if kind == "deck":
         d = own_deck(svc, str(deck["deck_id"]), ident)
+        if why := commander_error(d):
+            raise HTTPException(422, why)
         return {"kind": "deck", "deck_id": d.deck_id, "label": d.name}
     if kind == "precon":
         p = svc.precons.get(str(deck["precon_id"]), svc.cards.get)
@@ -84,6 +86,8 @@ def _dck_for_human(svc: Services, deck: dict | None) -> tuple[str | None, str | 
         d = svc.decks.get(deck["deck_id"])
         if d is None:
             raise HTTPException(404, "deck not found")
+        if why := commander_error(d):
+            raise HTTPException(422, why)
         return to_dck(d, svc.cards), d.name
     p = svc.precons.get(deck["precon_id"], svc.cards.get)
     if p is None:

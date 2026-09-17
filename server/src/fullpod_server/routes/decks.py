@@ -72,14 +72,23 @@ async def parse_deck_text(body: DeckParse, ident: Ident, svc: Svc) -> S.ParsedDe
 
 @router.post("/decks")
 async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
-    """Two shapes: `{paste, name?, deck_id?}` imports a list; otherwise a
-    structured `{name, commanders, mainboard, deck_id?}` from the builder."""
+    """Three shapes: `{paste, name?, deck_id?}` imports a list; `{precon_id,
+    name?}` clones a bundled precon into your decks; otherwise a structured
+    `{name, commanders, mainboard, deck_id?}` from the builder."""
     if body.deck_id:
         own_deck(svc, body.deck_id, ident)  # can't overwrite someone else's
     if body.paste is not None:
         deck = parse_decklist(body.paste, name=body.name or "Imported deck")
         if body.deck_id:
             deck.deck_id = body.deck_id  # re-import updates in place
+        await asyncio.to_thread(canonicalize, deck, svc.cards)
+        await asyncio.to_thread(_fill_printing_images, deck)
+    elif body.precon_id:
+        # Clone: the precon's list as your own deck, to adapt (docs/decks.md).
+        precon = svc.precons.get(body.precon_id, svc.cards.get)
+        if precon is None:
+            raise HTTPException(404, "precon not found")
+        deck = parse_decklist("\n".join(precon["cards"]), name=body.name or precon["name"])
         await asyncio.to_thread(canonicalize, deck, svc.cards)
         await asyncio.to_thread(_fill_printing_images, deck)
     else:

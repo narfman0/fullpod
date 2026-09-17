@@ -246,6 +246,8 @@ def validate(deck: Deck, index: CardIndex) -> dict:
         warnings.append(f"Not singleton: {', '.join(duplicates)}.")
     if unsupported:
         warnings.append(f"Not in the game engine yet (the deck won't load): {', '.join(unsupported)}.")
+    if not deck.commanders:
+        warnings.append("This deck has no commander — a Commander game needs one.")
     return {
         "ok": not unresolved,
         "card_count": total,
@@ -258,6 +260,16 @@ def validate(deck: Deck, index: CardIndex) -> dict:
         "warnings": warnings,
         "bracket": bracket,
     }
+
+
+def commander_error(deck: Deck) -> str | None:
+    """Why this deck can't sit at a Commander table, or None. Every game is
+    Commander (`xmage_game.py`), so a seat's deck needs a commander — a deck
+    without one starts with an empty command zone and the commander buried in
+    the library (the report behind `docs/decks.md`)."""
+    if not deck.commanders:
+        return "This deck has no commander — open it and mark one to play."
+    return None
 
 
 def canonical_name(name: str, index: CardIndex) -> str:

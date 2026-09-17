@@ -79,7 +79,7 @@ down-weighting is open); estimates are only recomputed by hand.
 
 ## Precons
 
-All 97 XMage commander precons (`MAGE_ROOT/data/decks/commander`) are
+All 98 bundled commander precons (`server/data/precons`) are
 listed with a commander. 22 files keep the commander in the mainboard
 instead of an `SB:` line and used to play with an empty command zone;
 `precons.py` resolves the face commander (curated table for the 22;
