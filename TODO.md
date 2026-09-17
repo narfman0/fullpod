@@ -133,32 +133,14 @@ write up (`docs/multi-agent.md`), then do the cheap parts:
 - Weigh against the cost: a solo dev most days; keep what a second agent
   would actually use.
 
-## Upstream: which of our engine changes could be PRs to magefree/mage
+## Upstream PRs to magefree/mage
 
-Asked 2026-09-17 (user). The fork carries five engine commits plus
-`Mage.Player.Seat` (`docs/engine-fork.md`); every one we can upstream is
-one fewer to rebase. Deliverable: a list in `docs/engine-fork.md` with,
-per change, upstreamable / fork-only / needs reshaping, and the first PR
-opened. First read, to be verified against upstream `master`:
-
-- **Likely upstreamable as is**: `BLOCKABLE_ATTACKERS` on the declare-
-  blockers select (which attackers each blocker may legally block — a
-  client wants it as much as we do); H2 open-with-retry and no lazy card
-  loads during the scan (robustness); `LinkedHashMap` where iteration
-  order leaked into shuffles (determinism — upstream has had seed bugs);
-  the DFC face keyed beside its main card in `getPlayableObjects`
-  (upstream's own GUI works around it; a fix at the source may be
-  welcome or may break their marking — ask first).
-- **Upstreamable with reshaping**: `GameOptions.gameSeed` (upstream has a
-  fixed `-Dxmage.game.seed`; a per-game seed is a small, arguable
-  improvement); `HumanPlayer` response window; `controllerId`/`shortId`
-  on `CardView` (short ids are our naming; `controllerId` alone is
-  generic).
-- **Fork-only**: `ShortIdRegistry`, the event-log and replay-feeder
-  collectors, `Mage.Player.Seat` (an embedding API upstream has no use
-  for — though a "headless game host" module might interest them; ask on
-  their Discord before writing a PR), the Java 21 / H2 2.4 build changes
-  (upstream targets Java 8 for the client).
+Investigated 2026-09-17; the sort is in `docs/engine-fork.md` "What could
+go upstream". Branch `upstream/blockable-attackers` on narfman0/mage is
+rebased on upstream `master`, builds against Java 8, and is ready to open
+— **not opened** (an outward-facing action; say so). Next in order: the
+six `LinkedHashMap` swaps, the HumanPlayer response-window race with a
+Java 8 test, then a conversation about a per-game seed.
 
 ## Command zone on the board — done 2026-09-17
 
