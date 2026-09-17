@@ -220,23 +220,96 @@ instead of the engine's internals. The server-side fixtures
 the same code; the regen recipe becomes `mvn test -pl Mage.Player.Seat`
 rather than a sequential make target that needs the whole pool up.
 
-## 7. Recommendation and phased path
+## 7. Where the code lives: `fullpod-engine`, a fork of upstream XMage
+
+Decided 2026-09-16 (user): a new project we own, not a second fork of
+mage-bench. mage-bench vendors XMage 1.4.61V1 as a tree snapshot; what our
+fork of it carries on the engine side is **5 patches, 796 lines across 12
+files** (seed on the game; the resume replay feeder and `replayFrom`;
+legal-blocker hints; seat by config order) — everything else we use from
+it is client-side and is exactly what goes away. So:
+
+- `narfman0/fullpod-engine` is a **git fork of `magefree/mage`**. One
+  branch, `fullpod`: the upstream release tag, then the engine patches,
+  then our module directory (which upstream doesn't have, so it never
+  conflicts), then the harness. x ≈ 5 engine patches today; the goal is
+  to shrink x by upstreaming the generic ones (seed-on-game, blocker
+  hints) — the replay feeder is ours forever.
+- **Pin release tags, not `master`.** Upstream tags every release
+  (`xmage_1.4.60V3`, `xmage_1.4.61V1` is current); the tag is what the
+  public server runs. `master` gets daily card churn.
+- **Refresh = rebase.** `git rebase --onto xmage_1.4.62V1 xmage_1.4.61V1
+  fullpod`, fix conflicts (only the engine patches can conflict; cost is
+  proportional to x), rebuild, goldens, force-push.
+- **Tag every pin** (`pin/2026-09-17`) before rebasing: a rebase orphans
+  the old `fullpod` commits, so `engine/fullpod-engine.pin` would point
+  at a SHA GitHub may GC. The CI check becomes "the pin is a tag on the
+  fork". Any old product commit still builds.
+- **Clone size** is upstream's history (mage-bench's checkout is already
+  a 2.2 GiB pack). CI and the Docker build clone `--filter=blob:none
+  --depth 1` at the pin; developers who refresh need full history once.
+- **No product code in it** — only what the engine needs to be
+  embeddable. The socket protocol and the pilot live in `fullpod`. The
+  pilot loop (`magebench.pilot`, 3.3 k lines of Python we already patch)
+  moves into `fullpod_server`, which removes the second venv and the last
+  runtime dependency on mage-bench.
+
+## 8. Spike result (step 1, done 2026-09-16)
+
+Branch `spike/seat` on the mage-bench fork, module `Mage.Player.Seat`,
+one JUnit test (`SeatSpikeTest`): a `TwoPlayerDuel` in one JVM, a
+`HumanPlayer` seat whose `PlayerQueryEvent`s are answered by an
+in-process listener (GameController's role, minus the network) against
+`ComputerPlayer7`, to turn 3. Run from the module dir with
+`mvn -o test` against the installed jars; no root-reactor change.
+
+What it needed beyond the test base's recipe: `game.setGameOptions(new
+GameOptions())`, and a `Match` with both players added
+(`ComputerPlayer7`'s simulation copies `MatchPlayer`; the server gets it
+from the table). No `mage.server` class is loaded at all.
+
+Measured (warm disk, JDK 25):
+
+| | |
+|---|---|
+| card scan (32,122 classes into the copied H2 DB) | 3.5 s warm, 12.9 s first run in a fresh JVM |
+| game start → first decision to the seat | **8–12 ms** |
+| three turns, 10 decisions, CPU seat thinking | **286 ms** |
+| JVM at game end | heap 263 MB, **RSS 855 MB** |
+| whole `mvn test` including compile | 6.6 s |
+
+What the listener saw, from the event's own objects: `PICK_TARGET`
+"Select a starting player" (2 targets, required); `ASK` "Mulligan down
+to 6 cards?" with `UI.left.btn.text` / `UI.right.btn.text` in the
+options — the labels we had to add to the bridge as `yes_text`/`no_text`
+are simply there; `SELECT` at each priority window with a `GameView`
+rendered from `game.getState()` at that instant (hand 7, battlefield 0,
+life 20 …). `game.end()` from the answer thread ended the game cleanly
+while the game thread was parked in `waitForResponse`.
+
+So the spike says yes on every question it was asked: the engine runs
+without the server's remoting; the `HumanPlayer`-reuse variant works
+(its smart-stop logic ran — "skips Draw step", "skip attack" — with no
+code of ours); the game thread blocks and resumes on `setResponse*`;
+views render in-process. The 855 MB is one JVM holding the whole card
+corpus, against 2.2 GB idle today; per game it is the ~100 MB the
+server JVM's delta already showed.
+
+## 9. Recommendation and phased path
 
 Do **A**, in a way that keeps `main` playable at every step. Do not do B
 yet; C never on current evidence.
 
-1. **Spike (1–2 days, no product change).** In the fork, a JUnit test that
-   creates a two-seat game with `GameFactory`, one `ComputerPlayer7` and one
-   `SeatPlayer` whose answers are hard-coded, runs to turn 3, and prints
-   the projection JSON for each decision. Proves: engine runs without the
-   server's remoting, our `Player` gets every question with its full
-   information, the game thread blocks and resumes correctly. This is
-   the one thing that could still say "no".
-2. **`Mage.Player.Seat` module + socket host.** Lift
-   `BridgePublishedQueryBuilder`'s projection into it, add the local
-   newline-JSON socket, `create_game`/`end_game`, board views and log
-   events. Ship it as a jar the fork builds; `xmage_launch.py` learns to
-   launch it beside the existing pool.
+1. **Spike** — done, §8. The `HumanPlayer`-reuse variant holds, so the
+   module is a listener plus answer plumbing, not a `Player`.
+2. **`fullpod-engine` repo (§7) + the module + socket host.** Fork
+   upstream at `xmage_1.4.61V1`, apply the 5 patches, add the module:
+   the listener rendering each of the 15 query kinds into the decision
+   JSON `bridge_protocol.py` already reads (projection lifted from
+   `BridgePublishedQueryBuilder` where it helps), the local newline-JSON
+   socket, `create_game`/`end_game`, board views from `GameView`, log
+   from the `TableEvent` listener. Build one jar; `xmage_launch.py` learns
+   to launch it beside the existing pool.
 3. **Server switch behind a flag.** `FULLPOD_ENGINE=seat` makes
    `xmage_game.py` create games through the socket instead of the
    observer/bridges; the pilot is fed from the same decision JSON (its

@@ -177,13 +177,20 @@ methods on `Player`; `Mage.Tests` already runs whole games in one JVM
 through a scripted one. Rust and a port are recorded there as not-now /
 not-on-current-evidence.
 
-- [ ] **Spike** (fork, JUnit, no product change): a two-seat game via
-      `GameFactory` with one `ComputerPlayer7` and a `SeatPlayer` whose
-      answers are hard-coded, to turn 3, printing the projection JSON per
-      decision. The one step that can still say no.
-- [ ] `Mage.Player.Seat` module: lift `BridgePublishedQueryBuilder`'s
-      projection into a `PlayerImpl` subclass; local newline-JSON socket
-      with `create_game`/`end_game`, decisions, answers, board views, log.
+- [x] **Spike** (2026-09-16, `spike/seat` on the mage-bench fork,
+      `docs/rearch.md` §8): a game in one JVM, `HumanPlayer` answered by an
+      in-process listener vs `ComputerPlayer7`, to turn 3 — 8 ms to the
+      first decision, 286 ms for three turns, 855 MB RSS for the JVM.
+- [ ] `narfman0/fullpod-engine`: fork `magefree/mage` at `xmage_1.4.61V1`,
+      apply the 5 engine patches from the mage-bench fork, tag the pin;
+      CI clones `--filter=blob:none --depth 1` (`docs/rearch.md` §7).
+- [ ] The module in it: the `PlayerQueryEvent` listener rendering all 15
+      query kinds into today's decision JSON, answers via `setResponse*`,
+      local newline-JSON socket with `create_game`/`end_game`, board views
+      from `GameView`, log from `TableEvent`; JUnit harness with scripted
+      seats.
+- [ ] Move the pilot loop (`magebench.pilot`) into `fullpod_server`; drop
+      the second venv.
 - [ ] `FULLPOD_ENGINE=seat` in `xmage_game.py`: same decision JSON so
       `bridge_protocol.py` and the pilot are unchanged; run smoke/pod and
       Playwright on both paths; goldens diff the decision streams.
