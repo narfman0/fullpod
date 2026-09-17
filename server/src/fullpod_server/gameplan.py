@@ -9,7 +9,7 @@ Cache: ~/.fullpod/gameplans/<hash>.json, keyed by the sorted decklist and
 GAMEPLAN_VERSION (bump when the prompt or structure changes).
 
 CLI (pre-generate, e.g. for precons):
-  uv run python -m fullpod_server.gameplan spike/mage-bench/data/decks/commander/*.json
+  uv run python -m fullpod_server.gameplan data/precons/*.json
 """
 
 from __future__ import annotations
@@ -210,7 +210,7 @@ def main(argv: list[str]) -> int:
     from fullpod_server.features import anthropic_api_key
 
     api_key = anthropic_api_key()
-    assert api_key, "ANTHROPIC_API_KEY required (env or engine/mage-bench/.env)"
+    assert api_key, "ANTHROPIC_API_KEY required (env or .env at the repo root)"
     index = CardIndex()
     index.build()
     for arg in argv:

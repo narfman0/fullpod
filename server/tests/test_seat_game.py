@@ -7,8 +7,7 @@ import json
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.seat_engine import SeatClient
-from fullpod_server.seat_game import SeatGame
-from fullpod_server.xmage_game import HumanSeat
+from fullpod_server.xmage_game import HumanSeat, XMageGame
 
 
 class FakeClient:
@@ -26,7 +25,7 @@ class FakeClient:
 
 def _game(tmp_path, client):
     stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
-    game = SeatGame(stream, DecisionRouter(stream=stream), tmp_path, server_host="h", server_port=1)
+    game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
     game.client = client
     game._display = {"You-1": "You"}
     return game, stream

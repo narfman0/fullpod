@@ -1,11 +1,11 @@
-"""The seat engine: one JVM hosting games in-process (docs/rearch.md §9).
+"""The engine: one JVM hosting games in-process (docs/rearch.md).
 
-`FULLPOD_ENGINE=seat` replaces the shared XMage server + observer + bridge
-JVMs with a single `mage.player.seat.SeatHost` from our own engine fork
-(engine/mage, github.com/narfman0/mage:fullpod). The product talks to it over
-a loopback socket in newline-delimited JSON: create_game, next_decision,
-choose_action, state, rollback, concede, set, end_game. Decisions arrive in
-the same JSON the bridge published, so bridge_protocol.py is unchanged.
+`mage.player.seat.SeatHost` from our own XMage fork (engine/mage,
+github.com/narfman0/mage:fullpod, pinned by engine/mage.pin). The product
+talks to it over a loopback socket in newline-delimited JSON: create_game,
+next_decision, choose_action, state, rollback, concede, set, end_game.
+Decisions arrive in the JSON mage-bench's bridge used to publish, which
+bridge_protocol.py translates for the client.
 """
 
 from __future__ import annotations
@@ -22,13 +22,13 @@ import time
 from pathlib import Path
 
 from fullpod_server.oplog import log_event
-from fullpod_server.paths import data_path, repo_root
+from fullpod_server.paths import data_path, mage_root, repo_root
 
 logger = logging.getLogger(__name__)
 
-SEAT_ROOT = Path(os.environ.get("FULLPOD_SEAT_ROOT", str(repo_root() / "engine" / "mage")))
-# The fork builds into its own Maven repo so it never clobbers the mage-bench
-# build the bridge engine runs on (same org.mage:*:1.4.61 coordinates).
+SEAT_ROOT = mage_root()
+# The fork builds into its own Maven repo (`make engine`), apart from any
+# other XMage build on the box with the same org.mage:*:1.4.61 coordinates.
 SEAT_M2 = Path(os.environ.get("FULLPOD_SEAT_M2", "~/.m2-fullpod-engine/repository")).expanduser()
 HEAP_SEAT = os.environ.get("FULLPOD_JVM_HEAP_SEAT", "2048m")
 SEAT_MODULE = "Mage.Player.Seat"
@@ -36,12 +36,7 @@ MAIN_CLASS = "mage.player.seat.SeatHost"
 JVM_OPENS = "--add-opens=java.base/java.io=ALL-UNNAMED"
 
 
-def engine_kind() -> str:
-    """`bridge` (mage-bench: server + observer + bridge JVMs) or `seat` (one JVM)."""
-    return os.environ.get("FULLPOD_ENGINE", "bridge")
-
-
-def seat_version() -> str:
+def engine_version() -> str:
     """The XMage version the fork is based on (its root pom)."""
     pom = SEAT_ROOT / "pom.xml"
     if pom.exists():
@@ -51,8 +46,10 @@ def seat_version() -> str:
     return "unknown"
 
 
-def seat_pin() -> str:
-    """The fork commit the seat engine was built from (engine/mage.pin, else the checkout's HEAD)."""
+def engine_pin() -> str:
+    """The fork commit the engine was built from (engine/mage.pin — shipped next
+    to the checkout in the image — else the checkout's HEAD). Recorded on every
+    game: a resume needs the same engine."""
     pin = SEAT_ROOT.parent / "mage.pin"
     if pin.exists():
         return pin.read_text().strip()
@@ -93,7 +90,7 @@ def seat_classpath() -> str:
     Maven (against SEAT_M2), or shipped as target/classpath.txt in the image."""
     cache_dir = data_path("classpath")
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"seat-{seat_pin()[:12]}.deps.txt"
+    cache_file = cache_dir / f"seat-{engine_pin()[:12]}.deps.txt"
     module_dir = SEAT_ROOT / SEAT_MODULE
     shipped = module_dir / "target" / "classpath.txt"
     if not cache_file.exists() and shipped.exists():
@@ -132,8 +129,6 @@ class SeatEngine:
     Same surface as XMageServer where the app looks: running / exited /
     starting / info() / start() / stop(); `pool` is None (seating is a call)."""
 
-    kind = "seat"
-
     def __init__(self, data_dir: Path):
         self.data_dir = data_dir
         self.host = "127.0.0.1"
@@ -160,7 +155,6 @@ class SeatEngine:
 
     def info(self) -> dict:
         return {
-            "kind": self.kind,
             "running": self.running,
             "starting": self.starting,
             "pid": self._proc.pid if self._proc is not None else None,
@@ -171,7 +165,7 @@ class SeatEngine:
             "restarts": self.restarts,
             "heap": {"seat": HEAP_SEAT},
             "pool": None,
-            "pin": seat_pin(),
+            "pin": engine_pin(),
         }
 
     async def start(self) -> None:
@@ -196,7 +190,7 @@ class SeatEngine:
         self.port = 0
         cmd = ["java", JVM_OPENS, f"-Xmx{HEAP_SEAT}", "-cp", seat_classpath(), MAIN_CLASS, "--port", "0"]
         self._log = (self.data_dir / "seat-host.log").open("ab")
-        logger.info("Starting the seat engine (%s)", seat_pin()[:12])
+        logger.info("Starting the seat engine (%s)", engine_pin()[:12])
         self._proc = await asyncio.create_subprocess_exec(
             *cmd,
             cwd=str(cwd),

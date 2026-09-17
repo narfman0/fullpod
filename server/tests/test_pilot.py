@@ -6,8 +6,7 @@ import json
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.pilot import LLMPilot, legal, render_question, render_situation, routine, safe_default
-from fullpod_server.seat_game import SeatGame
-from fullpod_server.xmage_game import AISeat
+from fullpod_server.xmage_game import AISeat, XMageGame
 
 PRIORITY = {
     "action_pending": True,
@@ -87,7 +86,7 @@ def test_question_and_legality():
 
 async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):
     stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
-    game = SeatGame(stream, DecisionRouter(stream=stream), tmp_path, server_host="h", server_port=1)
+    game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
     game._display = {"You-x": "Jon"}
     seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "d", "cards": []}, dck=tmp_path / "d.dck", label="Rival")
     pilot = LLMPilot(game, seat, "rules", "key")

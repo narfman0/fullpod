@@ -29,5 +29,5 @@ def repo_root() -> Path:
 
 
 def mage_root() -> Path:
-    """The mage-bench checkout (`FULLPOD_MAGE_ROOT`, else engine/mage-bench in the repo)."""
-    return Path(os.environ.get("FULLPOD_MAGE_ROOT", str(repo_root() / "engine" / "mage-bench")))
+    """The engine checkout: our XMage fork (`FULLPOD_MAGE_ROOT`, else engine/mage in the repo)."""
+    return Path(os.environ.get("FULLPOD_MAGE_ROOT", str(repo_root() / "engine" / "mage")))

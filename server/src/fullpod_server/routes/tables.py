@@ -40,9 +40,6 @@ def _table_or_404(svc: Services, code: str) -> dict:
 
 
 def _view(t: dict, ident: Identity, svc: Services | None = None) -> JSONResponse:
-    if svc is not None:
-        # Every human seat at the table will need a bridge at the start.
-        svc.reserve_bridges(sum(1 for s in t["seats"] if s["kind"] == "human"))
     return JSONResponse(public_view(t, person(ident)))
 
 

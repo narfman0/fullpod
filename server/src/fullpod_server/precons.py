@@ -1,4 +1,4 @@
-"""The bundled precon decks (spike/mage-bench/data/decks/commander/*.json),
+"""The bundled precon decks (server/data/precons/*.json, from mage-bench, MIT),
 listed for the lobby so anyone can pick a specific one — as the opponent's
 deck or as their own — instead of only getting a random one."""
 
@@ -8,9 +8,7 @@ import json
 import re
 from pathlib import Path
 
-from fullpod_server.xmage_launch import MAGE_ROOT
-
-PRECON_DIR = MAGE_ROOT / "data" / "decks" / "commander"
+PRECON_DIR = Path(__file__).resolve().parents[2] / "data" / "precons"
 _LINE = re.compile(r"^(?:SB:\s*)?\d+\s+(?:\[[^\]]*\]\s*)?(.+?)\s*$")
 _LINE_SET = re.compile(r"^(?:SB:\s*)?(\d+)\s+\[([^\]:]+):([^\]]+)\]\s*(.+?)\s*$")
 _SUFFIX_COLORS = re.compile(r"\(([WUBRGC]{1,5})\)\s*$")

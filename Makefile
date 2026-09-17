@@ -5,7 +5,7 @@ export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: setup web server dev test lint fmt check smoke engine data image image-run deploy deploy-prod
 
-engine:           ## clone our mage-bench fork @ engine/mage-bench.pin, uv sync, mvn build
+engine:           ## clone our XMage fork @ engine/mage.pin and build the seat host
 	engine/setup-engine.sh
 
 setup:            ## deps for server + web (engine build is separate, see README)
@@ -44,9 +44,9 @@ smoke:
 # Pre-generate AI gameplans for all precons (one Haiku call per deck, cached
 # in ~/.fullpod/gameplans; a game generates its own on a cache miss anyway).
 gameplans:
-	cd server && uv run python -m fullpod_server.gameplan ../engine/mage-bench/data/decks/commander/*.json
+	cd server && uv run python -m fullpod_server.gameplan data/precons/*.json
 
-# Needs a built engine/mage-bench (README step 1) and FULLPOD_OWNER_EMAIL (your
+# Needs a built engine (README step 1) and FULLPOD_OWNER_EMAIL (your
 # account; the first sign-in link is printed in the log). ANTHROPIC_API_KEY
 # turns LLM opponents on; without it every opponent is XMage's free AI.
 server: web

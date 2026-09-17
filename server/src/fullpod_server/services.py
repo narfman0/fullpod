@@ -60,12 +60,6 @@ class Services:
     def maintenance(self) -> bool:
         return self.flags.enabled("maintenance")
 
-    def reserve_bridges(self, humans: int) -> None:
-        """Warm one human bridge per seat a forming table has (best effort)."""
-        pool = getattr(self.registry.xmage_server, "pool", None)
-        if pool is not None and hasattr(pool, "reserve_bridges"):
-            pool.reserve_bridges(humans)
-
     def engine_state(self) -> str:
         server = self.registry.xmage_server
         if not self.engine:
@@ -74,8 +68,7 @@ class Services:
             return "warming"  # the lifespan is booting it in the background
         if server is None or not getattr(server, "running", False):
             return "down"
-        pool = getattr(server, "pool", None)
-        return "ready" if pool is None or pool.ready else "warming"
+        return "ready"
 
     def status(self) -> dict:
         """`/api/status`: features, engine state, load, and what is deployed."""

@@ -4,9 +4,9 @@
 # `./deploy.sh prod` (fly.toml → fullpod). Steps, in order:
 #   1. preflight: flyctl logged in, engine pin present, warn on a dirty tree
 #   2. fly deploy -c <config> --remote-only --ha=false
-#      (the Dockerfile reads engine/mage-bench.pin from the build context)
+#      (the Dockerfile reads engine/mage.pin from the build context)
 #   3. fly status, then poll https://<app>.fly.dev/healthz until 200
-#      (cold wake ≈ 5 s, engine + warm pool ready ≈ 60 s; grace is 180 s)
+#      (cold wake ≈ 5 s, engine ready ≈ 30 s; grace is 180 s)
 # Flags: -y skips the dirty-tree prompt, --logs tails `fly logs` afterwards,
 #   --refresh-cards re-downloads the Scryfall oracle bulk (it is a cached stage
 #   of its own, so it is otherwise reused across deploys; docs/deploy-fly.md §5c).
@@ -48,7 +48,7 @@ if [ -z "${FLY_API_TOKEN:-}" ] && ! "$fly" auth whoami >/dev/null 2>&1; then
   echo "flyctl is not logged in — run: fly auth login   (interactive, then re-run this)" >&2
   exit 1
 fi
-pin=$(cat engine/mage-bench.pin)
+pin=$(cat engine/mage.pin)
 if [ -n "$(git status --porcelain)" ]; then
   echo "working tree is dirty; the build context is what's on disk, not HEAD:"
   git status --short | head -20
@@ -74,7 +74,7 @@ build_args+=(--build-arg "GIT_SHA=$sha")
 # 3. wait for healthy
 "$fly" status -c "$cfg"
 url="https://$app.fly.dev"
-echo "==> waiting for $url/healthz (engine boot ≈ 60 s on Fly)…"
+echo "==> waiting for $url/healthz (engine boot ≈ 30 s on Fly)…"
 deadline=$((SECONDS + 300))
 until code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$url/healthz") && [ "$code" = 200 ]; do
   if [ $SECONDS -ge $deadline ]; then

@@ -36,16 +36,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The Dockerfile clones the fork at engine/mage-bench.pin, so a pin that
+      # The Dockerfile clones the fork at engine/mage.pin, so a pin that
       # was never pushed builds the wrong engine (or nothing). Fail before the
       # builder spends ten minutes on it.
       - name: Engine pin is on the fork
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pin=$(cat engine/mage-bench.pin)
-          status=$(gh api "repos/narfman0/mage-bench/compare/fullpod...$pin" --jq .status) || {
-            echo "::error::engine pin $pin is not a commit on narfman0/mage-bench — push the fork (git push fork fullpod)"
+          pin=$(cat engine/mage.pin)
+          status=$(gh api "repos/narfman0/mage/compare/fullpod...$pin" --jq .status) || {
+            echo "::error::engine pin $pin is not a commit on narfman0/mage — push the fork (git -C engine/mage push origin fullpod)"
             exit 1
           }
           case "$status" in

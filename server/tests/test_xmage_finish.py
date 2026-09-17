@@ -1,7 +1,6 @@
 """game.finished must reach the stream when the engine ends the game (regression:
 a won game looked like a hang because the tail was cancelled before game_end)."""
 
-import asyncio
 import json
 
 import pytest
@@ -13,7 +12,7 @@ from fullpod_server.xmage_game import XMageGame
 
 def _game(tmp_path):
     stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
-    game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path, server_host="h", server_port=1)
+    game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
     game._display = {"You-1": "You", "AI-1": "Haiku Rival"}
     return game, stream
 
@@ -42,15 +41,15 @@ async def test_drain_forwards_game_end_with_display_names(tmp_path):
     assert len([e for e in events if e["type"] == "game.finished"]) == 1
 
 
-async def test_bridge_fallback_when_engine_never_wrote_game_end(tmp_path):
+async def test_host_fallback_when_engine_never_wrote_game_end(tmp_path):
     game, _ = _game(tmp_path)
-    await game._emit_finished_from_bridge({"game_over": True, "winner": "You-1"})
+    await game._emit_finished_from_host({"game_over": True, "winner": "You-1"})
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
-    assert events[-1]["type"] == "game.finished" and events[-1]["data"] == {"result": "Winner: You", "source": "bridge"}
+    assert events[-1]["type"] == "game.finished" and events[-1]["data"] == {"result": "Winner: You", "source": "host"}
     game2, _ = _game(tmp_path / "b")
     (tmp_path / "b").mkdir()
     game2.stream = EventStream(jsonl_path=tmp_path / "b" / "events.jsonl")
-    await game2._emit_finished_from_bridge({"game_over": True, "player_dead": True})
+    await game2._emit_finished_from_host({"game_over": True, "player_dead": True})
     events = [json.loads(line) for line in (tmp_path / "b" / "events.jsonl").read_text().splitlines()]
     assert events[-1]["data"]["result"] == "You lost"
 
@@ -103,32 +102,13 @@ async def test_event_stream_rewrite_hook():
     assert e.data == {"text": "hi", "seen": "engine.message"}
 
 
-async def test_await_join_fails_fast_on_card_not_found(tmp_path):
-    import asyncio
-
-    from fullpod_server.xmage_game import XMageGame
-
-    log = tmp_path / "bridge.log"
-    log.write_text("mage.MageException: Card not found - Cubwarden - IKO - 7 in deck Rinseri.\n")
-
-    async def never():
-        await asyncio.sleep(60)
-        return {"joined": True}
-
-    task = asyncio.create_task(never())
-    with pytest.raises(RuntimeError, match=r"doesn't have Cubwarden \(IKO 7\)"):
-        await XMageGame._await_join(XMageGame.__new__(XMageGame), task, log)
-    with pytest.raises(asyncio.CancelledError):
-        await task  # the join was cancelled, not left running
-
-
 # ---- continuous boards: the bridge state log → board.state ----
 
 
 def _seat(tmp_path, name="human-bridge-state.jsonl"):
     from fullpod_server.xmage_game import HumanSeat
 
-    return HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You", state_path=tmp_path / name)
+    return HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
 
 
 @pytest.mark.asyncio
@@ -147,42 +127,3 @@ async def test_emit_board_gates_on_content_not_game_seq(tmp_path):
     boards = [e for e in stream.snapshot(0) if e.type == "board.state"]
     assert [e.data["board"][0]["battlefield"][0]["tapped"] for e in boards] == [False, True]
     assert all(e.seat == "You" for e in boards)
-
-
-@pytest.mark.asyncio
-async def test_state_log_tail_coalesces_a_burst_and_keeps_every_move(tmp_path):
-    game, stream = _game(tmp_path)
-    h = _seat(tmp_path)
-    assert h.state_path is not None
-    line = lambda seq, bf, moves: json.dumps(  # noqa: E731
-        {
-            "type": "board",
-            "game_seq": seq,
-            "players": [{"name": "You-1", "life": 40, "battlefield": bf}],
-            "stack": [],
-            "combat": [],
-            "moves": moves,
-        }
-    )
-    plain = {"id": "p1", "name": "Forest", "rules": ["({T}: Add {G}.)"]}
-    modded = {"id": "p2", "name": "Dryad Arbor", "modified": True, "rules": ["Hexproof"]}
-    h.state_path.write_text(
-        line(1, [plain], [{"id": "p1", "name": "Forest", "from": "hand", "to": "battlefield"}])
-        + "\n"
-        + line(2, [plain, modded], [{"id": "p2", "name": "Dryad Arbor", "from": None, "to": "battlefield"}])
-        + "\n"
-    )
-    task = asyncio.create_task(game._tail_bridge_state(h))
-    await asyncio.sleep(0.05)
-    task.cancel()
-    boards = [e for e in stream.snapshot(0) if e.type == "board.state"]
-    # One board for the burst, carrying both moves, newest state.
-    assert len(boards) == 1
-    data = boards[0].data
-    assert data["game_seq"] == 2
-    assert [m["id"] for m in data["moves"]] == ["p1", "p2"]
-    cards = data["board"][0]["battlefield"]
-    # Rules dropped where the card is unmodified (the client has the printed
-    # text), kept where the engine says the text differs.
-    assert "rules" not in cards[0] and cards[1]["rules"] == ["Hexproof"]
-    assert "stack" not in data and "combat" not in data  # empty ones aren't sent

@@ -204,13 +204,10 @@ def test_healthz_is_liveness_not_engine_readiness(tmp_path, monkeypatch):
     client = TestClient(app)  # no lifespan → no JVM; the fake server below stands in
     reg = app.state.registry
 
-    class _Pool:
-        def __init__(self, ready):
-            self.ready = ready
-
     class _Server:
+        # `ready=False` is a boot still in progress (the engine's `starting`).
         def __init__(self, running, ready):
-            self.running, self.pool = running, _Pool(ready)
+            self.running, self.starting = running, not ready
 
     try:
         reg.xmage_server = _Server(running=True, ready=False)
@@ -475,7 +472,7 @@ def test_pause_parks_a_resumable_game_and_leaves_one_that_is_not(tmp_path, monke
 def test_pause_parks_when_the_record_is_resumable(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
-    monkeypatch.setattr("fullpod_server.xmage_launch.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.seat_engine.engine_pin", lambda: "abc")
     d = _paused_game(tmp_path, "park1", decisions=2)
     app = make_app()
     with TestClient(app) as client:

@@ -208,8 +208,6 @@ class GameRegistry:
                 stream,
                 router,
                 game_dir,
-                server_host=self.xmage_server.host,  # type: ignore[attr-defined]
-                server_port=self.xmage_server.port,  # type: ignore[attr-defined]
                 human_deck_dck=human_deck_dck,
                 human_deck_name=human_deck_name,
                 card_index=self.cards,
@@ -250,17 +248,12 @@ class GameRegistry:
         return game
 
     def _driver_class(self):
-        """Which engine driver a real game gets: `SeatGame` on the seat engine
-        (one JVM, docs/rearch.md), else `XMageGame` on the bridge engine."""
-        assert self.xmage_server is not None, "shared XMage server not started"
-        assert self.xmage_server.running, "shared XMage server is not running"  # type: ignore[attr-defined]
-        if getattr(self.xmage_server, "kind", "bridge") == "seat":
-            from fullpod_server.seat_game import SeatGame
-
-            return SeatGame, {"engine": self.xmage_server}
+        """The engine driver a real game gets: XMageGame on the app's seat engine."""
+        assert self.xmage_server is not None, "the engine was not started"
+        assert self.xmage_server.running, "the engine is not running"  # type: ignore[attr-defined]
         from fullpod_server.xmage_game import XMageGame
 
-        return XMageGame, {"pool": getattr(self.xmage_server, "pool", None)}
+        return XMageGame, {"engine": self.xmage_server}
 
     def running(self) -> list[Game]:
         return [g for g in self.games.values() if g.running]
@@ -346,8 +339,6 @@ class GameRegistry:
                 stream,
                 router,
                 game_dir,
-                server_host=self.xmage_server.host,  # type: ignore[attr-defined]
-                server_port=self.xmage_server.port,  # type: ignore[attr-defined]
                 human_deck_dck=human_deck.read_text() if human_deck else None,
                 human_deck_name=(joined.get("You") or {}).get("deck"),
                 card_index=self.cards,
@@ -404,10 +395,8 @@ class GameRegistry:
         aborted instead (ended), because "paused forever" would be a lie.
         Returns {"parked": bool, "why": text}."""
         from fullpod_server.history import resume_state, summarize_game
-        from fullpod_server.xmage_launch import engine_pin as bridge_pin
+        from fullpod_server.seat_engine import engine_pin
 
-        # The running engine's pin (the app sets it for the seat engine).
-        engine_pin = getattr(self, "engine_pin", None) or bridge_pin
         game = self.games.get(game_id)
         if game is None:
             return {"parked": False, "why": "unknown game"}

@@ -4,7 +4,7 @@ tests can flip them with monkeypatch.
 LLM opponents are on exactly when an Anthropic key is configured — there is
 no separate switch. `ANTHROPIC_API_KEY` in the environment wins (set it to
 "" to force LLM features off even on a dev box); otherwise the dev
-convenience file `engine/mage-bench/.env` is consulted. Without a key every
+convenience file `.env` at the repo root is consulted. Without a key every
 opponent seat is XMage's built-in AI, deck generation is disabled, no warm
 AI bridges are spawned and there are no budget checks. The client learns
 this from GET /api/status and hides the LLM controls.
@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from fullpod_server.paths import mage_root
+from fullpod_server.paths import repo_root
 
 
 def dotenv_values(path: Path) -> dict[str, str]:
@@ -36,7 +36,7 @@ def anthropic_api_key() -> str:
     key = os.environ.get("ANTHROPIC_API_KEY")
     if key is not None:
         return key.strip()
-    return dotenv_values(mage_root() / ".env").get("ANTHROPIC_API_KEY", "").strip()
+    return dotenv_values(repo_root() / ".env").get("ANTHROPIC_API_KEY", "").strip()
 
 
 def llm_enabled() -> bool:

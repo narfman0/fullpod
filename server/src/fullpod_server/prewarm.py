@@ -1,30 +1,28 @@
-"""Boot the shared XMage engine once and stop it, so its H2 card database is
-generated (Mage.Server/db/). Used at image build time: a cold container
-would otherwise spend ~a minute importing 30k cards on every start.
+"""Build the engine's H2 card database once (image build time): a cold
+container would otherwise spend ~15 s importing 30k cards on its first start.
+The DB lands in Mage.Player.Seat/db inside the checkout; the engine copies it
+into FULLPOD_HOME/engine/seat/db on first boot.
 
-    FULLPOD_HOME=/tmp/seedhome python -m fullpod_server.prewarm
+    python -m fullpod_server.prewarm
 """
 
 from __future__ import annotations
 
-import asyncio
-import logging
+import subprocess
 import sys
 
-from fullpod_server.paths import data_path
-from fullpod_server.xmage_launch import MAGE_ROOT, XMageServer
+from fullpod_server.seat_engine import HEAP_SEAT, JVM_OPENS, MAIN_CLASS, SEAT_MODULE, SEAT_ROOT, seat_classpath
 
 
-async def main() -> int:
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
-    server = XMageServer(data_dir=data_path("engine"), pool=False)
-    await server.start()
-    await server.stop()
-    db = MAGE_ROOT / "Mage.Server" / "db" / "cards.h2.mv.db"
+def main() -> int:
+    module_dir = SEAT_ROOT / SEAT_MODULE
+    cmd = ["java", JVM_OPENS, f"-Xmx{HEAP_SEAT}", "-cp", seat_classpath(), MAIN_CLASS, "--scan-only"]
+    result = subprocess.run(cmd, cwd=module_dir, check=False)
+    db = module_dir / "db" / "cards.h2.mv.db"
     size = db.stat().st_size if db.exists() else 0
-    print(f"card db: {db} ({size / 1e6:.1f} MB)")
-    return 0 if size > 10_000_000 else 1
+    print(f"card db: {db} ({size / 1e6:.1f} MB)", file=sys.stderr)
+    return 0 if result.returncode == 0 and size > 10_000_000 else 1
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    sys.exit(main())
