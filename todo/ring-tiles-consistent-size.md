@@ -23,6 +23,12 @@ tile's height should also hold still across turns (a minimum height
 even when a board is empty), so seats don't jump when the first
 permanent lands.
 
+While `miniLimit` is being rewritten: a zone move whose destination
+thumb is cut by the "+N" lands on the tile today (`docs/board-ui.md`
+"Known gaps"); with the cap now a function of the tile, decide the motion
+target for a hidden card — the "+N" marker is the obvious one — and
+close that line of the gap.
+
 Check at 390 (three across, the compact container query in `board.css`
 "Compact ring tiles"), 844×390 (edge columns) and 1440 px with 1, 2 and
 3 opponents and card size 1–3 (the minis scale with `--card-scale`, so

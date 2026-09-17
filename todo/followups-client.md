@@ -9,10 +9,6 @@
   Shift+Enter (pass until the opponent acts / pass the turn) need a
   server-side "until end of turn" stop rule; a held-Ctrl temporary full
   control would need stops sent on keydown/keyup.
-- Landscape phones: the ring is already on the left/right edges, but the
-  default card scale there is 2 (the ≥ 761 px default), so my board's
-  cards overflow behind its zone strip (`docs/board-ui.md` "Known gaps");
-  a landscape-aware default scale is the fix.
 - Ability picker as a tap-menu on the card.
 - Per-controller printing lookup (opponent's copy of your card shows your
   art).
