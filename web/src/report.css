@@ -1,0 +1,20 @@
+/* Report a problem: the sheet and the report lifecycle (docs/app-health.md). */
+
+/* Report a problem (report.tsx) */
+.report-sheet h3 { margin: 4px 0 8px; }
+.report-sheet label { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-size: 0.9rem; }
+.report-sheet .report-where { margin: 0 0 8px; font-size: 0.85rem; }
+.report-cards { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.report-sheet .error { color: var(--bad); }
+/* Report lifecycle badges (Health rows, the account sheet) */
+.badge.report-new { border-color: var(--accent); color: var(--accent-ink); }
+.badge.report-triaged, .badge.report-approved, .badge.report-in_progress { border-color: var(--good); color: var(--good); }
+.badge.report-on_dev { border-color: var(--good); color: var(--good); background: rgba(124, 186, 141, 0.12); }
+.badge.report-fixed { color: var(--muted); }
+.badge.report-not_a_bug, .badge.report-duplicate { color: var(--muted); text-decoration: line-through; }
+.report-done { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.report-done-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.report-done-add { display: flex; gap: 6px; margin-top: 4px; }
+.report-done-add input { flex: 1 1 200px; padding: 4px 8px; }
+.report-state { font: inherit; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.report-state.report-in_progress { border-color: var(--good); }

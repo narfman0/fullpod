@@ -88,6 +88,18 @@ purpose: the 401-aware `getMe`, `logout`, and the fire-and-forget deletes.
 The lobby footer carries the Scryfall attribution and the unofficial-fan-
 content line (`deploy-fly.md` §2).
 
+Styles are one file per feature, imported from `main.tsx` in cascade order
+(2026-09-17, `todo/split-hot-files.md`): `app.css` is the base — tokens,
+controls, card images, the bottom sheet and card reader, `.badge`, `.pip`,
+the spinner, the settings sheet — and everything shared by two views;
+then `lobby.css` (play tab, wizard, precons, tables, history + replay,
+login / admin, account), `deckbuilder.css` (and the printings picker),
+`board.css` (the whole game view: grid, header, board, table ring, zones,
+decisions, log, stack, motion), `report.css`, `health.css`. A rule goes
+in the file of the view that renders it; a rule two views share goes in
+`app.css`, which is why the base is imported first (a feature rule wins a
+tie). Each mobile breakpoint lives in the file of the rules it overrides.
+
 ## Numbers
 
 Before → after: `app.py` 1625 → 280 lines; the largest route file

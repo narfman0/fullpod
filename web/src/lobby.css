@@ -1,0 +1,196 @@
+/* Lobby: play tab, wizard, precons, tables (pods), history + replay, login / admin, account. */
+
+/* ---------- Lobby ---------- */
+.lobby { max-width: 960px; margin: 6vh auto; padding: 0 20px; }
+.lobby-head h1 { margin-bottom: 2px; }
+.lobby-head p { color: var(--muted); margin-top: 0; }
+.name-field { display: inline-flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.name-field input { width: 180px; padding: 6px 10px; }
+.usage-pill { margin-left: 12px; font-size: 0.8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; cursor: help; }
+.usage-pill.over { color: var(--bad); border-color: var(--bad); }
+.usage-pill.warn { color: var(--accent-ink); border-color: var(--accent); }
+.lobby-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 18px 0; }
+.paste-box { display: flex; flex-direction: column; gap: 8px; max-width: 480px; margin-bottom: 18px; }
+.decks-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.deck-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.deck-card-name { font-weight: 600; font-size: 1.05rem; }
+.deck-card-meta { color: var(--muted); font-size: 0.82rem; margin: 4px 0 12px; }
+.deck-card-actions { display: flex; gap: 6px; }
+.account-sheet h3 { margin: 12px 0 6px; }
+.account-sheet .sheet-actions input { flex: 1; }
+.token-fresh { background: rgba(210, 178, 94, 0.12); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; word-break: break-all; }
+.lobby-foot { font-size: 0.78rem; margin: 24px 0 8px; text-align: center; }
+.lobby-foot a { color: inherit; }
+.pod-invite { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.pod-invite input { flex: 1 1 260px; }
+.idle-seat button.link { padding: 0 6px; color: var(--accent-ink); }
+/* Report rows: the text column must be allowed to shrink and wrap (a flex
+   child defaults to min-width:auto, so a long note pushed the buttons off the
+   phone instead of wrapping); the TL;DR keeps its line breaks. */
+.recent-game > div:first-child { min-width: 0; flex: 1 1 auto; }
+.recent-seats, .recent-why, .recent-meta { overflow-wrap: anywhere; }
+.recent-why { white-space: pre-wrap; }
+@media (max-width: 760px) {
+  .admin-row { flex-wrap: wrap; }
+  .admin-row .recent-actions { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-start; }
+}
+@media (max-width: 760px) {
+  .lobby { margin: 16px auto; padding: 0 16px; }
+  .lobby h1 { margin-top: 0; }
+  .lobby-actions button { flex: 1 1 auto; }
+  .paste-box { max-width: none; }
+  .deck-grid { grid-template-columns: 1fr; }
+  .deck-card-actions { flex-wrap: wrap; }
+  .deck-card-actions button { flex: 1 1 auto; }
+}
+/* ---------- Lobby: opponent picker + AI decks ---------- */
+.opp-current { margin: 0 0 8px; }
+.opp-picker { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.opp-picker button.on, .ai-deck.on { border-color: var(--accent); color: var(--accent-ink); }
+.gen-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+.gen-box select { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: inherit; }
+.gen-box input { flex: 1 1 220px; }
+.gen-error { color: var(--bad); font-size: 0.85rem; flex-basis: 100%; }
+.spinner-sm { width: 18px; height: 18px; border-width: 2px; margin: 0; }
+.ai-decks { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.ai-bracket .zone-label { margin: 0 0 6px; }
+.ai-deck { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; }
+.ai-deck-main { flex: 1; min-width: 0; cursor: pointer; }
+.ai-deck-name { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.ai-deck-meta { color: var(--muted); font-size: 0.82rem; }
+.pips { display: inline-flex; gap: 3px; }
+.pip-sm { width: 12px; height: 12px; }
+@media (max-width: 760px) {
+  .opp-picker button { flex: 1 1 30%; }
+  .gen-box input { flex-basis: 100%; }
+  .gen-box button { flex: 1 1 auto; }
+}
+/* ---------- Lobby: precons ---------- */
+.decks-title .link { text-transform: none; letter-spacing: 0; font-size: 0.8rem; padding: 0 6px; }
+.precons { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+.precon-list { max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
+.precon { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.precon.on { border-color: var(--accent); }
+.precon-actions { display: flex; gap: 6px; flex: none; }
+.precon-actions button.on { border-color: var(--accent); color: var(--accent-ink); }
+@media (max-width: 760px) {
+  .precon { flex-wrap: wrap; }
+  .precon-actions { width: 100%; }
+  .precon-actions button { flex: 1; min-height: 36px; }
+}
+/* ---------- New game wizard ---------- */
+.wizard { max-height: 92vh; max-height: 92dvh; }
+.wizard-steps { display: flex; gap: 6px; margin-bottom: 10px; }
+.wizard-step { flex: 1; font-size: 0.85rem; }
+.wizard-step.on { border-color: var(--accent); color: var(--accent-ink); }
+.wizard-body { overflow-y: auto; min-height: 0; flex: 1; }
+.wizard-pane { display: flex; flex-direction: column; gap: 8px; }
+.choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; }
+.choice.on { border-color: var(--accent); }
+.choice:disabled { opacity: 0.5; }
+.opp-count { display: flex; gap: 6px; align-items: center; }
+.opp-count button { min-width: 44px; }
+.opp-count button.on, .opp-options button.on { border-color: var(--accent); color: var(--accent-ink); }
+.opp-seat { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.opp-seat .zone-label { margin: 0 0 6px; }
+.opp-options { display: flex; gap: 6px; flex-wrap: wrap; }
+.opp-pilot { align-items: center; margin-bottom: 6px; }
+.opp-options button { padding: 5px 10px; font-size: 0.85rem; }
+.wizard-hint { font-size: 0.78rem; }
+.wizard-foot { display: flex; gap: 10px; align-items: center; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 8px; flex-wrap: wrap; }
+.wizard-summary { flex: 1 1 200px; font-size: 0.85rem; }
+.picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.picker-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: 55vh; }
+.picker-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; }
+.picker-name { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+@media (max-width: 760px) {
+  .opp-options button { flex: 1 1 28%; min-height: 36px; }
+  .wizard-foot .primary { flex: 1 1 100%; }
+}
+/* Lobby tabs */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 14px 0 18px; overflow-x: auto; }
+.tabs .tab { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 10px 14px; font-size: 0.95rem; white-space: nowrap; margin-bottom: -1px; }
+.tabs .tab.active { color: var(--accent-ink); border-bottom-color: var(--accent); }
+.tabs .tab:hover:not(.active) { color: var(--ink); }
+.tab-count { margin-left: 6px; font-size: 0.72rem; color: var(--muted); background: var(--surface-2); border-radius: 99px; padding: 1px 7px; }
+.tab-panel { animation: tab-fade 0.15s ease-out; }
+@keyframes tab-fade { from { opacity: 0.4; } to { opacity: 1; } }
+.play-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.play-row .usage-pill { margin-left: 0; }
+.engine-pill { font-size: 0.8rem; border: 1px solid var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 2px 10px; }
+.engine-pill.engine-down { border-color: var(--bad); color: var(--bad); }
+/* Recent games */
+.recent-games { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.recent-game { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.recent-game.status-live { border-color: var(--good); }
+.recent-seats { font-weight: 600; }
+.recent-meta { font-size: 0.82rem; margin-top: 3px; }
+.badge-live { color: var(--good); border-color: var(--good); }
+.badge-won { color: var(--accent-ink); border-color: var(--accent); }
+.badge-lost { color: var(--bad); border-color: var(--bad); }
+@media (max-width: 600px) {
+  .tabs { margin: 8px -16px 14px; padding: 0 16px; }
+  .tabs .tab { flex: 1 1 auto; text-align: center; padding: 10px 8px; }
+}
+/* Login / admin */
+.login-form { display: flex; flex-direction: column; gap: 10px; max-width: 420px; }
+.login-sent { max-width: 420px; }
+/* FULLPOD_DEV_LOGIN sign-in link: an <a>, so it can't inherit button.primary. */
+.login-now {
+  display: inline-block;
+  background: var(--accent);
+  color: #221c0c;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 7px 13px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+.login-error { margin-bottom: 12px; }
+.login-foot { margin-top: 24px; }
+.admin-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.admin-flag { align-items: flex-start; }
+.admin-flag > div { min-width: 0; }
+.admin-flag .recent-meta { white-space: normal; }
+.admin-flag button { flex: 0 0 auto; min-width: 56px; }
+.table-scroll { overflow-x: auto; }
+.admin-table { border-collapse: collapse; font-size: 0.85rem; min-width: 560px; }
+.admin-table th, .admin-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.admin-table th { color: var(--muted); font-weight: 500; text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em; }
+.account-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
+/* Tables (pods) */
+.pod-code { font-family: ui-monospace, monospace; letter-spacing: 0.12em; color: var(--accent-ink); }
+.join-form { display: flex; gap: 6px; }
+.code-input { width: 7ch; font-family: ui-monospace, monospace; letter-spacing: 0.15em; text-transform: uppercase; text-align: center; }
+.seat-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.seat-row.seat-you { border-color: var(--accent); }
+.seat-row.seat-empty { border-style: dashed; justify-content: center; }
+.seat-row .badge { margin-left: 8px; }
+/* History + replay */
+.recent-game { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.recent-main { min-width: 0; flex: 1 1 auto; }
+.recent-actions { display: flex; gap: 4px; align-items: center; flex: 0 0 auto; }
+.replay .topbar { display: flex; gap: 12px; align-items: center; padding: 8px 12px; }
+.replay-controls { display: flex; gap: 8px; align-items: center; padding: 4px 12px; flex-wrap: wrap; }
+.replay-controls .scrub { flex: 1 1 160px; min-width: 120px; }
+.replay-pos { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.replay-turns { display: flex; gap: 4px; padding: 0 12px 6px; overflow-x: auto; }
+.replay-turns button { padding: 2px 8px; font-size: 0.8rem; }
+.replay-log { max-height: 26vh; overflow-y: auto; margin: 0; padding: 6px 12px 12px 28px; font-size: 0.85rem; }
+.replay-log .ev-after { opacity: 0.45; }
+.replay { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+.replay .topbar { border-bottom: 1px solid var(--line); }
+.replay .board { flex: 1 1 auto; overflow-y: auto; padding: 8px 12px; }
+.replay-controls select { width: auto; }
+.opp-pilot button:disabled { opacity: 0.45; cursor: not-allowed; }
+.plan-note { font-size: 0.85rem; }
+.pod-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 6px 0 14px; }
+.pod-qr img { background: #fff; border-radius: 8px; padding: 6px; width: 160px; height: 160px; }
+/* The resume model in History: paused games say whether they can continue and why not. */
+.recent-game.status-paused { border-color: var(--accent); }
+.badge-paused { color: var(--accent-ink); border-color: var(--accent); }
+.badge-readonly { color: var(--muted); }
+.recent-why { font-size: 0.78rem; margin-top: 2px; }
