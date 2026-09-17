@@ -503,6 +503,21 @@ mage-bench, which is already public and is where the reusable work is.
   downloads the whole file. Delta encoding (or boards only at decision
   stops with moves in between) is due before a friend opens a long
   replay on a phone.
+  **Idea (user, 2026-09-16): a game notation, the way chess has one.**
+  Instead of storing boards, store the moves in a compact, human-readable
+  notation — "T4 P1: Forest; cast Kogla ({4}{G}{G}: Selvala GG, Forest,
+  Cmd Tower, Talisman); AI-1 blocks 5/5 with 2/2" — and derive every
+  board by replaying the notation through a deterministic reducer (or the
+  engine itself, from the seed). Wins: replays shrink from megabytes to
+  kilobytes, a game becomes shareable as text (paste a game like a PGN),
+  the log becomes the record rather than a rendering of it, and the
+  pilot prompt could read the same notation. Open questions: what is the
+  event grammar (XMage's game log is close but lossy — hidden info,
+  ordering of triggers); whether boards are derivable client-side without
+  the rules engine (probably not for everything: state-based actions,
+  replacement effects), so the practical shape may be notation + sparse
+  board keyframes at decision stops. Worth a design note before the
+  delta-encoding shortcut, since it would replace it.
 - Landscape phones: ring on the left/right edges.
 - Ability picker as a tap-menu on the card.
 - Per-controller printing lookup (opponent's copy of your card shows your
