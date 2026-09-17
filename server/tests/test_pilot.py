@@ -1,0 +1,118 @@
+"""The in-house pilot: routine answers without a model, legality of what the
+model says, the reprompt, and the safe default."""
+
+import json
+
+from fullpod_server.decisions import DecisionRouter
+from fullpod_server.events import EventStream
+from fullpod_server.pilot import LLMPilot, legal, render_question, render_situation, routine, safe_default
+from fullpod_server.seat_game import SeatGame
+from fullpod_server.xmage_game import AISeat
+
+PRIORITY = {
+    "action_pending": True,
+    "action_type": "GAME_SELECT",
+    "response_type": "select",
+    "message": "Play spells and abilities",
+    "context": "T3 Precombat Main/Precombat Main (AI1-x) YOUR_MAIN",
+    "board": [
+        {
+            "name": "AI1-x",
+            "is_you": True,
+            "life": 40,
+            "hand_size": 2,
+            "library_size": 90,
+            "hand": [
+                {"name": "Sol Ring", "mana_cost": "{1}", "id": "p3", "playable": True, "rules": ["{T}: Add {C}{C}."]}
+            ],
+            "battlefield": [{"name": "Forest", "id": "p1", "tapped": False, "types": ["Land"]}],
+        },
+        {"name": "You-x", "is_you": False, "life": 40, "hand_size": 7, "library_size": 92},
+    ],
+    "choices": [{"index": 0, "id": "p3", "name": "Sol Ring", "action": "cast", "mana_cost": "{1}"}],
+    "game_seq": 12,
+}
+
+
+def test_routine_answers_need_no_model():
+    assert routine({"action_type": "GAME_SELECT", "response_type": "boolean", "choices": []}, "AI1-x") == "no"
+    keep = {
+        "action_type": "GAME_ASK",
+        "response_type": "boolean",
+        "message": "Mulligan down to 6 cards?",
+        "your_hand": [{"is_land": True}] * 3 + [{"name": "x"}] * 4,
+    }
+    assert routine(keep, "AI1-x") == "no"
+    flood = dict(keep, your_hand=[{"is_land": True}] * 7)
+    assert routine(flood, "AI1-x") == "yes"
+    start = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "message": "Select a starting player",
+        "choices": [{"index": 0, "name": "You-x"}, {"index": 1, "name": "AI1-x", "is_you": True}],
+    }
+    assert routine(start, "AI1-x") == "idx:1"
+    assert routine({"action_type": "GAME_PLAY_MANA", "response_type": "boolean"}, "AI1-x") == "no"
+    assert routine(PRIORITY, "AI1-x") is None  # a real choice on our own main phase
+
+
+def test_question_and_legality():
+    question, ids = render_question(PRIORITY)
+    assert "idx:0" in ids and "no" in ids and "Sol Ring" in question
+    assert legal("idx:0", ids, PRIORITY) and legal("no", ids, PRIORITY) and not legal("idx:7", ids, PRIORITY)
+    attack = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "combat_phase": "declare_attackers",
+        "choices": [
+            {"index": 0, "id": "p5", "name": "Bear", "choice_type": "attacker"},
+            {"index": 1, "id": "all", "name": "All attack", "choice_type": "special"},
+        ],
+    }
+    _, ids = render_question(attack)
+    assert legal("atk:all", ids, attack) and legal("atk:p5", ids, attack) and not legal("atk:p9", ids, attack)
+    block = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "combat_phase": "declare_blockers",
+        "incoming_attackers": [{"id": "p2", "name": "Ogre", "power": "3", "toughness": "3"}],
+        "choices": [{"index": 0, "id": "p5", "name": "Bear", "choice_type": "blocker", "can_block": ["p2"]}],
+    }
+    _, ids = render_question(block)
+    assert legal("blk:p5:p2", ids, block) and not legal("blk:p5:p9", ids, block)
+    assert safe_default(ids, block) == "no"
+    situation = render_situation(PRIORITY, {"You-x": "Jon"})
+    assert "Jon: 40 life" in situation and "Sol Ring {1} [castable, p3]" in situation
+
+
+async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):
+    stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
+    game = SeatGame(stream, DecisionRouter(stream=stream), tmp_path, server_host="h", server_port=1)
+    game._display = {"You-x": "Jon"}
+    seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "d", "cards": []}, dck=tmp_path / "d.dck", label="Rival")
+    pilot = LLMPilot(game, seat, "rules", "key")
+    answers = iter(["idx:9", "idx:0"])
+    prompts = []
+
+    async def fake_model(prompt):
+        prompts.append(prompt)
+        return next(answers)
+
+    pilot._call_model = fake_model  # type: ignore[method-assign]
+    question, ids = render_question(PRIORITY)
+    assert await pilot.decide(PRIORITY, question, ids) == "idx:0"
+    assert len(prompts) == 2 and "not a legal option" in prompts[1] and pilot.stats.invalid == 1
+
+    answers = iter(["nope", "still nope"])
+    prompts.clear()
+    assert await pilot.decide(PRIORITY, question, ids) == "no"
+    assert pilot.stats.invalid == 3
+
+    async def broken(prompt):
+        raise RuntimeError("api down")
+
+    pilot._call_model = broken  # type: ignore[method-assign]
+    assert await pilot.decide(PRIORITY, question, ids) == "no"
+    assert pilot.stats.llm_errors == 1 and seat.llm_errors == 1
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    assert any(e["type"] == "error" and "LLM error #1" in e["data"]["message"] for e in events)

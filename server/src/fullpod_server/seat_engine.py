@@ -41,6 +41,16 @@ def engine_kind() -> str:
     return os.environ.get("FULLPOD_ENGINE", "bridge")
 
 
+def seat_version() -> str:
+    """The XMage version the fork is based on (its root pom)."""
+    pom = SEAT_ROOT / "pom.xml"
+    if pom.exists():
+        m = re.search(r"<version>(\d+\.\d+\.\d+)</version>", pom.read_text(errors="replace"))
+        if m:
+            return m.group(1)
+    return "unknown"
+
+
 def seat_pin() -> str:
     """The fork commit the seat engine was built from (engine/mage.pin, else the checkout's HEAD)."""
     pin = SEAT_ROOT.parent / "mage.pin"

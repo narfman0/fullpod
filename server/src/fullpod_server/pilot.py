@@ -1,0 +1,390 @@
+"""The LLM pilot for an AI seat on the seat engine (docs/rearch.md §12).
+
+The engine owns the rules; the model only picks among the options the engine
+enumerated — the same `options_for(result)` list a person is shown. Routine
+windows are passed without a call (cost discipline is not a retrofit:
+CLAUDE.md), an invalid answer is reprompted once with the legal list, then
+the safe default is taken (pass / no blocks / the first required target).
+The gameplan sits in the cached system prefix; each decision is one message.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from dataclasses import dataclass, field
+from typing import Any
+
+from fullpod_server.bridge_protocol import (
+    action_args_for,
+    decision_kind,
+    is_empty_priority_window,
+    is_game_over,
+    options_for,
+    should_auto_pass,
+)
+from fullpod_server.oplog import log_event
+from fullpod_server.usage import ledger
+
+logger = logging.getLogger(__name__)
+
+PILOT_MODEL = os.environ.get("FULLPOD_PILOT_MODEL", "claude-haiku-4-5")
+MAX_CONSECUTIVE_ERRORS = 5
+MEMORY = 6  # recent decisions carried into the next prompt
+
+PILOT_RULES = """You are a competitive Magic: The Gathering player in a game of Commander. Play to win: \
+develop your mana, deploy threats on curve, attack when it's profitable, block to survive, \
+hold up interaction only when your deck's plan calls for it.
+
+Each message shows the game as it stands and one question with the legal answers. \
+You never execute rules yourself: the engine has already worked out what is legal, and \
+you pick from that list. Answer with the choose_action tool, giving the exact option id \
+shown (for example `idx:2`, `no`, `atk:p3,p5`, `blk:p7:p2`, `amt:3`, `pile:1`).
+
+- Priority windows: `idx:N` plays that card or ability; `no` passes. Play lands before spells. \
+  Passing in your main phase with a castable spell means you chose not to cast it.
+- Attackers: `atk:all` or `atk:p1,p2`; `no` for no attack. Attack into an empty board; \
+  don't attack into a bigger untapped blocker without a reason.
+- Blockers: `blk:blocker:attacker[,blocker:attacker]`; `no` for no blocks. Chump only when \
+  the damage would matter.
+- Yes/no questions: `yes` or `no` with the labels shown. Mulligans are decided for you.
+- Targets, modes, colours, piles, amounts: pick the option that advances your plan.
+
+Give one short sentence of reasoning in `reason`.
+"""
+
+TOOL = {
+    "name": "choose_action",
+    "description": "Answer the current question with exactly one of the legal option ids.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "option": {"type": "string", "description": "one option id from the list, exactly as shown"},
+            "reason": {"type": "string", "description": "one short sentence"},
+        },
+        "required": ["option"],
+    },
+}
+
+
+@dataclass
+class PilotStats:
+    llm_calls: int = 0
+    llm_errors: int = 0
+    invalid: int = 0
+    gave_up: bool = False
+    consecutive_errors: int = 0
+    memory: list[str] = field(default_factory=list)
+
+
+def _card_line(c: dict, with_rules: bool = False) -> str:
+    bits = [str(c.get("name", "?"))]
+    if c.get("mana_cost"):
+        bits.append(str(c["mana_cost"]))
+    if c.get("power") is not None:
+        bits.append(f"{c.get('power')}/{c.get('toughness')}")
+    flags = []
+    if c.get("tapped"):
+        flags.append("tapped")
+    if c.get("summoning_sick"):
+        flags.append("summoning sick")
+    if c.get("playable"):
+        flags.append("castable")
+    if c.get("id"):
+        flags.append(str(c["id"]))
+    counters = c.get("counters")
+    if isinstance(counters, dict) and counters:
+        flags.append(", ".join(f"{k} x{v}" for k, v in counters.items()))
+    line = " ".join(bits) + (f" [{', '.join(flags)}]" if flags else "")
+    rules = c.get("rules")
+    if with_rules and isinstance(rules, list) and rules and not c.get("is_land"):
+        text = " ".join(str(r) for r in rules)
+        line += f" — {text[:220]}"
+    return line
+
+
+def render_situation(result: dict, label_of: dict[str, str] | None = None) -> str:
+    """The game as text: context, every player's life and board, your hand, the stack."""
+    names = label_of or {}
+    out = [str(result.get("context") or "")]
+    for p in result.get("board") or []:
+        who = "You" if p.get("is_you") else names.get(str(p.get("name")), str(p.get("name")))
+        head = f"{who}: {p.get('life')} life, {p.get('hand_size')} cards in hand, {p.get('library_size')} in library"
+        if p.get("commanders"):
+            head += f"; commander {', '.join(map(str, p['commanders']))}"
+        pool = p.get("mana_pool")
+        if isinstance(pool, dict) and pool:
+            head += "; floating " + " ".join(f"{v}{k}" for k, v in pool.items())
+        out.append(head)
+        if p.get("is_you") and p.get("hand"):
+            out.append("  Hand: " + "; ".join(_card_line(c, with_rules=True) for c in p["hand"]))
+        bf = p.get("battlefield") or []
+        if bf:
+            out.append("  Battlefield: " + "; ".join(_card_line(c) for c in bf))
+        gy = p.get("graveyard") or []
+        if gy:
+            out.append(f"  Graveyard ({len(gy)}): " + ", ".join(str(c.get("name")) for c in gy[-6:]))
+    stack = result.get("stack")
+    if stack:
+        out.append(
+            "Stack (top first): "
+            + "; ".join(
+                str(s.get("name"))
+                + (f" → {', '.join(t.get('name', '?') for t in s.get('targets', []))}" if s.get("targets") else "")
+                for s in stack
+            )
+        )
+    if result.get("incoming_attackers"):
+        out.append(
+            "Attacking you: "
+            + ", ".join(
+                f"{a.get('name')} {a.get('power')}/{a.get('toughness')} [{a.get('id')}]"
+                for a in result["incoming_attackers"]
+            )
+        )
+    if result.get("already_attacking"):
+        out.append("Already attacking: " + ", ".join(str(a.get("name")) for a in result["already_attacking"]))
+    chat = result.get("recent_chat")
+    if chat:
+        out.append("Messages: " + " | ".join(str(c) for c in chat[-4:]))
+    return "\n".join(o for o in out if o)
+
+
+def render_question(result: dict) -> tuple[str, list[str]]:
+    """The question and its legal option ids, as the person would see them."""
+    options = options_for(result)
+    lines = [f"Question: {result.get('message') or 'Your move.'}"]
+    kind = decision_kind(result)
+    if kind == "amount":
+        lines.append(f"(an amount between {result.get('min')} and {result.get('max')}: answer amt:N)")
+    if kind == "attackers":
+        lines.append("(declare attackers: atk:all, atk:id,id, or no)")
+    if kind == "blockers":
+        can = []
+        for c in result.get("choices") or []:
+            if c.get("choice_type") == "blocker":
+                can.append(f"{c.get('id')} may block {', '.join(c.get('can_block') or []) or 'nothing'}")
+        if can:
+            lines.append("(declare blockers: blk:blocker:attacker,...; " + "; ".join(can) + ")")
+    for o in options:
+        extra = f" — {o.detail.splitlines()[0]}" if o.detail else ""
+        lines.append(f"  {o.id}: {o.label}{extra}")
+    return "\n".join(lines), [o.id for o in options]
+
+
+def legal(option: str, ids: list[str], result: dict) -> bool:
+    """An option is legal when it is listed, or a well-formed combat batch over listed creatures."""
+    if option in ids:
+        return True
+    choices = result.get("choices") or []
+    if option.startswith("atk:") and decision_kind(result) == "attackers":
+        attackers = {str(c.get("id")) for c in choices if c.get("choice_type") == "attacker"}
+        picked = [x for x in option[4:].split(",") if x]
+        return bool(picked) and all(x in attackers for x in picked)
+    if option.startswith("blk:") and decision_kind(result) == "blockers":
+        can = {str(c.get("id")): set(c.get("can_block") or []) for c in choices if c.get("choice_type") == "blocker"}
+        pairs = [x for x in option[4:].split(",") if x]
+        if not pairs:
+            return False
+        for pair in pairs:
+            b, _, a = pair.partition(":")
+            if b not in can or (can[b] and a not in can[b]):
+                return False
+        return True
+    if option.startswith("amt:") and decision_kind(result) == "amount":
+        try:
+            n = int(option[4:])
+        except ValueError:
+            return False
+        return int(result.get("min") or 0) <= n <= int(result.get("max") or 0)
+    return False
+
+
+def safe_default(ids: list[str], result: dict) -> str:
+    """Pass / decline when allowed, else the first legal option."""
+    if "no" in ids:
+        return "no"
+    return ids[0] if ids else "no"
+
+
+def routine(result: dict, user: str) -> str | None:
+    """Answers that need no model: empty windows, Arena-style routine passes,
+    mulligans by land count, the starting player, mana prompts (auto-pay failed)."""
+    if is_empty_priority_window(result) or should_auto_pass(result, user):
+        return "no"
+    action = result.get("action_type")
+    message = str(result.get("message") or "").lower()
+    if action == "GAME_ASK" and "mulligan" in message:
+        hand = result.get("your_hand") or []
+        lands = sum(1 for c in hand if c.get("is_land"))
+        return "no" if 2 <= lands <= 5 or len(hand) <= 5 else "yes"
+    if action == "GAME_TARGET" and "starting player" in message:
+        for i, c in enumerate(result.get("choices") or []):
+            if c.get("is_you"):
+                return f"idx:{i}"
+        return "idx:0"
+    if action in ("GAME_PLAY_MANA", "GAME_PLAY_XMANA"):
+        return "no"
+    if (
+        action == "GAME_TARGET"
+        and all(c.get("target_type") == "ability" for c in (result.get("choices") or []))
+        and result.get("choices")
+    ):
+        return "idx:0"  # trigger order: the engine already merged identical ones
+    return None
+
+
+class LLMPilot:
+    """Drives one AI seat through the seat host with an LLM choosing among the engine's options."""
+
+    def __init__(self, game: Any, seat: Any, system_prompt: str, api_key: str, model: str = PILOT_MODEL):
+        self.game = game  # SeatGame: _next/_answer/stream/_display/owner/game_dir
+        self.seat = seat  # AISeat: user, label, llm_calls, llm_errors, gave_up
+        self.system_prompt = system_prompt
+        self.api_key = api_key
+        self.model = model
+        self.stats = PilotStats()
+        self._client = None
+
+    async def run(self) -> None:
+        from fullpod_server.xmage_game import HumanSeat
+
+        h = HumanSeat(seat=self.seat.seat, user=self.seat.user, dck=self.seat.dck, label=self.seat.label)
+        result = await self.game._next(h)
+        while True:
+            if is_game_over(result):
+                return
+            if not result.get("action_pending"):
+                result = await self.game._next(h)
+                continue
+            option = routine(result, self.seat.user)
+            question, ids = render_question(result)
+            if option is None:
+                option = await self.decide(result, question, ids)
+            answered = await self.game._answer(h, action_args_for(option))
+            if not answered.get("success"):
+                self.stats.invalid += 1
+                log_event(
+                    logger,
+                    "pilot.rejected",
+                    logging.WARNING,
+                    game_id=self.game.game_dir.name,
+                    seat=self.seat.seat,
+                    option=option,
+                    error=answered.get("error"),
+                )
+                fallback = safe_default(ids, result)
+                if fallback != option:
+                    await self.game._answer(h, action_args_for(fallback))
+            self._remember(result, option)
+            result = await self.game._next(h)
+
+    def _remember(self, result: dict, option: str) -> None:
+        ctx = str(result.get("context") or "").split(" (")[0]
+        self.stats.memory.append(f"{ctx}: {str(result.get('message') or '')[:60]} → {option}")
+        del self.stats.memory[:-MEMORY]
+
+    async def decide(self, result: dict, question: str, ids: list[str]) -> str:
+        """One model call, one reprompt on an illegal answer, then the safe default."""
+        if self.stats.gave_up or ledger().over_budget():
+            if not self.stats.gave_up:
+                self.stats.gave_up = self.seat.gave_up = True
+                await self.game.stream.append(
+                    "error", {"message": f"{self.seat.label}: budget reached — on autopilot (safe defaults)"}
+                )
+            return safe_default(ids, result)
+        prompt = render_situation(result, self.game._display) + "\n\n" + question
+        if self.stats.memory:
+            prompt = "Your recent decisions:\n" + "\n".join(self.stats.memory) + "\n\n" + prompt
+        option = await self._call(prompt)
+        if option is not None and legal(option, ids, result):
+            return option
+        if option is not None:
+            self.stats.invalid += 1
+            log_event(
+                logger,
+                "pilot.invalid",
+                logging.INFO,
+                game_id=self.game.game_dir.name,
+                seat=self.seat.seat,
+                option=option,
+            )
+            retry = await self._call(
+                prompt
+                + f"\n\nYour answer '{option}' is not a legal option. Answer with exactly one of: {', '.join(ids)}"
+            )
+            if retry is not None and legal(retry, ids, result):
+                return retry
+            self.stats.invalid += 1
+        return safe_default(ids, result)
+
+    async def _call(self, prompt: str) -> str | None:
+        """The model's option id, or None on any failure (counted, reported, bounded)."""
+        try:
+            option = await self._call_model(prompt)
+            self.stats.consecutive_errors = 0
+            return option
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.stats.llm_errors += 1
+            self.seat.llm_errors = self.stats.llm_errors
+            self.stats.consecutive_errors += 1
+            msg = f"{type(exc).__name__}: {str(exc)[:200]}"
+            log_event(
+                logger,
+                "pilot.llm_error",
+                logging.WARNING,
+                game_id=self.game.game_dir.name,
+                seat=self.seat.seat,
+                n=self.stats.llm_errors,
+                message=msg,
+            )
+            if self.stats.llm_errors == 1 or self.stats.llm_errors % 10 == 0:
+                await self.game.stream.append(
+                    "error", {"message": f"{self.seat.label}: LLM error #{self.stats.llm_errors}: {msg}"}
+                )
+            if self.stats.consecutive_errors >= MAX_CONSECUTIVE_ERRORS and not self.stats.gave_up:
+                self.stats.gave_up = self.seat.gave_up = True
+                await self.game.stream.append(
+                    "error",
+                    {
+                        "message": f"{self.seat.label} gave up: {MAX_CONSECUTIVE_ERRORS} LLM errors in a row — on autopilot"
+                    },
+                )
+            return None
+
+    async def _call_model(self, prompt: str) -> str | None:
+        import anthropic
+
+        if self._client is None:
+            self._client = anthropic.AsyncAnthropic(api_key=self.api_key, max_retries=2, timeout=60)
+        response = await self._client.messages.create(
+            model=self.model,
+            max_tokens=200,
+            system=[{"type": "text", "text": self.system_prompt, "cache_control": {"type": "ephemeral"}}],
+            tools=[TOOL],
+            tool_choice={"type": "tool", "name": "choose_action"},
+            messages=[{"role": "user", "content": prompt}],
+        )
+        self.stats.llm_calls += 1
+        self.seat.llm_calls = self.stats.llm_calls
+        ledger().record_anthropic(
+            "pilot",
+            self.model,
+            response.usage,
+            user=self.game.owner or self.game.player_name,
+            game_id=self.game.game_dir.name,
+            seat=self.seat.seat,
+        )
+        for block in response.content:
+            if block.type == "tool_use" and isinstance(block.input, dict):
+                option = str(block.input.get("option") or "").strip()
+                reason = str(block.input.get("reason") or "").strip()
+                if reason:
+                    await self.game.stream.append(
+                        "ai.thought", {"text": reason[:300], "option": option}, seat=self.seat.seat
+                    )
+                return option or None
+        return None

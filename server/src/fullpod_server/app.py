@@ -82,6 +82,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
     """The stores and the game registry, wired once. Module constants are read
     here — at construction — so a test that patches them first sees them."""
     registry = GameRegistry(data_dir=DATA_DIR)
+    registry.engine_pin = seat_pin if engine_kind() == "seat" else engine_pin  # type: ignore[attr-defined]
     registry.driver_factory = driver_factory
     cards = CardIndex()
     registry.cards = cards

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fullpod_server.bridge_protocol import (
     action_args_for,
@@ -22,6 +22,9 @@ from fullpod_server.bridge_protocol import (
     summarize_decision,
     unassigned_blocks,
 )
+from fullpod_server.features import anthropic_api_key
+from fullpod_server.pilot import PILOT_RULES, LLMPilot
+from fullpod_server.seat_engine import seat_pin, seat_version
 from fullpod_server.xmage_game import HUMAN_SEAT, HumanSeat, XMageGame, _Warm
 
 # How long one next_decision may wait on the host before it comes back empty
@@ -33,20 +36,25 @@ DECISION_WAIT_MS = 60_000
 class SeatGame(XMageGame):
     engine: object | None = None  # SeatEngine
     client: object | None = None  # SeatClient, opened per game
+    _pilots: list[asyncio.Task] = field(default_factory=list)
+
+    def _pilot_rules(self) -> str:
+        return PILOT_RULES
+
+    def _engine_info(self) -> dict:
+        return {"xmage": seat_version(), "pin": seat_pin(), "kind": "seat"}
 
     async def _run(self, env: dict, rng: random.Random) -> None:
         started = asyncio.get_running_loop().time()
-        if self.resume_from is not None:
-            raise RuntimeError("resume isn't available on the seat engine yet")
         # No warm processes here; `_assemble_seats` pairs each guest with a
         # (possibly absent) warm bridge, so give it one None per guest.
         plan = await self._assemble_seats(rng, _Warm(guest_bridges=[None] * len(self.guests)))
-        if plan.llm_seats:
-            raise RuntimeError("LLM opponents aren't available on the seat engine yet — choose CPU opponents")
         # `_assemble_seats` leaves the seed unset without a warm observer; here
-        # the seed rides on create_game, so every game is seeded.
-        self.seed = rng.getrandbits(62)
+        # the seed rides on create_game, so every game is seeded. A resume
+        # replays the record under its own seed (docs/save-resume.md).
+        self.seed = self.resume_seed if self.resume_from is not None else rng.getrandbits(62)
         await self._announce_seats(plan)
+        await self._prepare_gameplans(plan.llm_seats, env)
         self.human_seats = [
             HumanSeat(
                 seat=HUMAN_SEAT,
@@ -58,7 +66,10 @@ class SeatGame(XMageGame):
             *plan.guest_seats,
         ]
         seats = [{"name": h.user, "kind": "seat", "deck": str(h.dck)} for h in self.human_seats]
-        seats += [{"name": a.user, "kind": "cpu", "deck": str(a.dck), "skill": 6} for a in self.ai_seats]
+        # LLM pilots sit in seats too — answered by the model instead of a person.
+        seats += [
+            {"name": a.user, "kind": "cpu" if a.cpu else "seat", "deck": str(a.dck), "skill": 6} for a in self.ai_seats
+        ]
         assert self.engine is not None, "seat engine not started"
         self.client = await self.engine.connect()  # type: ignore[attr-defined]
         created = await self.client.call(  # type: ignore[attr-defined]
@@ -72,12 +83,25 @@ class SeatGame(XMageGame):
                 # A person decides what pays for a spell by tapping sources first
                 # (Crystal Vein's sacrifice, not the Forest); the engine pays the rest.
                 "offer_mana_sources": True,
+                # Resume: the engine's replay feeder answers the recorded decisions
+                # first; no seat sees a question at or below the hold.
+                **(
+                    {"replay_from": str(self.resume_from), "hold_through_seq": self.resume_hold_seq}
+                    if self.resume_from is not None
+                    else {}
+                ),
             },
         )
         if not created.get("ok"):
             raise RuntimeError(f"the engine couldn't create the game: {created.get('error')}")
         for h in self.human_seats:
             await self.stream.append("engine.message", {"text": f"{h.label} seated"})
+        for a in plan.llm_seats:
+            # Pilots keep the auto-tapper: mana sources aren't offered at priority.
+            await self.client.call("set", {"game_id": self.game_dir.name, "seat": a.user, "offer_mana_sources": False})  # type: ignore[attr-defined]
+            system_prompt = a.prompt_path.read_text() if a.prompt_path else PILOT_RULES
+            pilot = LLMPilot(self, a, system_prompt, anthropic_api_key())
+            self._pilots.append(asyncio.create_task(pilot.run(), name=f"pilot-{a.seat}"))
         await self._play(started, [])
 
     async def _next(self, h: HumanSeat) -> dict:
@@ -167,6 +191,11 @@ class SeatGame(XMageGame):
                         )
 
     async def _cleanup(self) -> None:
+        for t in self._pilots:
+            t.cancel()
+        for t in self._pilots:
+            with contextlib.suppress(BaseException):
+                await t
         if self.client is not None:
             with contextlib.suppress(Exception):
                 await asyncio.shield(self.client.call("end_game", {"game_id": self.game_dir.name}, timeout=15))  # type: ignore[attr-defined]

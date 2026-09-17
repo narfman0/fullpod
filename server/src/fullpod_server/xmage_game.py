@@ -101,6 +101,7 @@ class AISeat:
     cpu: bool = False  # XMage's built-in AI: no LLM pilot, no gameplan, no bridge
     llm_errors: int = 0  # from the pilot's log tail (health page)
     llm_calls: int = 0
+    llm_invalid: int = 0  # answers the engine or the option list rejected (in-house pilot)
     gave_up: bool = False
 
 
@@ -506,7 +507,7 @@ class XMageGame:
                     "seed": self.seed,
                     "replaying": self.resume_total,
                     "hold_seq": self.resume_hold_seq,
-                    "engine": {"xmage": engine_version(), "pin": engine_pin()},
+                    "engine": self._engine_info(),
                 },
             )
             return
@@ -523,7 +524,7 @@ class XMageGame:
                 "seat_people": plan.seat_people,
                 "human_seats": [HUMAN_SEAT, *(h.seat for h in plan.guest_seats)],
                 "seed": self.seed,
-                "engine": {"xmage": engine_version(), "pin": engine_pin()},
+                "engine": self._engine_info(),
                 "deck_hashes": plan.deck_hashes,
                 "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
             },
@@ -968,9 +969,8 @@ class XMageGame:
                 self.card_index.get,
                 env["ANTHROPIC_API_KEY"],  # type: ignore[attr-defined]
             )
-            default_prompt = (MAGE_ROOT / "puppeteer" / "prompts" / "default.md").read_text()
             seat.prompt_path = self.game_dir / f"{seat.seat}-system-prompt.md"
-            seat.prompt_path.write_text(compose_system_prompt(default_prompt, deck["name"], plan["plan"]))
+            seat.prompt_path.write_text(compose_system_prompt(self._pilot_rules(), deck["name"], plan["plan"]))
             await self.stream.append(
                 "ai.gameplan",
                 {"deck": deck["name"], "hash": plan["hash"], "cached": plan["cached"], "plan": plan["plan"]},
@@ -985,6 +985,14 @@ class XMageGame:
                 },
             )
             seat.prompt_path = None
+
+    def _engine_info(self) -> dict:
+        """What the game was played on, recorded on game.created; a resume needs the same."""
+        return {"xmage": engine_version(), "pin": engine_pin()}
+
+    def _pilot_rules(self) -> str:
+        """The harness rules the gameplan is appended to (mage-bench's pilot prompt here)."""
+        return (MAGE_ROOT / "puppeteer" / "prompts" / "default.md").read_text()
 
     async def _tail_pilot_log(self, seat: AISeat) -> None:
         """Surface an AI pilot's LLM failures in the game log. A silently
@@ -1098,7 +1106,13 @@ class XMageGame:
         """Per-seat pilot facts for the admin health page."""
         return {
             "pilots": {
-                a.seat: {"label": a.label, "llm_calls": a.llm_calls, "llm_errors": a.llm_errors, "gave_up": a.gave_up}
+                a.seat: {
+                    "label": a.label,
+                    "llm_calls": a.llm_calls,
+                    "llm_errors": a.llm_errors,
+                    "llm_invalid": a.llm_invalid,
+                    "gave_up": a.gave_up,
+                }
                 for a in self.ai_seats
                 if not a.cpu
             },

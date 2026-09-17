@@ -404,8 +404,10 @@ class GameRegistry:
         aborted instead (ended), because "paused forever" would be a lie.
         Returns {"parked": bool, "why": text}."""
         from fullpod_server.history import resume_state, summarize_game
-        from fullpod_server.xmage_launch import engine_pin
+        from fullpod_server.xmage_launch import engine_pin as bridge_pin
 
+        # The running engine's pin (the app sets it for the seat engine).
+        engine_pin = getattr(self, "engine_pin", None) or bridge_pin
         game = self.games.get(game_id)
         if game is None:
             return {"parked": False, "why": "unknown game"}
