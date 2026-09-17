@@ -37,8 +37,10 @@ WORKDIR /opt/fullpod/engine/mage
 # Maven in the image), copy only the jars it references into /opt/m2 (reactor
 # jars are swapped for target/classes at runtime, so mage-sets.jar stays out),
 # and build the card DB once so the first boot doesn't.
+# javac forked out of the Maven JVM (mage-bench's setting): compiling the 32k
+# card classes in-process ran the remote builder's Maven out of heap.
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -q -B -DskipTests -Dmaven.build.cache.enabled=false install -pl Mage.Player.Seat -am \
+    mvn -q -B -DskipTests -Dmaven.build.cache.enabled=false -Dmaven.compiler.fork=true install -pl Mage.Player.Seat -am \
  && (cd Mage.Player.Seat && mvn -q -B dependency:build-classpath -Dmdep.outputFile=target/classpath.txt) \
  && mkdir -p /opt/m2 \
  && tr ':' '\n' < Mage.Player.Seat/target/classpath.txt | grep '^/root/.m2/' | grep -v '/org/mage/' | sort -u \
