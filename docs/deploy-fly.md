@@ -14,8 +14,12 @@ RSS **0.9 GB** (894 MB JVM + 62 MB uvicorn); "Play" → first decision
 player's simulations (+0.6 GB seen after three games), so size the box by
 `FULLPOD_JVM_HEAP_SEAT` (1536m on a 4 GB machine) rather than by idle.
 Disk: engine tree ~1 GB (`Mage.Sets/target/classes` 244 MB, `/opt/m2` ~200
-MB); card DB 41 MB, built at image time. The table below is the previous
-engine, kept as the baseline.
+MB); card DB 41 MB, built at image time. **Container** (podman, `--memory
+4g --cpus 4`, `FULLPOD_JVM_HEAP_SEAT=1536m`): image **999 MB** (was 2.0 GB);
+`run` → engine ready **5 s** (was 20 s); a CPU game to turn 6 in 1.2 s,
+first decision 0.3 s; RSS 0.93 GB idle, 0.98 GB after the game (was 1.64
+GB during one). The table below is the previous engine, kept as the
+baseline.
 
 Resident memory of the idle warm pool right after boot (24-core dev box,
 **before 2026-09-16**):

@@ -422,7 +422,9 @@ the implemented-card list derives from the fork's `Mage.Sets` sources
 - **Undo**: `rollback` → `game.rollbackTurns` in-process (harness: from turn
   3 back to 2). Two-human pods: 0.7 s to turn 3.
 
-Numbers held against §10's targets: idle 0.9 GB (target ≤ 1.2), per game
+In the container (`make image`, 999 MB, was 2.0 GB): engine ready 5 s after
+`run` (was 20 s), a CPU game to turn 6 in 1.2 s, RSS 0.93 → 0.98 GB across
+a game. Numbers held against §10's targets: idle 0.9 GB (target ≤ 1.2), per game
 ≈ +50 MB with the JVM's heap headroom on top (target ≤ 200), "Play" →
 first decision 0.1–0.4 s (target < 1 s). Fly cold wake is to be measured
 on the first deploy.
