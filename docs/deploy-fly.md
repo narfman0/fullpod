@@ -327,7 +327,7 @@ the same shape later.
 - Preflight: the engine pin must be an ancestor of `fullpod` on the fork
   (`gh api repos/narfman0/mage/compare/fullpod...<pin>`, accepting
   `identical`/`behind`). The Dockerfile clones the fork at that pin, so an
-  unpushed pin is lost work (CLAUDE.md) — better to fail in seconds than
+  unpushed pin is lost work (AGENTS.md) — better to fail in seconds than
   after ten minutes of remote build.
 
 Two accommodations in `deploy.sh` make it usable from CI, both harmless
@@ -343,7 +343,7 @@ fly tokens create deploy -a fullpod-dev -n "github-actions deploy-dev" -x 8760h 
   | gh secret set FLY_API_TOKEN --repo narfman0/fullpod
 ```
 
-Prod stays out of this while "no prod deploy yet" holds (`TODO.md`). When it
+Prod stays out of this while "no prod deploy yet" holds (`AGENTS.md`). When it
 lifts, the same workflow shape applies but explicit only — a `v*` tag or a
 `workflow_dispatch` gated on an Environment approval.
 

@@ -5,7 +5,7 @@ plain public fork of `magefree/mage`, branch `fullpod`, pinned by
 `engine/mage.pin`. It replaced the mage-bench fork (five JVMs per game:
 XMage server, a Swing observer, a bridge JVM per seat, Xvfb) with one JVM
 hosting games in-process — the investigation, measurements and the
-phased path are `rearch.md`. Conventions (also in `CLAUDE.md`): every
+phased path are `rearch.md`. Conventions (also in `AGENTS.md`): every
 change is a commit on `fullpod`, pushed to the fork, the pin bumped and
 tagged; no product code lives in the fork.
 

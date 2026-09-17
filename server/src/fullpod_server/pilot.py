@@ -3,7 +3,7 @@
 The engine owns the rules; the model only picks among the options the engine
 enumerated — the same `options_for(result)` list a person is shown. Routine
 windows are passed without a call (cost discipline is not a retrofit:
-CLAUDE.md), an invalid answer is reprompted once with the legal list, then
+AGENTS.md), an invalid answer is reprompted once with the legal list, then
 the safe default is taken (pass / no blocks / the first required target).
 The gameplan sits in the cached system prefix; each decision is one message.
 """

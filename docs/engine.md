@@ -129,6 +129,6 @@ commander cast from the command zone and taxed, undo from turn 3, a
 double-faced card as one choice, the socket round trip. Refresh onto the
 next XMage release is a rebase (`engine-refresh.md`).
 
-Known gaps, in `TODO.md`: harness coverage for piles, amounts, modes and X
+Known gaps, in `todo/seat-harness-coverage.md`: harness coverage for piles, amounts, modes and X
 costs; goldens diffing decision streams; the one-open-decision gap in the
 record; Playwright checks in CI.

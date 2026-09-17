@@ -11,7 +11,7 @@ What a scrub would have to cover, in rising order of difficulty:
 - **Mechanical**: 27 tracked lines carry personal or deployment identifiers
   (`narfman0@gmail`, `/home/narfman0`, `~/workspace/mtg` paths baked into
   `card_data.py`, `fullpod-dev`, the private `claude.ai/code/artifact` plan
-  link in `CLAUDE.md`). 85 commits, and a scan for `sk-ant-`, `re_`,
+  link in `AGENTS.md`). 85 commits, and a scan for `sk-ant-`, `re_`,
   `FlyV1` and PEM headers across every blob in `--all` is clean, so no
   history rewrite is needed — but re-scan before flipping the switch, and
   rotate the cookie/magic-link secrets regardless.
@@ -19,7 +19,7 @@ What a scrub would have to cover, in rising order of difficulty:
   to be careful rather than fast. `data/flavor_names.json` is 554 Universes
   Beyond flavor names: 342 Secret Lair, plus Final Fantasy, Lord of the
   Rings, Avatar, Marvel, Fallout, Warhammer. Card *names* are the "card data
-  free" side of the bright lines (`CLAUDE.md` §legal), but this file is a
+  free" side of the bright lines (`AGENTS.md` §legal), but this file is a
   curated compilation of other companies' trademarks — Disney, Paramount,
   Games Workshop, Square Enix, Sega — which is a different posture from
   shipping a script that fetches them. Same class, smaller: the curated

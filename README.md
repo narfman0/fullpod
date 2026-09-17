@@ -110,7 +110,8 @@ gameplan, **~6–7s to first decision** with the warm engine pool. Details:
   daily budget (`FULLPOD_DAILY_BUDGET_USD`); `Leave game` aborts and kills the
   per-game processes; server restarts abort games honestly.
 - `docs/save-resume.md` — investigation + recommendation for resuming games.
-- `TODO.md` — decisions in force; open work is one file per task in `todo/`.
+- `AGENTS.md` — working notes for agents and people: decisions in force,
+  conventions; open work is one file per task in `todo/`.
 
 `server/`: FastAPI + event stream + card/deck/precon/AI-deck services + the
 engine driver (N-seat) + the LLM pilot. `web/`: React (lobby, wizard, deckbuilder, ring

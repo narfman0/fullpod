@@ -1,6 +1,6 @@
 # Working in parallel: several agents on one repo (as built, 2026-09-17)
 
-Several Claude Code sessions (and the owner, by hand) change this app at
+Several agent sessions (and the owner, by hand) change this app at
 the same time. This records what collided, what was decided, and the
 conventions every session follows. The open pieces are in `todo/`
 (`worktree-bootstrap.md`, `scope-orphan-sweep-to-own-home.md`,
@@ -25,7 +25,7 @@ conventions every session follows. The open pieces are in `todo/`
 ## Decisions (user, 2026-09-17)
 
 1. **A worktree per agent or task.** Sessions always run in a git
-   worktree (`claude -w <name>` → `.claude/worktrees/<name>` on branch
+   worktree (for example `claude -w <name>` → `.claude/worktrees/<name>` on branch
    `worktree-<name>`; `isolation: "worktree"` for subagents). The main
    checkout is the owner's tree for playtesting and deploys; no agent
    edits or commits in it.
@@ -36,10 +36,10 @@ conventions every session follows. The open pieces are in `todo/`
    with review in the middle, used when the owner wants one.
 3. **Open work is one file per task in `todo/`**, not one `TODO.md`. Git
    merges per file, so two agents on two tasks never conflict on the
-   backlog. `TODO.md` keeps only the decisions in force and the
+   backlog. `AGENTS.md` holds the decisions in force and the
    directory's rules; there is no index file; done means the file is
    deleted in the same commit as the change (kept content becomes a
-   `docs/` record). Rules in `TODO.md`.
+   `docs/` record). Rules in `AGENTS.md`.
 4. **The owner de-conflicts.** Work is assigned in the prompt; there is
    no claim field and no tracker service. An agent works only the file
    it was given. (GitHub issues and beads were considered and declined:

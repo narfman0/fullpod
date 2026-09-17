@@ -12,7 +12,7 @@
 # access token minted on the box (Account sheet; docs/soft-launch-auth.md)
 # for the post-deploy smoke game, and FULLPOD_SMOKE_GUEST_TOKEN, a second
 # account's token for the two-human pod. Deploys stay dev-only while the "no
-# prod deploy yet" decision holds (TODO.md).
+# prod deploy yet" decision holds (AGENTS.md).
 name: Deploy dev
 
 on:

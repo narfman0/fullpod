@@ -85,7 +85,7 @@ per-file cache makes this cheap) and the pilots' logs
   `stuck`; the lobby ignores them);
 - LLM calls, errors and error rate; **invalid-action rate** — a
   `choose_action` tool call whose result carried `error` (the engine
-  rejected the pilot's choice), per day and **per model** (`CLAUDE.md`'s
+  rejected the pilot's choice), per day and **per model** (`AGENTS.md`'s
   tracked metric; the model comes from the pilot log's `game_start`);
 - median pilot **latency**: time from the previous pilot log line to an
   `llm_response`, i.e. the LLM round trip;

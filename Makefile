@@ -74,7 +74,7 @@ image-run:
 
 # Deploy to Fly (remote build, then wait for /healthz). `deploy` is the dev
 # box (fly.dev.toml); prod is explicit — "no prod deploy yet" is the decision
-# in force (TODO.md). Needs `fly auth login` once. See ./deploy.sh --help.
+# in force (AGENTS.md). Needs `fly auth login` once. See ./deploy.sh --help.
 deploy:
 	./deploy.sh dev
 

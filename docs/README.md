@@ -2,8 +2,8 @@
 
 Design records for what is built (present tense; each says how it works,
 the decisions behind it, and known limits). Open work is one file per task
-in `../todo/` (rules and decisions in force: `../TODO.md`); the product
-plan is the artifact linked from `../CLAUDE.md`.
+in `../todo/` (rules and decisions in force: `../AGENTS.md`); the product
+plan is the artifact linked from `../AGENTS.md`.
 
 ## Product design (as built)
 
@@ -56,7 +56,7 @@ plan is the artifact linked from `../CLAUDE.md`.
   that shrinks replays.
 - `deploy-fly.md`, `hosting-options.md` — hosting design, the measured
   `fullpod-dev` numbers, promotion from `deploy/dev`, the version stamp
-  and the post-deploy smoke game; prod deploy is deferred (see `TODO.md`).
+  and the post-deploy smoke game; prod deploy is deferred (see `AGENTS.md`).
 - `roadmap.md` — dependency graph and owner-blocked items.
 - `multi-agent.md` — several agents on one repo: a worktree per task,
   land on `main` yourself, one `todo/` file per task, the owner assigns;
