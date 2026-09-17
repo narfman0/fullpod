@@ -7,6 +7,18 @@ today, shows that the compact record already exists, and proposes the
 shape: **seed + decisions as the record, boards as keyframes, notation as
 a rendering** — not a fourth copy of the game.
 
+**Notation retired (owner decision, 2026-09-17).** The record — seed,
+decklists, ~100 KB of decisions — is already the serializable game and
+does every machine-facing job (resume, replay, goldens, "paste a game"
+as a record upload). What FPN added on top was human-facing (text to
+paste, a readable report header, a pilot-readable game) and every one of
+those is deferred by a decision in force (no public host, triage reads
+the replay, opponent quality is not the goal). There is no notation task
+and none should be opened; steps 3–4 below stay as the record of the
+sketch. Step 2 (a `state_hash` instead of a full state per decision in
+the engine record) is independent of notation and remains a worthwhile
+engine change when someone is in the fork for record size.
+
 ## What a game leaves behind (measured)
 
 Three files per game, for a played 24-turn 1v1 (`28b3eaca51ad`) and a

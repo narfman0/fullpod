@@ -32,22 +32,6 @@ announcement), public for solo games against AI (nothing to hide, and
 replays are the thing worth sharing). Record it on `game.created`
 (`data.visibility`) so replays and the record know, and on the table JSON.
 
-## Game notation follows the game
-
-FPN (`game-notation-fpn.md`, `docs/replay-notation.md`) is rendered from
-the record, so it is one more read of the game and obeys the same rule:
-the render endpoint and "Copy game" on History and at the top of a
-report answer only whoever may see the game (participants, creator,
-owner for a private game; anyone the listing admits for a public one).
-Notation carries only what the action made public — a private game's
-hidden hands stay hidden in its FPN as in its replay — so what a
-participant copies is theirs to paste elsewhere, like a screenshot; the
-flag governs the server's answer, not the text once handed out. Later,
-"paste a game and watch it" creates a new record on the importer's
-account with the importer's visibility choice (default private), never
-inheriting the source game's; the pasted text identifies no source game
-id, so a public replay of it links back only if the importer says so.
-
 ## CI games are private, from a test account
 
 The post-deploy smoke and pod run as **the owner's** token
@@ -63,6 +47,6 @@ only to CI, and a test that asserts a private game is invisible to a
 third account and unwatchable by code runs in `make check`.
 
 Done when: the wizard and table page offer the choice, the API refuses a
-private game to a stranger (listing, GET, events, ws, watch, FPN), CI games on
+private game to a stranger (listing, GET, events, ws, watch), CI games on
 dev belong to the test account and are private, `docs/api.md` and
 `docs/multiplayer-pods.md` record the rule, and this file is gone.
