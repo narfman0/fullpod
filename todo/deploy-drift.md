@@ -11,11 +11,8 @@ box; `setup-flyctl` is pinned. What can still drift:
   `-y`, correctly — its checkout is clean). Now that promotion exists,
   by-hand deploys should be the exception; stamping the SHA makes an
   unreproducible box visible instead of silent.
-- **Card data only refreshes by hand.** The oracle bulk is a cached image
-  layer, re-fetched only when `ORACLE_REFRESH` is bumped (§5c); its age is
-  now legible (`/api/status.version.data.cards.built_at`, the Health
-  heading) but nothing refreshes it. A monthly scheduled
-  `deploy.sh dev --refresh-cards` would; it can share the cron below.
+- **Card data only refreshes by hand** — split out: it should follow the
+  engine pin, `todo/oracle-bulk-follows-engine-pin.md`.
 - **No cold build ever happens.** Fly builds on a Depot builder whose
   layer cache is shared with by-hand deploys — the first promotion
   reused 31 layers and did ~4 s of real work. That's the upside; the
