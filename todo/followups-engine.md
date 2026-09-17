@@ -20,20 +20,11 @@
     library and the engine re-asks, silently, on a pick that doesn't
     match the filter. Offer only what the target accepts, or say why the
     pick was refused.
-  - A card in hand whose only play is a granted ability renders as a
-    `cast` with the card's own mana cost: in `satoru-ninjutsu` the
-    declare-blockers window offers "Blightsteel Colossus, cast, {12}"
-    when what is playable is Satoru's ninjutsu {2}{U}{B}
-    (`DecisionRenderer`: a hand card is a cast unless it is nowhere in the
-    view). A pilot reads that as a twelve-mana cast and the client labels
-    it so. When the object's playable abilities hold no spell ability, the
-    choice should be `activate` with `playable_abilities` ("Ninjutsu
-    {2}{U}{B}"), as the same card would be from any other zone.
-  - Announcing {X} (Blaze, in `charms-duel`) arrives with `max` =
-    `Integer.MAX_VALUE`: the engine puts no bound on X, so the client's
-    stepper runs to two billion and a pilot's quick answers
-    (`options_for`: min, mid, max) are 0, a billion and two billion. Bound
-    it by the mana the seat can pay, or at least by the untapped sources.
+  - (Fixed 2026-09-17, `pin/2026-09-17j`: a hand card playable only
+    through a granted ability — Satoru's ninjutsu on a Blightsteel
+    Colossus — renders as an activation with the ability's text, and an
+    {X} announcement's `max` is the most mana the seat could make instead
+    of `Integer.MAX_VALUE`; the two goldens re-recorded.)
   - (Fixed 2026-09-17, `pin/2026-09-17h`: a modal spell's choice is
     recorded by position and text and replayed by content, and the log
     normaliser collapses whitespace — a game with a charm in it resumes

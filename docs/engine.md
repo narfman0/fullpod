@@ -66,7 +66,11 @@ for the seat itself, battlefield, graveyard, exile, mana pool, counters,
 command zone), stack and combat. Short ids come from the game's own
 `ShortIdRegistry`, so a card keeps its id from hand to stack to
 battlefield. The commander in the command zone is offered as a `cast`
-with `from: "command"`; a double-faced card's face is not a second choice.
+with `from: "command"`; a double-faced card's face is not a second choice;
+a hand card whose only play is a granted ability (Satoru's ninjutsu on a
+Blightsteel Colossus) is an `activate` with the ability's text, not a
+twelve-mana cast; an {X} announcement's `max` is the most mana the seat
+could make (`mana_available`), not the engine's unbounded value.
 
 Batch combat answers (`attackers=p1,p2`, `blockers=p5:p1`) are played out
 against the engine's own re-asks — one id per loop, the attacker on the
