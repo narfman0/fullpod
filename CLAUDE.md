@@ -2,8 +2,21 @@
 
 Product: rules-enforced Commander vs LLM opponents in the browser.
 Full plan (keep in sync): https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e01-95875e118beb
-Design records for what is built: `docs/README.md`. Open work only: `TODO.md`
-(a finished TODO becomes a docs/ record, not a DONE section).
+Design records for what is built: `docs/README.md`. Open work: one file per
+task in `todo/` (rules in `TODO.md`, which holds only the decisions in
+force). A finished task is deleted in the same commit as the change and
+becomes a docs/ record if worth keeping — never a DONE section.
+
+## Working in parallel (user decision, 2026-09-17; `docs/multi-agent.md`)
+
+- Always work in a git worktree (`claude -w <name>`); the main checkout is
+  the owner's tree — never edit or commit in it.
+- Work only the `todo/` file you were given; the owner assigns and
+  de-conflicts. A new idea or proposal is a new file in `todo/`, not an
+  edit to another task.
+- Land your own work on `main`: `git fetch`, rebase onto `origin/main`,
+  `make check`, fast-forward push. Never push to `deploy/dev` (owner-only).
+- Engine changes are one at a time and take their own `engine/mage` clone.
 
 ## Non-negotiable design rules
 

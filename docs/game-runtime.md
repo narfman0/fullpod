@@ -111,7 +111,7 @@ note on the AI tab. The owner flips plans on the Admin page
   zero traffic — the game dies with it (seen 2026-09-16: phone slept,
   machine autostopped, phone woke into a fresh process). `suspend` is
   discouraged above 2 GB, so it's `min_machines_running = 1` or a
-  keepalive through the proxy while games run — open in `TODO.md`.
+  keepalive through the proxy while games run — open in `todo/followups-game-runtime.md`.
 - **Refusals carry a close code the browser can see**: the socket is
   accepted first and then closed with 4004 / 4401 / 4403. A close before
   accept is an HTTP 403 handshake rejection, which a browser reports as a

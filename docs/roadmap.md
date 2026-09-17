@@ -1,7 +1,7 @@
 # Roadmap: dependency graph, blockers, and what is unblocked (2026-09-15)
 
 Research round done; this is the working order for the autonomous run.
-`TODO.md` stays the backlog of record; each item below points at its
+`todo/` (one file per task) is the backlog of record; each item below points at its
 design doc. **Blocked** means "needs something from the owner"; everything
 else can be built and verified locally (podman is on the dev box; docker is
 not).
@@ -37,7 +37,7 @@ Design records for all of it are in `docs/` (see `README.md`).
 
 **Decision (2026-09-15): no prod deploy yet.** Several days of testing on
 `fullpod-dev` come first; B1–B6 below stay parked. Current work is in
-`TODO.md`: app health visibility, golden opponents (brackets 2–4), and the
+`todo/`: app health visibility, golden opponents (brackets 2–4), and the
 grouped follow-ups.
 
 ## Blocked on the owner (decisions / actions)

@@ -1,8 +1,9 @@
 # docs/ — what Full Pod is and why
 
 Design records for what is built (present tense; each says how it works,
-the decisions behind it, and known limits). Open work is in `../TODO.md`;
-the product plan is the artifact linked from `../CLAUDE.md`.
+the decisions behind it, and known limits). Open work is one file per task
+in `../todo/` (rules and decisions in force: `../TODO.md`); the product
+plan is the artifact linked from `../CLAUDE.md`.
 
 ## Product design (as built)
 
@@ -57,6 +58,9 @@ the product plan is the artifact linked from `../CLAUDE.md`.
   `fullpod-dev` numbers, promotion from `deploy/dev`, the version stamp
   and the post-deploy smoke game; prod deploy is deferred (see `TODO.md`).
 - `roadmap.md` — dependency graph and owner-blocked items.
+- `multi-agent.md` — several agents on one repo: a worktree per task,
+  land on `main` yourself, one `todo/` file per task, the owner assigns;
+  the lanes that stay serial (engine, lockfiles, the dev box).
 
 ## History
 
