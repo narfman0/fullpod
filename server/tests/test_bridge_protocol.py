@@ -244,6 +244,50 @@ def test_multi_amount_decision():
     assert not any(o.id == "no" for o in opts)
 
 
+def test_pile_choice_is_answerable():
+    # Fact or Fiction: the bridge lists two piles and takes pile=1|2 — no
+    # choices, so this used to come out as a lone "Pass / decline" the bridge rejected.
+    result = {
+        "action_type": "GAME_CHOOSE_PILE",
+        "response_type": "pile",
+        "message": "Choose a pile",
+        "pile1": [{"name": "Counterspell"}, {"name": "Island"}],
+        "pile2": [{"name": "Force of Will"}],
+    }
+    assert decision_kind(result) == "pile"
+    assert [(o.id, o.label) for o in options_for(result)] == [
+        ("pile:1", "Pile 1: Counterspell, Island"),
+        ("pile:2", "Pile 2: Force of Will"),
+    ]
+    assert decision_meta(result)["pile2"] == ["Force of Will"]
+    assert action_args_for("pile:2") == {"pile": 2}
+
+
+def test_choice_and_boolean_windows_offer_only_what_the_bridge_takes():
+    # Modes / colours / types: the engine's own Cancel is a listed choice when allowed; "no" is rejected.
+    mode = {
+        "action_type": "GAME_CHOOSE_CHOICE",
+        "response_type": "index",
+        "message": "Choose mode",
+        "choices": [{"index": 0, "description": "Draw cards"}, {"index": 1, "description": "Cancel"}],
+    }
+    assert [o.id for o in options_for(mode)] == ["idx:0", "idx:1"]
+    # An empty priority window and a mana prompt with no source only take "no".
+    assert [(o.id, o.label) for o in options_for({"action_type": "GAME_SELECT", "response_type": "boolean"})] == [
+        ("no", "Pass")
+    ]
+    assert [(o.id, o.label) for o in options_for({"action_type": "GAME_PLAY_MANA", "response_type": "boolean"})] == [
+        ("no", "Cancel")
+    ]
+    # An amount carries its bounds for the client's number input.
+    assert decision_meta({"action_type": "GAME_GET_AMOUNT", "response_type": "amount", "min": 1, "max": 7}) == {
+        "kind": "amount",
+        "multi": False,
+        "min": 1,
+        "max": 7,
+    }
+
+
 def test_ability_picker_offers_cancel_not_pass():
     result = {
         "action_type": "GAME_CHOOSE_ABILITY",

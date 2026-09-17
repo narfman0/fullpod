@@ -165,6 +165,7 @@ h1 { color: var(--accent); }
 .multi-amount-foot { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
 .multi-amount-foot .bad { color: var(--bad); }
 .decision-error { color: var(--bad); font-size: 0.85rem; margin-top: 6px; }
+.amount-input { width: 5ch; text-align: center; padding: 4px 6px; }
 .keys-sheet h3 { margin: 4px 0 8px; }
 .keys { border-collapse: collapse; margin-bottom: 8px; }
 .keys td { padding: 4px 10px 4px 0; vertical-align: top; }

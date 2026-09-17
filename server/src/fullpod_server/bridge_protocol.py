@@ -13,6 +13,7 @@ Option id encoding (round-tripped through the client untouched):
   blk:p5:p1,.. -> {"blockers": "p5:p1,.."}    batch block, blocker:attacker
   amt:N        -> {"amount": N}
   amts:a,b,c   -> {"amounts": [a, b, c]}   one per item of a multi_amount
+  pile:N       -> {"pile": N}          which of two piles (Fact or Fiction)
 
 Decision kinds (`decision_meta`): what interaction the client should offer.
   priority   choose a card to cast/play/activate, or pass  (tap the card)
@@ -150,6 +151,12 @@ def decision_meta(result: dict) -> dict:
     for key in ("context", "required", "can_cancel", "combat_phase", "note"):
         if result.get(key) is not None:
             meta[key] = result[key]
+    if kind == "amount":
+        meta["min"] = int(result.get("min") or 0)
+        meta["max"] = int(result.get("max") or 0)
+    if kind == "pile":
+        for key in ("pile1", "pile2"):
+            meta[key] = [str(c.get("name") or "?") for c in (result.get(key) or []) if isinstance(c, dict)]
     if kind == "multi_amount":
         # Selvala's "Distribute mana among colors": one stepper per item with
         # its own bounds, and a total the engine holds you to.
@@ -258,6 +265,14 @@ def options_for(result: dict) -> list[DecisionOption]:
     options: list[DecisionOption] = []
 
     if response_type == "boolean":
+        action_type = result.get("action_type")
+        # A priority window with nothing to play ("Play instants and activated
+        # abilities?") and a mana prompt with no source only take "no": the
+        # bridge maps yes to "confirm", which re-asks, or rejects it outright.
+        if action_type == "GAME_SELECT":
+            return [DecisionOption("no", "Pass")]
+        if action_type in ("GAME_PLAY_MANA", "GAME_PLAY_XMANA"):
+            return [DecisionOption("no", "Cancel")]
         # A two-way chooseUse ships the engine's button labels (Tireless
         # Provisioner: Food / Treasure); the ids stay yes/no for pilots and replays.
         yes_text = result.get("yes_text")
@@ -265,6 +280,16 @@ def options_for(result: dict) -> list[DecisionOption]:
         if yes_text and no_text:
             return [DecisionOption("yes", str(yes_text)), DecisionOption("no", str(no_text))]
         return [DecisionOption("yes", "Yes"), DecisionOption("no", "No")]
+
+    if response_type == "pile":
+        # Fact or Fiction: two piles, pick one. The bridge lists the cards of
+        # each; the client's stepper-less button panel shows both by name.
+        out = []
+        for n, key in ((1, "pile1"), (2, "pile2")):
+            names = [str(c.get("name") or "?") for c in (result.get(key) or []) if isinstance(c, dict)]
+            label = f"Pile {n}: {', '.join(names)}" if names else f"Pile {n} (empty)"
+            out.append(DecisionOption(f"pile:{n}", label))
+        return out
 
     if response_type == "amount":
         low = int(result.get("min", 0))
@@ -303,8 +328,11 @@ def options_for(result: dict) -> list[DecisionOption]:
         )
 
     # Decline/pass is legal for priority windows, optional targets, blocks,
-    # and "no attacks" — the bridge maps choice:"no" appropriately.
-    required = bool(result.get("required"))
+    # and "no attacks" — the bridge maps choice:"no" appropriately. A
+    # GAME_CHOOSE_CHOICE (modes, a colour, a creature type) never takes it:
+    # the engine's own Cancel is one of the choices when backing out is
+    # allowed, and "no" is rejected ("not yes/no").
+    required = bool(result.get("required")) or result.get("action_type") == "GAME_CHOOSE_CHOICE"
     if not required or combat_phase or not options:
         pass_label = {
             "declare_attackers": "No attacks",
@@ -341,6 +369,8 @@ def action_args_for(option_id: str) -> dict:
         return {"amount": int(option_id.removeprefix("amt:"))}
     if option_id.startswith("amts:"):
         return {"amounts": [int(x or 0) for x in option_id.removeprefix("amts:").split(",")]}
+    if option_id.startswith("pile:"):
+        return {"pile": int(option_id.removeprefix("pile:"))}
     if option_id in ("yes", "no"):
         return {"choice": option_id}
     # Raw object id (e.g. "p3") — allowed by the bridge.

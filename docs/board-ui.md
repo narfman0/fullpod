@@ -376,9 +376,26 @@ the player was re-asked until they hit Undo.
   connected right now — your answer wasn't sent", with the decision
   still pending.
 
-Worth an audit (TODO): every `response_type` the bridge can emit versus
-what `options_for` / the client handle, so the next one is caught before
-a friend finds it.
+**The audit** (2026-09-16), every callback the bridge can publish versus
+what the board offers and what the bridge accepts back — the rule is that
+each row has a real answer and, where the engine allows one, a real
+cancel; nothing is offered that the bridge rejects:
+
+| Bridge callback → `response_type` | Board kind | Answers offered (id) | Cancel |
+|---|---|---|---|
+| `GAME_ASK` boolean | confirm | Yes / No, or the engine's labels (`yes` / `no`) | — (the No) |
+| `GAME_SELECT` select | priority / attackers / blockers | tap a card (`idx:N`), `atk:…`, `blk:…` | Pass / No attacks / No blocks (`no`) |
+| `GAME_SELECT` boolean (nothing to play) | confirm | **Pass only** (`no`) — "Yes" re-asked | — |
+| `GAME_PLAY_MANA` select | mana | tap a source (`idx:N`) | Cancel (`no`) |
+| `GAME_PLAY_MANA` boolean (no source) | mana | **Cancel only** (`no`) — "Yes" was invalid | — |
+| `GAME_TARGET` index | target | tap a permanent / player (`idx:N`) | Cancel (`no`) when not `required` |
+| `GAME_CHOOSE_ABILITY` index | choice | buttons (`idx:N`) | **Cancel** (`no` → null ability, fork) |
+| `GAME_CHOOSE_CHOICE` index | choice | buttons (`idx:N`) | the engine's own Cancel entry when it lists one — **no added Pass** (rejected) |
+| `GAME_CHOOSE_PILE` pile | pile | **Pile 1 / Pile 2 by card names** (`pile:N`) — was unanswerable | — |
+| `GAME_GET_AMOUNT` amount | amount | min / mid / max buttons **+ a number input** (`amt:N`) | — |
+| `GAME_GET_MULTI_AMOUNT` multi_amount | multi_amount | steppers + quick "All N → X" (`amts:…`) | — (engine has none) |
+
+Space on the keyboard passes the empty window's lone Pass like a plain No.
 
 ## Keyboard (2026-09-16)
 

@@ -42,6 +42,11 @@ export interface DecisionRequest {
   note?: string;
   incoming_attackers?: { id?: string; name?: string }[];
   already_attacking?: string[];
+  /** amount: the bounds for the number input; pile: the two piles' card names. */
+  min?: number;
+  max?: number;
+  pile1?: string[];
+  pile2?: string[];
   /** multi_amount: one stepper per item, and a total the engine holds you to (server: bridge_protocol.decision_meta). */
   items?: { description: string; min: number; max: number; default: number }[];
   total_min?: number;

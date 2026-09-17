@@ -79,6 +79,24 @@ function MultiAmount({ items, totalMin, totalMax, onAnswer }: { items: { descrip
   );
 }
 
+/** Pick a number in [min, max] (Fireball's X, "how many?"): a stepper and the
+ *  number typed, answering `amt:N` like the quick buttons beside it. */
+function Amount({ min, max, onAnswer }: { min: number; max: number; onAnswer: (id: string) => void }) {
+  const [val, setVal] = useState<number>(min);
+  const ok = val >= min && val <= max;
+  return (
+    <div className="multi-amount">
+      <div className="multi-amount-row">
+        <span className="multi-amount-name muted">{min}–{max}</span>
+        <button type="button" onClick={() => setVal((v) => Math.max(min, v - 1))} disabled={val <= min} aria-label="less">−</button>
+        <input className="amount-input" type="number" min={min} max={max} value={val} onChange={(e) => setVal(Number(e.target.value))} />
+        <button type="button" onClick={() => setVal((v) => Math.min(max, v + 1))} disabled={val >= max} aria-label="more">+</button>
+        <button className="primary" disabled={!ok} onClick={() => onAnswer(`amt:${val}`)}>Confirm</button>
+      </div>
+    </div>
+  );
+}
+
 // Setup progress derived from engine.message before the first board arrives.
 function setupStatus(events: GameEvent[]): string {
   let last = "Starting your game…";
@@ -714,6 +732,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
         <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")} names={knownNames} ctx={mentionCtx} />
       </div>
       {kind === "multi_amount" && pending.items && <MultiAmount items={pending.items} totalMin={pending.total_min ?? 0} totalMax={pending.total_max ?? 0} onAnswer={answer} />}
+      {kind === "amount" && pending.max !== undefined && pending.max - (pending.min ?? 0) > 2 && <Amount min={pending.min ?? 0} max={pending.max} onAnswer={answer} />}
       <div className="decision-options">
         {pending.options.map((o) => (
           <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />

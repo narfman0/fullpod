@@ -480,12 +480,11 @@ mage-bench, which is already public and is where the reusable work is.
   multi-ability source only when it reaches it. Worth revisiting only if
   the manual path isn't enough in play. The report trailed off at a
   Twilight Mire colour prompt after the overpaid cast — not reproduced.
-- **Audit decision kinds** (`docs/board-ui.md` "Decisions the board
-  couldn't answer"): three friend reports in one day were engine
-  questions the client offered only "Pass / decline" for (multi-amount
-  mana, the ability picker, Crystal Vein's mana). List every
-  `response_type` / `action_type` the bridge emits and check each has a
-  real answer and a real cancel in `options_for` and the client.
+- ~~Audit decision kinds~~ — done 2026-09-16 (`docs/board-ui.md` "The
+  audit"): three more traps found and fixed beyond the day's reports
+  (pile choices were unanswerable; every `GAME_CHOOSE_CHOICE` carried a
+  rejected Pass; the empty window's and mana prompt's "Yes" were
+  invalid), and amounts got a number input.
 - Bridge session not restored after a ping timeout (report
   `f4c67e2c56`): when the engine stalled, the human bridge logged "Ping
   failed" and its seat never reconnected to the match; the spectator

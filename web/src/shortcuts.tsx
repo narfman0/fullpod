@@ -52,8 +52,9 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "repeat" | "ctrlKey" 
     if (e.repeat || s.pendingAge < SPACE_GRACE_MS || !SPACE_PASSES.has(s.kind)) return null;
     if (s.kind === "attackers" && s.selection.length) return { type: "answer", id: `atk:${s.selection.join(",")}` };
     if (s.kind === "blockers" && s.blocks.length) return { type: "answer", id: `blk:${s.blocks.map(([b, a]) => `${b}:${a}`).join(",")}` };
-    // A labelled two-way question (Food / Treasure) has no "pass" side.
-    if (s.kind === "confirm" && pass?.label !== "No") return null;
+    // A labelled two-way question (Food / Treasure) has no "pass" side; a plain
+    // No, or the lone Pass of an empty priority window, does.
+    if (s.kind === "confirm" && pass?.label !== "No" && pass?.label !== "Pass") return null;
     return pass ? { type: "answer", id: "no" } : null;
   }
   if (key === "Escape") {
