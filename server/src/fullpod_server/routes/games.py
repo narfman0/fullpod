@@ -12,9 +12,9 @@ import json
 import random
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
 
 from fullpod_server import reports as rp
+from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.deck_gen import as_engine_deck, generate_ai_deck
 from fullpod_server.decks import to_dck, validate
@@ -153,7 +153,7 @@ async def resolve_ai_deck(svc: Services, spec: dict | None, *, rng: random.Rando
 
 
 @router.get("/api/games")
-async def recent_games(ident: Ident, svc: Svc, limit: int = 20, everyone: int = Query(0, alias="all")) -> JSONResponse:
+async def recent_games(ident: Ident, svc: Svc, limit: int = 20, everyone: int = Query(0, alias="all")) -> S.Games:
     """Your games: the ones you created or sat at, newest first. `?all=1`
     (owner only; ignored for anyone else) lists every game on the box."""
     live = {gid for gid, g in svc.registry.games.items() if g.task is None or not g.task.done()}
@@ -162,7 +162,7 @@ async def recent_games(ident: Ident, svc: Svc, limit: int = 20, everyone: int = 
     games = await asyncio.to_thread(
         list_games, svc.data_dir, max(1, min(limit, 100)), live, person, spend, svc.engine_pin()
     )
-    return JSONResponse({"games": games})
+    return {"games": games}
 
 
 def strip_boards(events: list[dict]) -> list[dict]:
@@ -192,27 +192,27 @@ async def _events_for(svc: Services, game_id: str, ident: Identity, since: int =
 
 
 @router.get("/api/games/{game_id}/events")
-async def game_events(game_id: str, ident: Ident, svc: Svc, since: int = 0, boards: int = 1) -> JSONResponse:
+async def game_events(game_id: str, ident: Ident, svc: Svc, since: int = 0, boards: int = 1) -> S.GameEvents:
     """The event stream of a game (for replays): live from memory, else from
     disk. `?since=<seq>` returns only events from that seq on (cheap resume);
     `?boards=0` leaves the board payloads out (fetch one with /board?at=)."""
     events = await _events_for(svc, game_id, ident, since)
-    return JSONResponse({"events": strip_boards(events) if not boards else events})
+    return {"events": strip_boards(events) if not boards else events}
 
 
 @router.get("/api/games/{game_id}/board")
-async def game_board(game_id: str, at: int, ident: Ident, svc: Svc) -> JSONResponse:
+async def game_board(game_id: str, at: int, ident: Ident, svc: Svc) -> S.BoardAt:
     """One keyframe: the board.state event with seq `at` (from a `board_ref`)."""
     for e in await _events_for(svc, game_id, ident, at):
         if e.get("seq") == at and e.get("type") == "board.state":
-            return JSONResponse({"seq": at, "seat": e.get("seat"), "board": (e.get("data") or {}).get("board")})
+            return {"seq": at, "seat": e.get("seat"), "board": (e.get("data") or {}).get("board")}
         if e.get("seq", 0) > at:
             break
     raise HTTPException(404, "no board at that seq")
 
 
 @router.get("/api/games/{game_id}")
-async def game_info(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def game_info(game_id: str, ident: Ident, svc: Svc) -> S.GameInfo:
     """What a client needs before (or instead of) reading the stream: seats
     and labels, which seat is mine, status, turn, last seq, who it waits on."""
     game = svc.registry.get(game_id)
@@ -231,32 +231,30 @@ async def game_info(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
                 if m:
                     turn = int(m.group(1))
                     break
-        return JSONResponse(
-            {
-                "game_id": game_id,
-                "live": game.running,
-                "status": "running" if game.running else ("aborted" if (finished or {}).get("aborted") else "finished"),
-                "resume": resume_state(
-                    {"finished": finished is not None, "aborted": bool((finished or {}).get("aborted"))},
-                    game.running,
-                    svc.engine_pin(),
-                ),
-                "format": created.get("format"),
-                "seats": [
-                    {"seat": s, "label": labels.get(s, s), "deck": decks.get(s), "human": s in game.human_seats}
-                    for s in (created.get("players") or game.human_seats)
-                ],
-                "human_seats": list(game.human_seats),
-                "my_seat": my_seat(game, ident),
-                "visibility": game.visibility,
-                "can_host": is_host(game, ident),
-                "turn": turn,
-                "last_seq": events[-1].seq if events else -1,
-                "waiting_on": sorted(set(game.router._seats.values())),
-                "result": (finished or {}).get("result"),
-                "winner": (finished or {}).get("winner"),
-            }
-        )
+        return {
+            "game_id": game_id,
+            "live": game.running,
+            "status": "running" if game.running else ("aborted" if (finished or {}).get("aborted") else "finished"),
+            "resume": resume_state(
+                {"finished": finished is not None, "aborted": bool((finished or {}).get("aborted"))},
+                game.running,
+                svc.engine_pin(),
+            ),
+            "format": created.get("format"),
+            "seats": [
+                {"seat": s, "label": labels.get(s, s), "deck": decks.get(s), "human": s in game.human_seats}
+                for s in (created.get("players") or game.human_seats)
+            ],
+            "human_seats": list(game.human_seats),
+            "my_seat": my_seat(game, ident),
+            "visibility": game.visibility,
+            "can_host": is_host(game, ident),
+            "turn": turn,
+            "last_seq": events[-1].seq if events else -1,
+            "waiting_on": sorted(set(game.router._seats.values())),
+            "result": (finished or {}).get("result"),
+            "winner": (finished or {}).get("winner"),
+        }
     s = history_visible(svc, game_id, ident)
     events = await asyncio.to_thread(load_events, svc, game_id)
     created = next((e["data"] for e in events if e["type"] == "game.created"), {})
@@ -265,29 +263,27 @@ async def game_info(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
     mine = next((seat for seat, who in people.items() if who == ident.user_id), None)
     if mine is None and not people and (s.get("owner") or OWNER_ID) == ident.user_id:
         mine = "You"
-    return JSONResponse(
-        {
-            "game_id": game_id,
-            "live": False,
-            "status": "aborted" if s["aborted"] else ("finished" if s["finished"] else "paused"),
-            "resume": resume_state(s, False, svc.engine_pin()),
-            "format": s.get("format"),
-            "seats": [{**seat, "human": seat["seat"] in humans} for seat in s["seats"]],
-            "human_seats": humans,
-            "my_seat": mine,
-            "visibility": s["visibility"],
-            "can_host": record_host(s, ident),
-            "turn": s["turns"],
-            "last_seq": events[-1]["seq"] if events else -1,
-            "waiting_on": [],
-            "result": s.get("result"),
-            "winner": s.get("winner"),
-        }
-    )
+    return {
+        "game_id": game_id,
+        "live": False,
+        "status": "aborted" if s["aborted"] else ("finished" if s["finished"] else "paused"),
+        "resume": resume_state(s, False, svc.engine_pin()),
+        "format": s.get("format"),
+        "seats": [{**seat, "human": seat["seat"] in humans} for seat in s["seats"]],
+        "human_seats": humans,
+        "my_seat": mine,
+        "visibility": s["visibility"],
+        "can_host": record_host(s, ident),
+        "turn": s["turns"],
+        "last_seq": events[-1]["seq"] if events else -1,
+        "waiting_on": [],
+        "result": s.get("result"),
+        "winner": s.get("winner"),
+    }
 
 
 @router.post("/api/games/{game_id}/visibility")
-async def set_visibility(game_id: str, body: Visibility, ident: Ident, svc: Svc) -> JSONResponse:
+async def set_visibility(game_id: str, body: Visibility, ident: Ident, svc: Svc) -> S.GameVisibility:
     """The host makes a game public or private, live or from History. Live:
     recorded on the stream (`game.visibility`) and its table follows; on
     disk: appended to the record the same way."""
@@ -311,11 +307,11 @@ async def set_visibility(game_id: str, body: Visibility, ident: Ident, svc: Svc)
     table = svc.tables.by_game(game_id)
     if table is not None and table.get("visibility") != visibility:
         svc.tables.set_visibility(table, None, visibility)
-    return JSONResponse({"game_id": game_id, "visibility": visibility})
+    return {"game_id": game_id, "visibility": visibility}
 
 
 @router.post("/api/games/{game_id}/resume")
-async def resume_game(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def resume_game(game_id: str, ident: Ident, svc: Svc) -> S.GameResumed:
     """Continue a paused game (docs/save-resume.md). Refused, with the
     reason, unless the resume model says resumable; the engine has to be
     idle (one RNG per JVM: a concurrent game would break the replay)."""
@@ -331,11 +327,11 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
         game = svc.registry.resume(game_id)
     except Exception as exc:
         raise HTTPException(500, f"couldn't resume: {exc}") from exc
-    return JSONResponse({"game_id": game_id, "replaying": game.resume_total})
+    return {"game_id": game_id, "replaying": game.resume_total}
 
 
 @router.delete("/api/games/{game_id}/history")
-async def delete_history(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def delete_history(game_id: str, ident: Ident, svc: Svc) -> S.Deleted:
     if svc.registry.get(game_id) is not None:
         raise HTTPException(409, "game is still running — leave it first")
     history_visible(svc, game_id, ident)
@@ -343,11 +339,11 @@ async def delete_history(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
     # the engine record); it stays until the report is closed.
     if game_id in await asyncio.to_thread(rp.open_report_games, svc.data_dir):
         raise HTTPException(409, "this game has an open problem report — its logs are kept until it is closed")
-    return JSONResponse({"deleted": await asyncio.to_thread(delete_game_dir, svc.data_dir, game_id)})
+    return {"deleted": await asyncio.to_thread(delete_game_dir, svc.data_dir, game_id)}
 
 
 @router.post("/api/games")
-async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> JSONResponse:
+async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> S.GameCreated:
     try:
         cfg = normalize_game_config(config)
     except AssertionError as exc:
@@ -407,22 +403,22 @@ async def create_game(ident: Ident, svc: Svc, config: dict | None = None) -> JSO
         host_person=person(ident),
         visibility=cfg["visibility"],
     )
-    return JSONResponse({"game_id": game.game_id, "ai_decks": [(d or {}).get("name") for d in ai_decks]})
+    return {"game_id": game.game_id, "ai_decks": [(d or {}).get("name") for d in ai_decks]}
 
 
 @router.post("/api/games/{game_id}/pause")
-async def pause_game(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def pause_game(game_id: str, ident: Ident, svc: Svc) -> S.GamePaused:
     """Pause = park (docs/save-resume.md): stop the processes, keep the
     record, come back with Resume. A game that can't be resumed is left
     (ended) instead; the response says which and why."""
     game = svc.registry.get(game_id)
     if game is None or not may_touch(game, ident):
         raise HTTPException(404, "unknown game")
-    return JSONResponse({"game_id": game_id, **(await svc.registry.pause(game_id))})
+    return {"game_id": game_id, **(await svc.registry.pause(game_id))}
 
 
 @router.post("/api/games/{game_id}/skip")
-async def skip_seat(game_id: str, body: SkipSeat, ident: Ident, svc: Svc) -> JSONResponse:
+async def skip_seat(game_id: str, body: SkipSeat, ident: Ident, svc: Svc) -> S.Skipped:
     """The host skips a present-but-idle player's decision: answered with the
     safe default (pass / no blocks), the same path the disconnect grace uses.
     Says so on the stream so the table knows it wasn't the player."""
@@ -439,17 +435,17 @@ async def skip_seat(game_id: str, body: SkipSeat, ident: Ident, svc: Svc) -> JSO
         await game.stream.append(
             "engine.message", {"text": f"{labels.get(body.seat, body.seat)}'s decision was skipped by the host"}
         )
-    return JSONResponse({"skipped": answered})
+    return {"skipped": answered}
 
 
 @router.delete("/api/games/{game_id}")
-async def abort_game(game_id: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def abort_game(game_id: str, ident: Ident, svc: Svc) -> S.Aborted:
     """Leave = stop: kills the AI pilot and engine processes for this game."""
     game = svc.registry.get(game_id)
     if game is None or not may_touch(game, ident):
         raise HTTPException(404, "unknown game")
     await svc.registry.abort(game_id)
-    return JSONResponse({"aborted": game_id})
+    return {"aborted": game_id}
 
 
 # ---- the game websocket (docs/api.md) ----

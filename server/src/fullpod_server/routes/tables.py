@@ -8,8 +8,8 @@ import json
 import random
 
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
 
+from fullpod_server import shapes as S
 from fullpod_server.auth import Identity
 from fullpod_server.decks import to_dck
 from fullpod_server.deps import (
@@ -24,7 +24,7 @@ from fullpod_server.deps import (
 )
 from fullpod_server.features import llm_enabled
 from fullpod_server.game import normalize_visibility
-from fullpod_server.models import EmailIn, TableAI, TableCreate, TableJoin, TableReady, TableSeat, TableSize, Visibility
+from fullpod_server.models import EmailIn, SeatPick, TableAI, TableCreate, TableJoin, TableReady, TableSize, Visibility
 from fullpod_server.routes.decks import own_deck
 from fullpod_server.routes.games import person, resolve_ai_deck
 from fullpod_server.services import Services
@@ -40,8 +40,8 @@ def _table_or_404(svc: Services, code: str) -> dict:
     return t
 
 
-def _view(t: dict, ident: Identity, svc: Services | None = None) -> JSONResponse:
-    return JSONResponse(public_view(t, person(ident)))
+def _view(t: dict, ident: Identity, svc: Services | None = None) -> S.TableView:
+    return public_view(t, person(ident))
 
 
 def _mutate(fn, *args):
@@ -82,13 +82,13 @@ def _dck_for_human(svc: Services, deck: dict | None) -> tuple[str | None, str | 
 
 
 @router.get("/api/tables")
-async def my_tables(ident: Ident, svc: Svc) -> JSONResponse:
+async def my_tables(ident: Ident, svc: Svc) -> S.Tables:
     me = person(ident)
-    return JSONResponse({"tables": [public_view(t, me) for t in svc.tables.open_for(me)]})
+    return {"tables": [public_view(t, me) for t in svc.tables.open_for(me)]}
 
 
 @router.post("/api/tables")
-async def create_table(ident: Ident, svc: Svc, body: TableCreate | None = None) -> JSONResponse:
+async def create_table(ident: Ident, svc: Svc, body: TableCreate | None = None) -> S.TableView:
     body = body or TableCreate()
     name = (body.name or ident.name or "Host")[:24]
     visibility = normalize_visibility(body.visibility, "private")
@@ -96,11 +96,11 @@ async def create_table(ident: Ident, svc: Svc, body: TableCreate | None = None) 
 
 
 @router.get("/api/tables/{code}")
-async def get_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def get_table(code: str, ident: Ident, svc: Svc) -> S.TableView:
     return _view(_table_or_404(svc, code), ident)
 
 
-@router.get("/api/tables/{code}/qr.svg")
+@router.get("/api/tables/{code}/qr.svg", response_class=Response, responses={200: {"content": {"image/svg+xml": {}}}})
 async def table_qr(code: str, request: Request, _: Ident, svc: Svc) -> Response:
     """QR for the join link (SVG, generated locally — no external service).
     Points at FULLPOD_PUBLIC_URL when set, else the host this request came in
@@ -115,31 +115,31 @@ async def table_qr(code: str, request: Request, _: Ident, svc: Svc) -> Response:
 
 
 @router.post("/api/tables/{code}/join")
-async def join_table(code: str, ident: Ident, svc: Svc, body: TableJoin | None = None) -> JSONResponse:
+async def join_table(code: str, ident: Ident, svc: Svc, body: TableJoin | None = None) -> S.TableView:
     name = ((body or TableJoin()).name or ident.name or "")[:24]
     return _view(_mutate(svc.tables.join, _table_or_404(svc, code), person(ident), name), ident, svc)
 
 
 @router.post("/api/tables/{code}/leave")
-async def leave_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def leave_table(code: str, ident: Ident, svc: Svc) -> S.TableView:
     return _view(_mutate(svc.tables.leave, _table_or_404(svc, code), person(ident)), ident)
 
 
 @router.post("/api/tables/{code}/seat")
-async def table_seat(code: str, body: TableSeat, ident: Ident, svc: Svc) -> JSONResponse:
+async def table_seat(code: str, body: SeatPick, ident: Ident, svc: Svc) -> S.TableView:
     """Pick your deck: {deck: {kind: deck|precon|random, deck_id|precon_id}, name?}."""
     deck = _resolve_seat_deck(svc, body.deck.model_dump(exclude_none=True), ident) if body.deck else None
     return _view(_mutate(svc.tables.set_deck, _table_or_404(svc, code), person(ident), deck, body.name), ident)
 
 
 @router.post("/api/tables/{code}/ready")
-async def table_ready(code: str, ident: Ident, svc: Svc, body: TableReady | None = None) -> JSONResponse:
+async def table_ready(code: str, ident: Ident, svc: Svc, body: TableReady | None = None) -> S.TableView:
     ready = (body or TableReady()).ready
     return _view(_mutate(svc.tables.set_ready, _table_or_404(svc, code), person(ident), ready), ident)
 
 
 @router.post("/api/tables/{code}/ai")
-async def table_add_ai(code: str, ident: Ident, svc: Svc, body: TableAI | None = None) -> JSONResponse:
+async def table_add_ai(code: str, ident: Ident, svc: Svc, body: TableAI | None = None) -> S.TableView:
     body = body or TableAI()
     cpu = resolve_cpu(ident, body.cpu)
     deck = None
@@ -156,17 +156,17 @@ async def table_add_ai(code: str, ident: Ident, svc: Svc, body: TableAI | None =
 
 
 @router.delete("/api/tables/{code}/seats/{seat_id}")
-async def table_remove_seat(code: str, seat_id: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def table_remove_seat(code: str, seat_id: str, ident: Ident, svc: Svc) -> S.TableView:
     return _view(_mutate(svc.tables.remove_seat, _table_or_404(svc, code), person(ident), seat_id), ident)
 
 
 @router.post("/api/tables/{code}/size")
-async def table_resize(code: str, body: TableSize, ident: Ident, svc: Svc) -> JSONResponse:
+async def table_resize(code: str, body: TableSize, ident: Ident, svc: Svc) -> S.TableView:
     return _view(_mutate(svc.tables.resize, _table_or_404(svc, code), person(ident), body.size or 2), ident)
 
 
 @router.post("/api/tables/{code}/visibility")
-async def table_visibility(code: str, body: Visibility, ident: Ident, svc: Svc) -> JSONResponse:
+async def table_visibility(code: str, body: Visibility, ident: Ident, svc: Svc) -> S.TableView:
     """The host makes the table public or private, before or during the
     game; a playing table's game follows (docs/multiplayer-pods.md)."""
     t = _table_or_404(svc, code)
@@ -183,7 +183,7 @@ async def table_visibility(code: str, body: Visibility, ident: Ident, svc: Svc) 
 
 
 @router.post("/api/tables/{code}/watch")
-async def watch_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def watch_table(code: str, ident: Ident, svc: Svc) -> S.TableWatch:
     """The code after the start: on a public table anyone signed in who has
     it may watch the game read-only (hands stripped, no decisions); a
     private table admits only its players. Returns the game to open."""
@@ -198,11 +198,11 @@ async def watch_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
         if game.visibility != "public":
             raise HTTPException(403, "this table is private — only its players can watch")
         game.spectators.add(person(ident))
-    return JSONResponse({"game_id": t["game_id"]})
+    return {"game_id": t["game_id"]}
 
 
 @router.post("/api/tables/{code}/invite")
-async def invite_to_table(code: str, body: EmailIn, request: Request, ident: Ident, svc: Svc) -> JSONResponse:
+async def invite_to_table(code: str, body: EmailIn, request: Request, ident: Ident, svc: Svc) -> S.Invited:
     """The host invites a friend by email: the address joins the allowlist
     and gets a sign-in link that lands on this table — so a friend who
     isn't in yet never needs the owner to open Admin."""
@@ -217,11 +217,11 @@ async def invite_to_table(code: str, body: EmailIn, request: Request, ident: Ide
     out = await asyncio.to_thread(
         svc.links.request, email, ip, public_url(request), svc.allowlist, next_hash=f"#t/{t['code']}"
     )
-    return JSONResponse({"invited": email, **out})
+    return {"invited": email, **out}
 
 
 @router.post("/api/tables/{code}/start")
-async def start_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
     t = _table_or_404(svc, code)
     if t["host"] != person(ident):
         raise HTTPException(403, "only the host starts the game")
@@ -272,7 +272,7 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> JSONResponse:
         svc.tables.reopen(t)
         raise
     svc.tables.mark_playing(t, game.game_id)
-    return JSONResponse({"game_id": game.game_id, **public_view(t, person(ident))})
+    return {"game_id": game.game_id, **public_view(t, person(ident))}
 
 
 @router.websocket("/ws/tables/{code}")

@@ -8,9 +8,9 @@ import logging
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
 
 from fullpod_server import reports as rp
+from fullpod_server import shapes as S
 from fullpod_server.deps import Ident, Owner, Svc, public_url
 from fullpod_server.models import NoteIn, ReportIn, ReportPatch, Verify
 from fullpod_server.oplog import log_event
@@ -43,30 +43,30 @@ def _or_404(rec: dict | None) -> dict:
 
 
 @router.get("")
-async def report_queue(_: Owner, svc: Svc, state: str = "new", limit: int = 50) -> JSONResponse:
+async def report_queue(_: Owner, svc: Svc, state: str = "new", limit: int = 50) -> S.ProblemReportRecords:
     """The work queue, oldest first, each item with its full capture."""
     if state not in rp.STATES:
         raise HTTPException(400, f"state must be one of {', '.join(rp.STATES)}")
     rows = await asyncio.to_thread(rp.queue, svc.data_dir, state, max(1, min(limit, 200)))
-    return JSONResponse({"reports": rows})
+    return {"reports": rows}
 
 
 @router.get("/mine")
-async def my_reports(ident: Ident, svc: Svc) -> JSONResponse:
+async def my_reports(ident: Ident, svc: Svc) -> S.ProblemReports:
     rows = await asyncio.to_thread(rp.list_reports, svc.data_dir, 100, user_id=ident.user_id)
-    return JSONResponse({"reports": rows})
+    return {"reports": rows}
 
 
 @router.get("/{report_id}")
-async def get_report(report_id: str, ident: Ident, svc: Svc) -> JSONResponse:
+async def get_report(report_id: str, ident: Ident, svc: Svc) -> S.ProblemReportRecord:
     rec = _or_404(await asyncio.to_thread(rp.load_report, svc.data_dir, report_id))
     if not ident.is_owner and rec.get("user_id") != ident.user_id:
         raise HTTPException(404, "unknown report")
-    return JSONResponse(rec)
+    return rec
 
 
 @router.patch("/{report_id}")
-async def patch_report(report_id: str, body: ReportPatch, request: Request, ident: Owner, svc: Svc) -> JSONResponse:
+async def patch_report(report_id: str, body: ReportPatch, request: Request, ident: Owner, svc: Svc) -> S.ProblemReport:
     """state / labels / external_ref. Transitions are validated (no
     `fixed` from `new`), timestamped and logged as `report.state`."""
     rec = None
@@ -84,19 +84,19 @@ async def patch_report(report_id: str, body: ReportPatch, request: Request, iden
         await _after_state_change(svc, rec, request)
     if rec is None:
         rec = _or_404(await asyncio.to_thread(rp.load_report, svc.data_dir, report_id))
-    return JSONResponse(rp.summary(rec))
+    return rp.summary(rec)
 
 
 @router.post("/{report_id}/notes")
-async def add_report_note(report_id: str, body: NoteIn, ident: Owner, svc: Svc) -> JSONResponse:
+async def add_report_note(report_id: str, body: NoteIn, ident: Owner, svc: Svc) -> S.ProblemReport:
     if not body.text.strip():
         raise HTTPException(400, "text required")
     rec = _or_404(await asyncio.to_thread(rp.add_note, svc.data_dir, report_id, author=ident.user_id, text=body.text))
-    return JSONResponse(rp.summary(rec))
+    return rp.summary(rec)
 
 
 @router.post("/{report_id}/verify")
-async def verify_report(report_id: str, body: Verify, request: Request, ident: Ident, svc: Svc) -> JSONResponse:
+async def verify_report(report_id: str, body: Verify, request: Request, ident: Ident, svc: Svc) -> S.ProblemReport:
     """The reporter's answer once something was done: closed, or back to no status with why."""
     rec = _or_404(await asyncio.to_thread(rp.load_report, svc.data_dir, report_id))
     if not ident.is_owner and rec.get("user_id") != ident.user_id:
@@ -110,11 +110,11 @@ async def verify_report(report_id: str, body: Verify, request: Request, ident: I
     except rp.Transition as e:
         raise HTTPException(409, str(e)) from e
     await _after_state_change(svc, rec, request)
-    return JSONResponse(rp.summary(rec))
+    return rp.summary(rec)
 
 
 @router.post("")
-async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Svc) -> JSONResponse:
+async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Svc) -> S.ReportFiled:
     """Report a problem (in game, from History) or an idea (no game): the
     server captures the step the reporter was on, the recent events, the
     pending decision and the game's provenance so the report reproduces
@@ -175,4 +175,4 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
         category=rec["category"],
         note=rec["note"][:200],
     )
-    return JSONResponse({"id": rec["id"], "game_id": game_id, "events": len(events)})
+    return {"id": rec["id"], "game_id": game_id, "events": len(events)}

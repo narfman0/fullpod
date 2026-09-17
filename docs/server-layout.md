@@ -95,6 +95,28 @@ announcement, the gameplans, `create_game` and cleanup.
 Proven by the unit suite (which stubs the driver) plus real-engine smoke
 games — solo and a hosted table — to turn 3.
 
+## Response shapes (`shapes.py`)
+
+Every JSON route's return annotation is its response model, a `TypedDict`
+in `shapes.py` (2026-09-17): FastAPI validates the dict the route builds
+against it — a key with the wrong type is a 500 in the test suite
+(`tests/test_shapes.py` hits every read route and the record-building
+writes), never a silently wrong field in a browser — and publishes it in
+the OpenAPI document the client's types are generated from ("Client"
+below). The rules: a key the shape doesn't name is dropped from the
+response, so a shape names every key its route builds; a record that is
+genuinely open (a problem report, a log line, an AI deck record) says
+`extra = "allow"` and names the keys the client relies on; routers import
+the module as `S` (`-> S.GameSummary`) because several shapes share a
+name with a request model in `models.py` or a dataclass. Routes that set
+a cookie take FastAPI's `Response` parameter and still return the dict;
+the two non-JSON routes (the sign-in redirect, the table QR) declare a
+`response_class` so the document doesn't claim a JSON body for them, and
+`test_openapi_types_every_json_route` keeps it that way. What validation
+found on the first pass: the health row's event age is a float, and the
+card index's text columns are always strings ("" when Scryfall has none),
+which the client had typed as nullable.
+
 ## Client
 
 `web/src/api.ts` has one `get` / `post` / `patch` / `del` each; every call
@@ -116,16 +138,19 @@ multi-select, what a tap means, the marks; returns `DecisionControls`),
 amount widgets). `GameView` keeps the socket, settings, keyboard, header
 and layout. The websocket itself is `useGameSocket` in `api.ts`.
 
-Protocol shapes are `web/src/types/`, one file per domain (2026-09-17):
-`game.ts` (the game websocket: events, decisions, the stack), `board.ts`
-(what `board.state` carries), `decks.ts` (cards, decks, printings,
-validation, the AI registry, precons), `lobby.ts` (tables, history,
-features, account, admin, server status) and `health.ts` (owner health,
-metrics, problem reports). `index.ts` re-exports them all, so every
-component still imports from `"./types"`; a new shape goes in the file of
-the route that returns it. The server stays the source of truth
-(`todo/code-health.md`: generate these from the OpenAPI schema once the
-last two `payload: dict` routes have models).
+Protocol shapes are generated from the server (2026-09-17): `make types`
+prints the app's OpenAPI document (`python -m fullpod_server.openapi`, an
+engine-less app under a throwaway home) and runs `openapi-typescript`
+over it into `web/src/types/openapi.d.ts`, committed, and CI regenerates
+it and fails on a diff. The five hand-written files in `web/src/types/`
+are now mostly aliases onto it — `export type Card = components["schemas"]["Card"]`
+— one file per domain (`decks.ts`, `lobby.ts`, `health.ts`; `game.ts`
+for the event envelope) so every component still imports from
+`"./types"`. What is not a REST response stays hand-written there: the
+board shapes in `board.ts` (`board.state` is the engine's), and the
+decision, stack and websocket messages in `game.ts`. A new route's shape
+is added on the server ("Response shapes" above) and reaches the client
+by `make types`; a hand edit to `openapi.d.ts` is lost on the next run.
 
 Styles are one file per feature, imported from `main.tsx` in cascade order
 (2026-09-17, `todo/split-hot-files.md`): `app.css` is the base — tokens,

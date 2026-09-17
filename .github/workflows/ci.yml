@@ -30,6 +30,16 @@ jobs:
         working-directory: server
       - run: uv run --no-sync pytest -q
         working-directory: server
+      # The client's types are generated from the server's OpenAPI document
+      # and committed (`make types`): a route whose shape changed without
+      # regenerating fails here, not in a browser.
+      - run: uv run --no-sync python -m fullpod_server.openapi > ../web/openapi.json
+        working-directory: server
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npx --yes openapi-typescript@7.13.0 openapi.json -o src/types/openapi.d.ts && git diff --exit-code src/types/openapi.d.ts
+        working-directory: web
 
   web:
     runs-on: ubuntu-latest

@@ -29,7 +29,7 @@ class PasswordSignIn(Body):
     password: str = ""
 
 
-class PasswordSet(Body):
+class PasswordIn(Body):
     password: str = ""
     current: str = ""
 
@@ -45,7 +45,7 @@ class FlagSet(Body):
     enabled: bool = False
 
 
-class PlanSet(Body):
+class PlanIn(Body):
     plan: str = ""
 
 
@@ -109,7 +109,7 @@ class SeatDeck(Body):
     label: str | None = None
 
 
-class TableSeat(Body):
+class SeatPick(Body):
     deck: SeatDeck | None = None
     name: str | None = None
 

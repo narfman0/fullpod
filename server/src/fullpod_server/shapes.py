@@ -1,0 +1,770 @@
+"""Response shapes: what every JSON route returns, as `TypedDict`s.
+
+A route's return annotation is its response model: FastAPI validates the
+dict against it (a mismatch is a 500 in tests, never a silently wrong
+field) and publishes it in the OpenAPI document, from which the client's
+`web/src/types/` is generated (`make types`; docs/server-layout.md
+"Client"). A key the shape doesn't name is dropped from the response, so
+declare every key the route builds; a record that is genuinely open
+(a report, a log line, an AI deck record) says `extra = "allow"` and
+names the keys the client relies on. Request bodies are `models.py`.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal, NotRequired, TypedDict
+
+from pydantic import ConfigDict
+
+_OPEN = ConfigDict(extra="allow")
+
+# ---- cards, printings, precons ----
+
+
+class Card(TypedDict):
+    """One row of the card index (`card_data.CardIndex._to_dict`): every text
+    column is a string, "" when Scryfall has none (`_card_row`); a
+    double-faced card's face adds `full_name` / `face`."""
+
+    oracle_id: str
+    name: str
+    mana_cost: str
+    cmc: float
+    type_line: str
+    oracle_text: str
+    color_identity: list[str]
+    commander_legal: str
+    image: str
+    image_small: str
+    set_code: str
+    collector_number: str
+    game_changer: bool
+    edhrec_rank: int | None
+    keywords: list[str]
+    full_name: NotRequired[str]
+    face: NotRequired[int]
+
+
+class CardSearch(TypedDict):
+    cards: list[Card]
+
+
+class Printing(TypedDict):
+    """One printing as `printings._compact` shapes Scryfall's card."""
+
+    set: str
+    collector_number: str
+    set_name: str
+    released_at: str
+    image: str
+    image_small: str
+    promo: bool
+    digital: bool
+    full_art: bool
+    frame_effects: list[str]
+    border_color: str
+    finishes: list[str]
+    artist: str
+
+
+class Printings(TypedDict):
+    printings: list[Printing]
+
+
+class Precon(TypedDict):
+    """A bundled precon as the lobby lists it (`precons.PreconStore.list`)."""
+
+    precon_id: str
+    name: str
+    commander: str | None
+    commander_inferred: bool
+    strategy: str
+    colors: str
+    card_count: int
+
+
+class Precons(TypedDict):
+    precons: list[Precon]
+
+
+# ---- decks ----
+
+
+class DeckCard(TypedDict):
+    """`decks.DeckCard.to_dict`: the chosen printing only when there is one."""
+
+    name: str
+    count: int
+    set_code: NotRequired[str]
+    collector_number: NotRequired[str]
+    image: NotRequired[str]
+    image_small: NotRequired[str]
+
+
+class BracketEstimate(TypedDict):
+    __pydantic_config__ = _OPEN  # type: ignore[misc]
+    bracket: int
+    label: str
+    game_changers: list[str]
+    mass_land_denial: list[str]
+    extra_turns: list[str]
+    tutors: list[str]
+    reasons: list[str]
+
+
+class DeckValidation(TypedDict):
+    """`decks.validate`."""
+
+    ok: bool
+    card_count: int
+    unresolved: list[str]
+    off_identity: list[str]
+    banned: list[str]
+    duplicates: list[str]
+    unsupported: list[str]
+    color_identity: list[str]
+    warnings: list[str]
+    bracket: BracketEstimate
+
+
+class DeckSummary(TypedDict):
+    """A lobby row (`decks.DeckStore.list`); colours and bracket when a card index was at hand."""
+
+    deck_id: str
+    name: str
+    card_count: int
+    commanders: list[str]
+    colors: NotRequired[str]
+    bracket: NotRequired[int]
+
+
+class Decks(TypedDict):
+    decks: list[DeckSummary]
+
+
+class Deck(TypedDict):
+    """`decks.Deck.to_dict` plus its validation."""
+
+    deck_id: str
+    name: str
+    commanders: list[str]
+    mainboard: list[DeckCard]
+    card_count: int
+    user_id: str | None
+    validation: DeckValidation
+
+
+class ParsedDeck(TypedDict):
+    mainboard: list[DeckCard]
+    commanders: list[str]
+    unknown: list[str]
+
+
+class Deleted(TypedDict):
+    deleted: bool
+
+
+class AIDeckSummary(TypedDict):
+    """A registry row (`deck_gen.AIDeckStore.list`)."""
+
+    __pydantic_config__ = _OPEN  # type: ignore[misc]
+    deck_id: str
+    name: str
+    commander: str
+    bracket: int
+    archetype: str
+    colors: str
+    created: float
+    estimate: NotRequired[BracketEstimate]
+
+
+class AIDecks(TypedDict):
+    decks: list[AIDeckSummary]
+
+
+class AIDeckRecord(AIDeckSummary):
+    """The full registry record (`deck_gen.generate_ai_deck`): the list plus the deck itself."""
+
+    cards: list[DeckCard]
+    dck: str
+    model: NotRequired[str]
+    gameplan_hash: NotRequired[str]
+    created_by: NotRequired[str]
+
+
+# ---- status, usage, account ----
+
+
+class Features(TypedDict):
+    """`features()` plus the public flags; `llmLocked` only on /api/me's view."""
+
+    llm: bool
+    open_signin: NotRequired[bool]
+    maintenance: NotRequired[bool]
+    llmLocked: NotRequired[bool]
+
+
+class DataManifest(TypedDict):
+    source: str | None
+    source_modified: str | None
+    rows: int | None
+    built_at: str | None
+
+
+class ServerVersion(TypedDict):
+    """What is deployed: the commit, the engine pin, each seeded artifact's manifest (None = no manifest)."""
+
+    sha: str
+    engine_pin: str
+    data: dict[str, DataManifest | None]
+
+
+EngineState = Literal["ready", "warming", "down", "off"]
+# Who may see a game or table (docs/multiplayer-pods.md "Visibility").
+Visibility = Literal["public", "private"]
+
+
+class ServerStatus(TypedDict):
+    features: Features
+    engine: EngineState
+    games_running: int
+    version: ServerVersion
+
+
+class UsageSummary(TypedDict):
+    cache_hit_rate: float | None
+    cache_warning: bool
+    today_usd: float
+    month_usd: float
+    total_usd: float
+    calls: int
+    by_kind: dict[str, float]
+    by_user: dict[str, float]
+    daily_budget_usd: float | None
+    over_budget: bool
+    budget_warning: bool
+
+
+class UsagePartial(TypedDict, total=False):
+    """`UsageSummary` when LLM features are off: `{}`."""
+
+    cache_hit_rate: float | None
+    cache_warning: bool
+    today_usd: float
+    month_usd: float
+    total_usd: float
+    calls: int
+    by_kind: dict[str, float]
+    by_user: dict[str, float]
+    daily_budget_usd: float | None
+    over_budget: bool
+    budget_warning: bool
+
+
+class Budget(TypedDict):
+    daily_usd: float | None
+    monthly_usd: float | None
+    today_usd: float
+    month_usd: float
+
+
+class Me(TypedDict):
+    user_id: str
+    name: str
+    role: Literal["owner", "friend"]
+    email: str
+    budget: Budget | None
+    plan: Literal["free", "pro", "owner"]
+    llm_allowed: bool
+    has_password: bool
+
+
+class Name(TypedDict):
+    name: str
+
+
+class Ok(TypedDict):
+    ok: bool
+
+
+class LinkRequest(TypedDict):
+    """`auth.LinkStore.request`: always ok (no account enumeration)."""
+
+    ok: bool
+    sent: NotRequired[str]
+    limited: NotRequired[bool]
+    signed_in: NotRequired[bool]
+
+
+class PasswordSet(TypedDict):
+    ok: bool
+    has_password: bool
+
+
+class AccessToken(TypedDict):
+    __pydantic_config__ = _OPEN  # type: ignore[misc]
+    id: str
+    label: str
+    created: float
+    last_used: float | None
+
+
+class AccessTokens(TypedDict):
+    tokens: list[AccessToken]
+
+
+class AccessTokenCreated(AccessToken):
+    """Shown once: the raw token beside its record."""
+
+    token: str
+
+
+# ---- admin ----
+
+
+class FeatureFlag(TypedDict):
+    key: str
+    label: str
+    description: str
+    caution: str
+    default: bool
+    enabled: bool
+    updated: float | None
+    updated_by: str
+
+
+class FeatureFlags(TypedDict):
+    flags: list[FeatureFlag]
+
+
+class Emails(TypedDict):
+    emails: list[str]
+
+
+class PlanSet(TypedDict):
+    user_id: str
+    plan: str
+
+
+class PendingLink(TypedDict):
+    email: str
+    link: str
+    ts: float
+
+
+class PendingLinks(TypedDict):
+    links: list[PendingLink]
+    sender: str
+
+
+class AdminUser(TypedDict):
+    """A user record without its password, plus what it has spent."""
+
+    __pydantic_config__ = _OPEN  # type: ignore[misc]
+    user_id: str
+    email: str
+    name: str
+    role: str
+    plan: str
+    created: float
+    last_seen: NotRequired[float]
+    total_usd: float
+    today_usd: float
+    month_usd: float
+
+
+class AdminUsers(TypedDict):
+    users: list[AdminUser]
+
+
+class AccessRequests(TypedDict):
+    requests: list[dict[str, Any]]
+
+
+class OwnerAlert(TypedDict):
+    key: str
+    level: Literal["warn", "error"]
+    text: str
+
+
+class Alerts(TypedDict):
+    alerts: list[OwnerAlert]
+
+
+class PilotHealth(TypedDict):
+    label: str
+    llm_calls: int
+    llm_errors: int
+    llm_invalid: int
+    gave_up: bool
+
+
+class HealthGame(TypedDict):
+    """`health.game_row` plus the driver's per-seat facts."""
+
+    __pydantic_config__ = _OPEN  # type: ignore[misc]
+    game_id: str
+    owner: str | None
+    running: bool
+    seats: dict[str, str]
+    human_seats: list[str]
+    connected: dict[str, int]
+    turn: int
+    age_s: float
+    last_event_age_s: float | None
+    events: int
+    waiting_on: list[str]
+    errors: int
+    stuck: bool
+    stuck_flagged: bool
+    usd: float
+    pilots: NotRequired[dict[str, PilotHealth]]
+    cpu_seats: NotRequired[list[str]]
+
+
+class EngineHealth(TypedDict):
+    """The engine state plus `SeatEngine.info()` when there is an engine."""
+
+    state: EngineState
+    running: NotRequired[bool]
+    starting: NotRequired[bool]
+    pid: NotRequired[int | None]
+    returncode: NotRequired[int | None]
+    port: NotRequired[int | None]
+    started_at: NotRequired[float | None]
+    uptime_s: NotRequired[int | None]
+    restarts: NotRequired[int]
+    heap: NotRequired[dict[str, str]]
+    pool: NotRequired[None]
+    pin: NotRequired[str]
+
+
+class Disk(TypedDict):
+    free_bytes: int | None
+    total_bytes: int | None
+    low: bool
+
+
+class LogRecord(TypedDict):
+    """One WARN+ log line as `oplog.record_dict` shapes it."""
+
+    __pydantic_config__ = _OPEN  # type: ignore[misc]
+    ts: str
+    t: float
+    level: str
+    logger: str
+    event: NotRequired[str]
+    msg: NotRequired[str]
+    exc: NotRequired[str]
+
+
+class Notice(TypedDict):
+    email: str
+    subject: str
+    text: str
+    ts: float
+
+
+class HealthView(TypedDict):
+    ts: float
+    engine: EngineHealth
+    disk: Disk
+    games: list[HealthGame]
+    stuck_seconds: float
+    recent_errors: list[LogRecord]
+    errors_10m: int
+    version: ServerVersion
+    alerts: list[OwnerAlert]
+    usage: UsagePartial
+    notices: list[Notice]
+
+
+class MetricsDay(TypedDict):
+    date: str
+    started: int
+    finished: int
+    aborted: int
+    interrupted: int
+    stuck: int
+    resumed: int
+    diverged: int
+    usd: float
+    usd_per_game: float | None
+    ttfd_median_s: float | None
+    ttfd_p90_s: float | None
+    latency_median_ms: float | None
+    llm_calls: int
+    llm_errors: int
+    llm_error_rate: float | None
+    actions: int
+    invalid: int
+    invalid_rate: float | None
+    cache_hit_rate: float | None
+
+
+class ModelMetrics(TypedDict):
+    calls: int
+    errors: int
+    actions: int
+    invalid: int
+    invalid_rate: float | None
+    latency_median_ms: float | None
+
+
+# ---- games, history ----
+
+
+class ResumeState(TypedDict):
+    """`history.resume_state`: every game is running, paused (resumable, or read-only with a reason) or ended."""
+
+    state: Literal["running", "paused", "ended"]
+    resumable: bool
+    reason: Literal["unseeded", "cpu_seat", "overlapped", "engine_changed", "diverged"] | None
+    why: str
+
+
+class GameSeat(TypedDict):
+    seat: str
+    label: str
+    deck: str | None
+
+
+class GameSummary(TypedDict):
+    """`history.summarize_game` with what `list_games` adds (live, resume, usd, duration)."""
+
+    game_id: str
+    started: float | None
+    ended: float | None
+    format: str | None
+    owner: str | None
+    visibility: Visibility
+    seats: list[GameSeat]
+    turns: int
+    finished: bool
+    aborted: bool
+    result: str | None
+    winner: str | None
+    seed: int | None
+    engine_pin: str | None
+    cpu_seats: list[str]
+    overlapped: bool
+    diverged: bool
+    resumes: int
+    human_seats: list[str]
+    seat_people: dict[str, str | None]
+    ttfd: float | None
+    errors: int
+    llm_errors: int
+    stuck: bool
+    live: NotRequired[bool]
+    resume: NotRequired[ResumeState]
+    usd: NotRequired[float]
+    duration: NotRequired[int | None]
+
+
+class Games(TypedDict):
+    games: list[GameSummary]
+
+
+class Anomaly(GameSummary):
+    reasons: list[str]
+
+
+class MetricsView(TypedDict):
+    since: float
+    days: list[MetricsDay]
+    by_model: dict[str, ModelMetrics]
+    anomalies: list[Anomaly]
+    games: int
+
+
+class GameEvent(TypedDict):
+    """One event of the append-only stream (`events.Event.to_dict`)."""
+
+    seq: int
+    ts: float
+    type: str
+    seat: NotRequired[str]
+    data: dict[str, Any]
+
+
+class GameEvents(TypedDict):
+    events: list[GameEvent]
+
+
+class BoardAt(TypedDict):
+    seq: int
+    seat: str | None
+    board: list[dict[str, Any]] | None
+
+
+class GameInfoSeat(GameSeat):
+    human: bool
+
+
+class GameInfo(TypedDict):
+    """What a client needs before (or instead of) reading the stream."""
+
+    game_id: str
+    live: bool
+    status: Literal["running", "paused", "finished", "aborted"]
+    resume: ResumeState
+    format: str | None
+    seats: list[GameInfoSeat]
+    human_seats: list[str]
+    my_seat: str | None
+    visibility: Visibility
+    can_host: bool
+    turn: int
+    last_seq: int
+    waiting_on: list[str]
+    result: str | None
+    winner: str | None
+
+
+class GameVisibility(TypedDict):
+    game_id: str
+    visibility: Visibility
+
+
+class GameResumed(TypedDict):
+    game_id: str
+    replaying: int
+
+
+class GameCreated(TypedDict):
+    game_id: str
+    ai_decks: list[str | None]
+
+
+class GamePaused(TypedDict):
+    game_id: str
+    parked: bool
+    why: str
+
+
+class Skipped(TypedDict):
+    skipped: list[str]
+
+
+class Aborted(TypedDict):
+    aborted: str
+
+
+# ---- tables (pods) ----
+
+
+class SeatDeckChoice(TypedDict):
+    __pydantic_config__ = _OPEN  # type: ignore[misc]
+    kind: str
+    deck_id: NotRequired[str]
+    precon_id: NotRequired[str | None]
+    ai_deck_id: NotRequired[str | None]
+    bracket: NotRequired[int | None]
+    label: NotRequired[str]
+
+
+class TableSeat(TypedDict):
+    seat: str
+    kind: Literal["human", "ai", "cpu"]
+    name: str
+    ready: bool
+    is_host: bool
+    you: bool
+    deck_label: str | None
+    deck: SeatDeckChoice | None
+
+
+class TableView(TypedDict):
+    """`tables.public_view`: what the join page sees."""
+
+    table_id: str
+    code: str
+    status: Literal["open", "starting", "playing", "done"]
+    visibility: Visibility
+    size: int
+    seats: list[TableSeat]
+    game_id: str | None
+    you_are_host: bool
+    can_start: str | None
+
+
+class Tables(TypedDict):
+    tables: list[TableView]
+
+
+class TableStarted(TableView):
+    game_id: str  # type: ignore[misc]
+
+
+class TableWatch(TypedDict):
+    game_id: str
+
+
+class Invited(LinkRequest):
+    invited: str
+
+
+# ---- reports ----
+
+
+class ReportNote(TypedDict):
+    ts: float
+    author: str
+    text: str
+
+
+ReportState = Literal["new", "in_progress", "closed"]
+
+
+class _ReportFields(TypedDict):
+    __pydantic_config__ = _OPEN  # type: ignore[misc]
+    id: str
+    ts: float
+    game_id: str | None
+    user_id: NotRequired[str]
+    reporter: str
+    seat: str | None
+    category: str
+    note: str
+    expected: str
+    cards: list[str]
+    step: dict[str, Any]
+    client: str
+    state: ReportState
+    ship: bool
+    labels: list[str]
+    external_ref: str
+    notes: list[ReportNote]
+    updated: float
+
+
+class ProblemReport(_ReportFields):
+    """A list row (`reports.summary`): the record without its payloads, the events counted."""
+
+    events: int
+    latest_note: ReportNote | None
+
+
+class ProblemReportRecord(_ReportFields):
+    """The full record (`reports.save_report`): the capture that reproduces the problem."""
+
+    events: list[dict[str, Any]]
+    pending: list[dict[str, Any]]
+    provenance: dict[str, Any]
+    console: list[str]
+    history: list[dict[str, Any]]
+
+
+class ProblemReports(TypedDict):
+    reports: list[ProblemReport]
+
+
+class ProblemReportRecords(TypedDict):
+    reports: list[ProblemReportRecord]
+
+
+class ReportFiled(TypedDict):
+    id: str
+    game_id: str | None
+    events: int

@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web server dev test lint fmt check smoke goldens engine data image image-run deploy deploy-prod
+.PHONY: setup web types server dev test lint fmt check smoke goldens engine data image image-run deploy deploy-prod
 
 engine:           ## clone our XMage fork @ engine/mage.pin and build the seat host
 	engine/setup-engine.sh
@@ -21,6 +21,14 @@ data:             ## build the derived data artifacts into ~/.fullpod
 
 web:              ## build the React client into web/dist (served by the server)
 	cd web && npm run build
+
+# The client's protocol types come from the server: every JSON route's return
+# annotation (server/src/fullpod_server/shapes.py) is in the OpenAPI document,
+# and openapi-typescript turns that into web/src/types/openapi.d.ts, which the
+# hand-written files in web/src/types/ alias. Committed; CI fails if it is stale.
+types:            ## regenerate web/src/types/openapi.d.ts from the server's OpenAPI document
+	cd server && uv run python -m fullpod_server.openapi > ../web/openapi.json
+	cd web && npx openapi-typescript openapi.json -o src/types/openapi.d.ts && rm openapi.json
 
 test:
 	cd server && uv run pytest -q

@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Response
 
+from fullpod_server import shapes as S
 from fullpod_server.deps import Svc
 
 router = APIRouter()
 
 
 @router.get("/api/status")
-async def status(svc: Svc) -> JSONResponse:
-    return JSONResponse(svc.status())
+async def status(svc: Svc) -> S.ServerStatus:
+    return svc.status()
 
 
 @router.get("/healthz")
-async def healthz(svc: Svc) -> JSONResponse:
+async def healthz(svc: Svc, response: Response) -> S.ServerStatus:
     """Liveness for the platform check, not engine readiness.
 
     200 while the pool is still filling ("warming"): the app serves the
@@ -28,4 +28,5 @@ async def healthz(svc: Svc) -> JSONResponse:
     actually fix.
     """
     s = svc.status()
-    return JSONResponse(s, status_code=503 if s["engine"] == "down" else 200)
+    response.status_code = 503 if s["engine"] == "down" else 200
+    return s

@@ -1,12 +1,10 @@
 // The game websocket: events, decisions, the stack, server messages.
-// Server is the source of truth (bridge_protocol.py, docs/api.md).
-export interface GameEvent {
-  seq: number;
-  ts: number;
-  type: string;
-  seat?: string;
-  data: Record<string, unknown>;
-}
+// Server is the source of truth (bridge_protocol.py, docs/api.md). The
+// event envelope is generated (`make types`); what rides in `data` is the
+// engine's and is described here by hand.
+import type { components } from "./openapi";
+
+export type GameEvent = components["schemas"]["GameEvent"];
 
 // What on the board an option refers to (server: bridge_protocol._choice_ref).
 export interface OptionRef {
