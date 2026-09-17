@@ -10,14 +10,7 @@ dependencies = [
     "websockets>=13",
     "httpx>=0.27",
     "qrcode>=7.4",
-    # Spike harness (bridge transport, pilot loop, orchestration helpers).
-    # Path dep on the gitignored clone — acceptable for the Phase-1 slice;
-    # the bridge fork gets absorbed into this repo later.
-    "mage-scripts",
 ]
-
-[tool.uv.sources]
-mage-scripts = { path = "../engine/mage-bench", editable = true }
 
 [dependency-groups]
 dev = [

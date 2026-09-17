@@ -71,7 +71,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: server/uv.lock
-      - run: uv sync --frozen --no-install-package mage-scripts --python 3.12
+      - run: uv sync --frozen --python 3.12
         working-directory: server
       - name: Smoke game against the box
         env:
