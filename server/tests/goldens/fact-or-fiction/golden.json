@@ -1,0 +1,32 @@
+{
+ "name": "fact-or-fiction",
+ "format": "duel",
+ "seed": 2,
+ "seats": [
+  {
+   "name": "P1",
+   "deck": "seat1-fof.dck"
+  },
+  {
+   "name": "P2",
+   "deck": "seat2-wall.dck"
+  }
+ ],
+ "offer_mana_sources": false,
+ "prefer": [
+  "Fact or Fiction"
+ ],
+ "turns": 8,
+ "policy": "scripted",
+ "ended": "stopped after turn 8",
+ "decisions": 65,
+ "record_decisions": 65,
+ "events": 122,
+ "reached_turn": 9,
+ "casts": 1,
+ "activations": 0,
+ "attacks": 0,
+ "blocks": 0,
+ "recorded_on": "621aacc6fa061da80e4abcb0c9a160a55f9d881e",
+ "note": "piles: Fact or Fiction; the opponent puts one card in the first pile and stops, the caster chooses a pile"
+}

@@ -164,17 +164,23 @@ which seat was waiting, so a golden stopped at a turn is trimmed of its
 ending and must be a prefix of the replay's record.
 
 `python -m fullpod_server.goldens record NAME --deck SLUG --deck SLUG
-[--seed N] [--turns N] [--format duel] [--prefer CARD…]` plays the fork
-harness's scripted policy (keep, land, cast, attack with everything, block
-with the first pairing, first target, decline the rest; a question that
-comes round a third time in eight is declined) and writes the golden,
-answering by short id so the record does not depend on list order;
-`--prefer` names cards to play or target first whenever they are offered,
-which is how a golden is steered into a scenario. `replay [NAME…]` runs
-both replays from the shell; `import GAME_DIR NAME` turns a played game
-into a record-only golden (no CPU seats: their choices are not query
-events). Regenerating a golden is a reviewed change — the diff says what
-the engine now does differently.
+[--seed N] [--turns N] [--format duel] [--prefer CARD…]
+[--offer-mana-sources]` plays the fork harness's scripted policy (keep,
+the land drop, a preferred card, whatever casts, attack with everything,
+block with the first pairing, first target, X for the lands it has, one
+card of a pick-several, decline the rest; a question that comes round a
+third time in eight is declined) and writes the golden, answering by
+short id so the record does not depend on list order; `--prefer` names
+cards (or an opponent, by seat name) to play or target first whenever
+they are offered, which is how a golden is steered into a scenario;
+`--offer-mana-sources` records the person's view, lands offered as taps
+at priority. `replay [NAME…]` runs both replays from the shell; `import
+GAME_DIR NAME` turns a played game into a record-only golden (no CPU
+seats: their choices are not query events). Regenerating a golden is a
+reviewed change — the diff says what the engine now does differently. A
+golden that documents an engine bug carries `known_failures: {resume |
+seats: why}` in `golden.json`: the test expects that replay to fail and
+fails the day the engine is fixed, so the entry is removed with the fix.
 
 **A scenario golden** is a small deck built so the draws can't miss, a
 seed picked by running a handful, and a `--prefer` list: `satoru-ninjutsu`
@@ -186,13 +192,26 @@ Ornithopter attacks unblocked on turn 7, Blightsteel ninjutsus in for it
 trigger asks what to keep and what goes to the bottom), and the wall dies
 to infect: 73 decisions, the whole combo in the seat's own view. Twelve of
 fourteen seeds produced it, so the deck, not the seed, carries the
-scenario; the rest of what a scripted game happens to reach is in the
-three general goldens: `bears-duel` (the harness deck against itself,
-duel: casts, attacks and blocks), `precon-duel` (two precons, a library
-search answered wrongly then declined), `precon-pod` (four precon seats:
-turn order, a removal target, discards, cancelled mana prompts). The JVM
-boots in 2 s; a feeder replay takes under a second and a seat replay 2–3 s
-per golden; the file runs in 15 s. Without a built engine the engine tests skip (CI never builds one);
+scenario. Three more scenario goldens cover the question kinds the fork
+harness never asks: `charms-duel` (modes and X, in the person's view:
+Blaze announces X and targets the opponent, Boros Charm asks for a mode
+then a target), `fact-or-fiction` (piles: the opponent's pick-several,
+the caster's pile choice), `wardens-triggers` (Soul Wardens and Soul's
+Attendants see bears enter: the trigger-order question, the may-gain
+question, a stack of triggers). The rest of what a scripted game happens
+to reach is in the three general goldens: `bears-duel` (the harness deck
+against itself, duel: casts, attacks and blocks), `precon-duel` (two
+precons, a library search answered wrongly then declined), `precon-pod`
+(four precon seats: turn order, a removal target, discards, cancelled
+mana prompts). The JVM boots in 2 s; a feeder replay takes under a second
+and a seat replay 2–3 s per golden; the file runs in 20 s.
+
+What the scenario goldens found (`todo/followups-engine.md`): a game
+with a modal spell does not resume (the mode's id is new each run;
+`charms-duel` carries the known failure), an empty Fact or Fiction pile
+diverges a resume on whitespace, X is announced unbounded, and triggered
+abilities get their ids in the order of the moment (the compare ignores
+ability ids and indexes for that reason). Without a built engine the engine tests skip (CI never builds one);
 `make goldens` requires it — run it on every pin bump, next to `make
 smoke`. What the first run found is in `todo/followups-engine.md` and
 `todo/followups-ai-opponents.md`; a golden per golden deck is part of

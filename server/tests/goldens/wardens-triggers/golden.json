@@ -1,0 +1,33 @@
+{
+ "name": "wardens-triggers",
+ "format": "duel",
+ "seed": 5,
+ "seats": [
+  {
+   "name": "P1",
+   "deck": "seat1-wardens.dck"
+  },
+  {
+   "name": "P2",
+   "deck": "seat2-wall.dck"
+  }
+ ],
+ "offer_mana_sources": false,
+ "prefer": [
+  "Soul Warden",
+  "Soul's Attendant"
+ ],
+ "turns": 8,
+ "policy": "scripted",
+ "ended": "stopped after turn 8",
+ "decisions": 110,
+ "record_decisions": 112,
+ "events": 197,
+ "reached_turn": 9,
+ "casts": 5,
+ "activations": 0,
+ "attacks": 2,
+ "blocks": 0,
+ "recorded_on": "621aacc6fa061da80e4abcb0c9a160a55f9d881e",
+ "note": "triggers: Soul Wardens and Soul's Attendants see bears enter; the seat orders the triggers (pick triggered ability), answers the may-gain questions, and the stack shows the rest"
+}

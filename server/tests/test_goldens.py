@@ -33,6 +33,15 @@ def engine():
     shutil.rmtree(proc.data_dir, ignore_errors=True)  # the card DB copy
 
 
+def _known(golden_dir, mode: str) -> None:
+    """A golden that documents an engine bug says so in golden.json
+    (`known_failures: {mode: why}`); the test then expects the failure, and
+    fails loudly the day the engine is fixed so the entry gets removed."""
+    why = (goldens.load_meta(golden_dir).get("known_failures") or {}).get(mode)
+    if why:
+        pytest.xfail(f"known: {why}")
+
+
 @pytest.mark.parametrize("golden_dir", GOLDENS, ids=lambda p: p.name)
 async def test_golden_resumes_through_the_feeder(engine, golden_dir, tmp_path):
     client = await engine.connect()
@@ -40,7 +49,12 @@ async def test_golden_resumes_through_the_feeder(engine, golden_dir, tmp_path):
         result = await goldens.replay_resume(client, golden_dir, tmp_path / "resume", root=engine.root)
     finally:
         await client.close()
+    if not result.ok:
+        _known(golden_dir, "resume")
     assert result.ok, result.report()
+    assert not goldens.known_failure(golden_dir, "resume"), (
+        "the engine no longer fails this: drop the known_failures entry"
+    )
     recorded = sum(1 for e in goldens.read_jsonl(golden_dir / goldens.RECORD) if e.get("type") == "decision")
     assert result.status.get("fed") == result.status.get("total") == recorded
 
@@ -52,7 +66,12 @@ async def test_golden_renders_the_same_through_the_seats(engine, golden_dir, tmp
         result = await goldens.replay_seats(client, golden_dir, tmp_path / "seats", root=engine.root)
     finally:
         await client.close()
+    if not result.ok:
+        _known(golden_dir, "seats")
     assert result.ok, result.report()
+    assert not goldens.known_failure(golden_dir, "seats"), (
+        "the engine no longer fails this: drop the known_failures entry"
+    )
     assert result.answered == goldens.load_meta(golden_dir)["decisions"]
 
 
@@ -89,6 +108,11 @@ def test_trim_ending_drops_what_end_game_writes():
     ]
     assert goldens.trim_ending(events) == events[:1]
     assert goldens.trim_ending(events[:1]) == events[:1]
+    # The engine slips a turn change between the "lost" and "won" lines; a
+    # trailing turn change with no ending behind it is the game's own.
+    turn = {"seq": 3, "type": "turn_change", "turn": 8, "active_player": "P1"}
+    assert goldens.trim_ending([events[0], events[1], turn, events[2], events[3]]) == events[:1]
+    assert goldens.trim_ending([events[0], turn]) == [events[0], turn]
 
 
 def test_compare_decision_ignores_request_noise_and_card_text():
@@ -118,6 +142,20 @@ def test_compare_decision_ignores_request_noise_and_card_text():
     missing = {**stored, "choices": []}
     diff = goldens.compare_decision(stored, missing)
     assert diff and '-   "name": "Forest"' in diff
+    # Triggered abilities get their ids when rendered, in the engine's order of the moment.
+    triggers = {
+        "action_type": "GAME_TARGET",
+        "choices": [{"name": "Soul Warden", "target_type": "ability", "index": 0, "id": "p71", "text": "gain 1 life"}],
+        "stack": [{"id": "p77", "name": "Soul's Attendant"}, {"id": "p78", "name": "Soul Warden"}],
+    }
+    renumbered = {
+        **triggers,
+        "choices": [{**triggers["choices"][0], "id": "p64"}],
+        "stack": [{"id": "p78", "name": "Soul's Attendant"}, {"id": "p77", "name": "Soul Warden"}],
+    }
+    assert goldens.compare_decision(triggers, renumbered) is None
+    reordered_stack = {**triggers, "stack": list(reversed(triggers["stack"]))}
+    assert goldens.compare_decision(triggers, reordered_stack) is not None  # the stack's order means something
 
 
 def test_scripted_answer_is_the_harness_policy():
@@ -147,7 +185,11 @@ def test_scripted_answer_is_the_harness_policy():
     assert goldens.scripted_answer({"action_type": "GAME_TARGET", "choices": [{}]}) == {"choice": "0"}
     assert goldens.scripted_answer({"action_type": "GAME_TARGET", "choices": []}) == {"choice": "no"}
     assert goldens.scripted_answer({"action_type": "GAME_ASK", "response_type": "boolean"}) == {"choice": "no"}
-    assert goldens.scripted_answer({"action_type": "GAME_GET_AMOUNT", "min": 2, "max": 5}) == {"amount": 2}
+    assert goldens.scripted_answer({"action_type": "GAME_GET_AMOUNT", "min": 2, "max": 5}) == {"amount": 5}
+    x = {"action_type": "GAME_GET_AMOUNT", "message": "Announce the value for {X}", "min": 0, "max": 2147483647}
+    assert goldens.scripted_answer({**x, "untapped_lands": 4}) == {"amount": 3}
+    assert goldens.scripted_answer({**x, "untapped_lands": 0}) == {"amount": 0}
+    assert goldens.scripted_answer(x) == {"amount": 0}  # unbounded and no lands to go by
     assert goldens.scripted_answer({"action_type": "GAME_CHOOSE_PILE"}) == {"pile": 1}
 
 
@@ -161,7 +203,9 @@ def test_scripted_answer_prefers_named_cards_when_offered():
             {"index": 2, "action": "mana", "name": "Blightsteel Colossus"},
         ],
     }
-    assert goldens.scripted_answer(window, ("Blightsteel Colossus",)) == {"choice": "1"}  # never the mana tap
+    assert goldens.scripted_answer(window, ("Blightsteel Colossus",)) == {"choice": "0"}  # the land drop comes first
+    spells = {**window, "choices": window["choices"][1:]}
+    assert goldens.scripted_answer(spells, ("Blightsteel Colossus",)) == {"choice": "1"}  # never the mana tap
     assert goldens.scripted_answer(window, ("Ornithopter",)) == {"choice": "0"}  # not offered: the usual rule
     attackers = {
         "action_type": "GAME_SELECT",

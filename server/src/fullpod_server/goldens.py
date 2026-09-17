@@ -197,6 +197,13 @@ def has_decisions(golden_dir: Path) -> bool:
     return (golden_dir / DECISIONS).exists()
 
 
+def known_failure(golden_dir: Path, mode: str) -> str | None:
+    """Why this golden is expected to fail its `mode` ("resume" or "seats")
+    replay on the current engine — a golden that documents a bug carries
+    `known_failures: {mode: why}` in golden.json until the engine is fixed."""
+    return (load_meta(golden_dir).get("known_failures") or {}).get(mode)
+
+
 def canon(value):
     """The comparable form of an event or decision: run-specific object refs
     stripped from every string, volatile keys dropped, hash-ordered lists
@@ -204,9 +211,15 @@ def canon(value):
 
     def walk(v, key=None):
         if isinstance(v, dict):
-            return {k: walk(x, k) for k, x in v.items() if k not in VOLATILE_KEYS}
+            drop = set(VOLATILE_KEYS)
+            # A triggered ability's short id (and its index among the triggers
+            # offered) is handed out when it is first rendered, in the order the
+            # engine happened to list the triggers; it names nothing a card does.
+            if v.get("target_type") == "ability" or key == "stack" or "ability_index" in v:
+                drop |= {"id", "ability_index"}
+            return {k: walk(x, k) for k, x in v.items() if k not in drop}
         if isinstance(v, list):
-            items = [walk(x) for x in v]
+            items = [walk(x, key) for x in v]
             if key in SORTED_LISTS and items and all(isinstance(x, dict) for x in items):
                 items = [{k: x for k, x in item.items() if k != "index"} for item in items]
                 items.sort(key=lambda item: (str(item.get("id", "")), json.dumps(item, sort_keys=True)))
@@ -263,15 +276,23 @@ END_OF_GAME = re.compile(r" has (lost|won) the game\.?$")
 
 
 def trim_ending(events: list[dict]) -> list[dict]:
-    """The record without what ending a game writes: the `game_end` and the
-    "has lost / has won the game" lines before it."""
-    out = list(events)
-    while out and (
-        out[-1].get("type") == "game_end"
-        or (out[-1].get("type") == "game_action" and END_OF_GAME.search(str(out[-1].get("message", ""))))
-    ):
-        out.pop()
-    return out
+    """The record without what ending a game writes: the `game_end`, the
+    "has lost / has won the game" lines, and the turn and phase changes the
+    engine slips between them. Trailing turn or phase changes with no
+    ending behind them stay."""
+    cut = len(events)
+    saw_end = False
+    for i in range(len(events) - 1, -1, -1):
+        e = events[i]
+        kind = e.get("type")
+        if kind == "game_end" or (kind == "game_action" and END_OF_GAME.search(str(e.get("message", "")))):
+            saw_end = True
+            cut = i
+        elif kind in ("turn_change", "phase_change"):
+            cut = i
+        else:
+            break
+    return list(events[:cut]) if saw_end else list(events)
 
 
 def _diff(golden: dict, new: dict, limit: int = 80) -> str:
@@ -302,10 +323,14 @@ def scripted_answer(result: dict, prefer: tuple[str, ...] = ()) -> dict:
         (c for c in choices if c.get("name") in prefer and c.get("action") != "mana" and c.get("index") is not None),
         None,
     )
-    if preferred is not None and (
-        (action == "GAME_SELECT" and response == "select" and not combat) or action == "GAME_TARGET"
-    ):
-        return {"choice": str(preferred["index"])}
+    if action == "GAME_TARGET":
+        # A pick-several question ("selected 1 of 5"): one card is enough,
+        # and picking the same first card again would only unpick it.
+        picked = re.search(r"\(selected (\d+) of \d+\)", str(result.get("message") or ""))
+        if picked and int(picked.group(1)) >= 1 and not result.get("required"):
+            return {"choice": "no"}
+        if preferred is not None:
+            return {"choice": str(preferred["index"])}
     if action == "GAME_SELECT":
         if combat == "declare_attackers":
             if any(c.get("choice_type") == "attacker" for c in choices):
@@ -318,10 +343,16 @@ def scripted_answer(result: dict, prefer: tuple[str, ...] = ()) -> dict:
                     return {"blockers": f"{c.get('id')}:{incoming[0].get('id')}"}
             return {"choice": "no"}
         if response == "select":
-            for wanted in ("land", "cast"):
-                for c in choices:
-                    if c.get("action") == wanted:
-                        return {"choice": str(c.get("index"))}
+            # The land drop first (a preferred spell wants the mana), then a
+            # preferred card, then whatever casts.
+            land = next((c for c in choices if c.get("action") == "land"), None)
+            if land is not None:
+                return {"choice": str(land.get("index"))}
+            if preferred is not None:
+                return {"choice": str(preferred["index"])}
+            for c in choices:
+                if c.get("action") == "cast":
+                    return {"choice": str(c.get("index"))}
         return {"choice": "no"}
     if action in ("GAME_PLAY_MANA", "GAME_PLAY_XMANA"):
         return {"choice": "no"}
@@ -334,7 +365,13 @@ def scripted_answer(result: dict, prefer: tuple[str, ...] = ()) -> dict:
     if action in ("GAME_CHOOSE_ABILITY", "GAME_CHOOSE_CHOICE"):
         return {"choice": "0"}
     if action == "GAME_GET_AMOUNT":
-        return {"amount": int(result.get("min") or 0)}
+        # As much as the lands can pay: the engine announces {X} with no upper
+        # bound (max is Integer.MAX_VALUE), so X is the untapped lands less one
+        # for the coloured pip; any other amount is its maximum.
+        low, high = int(result.get("min") or 0), int(result.get("max") or 0)
+        if "{X}" in str(result.get("message") or "") and result.get("untapped_lands") is not None:
+            return {"amount": max(low, min(high, int(result["untapped_lands"]) - 1))}
+        return {"amount": high if high < 1000 else low}
     if action == "GAME_GET_MULTI_AMOUNT":
         items = [it for it in (result.get("items") or []) if isinstance(it, dict)]
         return {"amounts": [int(it.get("default") or 0) for it in items]}
@@ -430,6 +467,7 @@ async def record(
     fmt: str = "commander",
     note: str = "",
     prefer: tuple[str, ...] = (),
+    offer_mana_sources: bool = False,
     out_dir: Path = GOLDENS_DIR,
     root: Path | None = None,
 ) -> Path:
@@ -448,7 +486,9 @@ async def record(
         dck = golden_dir / f"seat{i}-{stem}.dck"
         dck.write_text(text)
         seats.append({"name": f"P{i}", "deck": dck.name})
-    meta = {"name": name, "format": fmt, "seed": seed, "seats": seats, "offer_mana_sources": False}
+    # Mana sources offered at priority is the person's view (the app's default
+    # for human seats); pilots get them withheld. The script never taps one.
+    meta = {"name": name, "format": fmt, "seed": seed, "seats": seats, "offer_mana_sources": offer_mana_sources}
     if prefer:
         meta["prefer"] = list(prefer)
     work = golden_dir / "work"
@@ -490,6 +530,9 @@ async def record(
                 r.get("message"),
                 r.get("context"),
                 json.dumps(r.get("choices"), sort_keys=True),
+                # Three triggers resolving one by one are three honest priority
+                # windows in one step; what is on the stack tells them apart.
+                json.dumps(r.get("stack"), sort_keys=True),
             )
             seen = recent.count(key)
             recent.append(key)
@@ -795,6 +838,9 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--turns", type=int, default=8, help="stop at the end of this turn")
     rec.add_argument("--format", default="commander", choices=["commander", "duel"])
     rec.add_argument("--prefer", action="append", default=[], help="a card name to play or target first when offered")
+    rec.add_argument(
+        "--offer-mana-sources", action="store_true", help="the person's view: lands offered as taps at priority"
+    )
     rec.add_argument("--note", default="")
     rep = sub.add_parser("replay", help="replay goldens both ways and diff (all by default)")
     rep.add_argument("names", nargs="*")
@@ -836,6 +882,7 @@ async def _run(proc: SeatProcess, args) -> int:
                 fmt=args.format,
                 note=args.note,
                 prefer=tuple(args.prefer),
+                offer_mana_sources=args.offer_mana_sources,
                 root=proc.root,
             )
             m = load_meta(out)
@@ -864,8 +911,17 @@ async def _run(proc: SeatProcess, args) -> int:
                 runs.append(replay_seats(client, d, work / "seats", root=proc.root))
             for run in runs:
                 r = await run
-                print(("OK   " if r.ok else "DIFF ") + r.report(), file=sys.stderr)
-                failed += 0 if r.ok else 1
+                known = known_failure(d, r.mode)
+                if r.ok and known:
+                    print(f"FIXED {r.report()} — drop known_failures[{r.mode!r}] ({known})", file=sys.stderr)
+                    failed += 1
+                elif r.ok:
+                    print("OK    " + r.report(), file=sys.stderr)
+                elif known:
+                    print(f"KNOWN {r.name} through the {r.mode}: {known}", file=sys.stderr)
+                else:
+                    print("DIFF  " + r.report(), file=sys.stderr)
+                    failed += 1
         return 1 if failed else 0
     finally:
         await client.close()
