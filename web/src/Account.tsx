@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { reports, tokens } from "./api";
-import type { AccessToken, ProblemReport, ReportState } from "./types";
+import { people, reports, tokens } from "./api";
+import type { AccessToken, Me, ProblemReport, ReportState, Visibility } from "./types";
 
 /**
  * The account sheet, from the lobby's account bar: your problem reports with
  * their status and what was done about them (docs/app-health.md "queue"),
- * and personal access tokens for scripts and CI
- * (docs/soft-launch-auth.md). Tokens show once; there is nothing to copy later.
+ * personal access tokens for scripts and CI (docs/soft-launch-auth.md;
+ * tokens show once, there is nothing to copy later), and whether your
+ * history is listed to other people (docs/share-replays.md).
  */
 
 /** What each state means to the person who filed the report. */
@@ -16,8 +17,9 @@ export const STATE_WORDS: Record<ReportState, string> = {
   closed: "Closed",
 };
 
-export function AccountSheet({ onClose }: { onClose: () => void }) {
+export function AccountSheet({ me, onClose }: { me: Me | null; onClose: () => void }) {
   const [mine, setMine] = useState<ProblemReport[] | null>(null);
+  const [history, setHistory] = useState<Visibility>(me?.history_visibility ?? "public");
   const [toks, setToks] = useState<AccessToken[] | null>(null);
   const [fresh, setFresh] = useState<{ id: string; token: string } | null>(null);
   const [label, setLabel] = useState("");
@@ -62,6 +64,23 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
           <span className="sheet-name">Account</span>
         </div>
         {error && <p className="error">{error}</p>}
+
+        <h3>Your history</h3>
+        <p className="muted">
+          {history === "public"
+            ? "Public: people who follow you see your games and can open their replays (a game the host made private stays private; \"Hide\" in History leaves one out)."
+            : "Private: nobody sees your history but you and the host — except games you sat at together."}
+        </p>
+        <div className="sheet-actions">
+          <button
+            onClick={() => {
+              const next: Visibility = history === "public" ? "private" : "public";
+              people.setHistoryVisibility(next).then(setHistory).catch((e) => setError(String(e)));
+            }}
+          >
+            {history === "public" ? "Make my history private" : "Make my history public"}
+          </button>
+        </div>
 
         <h3>Your reports</h3>
         {mine === null ? (

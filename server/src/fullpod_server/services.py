@@ -23,6 +23,7 @@ from fullpod_server.game import GameRegistry
 from fullpod_server.health import health as health_view
 from fullpod_server.precons import PreconStore
 from fullpod_server.printings import PrintingsCache
+from fullpod_server.social import FollowStore
 from fullpod_server.tables import TableStore
 from fullpod_server.usage import ledger
 
@@ -40,6 +41,7 @@ class Services:
     links: MagicLinks
     tokens: AccessTokens
     tables: TableStore
+    follows: FollowStore
     flags: FlagStore
     # `engine=False` is the test/CI app: no JVM, a scripted driver.
     engine: bool = True

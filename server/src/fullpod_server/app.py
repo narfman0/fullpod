@@ -30,9 +30,10 @@ from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
 from fullpod_server.preprocess import provenance
 from fullpod_server.printings import PrintingsCache
-from fullpod_server.routes import admin, auth, cards, decks, game_socket, games, reports, system, tables
+from fullpod_server.routes import admin, auth, cards, decks, game_socket, games, people, reports, system, tables
 from fullpod_server.seat_engine import engine_pin
 from fullpod_server.services import Services
+from fullpod_server.social import FollowStore
 from fullpod_server.sweep import sweep_orphans
 from fullpod_server.tables import TableStore
 from fullpod_server.usage import ledger
@@ -97,6 +98,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         links=MagicLinks(),
         tokens=AccessTokens(),
         tables=tables,
+        follows=FollowStore(),
         flags=FlagStore(),
         engine=engine,
         engine_pin=engine_pin,
@@ -187,7 +189,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             return JSONResponse({"detail": "sign in required"}, status_code=401)
         return await call_next(request)
 
-    for r in (system, auth, admin, reports, cards, decks, games, game_socket, tables):
+    for r in (system, auth, admin, reports, cards, decks, games, game_socket, tables, people):
         app.include_router(r.router)
 
     if WEB_DIST.exists():

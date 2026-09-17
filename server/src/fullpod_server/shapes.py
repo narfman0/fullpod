@@ -279,6 +279,7 @@ class Me(TypedDict):
     plan: Literal["free", "pro", "owner"]
     llm_allowed: bool
     has_password: bool
+    history_visibility: Visibility
 
 
 class Name(TypedDict):
@@ -562,6 +563,7 @@ class GameSummary(TypedDict):
     resume: NotRequired[ResumeState]
     usd: NotRequired[float]
     duration: NotRequired[int | None]
+    hidden: NotRequired[bool]  # your own listing: hidden from your public history
 
 
 class Games(TypedDict):
@@ -627,6 +629,52 @@ class GameInfo(TypedDict):
 class GameVisibility(TypedDict):
     game_id: str
     visibility: Visibility
+
+
+class GameHidden(TypedDict):
+    game_id: str
+    hidden: bool
+
+
+# ---- people (docs/share-replays.md) ----
+
+
+class Person(TypedDict):
+    """Another account as the lobby shows it: no email, no role."""
+
+    user_id: str
+    name: str
+    history_visibility: Visibility
+    following: bool
+
+
+class People(TypedDict):
+    """Who you follow, and the people you have sat at a table with."""
+
+    following: list[Person]
+    played_with: list[Person]
+
+
+class PeopleFound(TypedDict):
+    people: list[Person]
+
+
+class Following(TypedDict):
+    user_id: str
+    following: bool
+
+
+class PersonGames(TypedDict):
+    """One person's history as the caller may see it (`social.listed_for`);
+    `visibility` is the person's own setting."""
+
+    user: Person
+    visibility: Visibility
+    games: list[GameSummary]
+
+
+class HistoryVisibility(TypedDict):
+    history_visibility: Visibility
 
 
 class GameResumed(TypedDict):

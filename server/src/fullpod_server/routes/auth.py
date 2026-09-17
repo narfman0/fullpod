@@ -15,6 +15,7 @@ from fullpod_server.deps import Ident, Svc, identity_or_none, llm_allowed, publi
 from fullpod_server.features import llm_enabled
 from fullpod_server.models import EmailIn, PasswordIn, PasswordSignIn, Rename, TokenCreate
 from fullpod_server.oplog import log_event
+from fullpod_server.social import history_visibility
 from fullpod_server.usage import ledger
 
 logger = logging.getLogger("fullpod_server.app")
@@ -27,6 +28,7 @@ async def me(request: Request, svc: Svc) -> S.Me:
     if ident is None:
         raise HTTPException(401, "sign in required")
     daily, monthly = user_budgets()
+    user = svc.users.get(ident.user_id) or {}
     spend = (
         await asyncio.to_thread(ledger().user_summary, ident.user_id)
         if llm_enabled()
@@ -40,7 +42,8 @@ async def me(request: Request, svc: Svc) -> S.Me:
         "budget": None if ident.is_owner else {"daily_usd": daily, "monthly_usd": monthly, **spend},
         "plan": "owner" if ident.is_owner else ident.plan,
         "llm_allowed": llm_allowed(ident),
-        "has_password": bool((svc.users.get(ident.user_id) or {}).get("password")),
+        "has_password": bool(user.get("password")),
+        "history_visibility": history_visibility(user),
     }
 
 

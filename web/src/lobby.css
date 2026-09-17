@@ -32,8 +32,8 @@
 .recent-seats, .recent-why, .recent-meta { overflow-wrap: anywhere; }
 .recent-why { white-space: pre-wrap; }
 @media (max-width: 760px) {
-  .admin-row { flex-wrap: wrap; }
-  .admin-row .recent-actions { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-start; }
+  .admin-row, .recent-game { flex-wrap: wrap; }
+  .admin-row .recent-actions, .recent-game .recent-actions { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-start; }
 }
 @media (max-width: 760px) {
   .lobby { margin: 16px auto; padding: 0 16px; }
@@ -197,3 +197,7 @@
 .badge-paused { color: var(--accent-ink); border-color: var(--accent); }
 .badge-readonly { color: var(--muted); }
 .recent-why { font-size: 0.78rem; margin-top: 2px; }
+
+/* People (docs/share-replays.md): a follow link sits right after a seat's name. */
+.follow-link { font-size: 0.8em; padding: 0 0 0 4px; }
+.person-name { font-size: 1em; color: var(--ink); padding-left: 0; }

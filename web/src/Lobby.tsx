@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, saveDeck, setPassword, tables } from "./api";
+import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, tables } from "./api";
 import { AccountSheet } from "./Account";
+import { People, seatOf } from "./People";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
 import { SettingsSheet } from "./Settings";
@@ -9,17 +10,18 @@ import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, OwnerAlert,
 const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
-type Tab = "play" | "decks" | "ai" | "history";
+type Tab = "play" | "decks" | "ai" | "history" | "people";
 const TABS: { id: Tab; label: string }[] = [
   { id: "play", label: "Play" },
-  { id: "decks", label: "Your decks" },
+  { id: "decks", label: "Decks" },
   { id: "ai", label: "AI opponents" },
   { id: "history", label: "History" },
+  { id: "people", label: "People" },
 ];
 const TAB_KEY = "fullpod.lobbyTab";
 
 function isTab(v: string | null | undefined): v is Tab {
-  return v === "play" || v === "decks" || v === "ai" || v === "history";
+  return v === "play" || v === "decks" || v === "ai" || v === "history" || v === "people";
 }
 
 /** The URL hash wins (back button / reload / shared link), then the last tab used. */
@@ -76,7 +78,8 @@ export function Lobby({
   onAdmin?: () => void;
   onLogout?: () => void;
   onTable?: (code: string) => void;
-  onReplay?: (gameId: string) => void;
+  /** Open a replay; `pov` is the seat to watch from (someone else's history opens from their seat). */
+  onReplay?: (gameId: string, pov?: string) => void;
   onRejoin?: (gameId: string) => void;
   /** Continue a paused game (docs/save-resume.md); rejects with the server's reason. */
   onResume?: (gameId: string) => Promise<void>;
@@ -99,6 +102,8 @@ export function Lobby({
   const [alerts, setAlerts] = useState<OwnerAlert[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  // Who you follow (People tab, and the follow links in History).
+  const [following, setFollowing] = useState<Set<string>>(new Set());
   const [resumeError, setResumeError] = useState<string | null>(null);
   const resume = onResume
     ? async (id: string) => {
@@ -160,7 +165,12 @@ export function Lobby({
       llm ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
       getStatus().then(setStatus).catch(() => {}),
       tables.mine().then(setMyTables).catch(() => {}),
+      me ? peopleApi.list().then((p) => setFollowing(new Set(p.following.map((f) => f.user_id)))).catch(() => {}) : Promise.resolve(),
     ]);
+  const follow = async (userId: string) => {
+    await peopleApi.follow(userId);
+    setFollowing((s) => new Set([...s, userId]));
+  };
   useEffect(() => {
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -441,8 +451,26 @@ export function Lobby({
           )}
           {games.length === 0 && <p className="muted">Nothing yet.</p>}
           {resumeError && <p className="gen-error">{resumeError}</p>}
-          <GameList games={games} onReplay={onReplay} onRejoin={onRejoin} onResume={resume} onDelete={async (id) => { await deleteHistory(id); await refresh(); }} showSpend={llm} />
+          <GameList
+            games={games}
+            onReplay={onReplay}
+            onRejoin={onRejoin}
+            onResume={resume}
+            onDelete={async (id) => { await deleteHistory(id); await refresh(); }}
+            onHide={async (id, hidden) => { await peopleApi.hideGame(id, hidden); await refresh(); }}
+            showSpend={llm}
+            me={me?.user_id}
+            following={following}
+            onFollow={follow}
+          />
         </section>
+      )}
+
+      {tab === "people" && (
+        <People
+          me={me}
+          renderGames={(gs, personId) => <GameList games={gs} onReplay={onReplay} povFor={personId} me={me?.user_id} following={following} onFollow={follow} />}
+        />
       )}
 
       {me && (
@@ -463,7 +491,7 @@ export function Lobby({
         </div>
       )}
       {showSettings && <SettingsSheet onClose={() => setShowSettings(false)} />}
-      {showAccount && <AccountSheet onClose={() => setShowAccount(false)} />}
+      {showAccount && <AccountSheet me={me} onClose={() => setShowAccount(false)} />}
       <footer className="lobby-foot muted">
         Card data and images from{" "}
         <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. Full Pod is unofficial fan content and is not
@@ -509,12 +537,28 @@ function fmtDuration(s: number | null | undefined): string {
   return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
 
-function GameList({ games, onReplay, onRejoin, onResume, onDelete, showSpend }: { games: GameSummary[]; onReplay?: (id: string) => void; onRejoin?: (id: string) => void; onResume?: (id: string) => Promise<void>; onDelete?: (id: string) => Promise<void>; showSpend?: boolean }) {
+function GameList({ games, onReplay, onRejoin, onResume, onDelete, onHide, showSpend, me, following, onFollow, povFor }: {
+  games: GameSummary[];
+  onReplay?: (id: string, pov?: string) => void;
+  onRejoin?: (id: string) => void;
+  onResume?: (id: string) => Promise<void>;
+  onDelete?: (id: string) => Promise<void>;
+  /** Hide a game from (or return it to) your public history (docs/share-replays.md). */
+  onHide?: (id: string, hidden: boolean) => Promise<void>;
+  showSpend?: boolean;
+  /** Your user id: the people at other seats get a follow link. */
+  me?: string;
+  following?: Set<string>;
+  onFollow?: (userId: string) => Promise<void>;
+  /** Someone else's history: replays open from this person's seat. */
+  povFor?: string;
+}) {
   return (
     <ul className="recent-games">
       {games.map((g) => {
         const you = g.seats.find((s) => s.seat === "You");
         const others = g.seats.filter((s) => s.seat !== "You");
+        const pov = povFor ? seatOf(g, povFor) : undefined;
         // Every game is running, paused (resumable or read-only), or ended.
         const paused = !g.live && !g.finished;
         const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : g.resume?.resumable ? "paused" : "readonly";
@@ -524,16 +568,22 @@ function GameList({ games, onReplay, onRejoin, onResume, onDelete, showSpend }: 
               <div className="recent-seats">
                 <span className="recent-you">{you?.deck ?? you?.label ?? "You"}</span>
                 <span className="muted"> vs </span>
-                {others.map((o, i) => (
-                  <span key={o.seat}>
-                    {i > 0 && <span className="muted">, </span>}
-                    {o.label}
-                  </span>
-                ))}
+                {others.map((o, i) => {
+                  const who = g.seat_people?.[o.seat] ?? null;
+                  const canFollow = !!who && !!me && who !== me && onFollow && !following?.has(who);
+                  return (
+                    <span key={o.seat}>
+                      {i > 0 && <span className="muted">, </span>}
+                      {o.label}
+                      {canFollow && <button className="link follow-link" title="Follow: keep their games a tap away on the People tab" onClick={() => void onFollow(who)}>follow</button>}
+                    </span>
+                  );
+                })}
               </div>
               <div className="recent-meta muted">
                 {status === "live" && <span className="badge badge-live">live</span>}
                 {g.visibility === "private" && <span className="badge" title="Only the people at this game and the owner can see it">private</span>}
+                {g.hidden && <span className="badge" title="Left out of your public history; people you play with can still open it if the game is public">hidden</span>}
                 {status === "won" && <span className="badge badge-won">won</span>}
                 {status === "lost" && <span className="badge badge-lost">lost</span>}
                 {status === "aborted" && <span className="badge">left</span>}
@@ -550,7 +600,12 @@ function GameList({ games, onReplay, onRejoin, onResume, onDelete, showSpend }: 
             <div className="recent-actions">
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
               {onResume && paused && g.resume?.resumable && <button className="primary" title={g.resume.why} onClick={() => void onResume(g.game_id)}>Resume</button>}
-              {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id)}>Replay</button>}
+              {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id, pov)}>Replay</button>}
+              {onHide && !g.live && g.hidden !== undefined && (
+                <button className="link" title={g.hidden ? "Show this game in your public history again" : "Leave this game out of your public history"} onClick={() => void onHide(g.game_id, !g.hidden)}>
+                  {g.hidden ? "Unhide" : "Hide"}
+                </button>
+              )}
               <button className="link" title="Something went wrong in this game? Attach its trace to a note for the host." onClick={() => openReport({ gameId: g.game_id, seat: you?.seat })}>Report</button>
               {onDelete && !g.live && <button className="x" title="Delete this game's logs" onClick={() => onDelete(g.game_id)}>×</button>}
             </div>

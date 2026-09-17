@@ -21,8 +21,9 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 | `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
 | `POST /api/auth/logout` | clears the cookie |
 | `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
-| `GET /api/me` | `{user_id, name, role: owner\|friend, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}}` |
+| `GET /api/me` | `{user_id, name, role: owner\|friend, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, has_password, history_visibility}` |
 | `POST /api/me` | `{name}` → `{name}` |
+| `POST /api/me/history-visibility` | `{visibility: public\|private}` → `{history_visibility}` — whether your history is listed to others (`share-replays.md`) |
 
 On the box that runs the server, `client.local_owner_cookie()` mints the
 owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
@@ -60,6 +61,16 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `DELETE /api/games/{id}` | leave = abort (kills the game's engine processes) |
 | `POST /api/games/{id}/skip` | host or owner: `{seat}` → that human seat's pending decisions answered with the safe default; `{skipped: [request ids]}` |
 | `DELETE /api/games/{id}/history` | delete a finished game's directory; `409` while an open problem report points at it |
+| `POST /api/games/{id}/hide` | participant: `{hidden}` → `{game_id, hidden}` — leave one game out of your public history (`share-replays.md`) |
+
+## People (`share-replays.md`)
+
+| route | |
+|---|---|
+| `GET /api/people` | `{following: [Person], played_with: [Person]}`; `Person` = `{user_id, name, history_visibility, following}` |
+| `GET /api/people/search?q=` | accounts by display name |
+| `POST` / `DELETE /api/users/{id}/follow` | `{user_id, following}`; idempotent; `400` for yourself |
+| `GET /api/users/{id}/games?limit=` | `{user, visibility, games}` — that person's history as you may see it |
 | `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`) |
 | `GET /api/reports/mine` | your reports, newest first, with `state`, `latest_note` |
 | `GET /api/reports/{id}` | one report (yours, or any for the owner) |

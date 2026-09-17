@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 TURN_RE = re.compile(r"^— Turn (\d+)")
@@ -190,13 +191,17 @@ def list_games(
     person: str | None = None,
     spend: dict[str, float] | None = None,
     engine_pin: str | None = None,
+    keep: Callable[[dict], bool] | None = None,
+    hidden: set[str] | None = None,
 ) -> list[dict]:
     """Newest first. `live_ids` marks games the server still holds in memory;
     an unfinished game that is not live is paused (resumable or read-only —
     `resume` says which and why). `person` keeps only the games that account
-    created or sat at (None = every game on the box). `spend` (game_id ->
-    USD, from the usage ledger) adds a `usd` per row; `engine_pin` is the
-    running engine's."""
+    created or sat at (None = every game on the box); `keep` is a further
+    filter on the summary (a viewer's visibility rule, `social.listed_for`).
+    `spend` (game_id -> USD, from the usage ledger) adds a `usd` per row;
+    `engine_pin` is the running engine's; `hidden` marks the games `person`
+    hid from their public history."""
     if not data_dir.exists():
         return []
     dirs = sorted((d for d in data_dir.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
@@ -205,8 +210,10 @@ def list_games(
         if len(out) >= limit:
             break
         s = summarize_game(d)
-        if s is None or (person is not None and not is_participant(s, person)):
+        if s is None or (person is not None and not is_participant(s, person)) or (keep is not None and not keep(s)):
             continue
+        if hidden is not None:
+            s["hidden"] = d.name in hidden
         s["live"] = d.name in (live_ids or set()) and not s["finished"]
         s["resume"] = resume_state(s, s["live"], engine_pin)
         if s["resume"]["state"] == "paused":

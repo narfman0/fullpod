@@ -40,6 +40,7 @@ from fullpod_server.history import (
 from fullpod_server.models import GameCreate, SkipSeat, Visibility
 from fullpod_server.routes.decks import own_deck
 from fullpod_server.services import Services
+from fullpod_server.social import hidden_games
 from fullpod_server.usage import ledger
 
 router = APIRouter()
@@ -156,8 +157,9 @@ async def recent_games(ident: Ident, svc: Svc, limit: int = 20, everyone: int = 
     live = {gid for gid, g in svc.registry.games.items() if g.task is None or not g.task.done()}
     person = None if (everyone and ident.is_owner) else ident.user_id
     spend = spend_by_game(ledger().rows()) if llm_enabled() else {}
+    hidden = hidden_games(svc.users.get(ident.user_id)) if person else None  # your own rows say what you hid
     games = await asyncio.to_thread(
-        list_games, svc.data_dir, max(1, min(limit, 100)), live, person, spend, svc.engine_pin()
+        list_games, svc.data_dir, max(1, min(limit, 100)), live, person, spend, svc.engine_pin(), None, hidden
     )
     return {"games": games}
 

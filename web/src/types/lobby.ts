@@ -24,3 +24,9 @@ export type ServerVersion = S["ServerVersion"];
 export type ServerStatus = S["ServerStatus"];
 export type UsageSummary = S["UsageSummary"];
 export type AccessToken = S["AccessToken"];
+/** Another account as the lobby shows it (docs/share-replays.md): no email, no role. */
+export type Person = S["Person"];
+/** Who you follow, and the people you have sat at a table with. */
+export type People = S["People"];
+/** One person's history as you may see it. */
+export type PersonGames = S["PersonGames"];

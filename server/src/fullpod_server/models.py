@@ -227,3 +227,9 @@ class GameCreate(Body):
     def _lower_visibility(cls, v):
         v = str(v or "").strip().lower()
         return v if v in ("public", "private") else "public"
+
+
+class Hidden(Body):
+    """`POST /api/games/{id}/hide`: hide one game from (or return it to) your public history."""
+
+    hidden: bool = True

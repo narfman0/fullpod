@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableView, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -458,3 +458,22 @@ export function useTable(code: string | null) {
   }, [code]);
   return { table, error, refresh: () => code && tables.get(code).then(setTable) };
 }
+
+/** People (docs/share-replays.md): following is a bookmark; what you see of
+ *  someone's history is their setting plus each game's own visibility. */
+export const people = {
+  list: async (): Promise<People> => get("/api/people"),
+  search: async (text: string): Promise<Person[]> => (await get<{ people: Person[] }>(`/api/people/search?q=${q(text)}`)).people,
+  follow: async (userId: string): Promise<void> => {
+    await post(`/api/users/${q(userId)}/follow`, {});
+  },
+  unfollow: async (userId: string): Promise<void> => {
+    await del(`/api/users/${q(userId)}/follow`);
+  },
+  games: async (userId: string, limit = 50): Promise<PersonGames> => get(`/api/users/${q(userId)}/games?limit=${limit}`),
+  setHistoryVisibility: async (visibility: Visibility): Promise<Visibility> =>
+    (await post<{ history_visibility: Visibility }>("/api/me/history-visibility", { visibility })).history_visibility,
+  hideGame: async (gameId: string, hidden: boolean): Promise<void> => {
+    await post(`/api/games/${q(gameId)}/hide`, { hidden });
+  },
+};

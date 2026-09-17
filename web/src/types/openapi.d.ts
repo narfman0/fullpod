@@ -585,6 +585,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/games/{game_id}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hide Game
+         * @description Hide one game you sat at from your public history (or return it).
+         *     Your own History still lists it, marked; other participants' histories
+         *     are theirs.
+         */
+        post: operations["hide_game_api_games__game_id__hide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/games/{game_id}/history": {
         parameters: {
             query?: never;
@@ -708,6 +730,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/history-visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set History Visibility
+         * @description Whether your history is listed to other people. Public by default;
+         *     private lists nothing to anyone but you and the owner. A game's own
+         *     visibility (the host's) still decides who can open its replay.
+         */
+        post: operations["set_history_visibility_api_me_history_visibility_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/password": {
         parameters: {
             query?: never;
@@ -725,6 +769,47 @@ export interface paths {
          *     magic link signs in without it; then set a new one here.
          */
         post: operations["set_password_api_me_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * People
+         * @description Who you follow, and everyone you have sat at a table with (from your
+         *     games' seats) — the two places a follow starts from.
+         */
+        get: operations["people_api_people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search People
+         * @description Accounts by display name (substring, case-insensitive); never yourself.
+         */
+        get: operations["search_people_api_people_search_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1149,6 +1234,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/{user_id}/follow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Follow
+         * @description A bookmark: no approval, idempotent. Following yourself is a 400.
+         */
+        post: operations["follow_api_users__user_id__follow_post"];
+        /** Unfollow */
+        delete: operations["unfollow_api_users__user_id__follow_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{user_id}/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Person Games
+         * @description One person's games as you may see them: the person and the owner see
+         *     all of them (with `hidden` marked); anyone else sees a public account's
+         *     public games minus the hidden ones — and every game they sat at
+         *     themselves. A private account lists nothing, and says so.
+         */
+        get: operations["person_games_api_users__user_id__games_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/verify": {
         parameters: {
             query?: never;
@@ -1377,6 +1506,8 @@ export interface components {
             format: string | null;
             /** Game Id */
             game_id: string;
+            /** Hidden */
+            hidden?: boolean;
             /** Human Seats */
             human_seats: string[];
             /** Live */
@@ -1759,6 +1890,13 @@ export interface components {
              */
             enabled?: boolean;
         };
+        /** Following */
+        Following: {
+            /** Following */
+            following: boolean;
+            /** User Id */
+            user_id: string;
+        };
         /**
          * GameCreate
          * @description `POST /api/games` (docs/api.md). A solo game against AI is public unless
@@ -1806,6 +1944,13 @@ export interface components {
         GameEvents: {
             /** Events */
             events: components["schemas"]["GameEvent"][];
+        };
+        /** GameHidden */
+        GameHidden: {
+            /** Game Id */
+            game_id: string;
+            /** Hidden */
+            hidden: boolean;
         };
         /**
          * GameInfo
@@ -1909,6 +2054,8 @@ export interface components {
             format: string | null;
             /** Game Id */
             game_id: string;
+            /** Hidden */
+            hidden?: boolean;
             /** Human Seats */
             human_seats: string[];
             /** Live */
@@ -2039,6 +2186,25 @@ export interface components {
             usage: components["schemas"]["UsagePartial"];
             version: components["schemas"]["ServerVersion"];
         };
+        /**
+         * Hidden
+         * @description `POST /api/games/{id}/hide`: hide one game from (or return it to) your public history.
+         */
+        Hidden: {
+            /**
+             * Hidden
+             * @default true
+             */
+            hidden?: boolean;
+        };
+        /** HistoryVisibility */
+        HistoryVisibility: {
+            /**
+             * History Visibility
+             * @enum {string}
+             */
+            history_visibility: "public" | "private";
+        };
         /** Invited */
         Invited: {
             /** Invited */
@@ -2095,6 +2261,11 @@ export interface components {
             email: string;
             /** Has Password */
             has_password: boolean;
+            /**
+             * History Visibility
+             * @enum {string}
+             */
+            history_visibility: "public" | "private";
             /** Llm Allowed */
             llm_allowed: boolean;
             /** Name */
@@ -2302,6 +2473,53 @@ export interface components {
             links: components["schemas"]["PendingLink"][];
             /** Sender */
             sender: string;
+        };
+        /**
+         * People
+         * @description Who you follow, and the people you have sat at a table with.
+         */
+        People: {
+            /** Following */
+            following: components["schemas"]["Person"][];
+            /** Played With */
+            played_with: components["schemas"]["Person"][];
+        };
+        /** PeopleFound */
+        PeopleFound: {
+            /** People */
+            people: components["schemas"]["Person"][];
+        };
+        /**
+         * Person
+         * @description Another account as the lobby shows it: no email, no role.
+         */
+        Person: {
+            /** Following */
+            following: boolean;
+            /**
+             * History Visibility
+             * @enum {string}
+             */
+            history_visibility: "public" | "private";
+            /** Name */
+            name: string;
+            /** User Id */
+            user_id: string;
+        };
+        /**
+         * PersonGames
+         * @description One person's history as the caller may see it (`social.listed_for`);
+         *     `visibility` is the person's own setting.
+         */
+        PersonGames: {
+            /** Games */
+            games: components["schemas"]["GameSummary"][];
+            user: components["schemas"]["Person"];
+            /**
+             * Visibility
+             * @enum {string}
+             */
+            visibility: "public" | "private";
         };
         /** PilotHealth */
         PilotHealth: {
@@ -4064,6 +4282,41 @@ export interface operations {
             };
         };
     };
+    hide_game_api_games__game_id__hide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Hidden"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameHidden"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_history_api_games__game_id__history_delete: {
         parameters: {
             query?: never;
@@ -4280,6 +4533,39 @@ export interface operations {
             };
         };
     };
+    set_history_visibility_api_me_history_visibility_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Visibility"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryVisibility"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_password_api_me_password_post: {
         parameters: {
             query?: never;
@@ -4300,6 +4586,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasswordSet"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    people_api_people_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["People"];
+                };
+            };
+        };
+    };
+    search_people_api_people_search_get: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleFound"];
                 };
             };
             /** @description Validation Error */
@@ -5075,6 +5412,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageSummary"];
+                };
+            };
+        };
+    };
+    follow_api_users__user_id__follow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Following"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unfollow_api_users__user_id__follow_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Following"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    person_games_api_users__user_id__games_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonGames"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

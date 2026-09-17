@@ -181,7 +181,7 @@ export default function App() {
         me={me || null}
         onAdmin={() => { window.location.hash = "#admin"; setView({ screen: "admin" }); }}
         onTable={(code) => { window.location.hash = `#t/${code}`; setView({ screen: "table", code }); }}
-        onReplay={(gameId) => setView({ screen: "replay", gameId })}
+        onReplay={(gameId, pov) => setView({ screen: "replay", gameId, pov })}
         onRejoin={(gameId) => setView({ screen: "game", gameId })}
         onResume={async (gameId) => {
           await resumeGame(gameId);

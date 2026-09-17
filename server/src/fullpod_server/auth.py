@@ -180,6 +180,35 @@ class UserStore:
         self.store.put(USERS, user_id, user)
         return user
 
+    def set_history_visibility(self, user_id: str, visibility: str) -> dict | None:
+        """Whether this account's history is listed to other people (docs/share-replays.md)."""
+        assert visibility in ("public", "private"), visibility
+        user = self.get(user_id)
+        if user is None:
+            return None
+        user["history_visibility"] = visibility
+        self.store.put(USERS, user_id, user)
+        return user
+
+    def set_hidden(self, user_id: str, game_id: str, hidden: bool) -> dict | None:
+        """Hide one game from (or return it to) this account's public history."""
+        user = self.get(user_id)
+        if user is None:
+            return None
+        games = set(user.get("hidden_games") or [])
+        (games.add if hidden else games.discard)(game_id)
+        user["hidden_games"] = sorted(games)
+        self.store.put(USERS, user_id, user)
+        return user
+
+    def search(self, text: str, limit: int = 20) -> list[dict]:
+        """Accounts whose display name contains `text` (case-insensitive); [] for a blank query."""
+        needle = text.strip().lower()
+        if not needle:
+            return []
+        hits = [u for u in self.list() if needle in (u.get("name") or "").lower()]
+        return hits[:limit]
+
     def set_password(self, user_id: str, password: str | None) -> dict | None:
         """Set (or clear, with None) the user's password hash."""
         user = self.get(user_id)

@@ -36,6 +36,8 @@ plan is the artifact linked from `../AGENTS.md`.
   access tokens, allowlist, per-user budgets, admin.
 - `multiplayer-pods.md` — tables, join codes, N-human driver, per-seat
   streams, disconnect grace.
+- `share-replays.md` — following people, public histories, hiding a
+  game; listing vs reading kept apart.
 - `server-layout.md` — how the server is put together: services, deps,
   routers, request models, the game driver's steps, the one AI-seat rule.
 - `engine.md` — the engine as built: one JVM, the seat host's socket
