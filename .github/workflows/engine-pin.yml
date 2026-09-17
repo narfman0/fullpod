@@ -24,6 +24,10 @@ on:
       upstream:
         description: "upstream release the branch was rebased onto (names the commit; default: derived)"
         required: false
+      land:
+        description: "land the pin (branch, PR, tag, merge); off = build and test only"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -141,6 +145,11 @@ jobs:
         run: |
           green=false
           [ "$HARNESS" = success ] && [ "$GOLDENS" = success ] && green=true
+          if [ "${{ inputs.land }}" = false ]; then
+            echo "Build only: $SHA on $UPSTREAM — harness: $HARNESS, goldens: $GOLDENS. Nothing landed." | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$green" = true ] || { echo "::error::harness: $HARNESS, goldens: $GOLDENS"; exit 1; }
+            exit 0
+          fi
           if [ -n "${{ inputs.upstream }}" ]; then
             subject="Engine pin $PIN: fullpod rebased onto XMage $UPSTREAM"
           else

@@ -22,7 +22,8 @@ by-hand recipe below takes over from step 3.
 
 **Stage two — `engine-pin.yml`** (dispatched by stage one; Run workflow
 with a sha, or with nothing for the head of `fullpod`, for any other
-engine bump). The only CI that builds the engine: `engine/setup-engine.sh`
+engine bump; `land` off = build and test only, nothing pushed). The only
+CI that builds the engine: `engine/setup-engine.sh`
 at that sha (the script a dev box runs), the seat harness, `make goldens`;
 then a one-file commit bumping `engine/mage.pin` on `engine-pin/<pin>`, a
 PR, and — when harness and goldens both passed — the `pin/<date>` tag
