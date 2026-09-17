@@ -358,8 +358,19 @@ export function useGameSocket(gameId: string | null) {
     };
   }, [gameId]);
 
-  const sendDecision = useCallback((requestId: string, choice: string) => {
-    socketRef.current?.send(JSON.stringify({ type: "decision", request_id: requestId, choice }));
+  // A decision sent while the socket is reconnecting used to throw
+  // ("still in CONNECTING state") and vanish — a cast that never happened
+  // (a report on 2026-09-16). Say so instead; the decision stays pending.
+  const [sendError, setSendError] = useState<string | null>(null);
+  const sendDecision = useCallback((requestId: string, choice: string): boolean => {
+    const s = socketRef.current;
+    if (!s || s.readyState !== WebSocket.OPEN) {
+      setSendError("Not connected right now — your answer wasn't sent. Try again in a moment.");
+      return false;
+    }
+    setSendError(null);
+    s.send(JSON.stringify({ type: "decision", request_id: requestId, choice }));
+    return true;
   }, []);
 
   /** Priority stops: full_control=true asks at every window; false = smart stops. */
@@ -374,7 +385,7 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "undo", turns }));
   }, []);
 
-  return { events, connection, gone, sendDecision, sendStops, sendUndo, mySeat, humanSeats };
+  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, mySeat, humanSeats };
 }
 
 // ---- tables (pods) ----

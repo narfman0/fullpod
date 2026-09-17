@@ -131,6 +131,23 @@ note on the AI tab. The owner flips plans on the Admin page
   game the server no longer had, forever. The client also treats 4401 as
   final and, after two drops in a row, asks `GET /api/games/{id}` whether
   the game still exists before retrying more.
+- **Leaving ends the game on the engine too** (2026-09-16): abort and
+  pause first send the warm observer `{"command":"end_table"}`
+  (`WarmObserver.end_table`), which removes the table it created —
+  `TableManager.removeTable` → `game.end()`. Before this, killing our
+  processes left the match running with its CPU players playing each
+  other on the shared JVM: an abandoned game ran eleven minutes of "AI
+  player thinks too long" and stalled a live game's bridge (report
+  `f4c67e2c56`). Cold-spawned observers have no stdin loop, so a cold
+  game still leaks until the next engine restart — the warm path is every
+  game on the dev box.
+- **The bridge's own messages reach the board**: "[System] …" lines the
+  bridge attaches to a result as `recent_chat` — "Couldn't pay for
+  Return of the Wildspeaker — {4}{G} still owed: not enough mana" when the
+  auto-payer cancels a cast — are relayed to that seat as engine messages
+  (`_relay_chat`). Before this a cast that died for mana vanished without
+  a word and the card was hidden for the rest of the turn (report
+  `642a561a1a`).
 - **Abandoned tables**: when every human seat has been gone for
   `FULLPOD_ABANDON_S` (600 s) the game is aborted ("Abandoned — everyone
   left the table") so a closed tab can't leave pilots spending.

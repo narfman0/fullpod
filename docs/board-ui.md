@@ -352,6 +352,34 @@ fixtures are untouched. `confirm` is a button panel, never the on-board
 pass button, so a labelled answer can't be mistaken for "pass"; Space
 (below) declines only a plain Yes / No.
 
+## Decisions the board couldn't answer (2026-09-16)
+
+Two of the first friend reports were decision kinds the client had no
+answer for — the same shape as Crystal Vein: an engine question that
+`options_for` turned into "Pass / decline" the bridge then rejected, and
+the player was re-asked until they hit Undo.
+
+- **`multi_amount`** (Selvala, Heart of the Wilds: "Distribute mana among
+  colors"): now its own decision kind. `decision_meta` carries `items`
+  (description, min, max, default) and `total_min` / `total_max`; the
+  button panel shows one stepper per item and a Confirm that unlocks when
+  the total is in range, answering `amts:a,b,c` → `{"amounts": [...]}`.
+  `options_for` also offers the quick answers a tap or a pilot can take —
+  "All 3 → Green" for each item that can hold the whole total, and "Use
+  the defaults". No pass: the engine has no cancel for this question.
+- **Ability picker cancel** (Terramorphic Expanse): the "no" on a
+  `GAME_CHOOSE_ABILITY` is labelled **Cancel** and the fork sends a null
+  ability, which is XMage's own back-out — activation dropped, nothing
+  tapped.
+- A decision sent while the socket is reconnecting used to throw and
+  vanish; `sendDecision` now refuses and the action bar says "Not
+  connected right now — your answer wasn't sent", with the decision
+  still pending.
+
+Worth an audit (TODO): every `response_type` the bridge can emit versus
+what `options_for` / the client handle, so the next one is caught before
+a friend finds it.
+
 ## Keyboard (2026-09-16)
 
 Desktop play was all mouse. Keys follow Arena where the board has the

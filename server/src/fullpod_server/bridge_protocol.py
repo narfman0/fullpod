@@ -12,6 +12,7 @@ Option id encoding (round-tripped through the client untouched):
   atk:p1,p2    -> {"attackers": "p1,p2"}      batch attack (client-composed)
   blk:p5:p1,.. -> {"blockers": "p5:p1,.."}    batch block, blocker:attacker
   amt:N        -> {"amount": N}
+  amts:a,b,c   -> {"amounts": [a, b, c]}   one per item of a multi_amount
 
 Decision kinds (`decision_meta`): what interaction the client should offer.
   priority   choose a card to cast/play/activate, or pass  (tap the card)
@@ -23,6 +24,7 @@ Decision kinds (`decision_meta`): what interaction the client should offer.
   mana       pick a mana source to tap                      (tap it)
   confirm    yes/no question                                (buttons)
   choice / amount / pile                                    (buttons)
+  multi_amount  distribute a total across items             (steppers; amts:a,b,c)
 """
 
 from __future__ import annotations
@@ -134,6 +136,8 @@ def decision_kind(result: dict) -> str:
         return "confirm"
     if response_type == "amount":
         return "amount"
+    if response_type == "multi_amount":
+        return "multi_amount"
     if response_type == "pile":
         return "pile"
     return "choice"
@@ -146,6 +150,21 @@ def decision_meta(result: dict) -> dict:
     for key in ("context", "required", "can_cancel", "combat_phase", "note"):
         if result.get(key) is not None:
             meta[key] = result[key]
+    if kind == "multi_amount":
+        # Selvala's "Distribute mana among colors": one stepper per item with
+        # its own bounds, and a total the engine holds you to.
+        meta["items"] = [
+            {
+                "description": str(it.get("description") or ""),
+                "min": int(it.get("min") or 0),
+                "max": int(it.get("max") or 0),
+                "default": int(it.get("default") or 0),
+            }
+            for it in (result.get("items") or [])
+            if isinstance(it, dict)
+        ]
+        meta["total_min"] = int(result.get("total_min") or 0)
+        meta["total_max"] = int(result.get("total_max") or 0)
     if result.get("incoming_attackers"):
         meta["incoming_attackers"] = [
             {"id": a.get("id"), "name": a.get("name")} for a in result["incoming_attackers"] if isinstance(a, dict)
@@ -253,6 +272,23 @@ def options_for(result: dict) -> list[DecisionOption]:
         values = sorted({low, (low + high) // 2, high})
         return [DecisionOption(f"amt:{v}", str(v)) for v in values]
 
+    if response_type == "multi_amount":
+        # Quick answers a pilot or a tap can take: everything into one item
+        # (the common case — all of Selvala's mana as green), or the defaults.
+        # The client composes any other split itself (amts:a,b,c).
+        items = [it for it in (result.get("items") or []) if isinstance(it, dict)]
+        total = int(result.get("total_max") or 0)
+        options = []
+        for i, it in enumerate(items):
+            if total and int(it.get("max") or 0) >= total:
+                amounts = ["0"] * len(items)
+                amounts[i] = str(total)
+                options.append(DecisionOption(f"amts:{','.join(amounts)}", f"All {total} → {it.get('description')}"))
+        if items:
+            defaults = ",".join(str(int(it.get("default") or 0)) for it in items)
+            options.append(DecisionOption(f"amts:{defaults}", "Use the defaults"))
+        return options
+
     combat_phase = result.get("combat_phase")
     if combat_phase == "declare_attackers":
         options.append(DecisionOption("atk:all", "Attack with everything"))
@@ -274,6 +310,10 @@ def options_for(result: dict) -> list[DecisionOption]:
             "declare_attackers": "No attacks",
             "declare_blockers": "No blocks",
         }.get(str(combat_phase), "Pass / decline")
+        # An ability picker's "no" backs out of the activation (fork: a null
+        # ability) — say so, rather than "Pass" on a question that can't pass.
+        if result.get("action_type") == "GAME_CHOOSE_ABILITY":
+            pass_label = "Cancel"
         options.append(DecisionOption("no", pass_label))
     return options
 
@@ -299,6 +339,8 @@ def action_args_for(option_id: str) -> dict:
         return {"blockers": option_id.removeprefix("blk:")}
     if option_id.startswith("amt:"):
         return {"amount": int(option_id.removeprefix("amt:"))}
+    if option_id.startswith("amts:"):
+        return {"amounts": [int(x or 0) for x in option_id.removeprefix("amts:").split(",")]}
     if option_id in ("yes", "no"):
         return {"choice": option_id}
     # Raw object id (e.g. "p3") — allowed by the bridge.

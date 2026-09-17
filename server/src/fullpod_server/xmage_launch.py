@@ -401,6 +401,19 @@ class WarmObserver:
             assert body.get("ready") and body.get("tableId"), f"observer table creation failed: {body}"
             return str(body["tableId"])
 
+    async def end_table(self) -> None:
+        """Tell the engine the game is over: the observer removes the table it
+        created, which ends the match. Without this an abandoned game's CPU
+        players keep playing each other on the shared JVM (docs/game-runtime.md)."""
+        if self.proc.stdin is None or not self.alive:
+            return
+        try:
+            self.proc.stdin.write((json.dumps({"command": "end_table"}) + "\n").encode())
+            await asyncio.wait_for(self.proc.stdin.drain(), 2.0)
+            await asyncio.sleep(0.5)  # let the JVM send removeTable before it is killed
+        except (OSError, TimeoutError, asyncio.CancelledError):
+            pass
+
 
 class WarmBridge:
     def __init__(

@@ -27,7 +27,7 @@ export interface DecisionOption {
 }
 
 // Interaction the client should offer (server: bridge_protocol.decision_kind).
-export type DecisionKind = "priority" | "attackers" | "blockers" | "target" | "mana" | "confirm" | "amount" | "pile" | "choice";
+export type DecisionKind = "priority" | "attackers" | "blockers" | "target" | "mana" | "confirm" | "amount" | "multi_amount" | "pile" | "choice";
 
 export interface DecisionRequest {
   request_id: string;
@@ -42,6 +42,10 @@ export interface DecisionRequest {
   note?: string;
   incoming_attackers?: { id?: string; name?: string }[];
   already_attacking?: string[];
+  /** multi_amount: one stepper per item, and a total the engine holds you to (server: bridge_protocol.decision_meta). */
+  items?: { description: string; min: number; max: number; default: number }[];
+  total_min?: number;
+  total_max?: number;
   /** Top of stack first (server: bridge_protocol._stack_item). Bare strings
    *  are what older games recorded — render those name-only. */
   stack?: (string | StackItem)[];

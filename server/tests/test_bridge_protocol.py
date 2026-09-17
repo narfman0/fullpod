@@ -217,6 +217,47 @@ def test_empty_priority_window_is_auto_passable():
     )
 
 
+def test_multi_amount_decision():
+    # Selvala, Heart of the Wilds: "Distribute mana among colors" — X mana in any combination.
+    result = {
+        "action_type": "GAME_GET_MULTI_AMOUNT",
+        "response_type": "multi_amount",
+        "message": "Distribute mana among colors",
+        "items": [
+            {"description": "White", "min": 0, "max": 3, "default": 0},
+            {"description": "Green", "min": 0, "max": 3, "default": 3},
+        ],
+        "total_min": 3,
+        "total_max": 3,
+    }
+    assert decision_kind(result) == "multi_amount"
+    meta = decision_meta(result)
+    assert meta["items"][1] == {"description": "Green", "min": 0, "max": 3, "default": 3} and meta["total_max"] == 3
+    opts = options_for(result)
+    assert [(o.id, o.label) for o in opts] == [
+        ("amts:3,0", "All 3 → White"),
+        ("amts:0,3", "All 3 → Green"),
+        ("amts:0,3", "Use the defaults"),
+    ]
+    assert action_args_for("amts:1,2") == {"amounts": [1, 2]}
+    # No "Pass / decline": the engine has no cancel for this question.
+    assert not any(o.id == "no" for o in opts)
+
+
+def test_ability_picker_offers_cancel_not_pass():
+    result = {
+        "action_type": "GAME_CHOOSE_ABILITY",
+        "response_type": "index",
+        "message": "Choose spell or ability to play: Terramorphic Expanse",
+        "choices": [
+            {"index": 0, "description": "{T}: Add {C}."},
+            {"index": 1, "description": "{T}, Sacrifice: search"},
+        ],
+    }
+    assert [o.label for o in options_for(result)][-1] == "Cancel"
+    assert action_args_for("no") == {"choice": "no"}
+
+
 def test_boolean_decision_uses_the_engines_labels():
     # Tireless Provisioner: chooseUse("Food", "Treasure") — Yes/No would hide which is which.
     result = {

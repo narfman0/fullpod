@@ -366,6 +366,7 @@ class XMageGame:
         warm = _Warm()
         if self.pool is not None:
             warm.observer = await self.pool.acquire_observer()  # type: ignore[attr-defined]
+            self._warm_observer = warm.observer
             warm.bridge = await self.pool.acquire_bridge()  # type: ignore[attr-defined]
             self.procs.extend([warm.observer.proc, warm.bridge.proc])
         if self.resume_from is not None and warm.observer is None:
@@ -1165,6 +1166,16 @@ class XMageGame:
                 with contextlib.suppress(BaseException):
                     await t
 
+    async def _relay_chat(self, h: HumanSeat, result: dict) -> None:
+        """The bridge's own messages — "[System] Couldn't pay for X…" when it
+        cancels a cast for lack of mana — arrive as `recent_chat` on the next
+        result and were never shown; a spell then vanished without a word
+        (a report on 2026-09-16). Each is delivered once, to that seat."""
+        for line in result.get("recent_chat") or []:
+            text = str(line)
+            if text.startswith("[System] "):
+                await self.stream.append("engine.message", {"text": text.removeprefix("[System] ")}, seat=h.seat)
+
     async def _human_loop(self, h: HumanSeat) -> dict:
         """Drive one human seat until the game ends; returns the final bridge result."""
         assert h.bridge is not None
@@ -1180,6 +1191,7 @@ class XMageGame:
                 "engine.message", {"text": f"Table ready in {elapsed:.0f}s", "setup_seconds": round(elapsed, 1)}
             )
         while True:
+            await self._relay_chat(h, result)
             if is_game_over(result):
                 return result
             if not result.get("action_pending"):
@@ -1250,6 +1262,12 @@ class XMageGame:
                     result = await bridge.call("pass_priority", {})
 
     async def _cleanup(self) -> None:
+        # Ending the table on the engine comes first: killing our processes
+        # alone leaves the match running with its CPU players.
+        obs = getattr(self, "_warm_observer", None)
+        if obs is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.shield(obs.end_table())
         # Warm bridges wrote their state log in the pool dir; keep it with the
         # game (replays and reports read the game dir) instead of a dangling link.
         for h in self.human_seats:

@@ -69,6 +69,11 @@ reproducible from the pin.
   message; `ActionResult` carries them as `yes_text` / `no_text` and names
   them in `respond_with`. Tireless Provisioner's Food / Treasure was a
   bare Yes / No before (`board-ui.md`).
+- `choice=no` on `GAME_CHOOSE_ABILITY` cancels the activation (a null
+  ability, XMage's own back-out); the spell-cancel system message names
+  the spell and the cost still owed. Observer keepAlive command
+  `{"command":"end_table"}` removes the table it created, ending the game
+  on the server (`game-runtime.md` Leaving ends the game).
 - `offer_mana_sources` MCP tool: mana-only permanents in GAME_SELECT
   choices (`action: "mana"`, `mana_abilities`) so a human seat can tap a
   source itself before casting; sticky handler config like

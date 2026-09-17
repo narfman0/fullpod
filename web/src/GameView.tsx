@@ -51,6 +51,34 @@ function OptionButton({ o, card, ctx, onAnswer }: { o: DecisionOption; card?: Bo
   );
 }
 
+/** Distribute a total across items (Selvala: "Distribute mana among colors"):
+ *  one stepper per item within its bounds; Confirm when the total is in range.
+ *  Answers `amts:a,b,c`, the same id a quick option uses. */
+function MultiAmount({ items, totalMin, totalMax, onAnswer }: { items: { description: string; min: number; max: number; default: number }[]; totalMin: number; totalMax: number; onAnswer: (id: string) => void }) {
+  const [vals, setVals] = useState<number[]>(() => items.map((i) => i.default));
+  const total = vals.reduce((a, b) => a + b, 0);
+  const ok = total >= totalMin && total <= totalMax && vals.every((v, i) => v >= items[i].min && v <= items[i].max);
+  const bump = (i: number, d: number) => setVals((v) => v.map((x, j) => (j === i ? Math.max(items[i].min, Math.min(items[i].max, x + d)) : x)));
+  return (
+    <div className="multi-amount">
+      {items.map((it, i) => (
+        <div key={i} className="multi-amount-row">
+          <ManaText text={it.description} className="multi-amount-name" />
+          <button type="button" onClick={() => bump(i, -1)} disabled={vals[i] <= it.min} aria-label={`less ${it.description}`}>−</button>
+          <span className="multi-amount-val">{vals[i]}</span>
+          <button type="button" onClick={() => bump(i, +1)} disabled={vals[i] >= it.max} aria-label={`more ${it.description}`}>+</button>
+        </div>
+      ))}
+      <div className="multi-amount-foot">
+        <span className={`muted ${ok ? "" : "bad"}`}>
+          {total} of {totalMin === totalMax ? totalMax : `${totalMin}–${totalMax}`}
+        </span>
+        <button className="primary" disabled={!ok} onClick={() => onAnswer(`amts:${vals.join(",")}`)}>Confirm</button>
+      </div>
+    </div>
+  );
+}
+
 // Setup progress derived from engine.message before the first board arrives.
 function setupStatus(events: GameEvent[]): string {
   let last = "Starting your game…";
@@ -75,7 +103,7 @@ function prettyContext(ctx: string | undefined, youName: string | undefined): st
 const ON_BOARD = new Set(["priority", "attackers", "blockers", "target", "mana"]);
 
 export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void> }) {
-  const { events, connection, gone, sendDecision, sendStops, sendUndo, mySeat, humanSeats } = useGameSocket(gameId);
+  const { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, mySeat, humanSeats } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -647,6 +675,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
         )}
         {kind === "mana" && <span>Tap a mana source.</span>}
         {pending.note && <span className="muted"> {pending.note}</span>}
+        {sendError && <span className="decision-error"> {sendError}</span>}
       </div>
       <div className="action-buttons">
         {looseOptions.map((o) => (
@@ -684,11 +713,13 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
       <div className="decision-message">
         <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")} names={knownNames} ctx={mentionCtx} />
       </div>
+      {kind === "multi_amount" && pending.items && <MultiAmount items={pending.items} totalMin={pending.total_min ?? 0} totalMax={pending.total_max ?? 0} onAnswer={answer} />}
       <div className="decision-options">
         {pending.options.map((o) => (
           <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />
         ))}
       </div>
+      {sendError && <div className="decision-error">{sendError}</div>}
     </div>
   );
 

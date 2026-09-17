@@ -157,6 +157,14 @@ h1 { color: var(--accent); }
 .report-done-add input { flex: 1 1 200px; padding: 4px 8px; }
 .report-state { font: inherit; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 .report-state.report-in_progress { border-color: var(--good); }
+.multi-amount { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 8px; }
+.multi-amount-row { display: flex; align-items: center; gap: 10px; }
+.multi-amount-name { flex: 1 1 auto; }
+.multi-amount-row button { min-width: 36px; }
+.multi-amount-val { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+.multi-amount-foot { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
+.multi-amount-foot .bad { color: var(--bad); }
+.decision-error { color: var(--bad); font-size: 0.85rem; margin-top: 6px; }
 .keys-sheet h3 { margin: 4px 0 8px; }
 .keys { border-collapse: collapse; margin-bottom: 8px; }
 .keys td { padding: 4px 10px 4px 0; vertical-align: top; }
