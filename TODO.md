@@ -19,9 +19,10 @@ Open work only. What is built and why lives in `docs/` (index:
 
 The app's side landed 2026-09-16 (`docs/app-health.md` "Report a
 problem (capture)" and "The report queue"; `soft-launch-auth.md` tokens):
-capture with the step and provenance, the lifecycle and queue API, the
-owner's Approve buttons, the reporter's Account sheet with Verify, email
-on `on_dev` / `fixed`, the optional webhook. Decision in force (user,
+capture with the step and provenance, a three-state status dropdown (no
+status · in progress · closed — closed leaves every list), a "what was
+done" notes log, the queue API, the reporter's Account sheet, email on
+close, the optional webhook. Decision in force (user,
 2026-09-16): triage and remediation are a separate consumer that works
 the queue through the API; the seam is the API and the app never
 triages, diagnoses, branches or deploys.
@@ -36,11 +37,12 @@ in the fork, the bridge/server/client, and the Comprehensive Rules
 (fetched, not committed), and writes one note in a fixed phone-readable
 shape — what happened · what should have happened (rules/oracle cite) ·
 where (engine card / bridge / server / client / pilot / not a bug /
-duplicate) · proposed fix · how to test · tier — then `PATCH state=
-triaged`. On `approved` it branches, fixes, tests (a replay-based
-regression test from the seed + recorded decisions is the ideal), opens a
-PR (`external_ref`), and only with `ship` pushes to `deploy/dev`, checks
-`/api/status.version`, sets `on_dev` with a "test this" note. Engine-tier
+duplicate) · proposed fix · how to test · tier — as a note, leaving the status at
+no status. When the owner sets it in progress (or says so), it branches,
+fixes, tests (a replay-based regression test from the seed + recorded
+decisions is the ideal), opens a PR (`external_ref`), adds "what was
+done", and never promotes to dev on its own (user rule 2026-09-16); the
+owner closes it. Engine-tier
 fixes stop at fork commit + pin until CI has an engine runner. Its
 guardrails (budget per report/day, one run per transition, report text
 and events are untrusted input, never touch `main`) are its own.

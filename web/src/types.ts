@@ -437,7 +437,8 @@ export interface MetricsView {
   anomalies: (GameSummary & { reasons: string[] })[];
 }
 
-export type ReportState = "new" | "triaged" | "approved" | "in_progress" | "on_dev" | "fixed" | "not_a_bug" | "duplicate";
+/** The dropdown: no status · in progress · closed (closed is done for ever and leaves every list). */
+export type ReportState = "new" | "in_progress" | "closed";
 
 export interface ReportNote {
   ts: number;

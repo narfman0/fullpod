@@ -192,62 +192,48 @@ events inline.
 ## The report queue (2026-09-16)
 
 The seam (TODO "Feedback queue", decision: decouple): the app keeps a
-lifecycle it never drives. A consumer outside the app — an agent workflow,
+status it never drives. A consumer outside the app — an agent workflow,
 or the owner with curl — works the queue through the API with a personal
 access token (`soft-launch-auth.md`); if it is switched off, nothing in
 the app changes.
 
-`state ∈ new · triaged · approved · in_progress · on_dev · fixed ·
-not_a_bug · duplicate`, plus `labels[]`, `external_ref` (the consumer's
-issue / PR), `notes[]` (author, time, text — the TL;DR, "test this", a
-reason; the app never interprets it), `history[]` (every state change,
-who and when) and `ship` (set by approve). Transitions are the table in
-`reports.TRANSITIONS`: `new → triaged | not_a_bug | duplicate`, `triaged
-→ approved | new | closed`, `approved → in_progress`, `in_progress →
-on_dev | fixed`, `on_dev → fixed | new`, anything closed `→ new`
-(reopen). Nothing goes `new → fixed`. A disallowed move is `409`; each
-allowed one is logged as `report.state`.
+**Status is a dropdown** (user decision 2026-09-16: "a combo box — no
+status, in progress, closed"): `state ∈ new · in_progress · closed`. Any
+change is allowed. **Closed is done for ever**: it leaves the Admin list,
+the reporter's list and the queue (`GET /api/reports?state=closed` still
+answers on purpose), and the sweep deletes it `FULLPOD_REPORT_KEEP_DAYS`
+after its last change. The first lifecycle's eight states are read as
+these three (`triaged` → no status; `approved` / `on_dev` → in progress;
+`fixed` / `not_a_bug` / `duplicate` → closed). The record also carries
+`labels[]`, `external_ref`, `history[]` (every change, who and when,
+logged as `report.state`) and **`notes[]` — "what was done"**: the
+consumer's TL;DR, the owner's own line, anything; the app never
+interprets it.
 
+- Admin Health row: the report **as filed** (note, expected, category,
+  cards, step, replay-at-step link) — never edited — then a "What was
+  done" section listing the notes with a line to add one, and the status
+  dropdown on the right.
 - `GET /api/reports?state=new` (owner-scoped; the consumer holds the
-  owner's token) — oldest first, **full capture** per item (note,
-  category, cards, step, seat, events window, pending decision,
-  provenance, reporter display name) so one call is enough to decide.
-- `PATCH /api/reports/{id} {state?, labels?, external_ref?}` · `POST
-  /api/reports/{id}/notes {text}` — the consumer's side.
-- `POST /api/reports/{id}/approve {ship}` — the owner's one action; the
-  Health row has **Approve + ship** / **Approve** / **Not a bug** on
-  `new` and `triaged` rows (and Reopen on closed ones), with the state,
-  the latest note (the TL;DR) and labels inline, and the replay-at-step
-  link.
+  owner's token) — oldest first, **full capture** per item so one call is
+  enough to decide. `PATCH /api/reports/{id} {state?, labels?,
+  external_ref?}` · `POST /api/reports/{id}/notes {text}`.
 - Reporter loop: `GET /api/reports/mine` feeds the lobby's **Account**
-  sheet, which says where each report is in plain words
-  (`Account.STATE_WORDS`) and shows the consumer's latest note; on
-  `on_dev` it offers **It works** / **Still broken** → `POST
-  /api/reports/{id}/verify {worked, note?}` → `fixed`, or back to `new`
-  with the note attached. `on_dev` and `fixed` also email the reporter
-  through the auth sender (Resend when configured; otherwise the notice
-  is logged and listed under the owner's notices) with the "test this"
-  note and a link to History.
+  sheet — each open report with its status in plain words and the notes;
+  closing a report emails the reporter what was done (Resend when
+  configured, else the notice is logged and listed for the owner). `POST
+  /api/reports/{id}/verify {worked, note?}` lets a reporter close one or
+  send it back to no status with a reason (an API for the consumer's
+  "test this"; the sheet doesn't surface it today).
 - `FULLPOD_REPORT_WEBHOOK`: POST `{report_id, state, game_id}` on every
   state change, best effort; off by default — one owner polls.
 
-**A reported game's directory is the reproduction** — the full stream
-(every decision, to replay to the step) and `server_game_events.jsonl`
-(the engine record a seed-based resume feeds, `save-resume.md`); the
-report copies only a 50-event window and the decklists, not those (a
-three-pilot game's are 20 MB + 13 MB). So `DELETE /api/games/{id}/history`
-answers `409` while an open report points at the game
-(`reports.open_report_games`); once it is closed the logs are the
-reporter's to delete again. Evidence the consumer already has: the
-`links` on the report, `GET /api/games/{id}/events`, the provenance, `GET /api/cards?name=`, `/api/status.version`
-(is my fix on the box). What is not in the app, by design: triage,
-diagnosis, branches, deploys — the consumer's own repo and guardrails
-(budget per report, one run per transition, report text and events are
-untrusted input, never touch `main`).
-
-Not built from the TODO: a "fresh capture" on reopen (the reporter's
-note is the capture; the game they re-tested has its own report), and
-History rows showing state (the Account sheet is the list).
+Evidence the consumer already has: the `links` on the report, `GET
+/api/games/{id}/events`, the provenance, `GET /api/cards?name=`,
+`/api/status.version` (is my fix on the box). What is not in the app, by
+design: triage, diagnosis, branches, deploys — the consumer's own repo
+and guardrails (budget per report, one run per transition, report text
+and events are untrusted input, never touch `main`).
 
 ## Health panel (`Health.tsx`)
 

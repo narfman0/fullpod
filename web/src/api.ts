@@ -128,8 +128,6 @@ export const reports = {
   mine: async (): Promise<ProblemReport[]> => (await get<{ reports: ProblemReport[] }>("/api/reports/mine")).reports,
   verify: async (id: string, worked: boolean, note?: string): Promise<ProblemReport> =>
     post(`/api/reports/${q(id)}/verify`, { worked, note }),
-  approve: async (id: string, ship: boolean): Promise<ProblemReport> =>
-    post(`/api/reports/${q(id)}/approve`, { ship }),
   setState: async (id: string, state: string): Promise<ProblemReport> =>
     patch(`/api/reports/${q(id)}`, { state }),
   note: async (id: string, text: string): Promise<ProblemReport> =>

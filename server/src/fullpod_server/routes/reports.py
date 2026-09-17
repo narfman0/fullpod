@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from fullpod_server import reports as rp
 from fullpod_server.deps import Ident, Owner, Svc, public_url
-from fullpod_server.models import Approve, NoteIn, ReportIn, ReportPatch, Verify
+from fullpod_server.models import NoteIn, ReportIn, ReportPatch, Verify
 from fullpod_server.oplog import log_event
 from fullpod_server.routes.games import history_visible, load_events
 from fullpod_server.services import Services
@@ -95,22 +95,9 @@ async def add_report_note(report_id: str, body: NoteIn, ident: Owner, svc: Svc) 
     return JSONResponse(rp.summary(rec))
 
 
-@router.post("/{report_id}/approve")
-async def approve_report(report_id: str, body: Approve, request: Request, ident: Owner, svc: Svc) -> JSONResponse:
-    """The owner's one action: approved, with `ship` = also push to dev."""
-    try:
-        rec = _or_404(
-            await asyncio.to_thread(rp.set_state, svc.data_dir, report_id, "approved", by=ident.user_id, ship=body.ship)
-        )
-    except rp.Transition as e:
-        raise HTTPException(409, str(e)) from e
-    await _after_state_change(svc, rec, request)
-    return JSONResponse(rp.summary(rec))
-
-
 @router.post("/{report_id}/verify")
 async def verify_report(report_id: str, body: Verify, request: Request, ident: Ident, svc: Svc) -> JSONResponse:
-    """The reporter's answer to "test this": fixed, or back to new with why."""
+    """The reporter's answer once something was done: closed, or back to no status with why."""
     rec = _or_404(await asyncio.to_thread(rp.load_report, svc.data_dir, report_id))
     if not ident.is_owner and rec.get("user_id") != ident.user_id:
         raise HTTPException(404, "unknown report")

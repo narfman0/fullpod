@@ -29,6 +29,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
     };
   }, []);
 
+  const [noteDraft, setNoteDraft] = useState<Record<string, string>>({});
   const act = async (fn: () => Promise<unknown>) => {
     try {
       await fn();
@@ -199,7 +200,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
       )}
 
       <h2 className="decks-title">Problem reports · {reports.length}</h2>
-      {reports.length === 0 && <p className="muted">None filed. "Report a problem" on the board or in History captures the trace.</p>}
+      {reports.length === 0 && <p className="muted">Nothing open. "Report a problem" on the board or in History captures the trace; closed reports don't show.</p>}
       <ul className="recent-games">
         {reports.map((r) => {
           const step = r.step ?? {};
@@ -208,38 +209,58 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
           // Open the replay scrubbed to the reporter's step, from their seat.
           const link = r.game_id && step.event_seq !== undefined ? `#replay/${r.game_id}?at=${step.event_seq}${r.seat ? `&pov=${encodeURIComponent(r.seat)}` : ""}` : null;
           return (
-            <li key={r.id} className="recent-game admin-flag admin-row">
+            <li key={r.id} className="recent-game admin-flag admin-row report-row">
               <div>
+                {/* The report as filed: never edited. */}
                 <div className="recent-seats">
-                  <span className={`badge report-${st}`}>{st.replace("_", " ")}{r.ship && st === "approved" ? " · ship" : ""}</span>
                   {r.category && <span className="badge">{CATEGORY_LABEL[r.category] ?? r.category}</span>}
                   {r.note || <span className="muted">(no note)</span>}
                 </div>
                 {r.expected && <div className="recent-why muted">Expected: {r.expected}</div>}
-                {r.latest_note && (
-                  <div className="recent-why" title={`${r.latest_note.author} · ${new Date(r.latest_note.ts * 1000).toLocaleString()}`}>
-                    {r.latest_note.text}
-                  </div>
-                )}
                 <div className="recent-meta muted">
                   {r.game_id ? <code>{r.game_id}</code> : "no game"}{where ? ` · ${where}` : ""}{r.seat ? ` · seat ${r.seat}` : ""} · {r.reporter} · {new Date(r.ts * 1000).toLocaleString()} · {r.events} events
                   {r.cards?.length ? ` · ${r.cards.join(", ")}` : ""}
                   {r.labels?.length ? ` · ${r.labels.join(", ")}` : ""}
                   {r.external_ref ? <> · <a className="link" href={r.external_ref} target="_blank" rel="noreferrer">{r.external_ref}</a></> : null}
                 </div>
+                {/* What was done: the notes log, newest last, plus a line to add to it. */}
+                <div className="report-done">
+                  <div className="muted report-done-title">What was done</div>
+                  {(r.notes ?? []).length === 0 && <div className="muted">Nothing yet.</div>}
+                  {(r.notes ?? []).map((n, i) => (
+                    <div key={i} className="recent-why" title={`${n.author} · ${new Date(n.ts * 1000).toLocaleString()}`}>
+                      {n.text}
+                    </div>
+                  ))}
+                  <form
+                    className="report-done-add"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const text = noteDraft[r.id]?.trim();
+                      if (!text) return;
+                      void act(async () => {
+                        await reportApi.note(r.id, text);
+                        setNoteDraft((d) => ({ ...d, [r.id]: "" }));
+                      });
+                    }}
+                  >
+                    <input value={noteDraft[r.id] ?? ""} onChange={(e) => setNoteDraft((d) => ({ ...d, [r.id]: e.target.value }))} placeholder="Add what was done…" />
+                    <button type="submit" disabled={!noteDraft[r.id]?.trim()}>Add</button>
+                  </form>
+                </div>
                 {openReport?.id === r.id && <pre className="health-pre">{openReport.text}</pre>}
               </div>
               <div className="recent-actions">
-                {(st === "new" || st === "triaged") && (
-                  <>
-                    <button className="primary" title="Approve the fix and ship it to the dev box" onClick={() => void act(() => reportApi.approve(r.id, true))}>Approve + ship</button>
-                    <button title="Approve the fix; don't push it to dev yet" onClick={() => void act(() => reportApi.approve(r.id, false))}>Approve</button>
-                    <button className="link" onClick={() => void act(() => reportApi.setState(r.id, "not_a_bug"))}>Not a bug</button>
-                  </>
-                )}
-                {(st === "fixed" || st === "not_a_bug" || st === "duplicate") && (
-                  <button className="link" onClick={() => void act(() => reportApi.setState(r.id, "new"))}>Reopen</button>
-                )}
+                <select
+                  className={`report-state report-${st}`}
+                  value={st}
+                  title="Closed is done for ever: it leaves this list"
+                  onChange={(e) => void act(() => reportApi.setState(r.id, e.target.value))}
+                >
+                  <option value="new">No status</option>
+                  <option value="in_progress">In progress</option>
+                  <option value="closed">Closed</option>
+                </select>
                 <button className="link" onClick={() => showReport(r)}>{openReport?.id === r.id ? "Hide" : "Trace"}</button>
                 {link ? (
                   <a className="link" href={link}>Replay at step</a>

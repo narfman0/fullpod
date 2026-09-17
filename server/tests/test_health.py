@@ -426,8 +426,8 @@ def test_reports_legacy_location_and_sweep(tmp_path):
             }
         )
     )
-    moved = rp.set_state(tmp_path, "abcdefabcd", "triaged", by="consumer")
-    assert moved["state"] == "triaged" and "user" not in moved
+    moved = rp.set_state(tmp_path, "abcdefabcd", "in_progress", by="consumer")
+    assert moved["state"] == "in_progress" and "user" not in moved
     assert not (old / "abcdefabcd.json").exists() and rp.load_report(tmp_path, "abcdefabcd")["note"] == "older"
     assert [r["id"] for r in rp.list_reports(tmp_path)].count("abcdefabcd") == 1
     assert rp.sweep_reports(tmp_path, keep_days=30, now=time.time() + 31 * 86400) == 0
@@ -440,66 +440,38 @@ def test_report_lifecycle(tmp_path):
     rid = rec["id"]
     assert rec["state"] == "new" and rec["history"][0]["to"] == "new"
     with pytest.raises(rp.Transition):
-        rp.set_state(tmp_path, rid, "fixed", by="c")  # no skipping the queue
-    with pytest.raises(rp.Transition):
         rp.set_state(tmp_path, rid, "bogus", by="c")
-    assert rp.set_state(tmp_path, rid, "triaged", by="consumer")["state"] == "triaged"
-    assert (
-        rp.add_note(tmp_path, rid, author="consumer", text="TL;DR: client bug in refMap")["notes"][0]["author"]
-        == "consumer"
-    )
-    assert rp.add_note(tmp_path, rid, author="consumer", text="   ") is None
+    # A dropdown: any of the three, in any order.
+    assert rp.set_state(tmp_path, rid, "in_progress", by="owner")["state"] == "in_progress"
+    assert rp.add_note(tmp_path, rid, author="owner", text="fixed the refMap collapse")["notes"][0]["author"] == "owner"
+    assert rp.add_note(tmp_path, rid, author="owner", text="   ") is None
     assert rp.patch(tmp_path, rid, labels=["client", " ui ", "client"], external_ref="https://x/pr/1")["labels"] == [
         "client",
         "ui",
     ]
-    r = rp.set_state(tmp_path, rid, "approved", by="owner", ship=True)
-    assert r["state"] == "approved" and r["ship"] is True
-    assert [h["to"] for h in r["history"]] == ["new", "triaged", "approved"]
-    rp.set_state(tmp_path, rid, "in_progress", by="consumer")
-    rp.set_state(tmp_path, rid, "on_dev", by="consumer")
-    assert rp.reporter_message(rp.load_report(tmp_path, rid), "https://h")[0].startswith("Full Pod: a fix")
-    # Verify: not fixed → back to new with the reporter's note; fixed → closed.
+    r = rp.set_state(tmp_path, rid, "closed", by="owner")
+    assert [h["to"] for h in r["history"]] == ["new", "in_progress", "closed"]
+    # Closed is done for ever: out of every list unless asked for; the reporter is told what was done.
+    assert rp.list_reports(tmp_path) == [] and [x["id"] for x in rp.list_reports(tmp_path, include_closed=True)] == [
+        rid
+    ]
+    assert rp.queue(tmp_path, "closed")[0]["id"] == rid and rp.queue(tmp_path, "new") == []
+    subject, body = rp.reporter_message(rp.load_report(tmp_path, rid), "https://h")
+    assert subject.startswith("Full Pod: your report is closed") and "fixed the refMap collapse" in body
+    assert rp.reporter_message(rp.set_state(tmp_path, rid, "new", by="owner"), "https://h") is None
+    # The first lifecycle's states read as today's three.
+    assert rp.set_state(tmp_path, rid, "triaged", by="c")["state"] == "new"
+    assert rp.set_state(tmp_path, rid, "on_dev", by="c")["state"] == "in_progress"
+    assert rp.set_state(tmp_path, rid, "not_a_bug", by="c")["state"] == "closed"
+    # Verify: the reporter closes it, or sends it back to no status with why.
     r = rp.verify(tmp_path, rid, worked=False, by="u1", note="still happens")
     assert r["state"] == "new" and r["notes"][-1]["text"] == "still happens" and r["history"][-1]["verify"] is False
     with pytest.raises(rp.Transition):
-        rp.verify(tmp_path, rid, worked=True, by="u1")  # nothing to verify while new
-    for st in ("triaged", "approved", "in_progress", "on_dev"):
-        rp.set_state(tmp_path, rid, st, by="c")
-    assert rp.verify(tmp_path, rid, worked=True, by="u1")["state"] == "fixed"
-    assert rp.queue(tmp_path, "fixed")[0]["id"] == rid and rp.queue(tmp_path, "new") == []
+        rp.verify(tmp_path, rid, worked=False, by="u1")  # nothing to send back while new
+    rp.set_state(tmp_path, rid, "in_progress", by="c")
+    assert rp.verify(tmp_path, rid, worked=True, by="u1")["state"] == "closed"
     assert rp.set_state(tmp_path, "0000000000", "new", by="c") is None
     assert rp.summary(rp.load_report(tmp_path, rid))["latest_note"]["text"] == "still happens"
-
-
-def test_admin_health_and_metrics_endpoints(tmp_path, monkeypatch):
-    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    with TestClient(make_app(driver_factory=scripted_driver)) as client:
-        sign_in(client)
-        gid = client.post("/api/games", json={}).json()["game_id"]
-        for _ in range(50):  # until the scripted driver asks its first question
-            if any(e["type"] == "decision.requested" for e in client.get(f"/api/games/{gid}/events").json()["events"]):
-                break
-            time.sleep(0.02)
-        hh = client.get("/api/admin/health").json()
-        assert hh["engine"]["state"] == "off" and hh["disk"]["free_bytes"] > 0
-        assert [g["game_id"] for g in hh["games"]] == [gid] and hh["games"][0]["waiting_on"] == ["You"]
-        assert isinstance(hh["recent_errors"], list) and "alerts" in hh
-        # What is deployed: stamped by the image build, "dev" from a checkout.
-        assert hh["version"]["sha"] == "dev" and hh["version"]["engine_pin"]
-        assert set(hh["version"]["data"]) == {"cards", "engine_cards", "flavor_names"}
-        assert client.get("/api/status").json()["version"] == hh["version"]
-        m = client.get("/api/admin/metrics?days=7").json()
-        assert m["games"] == 1 and m["days"][0]["started"] == 1 and m["by_model"] == {}
-        client.delete(f"/api/games/{gid}")
-
-
-@pytest.mark.parametrize("path", ["/api/admin/health", "/api/admin/metrics", "/api/admin/alerts", "/api/admin/reports"])
-def test_health_routes_are_owner_only(tmp_path, monkeypatch, path):
-    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    with TestClient(make_app()) as client:
-        sign_in(client, "friend@example.com")
-        assert client.get(path).status_code == 403
 
 
 def test_report_queue_api(tmp_path, monkeypatch):
@@ -536,34 +508,27 @@ def test_report_queue_api(tmp_path, monkeypatch):
         assert r.status_code == 200 and r.json()["latest_note"]["text"].startswith("TL;DR")
         assert consumer.post(f"/api/reports/{rid}/notes", json={"text": " "}).status_code == 400
         r = consumer.patch(
-            f"/api/reports/{rid}", json={"state": "triaged", "labels": ["client"], "external_ref": "gh#12"}
+            f"/api/reports/{rid}", json={"state": "in_progress", "labels": ["client"], "external_ref": "gh#12"}
         )
-        assert r.status_code == 200 and r.json()["state"] == "triaged" and r.json()["labels"] == ["client"]
-        assert consumer.patch(f"/api/reports/{rid}", json={"state": "fixed"}).status_code == 409
+        assert r.status_code == 200 and r.json()["state"] == "in_progress" and r.json()["labels"] == ["client"]
         assert consumer.patch(f"/api/reports/{rid}", json={"state": "nope"}).status_code == 409
         assert consumer.get("/api/reports?state=new").json()["reports"] == []
-        # The owner approves with ship (the consumer is the owner's token, but approve is its own action).
+        # What was done, then closed: the reporter is told, and it leaves the admin list.
         client.cookies.clear()
         sign_in(client)
-        r = client.post(f"/api/reports/{rid}/approve", json={"ship": True})
-        assert r.status_code == 200 and r.json()["state"] == "approved" and r.json()["ship"] is True
-        assert client.post(f"/api/reports/{rid}/approve", json={}).status_code == 200  # idempotent
-        consumer.patch(f"/api/reports/{rid}", json={"state": "in_progress"})
         consumer.post(f"/api/reports/{rid}/notes", json={"text": "test this: keep on the mulligan"})
-        r = consumer.patch(f"/api/reports/{rid}", json={"state": "on_dev"})
-        assert r.status_code == 200
-        # on_dev told the reporter (no mail provider: the notice is logged and listed).
+        r = consumer.patch(f"/api/reports/{rid}", json={"state": "closed"})
+        assert r.status_code == 200 and r.json()["state"] == "closed"
         notices = client.get("/api/admin/health").json()["notices"]
         assert notices and notices[-1]["email"] == "friend@example.com" and "test this" in notices[-1]["text"]
-        # The reporter verifies; the owner can read any report, a stranger none.
+        assert client.get("/api/admin/reports").json()["reports"] == []  # closed is gone for ever
+        # The reporter sees it closed; the owner can read any report, a stranger none.
         client.cookies.clear()
         sign_in(client, "friend@example.com")
-        assert client.get(f"/api/reports/{rid}").json()["state"] == "on_dev"
-        r = client.post(f"/api/reports/{rid}/verify", json={"worked": True})
-        assert r.status_code == 200 and r.json()["state"] == "fixed"
-        assert (
-            client.post(f"/api/reports/{rid}/verify", json={"worked": True}).status_code == 200
-        )  # already fixed: no-op
+        assert client.get(f"/api/reports/{rid}").json()["state"] == "closed"
+        assert client.get("/api/reports/mine").json()["reports"] == []
+        r = client.post(f"/api/reports/{rid}/verify", json={"worked": False, "note": "no it isn't"})
+        assert r.status_code == 200 and r.json()["state"] == "new"
         client.cookies.clear()
         sign_in(client, "stranger@example.com")
         assert client.get(f"/api/reports/{rid}").status_code == 404

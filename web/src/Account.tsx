@@ -4,21 +4,16 @@ import type { AccessToken, ProblemReport, ReportState } from "./types";
 
 /**
  * The account sheet, from the lobby's account bar: your problem reports with
- * where each one is (docs/app-health.md "queue") and a Verify when a fix is
- * waiting for you, and personal access tokens for scripts and CI
+ * their status and what was done about them (docs/app-health.md "queue"),
+ * and personal access tokens for scripts and CI
  * (docs/soft-launch-auth.md). Tokens show once; there is nothing to copy later.
  */
 
 /** What each state means to the person who filed the report. */
 export const STATE_WORDS: Record<ReportState, string> = {
-  new: "Received — not looked at yet",
-  triaged: "Understood — waiting for the host to approve a fix",
-  approved: "A fix is approved",
-  in_progress: "Being fixed",
-  on_dev: "A fix is on the dev box — please test it",
-  fixed: "Fixed",
-  not_a_bug: "Closed — working as intended",
-  duplicate: "Closed — already reported",
+  new: "Received — no status yet",
+  in_progress: "In progress",
+  closed: "Closed",
 };
 
 export function AccountSheet({ onClose }: { onClose: () => void }) {
@@ -38,16 +33,6 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
   };
   useEffect(refresh, []);
 
-  const verify = async (r: ProblemReport, worked: boolean) => {
-    const note = worked ? undefined : window.prompt("What still goes wrong?") ?? undefined;
-    if (!worked && note === undefined) return;
-    try {
-      await reports.verify(r.id, worked, note);
-      refresh();
-    } catch (e) {
-      setError(String(e));
-    }
-  };
   const mint = async () => {
     try {
       const t = await tokens.create(label.trim() || "token");
@@ -94,19 +79,13 @@ export function AccountSheet({ onClose }: { onClose: () => void }) {
                     <div className="recent-meta">
                       <span className={`badge report-${st}`}>{STATE_WORDS[st] ?? st}</span>
                     </div>
-                    {r.latest_note && st !== "new" && (
-                      <div className="recent-why muted" title={new Date(r.latest_note.ts * 1000).toLocaleString()}>
-                        {r.latest_note.text}
+                    {(r.notes ?? []).map((n, i) => (
+                      <div key={i} className="recent-why muted" title={new Date(n.ts * 1000).toLocaleString()}>
+                        {n.text}
                       </div>
-                    )}
+                    ))}
                     <div className="recent-meta muted">{new Date(r.ts * 1000).toLocaleString()}{r.game_id ? <> · <code>{r.game_id}</code></> : null}</div>
                   </div>
-                  {st === "on_dev" && (
-                    <div className="recent-actions">
-                      <button className="primary" onClick={() => void verify(r, true)}>It works</button>
-                      <button onClick={() => void verify(r, false)}>Still broken</button>
-                    </div>
-                  )}
                 </li>
               );
             })}

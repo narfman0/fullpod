@@ -27,23 +27,23 @@ logger = logging.getLogger(__name__)
 REPORT_CATEGORIES = ("rules", "ui", "opponent", "stuck", "idea")
 REPORT_ID_RE = re.compile(r"[0-9a-f]{10}")
 
-# The lifecycle. `new` is the queue; a consumer moves a report to `triaged`
-# with its TL;DR, the owner approves (optionally with ship), the consumer
-# works it to `on_dev`, the reporter's verify closes it as `fixed` or reopens
-# it. Anything can be reopened to `new`; nothing skips to `fixed` from `new`.
-STATES = ("new", "triaged", "approved", "in_progress", "on_dev", "fixed", "not_a_bug", "duplicate")
-TRANSITIONS: dict[str, frozenset[str]] = {
-    "new": frozenset({"triaged", "not_a_bug", "duplicate"}),
-    "triaged": frozenset({"approved", "not_a_bug", "duplicate", "new"}),
-    "approved": frozenset({"in_progress", "triaged", "not_a_bug"}),
-    "in_progress": frozenset({"on_dev", "fixed", "triaged", "approved"}),
-    "on_dev": frozenset({"fixed", "new", "in_progress"}),
-    "fixed": frozenset({"new"}),
-    "not_a_bug": frozenset({"new"}),
-    "duplicate": frozenset({"new"}),
+# The lifecycle (user decision 2026-09-16: "a combo box — no status, in
+# progress, closed"). `new` = no status; `in_progress`; `closed` = done for
+# ever — it leaves every list and is swept after the retention window. Any
+# change is allowed (it is a dropdown); the notes log is "what was done".
+STATES = ("new", "in_progress", "closed")
+CLOSED = frozenset({"closed"})
+# States from the first version of the lifecycle, read as today's three.
+_LEGACY_STATES = {
+    "triaged": "new",
+    "approved": "in_progress",
+    "on_dev": "in_progress",
+    "fixed": "closed",
+    "not_a_bug": "closed",
+    "duplicate": "closed",
 }
 # States the reporter hears about (an email, when mail is configured).
-NOTIFY_REPORTER = frozenset({"on_dev", "fixed"})
+NOTIFY_REPORTER = frozenset({"closed"})
 
 _lock = threading.Lock()
 
@@ -201,8 +201,9 @@ def _read(f: Path) -> dict | None:
         rec = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    # Records from before the lifecycle existed read as new, unlabelled.
-    rec.setdefault("state", "new")
+    # Records from before the lifecycle existed read as new, unlabelled; the
+    # first lifecycle's eight states read as today's three.
+    rec["state"] = _LEGACY_STATES.get(rec.get("state") or "new", rec.get("state") or "new")
     rec.setdefault("labels", [])
     rec.setdefault("external_ref", "")
     rec.setdefault("notes", [])
@@ -227,9 +228,15 @@ def summary(rec: dict) -> dict:
 
 
 def list_reports(
-    data_dir: Path, limit: int = 100, *, state: str | None = None, user_id: str | None = None
+    data_dir: Path,
+    limit: int = 100,
+    *,
+    state: str | None = None,
+    user_id: str | None = None,
+    include_closed: bool = False,
 ) -> list[dict]:
-    """Newest first without the payloads; `state` / `user_id` filter."""
+    """Newest first without the payloads; `state` / `user_id` filter. Closed
+    reports are done for ever and stay out unless asked for."""
     rows: list[dict] = []
     if not data_dir.exists():
         return rows
@@ -238,6 +245,8 @@ def list_reports(
         if rec is None:
             continue
         if state and rec.get("state") != state:
+            continue
+        if not include_closed and not state and rec.get("state") in CLOSED:
             continue
         if user_id and rec.get("user_id") != user_id:
             continue
@@ -274,9 +283,9 @@ def load_report(data_dir: Path, report_id: str, game_id: str | None = None) -> d
 
 
 def sweep_reports(data_dir: Path, keep_days: int, now: float | None = None) -> int:
-    """Delete closed reports (`fixed` / `not_a_bug` / `duplicate`) `keep_days`
-    after their last change; open ones stay. Legacy records with no
-    lifecycle count as closed by age since filing. Returns how many went."""
+    """Delete closed reports `keep_days` after their last change; open ones
+    stay. Legacy records with no lifecycle count as closed by age since
+    filing. Returns how many went."""
     if keep_days <= 0:
         return 0
     cutoff = (now if now is not None else time.time()) - keep_days * 86400
@@ -285,7 +294,7 @@ def sweep_reports(data_dir: Path, keep_days: int, now: float | None = None) -> i
         rec = _read(f)
         if rec is None:
             continue
-        closed = rec.get("state") in ("fixed", "not_a_bug", "duplicate") or not rec.get("history")
+        closed = rec.get("state") in CLOSED or not rec.get("history")
         if closed and float(rec.get("updated") or rec.get("ts") or f.stat().st_mtime) < cutoff:
             try:
                 f.unlink()
@@ -328,8 +337,10 @@ def _mutate(data_dir: Path, report_id: str, fn) -> dict | None:
         return rec
 
 
-def set_state(data_dir: Path, report_id: str, state: str, *, by: str, ship: bool | None = None) -> dict | None:
-    """Move a report along the lifecycle; raises Transition if not allowed."""
+def set_state(data_dir: Path, report_id: str, state: str, *, by: str) -> dict | None:
+    """Set the dropdown; any change between the three is allowed. Raises
+    Transition for a state that isn't one of them."""
+    state = _LEGACY_STATES.get(state, state)
     if state not in STATES:
         raise Transition(f"unknown state {state!r}")
 
@@ -337,13 +348,9 @@ def set_state(data_dir: Path, report_id: str, state: str, *, by: str, ship: bool
         cur = rec["state"]
         if state == cur:
             return
-        if state not in TRANSITIONS[cur]:
-            raise Transition(f"{cur} → {state} is not allowed")
         rec["history"].append({"ts": time.time(), "by": by, "from": cur, "to": state})
         rec["state"] = state
-        if ship is not None:
-            rec["ship"] = bool(ship)
-        log_event(logger, "report.state", report_id=rec["id"], state=state, by=by, ship=rec["ship"])
+        log_event(logger, "report.state", report_id=rec["id"], state=state, by=by)
 
     return _mutate(data_dir, report_id, fn)
 
@@ -374,14 +381,14 @@ def add_note(data_dir: Path, report_id: str, *, author: str, text: str) -> dict 
 
 
 def verify(data_dir: Path, report_id: str, *, worked: bool, by: str, note: str = "") -> dict | None:
-    """The reporter's answer to "test this": closes as fixed, or reopens
-    with the note attached so the consumer sees why."""
-    target = "fixed" if worked else "new"
+    """The reporter's answer once something was done: closes it, or sets it
+    back to no status with the note attached so the reason is on record."""
+    target = "closed" if worked else "new"
 
     def fn(rec: dict) -> None:
         cur = rec["state"]
-        if cur not in ("on_dev", "fixed", "in_progress") and not (target == "new" and cur != "new"):
-            raise Transition(f"nothing to verify in state {cur}")
+        if cur == "new" and target == "new":
+            raise Transition("nothing to verify yet")
         if note.strip():
             rec["notes"].append({"ts": time.time(), "author": by, "text": note.strip()[:4000]})
         if cur != target:
@@ -396,24 +403,17 @@ def verify(data_dir: Path, report_id: str, *, worked: bool, by: str, note: str =
 
 
 def reporter_message(rec: dict, public_url: str) -> tuple[str, str] | None:
-    """Subject and body for the reporter when a report reaches `on_dev` /
-    `fixed`; None for other states. Says what to test and where."""
-    state = rec.get("state")
-    if state not in NOTIFY_REPORTER:
+    """Subject and body for the reporter when a report is closed; None for
+    other states. Carries what was done."""
+    if rec.get("state") not in NOTIFY_REPORTER:
         return None
-    note = (rec.get("notes") or [{}])[-1].get("text", "")
+    done = "\n\n".join(n.get("text", "") for n in (rec.get("notes") or []) if n.get("text"))
     what = rec.get("note", "")[:120]
-    link = f"{public_url.rstrip('/')}/#history"
-    if state == "on_dev":
-        subject = f"Full Pod: a fix for your report is on the dev box — {what}"
-        body = (
-            f'Your report — "{what}" — has a fix on the dev box.\n\n'
-            f"{('What to test:' + chr(10) + note + chr(10) + chr(10)) if note else ''}"
-            f"Open History, find the game, and use Verify on your report to say whether it worked: {link}\n"
-        )
-    else:
-        subject = f"Full Pod: your report is fixed — {what}"
-        body = f'Your report — "{what}" — is closed as fixed.\n\n{note}\n\nThanks for testing.\n'
+    subject = f"Full Pod: your report is closed — {what}"
+    body = f'Your report — "{what}" — is closed.\n\n'
+    if done:
+        body += f"What was done:\n{done}\n\n"
+    body += "Thanks for testing.\n"
     return subject, body
 
 

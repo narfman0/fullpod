@@ -76,10 +76,6 @@ class NoteIn(Body):
     text: str = ""
 
 
-class Approve(Body):
-    ship: bool = False
-
-
 class Verify(Body):
     worked: bool = False
     note: str = ""

@@ -151,6 +151,12 @@ h1 { color: var(--accent); }
   .admin-row { flex-wrap: wrap; }
   .admin-row .recent-actions { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-start; }
 }
+.report-done { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.report-done-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.report-done-add { display: flex; gap: 6px; margin-top: 4px; }
+.report-done-add input { flex: 1 1 200px; padding: 4px 8px; }
+.report-state { font: inherit; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.report-state.report-in_progress { border-color: var(--good); }
 .keys-sheet h3 { margin: 4px 0 8px; }
 .keys { border-collapse: collapse; margin-bottom: 8px; }
 .keys td { padding: 4px 10px 4px 0; vertical-align: top; }
