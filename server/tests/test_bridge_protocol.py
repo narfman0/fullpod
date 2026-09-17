@@ -7,6 +7,7 @@ from fullpod_server.bridge_protocol import (
     is_empty_priority_window,
     is_game_over,
     label_for_choice,
+    mana_prompt_parts,
     options_for,
     parse_context,
     should_auto_pass,
@@ -183,7 +184,27 @@ def test_mana_refs_skip_pool_mana():
     opts = options_for(result)
     assert decision_kind(result) == "mana"
     assert opts[0].ref == {"card": "p7", "kind": "tap_source", "name": "Mountain"}
+    assert opts[0].label == "Mountain — {T}: Add {R}"
+    assert opts[0].detail == "{T}: Add {R}"  # the running total's input
     assert opts[1].ref is None
+
+
+def test_mana_prompt_carries_the_cost_and_what_it_is_for():
+    result = {
+        "action_type": "GAME_PLAY_MANA",
+        "response_type": "select",
+        "message": "Pay {1}{G}Tribute to the Wild",
+        "choices": [
+            {"index": 0, "id": "p7", "name": "Forest", "choice_type": "tap_source", "ability": "{T}: Add {G}."}
+        ],
+    }
+    meta = decision_meta(result)
+    assert meta["kind"] == "mana"
+    assert meta["cost"] == "{1}{G}"
+    assert meta["paying_for"] == "Tribute to the Wild"
+    assert mana_prompt_parts("Pay {X}{R}Fireball") == ("{X}{R}", "Fireball")
+    assert mana_prompt_parts("Choose a colour") == ("", "")
+    assert "cost" not in decision_meta({**result, "message": "Pay"})
 
 
 def test_kinds_for_button_decisions():

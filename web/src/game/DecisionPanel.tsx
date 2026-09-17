@@ -101,7 +101,7 @@ interface PanelProps {
 
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
 export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems }: PanelProps & { stackItems: StackItem[] }) {
-  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, looseOptions, cardForOption, answer, allOption, passOption } = d;
+  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, looseOptions, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana } = d;
   return (
     <div className="action-bar">
       <div className="action-text">
@@ -137,7 +137,19 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems }
             ))}
           </span>
         )}
-        {kind === "mana" && <span>Tap a mana source.</span>}
+        {kind === "mana" && (
+          <span>
+            Pay {pending.cost ? <ManaText text={pending.cost} /> : "the cost"}
+            {pending.paying_for ? <> for <strong>{pending.paying_for}</strong></> : null}: tap the sources.
+            {manaSelected.length > 0 && (
+              <span className={`muted ${manaTally.missing ? "bad" : ""}`}>
+                {" · "}
+                {manaTally.made} of {manaTally.owed || "?"} mana
+                {manaTally.missing ? ` · nothing selected makes {${manaTally.missing}}` : ""}
+              </span>
+            )}
+          </span>
+        )}
         {pending.note && <span className="muted"> {pending.note}</span>}
         {sendError && <span className="decision-error"> {sendError}</span>}
       </div>
@@ -160,6 +172,11 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems }
             onClick={() => answer(`blk:${[...blocks].map(([b, a]) => `${b}:${a}`).join(",")}`)}
           >
             Declare {blocks.size || ""} block{blocks.size === 1 ? "" : "s"}
+          </button>
+        )}
+        {kind === "mana" && (
+          <button className="primary" disabled={!manaSelected.length || !manaTally.covered} onClick={payMana}>
+            Pay{manaSelected.length ? ` with ${manaSelected.length}` : ""}
           </button>
         )}
         {passOption && (

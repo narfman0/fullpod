@@ -138,19 +138,20 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
     pendingSince.current = performance.now();
   }, [pendingRequestId]);
   const undoAvailable = !spectator && !finished && pending !== null;
-  const { selected, blocks, pendingBlocker, clearSelection } = d;
+  const { selected, blocks, pendingBlocker, clearSelection, manaSelected, payMana } = d;
   const keyState = useCallback(
     (): ShortcutState => ({
       pending,
       kind,
       pendingAge: performance.now() - pendingSince.current,
       selection: [...selected],
+      manaSelection: manaSelected,
       blocks: [...blocks],
       pendingBlocker,
       panelOptions: onBoard ? [] : (pending?.options ?? []),
       undoAvailable,
     }),
-    [pending, kind, selected, blocks, pendingBlocker, onBoard, undoAvailable],
+    [pending, kind, selected, manaSelected, blocks, pendingBlocker, onBoard, undoAvailable],
   );
   const runKey = useCallback(
     (a: ShortcutAction) => {
@@ -159,6 +160,8 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
           return answer(a.id);
         case "clear-selection":
           return clearSelection();
+        case "pay-mana":
+          return payMana();
         case "toggle-log":
           return updateSettings({ showLog: !showLog });
         case "toggle-full-control":
@@ -169,7 +172,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
           return setShowKeys((v) => !v);
       }
     },
-    [answer, clearSelection, showLog, fullControl, sendUndo],
+    [answer, clearSelection, payMana, showLog, fullControl, sendUndo],
   );
   useShortcuts(!status, keyState, runKey);
 

@@ -44,6 +44,9 @@ export interface DecisionRequest {
   max?: number;
   pile1?: string[];
   pile2?: string[];
+  /** mana: the cost still owed ("{1}{G}") and the spell it is for (server: bridge_protocol.mana_prompt_parts). */
+  cost?: string;
+  paying_for?: string;
   /** multi_amount: one stepper per item, and a total the engine holds you to (server: bridge_protocol.decision_meta). */
   items?: { description: string; min: number; max: number; default: number }[];
   total_min?: number;

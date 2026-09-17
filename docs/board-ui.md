@@ -338,17 +338,42 @@ changes what they have left. Which of three Forests pays {G}, tapping
 out, a Forest when the dual could be kept up: paid without a word. Forest
 or Island for a generic pip, a rock or a land for {1}, a source with a
 side effect (Ancient Tomb), a mana creature, a Powerstone: the engine's
-mana prompt, the `mana` decision kind — one source per prompt today, the
-multi-select is `todo/mana-pay-prompt-multi-select.md`. The Vein's
-sacrifice, a filter land's cost, a Signet's {1}: never the engine's to
-pay. Tapping sources yourself at priority still comes first, and the
-prompt never appears for a payment the pool already covers. ↶ Undo
-remains the escape hatch after a cast you didn't mean.
+mana prompt, the `mana` decision kind, below. The Vein's sacrifice, a
+filter land's cost, a Signet's {1}: never the engine's to pay. Tapping
+sources yourself at priority still comes first, and the prompt never
+appears for a payment the pool already covers. ↶ Undo remains the escape
+hatch after a cast you didn't mean.
 
 Known: on a Commander board a generic pip with mixed basics up is
-ambiguous by this rule, so the prompt is common until the multi-select
-lands; a Signet or a filter land is never auto-used for a pilot either
-(`todo/followups-engine.md`).
+ambiguous by this rule, so the prompt is common; a Signet or a filter
+land is never auto-used for a pilot either (`todo/followups-engine.md`).
+
+**Paying with several sources** (2026-09-17): the engine asks for a
+payment one source at a time (`HumanPlayer`'s pay loop: a prompt, a
+source, the next prompt for what is left); the person answers once. A
+`mana` decision lights every offered source; tapping picks it (tap
+again to unpick), the bar reads "Pay {1}{G} for Grizzly Bears · 2 of 2
+mana" from the cost the server parses out of the prompt
+(`bridge_protocol.mana_prompt_parts` → `cost`, `paying_for`) and what
+each source's ability says it adds (the option's `detail`, "{T}: Add
+{G}."; `game/manaPay.ts` — approximate on purpose, the engine judges),
+and **Pay** lights when the picks cover it, colours included, with a
+red note naming a pip nothing picked makes. Pay sends the first pick
+and queues the rest (`useDecision`): each follow-up mana prompt is
+answered from the queue while the engine still offers the queued
+source under its id; a queued source no longer offered (the rest was
+paid without asking — the engine's own rule — or a pick it refused)
+drops the queue, and the prompt is the person's again with what is
+left of the selection still selected. A prompt that is not part of the
+payment (which colour an any-colour source makes) keeps the queue; the
+next priority window ends it. A source the prompt lists twice (Crystal
+Vein: tap, or tap and sacrifice) is two buttons labelled by ability, not
+a tappable card — a tap couldn't say which. Space pays with the picks,
+Esc clears them (then cancels). Pool mana (`pool_mana` choices) stays a
+button. The engine side is pinned by `AutoPayGameTest`
+"aPromptAnsweredWithASourceComesBackForTheRest" (pin 2026-09-17n): the
+second prompt asks for what is left and offers the untapped sources
+under the same ids, and stops asking once the rest is forced.
 
 ## Two-way questions keep their labels (2026-09-16)
 
@@ -416,8 +441,8 @@ on phones) and `?` open the cheat sheet.
 
 | Key | Does |
 |---|---|
-| Space | pass priority · no attacks / no blocks · declare the picked attackers or blocks · No to a plain Yes / No |
-| Esc | cancel a target / mana choice · clear picked attackers / blocks (sheets take Esc first) |
+| Space | pass priority · no attacks / no blocks · declare the picked attackers or blocks · pay with the picked mana sources · No to a plain Yes / No |
+| Esc | cancel a target / mana prompt · clear picked attackers / blocks / mana sources (sheets take Esc first) |
 | 1–9 | the Nth button of a button-panel question (choice, confirm, amount, pile, ability picker) |
 | U / Z | undo to the start of this turn |
 | L | show / hide the log |

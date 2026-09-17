@@ -12,6 +12,7 @@ import type { DecisionKind, DecisionOption, DecisionRequest } from "./types";
 export type ShortcutAction =
   | { type: "answer"; id: string }
   | { type: "clear-selection" }
+  | { type: "pay-mana" }
   | { type: "toggle-log" }
   | { type: "toggle-full-control" }
   | { type: "undo" }
@@ -24,6 +25,8 @@ export interface ShortcutState {
   pendingAge: number;
   /** Attackers picked so far (attackers), blocks assigned (blockers). */
   selection: string[];
+  /** mana: the sources picked so far. */
+  manaSelection: string[];
   blocks: [string, string][];
   pendingBlocker: string | null;
   /** The options a button panel shows, in order (`1`–`9`). Empty for on-board kinds. */
@@ -35,7 +38,7 @@ export interface ShortcutState {
 export const SPACE_GRACE_MS = 300;
 
 /** Kinds where Space means "pass / decline / nothing to add". */
-const SPACE_PASSES: ReadonlySet<string> = new Set(["priority", "attackers", "blockers", "confirm"]);
+const SPACE_PASSES: ReadonlySet<string> = new Set(["priority", "attackers", "blockers", "confirm", "mana"]);
 
 export function shortcutFor(e: Pick<KeyboardEvent, "key" | "repeat" | "ctrlKey" | "metaKey" | "altKey">, s: ShortcutState): ShortcutAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
@@ -52,12 +55,15 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "repeat" | "ctrlKey" 
     if (e.repeat || s.pendingAge < SPACE_GRACE_MS || !SPACE_PASSES.has(s.kind)) return null;
     if (s.kind === "attackers" && s.selection.length) return { type: "answer", id: `atk:${s.selection.join(",")}` };
     if (s.kind === "blockers" && s.blocks.length) return { type: "answer", id: `blk:${s.blocks.map(([b, a]) => `${b}:${a}`).join(",")}` };
+    // Space pays with the sources picked; with none picked it is not a Cancel.
+    if (s.kind === "mana") return s.manaSelection.length ? { type: "pay-mana" } : null;
     // A labelled two-way question (Food / Treasure) has no "pass" side; a plain
     // No, or the lone Pass of an empty priority window, does.
     if (s.kind === "confirm" && pass?.label !== "No" && pass?.label !== "Pass") return null;
     return pass ? { type: "answer", id: "no" } : null;
   }
   if (key === "Escape") {
+    if (s.kind === "mana" && s.manaSelection.length) return { type: "clear-selection" };
     if ((s.kind === "target" || s.kind === "mana") && pass) return { type: "answer", id: "no" };
     if (s.kind === "attackers" && s.selection.length) return { type: "clear-selection" };
     if (s.kind === "blockers" && (s.blocks.length || s.pendingBlocker)) return { type: "clear-selection" };
@@ -94,8 +100,8 @@ export function useShortcuts(enabled: boolean, state: () => ShortcutState, run: 
 }
 
 const ROWS: [string, string][] = [
-  ["Space", "Pass priority · no attacks / no blocks · declare the attackers or blocks you picked · No to a plain yes/no"],
-  ["Esc", "Cancel a target or mana choice · clear picked attackers / blocks"],
+  ["Space", "Pass priority · no attacks / no blocks · declare the attackers or blocks you picked · pay with the mana sources you picked · No to a plain yes/no"],
+  ["Esc", "Cancel a target or mana prompt · clear picked attackers / blocks / mana sources"],
   ["1 – 9", "The Nth button when a question is shown as buttons"],
   ["U / Z", "Undo to the start of this turn"],
   ["L", "Show / hide the game log"],

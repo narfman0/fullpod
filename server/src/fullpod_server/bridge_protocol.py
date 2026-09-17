@@ -83,6 +83,10 @@ def _choice_label(choice: dict) -> str:
         # offer_mana_sources: tapping a permanent for mana ahead of a cast, so
         # the player decides what pays (Crystal Vein's sacrifice, not the Forest).
         return f"{label} (tap for mana)"
+    if choice.get("choice_type") in ("tap_source", "mana_source") and choice.get("ability"):
+        # A mana prompt lists one choice per ability, so a source with two
+        # (Crystal Vein) is two choices of the same name: the ability is the label.
+        return f"{label} — {choice['ability']}"
     cost = choice.get("mana_cost")
     suffix = " · ".join(str(x) for x in (action, cost) if x)
     return f"{label} ({suffix})" if suffix else label
@@ -92,6 +96,11 @@ def _choice_detail(choice: dict) -> str:
     abilities = choice.get("mana_abilities")
     if isinstance(abilities, list) and abilities:
         return "\n".join(str(a) for a in abilities)
+    # A mana prompt's source: the one ability tapping it would use ("{T}: Add
+    # {G}."), which is how the client keeps a running total of what the
+    # selected sources make (docs/board-ui.md "Paying with several sources").
+    if choice.get("choice_type") in ("tap_source", "mana_source") and choice.get("ability"):
+        return str(choice["ability"])
     return ""
 
 
@@ -150,6 +159,12 @@ def decision_meta(result: dict) -> dict:
     if kind == "amount":
         meta["min"] = int(result.get("min") or 0)
         meta["max"] = int(result.get("max") or 0)
+    if kind == "mana":
+        cost, paying_for = mana_prompt_parts(str(result.get("message") or ""))
+        if cost:
+            meta["cost"] = cost
+        if paying_for:
+            meta["paying_for"] = paying_for
     if kind == "pile":
         for key in ("pile1", "pile2"):
             meta[key] = [str(c.get("name") or "?") for c in (result.get(key) or []) if isinstance(c, dict)]
@@ -177,6 +192,20 @@ def decision_meta(result: dict) -> dict:
     if result.get("stack"):
         meta["stack"] = [_stack_item(item) for item in result["stack"] if isinstance(item, dict)]
     return meta
+
+
+_MANA_PROMPT = re.compile(r"^\s*Pay\s*((?:\{[^{}]+\})+)\s*(.*)$")
+
+
+def mana_prompt_parts(message: str) -> tuple[str, str]:
+    """The engine's mana prompt is "Pay {1}{G}Tribute to the Wild" (the
+    unpaid cost, then the spell's name with its HTML wrapper stripped): the
+    cost still owed and what it is for, or empty strings when the message
+    has another shape."""
+    m = _MANA_PROMPT.match(message)
+    if not m:
+        return "", ""
+    return m.group(1), m.group(2).strip()
 
 
 def _stack_item(item: dict) -> dict:
