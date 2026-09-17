@@ -134,10 +134,14 @@ note on the AI tab. The owner flips plans on the Admin page
 - **Undo**: websocket `{type:"undo", turns}` answers the caller's pending
   decision with `__undo__:N`; the driver sends the engine `rollback`
   (`GameHost.rollback` → `game.rollbackTurns`; no permissions to grant,
-  CPU seats are never asked) and takes the next decision. Client: "↶
-  Undo" in the game header (tap = start of this turn; long-press = previous
-  turn), enabled while the game waits on you. XMage only honours it while
-  you hold priority.
+  CPU seats are never asked) and takes the next decision. The engine
+  forgets the question the seat held when it rolls back (`pin/2026-09-17r`):
+  `rollbackTurns` aborts the player's wait and asks afresh from the
+  restarted turn, and until then `awaitDecision` handed the dead question
+  out again — the player saw the pre-undo prompt and clicked Undo twice
+  (report `009462e808`). Client: "↶ Undo" in the game header (tap = start
+  of this turn; long-press = previous turn), enabled while the game waits
+  on you. XMage only honours it while you hold priority.
 
 ## Lifecycle
 
