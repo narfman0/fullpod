@@ -141,9 +141,14 @@ by the host at any time.
 - **CI.** `client.py smoke --private` and `pod --private` create private
   games; `deploy-dev.yml` passes both. The smoke used to run as the
   *owner's* access token, which is why "Smoke" games sat in the owner's
-  History: the tokens are meant to be two friend accounts made for CI
-  (`ci`, `ci-guest`) — `todo/ci-accounts-on-dev.md` is the owner's step
-  of minting them on the box and rotating the two repo secrets.
+  History. Since 2026-09-17 both repo secrets are friend accounts made for
+  CI on dev and nothing else: `FULLPOD_SMOKE_TOKEN` is `ci@fullpod.local`
+  (token "deploy-dev smoke"), `FULLPOD_SMOKE_GUEST_TOKEN` is
+  `ci-guest@fullpod.local` ("ci-pod-guest"); the owner's old "ci-smoke"
+  token is revoked. Both are `friend`, no LLM, so CI can only ever play
+  CPU seats. Rotating one: sign in as the account (open sign-in is on for
+  dev), mint a token in the Account sheet or `POST /api/auth/tokens`, `gh
+  secret set`, revoke the old one.
 
 ## Towards end-to-end pods (2026-09-16)
 
