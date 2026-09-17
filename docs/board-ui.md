@@ -4,7 +4,8 @@ Everything user-visible is derived from the append-only event stream
 (`board.state`, decisions, engine messages, `game.created`,
 `game.finished`); the client never holds mutable board state of its own.
 That is what makes undo, replay and the log the same data. Code:
-`web/src/Lobby.tsx`, `NewGame.tsx`, `GameView.tsx`, `Board.tsx`,
+`web/src/Lobby.tsx`, `NewGame.tsx`, `GameView.tsx` with its pieces in
+`web/src/game/` (`docs/server-layout.md` "Client"), `Board.tsx`,
 `Replay.tsx`, `ManaText.tsx`.
 
 ## Lobby
@@ -242,9 +243,9 @@ draws from the seat — as ghosts in a fixed overlay (`motion.ts`,
 drops ghosts still in flight). Anchors are `data-id` on every rendered
 card, `data-zone="<zone>:<player>"` on piles, battlefields, the hand dock
 and the stack panel, and `data-seat` on seat headers (the fallback for
-hidden zones: library, an opponent's hand). `GameView` captures rects
-after every render (`useLayoutEffect`) so the previous render's rects are
-the "from". Attackers nudge toward the seat they attack when combat
+hidden zones: library, an opponent's hand). `useBoardMotion` (`game/`)
+captures rects after every render (`useLayoutEffect`) so the previous
+render's rects are the "from". Attackers nudge toward the seat they attack when combat
 first appears (`playAttacks`, direction from the seat anchor). Life totals
 flash and float their delta (`lifeChanges`, `.life-tick`). Tap/untap
 transitions were already CSS and now animate because boards are

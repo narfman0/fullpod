@@ -88,6 +88,18 @@ purpose: the 401-aware `getMe`, `logout`, and the fire-and-forget deletes.
 The lobby footer carries the Scryfall attribution and the unofficial-fan-
 content line (`deploy-fly.md` §2).
 
+The game view is `GameView.tsx` plus `web/src/game/` (2026-09-17), split
+where the concerns were: `useGameRecord` (everything derived from the
+event stream — board, labels, the pending decision, the stack, who the
+table waits on; no state of its own), `useCardReader` (the printed-card
+cache, chosen printings, the badge lookups, peek / sheet / log mention),
+`useDecision` (the pending decision as board controls: refs, the combat
+multi-select, what a tap means, the marks; returns `DecisionControls`),
+`useBoardMotion` (the rect capture and animation), `DecisionPanel.tsx`
+(the action bar for on-board kinds, the button panel for the rest, the
+amount widgets). `GameView` keeps the socket, settings, keyboard, header
+and layout. The websocket itself is `useGameSocket` in `api.ts`.
+
 Protocol shapes are `web/src/types/`, one file per domain (2026-09-17):
 `game.ts` (the game websocket: events, decisions, the stack), `board.ts`
 (what `board.state` carries), `decks.ts` (cards, decks, printings,

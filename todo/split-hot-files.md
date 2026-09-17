@@ -9,7 +9,6 @@ removed the worst offender; the source files are still hot. Measured
 |---|---|---|---|
 | `server/.../app.py` | 54 | — | already split 2026-09-16 (`docs/server-layout.md`); most touches predate it |
 | `server/.../xmage_game.py` | 35 | 765 | carved into named steps, still one class |
-| `web/src/GameView.tsx` | 34 | 906 | one 780-line component plus three small ones |
 | `web/src/api.ts` | 32 | — | four helpers; every route adds a line |
 
 Do the split where two tasks are actually running at once, which today
@@ -23,11 +22,11 @@ in the same sprint:
   "Client"): `web/src/types/{game,board,decks,lobby,health}.ts` behind an
   `index.ts` barrel; imports unchanged. Generating it from the OpenAPI
   schema stays in `code-health.md`.
-- **`GameView.tsx`**: the three decision widgets (`OptionButton`,
-  `MultiAmount`, `Amount`) and the decision prompt they serve are one
-  `DecisionPanel.tsx`; the websocket / replay-stream plumbing is one
-  hook (`useGameStream`). The remaining component is the layout. The UI
-  task owns this file today, so do it there or after it lands.
+- ~~`GameView.tsx`~~ — landed 2026-09-17 (`docs/server-layout.md`
+  "Client"): 906 → 316 lines, the rest in `web/src/game/` as
+  `useGameRecord`, `useCardReader`, `useDecision`, `useBoardMotion`,
+  `DecisionPanel`. Verified by rendering GameView on a canned stream in
+  headless Firefox (priority, choice, amount, waiting; 1440 and 390 px).
 - **`xmage_game.py`**: the human loop (`_human_loops`, `_human_loop`,
   `_next`, `_answer`, `_relay_chat`, ~120 lines) and the engine event
   relay (`_tail_engine_events`, `_drain_engine_events`,

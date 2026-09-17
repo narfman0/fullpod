@@ -1,0 +1,194 @@
+// How a pending decision is answered: the slim action bar for on-board kinds
+// (the cards are the controls), the button panel for everything else, and
+// the widgets they share (docs/board-ui.md "Decisions").
+import { useState } from "react";
+import { withPeek } from "../CardPeek";
+import { NamedText, NameLink, type MentionContext } from "../LogText";
+import { ManaText } from "../ManaText";
+import type { BoardCard, DecisionOption, DecisionRequest, StackItem } from "../types";
+import { useLongPress } from "../useLongPress";
+import type { DecisionControls } from "./useDecision";
+
+/** A decision button: one control, one action. Press to answer; read the card
+ *  behind it the way you read a card on the board — hover (desktop), hold or
+ *  right-click — never by a second target inside the button. Keyboard
+ *  activation (Enter/Space, `click` with detail 0) answers; pointer clicks are
+ *  already handled by the press. Labels are "name (action · cost)". */
+export function OptionButton({ o, card, ctx, onAnswer }: { o: DecisionOption; card?: BoardCard; ctx: MentionContext; onAnswer: (id: string) => void }) {
+  const name = o.ref?.name;
+  const target = name ? (card ?? { name }) : undefined;
+  const press = useLongPress(
+    () => onAnswer(o.id),
+    target
+      ? () => {
+          void ctx.ensure(target.name);
+          ctx.open(target);
+        }
+      : undefined,
+  );
+  return (
+    <button title={o.detail} {...withPeek(press, target && ctx.peek?.(target))} onClick={(e) => e.detail === 0 && onAnswer(o.id)}>
+      <ManaText text={o.label} />
+    </button>
+  );
+}
+
+/** Distribute a total across items (Selvala: "Distribute mana among colors"):
+ *  one stepper per item within its bounds; Confirm when the total is in range.
+ *  Answers `amts:a,b,c`, the same id a quick option uses. */
+export function MultiAmount({ items, totalMin, totalMax, onAnswer }: { items: { description: string; min: number; max: number; default: number }[]; totalMin: number; totalMax: number; onAnswer: (id: string) => void }) {
+  const [vals, setVals] = useState<number[]>(() => items.map((i) => i.default));
+  const total = vals.reduce((a, b) => a + b, 0);
+  const ok = total >= totalMin && total <= totalMax && vals.every((v, i) => v >= items[i].min && v <= items[i].max);
+  const bump = (i: number, d: number) => setVals((v) => v.map((x, j) => (j === i ? Math.max(items[i].min, Math.min(items[i].max, x + d)) : x)));
+  return (
+    <div className="multi-amount">
+      {items.map((it, i) => (
+        <div key={i} className="multi-amount-row">
+          <ManaText text={it.description} className="multi-amount-name" />
+          <button type="button" onClick={() => bump(i, -1)} disabled={vals[i] <= it.min} aria-label={`less ${it.description}`}>−</button>
+          <span className="multi-amount-val">{vals[i]}</span>
+          <button type="button" onClick={() => bump(i, +1)} disabled={vals[i] >= it.max} aria-label={`more ${it.description}`}>+</button>
+        </div>
+      ))}
+      <div className="multi-amount-foot">
+        <span className={`muted ${ok ? "" : "bad"}`}>
+          {total} of {totalMin === totalMax ? totalMax : `${totalMin}–${totalMax}`}
+        </span>
+        <button className="primary" disabled={!ok} onClick={() => onAnswer(`amts:${vals.join(",")}`)}>Confirm</button>
+      </div>
+    </div>
+  );
+}
+
+/** Pick a number in [min, max] (Fireball's X, "how many?"): a stepper and the
+ *  number typed, answering `amt:N` like the quick buttons beside it. */
+export function Amount({ min, max, onAnswer }: { min: number; max: number; onAnswer: (id: string) => void }) {
+  const [val, setVal] = useState<number>(min);
+  const ok = val >= min && val <= max;
+  return (
+    <div className="multi-amount">
+      <div className="multi-amount-row">
+        <span className="multi-amount-name muted">{min}–{max}</span>
+        <button type="button" onClick={() => setVal((v) => Math.max(min, v - 1))} disabled={val <= min} aria-label="less">−</button>
+        <input className="amount-input" type="number" min={min} max={max} value={val} onChange={(e) => setVal(Number(e.target.value))} />
+        <button type="button" onClick={() => setVal((v) => Math.min(max, v + 1))} disabled={val >= max} aria-label="more">+</button>
+        <button className="primary" disabled={!ok} onClick={() => onAnswer(`amt:${val}`)}>Confirm</button>
+      </div>
+    </div>
+  );
+}
+
+/** "T3 PRECOMBAT_MAIN (You-1a2b) YOUR_MAIN" -> "T3 · Precombat main · your turn" */
+export function prettyContext(ctx: string | undefined, youName: string | undefined): string {
+  if (!ctx) return "";
+  const m = ctx.match(/^T(\d+)\s*([^(]*)(?:\(([^)]*)\))?/);
+  if (!m) return ctx;
+  const phase = m[2].split("/")[0].toLowerCase().replace(/_/g, " ").trim();
+  const whose = m[3] ? (m[3] === youName ? "your turn" : `${m[3]}'s turn`) : "";
+  return [`T${m[1]}`, phase && phase.charAt(0).toUpperCase() + phase.slice(1), whose].filter(Boolean).join(" · ");
+}
+
+interface PanelProps {
+  d: DecisionControls;
+  pending: DecisionRequest;
+  /** The turn/phase line, already prettified. */
+  ctx: string;
+  mentionCtx: MentionContext;
+  /** The last decision the socket refused, if any. */
+  sendError: string | null;
+}
+
+/** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
+export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems }: PanelProps & { stackItems: StackItem[] }) {
+  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, looseOptions, cardForOption, answer, allOption, passOption } = d;
+  return (
+    <div className="action-bar">
+      <div className="action-text">
+        {ctx && <span className="action-ctx">{ctx}</span>}
+        {kind === "priority" &&
+          (stackItems.length ? (
+            <span>
+              <strong>{stackItems[0].name}</strong>
+              {stackItems[0].owner ? ` (${stackItems[0].owner})` : ""} will resolve — respond or pass.
+            </span>
+          ) : (
+            <span>
+              {playable ? "Tap a glowing card to play it." : "Nothing to play."}
+              {manaIds.size > 0 && <span className="muted"> Tap a land first to choose what pays.</span>}
+            </span>
+          ))}
+        {kind === "attackers" && <span>Tap creatures to attack{selected.size ? ` · ${selected.size} chosen` : ""}.</span>}
+        {kind === "blockers" && (
+          <span>
+            {pendingBlocker ? "Now tap the attacker it blocks." : "Tap a blocker, then the attacker."}
+            {blocks.size ? ` · ${blocks.size} assigned` : ""}
+          </span>
+        )}
+        {kind === "target" && <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "")} names={knownNames} ctx={mentionCtx} />}
+        {kind === "target" && notTargetable.length > 0 && (
+          <span className="muted">
+            {" · Not targetable — "}
+            {notTargetable.map((n, i) => (
+              <span key={n.card.id ?? i}>
+                {i > 0 && ", "}
+                <NameLink name={n.card.name} card={n.card} ctx={mentionCtx} />: {n.reason}
+              </span>
+            ))}
+          </span>
+        )}
+        {kind === "mana" && <span>Tap a mana source.</span>}
+        {pending.note && <span className="muted"> {pending.note}</span>}
+        {sendError && <span className="decision-error"> {sendError}</span>}
+      </div>
+      <div className="action-buttons">
+        {looseOptions.map((o) => (
+          <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />
+        ))}
+        {kind === "attackers" && (
+          <>
+            {allOption && <button onClick={() => answer("atk:all")}>Everything</button>}
+            <button className="primary" disabled={!selected.size} onClick={() => answer(`atk:${[...selected].join(",")}`)}>
+              Attack{selected.size ? ` with ${selected.size}` : ""}
+            </button>
+          </>
+        )}
+        {kind === "blockers" && (
+          <button
+            className="primary"
+            disabled={!blocks.size}
+            onClick={() => answer(`blk:${[...blocks].map(([b, a]) => `${b}:${a}`).join(",")}`)}
+          >
+            Declare {blocks.size || ""} block{blocks.size === 1 ? "" : "s"}
+          </button>
+        )}
+        {passOption && (
+          <button className={kind === "priority" ? "primary" : ""} onClick={() => answer("no")}>
+            {kind === "target" || kind === "mana" ? "Cancel" : passOption.label.replace(" / decline", "")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Every other kind: the message and one button per option (plus the amount widgets). */
+export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError }: PanelProps) {
+  const { kind, knownNames, cardForOption, answer } = d;
+  return (
+    <div className="decision">
+      {ctx && <div className="action-ctx">{ctx}</div>}
+      <div className="decision-message">
+        <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")} names={knownNames} ctx={mentionCtx} />
+      </div>
+      {kind === "multi_amount" && pending.items && <MultiAmount items={pending.items} totalMin={pending.total_min ?? 0} totalMax={pending.total_max ?? 0} onAnswer={answer} />}
+      {kind === "amount" && pending.max !== undefined && pending.max - (pending.min ?? 0) > 2 && <Amount min={pending.min ?? 0} max={pending.max} onAnswer={answer} />}
+      <div className="decision-options">
+        {pending.options.map((o) => (
+          <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />
+        ))}
+      </div>
+      {sendError && <div className="decision-error">{sendError}</div>}
+    </div>
+  );
+}

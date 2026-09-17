@@ -1,0 +1,129 @@
+// Everything the game view derives from the event stream alone: the board,
+// display labels, the pending decision, the stack, who the table waits on.
+// Pure reads of `events` — no state of its own (docs/board-ui.md: the client
+// never holds mutable board state).
+import { useCallback, useMemo } from "react";
+import { latestBoard } from "../Board";
+import type { DecisionOption, DecisionRequest, GameEvent, StackItem } from "../types";
+
+// Setup progress derived from engine.message before the first board arrives.
+export function setupStatus(events: GameEvent[]): string {
+  let last = "Starting your game…";
+  for (const e of events) {
+    if (e.type === "engine.message") last = String(e.data.text ?? last);
+    if (e.type === "board.state") return "";
+  }
+  return last;
+}
+
+export function useGameRecord(events: GameEvent[], seat: string | null, humanSeats: string[]) {
+  const rawBoard = useMemo(() => latestBoard(events, seat), [events, seat]);
+  // Display labels from game.created: engine usernames -> names, seat ids -> names.
+  const labels = useMemo(() => {
+    // A resumed game keeps its id and stream but gets new engine usernames:
+    // every game.resumed adds to the display map game.created started.
+    const display: Record<string, string> = {};
+    const seats: Record<string, string> = {};
+    for (const e of events) {
+      if (e.type !== "game.created" && e.type !== "game.resumed") continue;
+      Object.assign(display, (e.data.display as Record<string, string> | undefined) ?? {});
+      Object.assign(seats, (e.data.seat_labels as Record<string, string> | undefined) ?? {});
+    }
+    return { display, seats };
+  }, [events]);
+  // Pause (park to resume later) is offered only when the record says the
+  // game could be resumed: seeded, no XMage-AI seat, never overlapped.
+  // Same rule as the server's (history.resume_state), read from the stream.
+  const pausable = useMemo(() => {
+    const created = events.find((e) => e.type === "game.created")?.data as Record<string, unknown> | undefined;
+    if (!created || created.seed === null || created.seed === undefined) return false;
+    if (((created.cpu_seats as string[] | undefined) ?? []).length) return false;
+    return !events.some((e) => e.type === "game.overlapped" || e.type === "game.resume_failed" || e.type === "game.finished");
+  }, [events]);
+  // While a resume replays the record, say so where "waiting" would be.
+  const replaying = useMemo(() => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.type === "board.state" && e.seq > (events.find((r) => r.type === "game.resumed")?.seq ?? Infinity)) return null;
+      if (e.type === "engine.message" && /^Replaying decisions…/.test(String(e.data.text ?? ""))) return String(e.data.text);
+      if (e.type === "engine.message" && /^Resumed —/.test(String(e.data.text ?? ""))) return null;
+    }
+    return null;
+  }, [events]);
+  const seatLabel = useCallback((seat?: string) => (seat ? labels.seats[seat] ?? seat : ""), [labels]);
+  const board = useMemo(
+    () => rawBoard?.map((p) => ({ ...p, name: labels.display[p.name] ?? p.name })) ?? null,
+    [rawBoard, labels],
+  );
+  const youName = board?.find((p) => p.is_you)?.name;
+
+  const pending = useMemo<DecisionRequest | null>(() => {
+    const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.type === "decision.requested" && e.seat === seat) {
+        const req = e.data as unknown as DecisionRequest;
+        return answered.has(req.request_id) ? null : req;
+      }
+    }
+    return null;
+  }, [events, seat]);
+  // The newest board.state for this seat, with what the engine sent along
+  // with it: zone moves since the previous board (motion), the stack and
+  // combat (every decision the engine asks carries a board, so these are
+  // visible between this seat's own stops).
+  const lastBoardEvent = useMemo(() => {
+    for (let i = events.length - 1; i >= 0; i--) if (events[i].type === "board.state" && (events[i].seat ?? seat) === seat) return events[i];
+    return null;
+  }, [events, seat]);
+  // The stack, top first (older games recorded bare names — render those name-only).
+  const stackItems = useMemo<StackItem[]>(() => {
+    const raw = pending?.stack ?? ((lastBoardEvent?.data.stack as StackItem[] | undefined) ?? []);
+    return raw.map((item) => (typeof item === "string" ? { name: item } : item));
+  }, [pending, lastBoardEvent]);
+
+  // At a table: who the game is waiting on right now (other humans' unanswered decisions).
+  const waitingOn = useMemo(() => {
+    if (humanSeats.length < 2) return [] as string[];
+    const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
+    const open = new Map<string, string>();
+    for (const e of events) {
+      if (e.type === "decision.waiting" && e.data.request_id) open.set(String(e.data.request_id), String(e.data.seat));
+    }
+    return [...new Set([...open].filter(([rid]) => !answered.has(rid)).map(([, s]) => s))];
+  }, [events, humanSeats]);
+
+  // Who is being waited on, and since when (the first unanswered decision.waiting
+  // for that seat), so the table can tell "thinking" from "not here".
+  const waitingSince = useMemo(() => {
+    const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
+    const since = new Map<string, number>();
+    for (const e of events) {
+      if (e.type !== "decision.waiting" || !e.data.request_id || answered.has(String(e.data.request_id))) continue;
+      const s = String(e.data.seat);
+      if (!since.has(s)) since.set(s, e.ts * 1000);
+    }
+    return since;
+  }, [events]);
+
+  const finished = events.some((e) => e.type === "game.finished");
+  const status = setupStatus(events);
+
+  // Card names named by earlier decisions, so log lines can link them too.
+  const optionNamesByRequest = useMemo(() => {
+    const m = new Map<string, DecisionOption[]>();
+    for (const e of events) if (e.type === "decision.requested") m.set(String(e.data.request_id), (e.data.options as DecisionOption[]) ?? []);
+    return m;
+  }, [events]);
+  const logNames = useCallback(
+    (e: GameEvent): string[] => {
+      if (e.type !== "decision.taken") return [];
+      const opts = optionNamesByRequest.get(String(e.data.request_id)) ?? [];
+      const o = opts.find((x) => x.id === e.data.choice);
+      return o?.ref?.name ? [o.ref.name] : [];
+    },
+    [optionNamesByRequest],
+  );
+
+  return { rawBoard, labels, seatLabel, board, youName, pausable, replaying, pending, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames };
+}
