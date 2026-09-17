@@ -1,0 +1,104 @@
+"""The driver's first step, `_assemble_seats`, on its own: who sits where,
+with which deck file, which per-game engine username and which label, and
+the hashes a resume checks — with a fake precon directory instead of the
+bundled one and no engine. The scripted stub the API tests use skips all of
+this, and the smoke game only sees a seating regression at the table."""
+
+import json
+import random
+
+from fullpod_server.decisions import DecisionRouter
+from fullpod_server.events import EventStream
+from fullpod_server.precons import PreconStore
+from fullpod_server.xmage_game import XMageGame
+
+PRECONS = {
+    "evasive": ("Evasive Maneuvers", ["36 [C13:1] Island", "SB: 1 [C13:186] Derevi, Empyrial Tactician"]),
+    "army": ("Animated Army", ["59 [X:2] Mountain", "SB: 1 [X:1] Krenko, Mob Boss"]),
+    "value": ("Value Town", ["59 [X:3] Forest", "SB: 1 [X:4] Yarok, the Desecrated"]),
+}
+COMMANDERS = {"Derevi, Empyrial Tactician", "Krenko, Mob Boss", "Yarok, the Desecrated"}
+
+
+def _precons(tmp_path):
+    d = tmp_path / "precons"
+    d.mkdir(exist_ok=True)
+    for stem, (name, cards) in PRECONS.items():
+        (d / f"{stem}.json").write_text(json.dumps({"name": name, "strategy": "go wide", "cards": cards}))
+    return PreconStore(d)
+
+
+def _game(tmp_path, game="g-abc123def", **kw):
+    game_dir = tmp_path / game
+    game_dir.mkdir()
+    stream = EventStream(jsonl_path=game_dir / "events.jsonl")
+    return XMageGame(stream, DecisionRouter(stream=stream), game_dir, precons=_precons(tmp_path), **kw)
+
+
+async def test_solo_game_random_precons_usernames_and_labels(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    game = _game(
+        tmp_path, ai_decks=[{"cpu": True}, None], player_name=" Jon Robison the Magnificent ", host_person="u1"
+    )
+    plan = await game._assemble_seats(random.Random(7))
+
+    # Per-game engine usernames (the game id's first six chars), CPU vs AI by kind.
+    assert game.human_user == "You-g-abc1"
+    assert [a.user for a in game.ai_seats] == ["CPU1-g-abc1", "AI2-g-abc1"]
+    # Every seat gets a distinct precon; an AI seat is named after its commander.
+    names = {plan.human_name, *(a.deck["name"] for a in game.ai_seats)}
+    assert len(names) == 3 and names <= {n for n, _ in PRECONS.values()}
+    assert all(a.label in COMMANDERS for a in game.ai_seats)
+    # The name people see is trimmed to 24 chars; usernames never reach the stream.
+    assert plan.human_label == "Jon Robison the Magnific"
+    assert game.display == {"You-g-abc1": plan.human_label, **{a.user: a.label for a in game.ai_seats}}
+    assert plan.seat_labels == {"You": plan.human_label, "AI-1": game.ai_seats[0].label, "AI-2": game.ai_seats[1].label}
+    assert plan.seat_people == {"You": "u1"}
+    # The driver takes the specs as given: `None` is a random precon with an LLM
+    # pilot (the no-key coercion to CPU is the request model's, before this).
+    assert [a.cpu for a in game.ai_seats] == [True, False] and plan.llm_seats == [game.ai_seats[1]]
+    # The decks are on disk with the commander on an SB: line, and hashed for a resume.
+    assert plan.human_dck.exists() and any(ln.startswith("SB:") for ln in plan.human_dck.read_text().splitlines())
+    assert set(plan.deck_hashes) == {"You", "AI-1", "AI-2"}
+    assert all(len(h) == 16 and h != "unknown" for h in plan.deck_hashes.values())
+    assert game.seed is not None and plan.suffix == "g-abc1"
+
+
+async def test_own_deck_a_guest_and_a_registry_deck(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    ai = {
+        "name": "Yarok Value",
+        "strategy": "etb",
+        "cards": ["59 Forest", "SB: 1 Yarok, the Desecrated"],
+        "ai_deck_id": "x1",
+    }
+    game = _game(
+        tmp_path,
+        human_deck_dck="1 Sol Ring\nSB: 1 Brago, King Eternal\n",
+        human_deck_name="Brago Blink",
+        ai_decks=[ai],
+        guests=[{"person": "u2", "name": "Pat", "dck": "1 Island\n", "deck_name": "Pat's"}],
+        host_person="u1",
+    )
+    plan = await game._assemble_seats(random.Random(1))
+
+    assert plan.human_name == "Brago Blink" and plan.human_dck.read_text().startswith("1 Sol Ring")
+    assert plan.human_strategy == ""  # your own deck has no gameplan text
+    (guest,) = plan.guest_seats
+    assert (guest.seat, guest.user, guest.label, guest.person) == ("P2", "P2-g-abc1", "Pat", "u2")
+    assert guest.dck.read_text() == "1 Island\n"
+    assert plan.seat_people == {"You": "u1", "P2": "u2"}
+    (a,) = game.ai_seats
+    assert (a.seat, a.user, a.label, a.cpu) == ("AI-1", "AI1-g-abc1", "Yarok, the Desecrated", False)
+    assert plan.llm_seats == [a]
+    assert set(plan.deck_hashes) == {"You", "P2", "AI-1"}
+
+
+async def test_resume_keeps_the_recorded_seed_and_deck_hashes(tmp_path):
+    ai = {"name": "Yarok Value", "strategy": "etb", "cards": ["59 Forest", "SB: 1 Yarok, the Desecrated"]}
+    first = await _game(tmp_path, game="g-one", ai_decks=[ai])._assemble_seats(random.Random(1))
+    again = _game(tmp_path, game="g-two", ai_decks=[ai], resume_from=tmp_path / "log", resume_seed=42)
+    plan = await again._assemble_seats(random.Random(1))
+    assert again.seed == 42
+    # The same decklist hashes the same: what a resume checks against the record.
+    assert plan.deck_hashes["AI-1"] == first.deck_hashes["AI-1"]

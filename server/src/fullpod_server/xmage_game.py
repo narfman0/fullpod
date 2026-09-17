@@ -42,12 +42,12 @@ logger = logging.getLogger(__name__)
 DECISION_WAIT_MS = 60_000
 
 
-def _pick_decks(rng: random.Random, n: int = 2, lookup=None) -> list[dict]:
+def _pick_decks(rng: random.Random, n: int = 2, lookup=None, store=None) -> list[dict]:
     """n distinct precons, each with its commander on an SB: line (PreconStore
     infers it for the lists that keep the commander in the mainboard)."""
     from fullpod_server.precons import PreconStore
 
-    store = PreconStore()
+    store = store or PreconStore()
     ids = store.ids()
     assert len(ids) >= n, f"need at least {n} precons in {store.precon_dir}"
     decks = [store.get(i, lookup) for i in rng.sample(ids, n)]
@@ -144,6 +144,8 @@ class XMageGame:
     human_deck_name: str | None = None
     # Card index (oracle text) for gameplan generation; None = pilot plays without a plan.
     card_index: object | None = None
+    # Where random precons come from; None = the bundled data/precons (tests pass their own).
+    precons: object | None = None
     # AI seats: deck records ({name, strategy, cards}); None entries = random
     # precon (distinct). `ai_deck` is the 1v1 alias. 1-3 AI seats.
     ai_deck: dict | None = None
@@ -263,7 +265,7 @@ class XMageGame:
         assert 0 <= len(specs) <= 3, f"0-3 AI seats, got {len(specs)}"
         assert len(specs) + len(self.guests) >= 1, "a game needs at least two seats"
         lookup = getattr(self.card_index, "get", None)
-        randoms = _pick_decks(rng, 1 + sum(1 for d in specs if d is None or not d.get("cards")), lookup)
+        randoms = _pick_decks(rng, 1 + sum(1 for d in specs if d is None or not d.get("cards")), lookup, self.precons)
         human_deck = randoms.pop()
         self.ai_seats = []
         for i, spec in enumerate(specs, start=1):

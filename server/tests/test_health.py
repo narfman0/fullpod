@@ -182,8 +182,8 @@ async def test_game_row_and_stuck_detection(tmp_path, monkeypatch):
 
 def test_ops_loop_flags_stuck_game_once(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
-    monkeypatch.setattr("fullpod_server.app.OPS_INTERVAL_S", 0.05)
-    monkeypatch.setattr("fullpod_server.app.DIGEST_HOUR", "")
+    monkeypatch.setattr("fullpod_server.ops.OPS_INTERVAL_S", 0.05)
+    monkeypatch.setattr("fullpod_server.ops.DIGEST_HOUR", "")
     monkeypatch.setenv("FULLPOD_STUCK_S", "0.1")
     with TestClient(make_app(driver_factory=lambda s, r, **kw: _Quiet(s, r))) as client:
         sign_in(client)

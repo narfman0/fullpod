@@ -3,7 +3,7 @@
 For the testing days: from a phone, in under 30 seconds, is the box
 healthy, what is running, is anything stuck — and for every game that went
 wrong, a trace afterwards. Server: `oplog.py` (structured log), `health.py`
-(health / metrics / alerts / reports), the ops loop in `app.py`; client:
+(health / metrics / alerts / reports), the ops loop in `ops.py`; client:
 `Health.tsx` at the top of Admin, the owner banner in the lobby, "Report"
 on the board and in History.
 
@@ -97,7 +97,7 @@ per-file cache makes this cheap) and the pilots' logs
 
 ## Watchdog and ops loop
 
-`_ops_loop` runs every `FULLPOD_OPS_INTERVAL_S` (5 s) for the life of the
+`ops.ops_loop` runs every `FULLPOD_OPS_INTERVAL_S` (5 s) for the life of the
 app, each step guarded so one failure can't stop the others:
 
 1. **Engine watchdog**: `SeatEngine.exited` (started once, JVM gone) →

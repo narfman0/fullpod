@@ -9,9 +9,13 @@ it that way. Code: `app.py`, `services.py`, `deps.py`, `models.py`,
 
 - **`app.py`** builds the app and nothing else: `build_services()`, the
   lifespan (card index, legacy imports, the engine boot in the background,
-  the ops loop), the sign-in middleware, `include_router` for every domain,
-  the static mount, and the module-level `app` uvicorn serves. Module
-  constants (`DATA_DIR`, `DISCONNECT_GRACE_S`, `OPS_INTERVAL_S`,
+  the ops loop as a task), the sign-in middleware, `include_router` for
+  every domain, the static mount, and the module-level `app` uvicorn
+  serves. The ops loop itself is **`ops.py`** (2026-09-17, once it had
+  five jobs: the engine watchdog, the stuck-game detector, the daily
+  digest, the idle-table sweep, the report sweep) with its own knobs
+  (`OPS_INTERVAL_S`, `DIGEST_HOUR`). Module
+  constants (`DATA_DIR`, `DISCONNECT_GRACE_S`,
   `DIGEST_HOUR`, `REPORT_*`, `GIT_SHA`) are read **at construction** into
   `Services`, so a test that patches `fullpod_server.app.X` before
   `make_app()` sees its value.
@@ -41,8 +45,10 @@ it that way. Code: `app.py`, `services.py`, `deps.py`, `models.py`,
   `admin` (flags, allowlist, users, health/metrics/alerts, report admin),
   `reports` (filing, the queue, approve, verify), `cards` (lookups,
   printings, precons, usage), `decks` (yours and the AI registry), `games`
-  (history, streams, create, pause/resume/leave, the game websocket) and
-  `tables` (pods and the table websocket). Helpers shared across domains
+  (history, streams, create, pause/resume/leave), `game_socket` (the game
+  websocket alone — split out 2026-09-17 when `games` passed 550 lines;
+  it imports the visibility rules from `games`) and `tables` (pods and
+  the table websocket). Helpers shared across domains
   live with their domain and are imported by name: `routes.games` owns
   `person`, `my_seat`, `may_touch`, `history_visible`, `load_events`,
   `resolve_ai_deck`; `routes.decks` owns `own_deck` and `api_key`.
@@ -96,8 +102,14 @@ socket calls the seat loop and the pilot both make are `next_decision`
 / `answer` on the game. `xmage_game.py` keeps the seating, the
 announcement, the gameplans, `create_game` and cleanup.
 
-Proven by the unit suite (which stubs the driver) plus real-engine smoke
-games — solo and a hosted table — to turn 3.
+Proven by the unit suite plus real-engine smoke games — solo and a hosted
+table — to turn 3. The suite stubs the driver everywhere but
+`tests/test_seat_assembly.py` (2026-09-17), which runs `_assemble_seats`
+itself against a fake precon directory (`XMageGame.precons`): random
+precons distinct per seat, per-game engine usernames, labels and the
+display map, a guest seat, a registry deck, the deck hashes and the seed
+a resume keeps. The driver takes opponent specs as given — the no-key
+coercion to CPU seats is `models.OpponentIn`'s, before the driver.
 
 ## Response shapes (`shapes.py`)
 

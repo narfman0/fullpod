@@ -11,7 +11,7 @@ import contextlib
 import json
 import random
 
-from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query
 
 from fullpod_server import reports as rp
 from fullpod_server import shapes as S
@@ -22,10 +22,8 @@ from fullpod_server.deps import (
     Ident,
     Svc,
     check_budget,
-    identity_or_none,
     require_not_maintenance,
     resolve_cpu,
-    ws_services,
 )
 from fullpod_server.events import EventStream
 from fullpod_server.features import llm_enabled
@@ -441,117 +439,3 @@ async def abort_game(game_id: str, ident: Ident, svc: Svc) -> S.Aborted:
         raise HTTPException(404, "unknown game")
     await svc.registry.abort(game_id)
     return {"aborted": game_id}
-
-
-# ---- the game websocket (docs/api.md) ----
-
-
-@router.websocket("/ws/games/{game_id}")
-async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
-    svc = ws_services(ws)
-    # Accept before refusing: a close() before accept() is sent as an HTTP
-    # 403 handshake rejection, which reaches the browser as a bare 1006 —
-    # indistinguishable from a dropped network, so the client retried a
-    # game the server no longer had, forever ("reconnecting…" after a
-    # phone slept through a machine restart). After accept, the 4xxx
-    # close codes below actually arrive.
-    await ws.accept()
-    game = svc.registry.get(game_id)
-    if game is None:
-        await ws.close(code=4004, reason="unknown game")
-        return
-    ident = identity_or_none(svc, ws.cookies, ws.headers)
-    if ident is None:
-        await ws.close(code=4401, reason="sign in required")
-        return
-    if not may_see(game, ident):
-        await ws.close(code=4403, reason="not your game")
-        return
-    seat = my_seat(game, ident)
-    human_seats: list[str] = list(game.human_seats)
-    # Tell the client which seat it is (None = spectator); the client keys
-    # its hand/decisions off this instead of assuming "You".
-    await ws.send_text(json.dumps({"type": "seat", "seat": seat, "human_seats": human_seats}))
-    if seat is not None:
-        game.seat_connected(seat)
-
-    def visible(event) -> dict | None:
-        """Per-seat privacy: your own board (with your hand) and your own
-        decisions; other humans' boards are dropped (spectators get the
-        first human's board with hands stripped) and their decisions become
-        a 'waiting for <seat>' marker."""
-        d = event.to_dict()
-        if event.seat is None or event.seat == seat or event.seat not in human_seats:
-            return d
-        if event.type == "board.state":
-            # Another human's view: keep it (the table state is public) but
-            # strip hands and the is_you flag; the client prefers its own
-            # seat's boards and uses these only until one arrives.
-            board = [{**p, "hand": [], "is_you": False} for p in (event.data.get("board") or [])]
-            return {**d, "data": {**event.data, "board": board}}
-        if event.type == "decision.requested":
-            return {
-                **d,
-                "type": "decision.waiting",
-                "data": {
-                    "seat": event.seat,
-                    "kind": event.data.get("kind"),
-                    "request_id": event.data.get("request_id"),
-                },
-            }
-        return d
-
-    async def pump_events() -> None:
-        async for event in game.stream.subscribe(since_seq=since):
-            # A watcher of a game the host just made private is shown out.
-            if seat is None and event.type == "game.visibility" and not may_see(game, ident):
-                await ws.close(code=4403, reason="this game is now private")
-                return
-            out = visible(event)
-            if out is not None:
-                await ws.send_text(json.dumps({"type": "event", "event": out}))
-
-    pump = asyncio.create_task(pump_events())
-    try:
-        while True:
-            msg = json.loads(await ws.receive_text())
-            kind = msg.get("type")
-            if kind == "decision":
-                ok = seat is not None and game.router.answer(str(msg["request_id"]), str(msg["choice"]), seat=seat)
-                if not ok:
-                    await ws.send_text(
-                        json.dumps({"type": "error", "message": "decision already answered, unknown, or not yours"})
-                    )
-            elif kind == "ping":
-                await ws.send_text(json.dumps({"type": "pong"}))
-            elif kind == "undo":
-                # Undo = answer our pending decision with the rollback marker;
-                # the driver turns it into the engine's rollback request.
-                turns = max(0, min(3, int(msg.get("turns") or 0)))
-                pending = game.router.pending_for(seat) if seat else []
-                ok = bool(pending) and game.router.answer(pending[0], f"__undo__:{turns}", seat=seat)
-                if not ok:
-                    await ws.send_text(
-                        json.dumps(
-                            {"type": "error", "message": "Undo needs a pending decision (wait for your priority)"}
-                        )
-                    )
-            elif kind == "stops":
-                applied = seat is not None and game.set_full_control(bool(msg.get("full_control")), seat=seat)
-                await ws.send_text(
-                    json.dumps({"type": "stops", "full_control": bool(msg.get("full_control")), "applied": applied})
-                )
-            else:
-                await ws.send_text(json.dumps({"type": "error", "message": f"unknown message type: {kind}"}))
-    except WebSocketDisconnect:
-        pass
-    finally:
-        pump.cancel()
-        with contextlib.suppress(BaseException):
-            await pump
-        if seat is not None:
-            label = next(
-                (e.data.get("seat_labels", {}).get(seat) for e in game.stream.snapshot() if e.type == "game.created"),
-                None,
-            )
-            game.seat_disconnected(seat, svc.disconnect_grace_s, label)

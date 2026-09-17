@@ -9,9 +9,7 @@ import asyncio
 import contextlib
 import logging
 import os
-import time
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -19,7 +17,6 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from fullpod_server import oplog
-from fullpod_server import reports as rp
 from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore, owner_email
 from fullpod_server.card_data import CardIndex
 from fullpod_server.deck_gen import AIDeckStore
@@ -28,13 +25,12 @@ from fullpod_server.deps import identity_or_none
 from fullpod_server.flags import FlagStore
 from fullpod_server.game import GameRegistry
 from fullpod_server.gameplan import import_legacy_plans
-from fullpod_server.health import digest_text, metrics, stuck_seconds
-from fullpod_server.oplog import log_event
+from fullpod_server.ops import ops_loop
 from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
 from fullpod_server.preprocess import provenance
 from fullpod_server.printings import PrintingsCache
-from fullpod_server.routes import admin, auth, cards, decks, games, reports, system, tables
+from fullpod_server.routes import admin, auth, cards, decks, game_socket, games, reports, system, tables
 from fullpod_server.seat_engine import engine_pin
 from fullpod_server.services import Services
 from fullpod_server.sweep import sweep_orphans
@@ -43,8 +39,6 @@ from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
 # The daily digest goes out at this UTC hour; "" disables it.
-DIGEST_HOUR = os.environ.get("FULLPOD_DIGEST_HOUR", "8")
-OPS_INTERVAL_S = float(os.environ.get("FULLPOD_OPS_INTERVAL_S", "5"))
 GIT_SHA = os.environ.get("FULLPOD_GIT_SHA") or "dev"
 # Seeded data never changes while the process runs; read its manifests once.
 DATA_PROVENANCE = provenance()
@@ -108,86 +102,6 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         report_webhook=REPORT_WEBHOOK,
         disconnect_grace_s=DISCONNECT_GRACE_S,
     )
-
-
-async def ops_loop(svc: Services, server) -> None:
-    """Background housekeeping (docs/app-health.md): the engine watchdog,
-    the stuck-game detector, the daily digest, the report sweep. Every step
-    is guarded so one failure can't stop the others."""
-    restart_failures = 0
-    swept_day = ""
-    while True:
-        try:
-            if server is not None and server.exited and not server.starting:
-                log_event(logger, "engine.exited", logging.ERROR, returncode=server.info()["returncode"])
-                n = await svc.registry.abort_all("The game engine crashed — it is being restarted; start a new game")
-                if n:
-                    log_event(logger, "engine.games_aborted", logging.WARNING, games=n)
-                try:
-                    await server.start()
-                    restart_failures = 0
-                    log_event(logger, "engine.restarted", restarts=server.restarts)
-                except Exception:
-                    restart_failures += 1
-                    logger.exception("engine restart failed (%d)", restart_failures)
-                    await asyncio.sleep(min(300, 10 * 2**restart_failures))
-                    continue
-            await _flag_stuck_games(svc)
-            await _maybe_send_digest(svc)
-            n_tables = await asyncio.to_thread(svc.tables.sweep_idle)
-            if n_tables:
-                log_event(logger, "tables.swept", closed=n_tables)
-            today = datetime.now(UTC).date().isoformat()
-            if swept_day != today:
-                swept_day = today
-                n = await asyncio.to_thread(rp.sweep_reports, svc.data_dir, svc.report_keep_days)
-                if n:
-                    log_event(logger, "reports.swept", removed=n, keep_days=svc.report_keep_days)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("ops loop step failed")
-        await asyncio.sleep(OPS_INTERVAL_S)
-
-
-async def _flag_stuck_games(svc: Services) -> None:
-    """A quiet running game that isn't waiting on a person gets one `error`
-    event (so the log and the health page show it) — the game itself is
-    left alone; the person can still leave it."""
-    now = time.time()
-    for game in svc.registry.running():
-        last = game.stream.last_ts
-        if game.stuck_flagged or last is None or now - last < stuck_seconds():
-            continue
-        waiting = set(game.router._seats.values())
-        if waiting & set(game.human_seats):
-            continue
-        game.stuck_flagged = True
-        log_event(logger, "game.stuck", logging.ERROR, game_id=game.game_id, quiet_s=round(now - last))
-        await game.stream.append(
-            "error",
-            {
-                "message": f"Nothing has happened for {int((now - last) // 60)} min — the engine or a pilot may be stuck",
-                "stuck": True,
-            },
-        )
-
-
-async def _maybe_send_digest(svc: Services) -> None:
-    if not DIGEST_HOUR.strip():
-        return
-    now = datetime.now(UTC)
-    if now.hour < int(DIGEST_HOUR):
-        return
-    today = now.date().isoformat()
-    doc = svc.flags.store.get("ops", "digest") or {}
-    if doc.get("last") == today:
-        return
-    svc.flags.store.put("ops", "digest", {"last": today, "ts": time.time()})
-    m = await asyncio.to_thread(metrics, svc.data_dir, ledger().rows(), live_ids=set(svc.registry.games), days=2)
-    text = digest_text(m, await asyncio.to_thread(ledger().summary))
-    await asyncio.to_thread(svc.links.sender.notify, owner_email(), f"Full Pod digest {today}", text)
-    log_event(logger, "digest.sent", date=today, sender=svc.links.sender.kind)
 
 
 def _import_legacy(svc: Services) -> None:
@@ -268,7 +182,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             return JSONResponse({"detail": "sign in required"}, status_code=401)
         return await call_next(request)
 
-    for r in (system, auth, admin, reports, cards, decks, games, tables):
+    for r in (system, auth, admin, reports, cards, decks, games, game_socket, tables):
         app.include_router(r.router)
 
     if WEB_DIST.exists():
