@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { getStatus, listDecks, listPrecons, tables, useTable } from "./api";
+import { DeckList } from "./DeckList";
+import type { SeatChoice } from "./NewGame";
 import type { DeckSummary, Features, Precon, TableView } from "./types";
 
 /** The table (pod) screen: code to share, seats, your deck + ready, host controls. */
@@ -19,7 +21,6 @@ export function PodTable({
   const { table, error } = useTable(code);
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
-  const [precon, setPrecon] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
@@ -42,6 +43,14 @@ export function PodTable({
 
   const me = table?.seats.find((s) => s.you) ?? null;
   const myDeckId = me?.deck?.kind === "deck" ? me.deck.deck_id : undefined;
+  // The seat's choice as the list shows it (a seat with no deck yet plays a random precon).
+  const mySeatChoice: SeatChoice | undefined = !me
+    ? undefined
+    : me.deck?.kind === "deck" && me.deck.deck_id
+      ? { kind: "deck", deck_id: me.deck.deck_id, name: "" }
+      : me.deck?.kind === "precon" && me.deck.precon_id
+        ? { kind: "precon", precon_id: me.deck.precon_id, name: "" }
+        : { kind: "random" };
 
   // Not seated yet (opened a shared link): join with the lobby name.
   useEffect(() => {
@@ -172,34 +181,13 @@ export function PodTable({
 
       {me && table.status === "open" && (
         <>
-          <h2 className="decks-title">Your deck</h2>
-          <div className="opp-options">
-            <button className={me.deck?.kind === "random" || !me.deck ? "on" : ""} onClick={() => act("deck", () => tables.seat(code, { kind: "random" }, playerName))}>
-              Random precon
-            </button>
-            {decks.map((d) => (
-              <button key={d.deck_id} className={me.deck?.deck_id === d.deck_id ? "on" : ""} onClick={() => act("deck", () => tables.seat(code, { kind: "deck", deck_id: d.deck_id }, playerName))}>
-                {d.name}
-              </button>
-            ))}
-          </div>
-          <div className="gen-box">
-            <input list="pod-precons" placeholder="…or a precon by name" value={precon} onChange={(e) => setPrecon(e.target.value)} />
-            <datalist id="pod-precons">
-              {precons.map((p) => (
-                <option key={p.precon_id} value={p.name} />
-              ))}
-            </datalist>
-            <button
-              disabled={!precons.some((p) => p.name === precon)}
-              onClick={() => {
-                const p = precons.find((x) => x.name === precon);
-                if (p) void act("deck", () => tables.seat(code, { kind: "precon", precon_id: p.precon_id }, playerName));
-              }}
-            >
-              Use precon
-            </button>
-          </div>
+          <h2 className="decks-title">Decks</h2>
+          <DeckList
+            decks={decks}
+            precons={precons}
+            selected={mySeatChoice}
+            onPick={(c) => act("deck", () => tables.seat(code, c.kind === "deck" ? { kind: "deck", deck_id: c.deck_id } : c.kind === "precon" ? { kind: "precon", precon_id: c.precon_id } : { kind: "random" }, playerName))}
+          />
           <div className="lobby-actions">
             <button className={me.ready ? "" : "primary"} disabled={busy !== null} onClick={() => act("ready", () => tables.ready(code, !me.ready))}>
               {me.ready ? "Not ready" : "I'm ready"}

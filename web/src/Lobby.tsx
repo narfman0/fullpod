@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, tables } from "./api";
 import { AccountSheet } from "./Account";
+import { COLORS, Pips } from "./DeckList";
 import { People, seatOf } from "./People";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
 import { SettingsSheet } from "./Settings";
 import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, TableView, UsageSummary } from "./types";
 
-const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
 type Tab = "play" | "decks" | "ai" | "history" | "people";
@@ -35,17 +35,6 @@ function initialTab(): Tab {
     /* private mode */
   }
   return "play";
-}
-
-function Pips({ colors }: { colors: string | undefined }) {
-  if (!colors) return null;
-  return (
-    <span className="pips">
-      {[...colors].map((c) => (
-        <span key={c} className="pip pip-sm" style={{ background: COLORS[c] ?? "#ccc" }} />
-      ))}
-    </span>
-  );
 }
 
 function when(ts: number | null): string {

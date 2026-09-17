@@ -8,11 +8,20 @@ its socket client), `xmage_game.py` (driver; `seat_loop.py` the human seats, `en
 ## Creating a game
 
 `NewGame.tsx` is a sheet reachable from any lobby tab: Mode → Your deck
-(your decks / a precon / random) → Opponents (1–3 AI seats; each random
-precon / bracket 1–5 / a specific precon / a generated deck; ✦ marks a
-bracket with no deck yet, which generates on start) → Start. Lobby
-"Play", "Quick game", AI-deck rows and precon "vs it / Play it" open the
-wizard pre-filled. Seats default to a random precon.
+→ Opponents (1–3 AI seats; each random precon / bracket 1–5 / a specific
+precon / a generated deck; ✦ marks a bracket with no deck yet, which
+generates on start) → Start. Lobby "Play", "Quick game", AI-deck rows
+and precon "vs it / Play it" open the wizard pre-filled. Seats default to
+a random precon.
+
+Your deck is one **Decks** list (`DeckList.tsx`, 2026-09-17, owner
+ask): your decks first, then "Random precon" and the precons, one filter
+over all of it, the current pick outlined. The pod table
+(`PodTable.tsx`) shows the same list for a seat's deck, so a seat picks
+the way a solo game does; before, it was buttons plus a precon typed by
+name into a datalist. There is no "no decks yet" apology — most people's
+first game is a precon and they are right there. `SeatChoice` and the
+`GameCreate` seat shape are unchanged; this is presentation.
 
 `POST /api/games {seat, opponents[], player_name, visibility}` (`models.GameCreate`;
 the flat pre-wizard aliases were dropped 2026-09-17, nothing sent them). The driver seats

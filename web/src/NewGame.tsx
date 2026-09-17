@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { getDeck, getStatus, listAIDecks, listDecks, listPrecons } from "./api";
+import { DeckList, Pips } from "./DeckList";
 import type { AIDeckSummary, DeckSummary, Features, GameCreate, Precon, Visibility } from "./types";
 
-const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
 /** Your seat. */
@@ -30,16 +30,6 @@ export function setupToConfig(s: GameSetup): GameCreate {
     cpu: !!o.cpu,
   }));
   return { seat, opponents, ...(s.visibility ? { visibility: s.visibility } : {}) };
-}
-
-function Pips({ colors }: { colors: string }) {
-  return (
-    <span className="pips">
-      {[...colors].map((c) => (
-        <span key={c} className="pip pip-sm" style={{ background: COLORS[c] ?? "#ccc" }} />
-      ))}
-    </span>
-  );
 }
 
 function seatLabel(s: SeatChoice): string {
@@ -100,7 +90,7 @@ export function NewGame({
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
-  const [picking, setPicking] = useState<null | { for: "seat" } | { for: "opp"; i: number; what: "precon" | "ai_deck" }>(null);
+  const [picking, setPicking] = useState<null | { for: "opp"; i: number; what: "precon" | "ai_deck" }>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Cold box: the server holds the start request while the engine boots; say so.
@@ -189,29 +179,11 @@ export function NewGame({
             </div>
           )}
 
-          {step === 2 && !picking && (
+          {step === 2 && (
             <div className="wizard-pane">
-              <div className="zone-label">Your decks</div>
-              {decks.map((d) => (
-                <button key={d.deck_id} className={`choice ${seat.kind === "deck" && seat.deck_id === d.deck_id ? "on" : ""}`} onClick={() => { setSeat({ kind: "deck", deck_id: d.deck_id, name: d.name }); setStep(3); }}>
-                  <b>{d.name}</b>
-                  <span className="muted">{d.commanders[0] ?? "no commander"} · {d.card_count} cards</span>
-                </button>
-              ))}
-              {decks.length === 0 && <div className="muted">No decks yet — build one in the lobby, or pick a precon.</div>}
-              <div className="zone-label">Or</div>
-              <button className={`choice ${seat.kind === "precon" ? "on" : ""}`} onClick={() => setPicking({ for: "seat" })}>
-                <b>{seat.kind === "precon" ? seat.name : "A precon"}</b>
-                <span className="muted">Pick one of the {precons.length} bundled decks</span>
-              </button>
-              <button className={`choice ${seat.kind === "random" ? "on" : ""}`} onClick={() => { setSeat({ kind: "random" }); setStep(3); }}>
-                <b>Random precon</b>
-                <span className="muted">Surprise me</span>
-              </button>
+              <div className="zone-label">Decks</div>
+              <DeckList decks={decks} precons={precons} selected={seat} onPick={(c) => { setSeat(c); setStep(3); }} />
             </div>
-          )}
-          {step === 2 && picking?.for === "seat" && (
-            <PreconPicker precons={precons} onPick={(p) => { setSeat({ kind: "precon", precon_id: p.precon_id, name: p.name }); setPicking(null); setStep(3); }} />
           )}
 
           {step === 3 && !picking && (

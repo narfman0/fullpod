@@ -102,7 +102,10 @@
 .wizard-summary { flex: 1 1 200px; font-size: 0.85rem; }
 .picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .picker-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: 55vh; }
+.picker-list > * { flex: none; }  /* a scrolling column must not squash its rows to the phone button min-height */
 .picker-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; }
+.picker-row.on { border-color: var(--accent); }
+.picker-list .zone-label { margin: 6px 0 0; }
 .picker-name { font-weight: 600; display: flex; gap: 8px; align-items: center; }
 @media (max-width: 760px) {
   .opp-options button { flex: 1 1 28%; min-height: 36px; }
