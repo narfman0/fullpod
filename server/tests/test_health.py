@@ -8,6 +8,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import pytest
 from helpers import make_app, sign_in
@@ -52,7 +53,9 @@ CREATED = (
 
 
 def test_metrics_from_fixture_streams(tmp_path):
-    now = time.time()
+    # Pinned to noon UTC: the fixtures are "an hour ago" relative to `now`, and
+    # around UTC midnight they used to fall onto yesterday's bucket (a flake).
+    now = datetime(2026, 9, 16, 12, tzinfo=UTC).timestamp()
     # Game A: finished cleanly, fast start, one invalid action out of four.
     a = tmp_path / "gameaaaa0001"
     _write_stream(
