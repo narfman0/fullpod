@@ -134,8 +134,9 @@ note on the AI tab. The owner flips plans on the Admin page
   `FULLPOD_ABANDON_S` (600 s) the game is aborted ("Abandoned — everyone
   left the table") so a closed tab can't leave pilots spending.
 - **Orphan sweep** (`sweep.py`) at startup kills stale engine JVMs
-  (`SeatHost`; the previous engine's process names are still matched)
-  from a crashed server.
+  (`SeatHost`) from a crashed server — only its own: the engine works in
+  `$FULLPOD_HOME/engine/seat`, and a JVM working under another home is
+  another server's on the same box (`multi-agent.md`).
 - Engine "Card not found" at seating fails the game in ~2 s with the card
   named (`decks.md`).
 

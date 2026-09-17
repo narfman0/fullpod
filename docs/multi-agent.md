@@ -2,8 +2,7 @@
 
 Several agent sessions (and the owner, by hand) change this app at
 the same time. This records what collided, what was decided, and the
-conventions every session follows. The open piece is in `todo/`
-(`scope-orphan-sweep-to-own-home.md`).
+conventions every session follows.
 
 ## What collided (measured 2026-09-17)
 
@@ -76,9 +75,10 @@ second server needs from the environment, by hand: own
 `~/.fullpod`'s (read-only); `FULLPOD_MAGE_ROOT` at the main checkout's
 built `engine/mage` (the pin is read from beside it, so provenance names
 the engine that is running); `~/.m2-fullpod-engine` shared; a free
-`PORT`; `open_signin` set through `FlagStore` in the new home. And until
-the orphan sweep is scoped, know that starting a second server kills the
-first one's engine.
+`PORT`; `open_signin` set through `FlagStore` in the new home. Two
+servers on one box leave each other's engine alone: the startup orphan
+sweep kills only JVMs working under its own home (2026-09-17;
+`game-runtime.md`).
 
 ## Known limits
 
