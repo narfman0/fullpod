@@ -331,9 +331,18 @@ payment spends the floating mana first.**
   floating pool as mana glyphs (`mana_pool` on `BoardPlayer`) so a tapped
   source is visibly banked rather than lost.
 
-Still open: the auto-tapper's order itself (a multi-ability source is
-still asked only when reached), and ↶ Undo remains the escape hatch after
-an overpaid cast.
+Since pin 2026-09-17b the auto-payer (`SeatPlayer.pickSource`) scores
+each mana ability rather than walking permanents in order: tap-only
+abilities only, a fixed-colour source before an any-colour one for an owed
+colour pip, and never an ability with a real cost (sacrifice, life, mana,
+counters) — so the Vein's sacrifice is never taken for you, and a filter
+land like Twilight Mire (its ability has a mana cost) is never auto-used.
+Ties still fall to battlefield order, and side effects are not costs
+(Ancient Tomb ranks as clean). Owner decision (2026-09-17): auto-pay only
+when the choice is forced or indistinguishable, ask otherwise —
+`todo/auto-pay-only-when-unambiguous.md` and, for the ask itself,
+`todo/mana-pay-prompt-multi-select.md`. ↶ Undo remains the escape hatch
+after a cast you didn't mean.
 
 ## Two-way questions keep their labels (2026-09-16)
 

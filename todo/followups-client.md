@@ -1,11 +1,5 @@
 # Client: small follow-ups (`docs/board-ui.md`)
 
-- Auto-tapper order (from the Crystal Vein report, `docs/board-ui.md` "Tap
-  your own mana first"): tapping a source yourself is the fix that landed;
-  the automatic path still taps in battlefield order and asks a
-  multi-ability source only when it reaches it. Worth revisiting only if
-  the manual path isn't enough in play. The report trailed off at a
-  Twilight Mire colour prompt after the overpaid cast — not reproduced.
 - A human seat not restored after an engine stall (report `f4c67e2c56`,
   filed on the bridge engine: the bridge logged "Ping failed" and never
   reconnected while the spectator did). The bridge is gone; check that
