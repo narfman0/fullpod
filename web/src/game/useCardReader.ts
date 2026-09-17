@@ -37,7 +37,10 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
     };
   }, [board, cards]);
 
-  // Your deck's chosen printings (Moxfield-style) win over the default art.
+  // Your deck's chosen printings (Moxfield-style) win over the default art —
+  // on your cards. An opponent's copy of a card you run shows the default:
+  // the lookup takes the owner, and only yours (or an unattributed name, as
+  // in a motion ghost) gets the chosen printing.
   const [chosenArt, setChosenArt] = useState<Map<string, string>>(new Map());
   useEffect(() => {
     if (!deckId) return;
@@ -45,7 +48,11 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
       .then((d) => setChosenArt(new Map(d.mainboard.filter((c) => c.image).map((c) => [c.name, c.image as string]))))
       .catch(() => {});
   }, [deckId]);
-  const imageFor = useCallback((name: string) => chosenArt.get(name) ?? cards.get(name)?.image, [cards, chosenArt]);
+  const youName = board?.find((p) => p.is_you)?.name;
+  const imageFor = useCallback(
+    (name: string, owner?: string) => (owner === undefined || owner === youName ? chosenArt.get(name) : undefined) ?? cards.get(name)?.image,
+    [cards, chosenArt, youName],
+  );
 
   // ---- board legibility wiring ----
   // Board cards by engine short id (attachment names) and by log uid (log mentions).

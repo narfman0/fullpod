@@ -10,7 +10,9 @@ import { useLongPress } from "./useLongPress";
 
 // Board card images: we only have names from the engine, so map name -> image
 // via the card cache the game view maintains (fetched lazily as names appear).
-export type ImageLookup = (name: string) => string | undefined;
+// `owner` is whose card it is (the controller's name, or `card.owner` when it
+// is stolen): a deck's chosen printings apply to that deck's cards only.
+export type ImageLookup = (name: string, owner?: string) => string | undefined;
 
 /** Optional lookups for board-legibility badges (attachment names, granted
  *  keywords). Cards render fine without them — badges just say less. */
@@ -53,6 +55,7 @@ type Size = "mini" | "small" | "normal";
 
 export function BoardCardView({
   card,
+  owner,
   images,
   size = "normal",
   marks,
@@ -60,6 +63,8 @@ export function BoardCardView({
   lookups,
 }: {
   card: BoardCard;
+  /** The controller's name; `card.owner` overrides it for a stolen permanent. */
+  owner?: string;
   images: ImageLookup;
   size?: Size;
   marks: CardMarks;
@@ -92,7 +97,7 @@ export function BoardCardView({
   const nameOf = (aid: string) => lookups?.byId?.(aid)?.name ?? "another card";
   return (
     <div className={cls} data-id={id} {...press} style={{ touchAction: "pan-x pan-y" }}>
-      <CardImage src={images(card.name)} name={card.name} size={size === "normal" ? "normal" : "small"} />
+      <CardImage src={images(card.name, card.owner ?? owner)} name={card.name} size={size === "normal" ? "normal" : "small"} />
       {size !== "mini" && (card.power || card.toughness) && <span className="pt">{card.power}/{card.toughness}</span>}
       {size !== "mini" && card.loyalty !== undefined && <span className="pt">{card.loyalty}</span>}
       {badge && (
@@ -135,6 +140,7 @@ function hotFirst(cards: BoardCard[], marks: CardMarks): BoardCard[] {
 
 function CardRow({
   cards,
+  owner,
   images,
   size,
   marks,
@@ -145,6 +151,8 @@ function CardRow({
   moreAnchor,
 }: {
   cards: BoardCard[];
+  /** The controller of every card in the row. */
+  owner?: string;
   images: ImageLookup;
   size: Size;
   marks: CardMarks;
@@ -162,7 +170,7 @@ function CardRow({
     <div className={`card-row card-row-${size}`}>
       {shown.map((c, i) => {
         const under = (c.id && tucked?.get(c.id)) || [];
-        const host = <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />;
+        const host = <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} owner={owner} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />;
         if (!under.length) return host;
         // An Aura or Equipment sits behind its host with its top peeking out —
         // still its own tap target (equip, sacrifice) — so the row reads as
@@ -171,7 +179,7 @@ function CardRow({
           <div key={c.id ?? `${c.name}-${i}`} className="host-group">
             <div className="tucked">
               {under.map((a) => (
-                <BoardCardView key={a.id} card={a} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />
+                <BoardCardView key={a.id} card={a} owner={owner} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />
               ))}
             </div>
             {host}
@@ -256,7 +264,7 @@ function Battlefield({
   return (
     <div className="battlefield" data-zone={`battlefield:${owner}`}>
       {rows.map((row, i) => (
-        <CardRow key={`${rowOf(row[0])}-${i}`} cards={row} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} tucked={tucked} />
+        <CardRow key={`${rowOf(row[0])}-${i}`} cards={row} owner={owner} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} tucked={tucked} />
       ))}
     </div>
   );
@@ -296,7 +304,7 @@ function ZonePile({
   const names = cards.slice(0, 10).map((c) => c.name).join(", ");
   // Art only, never the text fallback: at pile size a card name behind the
   // count is noise, and text-only mode has to stay legible (it's a bright line).
-  const face = n > 0 ? images(cards[0].name) : undefined;
+  const face = n > 0 ? images(cards[0].name, cards[0].owner ?? owner) : undefined;
   return (
     <button
       type="button"
@@ -385,7 +393,7 @@ function ZoneViewer({
           <span className="sheet-cost">{cards.length} cards · sorted by name</span>
         </div>
         <div className="zone-sheet-body">
-          <CardRow cards={cards} images={images} size="small" marks={marks} handlers={zoneHandlers} lookups={lookups} />
+          <CardRow cards={cards} owner={p.name} images={images} size="small" marks={marks} handlers={zoneHandlers} lookups={lookups} />
         </div>
         <button className="sheet-close" onClick={onClose}>Close</button>
       </div>
@@ -484,7 +492,7 @@ function CommandSlot({
       {...press}
       style={{ touchAction: "pan-x pan-y" }}
     >
-      <CardImage src={images(card.name)} name={card.name} size="small" />
+      <CardImage src={images(card.name, owner)} name={card.name} size="small" />
       <span className="cmd-label">{inZone ? "CMD" : (ZONE_SHORT[card.zone ?? ""] ?? card.zone)}</span>
       {card.tax ? <span className="cmd-tax">+{card.tax}</span> : null}
       {worst > 0 && <span className="cmd-dmg" title={`Commander damage dealt: ${dealt.map(([who, n]) => `${who} ${n}`).join(", ")}`}>⚔{worst}</span>}
@@ -684,7 +692,7 @@ function SeatTile({
       <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} tick={tick} taken={taken} />
       <div className="seat-body">
         <div ref={mini} className="seat-mini" data-zone={`battlefield:${p.name}`} onClick={(e) => e.currentTarget === e.target && onFocus()}>
-          <CardRow cards={ordered} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={limit} moreAnchor={`battlefield:${p.name}`} />
+          <CardRow cards={ordered} owner={p.name} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={limit} moreAnchor={`battlefield:${p.name}`} />
         </div>
         <ZoneStrip p={p} images={images} marks={marks} handlers={handlers} onOpen={onOpenZone} />
       </div>
@@ -733,13 +741,13 @@ function FocusBoard({
       {p.graveyard && p.graveyard.length > 0 && (
         <>
           <div className="zone-label">Graveyard ({p.graveyard.length})</div>
-          <CardRow cards={p.graveyard} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
+          <CardRow cards={p.graveyard} owner={p.name} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
         </>
       )}
       {p.exile && p.exile.length > 0 && (
         <>
           <div className="zone-label">Exile ({p.exile.length})</div>
-          <CardRow cards={p.exile} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
+          <CardRow cards={p.exile} owner={p.name} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
         </>
       )}
     </div>
@@ -901,7 +909,7 @@ export function HandDock({
       {hand.length ? (
         <div className="hand-row">
           {hand.map((c, i) => (
-            <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
+            <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} owner={you?.name} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
           ))}
         </div>
       ) : (

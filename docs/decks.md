@@ -94,10 +94,13 @@ version so stored estimates recompute.
   (`printings.py` fetches `unique=prints` from Scryfall lazily, paginated,
   cached 7 days on disk); "Default art" clears. `DeckCard` carries optional
   `set_code` / `collector_number` / `image` / `image_small`. In play your
-  cards use your chosen art (`GameView` reads the seat deck's images).
-  Limits: tokens/copies have no printing; the image lookup is by name, so
-  the same card on an opponent's side shows your printing too
-  (per-controller lookup would need the board's owner field).
+  cards use your chosen art (`useCardReader` reads the seat deck's images).
+  The board's image lookup takes the card's owner — the controller's name,
+  or the board's `owner` field for a stolen permanent — and the chosen
+  printing applies only to your own cards: an opponent's copy of a card
+  you run shows the default art (2026-09-17). Limits: tokens/copies have
+  no printing; an opponent's deck's chosen printings are not shown (the
+  client only reads your deck).
 - **Unsupported cards** are badged "⚠ no engine" in both views.
 
 ## Engine-supported cards
