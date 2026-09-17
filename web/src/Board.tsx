@@ -3,7 +3,7 @@ import { CardImage } from "./CardImage";
 import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
 import { ManaText } from "./ManaText";
-import type { BoardCard, BoardPlayer, GameEvent } from "./types";
+import type { BoardCard, BoardPlayer, CommanderCard, GameEvent } from "./types";
 import { useLongPress } from "./useLongPress";
 
 // Board card images: we only have names from the bridge, so map name -> image
@@ -300,15 +300,18 @@ function ZoneStrip({
   p,
   images,
   marks,
+  handlers,
   onOpen,
 }: {
   p: BoardPlayer;
   images: ImageLookup;
   marks: CardMarks;
+  handlers: Handlers;
   onOpen: (zone: ZoneKey) => void;
 }) {
   return (
     <div className="zone-strip">
+      <CommandZone p={p} images={images} marks={marks} handlers={handlers} />
       <ZonePile cards={p.graveyard ?? []} zone="graveyard" owner={p.name} images={images} marks={marks} onOpen={() => onOpen("graveyard")} />
       <ZonePile cards={p.exile ?? []} zone="exile" owner={p.name} images={images} marks={marks} onOpen={() => onOpen("exile")} />
     </div>
@@ -369,6 +372,72 @@ function ZoneViewer({
 
 function commanderNames(p: BoardPlayer): string[] {
   return (p.commanders ?? []).map((c) => (typeof c === "string" ? c : c.name)).filter(Boolean);
+}
+
+/** The commanders the engine sent as cards (older records carry names only, and get no slot). */
+export function commanderCards(p: BoardPlayer): CommanderCard[] {
+  return (p.commanders ?? []).filter((c): c is CommanderCard => typeof c !== "string" && !!c.name);
+}
+
+const ZONE_SHORT: Record<string, string> = { battlefield: "BF", graveyard: "GY", exile: "EX", hand: "HAND", library: "LIB", stack: "STACK", command: "CMD" };
+
+/**
+ * The command zone: a slot per commander, the way a table keeps the
+ * commander beside the battlefield. In the zone it is the card itself —
+ * castable when the decision offers it (same glow, tap and hold as any
+ * card); once cast it stays as a dimmed marker of where the card went (the
+ * live card is on the battlefield, tappable there). The tax reads at a
+ * glance, and the commander damage it has dealt, because 21 ends a game.
+ */
+function CommandSlot({
+  card,
+  owner,
+  images,
+  marks,
+  handlers,
+}: {
+  card: CommanderCard;
+  owner: string;
+  images: ImageLookup;
+  marks: CardMarks;
+  handlers: Handlers;
+}) {
+  const id = card.id ?? "";
+  const inZone = !card.zone || card.zone === "command";
+  const actionable = inZone && marks.actionable.has(id);
+  const press = useLongPress(actionable ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card));
+  const dealt = Object.entries(card.damage_dealt ?? {});
+  const worst = dealt.reduce((m, [, n]) => Math.max(m, n), 0);
+  const where = inZone ? "in the command zone" : `on the ${card.zone}`;
+  const tax = card.tax ? ` · tax {${card.tax}} (cast ${card.cast_count}×)` : "";
+  const dmg = dealt.length ? ` · damage dealt: ${dealt.map(([who, n]) => `${who} ${n}`).join(", ")}` : "";
+  return (
+    <div
+      className={`cmd-slot ${inZone ? "" : "is-out"} ${actionable ? "actionable" : ""} ${marks.highlight.has(id) ? "highlight" : ""}`}
+      data-zone={`command:${owner}`}
+      data-id={id}
+      title={`${card.name} — ${where}${tax}${dmg}`}
+      {...press}
+      style={{ touchAction: "pan-x pan-y" }}
+    >
+      <CardImage src={images(card.name)} name={card.name} size="small" />
+      <span className="cmd-label">{inZone ? "CMD" : (ZONE_SHORT[card.zone ?? ""] ?? card.zone)}</span>
+      {card.tax ? <span className="cmd-tax">+{card.tax}</span> : null}
+      {worst > 0 && <span className="cmd-dmg" title={`Commander damage dealt: ${dealt.map(([who, n]) => `${who} ${n}`).join(", ")}`}>⚔{worst}</span>}
+    </div>
+  );
+}
+
+function CommandZone({ p, images, marks, handlers }: { p: BoardPlayer; images: ImageLookup; marks: CardMarks; handlers: Handlers }) {
+  const cmds = commanderCards(p);
+  if (!cmds.length) return null;
+  return (
+    <>
+      {cmds.map((c) => (
+        <CommandSlot key={c.id ?? c.name} card={c} owner={p.name} images={images} marks={marks} handlers={handlers} />
+      ))}
+    </>
+  );
 }
 
 function SeatHeader({
@@ -468,7 +537,7 @@ function SeatTile({
         <div className="seat-mini" data-zone={`battlefield:${p.name}`} onClick={(e) => e.currentTarget === e.target && onFocus()}>
           <CardRow cards={miniOrder(p.battlefield ?? [])} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={12} />
         </div>
-        <ZoneStrip p={p} images={images} marks={marks} onOpen={onOpenZone} />
+        <ZoneStrip p={p} images={images} marks={marks} handlers={handlers} onOpen={onOpenZone} />
       </div>
     </div>
   );
@@ -500,6 +569,14 @@ function FocusBoard({
         <button className="link" onClick={onBack}>← Table</button>
         <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused />
       </div>
+      {commanderCards(p).length > 0 && (
+        <>
+          <div className="zone-label">Command zone</div>
+          <div className="zone-strip focus-cmd">
+            <CommandZone p={p} images={images} marks={marks} handlers={handlers} />
+          </div>
+        </>
+      )}
       <div className="zone-label">Battlefield</div>
       <Battlefield cards={p.battlefield ?? []} owner={p.name} mirrored={!p.is_you} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
       {p.graveyard && p.graveyard.length > 0 && (
@@ -639,7 +716,7 @@ export function Table({
           />
           <div className="seat-body">
             <Battlefield cards={you.battlefield ?? []} owner={you.name} mirrored={false} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
-            <ZoneStrip p={you} images={images} marks={marks} onOpen={(z) => setZone({ player: you.name, zone: z })} />
+            <ZoneStrip p={you} images={images} marks={marks} handlers={handlers} onOpen={(z) => setZone({ player: you.name, zone: z })} />
           </div>
         </div>
       )}

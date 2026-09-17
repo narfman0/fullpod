@@ -300,7 +300,7 @@ rules for both so the three render sites can't drift.
   already preferred them over printed oracle text — it just never said so,
   which is the whole point for a card with counters and granted abilities.
 
-Not sent by the bridge, so not shown: **commander damage** (per-player,
+Since 2026-09-17 the command zone carries **commander damage dealt** per player (`damage_dealt`; the slot shows the highest as ⚔N). Before that it was not sent, so not shown: **commander damage** (per-player,
 per-commander) — the obvious sibling and a fork change when it matters.
 
 ## Tap your own mana first (2026-09-16)
@@ -424,6 +424,39 @@ the next one. Not mapped, on purpose: Arena's Enter / Shift+Enter
 (pass the turn) — smart stops already skip the routine windows, and an
 "until end of turn" needs a server-side stop rule first; Q (tap all
 lands) — tapping a source is one click now (above).
+
+## The command zone (2026-09-17)
+
+Asked for by the user: "in my battlefield I want to see my commander card
+somewhere, like how normal boards are". Until now the commander was only
+the `★ Name` line in the seat header and the engine sent names.
+
+- **Engine** (`Views.commandZone`, pin `2026-09-17b`): a seat's `commanders`
+  are the player's commanders for the whole game — sourced from
+  `game.getCommandersIds`, because the engine keeps a command-zone object
+  only while the card is physically there, so a view alone forgets a
+  commander that is out — each as a card: `id` (the short id it keeps as
+  a permanent, so a cast option's ref finds it wherever it is), `name`,
+  `mana_cost`, `rules`, `power`/`toughness`, `zone` (`command`,
+  `battlefield`, `graveyard`, `exile`, `hand`, `library`, `stack`),
+  `cast_count` and `tax` (`CommanderPlaysCountWatcher`; {2} per cast from
+  the zone), and `damage_dealt` by player name (`CommanderInfoWatcher`; 21
+  is lethal). Casting from the command zone is offered as a `cast` with
+  `from: "command"` and the card's cost, not as an "activate". Older
+  records carry names only and get no slot.
+- **Client** (`Board.tsx` `CommandSlot`): a slot per commander at the head
+  of every seat's zone strip, before GY/EX — the card's art, `CMD` under
+  it, the tax as `+N` in a corner and the highest commander damage dealt
+  as `⚔N`; the title holds the long form. In the zone it behaves like any
+  card: it glows and taps to cast when the decision offers it (the ref's
+  id is the slot's id; `byId` includes commanders), and a hold opens the
+  sheet. Once cast it stays as a dimmed marker with the zone it went to
+  (`BF`, `GY`, …) — the live card is on the battlefield, tappable there.
+  The focus view has a "Command zone" row above the battlefield at small
+  card size. Card data for commanders is fetched with the board's.
+- Harness: 99 Forests + Marwyn — the cast is offered from the command zone,
+  happens, and the board then shows `zone: battlefield`, `cast_count: 1`,
+  `tax: 2` under the same id.
 
 ## Known gaps
 

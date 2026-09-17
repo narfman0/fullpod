@@ -106,32 +106,56 @@ Where: `GameView.tsx` option panel + `Board.tsx` card marks (`onClick` →
 "Decisions" gets the rule. Check with the Playwright recipe (hover on
 desktop viewport; touch long-press via `page.touchscreen`/pointer events).
 
-## Command zone on the board: show the commander card
+## Upstream: which of our engine changes could be PRs to magefree/mage
 
-Asked 2026-09-17 (user): on my battlefield I want to see my commander card
-somewhere, the way a normal board has a command zone. Today the commander
-is only a `★ Name` text in the seat header (`Board.tsx` `SeatHeader`); the
-engine sends `commanders` as names only (`Views.players` →
-`commanders: [name]`).
+Asked 2026-09-17 (user). The fork carries five engine commits plus
+`Mage.Player.Seat` (`docs/engine-fork.md`); every one we can upstream is
+one fewer to rebase. Deliverable: a list in `docs/engine-fork.md` with,
+per change, upstreamable / fork-only / needs reshaping, and the first PR
+opened. First read, to be verified against upstream `master`:
 
-- Engine: send the command zone as cards — `id` (short id), `name`,
-  `cast_count`/tax if XMage exposes it on `CommandObjectView`, and whether
-  it is currently in the command zone vs on the battlefield / elsewhere
-  (`Views.java`, the `commanders` entry becomes objects; keep the names
-  for old records — `commanderNames` already accepts both shapes).
-- Client: a small command-zone slot on every seat's board (own seat first),
-  card image like the hand/battlefield cards, greyed or absent when the
-  commander is out (on the battlefield it shows there instead); tap = the
-  same decision handling as any card ref (cast from the command zone is a
-  `cast` option the engine already offers), long-press/hover = detail
-  (see the card-detail task). Commander damage taken per source could live
-  on the same slot later.
-- Replays read the same board shape (`board.state`), so old games keep the
-  name-only header.
+- **Likely upstreamable as is**: `BLOCKABLE_ATTACKERS` on the declare-
+  blockers select (which attackers each blocker may legally block — a
+  client wants it as much as we do); H2 open-with-retry and no lazy card
+  loads during the scan (robustness); `LinkedHashMap` where iteration
+  order leaked into shuffles (determinism — upstream has had seed bugs);
+  the DFC face keyed beside its main card in `getPlayableObjects`
+  (upstream's own GUI works around it; a fix at the source may be
+  welcome or may break their marking — ask first).
+- **Upstreamable with reshaping**: `GameOptions.gameSeed` (upstream has a
+  fixed `-Dxmage.game.seed`; a per-game seed is a small, arguable
+  improvement); `HumanPlayer` response window; `controllerId`/`shortId`
+  on `CardView` (short ids are our naming; `controllerId` alone is
+  generic).
+- **Fork-only**: `ShortIdRegistry`, the event-log and replay-feeder
+  collectors, `Mage.Player.Seat` (an embedding API upstream has no use
+  for — though a "headless game host" module might interest them; ask on
+  their Discord before writing a PR), the Java 21 / H2 2.4 build changes
+  (upstream targets Java 8 for the client).
 
-Where: `Views.java` (+ harness assertion in `CommanderGameTest`),
-`types.ts` `BoardPlayer.commanders`, `Board.tsx`, `app.css`,
-`docs/board-ui.md`.
+## Command zone on the board — done 2026-09-17
+
+Shipped (`docs/board-ui.md` "The command zone", engine `pin/2026-09-17b`):
+the commander as a card in every seat's zone strip with zone, tax and
+commander damage; casts offered from the zone; harness proves the cast.
+Left open: commander damage *taken* per source on the seat header
+(the engine sends damage dealt per commander; the client can invert it
+when there is a design for where it goes).
+
+## Bug fixed 2026-09-17: "Unknown (3cc3a2fd) (activate)" at priority
+
+Reported by the user while testing Meren (game `b1f8cf612e6c`, T7). Cause:
+the engine keys a transforming double-faced card's front-face half
+(`TransformingDoubleFacedCardHalf`, in hand — Growing Rites of Itlimoc)
+as a playable object beside the main card; the views know only the main
+card, so the seat got an unnamed "activate" next to the real cast. Fixed
+in the engine (`pin/2026-09-17c`): faces are skipped, and any object the
+views can't place is named from the game with its zone and logged at
+WARN so the next gap shows itself. Harness: a Growing Rites deck lists
+each copy in hand once. Still to close: a decision open when a game ends
+is never written to the record (the collector buffers until the answer),
+so the report's engine record had no trace of the choice — write pending
+queries on `game_end`.
 
 ## Golden opponents: 10–20 curated decks, brackets 2–4
 

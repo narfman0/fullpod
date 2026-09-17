@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, getDeck, skipSeat, useGameSocket } from "./api";
-import { HandDock, latestBoard, NO_MARKS, Table, type CardLookups, type CardMarks, type Focus } from "./Board";
+import { commanderCards, HandDock, latestBoard, NO_MARKS, Table, type CardLookups, type CardMarks, type Focus } from "./Board";
 import { CardSheet } from "./CardSheet";
 import { keywordsIn } from "./keywords";
 import { LogText, NamedText, NameLink, type MentionContext } from "./LogText";
@@ -215,7 +215,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   useEffect(() => {
     if (!board) return;
     const names = new Set<string>();
-    for (const p of board) for (const c of [...(p.hand ?? []), ...(p.battlefield ?? [])]) names.add(c.name);
+    for (const p of board) for (const c of [...commanderCards(p), ...(p.hand ?? []), ...(p.battlefield ?? [])]) names.add(c.name);
     for (const item of stackItems) names.add(item.source_card ?? item.name);
     const missing = [...names].filter((n) => !cards.has(n));
     if (!missing.length) return;
@@ -314,7 +314,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   const byId = useMemo(() => {
     const m = new Map<string, BoardCard>();
     for (const p of board ?? [])
-      for (const c of [...(p.hand ?? []), ...(p.battlefield ?? []), ...(p.graveyard ?? []), ...(p.exile ?? [])])
+      for (const c of [...commanderCards(p), ...(p.hand ?? []), ...(p.battlefield ?? []), ...(p.graveyard ?? []), ...(p.exile ?? [])])
         if (c.id) m.set(c.id, c);
     return m;
   }, [board]);

@@ -226,6 +226,17 @@ export interface Deck extends DeckSummary {
 }
 
 // A card as seen in board.state (bridge shape; partial).
+/** A commander for the command zone: the card, where it is, what casting it costs now. */
+export interface CommanderCard extends BoardCard {
+  /** "command" while it sits in the zone; else where the card is (battlefield, graveyard, exile, hand, library, stack). */
+  zone?: string;
+  /** Casts from the command zone so far; the tax is {2} per cast. */
+  cast_count?: number;
+  tax?: number;
+  /** Combat damage this commander has dealt to each player, by name (21 is lethal). */
+  damage_dealt?: Record<string, number>;
+}
+
 export interface BoardCard {
   id?: string;
   name: string;
@@ -268,7 +279,8 @@ export interface BoardPlayer {
   battlefield?: BoardCard[];
   graveyard?: BoardCard[];
   exile?: BoardCard[];
-  commanders?: (string | { name: string })[];
+  /** The command zone: each commander as a card (engine ≥ pin/2026-09-17b), or a bare name in older records. */
+  commanders?: (string | CommanderCard)[];
   /** Player-level counters: experience, poison, energy (bridge: player.getCounters). */
   counters?: Record<string, number>;
   /** Floating mana by symbol (W U B R G C), present only while non-empty. */
