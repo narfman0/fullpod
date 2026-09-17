@@ -116,6 +116,11 @@ h1 { color: var(--accent); }
 .setting-hint { font-size: 0.8rem; }
 .setting input[type="range"] { width: min(100%, 320px); accent-color: var(--accent); }
 .setting-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+/* Per-area multipliers under the overall card size. */
+.setting-sub { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 0 4px; padding-left: 10px; border-left: 2px solid var(--line); }
+.setting-area { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 8px; align-items: center; font-size: 0.9rem; }
+.setting-area input[type="range"] { width: 100%; }
+@media (max-width: 480px) { .setting-area { grid-template-columns: 1fr; gap: 2px; } }
 .setting-check input { margin-top: 4px; accent-color: var(--accent); }
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .segmented .seg { border: 0; border-radius: 0; background: transparent; padding: 6px 14px; }

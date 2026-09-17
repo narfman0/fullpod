@@ -5,6 +5,7 @@ import { CardPeek, usePeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
 import { LogText, type MentionContext } from "./LogText";
 import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
+import { roundAt } from "./game/rounds";
 import { useMotionEnabled, useSettings } from "./settings";
 import { keyboardBusy } from "./shortcuts";
 import type { BoardCard, BoardPlayer, Card, DecisionOption, GameEvent } from "./types";
@@ -79,6 +80,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   }, [events, pov]);
 
   const at = stops[Math.min(cursor, Math.max(0, stops.length - 1))];
+  const round = useMemo(() => (events && at ? roundAt(events, at.index + 1) : 0), [events, at]);
   // A deep link (`?at=<event seq>`, from a problem report) opens scrubbed to
   // the last stop at or before that event — once, when the stream arrives.
   const jumped = useRef(false);
@@ -93,7 +95,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   }, [stops, atSeq]);
   // Motion in the replay: the same setting as the game, and the same event
   // data — stepping forward one stop plays that board's moves; jumps don't.
-  const { cardScale, tap } = useSettings();
+  const { cardScale, handScale, boardScale, ringScale, tap } = useSettings();
   const motionOn = useMotionEnabled();
   const rootRef = useRef<HTMLDivElement>(null);
   const rectsRef = useRef<Rects>(new Map());
@@ -255,7 +257,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   if (!stops.length) return <main className="lobby"><p className="muted">This game has no board snapshots to replay.</p><button onClick={onClose}>← Lobby</button></main>;
 
   return (
-    <div className="replay game-motion" ref={rootRef} data-motion={motionOn ? "on" : "off"} data-tap={tap} style={{ "--card-scale": cardScale } as React.CSSProperties}>
+    <div className="replay game-motion" ref={rootRef} data-motion={motionOn ? "on" : "off"} data-tap={tap} style={{ "--base-scale": cardScale, "--hand-scale": handScale, "--board-scale": boardScale, "--ring-scale": ringScale } as React.CSSProperties}>
       <header className="topbar">
         <span className="brand">Replay</span>
         <button className="link" onClick={onClose}>← Lobby</button>
@@ -266,7 +268,9 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
         <button className="primary" onClick={() => setPlaying((p) => !p)}>{playing ? "Pause" : "Play"}</button>
         <button onClick={() => setCursor((c) => Math.min(stops.length - 1, c + 1))} disabled={cursor >= stops.length - 1}>›</button>
         <input type="range" min={0} max={stops.length - 1} value={cursor} onChange={(e) => setCursor(Number(e.target.value))} className="scrub" />
-        <span className="muted replay-pos">T{at?.turn ?? 0} · {cursor + 1}/{stops.length}</span>
+        <span className="muted replay-pos" title={`Round ${round} · turn ${at?.turn ?? 0}`}>
+          R{round} · T{at?.turn ?? 0} · {cursor + 1}/{stops.length}
+        </span>
         {humanSeats.length > 1 && (
           <select value={pov} onChange={(e) => { setPov(e.target.value); setCursor(0); }} title="Whose view">
             {humanSeats.map((s) => (

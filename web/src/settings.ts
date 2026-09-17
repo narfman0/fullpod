@@ -16,12 +16,17 @@ export interface Settings {
   motion: MotionSetting;
   /** Card size multiplier on the board and in hand (0.75–3). */
   cardScale: number;
+  /** On top of cardScale, one each for the hand, my battlefield (and the
+   *  focus view) and the opponents' ring tiles (0.5–2). */
+  handScale: number;
+  boardScale: number;
+  ringScale: number;
   /** How far a tapped card turns on the board. */
   tap: TapSetting;
   /** Ask at every priority window (true) or only at the smart stops. */
   fullControl: boolean;
-  /** Show the game log beside the table. */
-  showLog: boolean;
+  /** The game log is open (beside the table; under it on a phone). */
+  logOpen: boolean;
   /** Where the stack panel was dragged to (viewport px, its top-left), or
    *  null for its home spot at the top-right of the table. */
   stackPos: { x: number; y: number } | null;
@@ -31,15 +36,20 @@ const KEY = "fullpod.settings";
 const LEGACY_SCALE = "fullpod.cardScale"; // pre-settings slider, migrated once
 
 function defaults(): Settings {
+  const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 761px) and (min-height: 521px)").matches;
   return {
     motion: "system",
     // 2× on a screen that is wide *and* tall enough (the phone sizes were
     // tuned for 390px); a landscape phone is wide but not tall, and at 2× my
     // board overflowed its column there.
-    cardScale: typeof window !== "undefined" && window.matchMedia("(min-width: 761px) and (min-height: 521px)").matches ? 2 : 1,
+    cardScale: wide ? 2 : 1,
+    handScale: 1,
+    boardScale: 1,
+    ringScale: 1,
     tap: "90",
     fullControl: false,
-    showLog: false,
+    // The log starts open where there is room for it beside the table.
+    logOpen: wide,
     stackPos: null,
   };
 }
@@ -52,6 +62,10 @@ function load(): Settings {
       const saved = JSON.parse(raw) as Partial<Settings>;
       const s = { ...base, ...saved };
       s.cardScale = Math.min(3, Math.max(0.75, Number(s.cardScale) || base.cardScale));
+      for (const k of ["handScale", "boardScale", "ringScale"] as const) s[k] = Math.min(2, Math.max(0.5, Number(s[k]) || 1));
+      // `showLog` (until 2026-09-17) only ever mattered on a phone, where the
+      // log started closed; the desktop always showed it. Keep that.
+      if (typeof s.logOpen !== "boolean") s.logOpen = base.logOpen;
       if (!["system", "on", "off"].includes(s.motion)) s.motion = "system";
       if (!TAP_SETTINGS.includes(s.tap)) s.tap = base.tap;
       const pos = saved.stackPos;

@@ -79,14 +79,16 @@ export function Amount({ min, max, onAnswer }: { min: number; max: number; onAns
   );
 }
 
-/** "T3 PRECOMBAT_MAIN (You-1a2b) YOUR_MAIN" -> "T3 · Precombat main · your turn" */
+/** "T3 PRECOMBAT_MAIN (You-1a2b) YOUR_MAIN" -> "Precombat main · your turn".
+ *  The engine's turn number is dropped: it counts every player's turn, so it
+ *  means nothing at a table; the header shows the round (`game/rounds.ts`). */
 export function prettyContext(ctx: string | undefined, youName: string | undefined): string {
   if (!ctx) return "";
   const m = ctx.match(/^T(\d+)\s*([^(]*)(?:\(([^)]*)\))?/);
   if (!m) return ctx;
   const phase = m[2].split("/")[0].toLowerCase().replace(/_/g, " ").trim();
   const whose = m[3] ? (m[3] === youName ? "your turn" : `${m[3]}'s turn`) : "";
-  return [`T${m[1]}`, phase && phase.charAt(0).toUpperCase() + phase.slice(1), whose].filter(Boolean).join(" · ");
+  return [phase && phase.charAt(0).toUpperCase() + phase.slice(1), whose].filter(Boolean).join(" · ");
 }
 
 interface PanelProps {

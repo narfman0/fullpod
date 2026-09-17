@@ -53,10 +53,17 @@ async def forward_engine_event(game: XMageGame, raw: dict) -> None:
         if isinstance(seq, int) and seq <= game.resume_hold_seq:
             return
     if etype == "turn_change":
-        actor = game.display.get(raw.get("active_player"), raw.get("active_player"))
-        await game.stream.append(
-            "engine.message", {"text": f"— Turn {raw.get('turn')} ({actor}) —", "game_seq": raw.get("seq")}
-        )
+        # Turn 1's change fires before the starting player is chosen (no
+        # active player); hold the line until the first step that names one,
+        # so every turn line in the log says whose turn it is (the client
+        # counts rounds from them).
+        if raw.get("active_player") is None:
+            game.pending_turn = raw
+            return
+        await _turn_line(game, raw, raw.get("active_player"))
+    elif etype == "phase_change" and game.pending_turn is not None and raw.get("active_player"):
+        pending, game.pending_turn = game.pending_turn, None
+        await _turn_line(game, pending, raw.get("active_player"))
     elif etype == "game_action":
         await game.stream.append("engine.message", {"text": raw.get("message", ""), "game_seq": raw.get("seq")})
     elif etype == "decision" and raw.get("player") in {a.user for a in game.ai_seats}:
@@ -128,3 +135,10 @@ async def watch_replay(game: XMageGame) -> None:
                 last_said = fed
                 await game.stream.append("engine.message", {"text": f"Replaying decisions… {fed}/{total}"})
         await asyncio.sleep(0.5)
+
+
+async def _turn_line(game: XMageGame, raw: dict, player: str) -> None:
+    actor = game.display.get(player, player)
+    await game.stream.append(
+        "engine.message", {"text": f"— Turn {raw.get('turn')} ({actor}) —", "game_seq": raw.get("seq")}
+    )

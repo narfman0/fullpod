@@ -129,3 +129,24 @@ async def test_emit_board_gates_on_content_not_game_seq(tmp_path):
     boards = [e for e in stream.snapshot(0) if e.type == "board.state"]
     assert [e.data["board"][0]["battlefield"][0]["tapped"] for e in boards] == [False, True]
     assert all(e.seat == "You" for e in boards)
+
+
+async def test_turn_one_line_waits_for_the_starting_player(tmp_path):
+    """The engine's first turn_change fires before the starting player is
+    chosen; the log line is held until a step names one, so every turn line
+    says whose turn it is (the client counts rounds from them)."""
+    game, _ = _game(tmp_path)
+    await forward_engine_event(game, {"seq": 2, "type": "turn_change", "turn": 1, "active_player": None})
+    await forward_engine_event(
+        game, {"seq": 3, "type": "phase_change", "turn": 1, "phase": None, "active_player": None}
+    )
+    await forward_engine_event(
+        game, {"seq": 6, "type": "game_action", "message": "You-1 chooses that AI-1 take the first turn"}
+    )
+    await forward_engine_event(
+        game, {"seq": 10, "type": "phase_change", "turn": 1, "phase": "BEGINNING", "active_player": "AI-1"}
+    )
+    await forward_engine_event(game, {"seq": 24, "type": "turn_change", "turn": 2, "active_player": "You-1"})
+    lines = [e.data["text"] for e in game.stream.snapshot(0) if e.type == "engine.message"]
+    assert lines == ["You-1 chooses that AI-1 take the first turn", "— Turn 1 (Haiku Rival) —", "— Turn 2 (You) —"]
+    assert game.pending_turn is None

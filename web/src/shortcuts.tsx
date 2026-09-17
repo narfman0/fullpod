@@ -13,7 +13,6 @@ export type ShortcutAction =
   | { type: "answer"; id: string }
   | { type: "clear-selection" }
   | { type: "pay-mana" }
-  | { type: "toggle-log" }
   | { type: "toggle-full-control" }
   | { type: "undo" }
   | { type: "toggle-help" };
@@ -44,7 +43,6 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "repeat" | "ctrlKey" 
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   const key = e.key;
   if (key === "?") return { type: "toggle-help" };
-  if (key === "l" || key === "L") return { type: "toggle-log" };
   if (key === "f" || key === "F") return { type: "toggle-full-control" };
   if (key === "u" || key === "U" || key === "z" || key === "Z") return s.undoAvailable ? { type: "undo" } : null;
   const p = s.pending;
@@ -104,7 +102,6 @@ const ROWS: [string, string][] = [
   ["Esc", "Cancel a target or mana prompt · clear picked attackers / blocks / mana sources"],
   ["1 – 9", "The Nth button when a question is shown as buttons"],
   ["U / Z", "Undo to the start of this turn"],
-  ["L", "Show / hide the game log"],
   ["F", "Full control ↔ smart stops"],
   ["?", "This sheet"],
 ];

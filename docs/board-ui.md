@@ -82,13 +82,22 @@ row's last line centres on its own. The hand is the one row that doesn't:
 it scrolls, and a centred scrolling row would put its first card out of
 reach.
 
-**Card scale**: `--card-scale` on `.game` / `.replay` (default 2 on a
-screen at least 761 px wide *and* 521 px tall, else 1 — a landscape phone
-is wide but not tall, and at 2× my board overflowed its column there; the
-settings sheet's slider, 0.75–3). Every `.bcard` carries its face size as
-`--cw` / `--ch` (per size and breakpoint, times the scale); the image
-fills it and the turned-card margins are computed from it, so there is
-one place a card's size is decided.
+**Card scale**: the settings sheet's overall slider (0.75–3; default 2 on
+a screen at least 761 px wide *and* 521 px tall, else 1 — a landscape
+phone is wide but not tall, and at 2× my board overflowed its column
+there) is `--base-scale` on `.game` / `.replay`, and one multiplier each
+for the hand, my battlefield (and the focus view) and the opponents' ring
+tiles (0.5–2, default 1; owner ask 2026-09-17: "everything should have a
+distinct multiplier local to this client") are `--hand-scale` /
+`--board-scale` / `--ring-scale` beside it. Each area (`.hand-dock`,
+`.my-board` + `.focus-board`, `.ring .seat`) multiplies its own into
+`--card-scale`, which is what every face rule reads; every `.bcard`
+carries its face size as `--cw` / `--ch` (per size and breakpoint, times
+the scale); the image fills it and the turned-card margins are computed
+from it, so there is one place a card's size is decided. The ring tile's
+fixed lines follow `--ring-scale` (taller tiles, not more cut thumbs).
+The zone piles and command slot beside a board are fixed sizes and don't
+scale with any of it.
 
 ## Interactive board
 
@@ -320,9 +329,40 @@ when stepping forward one stop (jumps don't animate).
 `settings.ts` is the one place preferences live (`fullpod.settings` in
 localStorage; the old `fullpod.cardScale` migrates once):
 motion (System / On / Off — System resolves `prefers-reduced-motion`),
-card size, tapped cards, full control, show log, and where the stack
+card size (overall and per area; "Table layout"), tapped cards, full
+control, whether the log is open (`logOpen`; below) and where the stack
 panel was dragged to (`stackPos`; "The stack"). `SettingsSheet` opens
-from the game header and the lobby account bar. `.game` / `.replay` carry
+from the game header and the lobby account bar.
+
+**The game log** (2026-09-17, owner: "an 'x' to close the game log, and a
+small game log icon on the board to open it" instead of a settings row,
+a header button and a key): the log panel's heading carries a × that
+closes it; closed, its grid column goes (on a desktop it used to be
+always there) and a small lined-page icon sits at the right end of the
+game header — the same spot on a phone and a desktop, sticky so a
+phone's scrolling header keeps it in view — and opens it. Open/closed is
+`logOpen` in `settings.ts`, per browser like the rest, defaulting to
+open where there is room beside the table (the same wide-and-tall test
+as the card scale) and closed on a phone, where the log is a drawer
+under the board; the old `showLog` key is dropped on load. The settings
+row, the phone-only "Show log" header button and the `L` key are gone.
+
+**Rounds** (2026-09-17, owner: "instead of Tn ... remove that label
+entirely, and put rounds up top"): the action bar's context line used to
+start with the engine's turn number ("T7 · Precombat main · your turn"),
+which counts every player's turn and means nothing at a table. It is
+now "Precombat main · your turn" (`prettyContext`), and the header shows
+**Round N** after the title. Rounds come from the event stream
+(`game/rounds.ts` `roundAt`): every turn opens with an `engine.message`
+"— Turn N (Player) —"; round 1 starts at the first, and a new round when
+a turn begins for a player who already had one this round — so a table
+that loses a player keeps counting and a duel's rounds are its turns.
+Turns are keyed by number with the last line for a number winning, so an
+undo (the engine announces the turn again) doesn't count twice. For this
+the server now holds turn 1's line, which the engine fires before the
+starting player is chosen, until the first step that names one
+(`engine_record.py`; the log no longer shows "(None)"). The replay's
+position readout says `R2 · T7 · 5/40`; its turn buttons stay turns. `.game` / `.replay` carry
 `data-motion="on|off"`, and one rule (`[data-motion="off"] *`) kills every
 animation and transition — a real off, not a slower on — replacing the
 per-rule reduced-motion media queries.
@@ -528,7 +568,6 @@ on phones) and `?` open the cheat sheet.
 | Esc | cancel a target / mana prompt · clear picked attackers / blocks / mana sources (sheets take Esc first) |
 | 1–9 | the Nth button of a button-panel question (choice, confirm, amount, pile, ability picker) |
 | U / Z | undo to the start of this turn |
-| L | show / hide the log |
 | F | full control ↔ smart stops |
 | ? | the cheat sheet |
 | Replay: Space, ← / → | play / pause, step |

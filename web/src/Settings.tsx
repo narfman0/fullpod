@@ -19,6 +19,15 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
       {label}
     </button>
   );
+  // Per-area multipliers on top of the overall card size.
+  const areaScale = (k: "handScale" | "boardScale" | "ringScale", label: string) => (
+    <label className="setting-area" key={k}>
+      <span>
+        {label} <span className="muted">· ×{s[k]}</span>
+      </span>
+      <input type="range" min={0.5} max={2} step={0.25} value={s[k]} onChange={(e) => updateSettings({ [k]: Number(e.target.value) })} />
+    </label>
+  );
   const tapChoice = (v: TapSetting, label: string, hint: string) => (
     <button key={v} type="button" className={`seg ${s.tap === v ? "on" : ""}`} title={hint} onClick={() => updateSettings({ tap: v })}>
       {label}
@@ -53,6 +62,11 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
             Card size <span className="muted">· ×{s.cardScale}</span>
           </label>
           <input id="set-card-scale" type="range" min={0.75} max={3} step={0.25} value={s.cardScale} onChange={(e) => updateSettings({ cardScale: Number(e.target.value) })} />
+          <div className="setting-sub">
+            {areaScale("handScale", "Hand")}
+            {areaScale("boardScale", "My battlefield")}
+            {areaScale("ringScale", "Opponents")}
+          </div>
         </div>
 
         <div className="setting">
@@ -73,15 +87,6 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
             <span>
               Full control
               <span className="muted"> · ask at every priority window, not only main phases, blocks, end step and a non-empty stack{inGame ? " (applies now)" : ""}</span>
-            </span>
-          </label>
-        </div>
-
-        <div className="setting">
-          <label className="setting-check">
-            <input type="checkbox" checked={s.showLog} onChange={(e) => updateSettings({ showLog: e.target.checked })} />
-            <span>
-              Show the game log <span className="muted">· beside the table</span>
             </span>
           </label>
         </div>

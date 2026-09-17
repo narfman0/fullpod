@@ -155,7 +155,7 @@ under the append lock, so nothing falls between the backlog and live.
 | `game.visibility` | `visibility: public\|private`, `by` — the host changed who may watch; the last one wins over `game.created` (a record with neither is private) | |
 | `seat.joined` | `deck`, `strategy`, `ai_deck_id?`, `cpu?` | the seat |
 | `ai.gameplan` | `deck`, `hash`, `cached`, `plan` | AI seat |
-| `engine.message` | `text` (`— Turn N (who) —` marks turns; `setup_seconds` on "Table ready in Ns"), `game_seq?` | sometimes |
+| `engine.message` | `text` (`— Turn N (who) —` marks turns — every one names the active player, turn 1's being held until the starting player is chosen; `setup_seconds` on "Table ready in Ns"), `game_seq?` | sometimes |
 | `board.state` | `board: [{name, life, hand_size, library_size, is_you, is_active, hand?, battlefield?, graveyard?, commanders?, …}]`, `game_seq` | the human seat it is for |
 | `decision.requested` | `request_id`, `message`, `options: [{id, label, detail?, ref?: {card?, player?, kind, can_block?}}]`, `kind: priority\|attackers\|blockers\|target\|mana\|confirm\|amount\|pile\|choice`, `multi?`, `context?`, `required?`, `can_cancel?`, `combat_phase?`, `note?`, `incoming_attackers?`, `already_attacking?`, `stack?` | the seat asked |
 | `decision.taken` | `request_id`, `choice`, `label` | the seat (AI seats use `engine-<seq>` ids) |

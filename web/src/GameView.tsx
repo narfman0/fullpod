@@ -7,6 +7,7 @@ import { ActionBar, ButtonPanel, prettyContext } from "./game/DecisionPanel";
 import { useBoardMotion } from "./game/useBoardMotion";
 import { useCardReader } from "./game/useCardReader";
 import { useDecision } from "./game/useDecision";
+import { roundAt } from "./game/rounds";
 import { useGameRecord } from "./game/useGameRecord";
 import { LogText } from "./LogText";
 import { openReport } from "./report";
@@ -47,7 +48,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   // Stops: smart = Arena-style (mains, blocks, EOT, non-empty stack); full = every window.
   // Preferences live in the settings store (one sheet for all of them);
   // full control is also sent to the server, which asks at every window.
-  const { fullControl, cardScale, showLog, tap } = useSettings();
+  const { fullControl, cardScale, handScale, boardScale, ringScale, logOpen, tap } = useSettings();
   const motionOn = useMotionEnabled();
   const [showSettings, setShowSettings] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
@@ -162,8 +163,6 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
           return clearSelection();
         case "pay-mana":
           return payMana();
-        case "toggle-log":
-          return updateSettings({ showLog: !showLog });
         case "toggle-full-control":
           return updateSettings({ fullControl: !fullControl });
         case "undo":
@@ -172,10 +171,11 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
           return setShowKeys((v) => !v);
       }
     },
-    [answer, clearSelection, payMana, showLog, fullControl, sendUndo],
+    [answer, clearSelection, payMana, fullControl, sendUndo],
   );
   useShortcuts(!status, keyState, runKey);
 
+  const round = useMemo(() => roundAt(events), [events]);
   const ctx = prettyContext(pending?.context, rawBoard?.find((p) => p.is_you)?.name).replace(
     /(\S.*?)'s turn/,
     (m, who) => `${labels.display[who] ?? who}'s turn`,
@@ -184,9 +184,16 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   const { rootRef, lifeTicks } = useBoardMotion({ lastBoardEvent, board, motionOn, imageFor });
 
   return (
-    <div ref={rootRef} className={`game ${showLog ? "" : "log-hidden"}`} data-motion={motionOn ? "on" : "off"} data-tap={tap} style={{ "--card-scale": cardScale } as React.CSSProperties}>
+    <div
+      ref={rootRef}
+      className={`game ${logOpen ? "" : "log-hidden"}`}
+      data-motion={motionOn ? "on" : "off"}
+      data-tap={tap}
+      style={{ "--base-scale": cardScale, "--hand-scale": handScale, "--board-scale": boardScale, "--ring-scale": ringScale } as React.CSSProperties}
+    >
       <header>
         <h1>Full Pod</h1>
+        {round > 0 && <span className="round" title="Rounds of the table (every player has had a turn)">Round {round}</span>}
         {pausable && onPause && (
           <button className="link" title="Stop for now and pick this game up later from History — it costs nothing while paused" onClick={() => void onPause()}>
             Pause
@@ -205,9 +212,6 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
             {visibility === "private" ? "Private" : "Public"}
           </button>
         )}
-        <button className="link log-toggle" onClick={() => updateSettings({ showLog: !showLog })}>
-          {showLog ? "Hide log" : "Show log"}
-        </button>
         <button
           className={`link stops ${fullControl ? "on" : ""}`}
           title={fullControl ? "Asking at every priority window" : "Only asking at main phases, blocks, end step, and when the stack is non-empty"}
@@ -249,6 +253,11 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
         >
           {connection === "open" ? "● live" : connection === "reconnecting" ? "↻ reconnecting…" : connection === "gone" ? "○ offline" : "connecting…"}
         </span>
+        {!logOpen && (
+          <button className="link log-open" title="Open the game log" aria-label="Open the game log" onClick={() => updateSettings({ logOpen: true })}>
+            <LogIcon />
+          </button>
+        )}
       </header>
 
       <section className="table">
@@ -312,7 +321,12 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
       {!status && <HandDock you={board?.find((p) => p.is_you) ?? null} images={imageFor} marks={marks} handlers={handlers} lookups={lookups} />}
 
       <section className="log">
-        <h2>Game log</h2>
+        <h2>
+          <span>Game log</span>
+          <button className="x log-close" title="Close the log" aria-label="Close the log" onClick={() => updateSettings({ logOpen: false })}>
+            ×
+          </button>
+        </h2>
         <ol ref={logRef}>
           {events.map((e) => {
             const line = logLine(e, seatLabel);
@@ -332,6 +346,16 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
       {showSettings && <SettingsSheet inGame onClose={() => setShowSettings(false)} />}
       {showKeys && <ShortcutsSheet onClose={() => setShowKeys(false)} />}
     </div>
+  );
+}
+
+/** A lined page: the log's icon in the header while it is closed. */
+function LogIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <rect x="3" y="2.5" width="12" height="13" rx="1.5" />
+      <path d="M6 6.5h6M6 9.5h6M6 12.5h4" />
+    </svg>
   );
 }
 

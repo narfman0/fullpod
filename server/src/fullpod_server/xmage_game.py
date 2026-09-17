@@ -171,6 +171,8 @@ class XMageGame:
     full_control: bool = False
     display: dict = field(default_factory=dict)
     engine_offset: int = 0
+    # Turn 1's turn_change, held until a step names the starting player (engine_record).
+    pending_turn: dict | None = None
     seed: int | None = None  # the engine RNG seed for this game (game.created)
     # Resume (docs/save-resume.md): the engine's replay feeder answers this
     # recorded log first; no seat sees a question at or below the hold.
