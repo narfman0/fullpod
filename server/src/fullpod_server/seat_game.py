@@ -38,7 +38,9 @@ class SeatGame(XMageGame):
         started = asyncio.get_running_loop().time()
         if self.resume_from is not None:
             raise RuntimeError("resume isn't available on the seat engine yet")
-        plan = await self._assemble_seats(rng, _Warm())
+        # No warm processes here; `_assemble_seats` pairs each guest with a
+        # (possibly absent) warm bridge, so give it one None per guest.
+        plan = await self._assemble_seats(rng, _Warm(guest_bridges=[None] * len(self.guests)))
         if plan.llm_seats:
             raise RuntimeError("LLM opponents aren't available on the seat engine yet — choose CPU opponents")
         # `_assemble_seats` leaves the seed unset without a warm observer; here
