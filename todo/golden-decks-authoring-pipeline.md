@@ -23,6 +23,12 @@ unbounded Opus spend out of a user-triggered path.
 - **CI validates instead** (cheap, deterministic, catches rot): every card
   XMage-implemented, bracket estimator still agrees with the target, GC
   count within bracket, gameplan present and its decklist hash current.
+- **A golden game per golden deck** (`docs/engine.md` "Golden games"):
+  `python -m fullpod_server.goldens record <slug> --deck <slug> --deck
+  <opponent>` committed with the deck, replayed by `make goldens` on every
+  engine pin bump — the deck's proof that it still runs, and that the seat
+  still renders its cards the same, on the next engine. The pod-sized
+  ones are the regression net for engine refreshes.
 - **Moxfield as an optional authoring surface, not a sync.** Verified
   2026-09-16: `api2.moxfield.com` returns Cloudflare 403 — programmatic
   access needs a partner agreement and scraping is against ToS, so there is

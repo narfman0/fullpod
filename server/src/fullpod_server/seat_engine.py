@@ -46,18 +46,18 @@ def engine_version() -> str:
     return "unknown"
 
 
-def engine_pin() -> str:
+def engine_pin(root: Path = SEAT_ROOT) -> str:
     """The fork commit the engine was built from (engine/mage.pin — shipped next
     to the checkout in the image — else the checkout's HEAD). Recorded on every
     game: a resume needs the same engine."""
-    pin = SEAT_ROOT.parent / "mage.pin"
+    pin = root.parent / "mage.pin"
     if pin.exists():
         return pin.read_text().strip()
-    head = SEAT_ROOT / ".git" / "HEAD"
+    head = root / ".git" / "HEAD"
     try:
         ref = head.read_text().strip()
         if ref.startswith("ref: "):
-            return (SEAT_ROOT / ".git" / ref[5:]).read_text().strip()
+            return (root / ".git" / ref[5:]).read_text().strip()
         return ref
     except OSError:
         return "unknown"
@@ -84,14 +84,16 @@ def _reactor_classes(root: Path) -> dict[str, Path]:
     return modules
 
 
-def seat_classpath() -> str:
+def seat_classpath(root: Path = SEAT_ROOT) -> str:
     """Classpath for SeatHost: the module's classes, the fork's compiled
     modules, and the jars its build resolved. Resolved once per pin with
-    Maven (against SEAT_M2), or shipped as target/classpath.txt in the image."""
+    Maven (against SEAT_M2), or shipped as target/classpath.txt in the image.
+    `root` is the app's engine checkout unless a caller (the golden games)
+    brings its own."""
     cache_dir = data_path("classpath")
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"seat-{engine_pin()[:12]}.deps.txt"
-    module_dir = SEAT_ROOT / SEAT_MODULE
+    cache_file = cache_dir / f"seat-{engine_pin(root)[:12]}.deps.txt"
+    module_dir = root / SEAT_MODULE
     shipped = module_dir / "target" / "classpath.txt"
     if not cache_file.exists() and shipped.exists():
         cache_file.write_text(shipped.read_text())
@@ -113,7 +115,7 @@ def seat_classpath() -> str:
         )
         assert result.returncode == 0, f"seat classpath build failed: {result.stderr[-500:] or result.stdout[-500:]}"
         cache_file.write_text(shipped.read_text())
-    reactor = _reactor_classes(SEAT_ROOT)
+    reactor = _reactor_classes(root)
     entries = []
     for entry in cache_file.read_text().strip().split(":"):
         m = re.search(r"/org/mage/([^/]+)/", entry)

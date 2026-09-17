@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web server dev test lint fmt check smoke engine data image image-run deploy deploy-prod
+.PHONY: setup web server dev test lint fmt check smoke goldens engine data image image-run deploy deploy-prod
 
 engine:           ## clone our XMage fork @ engine/mage.pin and build the seat host
 	engine/setup-engine.sh
@@ -80,3 +80,11 @@ deploy:
 
 deploy-prod:
 	./deploy.sh prod
+
+# Golden games (docs/engine.md "Golden games"): every record under
+# server/tests/goldens replays through the engine's feeder on the built engine
+# and must produce the same engine record. `make test` runs them too when
+# engine/mage is built (CI has no engine and skips them); here a missing
+# engine is a failure. Run it on every engine pin bump, next to smoke.
+goldens:
+	cd server && FULLPOD_GOLDENS=require uv run pytest -q tests/test_goldens.py

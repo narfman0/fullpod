@@ -38,7 +38,8 @@ plan is the artifact linked from `../AGENTS.md`.
   routers, request models, the game driver's steps, the one AI-seat rule.
 - `engine.md` — the engine as built: one JVM, the seat host's socket
   protocol, `SeatPlayer` / `DecisionRenderer` / `GameHost`, the record,
-  resume and undo, the pilot, the harness, the numbers.
+  resume and undo, the pilot, the harness, the numbers, the golden games
+  (recorded games replayed on every engine build).
 - `engine-fork.md` — our XMage fork (narfman0/mage): the branch, the engine
   commits, how it is built. `engine-refresh.md` is the rebase recipe for
   the next XMage release.

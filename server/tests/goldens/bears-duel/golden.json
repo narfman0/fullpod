@@ -1,0 +1,28 @@
+{
+ "name": "bears-duel",
+ "format": "duel",
+ "seed": 5,
+ "seats": [
+  {
+   "name": "P1",
+   "deck": "seat1-bears.dck"
+  },
+  {
+   "name": "P2",
+   "deck": "seat2-bears.dck"
+  }
+ ],
+ "offer_mana_sources": false,
+ "turns": 8,
+ "policy": "scripted",
+ "ended": "stopped after turn 8",
+ "decisions": 92,
+ "record_decisions": 96,
+ "events": 171,
+ "reached_turn": 9,
+ "casts": 7,
+ "attacks": 2,
+ "blocks": 2,
+ "recorded_on": "621aacc6fa061da80e4abcb0c9a160a55f9d881e",
+ "note": "the fork harness deck against itself: casts, attacks and blocks from turn 2"
+}

@@ -18,6 +18,8 @@ server/*.egg-info/
 
 # game log/export artifacts (regenerated at runtime, not source)
 data/game-exports/
+# a golden game's engine directory while it is being recorded
+server/tests/goldens/*/work/
 
 # Claude Code worktrees (a git repo each; never part of this one)
 .claude/worktrees/

@@ -129,6 +129,57 @@ commander cast from the command zone and taxed, undo from turn 3, a
 double-faced card as one choice, the socket round trip. Refresh onto the
 next XMage release is a rebase (`engine-refresh.md`).
 
-Known gaps, in `todo/seat-harness-coverage.md`: harness coverage for piles, amounts, modes and X
-costs; goldens diffing decision streams; the one-open-decision gap in the
-record; Playwright checks in CI.
+Known gaps, in `todo/seat-harness-coverage.md`: harness coverage for
+piles, amounts, modes and X costs; the one-open-decision gap in the record
+(`todo/record-pending-queries-on-game-end.md`); Playwright checks in CI.
+
+## Golden games (2026-09-17)
+
+`server/tests/goldens/<name>/` holds recorded games, one directory each:
+`golden.json` (seed, format, seats and decks, the pin it was recorded on,
+what it covers), the `.dck` files, `record.jsonl` (the engine record
+above) and `decisions.jsonl` (every question as the seat saw it, with the
+answer given). `tests/test_goldens.py` replays each one two ways on the
+engine built at `engine/mage` (`FULLPOD_GOLDENS_MAGE_ROOT` points
+elsewhere), from a SeatHost JVM of its own:
+
+- **through the feeder** — the game is created with `replay_from`, the
+  replay feeder answers every recorded decision, and the new engine record
+  must equal the golden's event by event. The resume path, proved on every
+  build.
+- **through the seats** — the seats are driven from `decisions.jsonl`:
+  every question must render as recorded (choices, actions, short ids,
+  combat, the board) and is answered as recorded; then the record must
+  match too. A missing playable, a renamed object, a changed id or a
+  dropped attacker is the first differing decision, printed as a diff.
+  This is the check for the class of bug the "Unknown (activate)" report
+  was: the engine right, the seat's view wrong.
+
+The compare ignores what differs between two runs of the same game by
+design: the `[abc]` object refs in log lines and a permanent's `uid` (both
+UUID-derived), the order of lists the engine builds from hash sets
+(targets, playables, zones — compared as sets by id, a choice's index
+aside) and card rules text. Ending a game writes who "lost" depending on
+which seat was waiting, so a golden stopped at a turn is trimmed of its
+ending and must be a prefix of the replay's record.
+
+`python -m fullpod_server.goldens record NAME --deck SLUG --deck SLUG
+[--seed N] [--turns N] [--format duel]` plays the fork harness's scripted
+policy (keep, land, cast, attack with everything, block with the first
+pairing, first target, decline the rest; a question that comes round a
+third time in eight is declined) and writes the golden, answering by
+short id so the record does not depend on list order; `replay [NAME…]`
+runs both replays from the shell; `import GAME_DIR NAME` turns a played
+game into a record-only golden (no CPU seats: their choices are not query
+events). Regenerating a golden is a reviewed change — the diff says what
+the engine now does differently. Committed on 2026-09-17: `bears-duel`
+(the harness deck against itself, duel: casts, attacks and blocks),
+`precon-duel` (two precons, a library search answered wrongly then
+declined), `precon-pod` (four precon seats: turn order, a removal target,
+discards, cancelled mana prompts). The JVM boots in 2 s; a feeder replay
+takes under a second and a seat replay 2–3 s per golden; the file runs in
+12 s. Without a built engine the engine tests skip (CI never builds one);
+`make goldens` requires it — run it on every pin bump, next to `make
+smoke`. What the first run found is in `todo/followups-engine.md` and
+`todo/followups-ai-opponents.md`; a golden per golden deck is part of
+`todo/golden-decks-authoring-pipeline.md`.

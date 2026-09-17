@@ -15,3 +15,10 @@
 - Bracket estimates are recomputed only by hand; add a version and
   recompute on load when the rules change.
 - "Coach" panel reusing the gameplan generator for the human's own deck.
+- Found by the golden games (2026-09-17): a spell the engine lists as
+  castable whose auto-pay can't pay (the mana would come from a costed
+  ability — a Signet, Tribute to the Wild's `{G}` in the precon pod) puts
+  a "Pay {W}" prompt to the seat; the pilot's `routine()` answers no, the
+  cast is cancelled, and the same cast heads the next window's options.
+  The goldens' scripted seat needed a re-ask guard; check what a Haiku
+  pilot does with it — each round is a paid call.

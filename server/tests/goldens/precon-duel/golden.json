@@ -1,0 +1,28 @@
+{
+ "name": "precon-duel",
+ "format": "commander",
+ "seed": 7,
+ "seats": [
+  {
+   "name": "P1",
+   "deck": "seat1-adaptive-enchantment.dck"
+  },
+  {
+   "name": "P2",
+   "deck": "seat2-animated-army-rg.dck"
+  }
+ ],
+ "offer_mana_sources": false,
+ "turns": 10,
+ "policy": "scripted",
+ "ended": "stopped after turn 10",
+ "decisions": 81,
+ "record_decisions": 81,
+ "events": 144,
+ "reached_turn": 11,
+ "casts": 1,
+ "attacks": 0,
+ "blocks": 0,
+ "recorded_on": "621aacc6fa061da80e4abcb0c9a160a55f9d881e",
+ "note": "two precons head to head; a library search the script answers wrongly and then declines"
+}

@@ -1,0 +1,36 @@
+{
+ "name": "precon-pod",
+ "format": "commander",
+ "seed": 3,
+ "seats": [
+  {
+   "name": "P1",
+   "deck": "seat1-counterpunch.dck"
+  },
+  {
+   "name": "P2",
+   "deck": "seat2-evasive-maneuvers.dck"
+  },
+  {
+   "name": "P3",
+   "deck": "seat3-heavenly-inferno.dck"
+  },
+  {
+   "name": "P4",
+   "deck": "seat4-devour-for-power.dck"
+  }
+ ],
+ "offer_mana_sources": false,
+ "turns": 12,
+ "policy": "scripted",
+ "ended": "stopped after turn 12",
+ "decisions": 266,
+ "record_decisions": 266,
+ "events": 360,
+ "reached_turn": 13,
+ "casts": 33,
+ "attacks": 0,
+ "blocks": 0,
+ "recorded_on": "621aacc6fa061da80e4abcb0c9a160a55f9d881e",
+ "note": "a four-seat pod of precons: turn order, a removal spell with a target, discards, a cast whose mana prompt the script cancels"
+}
