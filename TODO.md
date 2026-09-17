@@ -496,27 +496,21 @@ mage-bench, which is already public and is where the reusable work is.
   Shift+Enter (pass until the opponent acts / pass the turn) need a
   server-side "until end of turn" stop rule; a held-Ctrl temporary full
   control would need stops sent on keydown/keyup.
-- Continuous boards are stored whole in `events.jsonl`. Measured
-  2026-09-16: a 1v1 game to turn 16 (`85855519b6f7`) holds 3,989
-  `board.state` events, the largest 7 KB, 21 MB in all — and a replay
-  downloads the whole file. Delta encoding (or boards only at decision
-  stops with moves in between) is due before a friend opens a long
-  replay on a phone.
-  **Idea (user, 2026-09-16): a game notation, the way chess has one.**
-  Instead of storing boards, store the moves in a compact, human-readable
-  notation — "T4 P1: Forest; cast Kogla ({4}{G}{G}: Selvala GG, Forest,
-  Cmd Tower, Talisman); AI-1 blocks 5/5 with 2/2" — and derive every
-  board by replaying the notation through a deterministic reducer (or the
-  engine itself, from the seed). Wins: replays shrink from megabytes to
-  kilobytes, a game becomes shareable as text (paste a game like a PGN),
-  the log becomes the record rather than a rendering of it, and the
-  pilot prompt could read the same notation. Open questions: what is the
-  event grammar (XMage's game log is close but lossy — hidden info,
-  ordering of triggers); whether boards are derivable client-side without
-  the rules engine (probably not for everything: state-based actions,
-  replacement effects), so the practical shape may be notation + sparse
-  board keyframes at decision stops. Worth a design note before the
-  delta-encoding shortcut, since it would replace it.
+- Replays and a game notation — investigated 2026-09-16
+  (`docs/replay-notation.md`). Correction: the 21 MB game was a headless
+  client stuck in a loop, not a played game; real games are 0.4–5 MB,
+  85–97 % boards at 5–10 KB per decision stop. The record is already the
+  seed + ~100 KB of decisions (the resume feeder replays it); boards are
+  keyframes and are not derivable client-side (the engine is the
+  reducer). Order: (1) split the replay stream — events without board
+  payloads + `GET /api/games/{id}/board?at=` fetched as you scrub
+  (~100 KB first paint instead of megabytes); (2) fork: the engine record
+  keeps a `state_hash` instead of a full state per decision (1.7 MB →
+  ~100 KB); (3) render FPN, the notation in the note, from the record —
+  "Copy game" on History and at the top of a report; (4) later, import
+  FPN → decisions → the feeder from the seed ("paste a game and watch
+  it"), which only needs (3) to stay 1:1 with the record's response
+  fields.
 - Landscape phones: ring on the left/right edges.
 - Ability picker as a tap-menu on the card.
 - Per-controller printing lookup (opponent's copy of your card shows your

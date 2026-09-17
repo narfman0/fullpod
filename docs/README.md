@@ -41,6 +41,10 @@ the product plan is the artifact linked from `../CLAUDE.md`.
 
 - `save-resume.md` — pause/resume by seed + recorded decisions: the engine's
   replay feeder, the resume model, tables, the divergence survey.
+- `replay-notation.md` — what a game record is (seed + ~100 KB of
+  decisions; boards are keyframes), why boards aren't derivable without the
+  engine, a game notation (FPN) as a rendering, and the keyframe split
+  that shrinks replays.
 - `deploy-fly.md`, `hosting-options.md` — hosting design, the measured
   `fullpod-dev` numbers, promotion from `deploy/dev`, the version stamp
   and the post-deploy smoke game; prod deploy is deferred (see `TODO.md`).
