@@ -23,8 +23,8 @@ task in `todo/` (rules below). Nothing here restates what `docs/` records.
   local authoring CLI whose output is reviewed and committed
   (`todo/golden-decks-authoring-pipeline.md`).
 - **Triage is a separate consumer of the report queue** (owner decision,
-  2026-09-16): the app never triages, diagnoses, branches or deploys
-  (`todo/feedback-queue-consumer.md`).
+  2026-09-16): the app never triages, diagnoses, branches or deploys;
+  the seam is the queue API (`docs/app-health.md`).
 
 ## Open work: the `todo/` directory
 
