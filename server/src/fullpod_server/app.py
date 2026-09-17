@@ -52,6 +52,10 @@ WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 # A seat whose last websocket dropped gets its decisions auto-passed after this
 # many seconds, until it reconnects (tables: a dropped phone can't freeze the pod).
 DISCONNECT_GRACE_S = float(os.environ.get("FULLPOD_DISCONNECT_GRACE_S", "90"))
+# A connected seat whose decision has waited this long is "taking a while" to
+# the others and the host may Skip it (docs/multiplayer-pods.md). Five minutes:
+# a safe threshold for real play; the browser check sets it to seconds.
+IDLE_SEAT_S = float(os.environ.get("FULLPOD_IDLE_SEAT_S", "300"))
 
 # Everything under /api/ needs a session or a token, except these.
 PUBLIC_API = ("/api/auth/", "/api/status", "/healthz")
@@ -101,6 +105,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         report_keep_days=REPORT_KEEP_DAYS,
         report_webhook=REPORT_WEBHOOK,
         disconnect_grace_s=DISCONNECT_GRACE_S,
+        idle_seat_s=IDLE_SEAT_S,
     )
 
 

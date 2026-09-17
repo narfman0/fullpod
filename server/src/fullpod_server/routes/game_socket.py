@@ -40,8 +40,11 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
     seat = my_seat(game, ident)
     human_seats: list[str] = list(game.human_seats)
     # Tell the client which seat it is (None = spectator); the client keys
-    # its hand/decisions off this instead of assuming "You".
-    await ws.send_text(json.dumps({"type": "seat", "seat": seat, "human_seats": human_seats}))
+    # its hand/decisions off this instead of assuming "You". `idle_seat_s`
+    # is when an unanswered seat is "taking a while" and the host may Skip.
+    await ws.send_text(
+        json.dumps({"type": "seat", "seat": seat, "human_seats": human_seats, "idle_seat_s": svc.idle_seat_s})
+    )
     if seat is not None:
         game.seat_connected(seat)
 

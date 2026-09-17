@@ -68,6 +68,6 @@ export interface StackItem {
 export type ServerMessage =
   | { type: "event"; event: GameEvent }
   | { type: "error"; message: string }
-  | { type: "seat"; seat: string | null; human_seats: string[] }
+  | { type: "seat"; seat: string | null; human_seats: string[]; idle_seat_s?: number }
   | { type: "stops"; full_control: boolean; applied: boolean }
   | { type: "pong" };

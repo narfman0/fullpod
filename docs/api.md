@@ -111,7 +111,7 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
 
 **Server → client**, one JSON object per message:
 
-- `{"type": "seat", "seat": "You" | "P2" | null, "human_seats": [...]}` —
+- `{"type": "seat", "seat": "You" | "P2" | null, "human_seats": [...], "idle_seat_s": 300}` —
   first message; your seat (`null` = spectator). Key everything off it.
 - `{"type": "event", "event": Event}` — every event from `since` on, then
   live. `Event = {seq, ts, type, data, seat?}`. Another human seat's

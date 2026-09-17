@@ -54,6 +54,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | variable | default |
 |---|---|
 | `FULLPOD_DISCONNECT_GRACE_S` | 90 — a dropped table seat auto-passes after this |
+| `FULLPOD_IDLE_SEAT_S` | 300 — a connected seat's unanswered decision is "taking a while" after this and the host may Skip it (`multiplayer-pods.md`); the browser check runs with 2 |
 | `FULLPOD_ABANDON_S` / `FULLPOD_ABANDON_SOLO_S` | 600 / 3600 — abort when every human is gone this long |
 | `FULLPOD_STUCK_S` | 300 — a running game quiet this long with no human decision pending is flagged stuck (`app-health.md`) |
 | `FULLPOD_OPS_INTERVAL_S` | 5 — watchdog / stuck detector / digest cadence |

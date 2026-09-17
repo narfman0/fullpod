@@ -247,6 +247,8 @@ export function useGameSocket(gameId: string | null) {
   // Which seat this browser plays (null = spectator); the server says on connect.
   const [mySeat, setMySeat] = useState<string | null | undefined>(undefined);
   const [humanSeats, setHumanSeats] = useState<string[]>(["You"]);
+  // Seconds before an unanswered seat is "taking a while" (FULLPOD_IDLE_SEAT_S; the hello carries it).
+  const [idleSeatS, setIdleSeatS] = useState<number>(300);
   const socketRef = useRef<WebSocket | null>(null);
   const lastSeqRef = useRef<number>(-1);
   const finishedRef = useRef(false);
@@ -299,6 +301,7 @@ export function useGameSocket(gameId: string | null) {
         if (msg.type === "seat") {
           setMySeat(msg.seat);
           setHumanSeats(msg.human_seats);
+          if (typeof msg.idle_seat_s === "number" && msg.idle_seat_s > 0) setIdleSeatS(msg.idle_seat_s);
           return;
         }
         if (msg.type === "event") {
@@ -399,7 +402,7 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "undo", turns }));
   }, []);
 
-  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, mySeat, humanSeats };
+  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, mySeat, humanSeats, idleSeatS };
 }
 
 // ---- tables (pods) ----

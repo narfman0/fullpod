@@ -173,14 +173,20 @@ or four humans, never a second human on `fullpod-dev`. What landed:
   to be warmed as people joined; today every seat is a player object in
   the one engine, seated by the `create_game` call.) The driver still
   announces "Bob seated" so the start is legible.
-- **A present-but-idle player.** After 60 s of an unanswered
-  `decision.waiting` the others see "Bob is taking a while"; the host
-  (seat "You", or the owner) gets **Skip** → `POST
-  /api/games/{id}/skip {seat}`, which answers that seat's pending
+- **A present-but-idle player.** After `FULLPOD_IDLE_SEAT_S` (five
+  minutes by default — a safe threshold, owner decision 2026-09-17; it
+  was 60 s) of an unanswered `decision.waiting` the others see "Bob is
+  taking a while"; the host (seat "You", or the owner) gets **Skip** →
+  `POST /api/games/{id}/skip {seat}`, which answers that seat's pending
   decisions with the safe default — the same path the disconnect grace
   uses — and says so on the stream. The idle player's own tab flashes
   "Your turn" in its title and the phone buzzes (`navigator.vibrate`)
-  after 45 s.
+  three quarters of the way there. The socket's hello carries the
+  threshold, so the client and the server agree without a build. Watched
+  in a real browser by `server/tests/e2e/skip_in_browser.py`
+  (Playwright Firefox against a spawned server with the threshold at 2 s:
+  the marker appears, only the host sees Skip, pressing it answers the
+  seat's decision and the stream says who did it).
 - **Spectators by code.** After the start the code still answers: `POST
   /api/tables/{code}/watch` adds the caller to `game.spectators`,
   `may_see` admits them, and the game websocket already gives a

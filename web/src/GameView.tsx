@@ -40,7 +40,7 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
  *  `useDecision` (the pending decision as board controls), `useBoardMotion`
  *  (animation), `DecisionPanel` (how a decision is answered). */
 export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void> }) {
-  const { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, mySeat, humanSeats } = useGameSocket(gameId);
+  const { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -69,14 +69,16 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   const { kind, onBoard, answer, marks, playerTargets } = d;
 
   // A clock that ticks only while someone (me included) has been waiting a while.
+  // The server says when a seat counts as idle (FULLPOD_IDLE_SEAT_S, five
+  // minutes by default); the clock ticks often enough to notice it.
+  const idleMs = idleSeatS * 1000;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!pending && waitingSince.size === 0) return;
-    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    const t = window.setInterval(() => setNow(Date.now()), Math.max(500, Math.min(5000, idleMs / 4)));
     return () => window.clearInterval(t);
-  }, [pending, waitingSince.size]);
-  const IDLE_MS = 60_000;
-  const idleSeats = [...waitingSince].filter(([, t]) => now - t > IDLE_MS).map(([s]) => s);
+  }, [pending, waitingSince.size, idleMs]);
+  const idleSeats = [...waitingSince].filter(([, t]) => now - t > idleMs).map(([s]) => s);
   const amHost = seat === "You";
   // Who may watch, read off the stream: game.created says, game.visibility changes it.
   const visibility = useMemo(() => {
@@ -86,7 +88,8 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
     }
     return v;
   }, [events]);
-  // My own decision has sat for a while: nudge the phone and the tab title.
+  // My own decision has sat for a while: nudge the phone and the tab title,
+  // before the others see me as idle (three quarters of the way there).
   const pendingRequestId = pending?.request_id;
   useEffect(() => {
     if (!pendingRequestId) {
@@ -100,9 +103,9 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
       } catch {
         /* not on this device */
       }
-    }, 45_000);
+    }, idleMs * 0.75);
     return () => window.clearTimeout(t);
-  }, [pendingRequestId]);
+  }, [pendingRequestId, idleMs]);
 
   useEffect(() => {
     logRef.current?.scrollTo(0, logRef.current.scrollHeight);
@@ -293,7 +296,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
               <span key={s} className="idle-seat">
                 {" "}· {seatLabel(s)} is taking a while
                 {amHost && (
-                  <button className="link" title="Answer their decision with the safe default (pass / no blocks) so the table moves on" onClick={() => void skipSeat(gameId, s).catch(() => {})}>
+                  <button className="link" data-skip-seat={s} title="Answer their decision with the safe default (pass / no blocks) so the table moves on" onClick={() => void skipSeat(gameId, s).catch(() => {})}>
                     Skip
                   </button>
                 )}

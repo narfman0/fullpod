@@ -52,6 +52,9 @@ class Services:
     report_webhook: str = ""
     # A dropped seat's decisions are auto-passed after this until it reconnects.
     disconnect_grace_s: float = 90.0
+    # A connected seat's unanswered decision is idle after this; the client
+    # shows the marker and the host's Skip (sent in the socket's hello).
+    idle_seat_s: float = 300.0
 
     @property
     def data_dir(self) -> Path:
