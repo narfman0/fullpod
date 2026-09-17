@@ -106,6 +106,45 @@ Where: `GameView.tsx` option panel + `Board.tsx` card marks (`onClick` →
 "Decisions" gets the rule. Check with the Playwright recipe (hover on
 desktop viewport; touch long-press via `page.touchscreen`/pointer events).
 
+## Docs: describe the system as it is; retire the rearch narrative and mage-bench
+
+Asked 2026-09-17 (user). The docs grew by accretion through the
+re-architecture: `rearch.md` is a 13-section investigation-plus-diary
+(options A/B/C, a spike, a module, a flip), and nine other docs still
+describe the previous engine (observer, bridges, warm pool, MCP, Xvfb)
+with a "since 2026-09-16" note pinned on top. A reader today should find
+one description of the engine that exists, with the history in one place.
+
+- **`docs/engine.md`** (new): the engine as built — one JVM, `SeatHost`
+  over a loopback socket, `SeatPlayer`/`DecisionRenderer`/`GameHost`, the
+  decision JSON, the record (`server_game_events.jsonl`), resume via the
+  feeder, undo, the pilot, the CI harness, the numbers (5 s boot, 0.9 GB,
+  0.1–0.4 s to first decision; Fly 20 s cold wake). Sections of
+  `rearch.md` §9–12 and `engine-fork.md` fold into it.
+- **`docs/rearch.md`** becomes the *decision record*: why (§1–2, the
+  measurements of the five-JVM stack), the options (§3–5), what was chosen
+  and what it bought (one table) — history, not a description of the
+  present. Drop the step-by-step diary and the interim "done" sections.
+- **Legacy references**: `game-runtime.md`, `save-resume.md`,
+  `multiplayer-pods.md`, `app-health.md`, `deploy-fly.md`, `board-ui.md`,
+  `server-layout.md`, `ai-opponents.md`, `phase0-metrics.md`,
+  `cost-and-usage.md`, `decks.md` — rewrite the parts that say bridge /
+  observer / warm pool / MCP / Xvfb / `xmage_launch` / mage-bench to say
+  what happens now, instead of the pinned notes; keep a one-line "before
+  2026-09-16 this was …" only where the history explains a design
+  decision. `bridge_protocol.py`'s docstring and `decision JSON … the
+  bridge published` phrasings in code comments: the JSON is ours now.
+- **mage-bench**: `engine/mage-bench/` stays gitignored and unread; the
+  `engine/configs/` server config it needed goes; the golden fixtures the
+  server tests replay (`tests/fixtures/*.jsonl`) keep working and get a
+  note on where they came from; `CLAUDE.md` drops the mage-bench bullet
+  once nothing cites it.
+- **`docs/README.md`** index and `README.md` architecture paragraph
+  re-read end to end for the current shape.
+
+Done when `grep -ri "mage-bench\|observer\|warm pool\|MCP" docs README.md CLAUDE.md`
+returns only history in `rearch.md` and `engine-fork.md`.
+
 ## Upstream: which of our engine changes could be PRs to magefree/mage
 
 Asked 2026-09-17 (user). The fork carries five engine commits plus
