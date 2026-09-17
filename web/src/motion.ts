@@ -93,8 +93,10 @@ export function playMoves(moves: Move[], before: Rects, after: Rects, imageFor: 
     } else {
       ghost.textContent = m.name;
     }
-    // Size like the destination when it's a card, else like the source.
-    const size = dst.width > 20 && dst.width < 260 ? dst : src;
+    // Size like the destination when it's a card, else like the source. A
+    // turned card's box is landscape; the ghost is always a portrait card.
+    const box = dst.width > 20 && dst.width < 260 ? dst : src;
+    const size = box.width > box.height ? { width: box.height, height: box.width } : box;
     Object.assign(ghost.style, {
       position: "fixed",
       left: "0px",
@@ -135,8 +137,10 @@ export function playAttacks(attackers: { id: string; defending?: string }[], roo
       dx = (vx / len) * 16;
       dy = (vy / len) * 16;
     }
+    // The `translate` property, not `transform`: it applies in screen space, so
+    // a tapped attacker (turned by `rotate`) still steps toward the defender.
     el.animate(
-      [{ transform: "translate(0,0)" }, { transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0,0)" }],
+      [{ translate: "0 0" }, { translate: `${dx}px ${dy}px` }, { translate: "0 0" }],
       { duration: MOVE_MS * 1.6, easing: EASE },
     );
   }

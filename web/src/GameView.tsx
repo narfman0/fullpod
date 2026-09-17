@@ -47,7 +47,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   // Stops: smart = Arena-style (mains, blocks, EOT, non-empty stack); full = every window.
   // Preferences live in the settings store (one sheet for all of them);
   // full control is also sent to the server, which asks at every window.
-  const { fullControl, cardScale, showLog } = useSettings();
+  const { fullControl, cardScale, showLog, tap } = useSettings();
   const motionOn = useMotionEnabled();
   const [showSettings, setShowSettings] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
@@ -184,7 +184,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   const { rootRef, lifeTicks } = useBoardMotion({ lastBoardEvent, board, motionOn, imageFor });
 
   return (
-    <div ref={rootRef} className={`game ${showLog ? "" : "log-hidden"}`} data-motion={motionOn ? "on" : "off"} style={{ "--card-scale": cardScale } as React.CSSProperties}>
+    <div ref={rootRef} className={`game ${showLog ? "" : "log-hidden"}`} data-motion={motionOn ? "on" : "off"} data-tap={tap} style={{ "--card-scale": cardScale } as React.CSSProperties}>
       <header>
         <h1>Full Pod</h1>
         {pausable && onPause && (

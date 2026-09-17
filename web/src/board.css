@@ -38,10 +38,13 @@
 .counts { color: var(--muted); font-size: 0.82rem; }
 .turn-badge { font-size: 0.7rem; color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 99px; padding: 0 8px; }
 .zone-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 6px 0 4px; }
-.card-row { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Rows centre, the way cards sit in the middle of a table (a wrapped row's
+   last line centres on its own) and turned cards keep their centre, as a card
+   turned in place does. The hand is not a .card-row: it scrolls, and
+   a centred scrolling row would put its first card out of reach. */
+.card-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
 .zone-empty { color: var(--line); }
-.bcard { position: relative; border-radius: 6px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform 0.12s, box-shadow 0.12s; }
-.bcard.tapped { transform: rotate(8deg); }
+.bcard { position: relative; border-radius: 6px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform 0.12s, rotate 0.12s, translate 0.12s, margin 0.12s, box-shadow 0.12s; }
 .bcard.sick .card-img { filter: saturate(0.75); }
 .pt { position: absolute; right: 2px; bottom: 2px; background: rgba(0,0,0,0.7); border-radius: 4px; padding: 0 4px; font-size: 0.72rem; }
 .ctr { position: absolute; left: 2px; top: 2px; background: var(--accent); color: #221c0c; border-radius: 99px; min-width: 18px; text-align: center; font-size: 0.7rem; font-weight: 700; padding: 0 4px; }
@@ -60,8 +63,9 @@
 /* Interaction states come from the pending decision's option refs (engine-enumerated), never from client rules. */
 .bcard.actionable { cursor: pointer; box-shadow: 0 0 0 2px var(--accent), 0 0 14px 2px rgba(210, 178, 94, 0.55); }
 .bcard.actionable:active { transform: scale(0.96); }
-.bcard.actionable.tapped:active { transform: rotate(8deg) scale(0.96); }
-.bcard.selected { box-shadow: 0 0 0 3px var(--good), 0 0 16px 3px rgba(124, 186, 141, 0.6); transform: translateY(-6px); }
+/* The lift is the `translate` property, not `transform`: it applies in screen
+   space, so a tapped card lifts up rather than sideways. */
+.bcard.selected { box-shadow: 0 0 0 3px var(--good), 0 0 16px 3px rgba(124, 186, 141, 0.6); translate: 0 -6px; }
 .bcard.attacking { box-shadow: 0 0 0 2px var(--bad); }
 .bcard.attacking.actionable { box-shadow: 0 0 0 2px var(--bad), 0 0 14px 2px rgba(217, 127, 114, 0.6); }
 .bcard.blocking { box-shadow: 0 0 0 3px var(--good); }
@@ -201,9 +205,8 @@
 .zone-sheet-body { overflow-y: auto; min-height: 0; padding: 2px; }
 
 .card-row-mini { gap: 3px; }
-.bcard-mini .card-small { width: 36px; height: 50px; border-radius: 3px; }
+.bcard-mini .card-small { border-radius: 3px; }
 .bcard-mini .card-fallback span { font-size: 0.45rem; }
-.bcard-mini.tapped { transform: rotate(10deg); }
 .bcard-mini .ctr { min-width: 14px; font-size: 0.6rem; }
 .bcard-mini .atk-badge, .bcard-mini .blk-badge { font-size: 0.65rem; padding: 0 2px; }
 .more-cards { align-self: center; color: var(--muted); font-size: 0.8rem; padding: 0 4px; }
@@ -221,7 +224,7 @@
 .hand-dock .zone-label { margin: 0 0 4px; }
 .hand-row { display: flex; gap: 8px; overflow-x: auto; overflow-y: visible; padding: 8px 2px 4px; scrollbar-width: thin; }
 .hand-row .bcard { flex: none; }
-.hand-row .bcard.selected { transform: translateY(-4px); }
+.hand-row .bcard.selected { translate: 0 -4px; }
 @media (max-width: 760px) {
   .table { padding: 10px; gap: 10px; }
   .ring { gap: 8px; }
@@ -231,9 +234,7 @@
   .seat-id { gap: 6px; }
   .seat-line .pname { font-size: 0.9rem; }
   .seat-head .counts { font-size: 0.72rem; }
-  .bcard-mini .card-small { width: 30px; height: 42px; }
   .hand-dock { padding: 4px 10px calc(6px + env(safe-area-inset-bottom)); }
-  .hand-row .card-small { width: 64px; height: 89px; }
   .my-board { padding: 8px 10px; }
   .zone-pile { width: 32px; height: 44px; }
   .my-board .zone-pile { width: 38px; height: 53px; }
@@ -275,27 +276,47 @@
   .ring-3 > .seat:nth-child(3) { grid-area: left; align-self: end; }
   .ring-3 > .seat:nth-child(1) { margin-top: 0; }
   .my-board { grid-area: mine; }
-  .hand-row .card-small { width: 56px; height: 78px; }
 }
 .game header .undo:disabled { opacity: 0.4; cursor: default; }
-/* Card size on the board: one variable, set from the header slider (default 2 on desktop, 1 on phones). */
+/* Card size on the board: every .bcard carries its face (--cw × --ch), the
+   image fills it, and a turned card's margins (below) are computed from it.
+   One scale variable, --card-scale, set on .game / .replay from the settings
+   sheet (default 2 on desktop, 1 on phones). The box is sized explicitly so
+   a flex row can't stretch it past the face. */
 .game { --card-scale: 1; }
-.game .bcard .card-normal { width: calc(104px * var(--card-scale)); height: calc(145px * var(--card-scale)); }
-.game .bcard .card-small { width: calc(68px * var(--card-scale)); height: calc(95px * var(--card-scale)); }
-.game .bcard-mini .card-small { width: calc(36px * var(--card-scale)); height: calc(50px * var(--card-scale)); }
-.game .hand-row .card-small { width: calc(68px * var(--card-scale)); height: calc(95px * var(--card-scale)); }
-.card-scale { display: inline-flex; align-items: center; gap: 4px; }
-.card-scale input[type="range"] { width: 90px; accent-color: var(--accent); }
+.bcard { --cw: calc(104px * var(--card-scale, 1)); --ch: calc(145px * var(--card-scale, 1)); width: var(--cw); height: var(--ch); }
+.bcard-small { --cw: calc(68px * var(--card-scale, 1)); --ch: calc(95px * var(--card-scale, 1)); }
+.bcard-mini { --cw: calc(36px * var(--card-scale, 1)); --ch: calc(50px * var(--card-scale, 1)); }
+.bcard > .card-img, .bcard > .card-fallback { width: var(--cw); height: var(--ch); }
 @media (max-width: 760px) {
-  .game .bcard .card-normal { width: calc(80px * var(--card-scale)); height: calc(112px * var(--card-scale)); }
-  .game .bcard .card-small { width: calc(58px * var(--card-scale)); height: calc(81px * var(--card-scale)); }
-  .game .bcard-mini .card-small { width: calc(30px * var(--card-scale)); height: calc(42px * var(--card-scale)); }
-  .game .hand-row .card-small { width: calc(64px * var(--card-scale)); height: calc(89px * var(--card-scale)); }
-  .card-scale input[type="range"] { width: 60px; }
+  .bcard { --cw: calc(80px * var(--card-scale, 1)); --ch: calc(112px * var(--card-scale, 1)); }
+  .bcard-small { --cw: calc(58px * var(--card-scale, 1)); --ch: calc(81px * var(--card-scale, 1)); }
+  .bcard-mini { --cw: calc(30px * var(--card-scale, 1)); --ch: calc(42px * var(--card-scale, 1)); }
+  .hand-row .bcard { --cw: calc(64px * var(--card-scale, 1)); --ch: calc(89px * var(--card-scale, 1)); }
 }
 @media (max-height: 520px) and (min-width: 640px) {
-  .game .hand-row .card-small { width: calc(56px * var(--card-scale)); height: calc(78px * var(--card-scale)); }
+  .hand-row .bcard { --cw: calc(56px * var(--card-scale, 1)); --ch: calc(78px * var(--card-scale, 1)); }
 }
+
+/* ---- Tapped cards (docs/board-ui.md "Settings") ----
+   How far a tapped card turns is one attribute, data-tap on .game / .replay:
+   "tilt" (8°, 10° for minis), "45", or "90" (the default — a quarter turn,
+   the real thing). The whole card turns, badges and glow with it, as on
+   paper; it is the `rotate` property, not `transform`, so the press and
+   lift transforms compose without a per-mode rule.
+   Layout: a turned card's box stays upright, so at 45° and 90° margins
+   grow the margin box to the turned card's bounding box — H×W at 90°, the
+   diagonal square at 45° — and a row of tapped lands is as short as on
+   paper, with nothing overlapping. Tilt leaves the box alone (the corners
+   overlap the neighbours a little) so a tapped row keeps its width on a
+   phone. */
+.bcard { --tap: 8deg; }
+.bcard-mini { --tap: 10deg; }
+[data-tap="45"] .bcard { --tap: 45deg; }
+[data-tap="90"] .bcard { --tap: 90deg; }
+.bcard.tapped { rotate: var(--tap); }
+[data-tap="90"] .bcard.tapped { margin: calc((var(--cw) - var(--ch)) / 2) calc((var(--ch) - var(--cw)) / 2); }
+[data-tap="45"] .bcard.tapped { margin: calc((var(--cw) + var(--ch)) * 0.3536 - var(--ch) / 2) calc((var(--cw) + var(--ch)) * 0.3536 - var(--cw) / 2); }
 /* ---- the stack (rendered in the game area while a decision is pending) ---- */
 .stack-panel { position: sticky; top: 4px; z-index: 6; align-self: flex-end; width: min(250px, 60%); height: 0; overflow: visible; display: flex; flex-direction: column; gap: 6px; }
 .stack-title { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-ink); background: var(--surface); border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; padding: 3px 8px; }

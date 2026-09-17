@@ -7,12 +7,17 @@ import { useSyncExternalStore } from "react";
  * change; written through `updateSettings()`.
  */
 export type MotionSetting = "system" | "on" | "off";
+/** How far a tapped card turns: a tilt (8°), 45°, or the paper quarter turn. */
+export type TapSetting = "tilt" | "45" | "90";
+export const TAP_SETTINGS: TapSetting[] = ["tilt", "45", "90"];
 
 export interface Settings {
   /** Board motion: System follows prefers-reduced-motion; Off is a real off. */
   motion: MotionSetting;
   /** Card size multiplier on the board and in hand (0.75–3). */
   cardScale: number;
+  /** How far a tapped card turns on the board. */
+  tap: TapSetting;
   /** Ask at every priority window (true) or only at the smart stops. */
   fullControl: boolean;
   /** Show the game log beside the table. */
@@ -27,6 +32,7 @@ function defaults(): Settings {
     motion: "system",
     // 2× on wide screens by default (the phone sizes were tuned for 390px).
     cardScale: typeof window !== "undefined" && window.matchMedia("(min-width: 761px)").matches ? 2 : 1,
+    tap: "90",
     fullControl: false,
     showLog: false,
   };
@@ -41,6 +47,7 @@ function load(): Settings {
       const s = { ...base, ...saved };
       s.cardScale = Math.min(3, Math.max(0.75, Number(s.cardScale) || base.cardScale));
       if (!["system", "on", "off"].includes(s.motion)) s.motion = "system";
+      if (!TAP_SETTINGS.includes(s.tap)) s.tap = base.tap;
       return s;
     }
     const legacy = localStorage.getItem(LEGACY_SCALE);

@@ -43,9 +43,18 @@ Table" back. Your own board focuses the same way. Decisions work in every
 view (glow/tap by card id; player targets on the seat head). Verified
 with 3 opponents at 1440 px.
 
-**Card scale**: `--card-scale` on `.game` (default 2 on ≥761 px, 1 on
-phones; slider 0.75–3 in the game header, remembered as
-`fullpod.cardScale`) scales hand, own board, focused board and ring minis.
+Every row of cards (`.card-row`: battlefield rows, ring minis, the zone
+sheet) centres its cards, the way cards sit in the middle of a table,
+and centres them vertically so a turned card keeps its centre; a wrapped
+row's last line centres on its own. The hand is the one row that doesn't:
+it scrolls, and a centred scrolling row would put its first card out of
+reach.
+
+**Card scale**: `--card-scale` on `.game` / `.replay` (default 2 on ≥761
+px, 1 on phones; the settings sheet's slider, 0.75–3). Every `.bcard`
+carries its face size as `--cw` / `--ch` (per size and breakpoint, times
+the scale); the image fills it and the turned-card margins are computed
+from it, so there is one place a card's size is decided.
 
 ## Interactive board
 
@@ -246,7 +255,9 @@ and the stack panel, and `data-seat` on seat headers (the fallback for
 hidden zones: library, an opponent's hand). `useBoardMotion` (`game/`)
 captures rects after every render (`useLayoutEffect`) so the previous
 render's rects are the "from". Attackers nudge toward the seat they attack when combat
-first appears (`playAttacks`, direction from the seat anchor). Life totals
+first appears (`playAttacks`, direction from the seat anchor; the nudge
+animates the `translate` property, which applies in screen space, so a
+tapped attacker turned by `rotate` still steps the right way). Life totals
 flash and float their delta (`lifeChanges`, `.life-tick`). Tap/untap
 transitions were already CSS and now animate because boards are
 continuous. The replay honours the same setting and plays a stop's moves
@@ -257,11 +268,30 @@ when stepping forward one stop (jumps don't animate).
 `settings.ts` is the one place preferences live (`fullpod.settings` in
 localStorage; the old `fullpod.cardScale` migrates once):
 motion (System / On / Off — System resolves `prefers-reduced-motion`),
-card size, full control, show log. `SettingsSheet` opens from the game
-header and the lobby account bar. `.game` / `.replay` carry
+card size, tapped cards, full control, show log. `SettingsSheet` opens
+from the game header and the lobby account bar. `.game` / `.replay` carry
 `data-motion="on|off"`, and one rule (`[data-motion="off"] *`) kills every
 animation and transition — a real off, not a slower on — replacing the
 per-rule reduced-motion media queries.
+
+**Tapped cards** (2026-09-17): how far a tapped card turns — Tilt (8°,
+10° for ring minis), 45°, or 90° (the default: a quarter turn, the real
+thing; owner decision). One attribute, `data-tap="tilt|45|90"` on `.game`
+/ `.replay`, and CSS keyed on it; the whole card turns, badges and glow
+with it, as on paper. The turn is the `rotate` property rather than
+`transform`, so the press (`scale`) and the selection lift (`translate`,
+screen-space, so a turned card lifts up rather than sideways) compose
+without a per-mode rule. Layout, the decision: a turned card's box stays
+upright, so at 45° and 90° the tapped card gets margins that grow its
+margin box to the turned card's bounding box — H×W at 90°, the diagonal
+square at 45° — from `--cw` / `--ch`; nothing overlaps, and a row of
+tapped lands is as short as on paper (a row can grow at 45°). Tilt leaves
+the box alone and lets the corners overlap the neighbours a little, which
+is why it exists: a tapped row keeps its width on a phone, where at 90°
+three tapped creatures wrap to two lines. Verified in the harness at 390
+and 1440 px, scale 1–3, ring, own board and focus view. Known limit: a
+tapped host with tucked attachments is shorter than they are, so the
+attachment peeks out below as well as above.
 
 ## Counters (2026-09-16)
 

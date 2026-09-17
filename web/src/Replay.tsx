@@ -93,7 +93,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   }, [stops, atSeq]);
   // Motion in the replay: the same setting as the game, and the same event
   // data — stepping forward one stop plays that board's moves; jumps don't.
-  const { cardScale } = useSettings();
+  const { cardScale, tap } = useSettings();
   const motionOn = useMotionEnabled();
   const rootRef = useRef<HTMLDivElement>(null);
   const rectsRef = useRef<Rects>(new Map());
@@ -255,7 +255,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   if (!stops.length) return <main className="lobby"><p className="muted">This game has no board snapshots to replay.</p><button onClick={onClose}>← Lobby</button></main>;
 
   return (
-    <div className="replay game-motion" ref={rootRef} data-motion={motionOn ? "on" : "off"} style={{ "--card-scale": cardScale } as React.CSSProperties}>
+    <div className="replay game-motion" ref={rootRef} data-motion={motionOn ? "on" : "off"} data-tap={tap} style={{ "--card-scale": cardScale } as React.CSSProperties}>
       <header className="topbar">
         <span className="brand">Replay</span>
         <button className="link" onClick={onClose}>← Lobby</button>

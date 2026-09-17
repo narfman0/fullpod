@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { updateSettings, useMotionEnabled, useSettings, type MotionSetting } from "./settings";
+import { updateSettings, useMotionEnabled, useSettings, type MotionSetting, type TapSetting } from "./settings";
 
 /**
  * The settings sheet: every preference in one place (they used to be scattered
@@ -16,6 +16,11 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
   }, [onClose]);
   const motionChoice = (v: MotionSetting, label: string, hint: string) => (
     <button key={v} type="button" className={`seg ${s.motion === v ? "on" : ""}`} title={hint} onClick={() => updateSettings({ motion: v })}>
+      {label}
+    </button>
+  );
+  const tapChoice = (v: TapSetting, label: string, hint: string) => (
+    <button key={v} type="button" className={`seg ${s.tap === v ? "on" : ""}`} title={hint} onClick={() => updateSettings({ tap: v })}>
       {label}
     </button>
   );
@@ -48,6 +53,18 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
             Card size <span className="muted">· ×{s.cardScale}</span>
           </label>
           <input id="set-card-scale" type="range" min={0.75} max={3} step={0.25} value={s.cardScale} onChange={(e) => updateSettings({ cardScale: Number(e.target.value) })} />
+        </div>
+
+        <div className="setting">
+          <div className="setting-label">
+            Tapped cards
+            <span className="muted"> · how far a tapped card turns</span>
+          </div>
+          <div className="segmented">
+            {tapChoice("tilt", "Tilt", "A slight tilt — tapped rows keep their width on a phone")}
+            {tapChoice("45", "45°", "Halfway")}
+            {tapChoice("90", "90°", "A quarter turn, like paper")}
+          </div>
         </div>
 
         <div className="setting">
