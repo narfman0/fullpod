@@ -206,10 +206,13 @@ precons, a library search answered wrongly then declined), `precon-pod`
 mana prompts). The JVM boots in 2 s; a feeder replay takes under a second
 and a seat replay 2–3 s per golden; the file runs in 20 s.
 
-What the scenario goldens found (`todo/followups-engine.md`): a game
-with a modal spell does not resume (the mode's id is new each run;
-`charms-duel` carries the known failure), an empty Fact or Fiction pile
-diverges a resume on whitespace, X is announced unbounded, and triggered
+What the scenario goldens found on their first run: a game with a modal
+spell did not resume (the mode's id is new each run, and the record held
+only that id) and an empty Fact or Fiction pile diverged a resume on a
+double space — both fixed the same day in `pin/2026-09-17h`, the mode's
+answer now recorded by position and text and replayed by content like an
+ability's, which `charms-duel` proves on every run. Still open in
+`todo/followups-engine.md`: X is announced unbounded, and triggered
 abilities get their ids in the order of the moment (the compare ignores
 ability ids and indexes for that reason). Without a built engine the engine tests skip (CI never builds one);
 `make goldens` requires it — run it on every pin bump, next to `make

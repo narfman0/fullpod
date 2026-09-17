@@ -34,19 +34,10 @@
     stepper runs to two billion and a pilot's quick answers
     (`options_for`: min, mid, max) are 0, a billion and two billion. Bound
     it by the mana the seat can pay, or at least by the untapped sources.
-  - **A game with a modal spell does not resume** (`charms-duel`, marked
-    `known_failures.resume`): the recorder writes a `CHOOSE_MODE` answer as
-    a bare short id (`{"id": "p66", "type": "uuid"}`, no name), the mode's
-    id is new each run, and the feeder stops with "recorded choice p66
-    (null) does not exist in this game". Record the mode's index and
-    description and resolve it the way abilities are resolved (text, then
-    index) — the same fix as the 2026-09-16 ability one, one query type
-    further.
-  - The log line of an empty Fact or Fiction pile is normalised
-    differently by the recorder and the feeder ("Pile 1, going to HAND:
-    (none)" vs "…HAND:  (none)", two spaces), so a resume through it
-    diverges. Collapse runs of whitespace on both sides
-    (`ReplayScript.normalizeLog`).
+  - (Fixed 2026-09-17, `pin/2026-09-17h`: a modal spell's choice is
+    recorded by position and text and replayed by content, and the log
+    normaliser collapses whitespace — a game with a charm in it resumes
+    again, and an empty Fact or Fiction pile no longer diverges one.)
   - Triggered abilities get their short ids when first rendered, in the
     order the engine lists the triggers — and a `PICK_ABILITY` response's
     `ability_index` follows that order, so two identical Soul Warden

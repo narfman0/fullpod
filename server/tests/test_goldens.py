@@ -93,6 +93,20 @@ def test_compare_records_reports_the_first_differing_event():
     assert '-    "name": "Bear"' in why and '+    "name": "Unknown"' in why
     short = goldens.compare_records(golden, golden[:2])
     assert short and short.startswith("the replay stopped short: 2 events, the golden has 3")
+    # A mode's short id is handed out at response time; its position and text are the answer.
+    mode = {
+        "seq": 9,
+        "type": "decision",
+        "query_type": "CHOOSE_MODE",
+        "response": {"type": "uuid", "id": "p66", "mode_index": 0, "name": "1. Boros Charm deals 4 damage"},
+    }
+    renumbered = {**mode, "response": {**mode["response"], "id": "p62"}}
+    assert goldens.compare_records([mode], [renumbered]) is None
+    other_mode = {
+        **mode,
+        "response": {**mode["response"], "mode_index": 1, "name": "2. Permanents gain indestructible"},
+    }
+    assert goldens.compare_records([mode], [other_mode]) is not None
     # Targets come from a hash set: their order is not a difference.
     two = {**golden[1], "choices": {"targets": [{"id": "p2", "name": "Bear"}, {"id": "p3", "name": "Elf"}]}}
     swapped = {**golden[1], "choices": {"targets": [{"id": "p3", "name": "Elf"}, {"id": "p2", "name": "Bear"}]}}

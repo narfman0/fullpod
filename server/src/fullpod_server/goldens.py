@@ -215,7 +215,9 @@ def canon(value):
             # A triggered ability's short id (and its index among the triggers
             # offered) is handed out when it is first rendered, in the order the
             # engine happened to list the triggers; it names nothing a card does.
-            if v.get("target_type") == "ability" or key == "stack" or "ability_index" in v:
+            # A mode's short id is handed out at response time and its UUID is
+            # new every game; the record carries its position and text instead.
+            if v.get("target_type") == "ability" or key == "stack" or "ability_index" in v or "mode_index" in v:
                 drop |= {"id", "ability_index"}
             return {k: walk(x, k) for k, x in v.items() if k not in drop}
         if isinstance(v, list):

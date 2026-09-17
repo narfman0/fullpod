@@ -30,8 +30,5 @@
  "attacks": 0,
  "blocks": 0,
  "recorded_on": "621aacc6fa061da80e4abcb0c9a160a55f9d881e",
- "note": "modes and X, in the person's view (mana sources offered at priority): Blaze announces X for the lands it has and targets the opponent, Boros Charm asks for a mode then a target",
- "known_failures": {
-  "resume": "a CHOOSE_MODE answer is recorded as a bare short id that is new each run, so the feeder diverges at the Boros Charm mode (todo/followups-engine.md)"
- }
+ "note": "modes and X, in the person's view (mana sources offered at priority): Blaze announces X for the lands it has and targets the opponent, Boros Charm asks for a mode then a target"
 }
