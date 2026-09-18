@@ -498,10 +498,17 @@ next priority window ends it. A source the prompt lists twice (Crystal
 Vein: tap, or tap and sacrifice) is two buttons labelled by ability, not
 a tappable card — a tap couldn't say which. Space pays with the picks,
 Esc clears them (then cancels). Pool mana (`pool_mana` choices) stays a
-button. The engine side is pinned by `AutoPayGameTest`
+button, one per floating colour that could still pay something: a colour
+an explicit pip names, and — while a generic or twobrid ({2/W}) pip is
+still owed — every other colour in the pool too (pin 2026-09-18a; report a9bddc7747 had {B}
+and {G} floating against {1}{B} and saw only "Black", so the green could
+not be spent and the prompt read as demanding another tap). Spending the
+float is the person's choice, never forced: the tap-a-source options sit
+beside the buttons. The engine side is pinned by `AutoPayGameTest`
 "aPromptAnsweredWithASourceComesBackForTheRest" (pin 2026-09-17n): the
 second prompt asks for what is left and offers the untapped sources
-under the same ids, and stops asking once the rest is forced.
+under the same ids, and stops asking once the rest is forced; and
+"poolManaOffersEveryFloatingColourNotJustTheExplicitPip".
 
 ## Two-way questions keep their labels (2026-09-16)
 
