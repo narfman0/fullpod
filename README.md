@@ -1,5 +1,10 @@
 # Full Pod
 
+[![CI](https://github.com/narfman0/fullpod/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/narfman0/fullpod/actions/workflows/ci.yml)
+[![Deploy dev](https://github.com/narfman0/fullpod/actions/workflows/deploy-dev.yml/badge.svg?branch=deploy%2Fdev)](https://github.com/narfman0/fullpod/actions/workflows/deploy-dev.yml)
+[![Engine pin](https://github.com/narfman0/fullpod/actions/workflows/engine-pin.yml/badge.svg)](https://github.com/narfman0/fullpod/actions/workflows/engine-pin.yml)
+[![Engine build (fork)](https://github.com/narfman0/mage/actions/workflows/seat.yml/badge.svg?branch=fullpod)](https://github.com/narfman0/mage/actions/workflows/seat.yml)
+
 Import your 100-card singleton deck and play a rules-enforced game in the
 browser against 1–3 opponents that actually pilot their decks — LLM pilots,
 the engine's built-in AI, or other people at the same table.
