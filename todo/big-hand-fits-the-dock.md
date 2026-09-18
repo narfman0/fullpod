@@ -43,12 +43,33 @@ landscape phone the row overflows at five.
    a CSS calc on `--n` and `--cw` — prefer the CSS-only form if the
    calc works, so there is no JS layout pass). Overlap starts only when
    needed; a seven-card hand looks exactly as it does today. The lifted
-   card is the hovered, focused (keyboard) or `selected` one; on touch,
-   the first tap on an overlapped card lifts it and the second acts,
-   the same first-tap-reveals rule the seat tiles use, so a covered
-   card can't be cast blind. `.hand-row .bcard.selected` keeps its
-   raise. The glow/actionable rings must survive being overlapped —
-   check the ring on the covered side isn't clipped by the neighbour.
+   card is the hovered, focused (keyboard) or `selected` one.
+   `.hand-row .bcard.selected` keeps its raise. The glow/actionable
+   rings must survive being overlapped — check the ring on the covered
+   side isn't clipped by the neighbour.
+
+   **On touch** there is no hover, and a phone never peeks ("One
+   control per button"), so the lift is a gesture of its own, and the
+   tap meaning is decided per *hand state*, never per card, so it's
+   never ambiguous which it is:
+   - Hand fits (no overlap): exactly today — tap acts, hold reads.
+   - Hand overlapped: a **scrub** lifts. Touch the fan and slide
+     sideways; whichever card is under the finger raises (the others
+     stay put), and on release it stays raised. The whole strip is the
+     target, not the 26 px sliver, and the row no longer scrolls
+     horizontally, so the drag is free — `useLongPress` already cancels
+     tap and hold past 10 px of movement, so a scrub fires neither. A
+     tap on a covered card lifts it too (same as a zero-length scrub).
+     A tap on the *lifted* card acts; hold on it reads; a tap anywhere
+     else in the dock drops it. A covered card can't be cast blind.
+   - Floor: with the 24 px sliver, 568 wide holds ~22 cards before the
+     fan gives up and the row scrolls again (the current behaviour, as
+     the fallback, never the default). 12 cards at 568 × 320 is a
+     ~45 px step — a fine touch target; 20 is ~26 px, which is why the
+     scrub exists.
+   Keyboard: ←/→ move the lift along the fan when the dock has focus;
+   Enter acts. Check it doesn't collide with the arrow-peek table
+   (`docs/board-ui.md` "Keys").
 2. Piles in hand for identical cards, reusing `PileView` with the same
    live/idle tap rule, so a hand of lands is one pile. Only if it drops
    in cleanly; otherwise its own file.
