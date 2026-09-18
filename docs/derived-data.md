@@ -66,7 +66,7 @@ date, to pin or roll back if a bad one lands.
 
 Two producers, one consumer:
 
-- `.github/workflows/oracle.yml` — weekly (Mondays) and on demand, pushes
+- `.github/workflows/oracle.yml` — weekly (Mondays 11:17 UTC, after Scryfall's ~09:00 UTC regeneration) and on demand, pushes
   with the repo's `GITHUB_TOKEN`. A Scryfall 429 fails *this* run and nothing
   else: a red badge, and `latest` stays at the last good snapshot.
 - `make oracle-push` — the same Dockerfile and tags from a laptop, after a

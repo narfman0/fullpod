@@ -14,7 +14,7 @@ name: Oracle
 
 on:
   schedule:
-    - cron: "17 6 * * 1"  # Mondays 06:17 UTC; Scryfall regenerates the bulk ~09:00 UTC daily
+    - cron: "17 11 * * 1"  # Mondays 11:17 UTC — after Scryfall regenerates the bulk (~09:00 UTC daily), so the snapshot is that morning's, not yesterday's
   workflow_dispatch:
 
 permissions:
