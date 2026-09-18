@@ -672,6 +672,7 @@ class Review(TypedDict):
     version: int
     game_id: str
     seat: str
+    by: str | None  # the account that paid for it
     model: str
     created: float
     seconds: float
@@ -682,6 +683,17 @@ class Review(TypedDict):
     patterns: list[str]
     deck_notes: str
     cached: bool
+
+
+class MyReview(TypedDict):
+    """One review an account paid for, with the game's row while its logs exist."""
+
+    review: Review
+    game: GameSummary | None
+
+
+class MyReviews(TypedDict):
+    reviews: list[MyReview]
 
 
 class Spectate(TypedDict):

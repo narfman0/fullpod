@@ -7,15 +7,16 @@ import type { Review } from "./types";
  * cached review if there is one, else an offer to ask for it — one Sonnet
  * call, a few cents, charged to you. "Show me" on a turn entry opens the
  * replay at that moment. */
-export function ReviewSheet({ gameId, seat, onClose, onJump }: { gameId: string; seat: string; onClose: () => void; onJump?: (seq: number) => void }) {
-  const [review, setReview] = useState<Review | null | undefined>(undefined); // undefined = loading
+export function ReviewSheet({ gameId, seat, initial, onClose, onJump }: { gameId: string; seat: string; /** Already in hand (the account page): no fetch, no offer. */ initial?: Review; onClose: () => void; onJump?: (seq: number) => void }) {
+  const [review, setReview] = useState<Review | null | undefined>(initial); // undefined = loading
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    if (initial) return;
     setReview(undefined);
     setError(null);
     getReview(gameId, seat).then(setReview).catch((e) => { setReview(null); setError(friendly(e)); });
-  }, [gameId, seat]);
+  }, [gameId, seat, initial]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);

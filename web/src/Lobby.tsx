@@ -610,7 +610,7 @@ export function Lobby({
         </div>
       )}
       {showSettings && <SettingsSheet onClose={() => setShowSettings(false)} />}
-      {showAccount && <AccountSheet me={me} onClose={() => setShowAccount(false)} />}
+      {showAccount && <AccountSheet me={me} onClose={() => setShowAccount(false)} onReplay={onReplay} />}
       <footer className="lobby-foot muted">
         Card data and images from{" "}
         <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. Full Pod is unofficial fan content and is not

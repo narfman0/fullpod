@@ -72,6 +72,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | route | |
 |---|---|
 | `GET /api/games/{id}/review?seat=` | the cached after-action report for a seat (default: yours), or `404` — never generates |
+| `GET /api/me/reviews` | `{reviews: [{review: Review, game: GameSummary \| null}]}` — every review you paid for, newest first; `game` is `null` once its logs are deleted, the review stays |
 | `POST /api/games/{id}/review` | `{seat?, force?}` → `Review` (summary, turns with `seq`, patterns, deck_notes; model, usd, cached): the cached one, or one Sonnet call charged to you. `409` while the game runs, `403` for anyone who didn't sit at it or a free plan, `402` past a budget, `400` for a non-human seat; `force` is the owner's |
 
 ## Spectate (`spectate.md`)

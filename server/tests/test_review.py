@@ -10,6 +10,7 @@ from starlette.testclient import TestClient
 
 from fullpod_server import llm, review
 from fullpod_server.auth import UserStore
+from fullpod_server.storage import open_store
 
 REVIEW = {
     "summary": "You lost on turn 6 to a wide board you could have wiped.",
@@ -167,46 +168,64 @@ def test_transcript_shows_own_hand_never_anothers():
     assert "[could:" not in review.build_transcript(ev, "You", with_options=False)
 
 
+def _store(tmp_path):
+    return open_store(f"sqlite:///{tmp_path / 'r.sqlite3'}")
+
+
 def test_review_game_calls_the_review_tier_and_caches(tmp_path):
     ev = _events({"You": "alice"})
     fake = FakeProvider([REVIEW])
-    doc = review.review_game(tmp_path, ev, "You", provider=fake, user="alice")
+    store = _store(tmp_path)
+    doc = review.review_game("g1", ev, "You", provider=fake, user="alice", store=store)
     assert fake.calls[0]["tier"] == "review" and fake.calls[0]["tool"] is review.TOOL
     assert fake.calls[0]["user"].startswith("# Players")
-    assert doc["cached"] is False and doc["model"] == "fake-review" and doc["seat"] == "You"
+    assert doc["cached"] is False and doc["model"] == "fake-review" and doc["seat"] == "You" and doc["by"] == "alice"
     assert doc["summary"].startswith("You lost")
     assert doc["turns"][0]["seq"] == 12 and doc["turns"][1]["seq"] is None  # an unknown seq is dropped, the entry kept
     assert doc["patterns"] == ["You never attacked with open mana."]  # blanks dropped
-    assert (tmp_path / "review-You.fake-review.json").exists()
-    again = review.review_game(tmp_path, ev, "You", provider=fake)
+    assert store.get("reviews", "g1:You:fake-review")["by"] == "alice"
+    again = review.review_game("g1", ev, "You", provider=fake, store=store)
     assert again["cached"] is True and len(fake.calls) == 1
-    assert review.cached_review(tmp_path, "P2", "fake-review") is None
+    assert review.cached_review("g1", "P2", "fake-review", store) is None
+    assert [r["game_id"] for r in review.reviews_by("alice", store)] == ["g1"]
+    assert review.reviews_by("bob", store) == []
 
 
 def test_review_cache_is_per_model(tmp_path):
     """Switching the provider reviews the game again beside the first review,
     never over it — that pair is the bake-off (docs/game-review.md)."""
     ev = _events({"You": "alice"})
+    store = _store(tmp_path)
     first = FakeProvider([REVIEW])
-    review.review_game(tmp_path, ev, "You", provider=first)
+    review.review_game("g1", ev, "You", provider=first, user="alice", store=store)
     other = FakeProvider([REVIEW])
     other.defaults = {**other.defaults, "review": "deepseek/deepseek-v4-flash"}
-    doc = review.review_game(tmp_path, ev, "You", provider=other)
+    doc = review.review_game("g1", ev, "You", provider=other, user="alice", store=store)
     assert doc["cached"] is False and len(other.calls) == 1
-    assert sorted(p.name for p in tmp_path.glob("review-*.json")) == [
-        "review-You.deepseek-deepseek-v4-flash.json",
-        "review-You.fake-review.json",
-    ]
-    assert review.review_game(tmp_path, ev, "You", provider=first)["cached"] is True
-    assert review.review_game(tmp_path, ev, "You", provider=other)["cached"] is True
+    assert sorted(r["model"] for r in store.list("reviews")) == ["deepseek/deepseek-v4-flash", "fake-review"]
+    assert review.review_game("g1", ev, "You", provider=first, store=store)["cached"] is True
+    assert review.review_game("g1", ev, "You", provider=other, store=store)["cached"] is True
     assert len(first.calls) == len(other.calls) == 1
+    assert len(review.reviews_by("alice", store)) == 2  # both are alice's — the pair the bake-off reads
 
 
-def test_review_written_before_the_model_key_still_counts(tmp_path):
+def test_reviews_written_to_game_dirs_are_imported_once(tmp_path):
+    """Reviews lived in the game dir for a day; a box with those files gets
+    them into the store at boot, files kept, and a second boot does nothing."""
+    games = tmp_path / "games"
+    (games / "g1").mkdir(parents=True)
     legacy = {"version": review.REVIEW_VERSION, "model": "claude-sonnet-5", "seat": "You", "summary": "old"}
-    (tmp_path / "review-You.json").write_text(json.dumps(legacy))
-    assert review.cached_review(tmp_path, "You", "claude-sonnet-5")["summary"] == "old"
-    assert review.cached_review(tmp_path, "You", "deepseek/deepseek-v4-flash") is None
+    (games / "g1" / "review-You.json").write_text(json.dumps(legacy))
+    (games / "g1" / "review-You.deepseek-deepseek-v4-flash.json").write_text(
+        json.dumps({**legacy, "model": "deepseek/deepseek-v4-flash", "summary": "cheap"})
+    )
+    store = _store(tmp_path)
+    assert review.import_legacy_reviews(games, store) == 2
+    assert review.cached_review("g1", "You", "claude-sonnet-5", store)["summary"] == "old"
+    assert review.cached_review("g1", "You", "deepseek/deepseek-v4-flash", store)["summary"] == "cheap"
+    assert review.cached_review("g1", "You", "claude-haiku-4-5", store) is None
+    assert review.import_legacy_reviews(games, store) == 0
+    assert (games / "g1" / "review-You.json").exists()
 
 
 @pytest.fixture
@@ -256,6 +275,19 @@ def test_review_route_gates_and_caches(app_env):
         # force is the owner's: alice's is ignored (still cached)
         assert c.post("/api/games/g1/review", json={"force": True}).json()["cached"] is True
         assert len(fake.calls) == 1
+
+        # the account keeps it: listed with the game's row, and still listed
+        # (game: None) after the game's logs are deleted
+        mine = c.get("/api/me/reviews").json()["reviews"]
+        assert [m["review"]["game_id"] for m in mine] == ["g1"] and mine[0]["game"]["game_id"] == "g1"
+        assert mine[0]["review"]["by"] == alice
+        sign_in(c, "bob@example.com")
+        assert c.get("/api/me/reviews").json()["reviews"] == []  # bob didn't pay for it
+        sign_in(c, "alice@example.com")
+        assert c.delete("/api/games/g1/history").json() == {"deleted": True}
+        mine = c.get("/api/me/reviews").json()["reviews"]
+        assert mine[0]["game"] is None and mine[0]["review"]["summary"].startswith("You lost")
+        assert c.get("/api/games/g1/review").status_code == 404  # the game's own route needs the game
 
         # a running game: 409
         sign_in(c)

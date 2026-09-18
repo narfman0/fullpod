@@ -4,10 +4,12 @@ from the record — the log lines, the reviewed seat's questions and answers
 (their hand is in those), every seat's answers, and one board line per turn
 — never the boards themselves. The rubric is fixed: a summary always,
 turn-by-turn entries only where a choice changed the game, patterns across
-the game, deck notes only when the deck was the problem. Cached under the
-game dir as `review-<seat>.<model>.json`, scoped by REVIEW_VERSION — keyed
-by model so switching the provider reviews again beside the first, never
-over it (the bake-off in docs/game-review.md reads the pair).
+the game, deck notes only when the deck was the problem. Someone paid for
+it, so it is kept in the document store (`reviews/<game_id>:<seat>:<model>`,
+stamped with the account that asked) — not in the game directory, which
+the player may delete — and listed on their account. Keyed by model so
+switching the provider reviews again beside the first, never over it (the
+bake-off in docs/game-review.md reads the pair). Scoped by REVIEW_VERSION.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from pathlib import Path
 from fullpod_server import llm
 from fullpod_server.history import TURN_RE
 from fullpod_server.llm import Tool
+from fullpod_server.storage import DocumentStore, default_store
 
 REVIEW_VERSION = 1
 
@@ -108,8 +111,11 @@ def model_slug(model: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", model).strip("-")
 
 
-def review_path(game_dir: Path, seat: str, model: str) -> Path:
-    return game_dir / f"review-{seat}.{model_slug(model)}.json"
+REVIEW_COLLECTION = "reviews"
+
+
+def review_id(game_id: str, seat: str, model: str) -> str:
+    return f"{game_id}:{seat}:{model_slug(model)}"
 
 
 def _trim(text: str, n: int) -> str:
@@ -230,20 +236,42 @@ def gameplan_for(events: list[dict], seat: str) -> str | None:
     return None
 
 
-def cached_review(game_dir: Path, seat: str, model: str) -> dict | None:
-    """The review on disk for this seat by this model, if it is this version's.
-    A review from before the cache was keyed by model (`review-<seat>.json`)
-    counts when it was written by this model."""
-    for path in (review_path(game_dir, seat, model), game_dir / f"review-{seat}.json"):
-        if not path.exists():
-            continue
+def cached_review(game_id: str, seat: str, model: str, store: DocumentStore | None = None) -> dict | None:
+    """The stored review of this seat by this model, if it is this version's."""
+    data = (store or default_store()).get(REVIEW_COLLECTION, review_id(game_id, seat, model))
+    if data is None or data.get("version") != REVIEW_VERSION:
+        return None
+    return {**data, "cached": True}
+
+
+def reviews_by(user_id: str, store: DocumentStore | None = None) -> list[dict]:
+    """Every review this account paid for, newest first — what stays with
+    the account whatever happens to the game's logs."""
+    rows = [r for r in (store or default_store()).list(REVIEW_COLLECTION) if r.get("by") == user_id]
+    rows.sort(key=lambda r: -float(r.get("created") or 0))
+    return [{**r, "cached": True} for r in rows]
+
+
+def import_legacy_reviews(data_dir: Path, store: DocumentStore | None = None) -> int:
+    """One-time import of `review-<seat>[.<model>].json` files from the game
+    dirs (where reviews lived for a day) into the store; files are kept.
+    An imported review has no `by` (the ledger knows who paid) so it opens
+    from its game, not from an account page."""
+    store = store or default_store()
+    if not data_dir.exists() or store.count(REVIEW_COLLECTION):
+        return 0
+    n = 0
+    for path in sorted(data_dir.glob("*/review-*.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except ValueError:
             continue
-        if data.get("version") == REVIEW_VERSION and (path.name.count(".") > 1 or data.get("model") == model):
-            return {**data, "cached": True}
-    return None
+        seat, model = data.get("seat"), data.get("model")
+        if not (data.get("version") and seat and model):
+            continue
+        store.put(REVIEW_COLLECTION, review_id(path.parent.name, seat, model), {**data, "game_id": path.parent.name})
+        n += 1
+    return n
 
 
 def _turns_from(data: dict, events: list[dict]) -> list[dict]:
@@ -270,7 +298,7 @@ def _turns_from(data: dict, events: list[dict]) -> list[dict]:
 
 
 def review_game(
-    game_dir: Path,
+    game_id: str,
     events: list[dict],
     seat: str,
     *,
@@ -278,27 +306,29 @@ def review_game(
     provider: llm.Provider | None = None,
     user: str | None = None,
     force: bool = False,
+    store: DocumentStore | None = None,
 ) -> dict:
-    """The cached review for `seat` by the provider's review model, or a fresh
+    """The stored review of `seat` by the provider's review model, or a fresh
     one: one `review`-tier call, recorded in the ledger as `kind: review`
-    against the game and the account that asked. Returns the review document
-    (`cached` says which)."""
+    against the game and the account that asked (`by` on the document —
+    it's theirs). Returns the review document (`cached` says which)."""
+    store = store or default_store()
     p = provider or llm.require()
     model = p.model("review")
-    path = review_path(game_dir, seat, model)
-    if not force and (data := cached_review(game_dir, seat, model)) is not None:
+    if not force and (data := cached_review(game_id, seat, model, store)) is not None:
         return data
     transcript = transcript_for(events, seat, gameplan)
     t0 = time.monotonic()
     completion = p.complete("review", SYSTEM_PROMPT, transcript, tool=TOOL, max_tokens=3000, timeout=240)
     from fullpod_server.usage import ledger
 
-    row = ledger().record_completion("review", completion, game_id=game_dir.name, seat=seat, user=user)
+    row = ledger().record_completion("review", completion, game_id=game_id, seat=seat, user=user)
     data = completion.tool_input or {}
     doc = {
         "version": REVIEW_VERSION,
-        "game_id": game_dir.name,
+        "game_id": game_id,
         "seat": seat,
+        "by": user,
         "model": completion.model,
         "created": time.time(),
         "seconds": round(time.monotonic() - t0, 1),
@@ -309,5 +339,5 @@ def review_game(
         "patterns": [str(x).strip() for x in (data.get("patterns") or []) if str(x).strip()][:MAX_PATTERNS],
         "deck_notes": str(data.get("deck_notes") or "").strip(),
     }
-    path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    store.put(REVIEW_COLLECTION, review_id(game_id, seat, model), doc)
     return {**doc, "cached": False}

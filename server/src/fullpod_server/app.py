@@ -31,6 +31,7 @@ from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
 from fullpod_server.preprocess import provenance
 from fullpod_server.printings import PrintingsCache
+from fullpod_server.review import import_legacy_reviews
 from fullpod_server.routes import (
     admin,
     auth,
@@ -151,6 +152,7 @@ def _import_legacy(svc: Services) -> None:
         "decks": svc.decks.import_legacy_files(),
         "ai_decks": svc.ai_decks.import_legacy_files(),
         "gameplans": import_legacy_plans(),
+        "reviews": import_legacy_reviews(DATA_DIR),
         "usage": ledger().import_legacy_file(),
     }
     if any(n.values()):

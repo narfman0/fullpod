@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, PersonGames, Precon, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, MyReview, PersonGames, Precon, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -262,6 +262,11 @@ export async function getReview(gameId: string, seat?: string): Promise<Review |
 
 export async function requestReview(gameId: string, seat?: string): Promise<Review> {
   return post(`/api/games/${gameId}/review`, seat ? { seat } : {});
+}
+
+/** Every review you paid for, newest first — kept with the account whatever happens to the game's logs. */
+export async function myReviews(): Promise<MyReview[]> {
+  return (await get<{ reviews: MyReview[] }>("/api/me/reviews")).reviews;
 }
 
 /** The Spectate tab: public games running now, and the public ones that finished recently. */
