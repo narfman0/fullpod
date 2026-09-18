@@ -3,17 +3,17 @@
 {"seq":2,"type":"turn_change","turn":1,"active_player":null}
 {"seq":3,"type":"phase_change","turn":1,"phase":null,"step":null,"active_player":null}
 {"seq":4,"type":"game_action","message":"P2's library is shuffled"}
-{"seq":5,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p202","name":"Unknown"},{"id":"p201","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p201"}}
+{"seq":5,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p201","name":"Unknown"},{"id":"p202","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p201"}}
 {"seq":6,"type":"game_action","message":"P1 chooses that they take the first turn"}
 {"seq":7,"type":"decision","query_type":"ASK","player":"P1","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":8,"type":"decision","query_type":"ASK","player":"P2","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":9,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p70","name":"Blossoming Sands"}}
-{"seq":10,"type":"game_action","message":"P1 puts Blossoming Sands [737] from hand onto the Battlefield"}
+{"seq":10,"type":"game_action","message":"P1 puts Blossoming Sands [997] from hand onto the Battlefield"}
 {"seq":11,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":12,"type":"game_action","message":"P1 - Ability triggers: Blossoming Sands [737] - When Blossoming Sands [737] enters, you gain 1 life."}
+{"seq":12,"type":"game_action","message":"P1 - Ability triggers: Blossoming Sands [997] - When Blossoming Sands [997] enters, you gain 1 life."}
 {"seq":13,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":14,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":15,"type":"game_action","message":"P1 gains 1 life (source: Blossoming Sands [737])"}
+{"seq":15,"type":"game_action","message":"P1 gains 1 life (source: Blossoming Sands [997])"}
 {"seq":16,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":17,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":18,"type":"game_action","message":"P1 skip attack"}
@@ -23,7 +23,7 @@
 {"seq":22,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":23,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":24,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p177","name":"Evolving Wilds"}}
-{"seq":25,"type":"game_action","message":"P2 puts Evolving Wilds [a41] from hand onto the Battlefield"}
+{"seq":25,"type":"game_action","message":"P2 puts Evolving Wilds [7b8] from hand onto the Battlefield"}
 {"seq":26,"type":"turn_change","turn":2,"active_player":"P2"}
 {"seq":27,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":28,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -35,7 +35,7 @@
 {"seq":34,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":35,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":36,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p65","name":"Forest"}}
-{"seq":37,"type":"game_action","message":"P1 puts Forest [902] from hand onto the Battlefield"}
+{"seq":37,"type":"game_action","message":"P1 puts Forest [c9d] from hand onto the Battlefield"}
 {"seq":38,"type":"turn_change","turn":3,"active_player":"P1"}
 {"seq":39,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":40,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -47,7 +47,7 @@
 {"seq":46,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":47,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":48,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p197","name":"Forest"}}
-{"seq":49,"type":"game_action","message":"P2 puts Forest [824] from hand onto the Battlefield"}
+{"seq":49,"type":"game_action","message":"P2 puts Forest [6b5] from hand onto the Battlefield"}
 {"seq":50,"type":"turn_change","turn":4,"active_player":"P2"}
 {"seq":51,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":52,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -59,13 +59,13 @@
 {"seq":58,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":59,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":60,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p99","name":"Forge of Heroes"}}
-{"seq":61,"type":"game_action","message":"P1 puts Forge of Heroes [2f6] from hand onto the Battlefield"}
+{"seq":61,"type":"game_action","message":"P1 puts Forge of Heroes [acd] from hand onto the Battlefield"}
 {"seq":62,"type":"turn_change","turn":5,"active_player":"P1"}
 {"seq":63,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":64,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p92","name":"Myth Unbound"}}
-{"seq":65,"type":"game_action","message":"P1 casts Myth Unbound [6bf] from hand"}
+{"seq":65,"type":"game_action","message":"P1 casts Myth Unbound [718] from hand"}
 {"seq":66,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":67,"type":"game_action","message":"P1 puts Myth Unbound [6bf] from stack onto the Battlefield"}
+{"seq":67,"type":"game_action","message":"P1 puts Myth Unbound [718] from stack onto the Battlefield"}
 {"seq":68,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":69,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":70,"type":"game_action","message":"P1 skip attack"}
@@ -75,7 +75,7 @@
 {"seq":74,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":75,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":76,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p157","name":"Wooded Ridgeline"}}
-{"seq":77,"type":"game_action","message":"P2 puts Wooded Ridgeline [834] from hand onto the Battlefield"}
+{"seq":77,"type":"game_action","message":"P2 puts Wooded Ridgeline [920] from hand onto the Battlefield"}
 {"seq":78,"type":"turn_change","turn":6,"active_player":"P2"}
 {"seq":79,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":80,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -87,13 +87,13 @@
 {"seq":86,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":87,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":88,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p56","name":"Island"}}
-{"seq":89,"type":"game_action","message":"P1 puts Island [b0a] from hand onto the Battlefield"}
+{"seq":89,"type":"game_action","message":"P1 puts Island [d8b] from hand onto the Battlefield"}
 {"seq":90,"type":"turn_change","turn":7,"active_player":"P1"}
 {"seq":91,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":92,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p100","name":"Estrid, the Masked"}}
-{"seq":93,"type":"game_action","message":"P1 casts Estrid, the Masked [d0e] from command"}
+{"seq":93,"type":"game_action","message":"P1 casts Estrid, the Masked [098] from command"}
 {"seq":94,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":95,"type":"game_action","message":"P1 puts Estrid, the Masked [d0e] from stack onto the Battlefield"}
+{"seq":95,"type":"game_action","message":"P1 puts Estrid, the Masked [098] from stack onto the Battlefield"}
 {"seq":96,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":97,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":98,"type":"game_action","message":"P1 skip attack"}
@@ -103,11 +103,11 @@
 {"seq":102,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":103,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":104,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p156","name":"Arcane Signet"}}
-{"seq":105,"type":"game_action","message":"P2 casts Arcane Signet [28b] from hand"}
+{"seq":105,"type":"game_action","message":"P2 casts Arcane Signet [cf2] from hand"}
 {"seq":106,"type":"turn_change","turn":8,"active_player":"P2"}
 {"seq":107,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":108,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":109,"type":"game_action","message":"P2 puts Arcane Signet [28b] from stack onto the Battlefield"}
+{"seq":109,"type":"game_action","message":"P2 puts Arcane Signet [cf2] from stack onto the Battlefield"}
 {"seq":110,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":111,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":112,"type":"game_action","message":"P2 skip attack"}
@@ -117,7 +117,7 @@
 {"seq":116,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":117,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":118,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p73","name":"Krosan Verge"}}
-{"seq":119,"type":"game_action","message":"P1 puts Krosan Verge [554] from hand onto the Battlefield"}
+{"seq":119,"type":"game_action","message":"P1 puts Krosan Verge [ed4] from hand onto the Battlefield"}
 {"seq":120,"type":"turn_change","turn":9,"active_player":"P1"}
 {"seq":121,"type":"phase_change","turn":9,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":122,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -129,14 +129,14 @@
 {"seq":128,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":129,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":130,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p134","name":"Sheltered Thicket"}}
-{"seq":131,"type":"decision","query_type":"CHOOSE_ABILITY","player":"P2","message":"Choose spell or ability to play Sheltered Thicket [236]","choices":{"abilities":[{"index":0,"description":"Play Sheltered Thicket"},{"index":1,"description":"Cycling {2} <i>({2}, Discard this card: Draw a card.)</i>"}]},"response":{"type":"uuid","id":"p207","ability_index":0,"name":"Play Sheltered Thicket"}}
-{"seq":132,"type":"game_action","message":"P2 puts Sheltered Thicket [236] from hand onto the Battlefield"}
+{"seq":131,"type":"decision","query_type":"CHOOSE_ABILITY","player":"P2","message":"Choose spell or ability to play Sheltered Thicket [3ab]","choices":{"abilities":[{"index":0,"description":"Play Sheltered Thicket"},{"index":1,"description":"Cycling {2} <i>({2}, Discard this card: Draw a card.)</i>"}]},"response":{"type":"uuid","id":"p207","ability_index":0,"name":"Play Sheltered Thicket"}}
+{"seq":132,"type":"game_action","message":"P2 puts Sheltered Thicket [3ab] from hand onto the Battlefield"}
 {"seq":133,"type":"turn_change","turn":10,"active_player":"P2"}
 {"seq":134,"type":"phase_change","turn":10,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":135,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p200","name":"Bello, Bard of the Brambles"}}
-{"seq":136,"type":"game_action","message":"P2 casts Bello, Bard of the Brambles [333] from command"}
+{"seq":136,"type":"game_action","message":"P2 casts Bello, Bard of the Brambles [473] from command"}
 {"seq":137,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":138,"type":"game_action","message":"P2 puts Bello, Bard of the Brambles [333] from stack onto the Battlefield"}
+{"seq":138,"type":"game_action","message":"P2 puts Bello, Bard of the Brambles [473] from stack onto the Battlefield"}
 {"seq":139,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":140,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":141,"type":"game_action","message":"P2 skip attack"}

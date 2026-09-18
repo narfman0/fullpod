@@ -65,12 +65,12 @@ object). What both have is the rules **hints**
 
 | Field | Ours (`Views`, `DecisionRenderer.situation`) | Verdict |
 |---|---|---|
-| `players`, `myHand`, `canPlayObjects` (`PlayableObjectStats`) | the `board` array; hand cards flagged `playable`; playables become `priority` choices with `action` cast/land/activate/mana, the commander's `from: "command"` | same. Playables from the top of a library (Courser, Bolas's Citadel) fall into the "not in any view" branch and are labelled `activate` — fixed by carrying `topCard`, `todo/revealed-and-looked-at-cards.md` |
+| `players`, `myHand`, `canPlayObjects` (`PlayableObjectStats`) | the `board` array; hand cards flagged `playable`; playables become `priority` choices with `action` cast/land/activate/mana, the commander's `from: "command"`, a public library top's `from: "library"` (`pin/2026-09-18l`) | same |
 | `stack` (with `targets`, `paid`, controller) | `stack` items: id, name, source card, ability text, owner, targets | same; `paid` is nothing to us |
 | `combat` (`CombatGroupView`) | `combat` groups: attackers, blockers, blocked, defender name | same (`defenderId` → name) |
 | `phase`, `step`, `turn`, `activePlayerName`, `priorityPlayerName` | the `context` string ("T7 Precombat Main/… (You) YOUR_MAIN"); who is waited on is derived from the decision stream (`waitingOn`) | different by design: everything hangs off the event stream (`AGENTS.md`) |
 | `exiles` (named exile piles: "Exiled with Grafdigger's Cage") | one flat `exile` per owner | dropped; `board-ui.md` known gap, stays until it matters |
-| `revealed`, `lookedAt`, `companion` | — | missing — `todo/revealed-and-looked-at-cards.md` |
+| `revealed`, `lookedAt`, `companion` | `revealed` / `looked_at` piles on every board (`pin/2026-09-18l`, `board-ui.md` "Revealed and looked-at cards") | same; `companion` waits for companions at the table |
 | `opponentHands` (players you control: Mindslaver), `watchedHands` (permission to see a hand) | — | missing; ours redacts by seat (`api.md`), and controlling another player is out of scope |
 | `myHelperEmblems` (storm count, day/night, rad — fake sources for hints) | — | dropped; their hints ride on the rules of the cards that care |
 | `special` (a special action is available: Channel's life-for-mana, Quenchable Fire's pay, and every convoke/delve during payment) | a `special` choice on the priority window or the mana prompt, answered `special` (`pin/2026-09-18g`) | same |
@@ -84,7 +84,7 @@ object). What both have is the rules **hints**
 | `name`, `life`, `libraryCount`, `handCount`, `isActive`, `manaPool`, `counters` (poison, energy, experience) | all on the player entry | same |
 | `battlefield`, `graveyard`, `exile` | same, sorted by name (graveyard order is lost — `board-ui.md`) | same |
 | `commandList` (`CommanderView`, `EmblemView`, `DungeonView`, `PlaneView`) | `commanders` only, from the game (cast count, tax, damage dealt) | dropped: emblems, dungeons, planes — `todo/command-zone-emblems-and-dungeons.md` |
-| `topCard` (library top revealed: Courser of Kruphix) | — | missing — `todo/revealed-and-looked-at-cards.md` |
+| `topCard` (library top revealed: Courser of Kruphix) | `top_card` on the player (`pin/2026-09-18l`) | same |
 | `attachments` (auras and curses on the *player*) | `attached_to_player` on the curse (`pin/2026-09-18k`) | same |
 | `monarch`, `initiative`, `designationNames` (city's blessing) | `monarch`, `initiative`, `designations` on the player (`pin/2026-09-18i`) | same (`board-ui.md` "The seat tile's table state") |
 | `landsPlayed`, `landsPerTurn` | `land_drops {used, per_turn}` on every player, every window (`pin/2026-09-18i`) | same |

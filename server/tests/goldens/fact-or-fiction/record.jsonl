@@ -10,7 +10,7 @@
 {"seq":9,"type":"game_action","message":"P1 skips Draw step"}
 {"seq":10,"type":"phase_change","turn":1,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":11,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p1","name":"Island"}}
-{"seq":12,"type":"game_action","message":"P1 puts Island [91c] from hand onto the Battlefield"}
+{"seq":12,"type":"game_action","message":"P1 puts Island [2e2] from hand onto the Battlefield"}
 {"seq":13,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":14,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":15,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -21,7 +21,7 @@
 {"seq":20,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":21,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":22,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p27","name":"Mountain"}}
-{"seq":23,"type":"game_action","message":"P2 puts Mountain [421] from hand onto the Battlefield"}
+{"seq":23,"type":"game_action","message":"P2 puts Mountain [933] from hand onto the Battlefield"}
 {"seq":24,"type":"turn_change","turn":2,"active_player":"P2"}
 {"seq":25,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":26,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -33,7 +33,7 @@
 {"seq":32,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":33,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":34,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p3","name":"Island"}}
-{"seq":35,"type":"game_action","message":"P1 puts Island [95b] from hand onto the Battlefield"}
+{"seq":35,"type":"game_action","message":"P1 puts Island [6e6] from hand onto the Battlefield"}
 {"seq":36,"type":"turn_change","turn":3,"active_player":"P1"}
 {"seq":37,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":38,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -45,7 +45,7 @@
 {"seq":44,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":45,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":46,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p29","name":"Mountain"}}
-{"seq":47,"type":"game_action","message":"P2 puts Mountain [cc5] from hand onto the Battlefield"}
+{"seq":47,"type":"game_action","message":"P2 puts Mountain [324] from hand onto the Battlefield"}
 {"seq":48,"type":"turn_change","turn":4,"active_player":"P2"}
 {"seq":49,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":50,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -57,7 +57,7 @@
 {"seq":56,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":57,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":58,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p4","name":"Island"}}
-{"seq":59,"type":"game_action","message":"P1 puts Island [b69] from hand onto the Battlefield"}
+{"seq":59,"type":"game_action","message":"P1 puts Island [4cd] from hand onto the Battlefield"}
 {"seq":60,"type":"turn_change","turn":5,"active_player":"P1"}
 {"seq":61,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":62,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -69,7 +69,7 @@
 {"seq":68,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":69,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":70,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p30","name":"Mountain"}}
-{"seq":71,"type":"game_action","message":"P2 puts Mountain [ccd] from hand onto the Battlefield"}
+{"seq":71,"type":"game_action","message":"P2 puts Mountain [bc6] from hand onto the Battlefield"}
 {"seq":72,"type":"turn_change","turn":6,"active_player":"P2"}
 {"seq":73,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":74,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -81,24 +81,24 @@
 {"seq":80,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":81,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":82,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p6","name":"Island"}}
-{"seq":83,"type":"game_action","message":"P1 puts Island [db5] from hand onto the Battlefield"}
+{"seq":83,"type":"game_action","message":"P1 puts Island [f0d] from hand onto the Battlefield"}
 {"seq":84,"type":"turn_change","turn":7,"active_player":"P1"}
 {"seq":85,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":86,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p21","name":"Fact or Fiction"}}
-{"seq":87,"type":"game_action","message":"P1 casts Fact or Fiction [e3b] from hand"}
+{"seq":87,"type":"game_action","message":"P1 casts Fact or Fiction [9db] from hand"}
 {"seq":88,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":89,"type":"game_action","message":"P1 reveals Island, Island, Fact or Fiction, Fact or Fiction, Fact or Fiction (source: Fact or Fiction [e3b])"}
+{"seq":89,"type":"game_action","message":"P1 reveals Island, Island, Fact or Fiction, Fact or Fiction, Fact or Fiction (source: Fact or Fiction [9db])"}
 {"seq":90,"type":"decision","query_type":"PICK_TARGET","player":"P2","message":"Select cards to put in the first pile (selected 0 of 5)","choices":{"required":false},"response":{"type":"uuid","id":"p19","name":"Fact or Fiction"}}
 {"seq":91,"type":"decision","query_type":"PICK_TARGET","player":"P2","message":"Select cards to put in the first pile (selected 1 of 5)","choices":{"required":false},"response":{"type":"boolean","value":false}}
 {"seq":92,"type":"decision","query_type":"CHOOSE_PILE","player":"P1","message":"Choose a pile to put into hand.","choices":{"pile1":[{"name":"Fact or Fiction"}],"pile2":[{"name":"Island"},{"name":"Island"},{"name":"Fact or Fiction"},{"name":"Fact or Fiction"}]},"response":{"type":"boolean","value":true}}
 {"seq":93,"type":"game_action","message":"Pile 1, going to HAND: Fact or Fiction"}
 {"seq":94,"type":"game_action","message":"P1 puts a card from library into their hand"}
 {"seq":95,"type":"game_action","message":"Pile 2, going to GRAVEYARD: Island, Island, Fact or Fiction, Fact or Fiction"}
-{"seq":96,"type":"game_action","message":"P1 puts Island [344] from library into their graveyard (source: Fact or Fiction [e3b])"}
-{"seq":97,"type":"game_action","message":"P1 puts Island [c8e] from library into their graveyard (source: Fact or Fiction [e3b])"}
-{"seq":98,"type":"game_action","message":"P1 puts Fact or Fiction [41a] from library into their graveyard (source: Fact or Fiction [e3b])"}
-{"seq":99,"type":"game_action","message":"P1 puts Fact or Fiction [9d0] from library into their graveyard (source: Fact or Fiction [e3b])"}
-{"seq":100,"type":"game_action","message":"P1 puts Fact or Fiction [e3b] from stack into their graveyard"}
+{"seq":96,"type":"game_action","message":"P1 puts Island [7b9] from library into their graveyard (source: Fact or Fiction [9db])"}
+{"seq":97,"type":"game_action","message":"P1 puts Island [06d] from library into their graveyard (source: Fact or Fiction [9db])"}
+{"seq":98,"type":"game_action","message":"P1 puts Fact or Fiction [eb9] from library into their graveyard (source: Fact or Fiction [9db])"}
+{"seq":99,"type":"game_action","message":"P1 puts Fact or Fiction [057] from library into their graveyard (source: Fact or Fiction [9db])"}
+{"seq":100,"type":"game_action","message":"P1 puts Fact or Fiction [9db] from stack into their graveyard"}
 {"seq":101,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":102,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":103,"type":"game_action","message":"P1 skip attack"}
@@ -108,7 +108,7 @@
 {"seq":107,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":108,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":109,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p31","name":"Mountain"}}
-{"seq":110,"type":"game_action","message":"P2 puts Mountain [d40] from hand onto the Battlefield"}
+{"seq":110,"type":"game_action","message":"P2 puts Mountain [bc7] from hand onto the Battlefield"}
 {"seq":111,"type":"turn_change","turn":8,"active_player":"P2"}
 {"seq":112,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":113,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}

@@ -129,6 +129,20 @@ async def test_emit_board_gates_on_content_not_game_seq(tmp_path):
     boards = [e for e in stream.snapshot(0) if e.type == "board.state"]
     assert [e.data["board"][0]["battlefield"][0]["tapped"] for e in boards] == [False, True]
     assert all(e.seat == "You" for e in boards)
+    # A revealed pile appearing with the same board is a change too, and rides along.
+    from fullpod_server.seat_loop import board_data
+
+    result = {
+        "board": tapped,
+        "game_seq": 6,
+        "revealed": [{"name": "Worldly Tutor", "cards": [{"id": "p9", "name": "Bear"}]}],
+    }
+    assert board_data(result) == {"board": tapped, "game_seq": 6, "revealed": result["revealed"]}
+    await emit_board(game, h, board_data(result))
+    await emit_board(game, h, board_data(result))
+    boards = [e for e in stream.snapshot(0) if e.type == "board.state"]
+    assert len(boards) == 3 and boards[-1].data["revealed"][0]["name"] == "Worldly Tutor"
+    assert "looked_at" not in boards[-1].data
 
 
 async def test_turn_one_line_waits_for_the_starting_player(tmp_path):
