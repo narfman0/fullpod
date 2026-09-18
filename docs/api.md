@@ -21,9 +21,10 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 | `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
 | `POST /api/auth/logout` | clears the cookie |
 | `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
-| `GET /api/me` | `{user_id, name, role: owner\|friend, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, has_password, history_visibility, token_art, mats}` |
+| `GET /api/me` | `{user_id, name, role: owner\|friend, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, has_password, history_visibility, report_emails, token_art, mats}` |
 | `POST /api/me` | `{name}` → `{name}` |
 | `POST /api/me/history-visibility` | `{visibility: public\|private}` → `{history_visibility}` — whether your history is listed to others (`share-replays.md`) |
+| `POST /api/me/report-emails` | `{enabled}` → `{report_emails}` — whether closing one of your problem reports emails you what was done (`app-health.md` "Reporter loop"); on by default |
 | `POST /api/me/mats` | `{default?: {style, art}, by_commander?: {name: {style, art}}, share?}` → `{mats}` — your playmats, the whole record (`board-ui.md` "Playmats") |
 
 On the box that runs the server, `client.local_owner_cookie()` mints the

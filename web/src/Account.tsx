@@ -22,6 +22,7 @@ export const STATE_WORDS: Record<ReportState, string> = {
 export function AccountSheet({ me, onClose }: { me: Me | null; onClose: () => void }) {
   const [mine, setMine] = useState<ProblemReport[] | null>(null);
   const [history, setHistory] = useState<Visibility>(me?.history_visibility ?? "public");
+  const [emails, setEmails] = useState<boolean>(me?.report_emails ?? true);
   const [toks, setToks] = useState<AccessToken[] | null>(null);
   const [fresh, setFresh] = useState<{ id: string; token: string } | null>(null);
   const [label, setLabel] = useState("");
@@ -87,6 +88,20 @@ export function AccountSheet({ me, onClose }: { me: Me | null; onClose: () => vo
         <MatSettings initial={me?.mats} onError={(e) => setError(String(e))} />
 
         <h3>Your reports</h3>
+        <p className="muted">
+          {emails
+            ? "When one is closed you get an email saying what was done. It is listed here either way."
+            : "No emails: what was done about each one is listed here."}
+        </p>
+        <div className="sheet-actions">
+          <button
+            onClick={() => {
+              reports.setEmails(!emails).then(setEmails).catch((e) => setError(String(e)));
+            }}
+          >
+            {emails ? "Stop emailing me about my reports" : "Email me when a report is closed"}
+          </button>
+        </div>
         {mine === null ? (
           <p className="muted">Loading…</p>
         ) : mine.length === 0 ? (

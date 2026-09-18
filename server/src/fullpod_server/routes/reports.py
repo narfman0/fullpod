@@ -22,12 +22,13 @@ router = APIRouter(prefix="/api/reports")
 
 
 async def _after_state_change(svc: Services, rec: dict, request: Request) -> None:
-    """Tell the reporter (on_dev / fixed) and the webhook; never fail the request."""
+    """Tell the reporter (closed, unless they turned the emails off) and the
+    webhook; never fail the request."""
     msg = rp.reporter_message(rec, public_url(request))
     if msg is not None:
         user = svc.users.get(str(rec.get("user_id") or ""))
         email = (user or {}).get("email")
-        if email:
+        if email and rp.report_emails(user):
             try:
                 await asyncio.to_thread(svc.links.sender.notify, email, *msg)
             except Exception:

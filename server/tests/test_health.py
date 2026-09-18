@@ -461,7 +461,9 @@ def test_report_lifecycle(tmp_path):
     assert rp.queue(tmp_path, "closed")[0]["id"] == rid and rp.queue(tmp_path, "new") == []
     subject, body = rp.reporter_message(rp.load_report(tmp_path, rid), "https://h")
     assert subject.startswith("Full Pod: your report is closed") and "fixed the refMap collapse" in body
+    assert "turns them off" in body and "https://h" in body  # the email says how to stop these
     assert rp.reporter_message(rp.set_state(tmp_path, rid, "new", by="owner"), "https://h") is None
+    assert rp.report_emails(None) and rp.report_emails({}) and not rp.report_emails({"report_emails": False})
     # The first lifecycle's states read as today's three.
     assert rp.set_state(tmp_path, rid, "triaged", by="c")["state"] == "new"
     assert rp.set_state(tmp_path, rid, "on_dev", by="c")["state"] == "in_progress"
@@ -570,6 +572,18 @@ def test_report_queue_api(tmp_path, monkeypatch):
         assert client.get("/api/reports/mine").json()["reports"] == []
         r = client.post(f"/api/reports/{rid}/verify", json={"worked": False, "note": "no it isn't"})
         assert r.status_code == 200 and r.json()["state"] == "new"
+        # The reporter turns the closing email off: the next close is silent,
+        # the notes still reach the Account sheet, and /api/me says so.
+        assert client.get("/api/me").json()["report_emails"] is True
+        assert client.post("/api/me/report-emails", json={"enabled": False}).json() == {"report_emails": False}
+        assert client.get("/api/me").json()["report_emails"] is False
+        consumer.post(f"/api/reports/{rid}/notes", json={"text": "second try"})
+        assert consumer.patch(f"/api/reports/{rid}", json={"state": "closed"}).json()["state"] == "closed"
+        assert [n["text"] for n in client.get(f"/api/reports/{rid}").json()["notes"]][-1] == "second try"
+        client.cookies.clear()
+        sign_in(client)
+        notices = client.get("/api/admin/health").json()["notices"]
+        assert not any("second try" in n["text"] for n in notices)
         client.cookies.clear()
         sign_in(client, "stranger@example.com")
         assert client.get(f"/api/reports/{rid}").status_code == 404

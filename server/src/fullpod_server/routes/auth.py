@@ -14,8 +14,18 @@ from fullpod_server.auth import PASSWORD_MIN, SESSION_COOKIE, SESSION_DAYS, chec
 from fullpod_server.deps import Ident, Svc, identity_or_none, llm_allowed, public_url, set_cookie
 from fullpod_server.features import llm_enabled
 from fullpod_server.mats import normalize_prefs
-from fullpod_server.models import EmailIn, MatsSet, PasswordIn, PasswordSignIn, Rename, TokenArtSet, TokenCreate
+from fullpod_server.models import (
+    EmailIn,
+    FlagSet,
+    MatsSet,
+    PasswordIn,
+    PasswordSignIn,
+    Rename,
+    TokenArtSet,
+    TokenCreate,
+)
 from fullpod_server.oplog import log_event
+from fullpod_server.reports import report_emails
 from fullpod_server.social import history_visibility
 from fullpod_server.usage import ledger
 
@@ -45,9 +55,19 @@ async def me(request: Request, svc: Svc) -> S.Me:
         "llm_allowed": llm_allowed(ident),
         "has_password": bool(user.get("password")),
         "history_visibility": history_visibility(user),
+        "report_emails": report_emails(user),
         "token_art": user.get("token_art") or {},
         "mats": normalize_prefs(user.get("mats")),
     }
+
+
+@router.post("/api/me/report-emails")
+async def set_my_report_emails(body: FlagSet, ident: Ident, svc: Svc) -> S.ReportEmails:
+    """Whether closing one of your problem reports emails you what was done
+    (`docs/app-health.md` "Reporter loop"). On by default; the Account sheet
+    lists the notes either way."""
+    user = svc.users.set_report_emails(ident.user_id, body.enabled)
+    return {"report_emails": report_emails(user)}
 
 
 @router.post("/api/me")
