@@ -5,6 +5,7 @@ uvicorn like test_client.py; reports are ideas (no game) filed as the owner."""
 from __future__ import annotations
 
 import json
+import subprocess
 
 import httpx
 import pytest
@@ -33,9 +34,28 @@ def test_templates(tmp_path):
         c.done_note("abc1234", "Keep answers the mulligan.", "https://fullpod-dev.fly.dev")
         == "Done on main in abc1234: Keep answers the mulligan. Reaches fullpod-dev.fly.dev with the next deploy."
     )
-    assert c.deployed({"version": {"sha": "abc1234def"}}, "abc1234")
-    assert not c.deployed({"version": {"sha": "abc1234def"}}, "ffff")
-    assert not c.deployed({"version": {"sha": "abc1234def"}}, "")
+    assert c.deployed({"version": {"sha": "abc1234def"}}, "abc1234", repo=tmp_path)  # the fix commit itself
+    assert not c.deployed({"version": {"sha": "abc1234def"}}, "ffff", repo=tmp_path)  # not a repo: no answer
+    assert not c.deployed({"version": {"sha": "abc1234def"}}, "", repo=tmp_path)
+    # The box runs the promotion's HEAD; the fix is an ancestor of it (a
+    # short sha is fine), a later commit is not.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def g(*a: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(msg: str) -> str:
+        g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", msg)
+        return g("rev-parse", "HEAD")
+
+    g("init", "-q")
+    fix = commit("fix")
+    head = commit("changelog: promotion")
+    later = commit("later")
+    assert c.deployed({"version": {"sha": head}}, fix[:7], repo=repo)
+    assert not c.deployed({"version": {"sha": head}}, later, repo=repo)
+    assert not c.deployed({"version": {"sha": "0" * 40}}, fix, repo=repo)  # a box commit this checkout never saw
     row = c.report_row({"id": "r1", "state": "new", "category": "ui", "reporter": "friend", "note": "one\ntwo"})
     assert row == 'r1  new         ui       friend       "one"'
 

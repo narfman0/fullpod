@@ -250,8 +250,11 @@ tested in `tests/test_client_reports.py`:
   `fixed-on-main`, note `Done on main in <sha>: <what>. Reaches <host>
   with the next deploy.`
 - `close <id> [--what "…"] [--verified]` — closed (the reporter's email
-  carries every note). Refused while a recorded sha is not on the box
-  (`/api/status.version.sha` must start with it) unless `--verified`
+  carries every note). Refused while a recorded sha is not on the box —
+  the box reports the promotion's HEAD, so the fix must be that commit
+  or an ancestor of it, which the checkout the CLI runs from answers
+  (`git merge-base --is-ancestor`, fetching once if it has not seen the
+  box's commit; no checkout = no answer = refused) — unless `--verified`
   (the reporter confirmed); with no sha recorded — nothing was done —
   `--what` is required, so the reporter always reads why.
 - `note <id> "…"` — a free note.
