@@ -793,6 +793,27 @@ function SeatHeader({
             <ManaText text={pool} />
           </span>
         )}
+        {p.monarch && (
+          <span className="pctr pctr-neutral" title="The monarch: draws a card at end step; combat damage from a creature takes the crown">
+            👑 monarch
+          </span>
+        )}
+        {p.initiative && (
+          <span className="pctr pctr-neutral" title="Has the initiative: ventures into the Undercity at upkeep; combat damage from a creature takes it">
+            🗡 initiative
+          </span>
+        )}
+        {(p.designations ?? []).map((d) => (
+          <span key={d} className="pctr pctr-neutral" title={`Designation: ${d}`}>
+            ✦ {d}
+          </span>
+        ))}
+        {p.is_active && p.land_drops && p.land_drops.per_turn > 1 && (
+          <span className="pctr" title={`Land drops this turn: ${p.land_drops.used} of ${p.land_drops.per_turn}`}>
+            ⌂ {p.land_drops.used}/{p.land_drops.per_turn}
+          </span>
+        )}
+        {p.out && <span className="turn-badge out-badge">out</span>}
         {p.is_active && <span className="turn-badge">turn</span>}
         {targetable && <span className="turn-badge target-badge">tap to target</span>}
       </div>

@@ -123,6 +123,19 @@ def render_situation(result: dict, label_of: dict[str, str] | None = None) -> st
         pool = p.get("mana_pool")
         if isinstance(pool, dict) and pool:
             head += "; floating " + " ".join(f"{v}{k}" for k, v in pool.items())
+        # Table state (docs/board-ui.md "The seat tile"): the crown and the
+        # initiative are worth attacking for; a seat that is out is no threat.
+        if p.get("monarch"):
+            head += "; the monarch"
+        if p.get("initiative"):
+            head += "; has the initiative"
+        if p.get("designations"):
+            head += "; " + ", ".join(str(d) for d in p["designations"])
+        if p.get("out"):
+            head += "; OUT of the game"
+        drops = p.get("land_drops")
+        if p.get("is_you") and isinstance(drops, dict) and p.get("is_active"):
+            head += f"; land drops {drops.get('used')} of {drops.get('per_turn')}"
         out.append(head)
         if p.get("is_you") and p.get("hand"):
             out.append("  Hand: " + "; ".join(_card_line(c, with_rules=True) for c in p["hand"]))

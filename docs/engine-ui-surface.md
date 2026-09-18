@@ -86,9 +86,9 @@ object). What both have is the rules **hints**
 | `commandList` (`CommanderView`, `EmblemView`, `DungeonView`, `PlaneView`) | `commanders` only, from the game (cast count, tax, damage dealt) | dropped: emblems, dungeons, planes — `todo/command-zone-emblems-and-dungeons.md` |
 | `topCard` (library top revealed: Courser of Kruphix) | — | missing — `todo/revealed-and-looked-at-cards.md` |
 | `attachments` (auras and curses on the *player*) | the curse sits on its controller's battlefield with no `attached_to` | dropped — `todo/permanent-state-the-board-drops.md` |
-| `monarch`, `initiative`, `designationNames` (city's blessing) | — | missing — `todo/seat-tile-monarch-initiative.md` |
-| `landsPlayed`, `landsPerTurn` | `land_drops_used`, only in your own main phase | dropped: the per-turn allowance (Azusa) — same todo |
-| `hasLeft` | — (`seat.out` covers our humans; an AI seat that lost keeps its tile) | dropped — same todo |
+| `monarch`, `initiative`, `designationNames` (city's blessing) | `monarch`, `initiative`, `designations` on the player (`pin/2026-09-18i`) | same (`board-ui.md` "The seat tile's table state") |
+| `landsPlayed`, `landsPerTurn` | `land_drops {used, per_turn}` on every player, every window (`pin/2026-09-18i`) | same |
+| `hasLeft` | `out` (left, or lost — read from the game's player) (`pin/2026-09-18i`) | same |
 | `hasPriority`, `timerActive`, `priorityTime*`, `bufferTimeLeft` | derived / none | different by design |
 | `passedTurn` … `passedAllTurns` (which F-key skip each player holds) | your own hold is the action bar's label; nobody else's shows | different by design: holds are server-side (`board-ui.md` Hold Pass) |
 | `sideboard`, `helperCards`, `wins`, `winsNeeded`, `userData`, `statesSavedSize` | — | n/a: no sideboarding, single games, no Swing undo bookmark |
