@@ -100,6 +100,10 @@
 .pile-collapse { align-self: center; color: var(--muted); font-size: 0.9rem; padding: 0 6px; border: 1px dashed var(--line); border-radius: 99px; background: none; }
 .pile-collapse:hover { color: var(--accent-ink); border-color: var(--accent); }
 .pctr-pool { color: var(--accent-ink); border-color: var(--accent); }
+/* Damage marked on a creature this turn (docs/board-ui.md "Permanent state"): a red pip by the P/T. */
+.bcard .dmg { position: absolute; right: 2px; bottom: 18px; font-size: 0.72rem; font-weight: 700; color: #fff; background: var(--bad); border-radius: 6px; padding: 0 4px; }
+/* Phased out: on the board but not in the game until its controller's next untap. */
+.bcard.phased { opacity: 0.35; filter: grayscale(0.8); }
 /* A seat that has lost or left: the tile stays (its board is still the table's), greyed and labelled. */
 .seat-head:has(.out-badge) .pname, .seat-head:has(.out-badge) .life { opacity: 0.5; }
 .out-badge { background: var(--muted); color: var(--bg); }

@@ -92,7 +92,12 @@ export function CardDetail({ card, info, lookups, board, tokenArt }: DetailProps
         {card.attachments && card.attachments.length > 0 && (
           <div className="sheet-granted">Attached: {card.attachments.map(nameOf).join(", ")}</div>
         )}
-        {card.attached_to && <div className="sheet-granted">Attached to {nameOf(card.attached_to)}</div>}
+        {card.attached_to && <div className="sheet-granted">Attached to {nameOf(card.attached_to)}{card.controller ? ` — ${card.controller}'s` : ""}</div>}
+        {card.attached_to_player && <div className="sheet-granted">Attached to {card.attached_to_player}</div>}
+        {card.damage !== undefined && card.damage > 0 && <div className="sheet-granted">Damage marked this turn: {card.damage}</div>}
+        {card.phased_out && <div className="sheet-granted">Phased out — absent until its controller's next untap step</div>}
+        {card.x !== undefined && <div className="sheet-granted">Cast with X = {card.x}</div>}
+        {card.face_down_kind && <div className="sheet-granted">Face down ({card.face_down_kind})</div>}
         <div className="sheet-rules">
           {rules.length > 0 && (
             <div className="rules-src muted">

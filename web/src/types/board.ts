@@ -38,6 +38,19 @@ export interface BoardCard {
   attached_to?: string;
   /** Ids of equipment/auras attached to this permanent. */
   attachments?: string[];
+  /** On an attachment: its controller's name when it isn't the host's (an
+   *  opponent's Pacifism on your creature sits in your host group). */
+  controller?: string;
+  /** A curse: the player it is attached to, by name. */
+  attached_to_player?: string;
+  /** Damage marked this turn (engine ≥ pin/2026-09-18j). */
+  damage?: number;
+  /** Phased out: looks absent, does nothing, comes back at its controller's untap. */
+  phased_out?: boolean;
+  /** The X announced for a permanent cast with one. */
+  x?: number;
+  /** Which face-down rule: morph, manifest, disguise, cloak. */
+  face_down_kind?: string;
   /** First 3 chars of the engine UUID — what log lines embed ("Name [58c]"). */
   uid?: string;
   /** Current card types from the engine ("Artifact", "Creature", …) — not

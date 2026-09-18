@@ -85,7 +85,7 @@ object). What both have is the rules **hints**
 | `battlefield`, `graveyard`, `exile` | same, sorted by name (graveyard order is lost — `board-ui.md`) | same |
 | `commandList` (`CommanderView`, `EmblemView`, `DungeonView`, `PlaneView`) | `commanders` only, from the game (cast count, tax, damage dealt) | dropped: emblems, dungeons, planes — `todo/command-zone-emblems-and-dungeons.md` |
 | `topCard` (library top revealed: Courser of Kruphix) | — | missing — `todo/revealed-and-looked-at-cards.md` |
-| `attachments` (auras and curses on the *player*) | the curse sits on its controller's battlefield with no `attached_to` | dropped — `todo/permanent-state-the-board-drops.md` |
+| `attachments` (auras and curses on the *player*) | `attached_to_player` on the curse (`pin/2026-09-18k`) | same |
 | `monarch`, `initiative`, `designationNames` (city's blessing) | `monarch`, `initiative`, `designations` on the player (`pin/2026-09-18i`) | same (`board-ui.md` "The seat tile's table state") |
 | `landsPlayed`, `landsPerTurn` | `land_drops {used, per_turn}` on every player, every window (`pin/2026-09-18i`) | same |
 | `hasLeft` | `out` (left, or lost — read from the game's player) (`pin/2026-09-18i`) | same |
@@ -100,11 +100,11 @@ object). What both have is the rules **hints**
 |---|---|---|
 | `name`/`displayName`, `manaCostStr`, `cardTypes`, `power`/`toughness`, `loyalty`, `counters`, `isToken`, `tapped`, `summoningSickness`, `attachments`/`attachedTo`, `nameOwner`, `isCopy`, `morphed`/`manifested`, `alternateName`, `original` (→ `modified`) | `cardInfo` / `permanentInfo` | same |
 | `rules` (current text **plus hints** after a `<br/><hintstart/>` line, some wrapped in `<font color=…>` or prefixed `ICON_RESTRICT`/`ICON_REQUIRE`) | `rules` (the printed markup) and `hints: [{text, kind}]` apart (`Fmt.splitRules`, `pin/2026-09-18h`); `modified` compares the rules alone | same (`board-ui.md` "Hints") |
-| `damage` (marked on a creature) | — | dropped — `todo/permanent-state-the-board-drops.md` |
-| `phasedIn` | — (a phased-out permanent looks normal) | dropped — same todo |
-| `attachedControllerDiffers` (an opponent's aura on your creature shows on *your* battlefield) | — | dropped — same todo |
-| `flipped`, `disguised`, `cloaked`, `transformed`, `secondCardFace`, `transformable`, `mutateView`/`mutated`, `pairedCard`, `bandedCards` | `face_down` covers morph and manifest; a DFC's back face is not a second choice | dropped: disguise/cloak (face-down with ward) and the rest — same todo, low |
-| `cardIcons` (X value on a stack object or permanent, commander, ring-bearer, restrictions, "has targets") | targets on stack items; commanders from the command zone | dropped: the chosen X on a stack item, ring-bearer — same todo |
+| `damage` (marked on a creature) | `damage` (`pin/2026-09-18k`, `board-ui.md` "Permanent state") | same |
+| `phasedIn` | `phased_out` | same |
+| `attachedControllerDiffers` (an opponent's aura on your creature shows on *your* battlefield) | `controller` on the attachment | same |
+| `flipped`, `disguised`, `cloaked`, `transformed`, `secondCardFace`, `transformable`, `mutateView`/`mutated`, `pairedCard`, `bandedCards` | `face_down` + `face_down_kind` (morph, manifest, disguise, cloak); a DFC's back face is not a second choice | dropped: flipped, mutate, pairing, banding — none in a precon yet; a `Views` line each when one is |
+| `cardIcons` (X value on a stack object or permanent, commander, ring-bearer, restrictions, "has targets") | `x` on stack items and permanents; targets on stack items; commanders from the command zone; restrictions are `hints` | dropped: ring-bearer (no Lord of the Rings precon in the registry) |
 | `isChoosable`, `isSelected`, `playableStats`, `canAttack`, `canBlock` | the decision's option refs mark the board (`CardMarks`); `isSelected` is `chosen` (above) | same, by another route |
 | `defense`, `startingDefense` (battles) | — | dropped; no battle in a precon yet |
 | `color`, `subTypes`, `superTypes`, `rarity`, `manaValue`, `frameStyle`, image fields, split-card halves | the client reads printed data by name from the card index; tokens by name | different by design (Scryfall data client-side; no engine images) |

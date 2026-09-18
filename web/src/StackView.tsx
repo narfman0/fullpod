@@ -125,7 +125,7 @@ export function StackView({
           <button key={item.id ?? `${item.name}-${i}`} data-id={item.id} className={`stack-item ${i === 0 ? "stack-top" : ""}`} onClick={() => onInspect(item)}>
             <CardImage src={images({ name: cardName }, item.owner)} name={cardName} size="small" className="stack-thumb" />
             <span className="stack-info">
-              <span className="stack-name">{item.name}</span>
+              <span className="stack-name">{item.name}{item.x !== undefined ? ` (X=${item.x})` : ""}</span>
               {item.owner && <span className={`stack-owner ${item.owner === youName ? "stack-owner-you" : ""}`}>{item.owner}</span>}
               {item.ability_text && <span className="stack-blurb">{item.ability_text}</span>}
               {item.targets && item.targets.length > 0 && (

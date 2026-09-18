@@ -71,6 +71,8 @@ export interface StackItem {
   /** Controller's display name. */
   owner?: string;
   targets?: { id?: string; name: string }[];
+  /** The X announced for this spell or ability. */
+  x?: number;
 }
 
 /** Where a held Pass keeps passing to (server: bridge_protocol.PASS_UNTIL_KINDS). */
