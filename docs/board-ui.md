@@ -252,7 +252,12 @@ first" below — offered, never advertised. Idle (no live member), the pile
 doesn't glow and a tap only expands it in place into ordinary
 `BoardCardView`s — full fidelity, nothing sent anywhere — with a small
 "−" chip to collapse it back; hold reads the representative card's sheet
-either way. Expansion is local `useState` inside `CardRow`, not a
+either way. The count pip (`.pile-n`) is the one badge that is twice the
+size of the others and ringed in the accent, and the one badge that does
+not turn with a tapped card: it counter-rotates by `--tap` about its own
+centre, so it sits on the turned card's corner and still reads as a
+number (owner, 2026-09-18: "not very big and hard to see, and it rotates
+when the cards rotate, which is no good"). Expansion is local `useState` inside `CardRow`, not a
 setting: a pile's key changes the moment its members stop matching, so
 there's nothing worth persisting past that.
 
