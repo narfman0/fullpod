@@ -424,6 +424,14 @@
 .stack-title:active { cursor: grabbing; }
 .stack-title > span { flex: 1; }
 .stack-home { flex: none; padding: 0 5px; min-height: 0; font-size: 0.85rem; line-height: 1.2; border-radius: 6px; }
+/* Revealed / looked-at piles (docs/board-ui.md "Revealed and looked-at cards"): a strip of named thumbs above the table. */
+.reveal-tray { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+.reveal-pile { display: flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.reveal-looked-at { border-style: dashed; }
+.reveal-name { font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+.reveal-cards { display: flex; gap: 3px; }
+.reveal-card { background: none; border: none; padding: 0; cursor: pointer; }
+.reveal-thumb { width: 34px; height: 47px; border-radius: 3px; display: block; }
 .stack-item { display: flex; gap: 8px; align-items: flex-start; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
 .stack-item.stack-top { border-color: var(--accent); box-shadow: 0 0 10px rgba(210, 178, 94, 0.35); }
 .stack-thumb { width: 34px; height: 47px; border-radius: 3px; flex: none; }

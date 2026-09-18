@@ -89,7 +89,10 @@ def _choice_label(choice: dict) -> str:
         # (Crystal Vein) is two choices of the same name: the ability is the label.
         return f"{label} — {choice['ability']}"
     cost = choice.get("mana_cost")
-    suffix = " · ".join(str(x) for x in (action, cost) if x)
+    # Where a play comes from when it isn't the hand: the command zone, or a
+    # library whose top is public (Courser of Kruphix).
+    origin = f"from {choice['from']}" if choice.get("from") else None
+    suffix = " · ".join(str(x) for x in (action, cost, origin) if x)
     label = f"{label} ({suffix})" if suffix else label
     if choice.get("chosen"):
         # A several-targets prompt re-offering a pick (a card search does):

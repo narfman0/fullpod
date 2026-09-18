@@ -58,6 +58,13 @@ export interface BoardCard {
   types?: string[];
 }
 
+/** A named pile the engine shows outside the zones: revealed (public) or
+ *  looked-at (this seat's), on board.state as `revealed` / `looked_at`. */
+export interface RevealedPile {
+  name: string;
+  cards: BoardCard[];
+}
+
 export interface BoardPlayer {
   name: string;
   life: number;
@@ -84,4 +91,7 @@ export interface BoardPlayer {
   designations?: string[];
   land_drops?: { used: number; per_turn: number };
   out?: boolean;
+  /** The top of this library while it is public (Courser of Kruphix): a card
+   *  with its id, so playing it from there is a real board choice. */
+  top_card?: BoardCard;
 }

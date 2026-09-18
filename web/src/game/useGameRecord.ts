@@ -5,7 +5,7 @@
 import { useCallback, useMemo } from "react";
 import { latestBoard } from "../Board";
 import { seatMats } from "../mats";
-import type { DecisionOption, DecisionRequest, GameEvent, StackItem } from "../types";
+import type { DecisionOption, DecisionRequest, GameEvent, RevealedPile, StackItem } from "../types";
 
 // Setup progress derived from engine.message before the first board arrives.
 export function setupStatus(events: GameEvent[]): string {
@@ -102,6 +102,10 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     return raw.map((item) => (typeof item === "string" ? { name: item } : item));
   }, [pending, lastBoardEvent]);
 
+  // Revealed and looked-at piles ride on board.state with the board (server: seat_loop.emit_board).
+  const revealed = useMemo<RevealedPile[]>(() => (lastBoardEvent?.data.revealed as RevealedPile[] | undefined) ?? [], [lastBoardEvent]);
+  const lookedAt = useMemo<RevealedPile[]>(() => (lastBoardEvent?.data.looked_at as RevealedPile[] | undefined) ?? [], [lastBoardEvent]);
+
   // At a table: who the game is waiting on right now (other humans' unanswered decisions).
   const waitingOn = useMemo(() => {
     if (humanSeats.length < 2) return [] as string[];
@@ -145,5 +149,5 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     [optionNamesByRequest],
   );
 
-  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames };
+  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames };
 }

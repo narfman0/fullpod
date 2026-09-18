@@ -212,6 +212,30 @@ in, so a damaged Bear peels off the pile of undamaged ones. The pilots
 get all of it in the card's flags ("Dreadmaw 6/6 [p9, 2 damage marked]",
 "Blaze (X=2)" on the stack line).
 
+## Revealed and looked-at cards, and a public library top (2026-09-18)
+
+Three things `GameView`/`PlayerView` carry that the seat dropped
+(`docs/engine-ui-surface.md`), on the board since `pin/2026-09-18l`:
+
+- **`top_card`** on a player whose library top is public (Courser of
+  Kruphix, Oracle of Mul Daya, Bolas's Citadel): the card with its id.
+  The seat's `findCardView` knows it, so a play from the top is a real
+  `land` / `cast` choice `from: "library"` — before, it fell into the
+  "not in any view" branch and read "Forest (activate)". The option's
+  label says "from library" (the commander's says "from command" the
+  same way); the chip on the tile is open.
+- **`revealed`** — the engine's named piles public to everyone (a
+  tutor's find, a revealed hand, Fact or Fiction's five, a ninjutsu
+  reveal), and **`looked_at`** — what this seat looked at without a
+  choice (Sensei's Divining Top). Both ride on `board.state` beside the
+  board (`seat_loop.board_data`; a pile appearing with an unchanged
+  board is a change), and `RevealTray` draws them as a strip of named
+  thumbs above the table, looked-at piles dashed; a tap reads the card.
+  They last as long as the engine keeps them.
+
+The pilots get "top of library revealed: Forest [p12]" on the player's
+head line and "Revealed (Worldly Tutor): Bear" lines in the situation.
+
 ## Log lines link to cards (2026-09-15)
 
 `LogText.tsx`: engine log messages name cards as `Name [58c]`; those spans

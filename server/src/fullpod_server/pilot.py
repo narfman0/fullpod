@@ -143,6 +143,9 @@ def render_situation(result: dict, label_of: dict[str, str] | None = None) -> st
             head += "; " + ", ".join(str(d) for d in p["designations"])
         if p.get("out"):
             head += "; OUT of the game"
+        top = p.get("top_card")
+        if isinstance(top, dict) and top.get("name"):
+            head += f"; top of library revealed: {top['name']}" + (f" [{top['id']}]" if top.get("id") else "")
         drops = p.get("land_drops")
         if p.get("is_you") and isinstance(drops, dict) and p.get("is_active"):
             head += f"; land drops {drops.get('used')} of {drops.get('per_turn')}"
@@ -166,6 +169,11 @@ def render_situation(result: dict, label_of: dict[str, str] | None = None) -> st
                 for s in stack
             )
         )
+    for key, label in (("revealed", "Revealed"), ("looked_at", "Looked at")):
+        for pile in result.get(key) or []:
+            if isinstance(pile, dict):
+                names = ", ".join(str(c.get("name")) for c in pile.get("cards") or [] if isinstance(c, dict))
+                out.append(f"{label} ({pile.get('name')}): {names}")
     if result.get("incoming_attackers"):
         out.append(
             "Attacking you: "

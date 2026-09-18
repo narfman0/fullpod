@@ -14,6 +14,7 @@ import { LogText } from "./LogText";
 import { matLookup } from "./mats";
 import { openReport } from "./report";
 import { ShortcutsSheet, useShortcuts, type ShortcutAction, type ShortcutState } from "./shortcuts";
+import { RevealTray } from "./RevealTray";
 import { StackView } from "./StackView";
 import { SettingsSheet } from "./Settings";
 import { updateSettings, useMotionEnabled, useSettings } from "./settings";
@@ -63,7 +64,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // Table focus: null = the whole ring; {player} = that board up close.
   const [focus, setFocus] = useState<Focus>(null);
 
-  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames } =
+  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
   const matFor = useMemo(() => matLookup(mats, showMats), [mats, showMats]);
   const {
@@ -343,6 +344,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
 
       <section className="table">
         {!status && <StackView items={stackItems} images={imageFor} youName={youName} onInspect={inspectStack} />}
+        {!status && <RevealTray revealed={revealed} lookedAt={lookedAt} images={imageFor} onInspect={openSheet} />}
         {status ? (
           <div className="setup">
             <div className="spinner" />

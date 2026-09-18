@@ -75,11 +75,23 @@ async def emit_board(game: XMageGame, h: HumanSeat, data: dict) -> None:
         if seq < h.board_seq:
             return
         h.board_seq = seq
-    sig = json.dumps(data.get("board"), sort_keys=True, separators=(",", ":"))
+    shown = {k: data.get(k) for k in ("board", "revealed", "looked_at")}
+    sig = json.dumps(shown, sort_keys=True, separators=(",", ":"))
     if sig == h.board_sig and not data.get("moves"):
         return
     h.board_sig = sig
     await game.stream.append("board.state", data, seat=h.seat)
+
+
+def board_data(result: dict) -> dict:
+    """What a board.state carries from an engine result: the board, its seq,
+    and the engine's revealed / looked-at piles when it has any
+    (docs/board-ui.md "Revealed and looked-at cards")."""
+    data: dict = {"board": result.get("board"), "game_seq": result.get("game_seq")}
+    for key in ("revealed", "looked_at"):
+        if result.get(key):
+            data[key] = result[key]
+    return data
 
 
 async def watch_out(game: XMageGame, h: HumanSeat) -> dict:
@@ -91,9 +103,8 @@ async def watch_out(game: XMageGame, h: HumanSeat) -> dict:
         await asyncio.sleep(2.0)
         result = await game.client.call("state", {"game_id": game.game_dir.name, "seat": h.user})  # type: ignore[attr-defined]
         await relay_chat(game, h, result)
-        board = result.get("board")
-        if board:
-            await emit_board(game, h, {"board": board, "game_seq": result.get("game_seq")})
+        if result.get("board"):
+            await emit_board(game, h, board_data(result))
         if result.get("game_over"):
             return result
 
@@ -128,9 +139,8 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
         if not result.get("action_pending"):
             result = await game.next_decision(h)
             continue
-        board = result.get("board")
-        if board:
-            await emit_board(game, h, {"board": board, "game_seq": result.get("game_seq")})
+        if result.get("board"):
+            await emit_board(game, h, board_data(result))
         if is_empty_priority_window(result) or should_auto_pass(result, h.user, game.stops_for(h.seat)):
             await game.answer(h, {"choice": "no"})
             result = await game.next_decision(h)
