@@ -101,17 +101,23 @@ interface PanelProps {
   sendError: string | null;
 }
 
-/** The Pass button of a priority window: a press passes; a hold (or
- *  right-click, or a long-press on a phone — `useLongPress`, the same hold as
- *  reading a card) opens the "Pass until…" menu instead (docs/board-ui.md
- *  "Hold Pass"). Keyboard activation (`click` with detail 0) passes. */
-function PassButton({ label, onPass, onHold }: { label: string; onPass: () => void; onHold: () => void }) {
-  const press = useLongPress(onPass, onHold);
+/** The Pass button of a priority window is a split button: the Pass half
+ *  passes on a press, and a hold on it (or right-click, or a phone
+ *  long-press — `useLongPress`, the same hold as reading a card) opens the
+ *  "Pass until…" menu; the ▾ half opens the menu on a plain tap, so the menu
+ *  is findable without knowing about the hold (docs/board-ui.md "Hold
+ *  Pass"). Keyboard activation (`click` with detail 0) passes. */
+function PassButton({ label, onPass, onMenu }: { label: string; onPass: () => void; onMenu: () => void }) {
+  const press = useLongPress(onPass, onMenu);
   return (
-    <button className="primary" title="Pass priority (hold: pass until a chosen window)" {...press} onClick={(e) => e.detail === 0 && onPass()}>
-      {label}
-      <span className="hold-hint" aria-hidden="true">⌄</span>
-    </button>
+    <span className="split">
+      <button className="primary pass-hold" title="Pass priority (hold for the pass-until menu)" {...press} onClick={(e) => e.detail === 0 && onPass()}>
+        {label}
+      </button>
+      <button className="primary" title="Pass until a chosen window…" aria-label="Pass until a chosen window" aria-haspopup="menu" onClick={onMenu}>
+        ▾
+      </button>
+    </span>
   );
 }
 
@@ -229,7 +235,7 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           />
         )}
         {passOption && canPassUntil && !passMenu && (
-          <PassButton label={passOption.label.replace(" / decline", "")} onPass={() => answer("no")} onHold={() => setPassMenu(true)} />
+          <PassButton label={passOption.label.replace(" / decline", "")} onPass={() => answer("no")} onMenu={() => setPassMenu(true)} />
         )}
         {passOption && !canPassUntil && (
           <button onClick={() => answer("no")}>
