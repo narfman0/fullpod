@@ -1,4 +1,4 @@
-# Share replays: follow people, public histories (2026-09-17)
+# Share replays: follow people, public histories, a link for anyone (2026-09-17, share links 2026-09-18)
 
 A finished game is something you can show someone. People follow each
 other; the People tab lists who you follow with their games, and a replay
@@ -66,11 +66,57 @@ no role.
   wrap their actions under the text on phones, as report rows already
   did.
 
+## Share links: a public game, no account (owner decision, 2026-09-18)
+
+A friend outside the app should be able to open one URL and watch what
+happened — the point of a replay is that it's something you can show
+someone, and until now that someone had to already have (or make) a Full
+Pod account first. This is the one deliberate exception to "sign-in is
+always required" (`soft-launch-auth.md`): a **public** game's replay reads
+with no cookie at all.
+
+- **The id is the link.** A game id is already `uuid.uuid4().hex[:12]`
+  (`game.py`) — unguessable, so no separate token to mint, store, revoke, or
+  leak. "Copy link" (History, and someone else's games on the People tab;
+  hidden for a private game) copies `<origin>/#share/<game_id>`.
+- **Only public.** `may_see`/`history_visible` (`routes/games.py`) already
+  let *any signed-in account* read a public game; the change is dropping
+  "signed-in" for that one case — `may_see` returns `True` for a public
+  game before it even looks at who's asking. A private game 404s a
+  signed-out request exactly as it already 404s a stranger's account: the
+  id is not theirs to confirm either way. Nothing about what a public game
+  reveals changes — hidden information is still whatever that seat's
+  recorded board already hid from the other players.
+- **Finished games only.** A link is a replay, not a spectator feed:
+  polling `/events?since=` on a running game would stream every seat's
+  board (their own hand) to anyone with the id, unauthenticated and
+  unrate-limited. A running public game is `409` ("still being played");
+  a running private one is `404` like any private game — visibility is
+  checked first so the id confirms nothing. Watching live stays a
+  signed-in spectator's thing (`multiplayer-pods.md`), and "Copy link"
+  only shows on rows that are over.
+- **Where it lives.** `routes/share.py`: `GET /api/share/games/{id}`
+  (+ `/events`, `/board?at=`), thin wrappers around the same
+  `_game_info_data` / `_game_events_data` / `_game_board_data` the
+  authenticated routes call, now parameterized on `ident: Identity | None`.
+  `app.py`'s `PUBLIC_API` exempts the `/api/share/` prefix (and
+  `/api/cards/by-name/`, so card images and oracle text still render for a
+  signed-out viewer) from the session middleware. No other route changed
+  its auth requirement.
+- **Client.** `#share/<game_id>` (`App.tsx`) renders `Replay` before the
+  `/api/me` check — no login screen, no lobby underneath it — with
+  `share={true}` swapping the two fetches to the `/api/share/...` routes
+  (`getSharedGameEvents`/`getSharedBoardAt` in `api.ts`). Closing it clears
+  the hash; a signed-out viewer lands on Login, a signed-in one on the
+  lobby, same as opening the app fresh.
+
 ## Known limits
 
-- No unlisted token links for people outside the app (`?share=<token>`):
-  decide when there is a host with strangers on it.
-- No comments, likes, notifications, or signed-out pages.
+- Sharing a **private** game to named strangers (a capability grant, with
+  revocation) is a bigger feature than this — not proposed; make the game
+  public first if you want to share it.
+- No comments, likes, notifications, or signed-out pages besides the
+  replay itself (no signed-out lobby, History, etc.).
 - "Played with" is computed from your last 100 games on each request;
   fine at this scale, a cached edge list if it ever isn't.
 - A person's name is the only search key; two people with the same

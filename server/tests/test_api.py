@@ -196,6 +196,26 @@ def test_public_game_is_readable_private_is_not(client):
     assert client.get(f"/api/games/{gid}/events").status_code == 200
 
 
+def test_share_link_is_a_replay_not_a_live_feed(client):
+    """`/api/share/*` (docs/share-replays.md "Share links"): a running public
+    game is 409 with no account, a running private one is 404 (never "still
+    playing"); once it's over the public one reads, the private one doesn't."""
+    pub = client.post("/api/games", json={}).json()["game_id"]
+    priv = client.post("/api/games", json={"visibility": "private"}).json()["game_id"]
+    owner_cookies = dict(client.cookies)
+    client.cookies.clear()
+    assert client.get(f"/api/share/games/{pub}").status_code == 409
+    assert client.get(f"/api/share/games/{pub}/events?since=0").status_code == 409
+    assert client.get(f"/api/share/games/{priv}").status_code == 404
+    client.cookies.update(owner_cookies)
+    client.delete(f"/api/games/{pub}")
+    client.delete(f"/api/games/{priv}")
+    client.cookies.clear()
+    assert client.get(f"/api/share/games/{pub}").json()["visibility"] == "public"
+    assert client.get(f"/api/share/games/{pub}/events").status_code == 200
+    assert client.get(f"/api/share/games/{priv}").status_code == 404
+
+
 def test_a_private_game_is_private_from_creation(client):
     gid = client.post("/api/games", json={"visibility": "private"}).json()["game_id"]
     assert client.get(f"/api/games/{gid}").json()["visibility"] == "private"

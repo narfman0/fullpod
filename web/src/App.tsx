@@ -16,6 +16,7 @@ type View =
   | { screen: "admin" }
   | { screen: "table"; code: string }
   | { screen: "replay"; gameId: string; at?: number; pov?: string }
+  | { screen: "share"; gameId: string }
   | { screen: "deckbuilder"; deckId: string | null }
   | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
 
@@ -70,6 +71,10 @@ export default function App() {
         const at = q.get("at");
         setView({ screen: "replay", gameId: r[1], at: at !== null && /^\d+$/.test(at) ? Number(at) : undefined, pov: q.get("pov") ?? undefined });
       }
+      // #share/<game_id> — a public game's replay, no account needed
+      // (docs/share-replays.md "Share links"); handled before the sign-in gate below.
+      const sh = window.location.hash.match(/^#share\/([0-9a-f]{12})$/);
+      if (sh) setView({ screen: "share", gameId: sh[1] });
     };
     openFromHash();
     window.addEventListener("hashchange", openFromHash);
@@ -111,6 +116,11 @@ export default function App() {
     setWizard(null);
     setView({ screen: "game", gameId, deckId: setup.seat.kind === "deck" ? setup.seat.deck_id : undefined });
   };
+
+  if (view.screen === "share") {
+    // No account needed to open this: don't wait on getMe(), don't show Login.
+    return <Replay gameId={view.gameId} share onClose={() => { window.location.hash = ""; setView({ screen: "lobby" }); }} />;
+  }
 
   if (me === null) return <main className="lobby"><p className="muted">Loading…</p></main>;
 

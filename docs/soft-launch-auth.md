@@ -80,7 +80,11 @@ Senders (Resend whenever `RESEND_API_KEY` is set, else paste):
 - Middleware: when auth is on, every `/api/*` route except `/api/auth/*`,
   `/api/status`, `/healthz` requires a valid cookie; the static client is
   served regardless (it shows the login screen). `/ws/games/{id}` reads the
-  same cookie during the handshake; no cookie → close 4401.
+  same cookie during the handshake; no cookie → close 4401. One deliberate
+  exception (2026-09-18, `share-replays.md` "Share links"): `/api/share/*`
+  (a public game's replay) and `/api/cards/by-name/*` (the card data it
+  needs to render) are cookie-free — a share link works with no account.
+  Every other route's requirement is unchanged.
 - Ownership: decks get `user_id` (private per user); AI decks, precons and
   gameplans are shared (expensive, not personal) but record `created_by`;
   games record `owner` in `game.created` and only participants + the owner
