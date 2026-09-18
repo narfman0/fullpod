@@ -25,6 +25,16 @@ task in `todo/` (rules below). Nothing here restates what `docs/` records.
 - **Triage is a separate consumer of the report queue** (owner decision,
   2026-09-16): the app never triages, diagnoses, branches or deploys;
   the seam is the queue API (`docs/app-health.md`).
+- **Server maintenance and hygiene are CLI tools, not improvised API
+  calls** (owner decision, 2026-09-18). Anything an agent or the owner
+  does to a running box more than once — working the report queue,
+  syncing decks, checking what is deployed — is a subcommand of
+  `fullpod_server.client` (or a sibling script) with fixed input, fixed
+  output and any message text as a template in the script, tested like
+  code; a skill may describe *when* to run it, never compose the calls
+  itself. Hand-rolled `curl` against `fullpod-dev` is for finding out
+  what the tool should be; it never becomes the process. First instance:
+  `todo/report-queue-cli-and-skill.md`.
 
 ## Open work: the `todo/` directory
 
