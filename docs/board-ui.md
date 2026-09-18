@@ -872,6 +872,27 @@ silent path steps aside and nothing is cancelled for want of a source —
 and a pilot's mana prompt with a special choice is a model call rather
 than the routine "no".
 
+## Prompts name their source (2026-09-18)
+
+The engine sends every ask and target prompt with a second line, the
+*source's* log name ("Soul's Attendant [a3f]" — `MessageToClient`, in
+`options["secondMessage"]`), which XMage's feedback panel shows under
+the question in a smaller font. The seat dropped it, and a target's own
+message never names its source ("Select a creature to destroy"), so with
+two triggers on the stack nothing said which was asking, and a "use this
+ability?" that didn't name its card in the text was a guess from the log
+(`docs/engine-ui-surface.md`).
+
+`pin/2026-09-18n`: `source: {name, id?}` on `GAME_ASK` and `GAME_TARGET`
+— the id resolved from the ref's three hex digits through the short-id
+registry (`Views.byLogRef`); `decision_meta` passes it. The action bar
+(targets) and the button panel (asks) append "— <name>" as a `NameLink`
+that opens the live card when it is on the board and the printed card
+otherwise; the stack item with that id gets a green outline
+(`.stack-asking`) while the question is open — the "stack items glow
+their targets" gap, in the other direction. The pilots' question reads
+"Soul's Attendant asks: Gain 1 life?".
+
 ## Two-way questions keep their labels (2026-09-16)
 
 Tireless Provisioner's landfall ("create a Food or a Treasure") reached

@@ -168,6 +168,12 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           </span>
         )}
         {kind === "target" && <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "")} names={knownNames} ctx={mentionCtx} />}
+        {kind === "target" && pending.source && (
+          <span className="muted">
+            {" — "}
+            <NameLink name={pending.source.name} card={sourceCard(pending, board)} ctx={mentionCtx} />
+          </span>
+        )}
         {kind === "target" && (pending.chosen?.length ?? 0) > 0 && (
           <span className="muted">
             {" · "}
@@ -261,14 +267,28 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
   );
 }
 
+/** The live card behind a prompt's source, when it is on the board (docs/board-ui.md "Prompts name their source"). */
+function sourceCard(pending: DecisionRequest, board: BoardPlayer[] | null): BoardCard | undefined {
+  const id = pending.source?.id;
+  if (!id) return undefined;
+  for (const p of board ?? []) for (const c of [...(p.battlefield ?? []), ...(p.hand ?? []), ...(p.graveyard ?? [])]) if (c.id === id) return c;
+  return undefined;
+}
+
 /** Every other kind: the message and one button per option (plus the amount widgets). */
-export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError }: PanelProps) {
+export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board }: PanelProps & { board?: BoardPlayer[] | null }) {
   const { kind, knownNames, cardForOption, answer } = d;
   return (
     <div className="decision">
       {ctx && <div className="action-ctx">{ctx}</div>}
       <div className="decision-message">
         <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")} names={knownNames} ctx={mentionCtx} />
+        {pending.source && (
+          <span className="muted">
+            {" — "}
+            <NameLink name={pending.source.name} card={sourceCard(pending, board ?? null)} ctx={mentionCtx} />
+          </span>
+        )}
       </div>
       {kind === "multi_amount" && pending.items && <MultiAmount items={pending.items} totalMin={pending.total_min ?? 0} totalMax={pending.total_max ?? 0} onAnswer={answer} />}
       {kind === "amount" && pending.max !== undefined && pending.max - (pending.min ?? 0) > 2 && <Amount min={pending.min ?? 0} max={pending.max} onAnswer={answer} />}

@@ -38,11 +38,14 @@ export function StackView({
   images,
   youName,
   onInspect,
+  askingId,
 }: {
   items: StackItem[];
   images: ImageLookup;
   youName?: string;
   onInspect: (item: StackItem) => void;
+  /** The stack item the pending question is for, if any (its source's id). */
+  askingId?: string;
 }) {
   const { stackPos } = useSettings();
   const panel = useRef<HTMLDivElement>(null);
@@ -122,7 +125,13 @@ export function StackView({
       {items.map((item, i) => {
         const cardName = item.source_card ?? item.name;
         return (
-          <button key={item.id ?? `${item.name}-${i}`} data-id={item.id} className={`stack-item ${i === 0 ? "stack-top" : ""}`} onClick={() => onInspect(item)}>
+          <button
+            key={item.id ?? `${item.name}-${i}`}
+            data-id={item.id}
+            className={`stack-item ${i === 0 ? "stack-top" : ""} ${askingId && item.id === askingId ? "stack-asking" : ""}`}
+            title={askingId && item.id === askingId ? "This is what the current question is for" : undefined}
+            onClick={() => onInspect(item)}
+          >
             <CardImage src={images({ name: cardName }, item.owner)} name={cardName} size="small" className="stack-thumb" />
             <span className="stack-info">
               <span className="stack-name">{item.name}{item.x !== undefined ? ` (X=${item.x})` : ""}</span>

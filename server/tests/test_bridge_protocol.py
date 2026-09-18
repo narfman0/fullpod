@@ -75,6 +75,11 @@ def test_several_targets_second_round_is_done_not_cancel():
     ]
     meta = decision_meta(result)
     assert meta["chosen"] == ["p122"] and meta["done_text"] == "Done"
+    # Which card is asking rides along, with its id when the seat resolved it.
+    asked = {**result, "source": {"name": "Frost Breath", "id": "p130"}}
+    assert decision_meta(asked)["source"] == {"name": "Frost Breath", "id": "p130"}
+    assert decision_meta({**result, "source": {"name": "Frost Breath"}})["source"] == {"name": "Frost Breath"}
+    assert "source" not in meta
     # The first round: nothing chosen, the "no" is a plain decline.
     first = {**result, "chosen": None, "choices": result["choices"][:1]}
     assert [o.label for o in options_for(first)][-1] == "Pass / decline"

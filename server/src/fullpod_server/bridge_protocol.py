@@ -182,6 +182,10 @@ def decision_meta(result: dict) -> dict:
         # A several-targets prompt on its second round and after: the picks so
         # far, which the board marks selected (docs/board-ui.md "Several targets").
         meta["chosen"] = [str(x) for x in result["chosen"]]
+    source = result.get("source")
+    if isinstance(source, dict) and source.get("name"):
+        # Which card is asking (docs/board-ui.md "Prompts name their source").
+        meta["source"] = {"name": str(source["name"]), **({"id": str(source["id"])} if source.get("id") else {})}
     if kind == "amount":
         meta["min"] = int(result.get("min") or 0)
         meta["max"] = int(result.get("max") or 0)

@@ -343,7 +343,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       </header>
 
       <section className="table">
-        {!status && <StackView items={stackItems} images={imageFor} youName={youName} onInspect={inspectStack} />}
+        {!status && <StackView items={stackItems} images={imageFor} youName={youName} onInspect={inspectStack} askingId={pending?.source?.id} />}
         {!status && <RevealTray revealed={revealed} lookedAt={lookedAt} images={imageFor} onInspect={openSheet} />}
         {status ? (
           <div className="setup">
@@ -384,7 +384,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
 
       <div className="action-area">
         {pending && onBoard && <ActionBar d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} stackItems={stackItems} board={board} onPassUntil={sendPassUntil} />}
-        {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} />}
+        {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} board={board} />}
         {!pending && !status && !finished && (
           <div className="waiting-bar muted">
             {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}

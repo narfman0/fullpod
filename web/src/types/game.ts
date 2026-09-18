@@ -44,6 +44,9 @@ export interface DecisionRequest {
    *  that keeps them ("Done") — the `no` option (server: DecisionRenderer.chosenSoFar). */
   chosen?: string[];
   done_text?: string;
+  /** Which card is asking (ask / target prompts; server: DecisionRenderer.source):
+   *  the engine's second message, with the live card's id when it resolved. */
+  source?: { name: string; id?: string };
   /** amount: the bounds for the number input; pile: the two piles' card names. */
   min?: number;
   max?: number;
