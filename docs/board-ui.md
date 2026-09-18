@@ -386,10 +386,20 @@ there. Smart stops (`should_auto_pass`, `game-runtime.md`) are a fixed
 per-seat default and can't know the plan for held mana; full control is
 the opposite lever and is untouched by this.
 
-**The control.** On a priority window the Pass button carries a `⌄` and a
-title; a *hold* on it (`useLongPress`, the same ~450 ms hold / right-click
-/ phone long-press that reads a card, so the affordance is one the player
-already knows) swaps the button for a menu in the same row:
+**The control.** On a priority window Pass is a *split button*, `[ Pass ][ ▾ ]`
+(`.split`): a tap on the `▾` half opens the menu — the standard "this
+button has more" affordance (toolbar split buttons), findable without
+knowing any gesture, and it works for mouse, touch and keyboard. A *hold*
+on the Pass half (`useLongPress`, the same ~450 ms hold / right-click /
+phone long-press that reads a card) opens it too, as the fast path; a
+fill sweeps the half for the hold's 450 ms (`.pass-hold:active::after`,
+off with motion off) so the hold reads as doing something before the
+menu lands. Asked by the owner (2026-09-18) whether there is a more
+expressive "holdable" marker than a caret: there is no Unicode or
+platform icon for long-press (iOS and Android deliberately mark nothing;
+`touch_app`-style glyphs are onboarding art, not inline affordances) and
+⌃ is the Control *key*, so the split button — a real control, not a hint
+— is the answer. The menu takes the button's place in the same row:
 
 - Pass until my turn
 - Pass until *<previous seat>*'s end step — the seat before yours in table
