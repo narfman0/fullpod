@@ -62,4 +62,13 @@ export interface BoardPlayer {
   counters?: Record<string, number>;
   /** Floating mana by symbol (W U B R G C), present only while non-empty. */
   mana_pool?: Record<string, number>;
+  /** Table state on the seat tile (engine ≥ pin/2026-09-18i): the monarch and the
+   *  initiative change hands on combat damage; designations (the city's blessing)
+   *  are permanent; land drops this turn against the allowance (Azusa: 1 of 3);
+   *  `out` for a seat that has lost or left. */
+  monarch?: boolean;
+  initiative?: boolean;
+  designations?: string[];
+  land_drops?: { used: number; per_turn: number };
+  out?: boolean;
 }

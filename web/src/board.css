@@ -100,6 +100,9 @@
 .pile-collapse { align-self: center; color: var(--muted); font-size: 0.9rem; padding: 0 6px; border: 1px dashed var(--line); border-radius: 99px; background: none; }
 .pile-collapse:hover { color: var(--accent-ink); border-color: var(--accent); }
 .pctr-pool { color: var(--accent-ink); border-color: var(--accent); }
+/* A seat that has lost or left: the tile stays (its board is still the table's), greyed and labelled. */
+.seat-head:has(.out-badge) .pname, .seat-head:has(.out-badge) .life { opacity: 0.5; }
+.out-badge { background: var(--muted); color: var(--bg); }
 .pctr-pool .ms { width: 0.9em; height: 0.9em; vertical-align: -0.1em; }
 .player-strip.targetable { border-color: var(--accent); cursor: pointer; }
 .player-strip.targetable .player-info { animation: glow 1.6s ease-in-out infinite; border-radius: 8px; padding: 2px 6px; margin: -2px -6px 6px; }

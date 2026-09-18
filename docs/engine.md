@@ -103,7 +103,8 @@ client; the shape is documented there): `action_type` (`GAME_ASK`,
 `required`, a several-targets round's `chosen` / `done_text`, piles, amount bounds, `context` (`T7 Precombat Main/Precombat
 Main (You) YOUR_MAIN`), and the board (`Views`: every seat's life, hand
 for the seat itself, battlefield, graveyard, exile, mana pool, counters,
-command zone), stack and combat. Short ids come from the game's own
+command zone, monarch / initiative / designations, land drops against
+the allowance, `out`), stack and combat. Short ids come from the game's own
 `ShortIdRegistry`, so a card keeps its id from hand to stack to
 battlefield. The commander in the command zone is offered as a `cast`
 with `from: "command"`; a double-faced card's face is not a second choice;

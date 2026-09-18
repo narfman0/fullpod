@@ -1029,6 +1029,25 @@ the ring took half the screen and showed no boards.
   headless Firefox) at 390, 360, 844 × 390 and 1440 px: with three
   opponents the ring is ~290 of 844 px and every mini board is visible.
 
+## The seat tile's table state: monarch, initiative, designations, land drops, out (2026-09-18)
+
+`PlayerView` carries these and the seat dropped them
+(`docs/engine-ui-surface.md`); `pin/2026-09-18i` puts them on every
+player of every board: `monarch` and `initiative` (both change hands on
+combat damage — the only trace before was a log line), `designations`
+(the city's blessing), `land_drops {used, per_turn}` on every seat at
+every window (the old `land_drops_used` came only on your own main
+phase), and `out` for a seat that has lost or left (`hasLeft` from the
+view, `hasLost` from the game's player). Chips in the seat line beside
+the counters, same `pctr` styling: 👑 monarch, 🗡 initiative, ✦ a
+designation by name, ⌂ used/per_turn on the active seat when the
+allowance is more than one (Azusa, Exploration — a plain "1 of 1" says
+nothing the land in hand doesn't). `out` greys the name and life and
+badges the tile; `seat.out` still drives what a knocked-out *person*
+sees where their decisions were. The pilots' head line gets "the
+monarch" / "has the initiative" / "OUT of the game", and their own land
+drops on their turn.
+
 ## Commander damage taken (2026-09-17)
 
 The engine sends damage *dealt* per commander (`damage_dealt`, by victim
