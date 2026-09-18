@@ -533,6 +533,20 @@ second prompt asks for what is left and offers the untapped sources
 under the same ids, and stops asking once the rest is forced; and
 "poolManaOffersEveryFloatingColourNotJustTheExplicitPip".
 
+"Once the rest is forced" used to mean forced *from the board alone* —
+AutoPay's plan is built only from untapped permanents and never looks at
+the pool, so once whatever was left of a cost happened to be payable by
+exactly one combination of lands, it paid silently and the person never
+got another turn at the prompt, even with mana still floating. Report
+ed184e0607 (2026-09-18): Selvala floated six mana in three colours, two
+colours' worth went through the pool buttons, and the other four sat
+unused while the engine tapped four lands for the rest of the cost
+without a word. `SeatPlayer.playManaHandling` (pin 2026-09-18b) now checks
+the floating pool before taking that silent branch: if anything still in
+the pool could pay part of what's owed, the payment falls through to the
+normal ask flow instead, same as any other ambiguous step. Pinned by
+`AutoPayGameTest` "leftoverFloatIsOfferedBeforeTheRestIsTappedForYou".
+
 ## Two-way questions keep their labels (2026-09-16)
 
 Tireless Provisioner's landfall ("create a Food or a Treasure") reached
