@@ -27,17 +27,15 @@ import json
 import sys
 import time
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
 from fullpod_server.card_data import DB_PATH, FLAVOR_NAMES_JSON, ORACLE_JSONL, SCHEMA_VERSION, CardIndex
 from fullpod_server.paths import mage_root
-from fullpod_server.token_art import TOKEN_ART_JSON, build_token_art, fetch_token_prints
+from fullpod_server.token_art import TOKEN_ART_JSON, build_token_art, fetch_json, fetch_token_prints
 from fullpod_server.xmage_cards import CACHE as XMAGE_CARDS_CACHE
 from fullpod_server.xmage_cards import implemented_cards
 
-USER_AGENT = "fullpod/0.1 (+https://github.com/narfman0/fullpod)"
 SCRYFALL_SEARCH = "https://api.scryfall.com/cards/search"
 
 
@@ -114,15 +112,9 @@ def provenance(seeded: dict[str, Path] | None = None) -> dict:
     return out
 
 
-def _fetch_json(url: str) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode())
-
-
 def flavor_cards_from_api(fetch: Callable[[str], dict] | None = None) -> list[dict]:
     """Every printing with a flavor name (~550 cards, 4 requests)."""
-    fetch = fetch or _fetch_json  # resolved here, so a test's stub is never bypassed
+    fetch = fetch or fetch_json  # resolved here, so a test's stub is never bypassed
     # `include:multilingual` because search defaults to English and a flavor name
     # can be printed in another language ("Godzilla, König der Monster"): without
     # it this path yields 29 fewer aliases than the --bulk path, and the two
@@ -239,7 +231,7 @@ def token_art(output: Path = TOKEN_ART_JSON, *, force: bool = False, fetch: Call
     if output.exists() and not force:
         print(f"token-art: up to date ({output})")
         return 0
-    prints = fetch_token_prints(fetch or _fetch_json)
+    prints = fetch_token_prints(fetch or fetch_json)
     data = build_token_art(prints)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(data, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
