@@ -1,11 +1,12 @@
 """Feature flags the owner flips at runtime from the Admin page.
 
-A flag is a boolean with a code default, persisted in the document store
-(collection `flags`) so it survives restarts and needs no redeploy. Add a
-flag by appending to FLAGS; the Admin page renders whatever is registered.
-Environment variables are for things fixed at deploy time (keys, paths,
-sizes) — anything an operator wants to flip while the server runs belongs
-here instead.
+A flag is a boolean, or a choice among a few strings, with a code default,
+persisted in the document store (collection `flags`) so it survives
+restarts and needs no redeploy. Add a flag by appending to FLAGS; the Admin
+page renders whatever is registered (a button for a boolean, a select for
+a choice). Environment variables are for things fixed at deploy time (keys,
+paths, sizes) — anything an operator wants to flip while the server runs
+belongs here instead.
 """
 
 from __future__ import annotations
@@ -23,8 +24,13 @@ class Flag:
     key: str
     label: str
     description: str
-    default: bool = False
+    default: bool | str = False
     caution: str = ""  # shown in red on the Admin page when set
+    choices: tuple[str, ...] = ()  # a choice flag: the value is one of these; empty = a boolean
+
+    @property
+    def boolean(self) -> bool:
+        return not self.choices
 
 
 FLAGS: tuple[Flag, ...] = (
@@ -42,12 +48,15 @@ FLAGS: tuple[Flag, ...] = (
         "New games are refused with 'back soon'; running games finish; the lobby shows a banner.",
     ),
     Flag(
-        "llm_openrouter",
-        "Model calls through OpenRouter",
-        "With both provider keys set, new games, gameplans, drafts and reviews go through OpenRouter "
-        "(DeepSeek Flash per turn and for reviews) instead of Anthropic (Haiku per turn, Sonnet for reviews). "
-        "With one key set this does nothing. A running game keeps the pilot it started with; a review is "
-        "cached per model, so flipping this reviews a game again beside the first.",
+        "llm_provider",
+        "LLM provider",
+        "Which configured provider new games, gameplans, drafts and reviews go through: anthropic (Haiku per "
+        "turn, Sonnet for reviews) or openrouter (DeepSeek Flash for both); none switches LLM features off "
+        "with the keys left in place. A provider without a key can't be chosen — with one key set, that "
+        "provider is used whatever this says. A running game keeps the pilot it started with; a review is "
+        "cached per model, so switching reviews a game again beside the first.",
+        default="anthropic",
+        choices=("none", "anthropic", "openrouter"),
     ),
     Flag(
         "llm_owner_only",
@@ -64,24 +73,39 @@ class FlagStore:
     def __init__(self, store: DocumentStore | None = None):
         self.store = store or default_store()
 
-    def enabled(self, key: str) -> bool:
+    def value(self, key: str) -> bool | str:
+        """The flag's current value: the stored one when it is still valid, else the code default."""
         flag = _BY_KEY[key]
-        doc = self.store.get(COLLECTION, key)
-        return bool(doc["enabled"]) if doc and "enabled" in doc else flag.default
+        doc = self.store.get(COLLECTION, key) or {}
+        stored = doc.get("value", doc.get("enabled"))  # `enabled` is how boolean flags were stored before choices
+        if flag.boolean:
+            return bool(stored) if isinstance(stored, bool) else flag.default
+        return stored if stored in flag.choices else flag.default
 
-    def set(self, key: str, enabled: bool, by: str = "") -> dict:
+    def enabled(self, key: str) -> bool:
+        assert _BY_KEY[key].boolean, f"{key} is a choice flag: use value()"
+        return bool(self.value(key))
+
+    def set(self, key: str, value: bool | str, by: str = "") -> dict:
+        """Store a value; KeyError for an unknown flag, ValueError for one the flag doesn't take."""
         if key not in _BY_KEY:
             raise KeyError(key)
-        doc = {"enabled": bool(enabled), "updated": time.time(), "updated_by": by}
-        self.store.put(COLLECTION, key, doc)
+        flag = _BY_KEY[key]
+        if flag.boolean:
+            value = bool(value)
+        elif value not in flag.choices:
+            raise ValueError(f"{key} takes one of {', '.join(flag.choices)}, not {value!r}")
+        self.store.put(COLLECTION, key, {"value": value, "updated": time.time(), "updated_by": by})
         return self.describe(key)
 
     def describe(self, key: str) -> dict:
         flag = _BY_KEY[key]
         doc = self.store.get(COLLECTION, key) or {}
+        value = self.value(key)
         return {
             **asdict(flag),
-            "enabled": self.enabled(key),
+            "value": value,
+            "enabled": value is True,  # boolean flags; a choice flag's state is `value`
             "updated": doc.get("updated"),
             "updated_by": doc.get("updated_by", ""),
         }

@@ -26,7 +26,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | variable | effect when set |
 |---|---|
 | `ANTHROPIC_API_KEY` | LLM opponents, deck generation, gameplans through Anthropic (`llm-providers.md`). Env wins; `""` forces off; unset falls back to `.env` at the repo root on a dev box. |
-| `OPENROUTER_API_KEY` | the same through OpenRouter. Any provider key turns LLM features on; with both set, the `llm_openrouter` flag (Admin page) picks which one model calls go through — Anthropic unless it is on (`llm-providers.md` "Selection"). |
+| `OPENROUTER_API_KEY` | the same through OpenRouter. Keys initialize providers; the `llm_provider` flag (Admin page: `none` / `anthropic` / `openrouter`) says which configured one model calls go through, or none (`llm-providers.md` "Selection"). |
 | `RESEND_API_KEY` | magic links are emailed through Resend instead of couriered from the log/Admin page. `FULLPOD_MAIL_FROM` sets the from-address; it must be on a domain verified in that Resend account (we share grimoire's key and its verified `blastedstudios.com`, sending as `Full Pod <login@blastedstudios.com>`). |
 | `FULLPOD_SECRET` | HMAC secret for cookies/tokens; generated into `$FULLPOD_HOME/secret` when unset. |
 
@@ -82,5 +82,5 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 
 ## Feature flags (Admin page, not env)
 
-`open_signin`, `maintenance`, `llm_openrouter`, `llm_owner_only` — see
+`open_signin`, `maintenance`, `llm_provider`, `llm_owner_only` — see
 `soft-launch-auth.md` § Feature flags.

@@ -112,8 +112,8 @@ export async function logout(): Promise<void> {
 
 export const admin = {
   flags: async (): Promise<FeatureFlag[]> => (await get<{ flags: FeatureFlag[] }>("/api/admin/flags")).flags,
-  setFlag: async (key: string, enabled: boolean): Promise<FeatureFlag> =>
-    post(`/api/admin/flags/${q(key)}`, { enabled }),
+  setFlag: async (key: string, value: boolean | string): Promise<FeatureFlag> =>
+    post(`/api/admin/flags/${q(key)}`, typeof value === "boolean" ? { enabled: value } : { value }),
   allowlist: async (): Promise<string[]> => (await get<{ emails: string[] }>("/api/admin/allowlist")).emails,
   allow: async (email: string): Promise<string[]> =>
     (await post<{ emails: string[] }>("/api/admin/allowlist", { email })).emails,

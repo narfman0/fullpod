@@ -23,19 +23,24 @@ def no_keys(monkeypatch, tmp_path):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
 
-def test_selection_is_the_key_then_the_flag(no_keys, monkeypatch, tmp_path):
+def test_selection_is_the_keys_then_the_flag(no_keys, monkeypatch, tmp_path):
     monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'flags.sqlite3'}")
     assert llm.providers() == [] and llm.provider() is None and not llm.enabled()
     with pytest.raises(AssertionError, match="no LLM provider"):
         llm.require()
     monkeypatch.setenv("OPENROUTER_API_KEY", "or")
-    assert llm.provider().name == "openrouter" and llm.enabled()
+    assert llm.provider().name == "openrouter" and llm.enabled()  # one key: that provider, whatever the flag says
     monkeypatch.setenv("ANTHROPIC_API_KEY", "an")
     assert {p.name for p in llm.providers()} == {"anthropic", "openrouter"}
-    assert llm.provider().name == "anthropic"  # both keys: Anthropic until the flag says otherwise
-    FlagStore().set("llm_openrouter", True)
-    assert llm.provider().name == "openrouter"  # flipped at runtime, no restart
-    monkeypatch.setenv("OPENROUTER_API_KEY", "")  # "" forces one off; the flag then has nothing to pick
+    assert llm.provider().name == "anthropic"  # both keys: the flag's choice, anthropic by default
+    FlagStore().set("llm_provider", "openrouter")
+    assert llm.provider().name == "openrouter"  # switched at runtime, no restart
+    FlagStore().set("llm_provider", "none")
+    assert llm.provider() is None and not llm.enabled()  # off with the keys in place
+    with pytest.raises(ValueError, match="takes one of none, anthropic, openrouter"):
+        FlagStore().set("llm_provider", "gemini")
+    FlagStore().set("llm_provider", "openrouter")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")  # "" forces one off; the lone remaining provider is used
     assert llm.provider().name == "anthropic"
 
 

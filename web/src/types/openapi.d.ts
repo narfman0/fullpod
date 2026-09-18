@@ -2178,8 +2178,10 @@ export interface components {
         FeatureFlag: {
             /** Caution */
             caution: string;
+            /** Choices */
+            choices: string[];
             /** Default */
-            default: boolean;
+            default: boolean | string;
             /** Description */
             description: string;
             /** Enabled */
@@ -2192,6 +2194,8 @@ export interface components {
             updated: number | null;
             /** Updated By */
             updated_by: string;
+            /** Value */
+            value: boolean | string;
         };
         /** FeatureFlags */
         FeatureFlags: {
@@ -2219,6 +2223,8 @@ export interface components {
              * @default false
              */
             enabled?: boolean;
+            /** Value */
+            value?: string | null;
         };
         /** Following */
         Following: {

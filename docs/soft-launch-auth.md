@@ -136,12 +136,14 @@ server log, then turns on `open_signin` for everyone else. Plans
 
 ## Feature flags (2026-09-15)
 
-`flags.py`: booleans with a code default, persisted in the document store
-(collection `flags`), toggled by the owner on the Admin page
-(`GET/POST /api/admin/flags[/{key}]`), surfaced to the signed-out client via
-`GET /api/status.features`. Rule: environment variables are for what is fixed
-at deploy time (keys, paths, sizes); anything an operator wants to flip while
-the server runs is a flag. Registered today:
+`flags.py`: booleans, or a choice among a few strings, with a code default,
+persisted in the document store (collection `flags`), set by the owner on
+the Admin page (`GET/POST /api/admin/flags[/{key}]` — `{enabled}` for a
+boolean, `{value}` for a choice, 400 for a value the flag doesn't take; a
+button or a select, whatever is registered), surfaced to the signed-out
+client via `GET /api/status.features`. Rule: environment variables are for
+what is fixed at deploy time (keys, paths, sizes); anything an operator
+wants to flip while the server runs is a flag. Registered today:
 
 - **`open_signin`** (default off) — an email on the sign-in screen creates
   the account if new and signs the browser in at once: no verification
@@ -153,11 +155,14 @@ the server runs is a flag. Registered today:
   URL; the Admin page says so in red.
 - **`maintenance`** (default off) — new games refused with "back soon",
   running games finish, lobby banner. Replaces `FULLPOD_MAINTENANCE`.
-- **`llm_openrouter`** (default off; 2026-09-18) — with both provider
-  keys set, model calls go through OpenRouter (DeepSeek Flash per turn
-  and for reviews) instead of Anthropic (Haiku / Sonnet). Read on every
-  call: the next game or review uses it, a running game keeps its pilot.
-  With one key it does nothing (`llm-providers.md` "Selection").
+- **`llm_provider`** (`none` / `anthropic` / `openrouter`, default
+  `anthropic`; 2026-09-18) — which configured provider model calls go
+  through (Anthropic: Haiku per turn, Sonnet for reviews; OpenRouter:
+  DeepSeek Flash for both), or `none` for LLM features off with the keys
+  in place. Read on every call: the next game or review uses it, a
+  running game keeps its pilot. A provider without a key can't be chosen
+  — with one key, that provider is used regardless (`llm-providers.md`
+  "Selection").
 - **`llm_owner_only`** (default off; 2026-09-18) — LLM opponents, deck
   generation and reviews are locked for every account but the owner's
   (`/api/me.llm_allowed` false, 403 on the routes with the reason). For

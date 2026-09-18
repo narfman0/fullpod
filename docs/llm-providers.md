@@ -42,15 +42,19 @@ Keys initialize providers and nothing more (owner decision 2026-09-18:
 "initializing the LLM systems is decoupled from the features using
 them"). `llm.providers()` is every provider whose key resolves; a key
 comes from the environment (`""` forces that provider off) or, unset,
-from the dev `.env` at the repo root. `llm.provider()` is the active one:
-one key means that provider; no key means LLM features off; with both
-keys set, the **`llm_openrouter` feature flag** (Admin page, `flags.py`)
-routes model calls through OpenRouter when on and Anthropic when off — a
-runtime switch, no redeploy, read on every call, so it takes effect for
-the next game, gameplan, draft or review (a running game keeps the
-`Provider` its pilot started with). There is no provider environment
-variable: per `docs/configuration.md`, what an operator flips while the
-server runs is a flag. `features.llm_enabled()` is
+from the dev `.env` at the repo root. `llm.provider()` is the active one,
+chosen by the **`llm_provider` feature flag** (Admin page, `flags.py`; a
+choice flag: `none` / `anthropic` / `openrouter`, default `anthropic`):
+the named provider when it has a key; `none` switches LLM features off
+with the keys left in place; a provider without a key can't be chosen,
+so with one key set that provider is used whatever the flag says, and
+with no key LLM features are off. A runtime switch, no redeploy, read on
+every call, so it takes effect for the next game, gameplan, draft or
+review (a running game keeps the `Provider` its pilot started with).
+There is no provider environment variable: per `docs/configuration.md`,
+what an operator flips while the server runs is a flag; and the flag
+names a provider, not a vendor toggle, so a third provider is one more
+choice. `features.llm_enabled()` is
 `provider() is not None`; `llm.require()` is the same with an assertion
 that names the switch, for code that is only reached when LLM features
 are on.

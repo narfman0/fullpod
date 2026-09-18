@@ -63,16 +63,30 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
                 </div>
               )}
             </div>
-            <button
-              className={f.enabled ? "primary" : ""}
-              title={f.enabled ? "On — tap to turn off" : "Off — tap to turn on"}
-              onClick={async () => {
-                const updated = await admin.setFlag(f.key, !f.enabled);
-                setFlags((fs) => fs.map((x) => (x.key === updated.key ? updated : x)));
-              }}
-            >
-              {f.enabled ? "On" : "Off"}
-            </button>
+            {f.choices.length > 0 ? (
+              <select
+                value={String(f.value)}
+                onChange={async (e) => {
+                  const updated = await admin.setFlag(f.key, e.target.value);
+                  setFlags((fs) => fs.map((x) => (x.key === updated.key ? updated : x)));
+                }}
+              >
+                {f.choices.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            ) : (
+              <button
+                className={f.enabled ? "primary" : ""}
+                title={f.enabled ? "On — tap to turn off" : "Off — tap to turn on"}
+                onClick={async () => {
+                  const updated = await admin.setFlag(f.key, !f.enabled);
+                  setFlags((fs) => fs.map((x) => (x.key === updated.key ? updated : x)));
+                }}
+              >
+                {f.enabled ? "On" : "Off"}
+              </button>
+            )}
           </li>
         ))}
       </ul>
