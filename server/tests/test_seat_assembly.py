@@ -102,3 +102,40 @@ async def test_resume_keeps_the_recorded_seed_and_deck_hashes(tmp_path):
     assert again.seed == 42
     # The same decklist hashes the same: what a resume checks against the record.
     assert plan.deck_hashes["AI-1"] == first.deck_hashes["AI-1"]
+
+
+class _Index:
+    """Just enough of a card index for the mat resolver: colour identity by name."""
+
+    def get(self, name):
+        return {
+            "Krenko, Mob Boss": {"color_identity": ["R"]},
+            "Yarok, the Desecrated": {"color_identity": ["U", "B", "G"]},
+        }.get(name)
+
+
+async def test_seat_joined_carries_each_seats_resolved_mat(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    ai = {"name": "Yarok Value", "strategy": "etb", "cards": ["59 Forest", "SB: 1 Yarok, the Desecrated"]}
+    game = _game(
+        tmp_path,
+        human_deck_dck="59 Mountain\nSB: 1 Krenko, Mob Boss\n",
+        human_deck_name="Goblins",
+        ai_decks=[ai],
+        # The host wants their Krenko deck on walnut with the commander's art; a
+        # slate default otherwise. The guest keeps their mat to themselves.
+        host_mats={
+            "default": {"style": "slate"},
+            "by_commander": {"Krenko, Mob Boss": {"style": "walnut", "art": True}},
+        },
+        guests=[{"person": "u2", "name": "Pat", "dck": "1 Island\n", "deck_name": "Pat's", "mats": {"share": False}}],
+        host_person="u1",
+        card_index=_Index(),
+    )
+    plan = await game._assemble_seats(random.Random(1))
+    await game._announce_seats(plan)
+    joined = {e.seat: e.data for e in game.stream.snapshot() if e.type == "seat.joined"}
+    assert joined["You"]["mat"] == {"style": "walnut", "art": True}
+    assert "mat" not in joined["P2"]  # private: the plain felt for everyone
+    # An AI seat's mat comes from its colour identity, never with art.
+    assert joined["AI-1"]["mat"] == {"style": "gold", "art": False}

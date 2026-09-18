@@ -4,6 +4,7 @@ import { type CardLookups, faces, type Focus, NO_MARKS, Table } from "./Board";
 import { CardPeek, usePeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
 import { LogText, type MentionContext } from "./LogText";
+import { matLookup, seatMats } from "./mats";
 import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
 import { roundAt } from "./game/rounds";
 import { useMotionEnabled, useSettings } from "./settings";
@@ -54,6 +55,9 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { ga
     };
   }, [events]);
   const seatLabel = (seat?: string) => (seat ? labels.seats[seat] ?? seat : "");
+  // The mats the table had (docs/board-ui.md "Playmats"), as in a live game.
+  const { showMats } = useSettings();
+  const matFor = useMemo(() => matLookup(seatMats(events ?? [], labels.seats), showMats), [events, labels, showMats]);
   // Point of view: any human seat that recorded boards (the host "You", or
   // a guest "P2"… at a table). Defaults to the host; switchable.
   const humanSeats = useMemo(() => {
@@ -303,6 +307,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { ga
           lifeTicks={lifeTicks}
           focus={focus}
           setFocus={setFocus}
+          matFor={matFor}
         />
       </section>
       <ol className="log replay-log" ref={logRef}>

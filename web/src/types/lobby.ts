@@ -21,6 +21,9 @@ export type ResumeState = S["ResumeState"];
 export type Features = S["Features"];
 export type FeatureFlag = S["FeatureFlag"];
 export type Me = S["Me"];
+/** A playmat choice, and an account's mat preferences (docs/board-ui.md "Playmats"). */
+export type MatChoice = S["MatChoice"];
+export type MatPrefs = S["MatPrefs"];
 export type AdminUser = S["AdminUser"];
 export type ServerVersion = S["ServerVersion"];
 export type ServerStatus = S["ServerStatus"];

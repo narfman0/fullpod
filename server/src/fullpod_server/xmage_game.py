@@ -31,6 +31,7 @@ from fullpod_server.gameplan import (
     entries_from_dck,
     get_or_generate,
 )
+from fullpod_server.mats import dck_commanders, seat_mat
 from fullpod_server.pilot import PILOT_RULES, LLMPilot
 from fullpod_server.seat_engine import engine_pin, engine_version
 from fullpod_server.seat_loop import human_loops
@@ -160,8 +161,11 @@ class XMageGame:
     # The table's rules (models.TableRules): free mulligans, who goes first.
     # Passed to the engine at create_game and recorded on game.created.
     rules: dict = field(default_factory=dict)
-    # Extra human seats at a table: [{person, name, dck, deck_name}] (docs/multiplayer-pods.md).
+    # Extra human seats at a table: [{person, name, dck, deck_name, mats?}] (docs/multiplayer-pods.md).
     guests: list[dict] = field(default_factory=list)
+    # The host's playmat preferences (their account's `mats`); a guest's ride
+    # on the guest record. Resolved per seat at seat.joined (mats.py).
+    host_mats: dict | None = None
     human_seats: list[HumanSeat] = field(default_factory=list)
     # Per-seat smart-stops override (None = the game default `full_control`).
     full_control_by_seat: dict[str, bool] = field(default_factory=dict)
@@ -396,10 +400,30 @@ class XMageGame:
                 },
             },
         )
-        await stream.append("seat.joined", {"deck": plan.human_name, "strategy": plan.human_strategy}, seat=HUMAN_SEAT)
+        # Each seat's playmat, resolved here once (the player's choice for the
+        # commander they're playing, else their default; an AI's from its
+        # colour identity) so every viewer and every replay shows the same
+        # table. Absent = the player keeps their mat to themselves.
+        lookup = getattr(self.card_index, "get", None)
+
+        def mat(prefs: dict | None, dck_text: str) -> dict:
+            m = seat_mat(prefs, dck_commanders(dck_text), lookup)
+            return {"mat": m} if m else {}
+
+        await stream.append(
+            "seat.joined",
+            {
+                "deck": plan.human_name,
+                "strategy": plan.human_strategy,
+                **mat(self.host_mats, plan.human_dck.read_text()),
+            },
+            seat=HUMAN_SEAT,
+        )
         for h, g in zip(plan.guest_seats, self.guests, strict=True):
             await stream.append(
-                "seat.joined", {"deck": g.get("deck_name") or "Their deck", "strategy": ""}, seat=h.seat
+                "seat.joined",
+                {"deck": g.get("deck_name") or "Their deck", "strategy": "", **mat(g.get("mats"), h.dck.read_text())},
+                seat=h.seat,
             )
         for a in self.ai_seats:
             await stream.append(
@@ -409,6 +433,7 @@ class XMageGame:
                     "strategy": a.deck.get("strategy", ""),
                     "ai_deck_id": a.deck.get("ai_deck_id"),
                     "cpu": a.cpu,
+                    **mat(None, a.dck.read_text()),
                 },
                 seat=a.seat,
             )

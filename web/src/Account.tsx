@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { people, reports, tokens } from "./api";
+import { MatSettings } from "./MatPicker";
 import type { AccessToken, Me, ProblemReport, ReportState, Visibility } from "./types";
 
 /**
@@ -7,7 +8,8 @@ import type { AccessToken, Me, ProblemReport, ReportState, Visibility } from "./
  * their status and what was done about them (docs/app-health.md "queue"),
  * personal access tokens for scripts and CI (docs/soft-launch-auth.md;
  * tokens show once, there is nothing to copy later), and whether your
- * history is listed to other people (docs/share-replays.md).
+ * history is listed to other people (docs/share-replays.md), and your
+ * playmats (`MatPicker.tsx`, docs/board-ui.md "Playmats").
  */
 
 /** What each state means to the person who filed the report. */
@@ -81,6 +83,8 @@ export function AccountSheet({ me, onClose }: { me: Me | null; onClose: () => vo
             {history === "public" ? "Make my history private" : "Make my history public"}
           </button>
         </div>
+
+        <MatSettings initial={me?.mats} onError={(e) => setError(String(e))} />
 
         <h3>Your reports</h3>
         {mine === null ? (

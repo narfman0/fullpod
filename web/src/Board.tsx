@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CardImage } from "./CardImage";
 import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
 import { ManaText } from "./ManaText";
+import { artCrop, matVars } from "./mats";
 import { type TapSetting, useSettings } from "./settings";
-import type { BoardCard, BoardPlayer, CommanderCard, GameEvent } from "./types";
+import type { BoardCard, BoardPlayer, CommanderCard, GameEvent, MatChoice } from "./types";
 import { isHover, type PeekProps, withPeek } from "./CardPeek";
 import { useLongPress } from "./useLongPress";
 
@@ -15,6 +16,11 @@ import { useLongPress } from "./useLongPress";
 // `owner` is whose card it is (the controller's name, or `card.owner` when it
 // is stolen): a deck's chosen printings/token art apply to that deck's cards only.
 export type ImageLookup = (card: BoardCard, owner?: string) => string | undefined;
+/** A board's playmat, ready to render: the CSS tokens and `has-art` when the commander art layer is on. */
+interface MatLook {
+  style?: CSSProperties;
+  className: string;
+}
 
 /** Optional lookups for board-legibility badges (attachment names, granted
  *  keywords). Cards render fine without them — badges just say less. */
@@ -892,6 +898,7 @@ function SeatTile({
   onOpenZone,
   taken,
   tick,
+  mat,
 }: {
   p: BoardPlayer;
   images: ImageLookup;
@@ -905,13 +912,14 @@ function SeatTile({
   onOpenZone: (zone: ZoneKey) => void;
   tick?: number;
   taken?: DamageTaken[];
+  mat?: MatLook;
 }) {
   const { tap } = useSettings();
   const mini = useRef<HTMLDivElement>(null);
   const ordered = useMemo(() => miniOrder(p.battlefield ?? []), [p.battlefield]);
   const limit = useMiniLimit(mini, ordered, marks, tap);
   return (
-    <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
+    <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""} ${mat?.className ?? ""}`} style={mat?.style}>
       <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} onPeek={onPeek} tick={tick} taken={taken} />
       <div className="seat-body">
         <div ref={mini} className="seat-mini" data-zone={`battlefield:${p.name}`} onClick={(e) => e.currentTarget === e.target && onFocus()}>
@@ -934,6 +942,7 @@ function FocusBoard({
   onTargetPlayer,
   onBack,
   taken,
+  mat,
 }: {
   p: BoardPlayer;
   images: ImageLookup;
@@ -944,9 +953,10 @@ function FocusBoard({
   onTargetPlayer: (name: string) => void;
   onBack: () => void;
   taken?: DamageTaken[];
+  mat?: MatLook;
 }) {
   return (
-    <div className={`focus-board ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
+    <div className={`focus-board ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""} ${mat?.className ?? ""}`} style={mat?.style}>
       <div className="focus-top">
         <button className="link" onClick={onBack}>← Table</button>
         <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused taken={taken} />
@@ -1006,6 +1016,7 @@ export function Table({
   lifeTicks,
   focus,
   setFocus,
+  matFor,
 }: {
   board: BoardPlayer[] | null;
   images: ImageLookup;
@@ -1018,8 +1029,21 @@ export function Table({
   lifeTicks?: Map<string, number>;
   focus: Focus;
   setFocus: (f: Focus) => void;
+  /** Each seat's playmat (docs/board-ui.md "Playmats"); undefined = the plain felt. */
+  matFor?: (p: BoardPlayer) => MatChoice | undefined;
 }) {
   const you = useMemo(() => board?.find((p) => p.is_you) ?? null, [board]);
+  // A board's mat as CSS: the felt's tokens, plus the commander's art crop
+  // when the mat asks for it — the same image the command zone shows (your
+  // chosen printing on your own board), so nothing is fetched for the mat.
+  const matLook = (p: BoardPlayer): MatLook | undefined => {
+    const mat = matFor?.(p);
+    if (!mat) return undefined;
+    const cmd = p.commanders?.[0];
+    const name = typeof cmd === "string" ? cmd : cmd?.name;
+    const art = mat.art && name ? artCrop(images({ name }, p.name)) : undefined;
+    return { style: matVars(mat, art), className: art ? "has-art" : "" };
+  };
   const opponents = useMemo(() => board?.filter((p) => !p.is_you) ?? [], [board]);
   const taken = useMemo(() => commanderDamageTaken(board ?? []), [board]);
   // Which closed zone is expanded, by seat name (the board is replaced on
@@ -1098,6 +1122,7 @@ export function Table({
           onTargetPlayer={onTargetPlayer}
           onBack={() => setFocus(null)}
           taken={taken.get(focused.name)}
+          mat={matLook(focused)}
         />
         {zoneViewer}
       </div>
@@ -1122,11 +1147,15 @@ export function Table({
             onOpenZone={(z) => setZone({ player: p.name, zone: z })}
             tick={lifeTicks?.get(p.name)}
             taken={taken.get(p.name)}
+            mat={matLook(p)}
           />
         ))}
       </div>
       {you && (
-        <div className={`my-board ${you.is_active ? "active" : ""} ${targetablePlayers.has(you.name) ? "targetable" : ""}`}>
+        <div
+          className={`my-board ${you.is_active ? "active" : ""} ${targetablePlayers.has(you.name) ? "targetable" : ""} ${matLook(you)?.className ?? ""}`}
+          style={matLook(you)?.style}
+        >
           <SeatHeader
             p={you}
             targetable={targetablePlayers.has(you.name)}

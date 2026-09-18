@@ -26,6 +26,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
+from fullpod_server.mats import normalize_prefs
 from fullpod_server.paths import home
 from fullpod_server.storage import DocumentStore, default_store
 
@@ -215,6 +216,17 @@ class UserStore:
         else:
             art[signature] = choice
         user["token_art"] = art
+        self.store.put(USERS, user_id, user)
+        return user
+
+    def set_mats(self, user_id: str, prefs: dict) -> dict | None:
+        """This account's playmat preferences (`mats.normalize_prefs`; `docs/board-ui.md
+        "Playmats"`): a default choice, one per commander, and whether
+        opponents see it. Replaces the whole record."""
+        user = self.get(user_id)
+        if user is None:
+            return None
+        user["mats"] = normalize_prefs(prefs)
         self.store.put(USERS, user_id, user)
         return user
 

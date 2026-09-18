@@ -19,6 +19,22 @@
 .deck-card-actions { display: flex; gap: 6px; }
 .account-sheet h3 { margin: 12px 0 6px; }
 .account-sheet .sheet-actions input { flex: 1; }
+/* Playmats on the account page (MatPicker.tsx): a swatch per felt, the
+   chosen one ringed in the accent; per-commander rows with a dot for the
+   mat in effect. */
+.mat-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 10px; }
+.mat-swatch { min-width: 64px; height: 34px; border-radius: 8px; border: 1px solid var(--line); padding: 0 12px; cursor: pointer; font-size: 0.85rem; color: var(--ink); }
+.mat-swatch.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mat-swatch.mat-auto { background: transparent; }
+.mat-per-title { margin: 12px 0 4px; }
+.mat-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mat-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.mat-row .mat-dot { min-width: 0; width: 22px; height: 16px; padding: 0; border-radius: 4px; flex: none; }
+.mat-row-name { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-row select { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.mat-row-art { display: inline-flex; gap: 4px; align-items: center; font-size: 0.85rem; color: var(--muted); cursor: pointer; }
+.mat-row-art input { accent-color: var(--accent); }
+.account-sheet .setting-check { margin: 6px 0; }
 .token-fresh { background: rgba(210, 178, 94, 0.12); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; word-break: break-all; }
 .lobby-foot { font-size: 0.78rem; margin: 24px 0 8px; text-align: center; }
 .lobby-foot a { color: inherit; }

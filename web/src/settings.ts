@@ -25,6 +25,8 @@ export interface Settings {
   tap: TapSetting;
   /** Ask at every priority window (true) or only at the smart stops. */
   fullControl: boolean;
+  /** Opponents' playmats show (their choice); off = the plain felt for them. */
+  showMats: boolean;
   /** The game log is open (beside the table; under it on a phone). */
   logOpen: boolean;
   /** Where the stack panel was dragged to (viewport px, its top-left), or
@@ -48,6 +50,7 @@ function defaults(): Settings {
     ringScale: 1,
     tap: "90",
     fullControl: false,
+    showMats: true,
     // The log starts open where there is room for it beside the table.
     logOpen: wide,
     stackPos: null,
@@ -66,6 +69,7 @@ function load(): Settings {
       // `showLog` (until 2026-09-17) only ever mattered on a phone, where the
       // log started closed; the desktop always showed it. Keep that.
       if (typeof s.logOpen !== "boolean") s.logOpen = base.logOpen;
+      if (typeof s.showMats !== "boolean") s.showMats = true;
       if (!["system", "on", "off"].includes(s.motion)) s.motion = "system";
       if (!TAP_SETTINGS.includes(s.tap)) s.tap = base.tap;
       const pos = saved.stackPos;

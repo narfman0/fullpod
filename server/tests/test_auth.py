@@ -148,6 +148,22 @@ def test_api_requires_session_and_scopes_data(client):
     assert me["role"] == "friend" and me["budget"]["daily_usd"] == 2.0
     client.post("/api/me", json={"name": "Pat"})
     assert client.get("/api/me").json()["name"] == "Pat"
+    # Playmats: absent = auto, shared; a set replaces the record, unknown ids fall back to auto.
+    assert me["mats"] == {"default": None, "by_commander": {}, "share": True}
+    r = client.post(
+        "/api/me/mats",
+        json={
+            "default": {"style": "ocean", "art": True},
+            "by_commander": {"Krenko, Mob Boss": {"style": "nope"}},
+            "share": False,
+        },
+    )
+    assert r.json()["mats"] == {
+        "default": {"style": "ocean", "art": True},
+        "by_commander": {"Krenko, Mob Boss": {"style": "auto", "art": False}},
+        "share": False,
+    }
+    assert client.get("/api/me").json()["mats"] == r.json()["mats"]
     deck = client.post("/api/decks", json={"paste": "1 Sol Ring", "name": "Pat's"}).json()
     assert [d["name"] for d in client.get("/api/decks").json()["decks"]] == ["Pat's"]
     assert client.get("/api/admin/allowlist").status_code == 403  # friend, not owner

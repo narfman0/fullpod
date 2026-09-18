@@ -132,6 +132,26 @@ class TokenArtOverrides(TypedDict):
     token_art: dict[str, TokenArtChoice]
 
 
+class MatChoice(TypedDict):
+    """A playmat choice (`mats.normalize_choice`): a felt id from `mats.MATS`,
+    or "auto" in a preference (a resolved seat mat is always a felt id)."""
+
+    style: str
+    art: bool
+
+
+class MatPrefs(TypedDict):
+    """An account's playmat preferences (`docs/board-ui.md "Playmats"`)."""
+
+    default: MatChoice | None
+    by_commander: dict[str, MatChoice]
+    share: bool
+
+
+class Mats(TypedDict):
+    mats: MatPrefs
+
+
 # ---- decks ----
 
 
@@ -343,6 +363,7 @@ class Me(TypedDict):
     token_art: dict[str, TokenArtChoice]
     """This account's standing token-art preferences, by signature
     (`token_art.signature`) — the default before a deck's own override."""
+    mats: MatPrefs
 
 
 class Name(TypedDict):
