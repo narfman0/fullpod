@@ -54,7 +54,7 @@ object). What both have is the rules **hints**
 | `possibleTargets` | card searches | the legal subset (`pin/2026-09-18c`) | same |
 | `chosenTargets` | every target prompt (what is picked so far; picking one again unpicks it) | `chosen` on the decision, `chosen: true` on a re-offered choice | same |
 | `targetZone` | target prompts (which zones the Swing client marks selectable) | — | dropped, not needed: our choices are explicit ids |
-| `secondMessage` | `MessageToClient`: the *source's* log name under an ask/target prompt ("for Lightning Bolt") | — | dropped — `todo/prompts-name-their-source.md` |
+| `secondMessage` | `MessageToClient`: the *source's* log name under an ask/target prompt ("for Lightning Bolt") | `source: {name, id}` on asks and targets (`pin/2026-09-18n`, `board-ui.md` "Prompts name their source") | same |
 | `hintText` | `MessageToClient` | — | never set anywhere in the engine; nothing to carry |
 | `originalId`, `autoAnswerMessage` | asks: keys for the client's "always answer this yes/no" | — | dropped — `todo/remembered-answers.md` |
 | `header`, `title`, `canCancel` | multi-amount | `header` → message | same (see above) |
@@ -150,7 +150,7 @@ board information the engine computed and the seat left on the floor —
 hints, marked damage, monarch, emblems, the revealed top card — landed
 the same day as pins `h` through `m`, each a `Views` change plus a
 client badge. What is left is the prompt-shaped work
-(`prompts-name-their-source`, `choice-prompts-carry-cards-and-search`,
-`remembered-answers`, `undo-asks-the-table`) and the Survival question
+(`choice-prompts-carry-cards-and-search`, `remembered-answers`,
+`undo-asks-the-table`) and the Survival question
 itself (`unlit-card-reasons`), the one item with no engine data behind
 it.

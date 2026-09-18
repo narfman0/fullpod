@@ -197,7 +197,9 @@ def render_situation(result: dict, label_of: dict[str, str] | None = None) -> st
 def render_question(result: dict) -> tuple[str, list[str]]:
     """The question and its legal option ids, as the person would see them."""
     options = options_for(result)
-    lines = [f"Question: {result.get('message') or 'Your move.'}"]
+    source = result.get("source")
+    asks = f"{source['name']} asks: " if isinstance(source, dict) and source.get("name") else ""
+    lines = [f"Question: {asks}{result.get('message') or 'Your move.'}"]
     kind = decision_kind(result)
     if kind == "amount":
         lines.append(f"(an amount between {result.get('min')} and {result.get('max')}: answer amt:N)")

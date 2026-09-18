@@ -437,6 +437,8 @@
 .reveal-thumb { width: 34px; height: 47px; border-radius: 3px; display: block; }
 .stack-item { display: flex; gap: 8px; align-items: flex-start; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
 .stack-item.stack-top { border-color: var(--accent); box-shadow: 0 0 10px rgba(210, 178, 94, 0.35); }
+/* The stack item the pending question is for (docs/board-ui.md "Prompts name their source"). */
+.stack-item.stack-asking { outline: 2px solid var(--good); outline-offset: -1px; }
 .stack-thumb { width: 34px; height: 47px; border-radius: 3px; flex: none; }
 .stack-item .card-fallback { width: 34px; height: 47px; flex: none; }
 .stack-item .card-fallback span { font-size: 0.45rem; }
