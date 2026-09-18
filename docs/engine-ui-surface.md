@@ -29,7 +29,7 @@ either names its `todo/` or says why it stays.
 | `CHOOSE_ABILITY` ("Choose spell or ability to play", "which mana") | `GAME_CHOOSE_ABILITY` → `choice`, one button per rule; "no" backs out (fork: null ability) | same. A permanent with two non-mana abilities is one tap then this prompt, always (`HumanPlayer.activateAbility` only skips it for a lone ability); the board renders it as buttons, not a tap-menu (`board-ui.md` known gap) |
 | `CHOOSE_MODE` | `GAME_CHOOSE_ABILITY` → `choice` (XMage's client also reuses the ability picker) | same |
 | `CHOOSE_CHOICE` (`Choice`: colours, creature types, replacement-effect order, numbers) | `GAME_CHOOSE_CHOICE` → `choice`; key or plain choices, `required` | different: `hintData` (an item's card or object), `subMessage`, `sortData`, `searchEnabled` and the "remember answer" special are dropped — a creature-type choice is ~300 unsearchable buttons — `todo/choice-prompts-carry-cards-and-search.md` |
-| `PLAY_MANA` | `GAME_PLAY_MANA` → `mana`; one choice per mana ability, pool buttons, Cancel; `AutoPay` answers most before the prompt (`engine.md`) | different by design for payment; **the "Special" answer is missing** — Convoke, Delve, Improvise and Assist are mana-payment special actions reachable only through it, so no seat can use them — `todo/special-mana-actions.md` |
+| `PLAY_MANA` | `GAME_PLAY_MANA` → `mana`; one choice per mana ability, pool buttons, Cancel, and a `special` choice per alternate payment (convoke, delve, improvise, assist — `pin/2026-09-18g`); `AutoPay` answers most before the prompt (`engine.md`) | same (payment itself is different by design) |
 | `PLAY_X_MANA` | `GAME_PLAY_XMANA` | never fired by this XMage (X is announced through `AMOUNT`); harmless |
 | `AMOUNT` (X, "how many") | `GAME_GET_AMOUNT` → `amount`; X's unbounded `max` becomes `mana_available` | same |
 | `MULTI_AMOUNT` (Selvala's colours, damage assignment, counters) | `GAME_GET_MULTI_AMOUNT` → `multi_amount`, per-item bounds, `header` as the message | same; `canCancel` is only ever true for the cheat-lands dialog, `title` is the window title |
@@ -73,7 +73,7 @@ board mangled, see `CardView.rules` below. Deriving the obvious reasons is
 | `revealed`, `lookedAt`, `companion` | — | missing — `todo/revealed-and-looked-at-cards.md` |
 | `opponentHands` (players you control: Mindslaver), `watchedHands` (permission to see a hand) | — | missing; ours redacts by seat (`api.md`), and controlling another player is out of scope |
 | `myHelperEmblems` (storm count, day/night, rad — fake sources for hints) | — | dropped; their hints ride on the rules of the cards that care |
-| `special` (a special action is available: Channel's life-for-mana, Quenchable Fire's pay, and every convoke/delve during payment) | — | dropped — `todo/special-mana-actions.md` |
+| `special` (a special action is available: Channel's life-for-mana, Quenchable Fire's pay, and every convoke/delve during payment) | a `special` choice on the priority window or the mana prompt, answered `special` (`pin/2026-09-18g`) | same |
 | `rollbackTurnsAllowed`, `priorityTime`, `bufferTime` | undo is always allowed; no clocks | different by design (`game-runtime.md` Undo; no timers) |
 | `totalErrorsCount`, `totalEffectsCount`, `gameCycle` | — | dropped; debugging counters the Swing client shows in a tooltip |
 
@@ -140,12 +140,12 @@ board mangled, see `CardView.rules` below. Deriving the obvious reasons is
 
 ## What this means
 
-Three findings changed what a person can do at the table, not just what
-they see: convoke and delve cannot be paid (`special-mana-actions`); a
-multi-target prompt's "Done" read as "Cancel" and never showed what was
-already picked (closed, `pin/2026-09-18f`); and a cast with an instant in
-hand cost a second tap that XMage's own client doesn't ask for (closed,
-`pin/2026-09-18e`). The rest is board information the engine
+Three findings changed what a person could do at the table, not just
+what they saw, and all three closed the same day: convoke and delve
+could not be paid (`pin/2026-09-18g`); a multi-target prompt's "Done"
+read as "Cancel" and never showed what was already picked
+(`pin/2026-09-18f`); and a cast with an instant in hand cost a second
+tap that XMage's own client doesn't ask for (`pin/2026-09-18e`). The rest is board information the engine
 already computes and the seat leaves on the floor — hints, marked damage,
 monarch, emblems, the revealed top card — each its own small `Views`
 change plus a client badge. The Survival question itself

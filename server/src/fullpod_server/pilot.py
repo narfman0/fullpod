@@ -19,6 +19,7 @@ from typing import Any
 from fullpod_server.bridge_protocol import (
     action_args_for,
     decision_kind,
+    has_special_action,
     is_empty_priority_window,
     is_game_over,
     options_for,
@@ -162,6 +163,9 @@ def render_question(result: dict) -> tuple[str, list[str]]:
         lines.append("(declare attackers: atk:all, atk:id,id, or no)")
     if kind == "blockers":
         lines.append("(declare blockers: blk:blocker:attacker,... using ids from the attackers above, or no)")
+    if result.get("note"):
+        # The engine's order on a mana prompt with a special payment: sources first.
+        lines.append(f"({result['note']})")
     if result.get("chosen"):
         # A several-targets prompt past its first pick: what is chosen already,
         # and that "no" here is the engine's Done, not a cancel.
@@ -229,7 +233,9 @@ def routine(result: dict, user: str) -> str | None:
                 return f"idx:{i}"
         return "idx:0"
     if action in ("GAME_PLAY_MANA", "GAME_PLAY_XMANA"):
-        return "no"
+        # AutoPay failed: cancel — unless the engine offers an alternate
+        # payment (convoke, delve), which is the model's call to make.
+        return None if has_special_action(result) else "no"
     if (
         action == "GAME_TARGET"
         and all(c.get("target_type") == "ability" for c in (result.get("choices") or []))
