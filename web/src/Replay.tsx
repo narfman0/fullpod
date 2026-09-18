@@ -294,7 +294,9 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { ga
       <section className="board">
         <Table
           board={board}
-          images={(name) => cards.get(name)?.image}
+          // Replays don't resolve token art (`docs/decks.md "Token art"` scoped this
+          // to live play); a token still renders its text fallback here.
+          images={(card) => cards.get(card.name)?.image}
           marks={NO_MARKS}
           handlers={{ onTap: openSheet, onHold: openSheet, peek: peekFor }}
           lookups={lookups}

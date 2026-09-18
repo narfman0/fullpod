@@ -17,3 +17,9 @@ export type DeckSave = S["DeckSave"];
 export type AIDeckSummary = S["AIDeckSummary"];
 export type AIDeckRecord = S["AIDeckRecord"];
 export type Precon = S["Precon"];
+
+// Token art (docs/decks.md "Token art")
+export type TokenPrint = S["TokenPrint"];
+export type TokenArtChoice = S["TokenArtChoice"];
+export type TokenArt = S["TokenArt"];
+export type TokenArtOverrides = S["TokenArtOverrides"];

@@ -4,7 +4,7 @@
     python -m fullpod_server.preprocess engine-cards --force
     python -m fullpod_server.preprocess card-index --oracle /tmp/oracle.jsonl
 
-Three artifacts are *seeded*: derived from an upstream, read-only at runtime,
+Four artifacts are *seeded*: derived from an upstream, read-only at runtime,
 and rebuilt only here (the image builds them, `make data` builds them on a dev
 box). The lazy ones — printings, gameplans, AI decks — stay on their runtime
 paths; they are per-card/per-deck and have no build step to attach to.
@@ -33,6 +33,7 @@ from pathlib import Path
 
 from fullpod_server.card_data import DB_PATH, FLAVOR_NAMES_JSON, ORACLE_JSONL, SCHEMA_VERSION, CardIndex
 from fullpod_server.paths import mage_root
+from fullpod_server.token_art import TOKEN_ART_JSON, build_token_art, fetch_token_prints
 from fullpod_server.xmage_cards import CACHE as XMAGE_CARDS_CACHE
 from fullpod_server.xmage_cards import implemented_cards
 
@@ -85,8 +86,13 @@ def _stamp(output: Path, *, source: str, rows: int, generator: str, source_path:
 FLAVOR_GENERATOR = "flavor-names v1"
 
 
-# The three seeded artifacts, by the name /api/status reports them under.
-SEEDED = {"cards": DB_PATH, "engine_cards": XMAGE_CARDS_CACHE, "flavor_names": FLAVOR_NAMES_JSON}
+# The seeded artifacts, by the name /api/status reports them under.
+SEEDED = {
+    "cards": DB_PATH,
+    "engine_cards": XMAGE_CARDS_CACHE,
+    "flavor_names": FLAVOR_NAMES_JSON,
+    "token_art": TOKEN_ART_JSON,
+}
 
 
 def provenance(seeded: dict[str, Path] | None = None) -> dict:
@@ -224,7 +230,26 @@ def card_index(
     return 0
 
 
-ARTIFACTS = ("flavor-names", "engine-cards", "card-index")
+# ---- token art (Scryfall's token prints, by signature) ----
+
+TOKEN_ART_GENERATOR = "token-art v1"
+
+
+def token_art(output: Path = TOKEN_ART_JSON, *, force: bool = False, fetch: Callable[[str], dict] | None = None) -> int:
+    if output.exists() and not force:
+        print(f"token-art: up to date ({output})")
+        return 0
+    prints = fetch_token_prints(fetch or _fetch_json)
+    data = build_token_art(prints)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(data, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+    rows = sum(len(v) for v in data["signatures"].values())
+    _stamp(output, source="scryfall:layout:token", rows=rows, generator=TOKEN_ART_GENERATOR)
+    print(f"token-art: {rows} prints across {len(data['signatures'])} signatures -> {output}")
+    return 0
+
+
+ARTIFACTS = ("flavor-names", "engine-cards", "card-index", "token-art")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -247,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
             rc |= engine_cards(args.out or XMAGE_CARDS_CACHE, force=args.force)
         elif name == "card-index":
             rc |= card_index(args.out or DB_PATH, oracle=args.oracle or ORACLE_JSONL, force=args.force)
+        elif name == "token-art":
+            rc |= token_art(args.out or TOKEN_ART_JSON, force=args.force)
     return rc
 
 

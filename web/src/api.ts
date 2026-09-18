@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -48,6 +48,25 @@ export async function parseDeckText(text: string): Promise<{ mainboard: DeckCard
 
 export async function deleteDeck(deckId: string): Promise<void> {
   await fetch(`/api/decks/${deckId}`, { method: "DELETE" });
+}
+
+/** A token's art by signature (name + power/toughness): the system default
+ *  (oldest Scryfall print) plus every print, for an override picker. Public,
+ *  like `getCardByName` — no account needed (`docs/decks.md "Token art"`). */
+export async function getTokenArt(name: string, power?: string, toughness?: string): Promise<TokenArt> {
+  const params = new URLSearchParams({ name, ...(power ? { power } : {}), ...(toughness ? { toughness } : {}) });
+  return get(`/api/tokens/art?${params}`);
+}
+
+/** This account's standing pick for a token; `choice: null` clears it back
+ *  to the system default. A deck's own override wins over it. */
+export async function setMyTokenArt(signature: string, choice: TokenArtChoice | null): Promise<TokenArtOverrides> {
+  return post("/api/me/token-art", { signature, choice });
+}
+
+/** This deck's pick for a token it makes; wins over the player default. */
+export async function setDeckTokenArt(deckId: string, signature: string, choice: TokenArtChoice | null): Promise<TokenArtOverrides> {
+  return post(`/api/decks/${q(deckId)}/token-art`, { signature, choice });
 }
 
 /** Your games (created or sat at). `all` — owner only — every game on the box. */

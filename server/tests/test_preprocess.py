@@ -152,6 +152,55 @@ def test_flavor_names_does_not_refetch_an_existing_file(tmp_path):
     assert preprocess.flavor_names(out, fetch=boom) == 0
 
 
+# ---- token art ----
+
+# Raw Scryfall shape (what the live search API returns) — `token_art.fetch_token_prints`
+# compacts it, same as `fetch_printings` does for regular cards.
+TOKEN_PRINTS = [
+    {
+        "name": "Elemental Token",
+        "layout": "token",
+        "power": "1",
+        "toughness": "1",
+        "set": "aaa",
+        "set_name": "Old Set",
+        "collector_number": "1",
+        "released_at": "2015-01-01",
+        "image_uris": {"normal": "old-n", "small": "old-s"},
+    },
+    {
+        "name": "Elemental Token",
+        "layout": "token",
+        "power": "1",
+        "toughness": "1",
+        "set": "bbb",
+        "set_name": "New Set",
+        "collector_number": "1",
+        "released_at": "2020-01-01",
+        "image_uris": {"normal": "new-n", "small": "new-s"},
+    },
+]
+
+
+def test_token_art_from_a_stub_api_writes_the_artifact_oldest_first(tmp_path):
+    pages = [{"data": TOKEN_PRINTS, "has_more": False}]
+    out = tmp_path / "token-art.json"
+    assert preprocess.token_art(out, force=True, fetch=lambda url: pages.pop(0)) == 0
+    sigs = json.loads(out.read_text())["signatures"]
+    assert [p["set"] for p in sigs["elemental token|1/1"]] == ["AAA", "BBB"]
+    meta = json.loads((tmp_path / "token-art.meta.json").read_text())
+    assert meta["rows"] == 2 and meta["source"] == "scryfall:layout:token"
+
+
+def test_token_art_does_not_refetch_an_existing_file(tmp_path):
+    def boom(url):
+        raise AssertionError("should not have fetched")
+
+    out = tmp_path / "token-art.json"
+    out.write_text('{"version": 1, "signatures": {}}')
+    assert preprocess.token_art(out, fetch=boom) == 0
+
+
 def test_provenance_reads_each_manifest_or_none(tmp_path):
     from fullpod_server.preprocess import _stamp, provenance
 

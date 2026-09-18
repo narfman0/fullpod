@@ -40,6 +40,23 @@ async def card_printings(oracle_id: str, svc: Svc) -> S.Printings:
     return {"printings": rows}
 
 
+@router.get("/tokens/art")
+async def token_art(name: str, svc: Svc, power: str = "", toughness: str = "") -> S.TokenArt:
+    """A token's art by signature (name + power/toughness): the system
+    default (oldest Scryfall print) plus every print, for the override
+    picker. No card-not-found 404 — an unmatched token (XMage has some
+    Scryfall doesn't carry the same way) just gets an empty result, same as
+    the text-only fallback it already renders as (`docs/decks.md "Token art"`)."""
+    from fullpod_server.token_art import signature as sig
+
+    prints = await asyncio.to_thread(svc.token_art.prints, name, power or None, toughness or None)
+    return {
+        "signature": sig(name, power or None, toughness or None),
+        "default": prints[0] if prints else None,
+        "prints": prints,
+    }
+
+
 @router.get("/precons")
 async def list_precons(svc: Svc) -> S.Precons:
     """Bundled decks, playable by either seat."""

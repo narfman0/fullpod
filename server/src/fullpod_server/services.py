@@ -25,6 +25,7 @@ from fullpod_server.precons import PreconStore
 from fullpod_server.printings import PrintingsCache
 from fullpod_server.social import FollowStore
 from fullpod_server.tables import TableStore
+from fullpod_server.token_art import TokenArtIndex
 from fullpod_server.usage import ledger
 
 
@@ -36,6 +37,7 @@ class Services:
     ai_decks: AIDeckStore
     precons: PreconStore
     printings: PrintingsCache
+    token_art: TokenArtIndex
     users: UserStore
     allowlist: Allowlist
     links: MagicLinks

@@ -73,6 +73,11 @@ class Deck:
     commanders: list[str] = field(default_factory=list)
     deck_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     user_id: str | None = None  # owner account; None = the implicit owner (legacy decks)
+    # This deck's token-art overrides, by signature (`token_art.signature`):
+    # tokens this deck makes aren't mainboard lines, so they get their own map
+    # rather than riding on DeckCard (`docs/decks.md "Token art"`). Wins over the
+    # player's own standing default (`auth.UserStore.set_token_art`).
+    token_art: dict[str, dict] = field(default_factory=dict)
 
     def card_count(self) -> int:
         return sum(c.count for c in self.mainboard) + len(self.commanders)
@@ -85,6 +90,7 @@ class Deck:
             "mainboard": [c.to_dict() for c in self.mainboard],
             "card_count": self.card_count(),
             "user_id": self.user_id,
+            "token_art": self.token_art,
         }
 
     @staticmethod
@@ -95,6 +101,7 @@ class Deck:
             commanders=list(data.get("commanders", [])),
             mainboard=[DeckCard.from_dict(c) for c in data.get("mainboard", [])],
             user_id=data.get("user_id"),
+            token_art=dict(data.get("token_art") or {}),
         )
 
 
@@ -375,6 +382,18 @@ class DeckStore:
     def delete(self, deck_id: str) -> bool:
         self._analysis.pop(deck_id, None)
         return self.store.delete(COLLECTION, deck_id)
+
+    def set_token_art(self, deck_id: str, signature: str, choice: dict | None) -> Deck | None:
+        """This deck's override for a token signature; `choice=None` clears
+        it back to the player's default (`docs/decks.md "Token art"`)."""
+        deck = self.get(deck_id)
+        if deck is None:
+            return None
+        if choice is None:
+            deck.token_art.pop(signature, None)
+        else:
+            deck.token_art[signature] = choice
+        return self.save(deck)
 
     def import_legacy_files(self, decks_dir: Path = DECKS_DIR) -> int:
         """One-time import of the pre-storage-layer `decks/*.json` files (kept on disk)."""

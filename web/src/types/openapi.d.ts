@@ -497,6 +497,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/decks/{deck_id}/token-art": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Deck Token Art
+         * @description This deck's pick for a token it makes — wins over the player's own
+         *     default (`POST /api/me/token-art`, `docs/decks.md "Token art"`).
+         */
+        post: operations["set_deck_token_art_api_decks__deck_id__token_art_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/games": {
         parameters: {
             query?: never;
@@ -793,6 +814,27 @@ export interface paths {
          *     magic link signs in without it; then set a new one here.
          */
         post: operations["set_password_api_me_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/token-art": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set My Token Art
+         * @description This account's standing pick for a token (`docs/decks.md "Token art"`); a
+         *     deck's own override (`POST /api/decks/{id}/token-art`) wins over it.
+         */
+        post: operations["set_my_token_art_api_me_token_art_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1312,6 +1354,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tokens/art": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Token Art
+         * @description A token's art by signature (name + power/toughness): the system
+         *     default (oldest Scryfall print) plus every print, for the override
+         *     picker. No card-not-found 404 — an unmatched token (XMage has some
+         *     Scryfall doesn't carry the same way) just gets an empty result, same as
+         *     the text-only fallback it already renders as (`docs/decks.md "Token art"`).
+         */
+        get: operations["token_art_api_tokens_art_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/usage": {
         parameters: {
             query?: never;
@@ -1767,6 +1833,10 @@ export interface components {
             mainboard: components["schemas"]["DeckCard"][];
             /** Name */
             name: string;
+            /** Token Art */
+            token_art: {
+                [key: string]: components["schemas"]["TokenArtChoice"];
+            };
             /** User Id */
             user_id: string | null;
             validation: components["schemas"]["DeckValidation"];
@@ -2386,6 +2456,10 @@ export interface components {
              * @enum {string}
              */
             role: "owner" | "friend";
+            /** Token Art */
+            token_art: {
+                [key: string]: components["schemas"]["TokenArtChoice"];
+            };
             /** User Id */
             user_id: string;
         };
@@ -3196,6 +3270,81 @@ export interface components {
             /** Tables */
             tables: components["schemas"]["TableView"][];
         };
+        /**
+         * TokenArt
+         * @description `GET /api/tokens/art`: the signature this (name, power, toughness)
+         *     resolves to, its system default (oldest print, None if Scryfall has no
+         *     match), and every print for the override picker.
+         */
+        TokenArt: {
+            default: components["schemas"]["TokenPrint"] | null;
+            /** Prints */
+            prints: components["schemas"]["TokenPrint"][];
+            /** Signature */
+            signature: string;
+        };
+        /**
+         * TokenArtChoice
+         * @description A chosen print (player default or deck override): enough to render
+         *     without another lookup.
+         */
+        TokenArtChoice: {
+            /** Collector Number */
+            collector_number: string;
+            /** Image */
+            image: string;
+            /** Image Small */
+            image_small: string;
+            /** Set */
+            set: string;
+        };
+        /** TokenArtChoiceIn */
+        TokenArtChoiceIn: {
+            /**
+             * Collector Number
+             * @default
+             */
+            collector_number?: string;
+            /**
+             * Image
+             * @default
+             */
+            image?: string;
+            /**
+             * Image Small
+             * @default
+             */
+            image_small?: string;
+            /**
+             * Set
+             * @default
+             */
+            set?: string;
+        };
+        /**
+         * TokenArtOverrides
+         * @description The full override map after a set/clear — player-level
+         *     (`POST /api/me/token-art`) or deck-level (`POST /api/decks/{id}/token-art`).
+         */
+        TokenArtOverrides: {
+            /** Token Art */
+            token_art: {
+                [key: string]: components["schemas"]["TokenArtChoice"];
+            };
+        };
+        /**
+         * TokenArtSet
+         * @description A token-art override, player- or deck-level (`docs/decks.md "Token art"`):
+         *     `choice` omitted (or null) clears it back to the system default.
+         */
+        TokenArtSet: {
+            choice?: components["schemas"]["TokenArtChoiceIn"] | null;
+            /**
+             * Signature
+             * @default
+             */
+            signature?: string;
+        };
         /** TokenCreate */
         TokenCreate: {
             /**
@@ -3203,6 +3352,24 @@ export interface components {
              * @default
              */
             label?: string;
+        };
+        /**
+         * TokenPrint
+         * @description One Scryfall print of a token, as `token_art._compact` shapes it.
+         */
+        TokenPrint: {
+            /** Collector Number */
+            collector_number: string;
+            /** Image */
+            image: string;
+            /** Image Small */
+            image_small: string;
+            /** Released At */
+            released_at: string;
+            /** Set */
+            set: string;
+            /** Set Name */
+            set_name: string;
         };
         /**
          * UsagePartial
@@ -4234,6 +4401,41 @@ export interface operations {
             };
         };
     };
+    set_deck_token_art_api_decks__deck_id__token_art_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenArtSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenArtOverrides"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     recent_games_api_games_get: {
         parameters: {
             query?: {
@@ -4763,6 +4965,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasswordSet"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_my_token_art_api_me_token_art_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenArtSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenArtOverrides"];
                 };
             };
             /** @description Validation Error */
@@ -5693,6 +5928,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TableWatch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    token_art_api_tokens_art_get: {
+        parameters: {
+            query: {
+                name: string;
+                power?: string;
+                toughness?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenArt"];
                 };
             };
             /** @description Validation Error */

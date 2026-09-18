@@ -8,11 +8,13 @@ import type { BoardCard, BoardPlayer, CommanderCard, GameEvent } from "./types";
 import { isHover, type PeekProps, withPeek } from "./CardPeek";
 import { useLongPress } from "./useLongPress";
 
-// Board card images: we only have names from the engine, so map name -> image
-// via the card cache the game view maintains (fetched lazily as names appear).
+// Board card images: mostly name -> image via the card cache the game view
+// maintains (fetched lazily as names appear); a token/copy has no card-index
+// row, so it resolves by signature (name + power/toughness) instead —
+// `imageFor` needs the whole card, not just its name (`docs/decks.md "Token art"`).
 // `owner` is whose card it is (the controller's name, or `card.owner` when it
-// is stolen): a deck's chosen printings apply to that deck's cards only.
-export type ImageLookup = (name: string, owner?: string) => string | undefined;
+// is stolen): a deck's chosen printings/token art apply to that deck's cards only.
+export type ImageLookup = (card: BoardCard, owner?: string) => string | undefined;
 
 /** Optional lookups for board-legibility badges (attachment names, granted
  *  keywords). Cards render fine without them — badges just say less. */
@@ -107,7 +109,7 @@ export function BoardCardView({
   const nameOf = (aid: string) => lookups?.byId?.(aid)?.name ?? "another card";
   return (
     <div className={cls} data-id={id} {...press} style={{ touchAction: "pan-x pan-y" }}>
-      <CardImage src={images(card.name, card.owner ?? owner)} name={card.name} size={size === "normal" ? "normal" : "small"} />
+      <CardImage src={images(card, card.owner ?? owner)} name={card.name} size={size === "normal" ? "normal" : "small"} />
       {size !== "mini" && (card.power || card.toughness) && <span className="pt">{card.power}/{card.toughness}</span>}
       {size !== "mini" && card.loyalty !== undefined && <span className="pt">{card.loyalty}</span>}
       {badge && (
@@ -257,7 +259,7 @@ function PileView({
       aria-label={`${cards.length} of ${rep.name}`}
       aria-expanded={live ? undefined : expanded}
     >
-      <CardImage src={images(rep.name, rep.owner ?? owner)} name={rep.name} size={size === "normal" ? "normal" : "small"} />
+      <CardImage src={images(rep, rep.owner ?? owner)} name={rep.name} size={size === "normal" ? "normal" : "small"} />
       {badge && (
         <span className={`ctr ctr-${badge.tone}`} title={`${describeCounters(rep.counters)} counters`}>
           {badge.n}
@@ -487,7 +489,7 @@ function ZonePile({
   const names = cards.slice(0, 10).map((c) => c.name).join(", ");
   // Art only, never the text fallback: at pile size a card name behind the
   // count is noise, and text-only mode has to stay legible (it's a bright line).
-  const face = n > 0 ? images(cards[0].name, cards[0].owner ?? owner) : undefined;
+  const face = n > 0 ? images(cards[0], cards[0].owner ?? owner) : undefined;
   return (
     <button
       type="button"
@@ -675,7 +677,7 @@ function CommandSlot({
       {...press}
       style={{ touchAction: "pan-x pan-y" }}
     >
-      <CardImage src={images(card.name, owner)} name={card.name} size="small" />
+      <CardImage src={images(card, owner)} name={card.name} size="small" />
       <span className="cmd-label">{inZone ? "CMD" : (ZONE_SHORT[card.zone ?? ""] ?? card.zone)}</span>
       {card.tax ? <span className="cmd-tax">+{card.tax}</span> : null}
       {worst > 0 && <span className="cmd-dmg" title={`Commander damage dealt: ${dealt.map(([who, n]) => `${who} ${n}`).join(", ")}`}>⚔{worst}</span>}

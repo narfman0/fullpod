@@ -36,6 +36,7 @@ from fullpod_server.services import Services
 from fullpod_server.social import FollowStore
 from fullpod_server.sweep import sweep_orphans
 from fullpod_server.tables import TableStore
+from fullpod_server.token_art import TokenArtIndex
 from fullpod_server.usage import ledger
 
 logger = logging.getLogger(__name__)
@@ -60,10 +61,13 @@ IDLE_SEAT_S = float(os.environ.get("FULLPOD_IDLE_SEAT_S", "300"))
 
 # Everything under /api/ needs a session or a token, except these.
 # `/api/share/` is a public game's replay, no account required
-# (docs/share-replays.md "Share links"); `/api/cards/by-name/` is the exact-name
-# lookup that same replay needs for card images and oracle text — card data
-# carries no user info and is free to read (AGENTS.md legal bright lines).
-PUBLIC_API = ("/api/auth/", "/api/status", "/healthz", "/api/share/", "/api/cards/by-name/")
+# (docs/share-replays.md "Share links"); `/api/cards/by-name/` and
+# `/api/tokens/art` are the card/token image lookups that same replay needs —
+# card data carries no user info and is free to read (AGENTS.md legal bright
+# lines). `/api/tokens/art` only ever returns the system default (oldest
+# print); a signed-in viewer's own overrides come from `/api/me` and their
+# deck, both of which stay behind the session.
+PUBLIC_API = ("/api/auth/", "/api/status", "/healthz", "/api/share/", "/api/cards/by-name/", "/api/tokens/art")
 
 
 def _init_sentry() -> None:
@@ -97,6 +101,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         ai_decks=AIDeckStore(),
         precons=PreconStore(),
         printings=PrintingsCache(),
+        token_art=TokenArtIndex(),
         users=UserStore(),
         allowlist=Allowlist(),
         links=MagicLinks(),

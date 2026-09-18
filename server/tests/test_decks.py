@@ -247,6 +247,19 @@ def test_store_round_trip_and_list_delete(tmp_path):
     assert store.get(deck.deck_id) is None
 
 
+def test_deck_token_art_round_trips_and_clears(tmp_path):
+    store = DeckStore(SqliteStore(tmp_path / "db.sqlite3"))
+    deck = store.save(Deck(name="Test", mainboard=[DeckCard("Sol Ring", 1)]))
+    assert deck.token_art == {}
+    choice = {"set": "MH3", "collector_number": "17", "image": "i-n", "image_small": "i-s"}
+    updated = store.set_token_art(deck.deck_id, "elemental token|1/1", choice)
+    assert updated.token_art == {"elemental token|1/1": choice}
+    assert store.get(deck.deck_id).token_art == {"elemental token|1/1": choice}  # persisted
+    cleared = store.set_token_art(deck.deck_id, "elemental token|1/1", None)
+    assert cleared.token_art == {}
+    assert store.set_token_art("nope", "x", choice) is None
+
+
 def test_import_user_mtg_decks(tmp_path, monkeypatch):
     src = tmp_path / "mtg-decks"
     src.mkdir()

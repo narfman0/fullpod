@@ -1,10 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { CardLookups } from "./Board";
 import { CardImage } from "./CardImage";
 import { counterList, counterTone } from "./counters";
 import { grantedKeywords } from "./keywords";
 import { ManaText } from "./ManaText";
-import type { BoardCard, BoardPlayer, Card } from "./types";
+import type { BoardCard, BoardPlayer, Card, TokenArt, TokenArtChoice, TokenPrint } from "./types";
+
+/** A token's resolved art (`useCardReader.tokenArtFor`): the signature + every
+ *  known print, and whichever deck/player override is currently in effect
+ *  (`docs/decks.md "Token art"`). */
+export interface TokenArtInfo {
+  art: TokenArt;
+  deckChoice?: TokenArtChoice;
+  myChoice?: TokenArtChoice;
+}
 
 interface DetailProps {
   card: BoardCard;
@@ -12,11 +21,18 @@ interface DetailProps {
   lookups?: CardLookups;
   /** The live board, so the detail can name the controller's own counters. */
   board?: BoardPlayer[] | null;
+  /** Only for a token/copy (`card.token`): its resolved art, read-only here —
+   *  the picker (`onSetTokenArt`) is `CardSheet`-only, not the hover peek. */
+  tokenArt?: TokenArtInfo;
+}
+
+function tokenImage(tokenArt?: TokenArtInfo): string | undefined {
+  return tokenArt && (tokenArt.deckChoice?.image ?? tokenArt.myChoice?.image ?? tokenArt.art.default?.image);
 }
 
 /** Full card image + oracle text + live board state: the body of the reader
  *  sheet and of the desktop hover peek. */
-export function CardDetail({ card, info, lookups, board }: DetailProps) {
+export function CardDetail({ card, info, lookups, board, tokenArt }: DetailProps) {
   // Battlefield permanents carry the engine's current rules text (which
   // reflects modifications); hand cards fall back to printed oracle text.
   const live = card.rules?.length ? true : false;
@@ -41,7 +57,7 @@ export function CardDetail({ card, info, lookups, board }: DetailProps) {
 
   return (
     <div className="sheet-body">
-      <CardImage src={info?.image} name={card.name} size="large" />
+      <CardImage src={info?.image ?? tokenImage(tokenArt)} name={card.name} size="large" />
       <div className="sheet-text">
         <div className="sheet-title">
           <span className="sheet-name">{card.name}</span>
@@ -93,8 +109,69 @@ export function CardDetail({ card, info, lookups, board }: DetailProps) {
   );
 }
 
+/** Choose this token's art: system default (oldest Scryfall print) or any
+ *  other print, saved as your standing default or (when this game has your
+ *  own deck) that deck's own override — the deck wins over the default
+ *  (`docs/decks.md "Token art"`). Only in the sheet: a deliberate hold, never the
+ *  hover peek. */
+function TokenArtPicker({
+  tokenArt,
+  canSetDeckArt,
+  onSetTokenArt,
+}: {
+  tokenArt: TokenArtInfo;
+  canSetDeckArt?: boolean;
+  onSetTokenArt: (signature: string, choice: TokenArtChoice | null, scope: "deck" | "me") => void;
+}) {
+  const [scope, setScope] = useState<"me" | "deck">("me");
+  const { art, deckChoice, myChoice } = tokenArt;
+  if (!art.prints.length) return <p className="muted sheet-hint">No printed art known for this token.</p>;
+  const active = scope === "deck" ? deckChoice : myChoice;
+  const isActive = (p: TokenPrint) => active?.set === p.set && active?.collector_number === p.collector_number;
+  const pick = (p: TokenPrint) =>
+    onSetTokenArt(art.signature, { set: p.set, collector_number: p.collector_number, image: p.image, image_small: p.image_small }, scope);
+  return (
+    <div className="sheet-token-art">
+      <div className="sheet-token-art-head">
+        <span className="muted">Token art</span>
+        {canSetDeckArt && (
+          <div className="sheet-token-art-scope" role="tablist">
+            <button type="button" role="tab" aria-selected={scope === "me"} className={scope === "me" ? "on" : ""} onClick={() => setScope("me")}>
+              My default
+            </button>
+            <button type="button" role="tab" aria-selected={scope === "deck"} className={scope === "deck" ? "on" : ""} onClick={() => setScope("deck")}>
+              This deck
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="sheet-token-art-grid">
+        {art.prints.map((p) => (
+          <button key={`${p.set}-${p.collector_number}`} type="button" className={`sheet-token-art-thumb ${isActive(p) ? "on" : ""}`} title={`${p.set_name} (${p.set})`} onClick={() => pick(p)}>
+            <img src={p.image_small || p.image} alt={`${p.set_name} printing`} loading="lazy" />
+          </button>
+        ))}
+      </div>
+      {active && (
+        <button type="button" className="sheet-token-art-clear" onClick={() => onSetTokenArt(art.signature, null, scope)}>
+          Use default art
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Press-and-hold reader: the detail in a modal sheet. */
-export function CardSheet({ card, info, lookups, board, onClose }: DetailProps & { onClose: () => void }) {
+export function CardSheet({
+  card,
+  info,
+  lookups,
+  board,
+  tokenArt,
+  canSetDeckArt,
+  onSetTokenArt,
+  onClose,
+}: DetailProps & { canSetDeckArt?: boolean; onSetTokenArt?: (signature: string, choice: TokenArtChoice | null, scope: "deck" | "me") => void; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -104,7 +181,8 @@ export function CardSheet({ card, info, lookups, board, onClose }: DetailProps &
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={card.name}>
         <div className="sheet-grip" />
-        <CardDetail card={card} info={info} lookups={lookups} board={board} />
+        <CardDetail card={card} info={info} lookups={lookups} board={board} tokenArt={tokenArt} />
+        {card.token && tokenArt && onSetTokenArt && <TokenArtPicker tokenArt={tokenArt} canSetDeckArt={canSetDeckArt} onSetTokenArt={onSetTokenArt} />}
         <button className="sheet-close" onClick={onClose}>Close</button>
       </div>
     </div>
