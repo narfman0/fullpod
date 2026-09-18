@@ -346,6 +346,31 @@ point the button and the ordinary trigger buttons are back. Each answer is
 a normal `decision.taken` through `sendDecision`, so the log, replay and
 undo see nothing different from the player clicking each one themselves.
 
+## Pass all: clearing a stack of several items in one tap (2026-09-18)
+
+Playtester feedback: a priority window with several triggers on the stack
+(five Soul Warden pings, say) meant five separate "respond or pass"
+prompts, one tap each, even with nothing to add at any of them.
+`should_auto_pass` (`bridge_protocol.py`) deliberately never fires on a
+non-empty stack — a stack is "something to respond to" by that heuristic's
+own rule — so this is a different, explicit action: the player saying "I
+have no responses queued for any of these."
+
+`useDecision`'s `canPassAll` is true on a `"priority"` decision whose
+`stack` has more than one item. "Pass all" records the identity of every
+item currently on the stack (`StackItem.id`, or `source_card`/`name` +
+`ability_text` for the rare item without one) and then answers `"no"` on
+this and every following priority prompt — same as tapping "Pass" by hand,
+one round trip per remaining item — for as long as the stack it sees keeps
+being a subset of what it started with. The moment an item shows up that
+wasn't in that starting set (someone responded, or a new trigger joined),
+it stops and hands the prompt back normally; it also stops the instant the
+stack is empty, rather than continuing into an ordinary priority window
+with nothing on the stack (Arena's "pass until the opponent acts" is a
+different, larger feature — not this one). No protocol change: every pass
+is a normal `decision.taken`, so the log and replay read as though the
+player clicked through it themselves.
+
 ## Closed zones: graveyard and exile (2026-09-16)
 
 Graveyard and exile were only reachable by focusing a seat, so in practice
