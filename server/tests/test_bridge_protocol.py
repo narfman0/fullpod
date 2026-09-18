@@ -436,6 +436,14 @@ def test_pass_until_my_turn_covers_their_stops_and_stops_on_your_turn():
     for step in ("Declare Attackers", "End Turn"):
         r = _priority(step, "AI-1")
         assert hold.covers(r) and not hold.reached(r)
+    # Their spells on the way are what the hold is for: passed, not asked
+    # (each one is a priority window the fixed stops would have shown).
+    cast = _priority("Precombat Main", "AI-1", stack=[{"id": "s7", "name": "Cultivate"}])
+    assert hold.covers(cast) and not hold.reached(cast)
+    # Anything that isn't plain priority is a real decision: never covered.
+    assert not hold.covers({**cast, "combat_phase": "declare_blockers"})
+    assert not hold.covers({**cast, "action_type": "GAME_TARGET", "response_type": "index"})
+    assert not hold.covers({**_priority("End Turn", "AI-1"), "response_type": "boolean", "choices": []})
     # The first window of your own turn ends the hold, whatever the step.
     assert hold.reached(_priority("Upkeep", me))
     assert hold.reached(_priority("Precombat Main", me))
@@ -476,7 +484,7 @@ def test_pass_until_stack_resolves_and_the_unchanged_stack_rule():
     named = _priority(
         "Upkeep", "AI-1", stack=[{"name": "Ping", "source_card": "Soul Warden", "ability_text": "gain 1 life"}]
     )
-    same_named = make_pass_until("my_turn", named, me, None)
+    same_named = make_pass_until("stack_resolves", named, me, None)
     assert same_named is not None and same_named.covers(named)
     assert not same_named.covers(
         _priority(

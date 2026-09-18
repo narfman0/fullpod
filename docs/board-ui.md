@@ -419,19 +419,33 @@ sends `{"type": "pass_until", "until": …}` on the socket (`api.md`), which
 marker is itself a pass at that window, and it arms a per-seat hold
 (`XMageGame.pass_until_by_seat`) that overrides the fixed stops: every
 following window that `should_auto_pass` would have asked at — their
-Declare Attackers and End Turn stops, a stack that is still what it was —
-is answered "no" by the loop. Two things end it, whichever comes first:
+Declare Attackers and End Turn stops, and every spell and ability they
+put on the stack — is answered "no" by the loop. Two things end it,
+whichever comes first:
 
 - *reached*: the chosen window is here — the first window of your own turn
   (any step; the ordinary stops take over from there, so in practice you
   are asked at your precombat main), the previous seat's End Turn step,
   or an empty stack. That window is handed to the normal flow, not passed.
-- *not covered*: anything that isn't a plain priority window whose stack
-  is a subset of the stack seen when the hold was armed — a target, a mana
-  prompt, blocks, a may-ability, a trigger to order, or someone responding
-  with something new on the stack. The same "never eat a real decision"
-  rule as Pass all, generalised across steps and turns. The hold is
-  dropped and that decision is asked as usual; it is not re-armed.
+- *not covered*: anything that isn't a plain priority window — a target,
+  a mana prompt, blocks, a may-ability, a trigger to order, a question.
+  The same "never eat a real decision" rule as Pass all, generalised
+  across steps and turns. The hold is dropped and that decision is asked
+  as usual; it is not re-armed.
+
+What the opponents cast on the way is the hold's own business. "Pass
+until the stack resolves" is about the stack it was armed against: a
+response or a new trigger joining it is a different question, so the
+hold stops there like Pass all does (the unchanged-stack rule,
+`_stack_keys`). "Pass until my turn" and "…'s end step" pass those
+windows: on an opponent's turn nearly every window a player sees *is*
+one of their spells (the stops are silent with an empty stack), so the
+first cut, which applied the unchanged-stack rule to every kind, ended
+"Pass until my turn" at the opponent's very next spell — one pass long,
+and reported as not working (owner, 2026-09-18; a scripted game against
+the CPU dropped five holds out of five that way). XMage's own F9 has the
+same shape: skip to your next turn, ignoring the stack, still asked for
+blocks and targets.
 
 `is_empty_priority_window` and `should_auto_pass` still run first, so a
 hold only ever changes windows the player would otherwise have seen.
@@ -450,9 +464,15 @@ but are unwired from the JSON API, and this is a variant of the Python
 loop, not new rules logic.
 
 **Known limits.** "Pass until my turn" from your own turn is a no-op (the
-next window is already yours). The previous-seat label on the menu is
-taken from the board's seat order; the driver uses the table's own order
-(`prev_seat_user`) so a mismatch could only mislabel, never mis-stop.
+next window is already yours). A forced decision on the way — blocks when
+an opponent attacks, a target an opponent's spell makes you pick — ends
+the hold, so with an attack every turn the hold reaches blocks and the
+End Turn stop after them is asked again; XMage keeps its skip armed
+through such prompts and offers F3 to cancel, which would need a "stop
+holding" control here (`todo/pass-until-survives-forced-decisions.md`).
+The previous-seat label on the menu is taken from the board's seat
+order; the driver uses the table's own order (`prev_seat_user`) so a
+mismatch could only mislabel, never mis-stop.
 
 ## Closed zones: graveyard and exile (2026-09-16)
 
