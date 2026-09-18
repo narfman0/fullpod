@@ -44,6 +44,29 @@ Table" back. Your own board focuses the same way. Decisions work in every
 view (glow/tap by card id; player targets on the seat head). Verified
 with 3 opponents at 1440 px.
 
+**Peek** (2026-09-18, report `94e936c39e`: "hot keys to temporarily
+expand an opponent's board … auto-hides when released"): the same focus
+view, momentary. `Focus` carries `peek: "key" | "hover" | "hold"` — how
+it opened decides what closes it, and nothing else about the view
+changes. Hold an arrow key (`←` `↑` `→` the seat in that ring position,
+`↓` your own; the "Keyboard" table) and its release is "← Table"; a tap
+of the arrow (< 250 ms) is a tap of the tile. On a mouse, resting on an
+opponent tile's **head** (name / life strip; 350 ms — longer than a
+card's peek, since this swaps the whole table; not the minis, which have
+their own card peek, and not while the seat is a target, since the swap
+would move the tap target) opens it, and the pointer leaving the focus
+view closes it — watched as `pointermove` on the window rather than the
+view's `pointerleave`, because the view appears under a resting pointer
+and a browser only counts it "entered" on the next move — unless a press
+inside made it stay (a card sheet opened from it would otherwise pull the
+board out from under itself). On touch, a
+hold on the head (`useLongPress`, the card convention) peeks and the
+pointer coming up, anywhere, closes it: the tile it started on is gone
+by then. The head has no right-click peek: its pointerup would close it
+at once on most desktops. Shift+digit, as asked, was not used: a
+two-hand chord, `key: "!"` rather than `"1"`, and a ring has at most
+three seats to point at.
+
 **Ring tiles are one size** (2026-09-17, owner: "make opponents board
 state consistent size"). The ring's grid rows stretch their tiles to the
 tallest (`align-items: stretch`; the `ring-3` far seat keeps its raise),
@@ -579,14 +602,17 @@ on phones) and `?` open the cheat sheet.
 | Space | pass priority · no attacks / no blocks · declare the picked attackers or blocks · pay with the picked mana sources · No to a plain Yes / No |
 | Esc | cancel a target / mana prompt · clear picked attackers / blocks / mana sources (sheets take Esc first) |
 | 1–9 | the Nth button of a button-panel question (choice, confirm, amount, pile, ability picker) |
+| ← ↑ → ↓ | hold: peek at that seat's board (left / far / right opponent — one opponent is wherever you point, the far seat only exists with three — ↓ yours), released: back to the table · tap: focus it like tapping the tile; the same arrow again, or Esc with nothing of the decision to back out of, is "← Table" |
 | U / Z | undo to the start of this turn |
 | F | full control ↔ smart stops |
 | ? | the cheat sheet |
 | Replay: Space, ← / → | play / pause, step |
 
 Guards: nothing fires while a text field or a sheet has focus (sheets
-own Esc), modifier combos are left to the browser, and Space ignores a
-held key (`repeat`) and any decision younger than 300 ms
+own Esc), modifier combos are left to the browser, and Space and the
+arrows ignore a held key (`repeat`) — an arrow's hold is tracked from
+its first keydown to its keyup (a window blur mid-hold counts as the
+release, or the peek would stick) — and Space any decision younger than 300 ms
 (`SPACE_GRACE_MS`) — a double tap on the previous prompt must not pass
 the next one. Not mapped, on purpose: Arena's Enter / Shift+Enter
 (pass the turn) — smart stops already skip the routine windows, and an
