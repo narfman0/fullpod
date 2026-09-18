@@ -2,9 +2,15 @@
 
 What changed for players, one promotion at a time.
 
-## 2026-09-18 — b9a625e9
+## 2026-09-18 — 9c6f4f43
 
-A changelog: every promotion now gets a short, player-facing note, drafted from curated fixes and notes and shown once in the lobby.
+Fixed stretched card art on hover and a mana-payment bug, tidied up the battlefield with stacked piles, gave tokens real card art, and added this changelog so you will see what changed after every update.
+
+**Fixes**
+- Card hover preview no longer stretches out of proportion
+- Floating mana is offered again instead of being silently spent by AutoPay
 
 **Changes**
-- a small "What's new" pill appears in the lobby after a new promotion, with the latest notes
+- Battlefield: matching permanents (tokens, basic lands) now stack into one counted pile
+- Tokens now show their real card art, with your own and each deck's override picks
+- A small "what's new" notice appears in the lobby after each update
