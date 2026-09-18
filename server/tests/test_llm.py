@@ -45,8 +45,7 @@ def test_tiers_and_overrides(no_keys, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     monkeypatch.setenv("OPENROUTER_API_KEY", "or")
     assert llm.model_for("gameplan") == "claude-opus-5"  # the override applies to whichever provider is active
-    assert llm.model_for("pilot") == "anthropic/claude-haiku-4.5"
-    assert llm.model_for("review") == "deepseek/deepseek-v4-flash"  # each provider bakes in its review model
+    assert llm.model_for("pilot") == llm.model_for("review") == "deepseek/deepseek-v4-flash"  # baked in per provider
     with pytest.raises(AssertionError):
         llm.provider().model("judge")
 
@@ -91,7 +90,7 @@ def test_openrouter_request_and_response_shape(monkeypatch):
     monkeypatch.delenv("FULLPOD_PILOT_MODEL", raising=False)
     p = OpenRouterProvider()
     body = p._body("pilot", "rules", "question", 200, CHOOSE, True)
-    assert body["model"] == "anthropic/claude-haiku-4.5"
+    assert body["model"] == "deepseek/deepseek-v4-flash"
     assert body["messages"][0] == {
         "role": "system",
         "content": [{"type": "text", "text": "rules", "cache_control": {"type": "ephemeral"}}],

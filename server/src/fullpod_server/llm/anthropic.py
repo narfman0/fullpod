@@ -20,7 +20,7 @@ class AnthropicProvider(Provider):
         "gameplan": "claude-sonnet-5",
         "draft": "claude-opus-5",
         "changelog": "claude-haiku-4-5",
-        "review": "claude-haiku-4-5",  # the bake-off candidate against DeepSeek Flash (docs/game-review.md "Tier and cost")
+        "review": "claude-sonnet-5",  # owner 2026-09-18: Haiku per turn, Sonnet for the review
     }
 
     def __init__(self) -> None:

@@ -63,11 +63,13 @@ the earlier turns (the end of a game is where it was decided).
 
 - Tier `review` — its own tier in `llm/` (`docs/llm-providers.md`).
   One-time, cached: the model-policy exception (`AGENTS.md`), like
-  gameplans. The model is baked into each provider's defaults and is
-  mid-bake-off (below): Anthropic `claude-haiku-4-5`, OpenRouter
-  `deepseek/deepseek-v4-flash`; Sonnet was the first measured.
-  `FULLPOD_REVIEW_MODEL` overrides, as for every tier, but the
-  experiment does not use it — the switch is which provider key is set.
+  gameplans. The model is baked into each provider's defaults, set
+  distinctly from the per-turn model: Anthropic `claude-sonnet-5` (Haiku
+  per turn; a Haiku critique is the kind of feedback nobody acts on),
+  OpenRouter `deepseek/deepseek-v4-flash` for both — the bake-off below
+  asks whether Flash holds up. `FULLPOD_REVIEW_MODEL` overrides, as for
+  every tier, but the experiment does not use it — the switch is which
+  provider key is set.
 - Forced tool call (`review_game`), so the sections are fields; `seq`s
   the record doesn't have are kept as entries with `seq: null` (no "Show
   me"), blank patterns dropped.
@@ -93,10 +95,11 @@ the earlier turns (the end of a game is where it was decided).
 
 ### Tier and cost: the bake-off
 
-Owner (2026-09-18): "compare Haiku and DeepSeek Flash, quality and
-cost." The review is the most expensive call in the product, and the
-one where a cheap model's weakness — inventing a card, a line, a rule —
-would be visible to a player. List prices (OpenRouter, 2026-09-18, per
+Owner (2026-09-18): compare Claude and DeepSeek Flash on reviews,
+quality and cost (Haiku per turn and Sonnet for the review on Anthropic;
+Flash for both on OpenRouter for now). The review is the most expensive
+call in the product, and the one where a cheap model's weakness —
+inventing a card, a line, a rule — would be visible to a player. List prices (OpenRouter, 2026-09-18, per
 MTok in/out): `deepseek/deepseek-v4-flash` $0.05/$0.10,
 `anthropic/claude-haiku-4.5` $1/$5, `anthropic/claude-sonnet-5` $2/$10;
 the 27 k-token review above is ≈ $0.003 / $0.04 / $0.125.
@@ -111,17 +114,17 @@ Both files stay under each game dir; read the pairs blind (a scratch
 script that prints them in shuffled order with the key last — a
 throwaway, not a tool) and score each: something to act on (the test
 `todo/game-review.md` set), and anything invented that the log doesn't
-support. Sonnet's review of the game above is the reference bar
-(`review-<seat>.json`, the pre-key file).
+support. Sonnet's review of the game above (`review-<seat>.json`, the
+pre-key file) is one of the three Sonnet reviews.
 
 | model | $/review | acted-on | invented | notes |
 |---|---|---|---|---|
-| `claude-sonnet-5` | $0.125 | yes (1 of 1) | none seen | the reference: 4 turns, 3 patterns, read like a coach |
-| `claude-haiku-4-5` | — | — | — | not yet run |
+| `claude-sonnet-5` | $0.125 | yes (1 of 1) | none seen | 4 turns, 3 patterns, read like a coach |
 | `deepseek/deepseek-v4-flash` | — | — | — | not yet run |
 
-The result sets the `review` defaults; until it is in, the defaults are
-the two candidates, and a Sonnet review is `FULLPOD_REVIEW_MODEL`.
+The result sets OpenRouter's `review` default (whether Flash is fit for
+the per-turn tier is a separate question with its own metric — the
+invalid-action rate).
 
 ## Routes (`routes/review.py`)
 
