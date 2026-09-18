@@ -25,13 +25,17 @@ type Wizard = null | { initial?: Partial<GameSetup> };
 
 export default function App() {
   const [view, setViewState] = useState<View>({ screen: "lobby" });
-  // Remember the open game per tab so a phone that reloads the page (Safari
-  // does this to backgrounded tabs) lands back on the board, not the lobby.
+  // The open game is in the URL (`#game/<id>`, so the address bar is a
+  // link to it and reload / a new tab land on the board) and, per tab, in
+  // sessionStorage for the deck it was opened with — a phone that reloads
+  // a backgrounded tab (Safari does) keeps its deck art either way.
   const setView = (v: View) => {
     setViewState(v);
     try {
-      if (v.screen === "game") sessionStorage.setItem("fullpod.game", JSON.stringify({ gameId: v.gameId, deckId: v.deckId }));
-      else sessionStorage.removeItem("fullpod.game");
+      if (v.screen === "game") {
+        sessionStorage.setItem("fullpod.game", JSON.stringify({ gameId: v.gameId, deckId: v.deckId }));
+        if (window.location.hash !== `#game/${v.gameId}`) window.history.pushState(null, "", `#game/${v.gameId}`);
+      } else sessionStorage.removeItem("fullpod.game");
     } catch {
       /* ignore */
     }
@@ -48,20 +52,41 @@ export default function App() {
       .then((m) => setMe(m ?? false))
       .catch(() => setMe(false));
     if (window.location.hash.startsWith("#admin")) setView({ screen: "admin" });
-    try {
-      const saved = sessionStorage.getItem("fullpod.game");
-      if (saved) {
-        const { gameId, deckId } = JSON.parse(saved);
-        // Only if the server still has it; otherwise forget it.
-        fetch(`/api/games/${gameId}/events`).then((r) => {
-          if (r.ok) setView({ screen: "game", gameId, deckId });
-          else sessionStorage.removeItem("fullpod.game");
-        }).catch(() => {});
+    // The deck a game was opened with, when this tab opened it (the hash
+    // carries only the game id).
+    const savedDeck = (gameId: string): string | undefined => {
+      try {
+        const saved = sessionStorage.getItem("fullpod.game");
+        if (saved) {
+          const v = JSON.parse(saved);
+          if (v.gameId === gameId) return v.deckId ?? undefined;
+        }
+      } catch {
+        /* ignore */
       }
-    } catch {
-      /* ignore */
+      return undefined;
+    };
+    if (!window.location.hash.startsWith("#game/")) {
+      // A tab that lost its hash (an older bookmark, a tab restored to "/")
+      // still lands on the game it had open — if the server still has it.
+      try {
+        const saved = sessionStorage.getItem("fullpod.game");
+        if (saved) {
+          const { gameId, deckId } = JSON.parse(saved);
+          fetch(`/api/games/${gameId}/events`).then((r) => {
+            if (r.ok) setView({ screen: "game", gameId, deckId });
+            else sessionStorage.removeItem("fullpod.game");
+          }).catch(() => {});
+        }
+      } catch {
+        /* ignore */
+      }
     }
     const openFromHash = () => {
+      // #game/<game_id> — the board itself: your seat if you have one,
+      // spectating otherwise (GameView decides from the stream).
+      const g = window.location.hash.match(/^#game\/([0-9a-f]{12})$/);
+      if (g) setView({ screen: "game", gameId: g[1], deckId: savedDeck(g[1]) });
       const t = window.location.hash.match(/^#t\/([A-Za-z0-9]{6})/);
       if (t) setView({ screen: "table", code: t[1].toUpperCase() });
       // #replay/<game_id>?at=<event seq>&pov=<seat> — a report's "open the
@@ -166,6 +191,7 @@ export default function App() {
           deckId={view.deckId}
           onPause={async () => {
             await pauseGame(view.gameId);
+            window.location.hash = "#history";
             setView({ screen: "lobby" });
           }}
           onConcede={async () => {
@@ -174,6 +200,7 @@ export default function App() {
           onExit={() => {
             // Leave keeps the seat: the game runs on (a table passes for you
             // after the grace; a solo game waits) and History offers Rejoin.
+            window.location.hash = "#history";
             setView({ screen: "lobby" });
           }}
         />

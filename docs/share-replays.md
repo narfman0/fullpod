@@ -108,6 +108,20 @@ with no cookie at all.
   (`getSharedGameEvents`/`getSharedBoardAt` in `api.ts`). Closing it clears
   the hash; a signed-out viewer lands on Login, a signed-in one on the
   lobby, same as opening the app fresh.
+- **From the board** (2026-09-18). The game you are playing is in the
+  address bar as `#game/<game_id>` — the one screen that used to live
+  only in `sessionStorage`, so its URL was whatever tab you came from and
+  there was nothing to copy. Every hash screen of the client is a
+  deep link with no server route behind it (`StaticFiles(html=True)`
+  serves `web/dist`; a path would 404 on reload), and the board now
+  follows the same rule: reload, a new tab or a pasted `#game/` opens the
+  board — your seat if you hold one, spectating otherwise (`GameView`
+  decides from the stream). The deck the board was opened with rides in
+  `sessionStorage` per tab (only deck art needs it); a pasted link does
+  without. The header's "Copy link" copies the `#share/` form — the link
+  meant for someone else, live and account-free — and its tooltip says
+  when the game is private and the link opens for no one but the players.
+  Leave and Pause set `#history`, where Rejoin and Resume are.
 
 ## Known limits
 
