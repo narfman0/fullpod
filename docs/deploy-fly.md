@@ -95,6 +95,14 @@ line to the lobby footer).
 **Machine size:** shared-cpu-4x with 8 GB (Fly allows up to 2 GB × shared
 CPU count) = idle pool + ~4 concurrent games. A 4 GB shared-cpu-2x fits the
 idle pool + 1 game with heaps capped and is the cheapest thing that works.
+*Since the one-JVM engine* (owner decision, 2026-09-18): **shared-cpu-4x
+with 4 GB and `FULLPOD_JVM_HEAP_SEAT=1536m`** — the shape the container
+test above measured (0.93 GB idle, 0.98 GB after a CPU game). The 8 GB /
+3 GB dev box was sized for five JVMs; it also hit Fly's "insufficient
+memory available … on the current host" on a rolling update that day
+(the re-run went through), which a 4 GB reservation makes less likely.
+The four shared vCPUs stay: JVM boot and the CPU player's simulations
+are what the shared cores are for.
 
 ## 3. Cost (Fly list prices, 2026-09-15)
 

@@ -11,8 +11,11 @@ kill_timeout = 60
 [env]
   FULLPOD_HOME = "/data"
   # LLM pilots switch on by themselves once `fly secrets set ANTHROPIC_API_KEY=…` is done.
-  # One engine JVM (docs/rearch.md): the heap ceiling is what to size the box by.
-  FULLPOD_JVM_HEAP_SEAT = "3072m"
+  # One engine JVM (docs/rearch.md): the heap ceiling is what to size the box
+  # by. 1.5 GB on a 4 GB machine (owner decision, 2026-09-18): the JVM idles at
+  # 0.9 GB RSS and a CPU game grew it to 0.98 GB in the container test; the
+  # 8 GB / 3 GB shape it replaces was sized for the five-JVM engine.
+  FULLPOD_JVM_HEAP_SEAT = "1536m"
   FULLPOD_OWNER_EMAIL = "narfman0@gmail.com"
   FULLPOD_PUBLIC_URL = "https://fullpod-dev.fly.dev"
   # Sign-in shortcuts are feature flags now (Admin page → "Open sign-in"),
@@ -43,4 +46,4 @@ kill_timeout = 60
 
 [[vm]]
   size = "shared-cpu-4x"
-  memory = "8gb"
+  memory = "4gb"

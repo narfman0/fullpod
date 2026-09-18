@@ -173,7 +173,7 @@ answer is reprompted once with the legal list, then the safe default;
 errors and a reached budget put the seat on autopilot, loudly). Undo is
 `rollback`; leaving is `end_game`.
 
-## Numbers (dev box, JDK 25; Fly dev, shared-cpu-4x 8 GB)
+## Numbers (dev box, JDK 25; Fly dev, shared-cpu-4x — 8 GB when measured, 4 GB with a 1.5 GB heap since 2026-09-18)
 
 | | |
 |---|---|

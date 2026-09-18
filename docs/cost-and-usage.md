@@ -43,7 +43,7 @@ shows "today $x.xx", turns amber at 80% of budget.
 ## Compute
 
 One machine runs uvicorn + the one engine JVM; size it from the JVM's
-heap ceiling (`FULLPOD_JVM_HEAP_SEAT`, 3 GB on the 8 GB dev box) rather
+heap ceiling (`FULLPOD_JVM_HEAP_SEAT`, 1.5 GB on the 4 GB dev box since 2026-09-18) rather
 than CPU. Fly auto-stop makes an idle box
 ~$0; an always-on 4–8 GB shared-cpu machine is ~$22–43/month
 (`deploy-fly.md`, `hosting-options.md`). Card images and mana symbols are
