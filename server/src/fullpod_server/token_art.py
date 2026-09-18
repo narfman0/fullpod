@@ -60,11 +60,11 @@ def _compact(card: dict) -> dict:
 
 
 # Scryfall's API rules: 50–100 ms between requests, a 429 for a burst. The
-# token walk is ~150 pages back to back, which is exactly a burst — a local
-# image build hit the 429 on 2026-09-18. One process-wide clock keeps every
-# Scryfall walk (this one, the flavor names) under the limit, and a 429 is
-# waited out (Retry-After when sent, else a growing pause) a few times before
-# it is an error.
+# token walk is ~18 pages back to back (~22 with the flavor names), well past
+# the 10 req/s it allows — a local image build hit the 429 on 2026-09-18. One
+# process-wide clock keeps every Scryfall walk (this one, the flavor names)
+# under the limit, and a 429 is waited out (Retry-After when sent, else a
+# growing pause) a few times before it is an error.
 PACE_S = 0.1
 _RETRIES = 5
 _last_request = 0.0
