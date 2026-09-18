@@ -42,4 +42,4 @@ kill_timeout = 60
 
 [[vm]]
   size = "shared-cpu-4x"
-  memory = "8gb"
+  memory = "4gb"

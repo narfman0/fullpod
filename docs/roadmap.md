@@ -45,7 +45,7 @@ grouped follow-ups.
 | # | needed | why | default if no answer |
 |---|---|---|---|
 | B1 | **Fly or GCP?** (see hosting-options.md) then `fly auth login` (flyctl is installed, not logged in) or a GCP project + `gcloud` (not installed) | deploy/secrets are interactive + billed; GCP adds a storage-backend milestone | Fly path; storage interface built provider-neutral |
-| B2 | OK to spend ~$22/mo (4 GB) or ~$43/mo (8 GB) always-on, less with auto-stop | machine size | 8 GB shared-cpu-4x, auto-stop on |
+| B2 | OK to spend ~$22/mo (4 GB) or ~$43/mo (8 GB) always-on, less with auto-stop | machine size | 4 GB shared-cpu-4x, heap 1.5 GB, auto-stop on (2026-09-18; was 8 GB) |
 | B3 | domain? | custom hostname + Resend sending domain | ship on `<app>.fly.dev`, paste-link emails |
 | B4 | per-user budget caps | $/day/person | $2/day, $20/month, owner uncapped |
 | B5 | the invite list (emails) | allowlist | owner only until given |
