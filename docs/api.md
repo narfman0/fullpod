@@ -127,7 +127,7 @@ closes once the table is `playing` or `done`.
 
 ## Owner admin
 
-`/api/admin/flags` (GET, `POST /{key} {enabled}`), `/api/admin/allowlist`
+`/api/admin/flags` (GET, `POST /{key} {enabled}` for a boolean flag, `{value}` for a choice), `/api/admin/allowlist`
 (GET, POST `{email}`, DELETE `/{email}`), `POST /api/admin/users/{id}/plan
 {plan}`, `/api/admin/users`, `/api/admin/pending-links`,
 `/api/admin/requests`, and the health family — `/api/admin/health`,

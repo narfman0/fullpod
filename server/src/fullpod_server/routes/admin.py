@@ -28,9 +28,12 @@ async def admin_flags(_: Owner, svc: Svc) -> S.FeatureFlags:
 @router.post("/flags/{key}")
 async def admin_set_flag(key: str, body: FlagSet, ident: Owner, svc: Svc) -> S.FeatureFlag:
     try:
-        return svc.flags.set(key, body.enabled, by=ident.email or ident.user_id)
+        value = body.value if body.value is not None else body.enabled
+        return svc.flags.set(key, value, by=ident.email or ident.user_id)
     except KeyError:
         raise HTTPException(404, f"unknown flag {key!r}") from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @router.get("/allowlist")

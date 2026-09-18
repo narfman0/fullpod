@@ -416,8 +416,10 @@ class FeatureFlag(TypedDict):
     label: str
     description: str
     caution: str
-    default: bool
-    enabled: bool
+    choices: list[str]  # empty for a boolean flag
+    default: bool | str
+    value: bool | str
+    enabled: bool  # boolean flags: `value is True`
     updated: float | None
     updated_by: str
 

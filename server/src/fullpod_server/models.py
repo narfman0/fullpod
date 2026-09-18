@@ -76,7 +76,8 @@ class MatsSet(Body):
 
 
 class FlagSet(Body):
-    enabled: bool = False
+    enabled: bool = False  # boolean flags
+    value: str | None = None  # choice flags: one of the flag's choices
 
 
 class PlanIn(Body):

@@ -13,12 +13,13 @@ overrides the mapping for whichever provider is active (owner decision
 Selection: `providers()` is every provider whose key resolves (the
 environment wins; `""` forces it off; unset falls back to the dev `.env` at
 the repo root) — keys initialize providers, nothing more. One key means
-that provider; no key means LLM features off; with both, the
-`llm_openrouter` feature flag (Admin page, `flags.py`) says which one
-model calls go through, Anthropic unless it is on — a runtime switch, no
-redeploy (owner decision 2026-09-18). `features.llm_enabled()` is
-`provider() is not None`; who may *use* LLM features is a separate gate
-(`deps.llm_allowed`: the plan, and the `llm_owner_only` flag).
+that provider; no key means LLM features off; the `llm_provider` feature
+flag (Admin page, `flags.py`: `none` / `anthropic` / `openrouter`) chooses
+between configured providers and `none` switches LLM features off with
+the keys in place — a runtime switch, no redeploy (owner decision
+2026-09-18). `features.llm_enabled()` is `provider() is not None`; who may
+*use* LLM features is a separate gate (`deps.llm_allowed`: the plan, and
+the `llm_owner_only` flag).
 
 Adding a provider is one module here and one entry in `ALL`; nothing
 outside `llm/` names a provider.
@@ -129,15 +130,18 @@ def providers() -> list[Provider]:
 
 
 def provider() -> Provider | None:
-    """The active provider: the one with a key, or None; with several, the
-    `llm_openrouter` flag picks OpenRouter, else Anthropic."""
+    """The active provider: the `llm_provider` flag's choice among the
+    configured ones; `none` is off; a lone configured provider is used
+    whatever the flag says (it can't pick one without a key)."""
     configured = providers()
-    if len(configured) > 1:
-        from fullpod_server.flags import FlagStore  # the store, not the env: flipped at runtime
+    if not configured:
+        return None
+    from fullpod_server.flags import FlagStore  # the store, not the env: flipped at runtime
 
-        wanted = "openrouter" if FlagStore().enabled("llm_openrouter") else "anthropic"
-        return next((p for p in configured if p.name == wanted), configured[0])
-    return configured[0] if configured else None
+    wanted = FlagStore().value("llm_provider")
+    if wanted == "none":
+        return None
+    return next((p for p in configured if p.name == wanted), configured[0] if len(configured) == 1 else None)
 
 
 def enabled() -> bool:

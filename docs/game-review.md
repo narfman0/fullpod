@@ -69,7 +69,7 @@ the earlier turns (the end of a game is where it was decided).
   OpenRouter `deepseek/deepseek-v4-flash` for both — the bake-off below
   asks whether Flash holds up. `FULLPOD_REVIEW_MODEL` overrides, as for
   every tier, but the experiment does not use it — the switch is the
-  `llm_openrouter` flag on the Admin page.
+  `llm_provider` flag on the Admin page.
 - Forced tool call (`review_game`), so the sections are fields; `seq`s
   the record doesn't have are kept as entries with `seq: null` (no "Show
   me"), blank patterns dropped.
@@ -118,8 +118,8 @@ provider bakes its review model in and the cache is keyed by model. Both
 keys set on the box; `llm_owner_only` on if anyone else might press
 Review meanwhile:
 
-    Admin → "Model calls through OpenRouter" off → open three finished games, Review
-    Admin → the flag on                          → the same three games, Review
+    Admin → LLM provider: anthropic  → open three finished games, Review
+    Admin → LLM provider: openrouter → the same three games, Review
 
 Both documents stay in the store (`GET /api/me/reviews` lists the
 owner's pairs); read them blind (a scratch
