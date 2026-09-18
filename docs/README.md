@@ -52,6 +52,10 @@ plan is the artifact linked from `../AGENTS.md`.
   protocol, `SeatPlayer` / `DecisionRenderer` / `GameHost`, the record,
   resume and undo, the pilot, the harness, the numbers, the golden games
   (recorded games replayed on every engine build).
+- `engine-ui-surface.md` — XMage's client-facing API (query kinds, their
+  options, every view field, `PlayerAction`) against what the seat, bridge
+  and board carry: same / different / dropped / missing, with the `todo/`
+  for each gap worth closing.
 - `engine-fork.md` — our XMage fork (narfman0/mage): the branch, the engine
   commits, how it is built. `engine-refresh.md` is the rebase recipe for
   the next XMage release.
