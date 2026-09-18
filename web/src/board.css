@@ -89,7 +89,14 @@
 .bcard.pile { display: block; padding: 0; border: none; background: none; color: inherit; font: inherit; cursor: pointer; }
 .bcard.pile:not(.actionable):not(.mana-source):hover { box-shadow: 0 0 0 2px var(--line); }
 .bcard.pile:not(.actionable):not(.mana-source):active { transform: scale(0.96); }
-.pile-n { position: absolute; left: 2px; bottom: 2px; background: rgba(0,0,0,0.75); color: #fff; border-radius: 4px; padding: 0 4px; font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The count is the one thing a pile must say at a glance, so it is twice
+   the size of the other badges and ringed in the accent so it can't be
+   mistaken for a P/T or counter chip. It stays upright when the pile is
+   tapped: the card turns by --tap (below), the pip turns back by the same
+   angle about its own centre, so it sits on the turned card's corner and
+   still reads as a number. */
+.pile-n { position: absolute; left: 2px; bottom: 2px; background: rgba(0,0,0,0.85); color: #fff; border: 2px solid var(--accent); border-radius: 8px; padding: 0 7px; font-size: 1.4rem; line-height: 1.3; font-weight: 800; font-variant-numeric: tabular-nums; box-shadow: 0 1px 4px rgba(0,0,0,0.6); transition: rotate 0.12s; }
+.bcard.tapped .pile-n { rotate: calc(-1 * var(--tap)); }
 .pile-collapse { align-self: center; color: var(--muted); font-size: 0.9rem; padding: 0 6px; border: 1px dashed var(--line); border-radius: 99px; background: none; }
 .pile-collapse:hover { color: var(--accent-ink); border-color: var(--accent); }
 .pctr-pool { color: var(--accent-ink); border-color: var(--accent); }
