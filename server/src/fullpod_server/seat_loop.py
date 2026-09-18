@@ -229,7 +229,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             # The menu choice is itself a pass at this window; the hold covers
             # the ones after it. An unknown kind is just the pass.
             kind = choice.removeprefix("__pass_until__:")
-            hold = make_pass_until(kind, result, h.user, game.prev_seat_user(h.seat))
+            hold = make_pass_until(kind, result, h.user, game.prev_seat_user(h.seat, result))
             if hold is not None:
                 game.pass_until_by_seat[h.seat] = hold
             await game.answer(h, {"choice": "no"})

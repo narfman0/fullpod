@@ -543,13 +543,23 @@ class XMageGame:
     async def _engine_full_control(self, h: HumanSeat, on: bool) -> None:
         await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.user, "full_control": on})  # type: ignore[attr-defined]
 
-    def prev_seat_user(self, seat: str) -> str | None:
+    def prev_seat_user(self, seat: str, result: dict | None = None) -> str | None:
         """Engine username of the seat whose turn comes right before this
         human seat's — the one whose end step is the last window before your
-        untap. Table order is the seating order (`game.created` players)."""
-        order = [h.user for h in self.human_seats] + [a.user for a in self.ai_seats]
+        untap. Read from the engine's board (`turn_order`, the seat itself
+        0 and the previous seat last; `pin/2026-09-18p`): the engine's turn
+        cycle runs opposite to seating order (XMage's player list inserts at
+        the front), so seating order was the wrong guess at any table with
+        two people — the hold named one seat and waited for another. Without
+        a board (an older engine's result) the seating order is the fallback."""
         h = next((s for s in self.human_seats if s.seat == seat), None)
-        if h is None or len(order) < 2:
+        if h is None:
+            return None
+        board = [p for p in ((result or {}).get("board") or []) if isinstance(p, dict) and p.get("name")]
+        if len(board) > 1 and all(isinstance(p.get("turn_order"), int) for p in board):
+            return str(max(board, key=lambda p: p["turn_order"])["name"])
+        order = [x.user for x in self.human_seats] + [a.user for a in self.ai_seats]
+        if len(order) < 2:
             return None
         return order[order.index(h.user) - 1]
 

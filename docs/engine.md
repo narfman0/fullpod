@@ -104,7 +104,9 @@ client; the shape is documented there): `action_type` (`GAME_ASK`,
 Main (You) YOUR_MAIN`), and the board (`Views`: every seat's life, hand
 for the seat itself, battlefield, graveyard, exile, mana pool, counters,
 command zone, monarch / initiative / designations, land drops against
-the allowance, `out`), stack and combat. Short ids come from the game's own
+the allowance, `out`, in turn order from the seat itself with
+`turn_order` — the engine's cycle, which runs opposite to seating order,
+`pin/2026-09-18p`), stack and combat. Short ids come from the game's own
 `ShortIdRegistry`, so a card keeps its id from hand to stack to
 battlefield. The commander in the command zone is offered as a `cast`
 with `from: "command"`; a double-faced card's face is not a second choice;

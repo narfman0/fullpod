@@ -121,12 +121,17 @@ function PassButton({ label, onPass, onMenu }: { label: string; onPass: () => vo
   );
 }
 
-/** Where a held Pass can jump to. The previous seat is the one before yours
- *  in table order (the board lists seats in that order), whose end step is
- *  the last window before your untap. */
+/** Where a held Pass can jump to. The previous seat is the one whose turn
+ *  comes right before yours — the highest `turn_order` on the board (the
+ *  engine's own cycle; the server's hold reads the same field), whose end
+ *  step is the last window before your untap. */
 function PassUntilMenu({ board, stackItems, onPick, onCancel }: { board: BoardPlayer[] | null; stackItems: StackItem[]; onPick: (until: PassUntilKind) => void; onCancel: () => void }) {
-  const you = board?.findIndex((p) => p.is_you) ?? -1;
-  const prev = board && board.length > 1 && you >= 0 ? board[(you - 1 + board.length) % board.length] : null;
+  const others = board?.filter((p) => !p.is_you) ?? [];
+  const prev = others.length
+    ? others.some((p) => typeof p.turn_order === "number")
+      ? others.reduce((a, b) => ((b.turn_order ?? -1) > (a.turn_order ?? -1) ? b : a), others[0])
+      : others[others.length - 1] // an older record: the last listed
+    : null;
   return (
     <div className="pass-until" role="menu">
       <button role="menuitem" onClick={() => onPick("my_turn")}>Pass until my turn</button>

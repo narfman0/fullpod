@@ -1106,7 +1106,14 @@ export function Table({
     const art = mat.art && name ? artCrop(images({ name }, p.name)) : undefined;
     return { style: matVars(mat, art), className: art ? "has-art" : "" };
   };
-  const opponents = useMemo(() => board?.filter((p) => !p.is_you) ?? [], [board]);
+  // The ring in turn order, clockwise from you: the seat that plays next on
+  // the left, the one that plays before you on the right (`turn_order` from
+  // the engine, pin/2026-09-18p; an older record's board is already in that
+  // order, or alphabetical, and keeps its array order).
+  const opponents = useMemo(() => {
+    const others = board?.filter((p) => !p.is_you) ?? [];
+    return others.every((p) => typeof p.turn_order === "number") ? [...others].sort((a, b) => a.turn_order! - b.turn_order!) : others;
+  }, [board]);
   const taken = useMemo(() => commanderDamageTaken(board ?? []), [board]);
   // Which closed zone is expanded, by seat name (the board is replaced on
   // every update, so hold the name and re-look-up rather than the player).

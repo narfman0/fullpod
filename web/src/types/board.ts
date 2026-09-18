@@ -99,6 +99,10 @@ export interface BoardPlayer {
    *  initiative change hands on combat damage; designations (the city's blessing)
    *  are permanent; land drops this turn against the allowance (Azusa: 1 of 3);
    *  `out` for a seat that has lost or left. */
+  /** Turn order from this seat (engine ≥ pin/2026-09-18p): 0 is the seat the
+   *  board is for, 1 plays next, the highest plays right before it. The
+   *  engine's cycle runs opposite to seating order, so nothing else says it. */
+  turn_order?: number;
   monarch?: boolean;
   initiative?: boolean;
   designations?: string[];

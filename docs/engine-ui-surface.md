@@ -65,7 +65,7 @@ object). What both have is the rules **hints**
 
 | Field | Ours (`Views`, `DecisionRenderer.situation`) | Verdict |
 |---|---|---|
-| `players`, `myHand`, `canPlayObjects` (`PlayableObjectStats`) | the `board` array; hand cards flagged `playable`; playables become `priority` choices with `action` cast/land/activate/mana, the commander's `from: "command"`, a public library top's `from: "library"` (`pin/2026-09-18l`) | same |
+| `players`, `myHand`, `canPlayObjects` (`PlayableObjectStats`) | the `board` array, in turn order from the seat itself with `turn_order` on each player (`pin/2026-09-18p`; the Swing client seats by join order, which is not the turn cycle either); hand cards flagged `playable`; playables become `priority` choices with `action` cast/land/activate/mana, the commander's `from: "command"`, a public library top's `from: "library"` (`pin/2026-09-18l`) | same |
 | `stack` (with `targets`, `paid`, controller) | `stack` items: id, name, source card, ability text, owner, targets | same; `paid` is nothing to us |
 | `combat` (`CombatGroupView`) | `combat` groups: attackers, blockers, blocked, defender name | same (`defenderId` → name) |
 | `phase`, `step`, `turn`, `activePlayerName`, `priorityPlayerName` | the `context` string ("T7 Precombat Main/… (You) YOUR_MAIN"); who is waited on is derived from the decision stream (`waitingOn`) | different by design: everything hangs off the event stream (`AGENTS.md`) |
