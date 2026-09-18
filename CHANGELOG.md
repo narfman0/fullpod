@@ -2,6 +2,20 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-18 — 6dc2d2a
+
+Token art and card rules text render properly, the game you are in is a link you can reload or share, and card art and printings come from bundled data instead of live lookups.
+
+**Fixes**
+- Token creature art now displays correctly instead of showing as text
+- Card rules text now displays formatting correctly, including italics and special characters
+
+**Changes**
+- Your current game is now in the URL, so you can bookmark or reload to get back to your board
+- New Copy link button in the board header shares an account-free live link with friends
+- Leaving or pausing a game takes you to History where you can Rejoin or Resume
+- Card art and printings load instantly from bundled data instead of live lookups, and work even when Scryfall is down
+
 ## 2026-09-18 — 4cfa172
 
 Watch games live and dive deeper into your plays with new spectating and review tools. Also fixed: "Pass until my turn" no longer stops at the first opponent spell, and share links to running games no longer reveal hidden hands.
