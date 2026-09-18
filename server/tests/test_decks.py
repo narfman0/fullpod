@@ -61,6 +61,18 @@ CARDS = [
         "image_uris": {"normal": "x"},
     },
     {
+        "oracle_id": "o6",
+        "name": "Lórien Revealed",
+        "layout": "normal",
+        "cmc": 5,
+        "type_line": "Sorcery",
+        "color_identity": ["U"],
+        "legalities": {"commander": "legal"},
+        "set": "ltr",
+        "collector_number": "60",
+        "image_uris": {"normal": "x"},
+    },
+    {
         "oracle_id": "o4",
         "name": "Lightning Bolt",
         "layout": "normal",
@@ -162,6 +174,23 @@ def test_to_dck_uses_the_engine_name_for_a_flavor_name(index):
 def test_to_dck_keeps_a_chosen_printing_with_the_engine_name(index):
     deck = Deck(name="D", mainboard=[DeckCard("Widow-Making Infiltrator", 1, set_code="MH2", collector_number="86")])
     assert "1 [MH2:86] Dauthi Voidwalker" in to_dck(deck, index)
+
+
+def test_to_dck_writes_the_engine_spelling_of_an_accented_name(index):
+    """The importer drops a printing whose name isn't its own and then looks the
+    card up by the name given — so `Lórien Revealed` fails to load twice."""
+    deck = Deck(name="D", mainboard=[DeckCard("Lórien Revealed", 1)])
+    assert "1 [LTR:60] Lorien Revealed" in to_dck(deck, index)
+
+
+def test_an_accented_name_is_implemented_when_the_engine_lists_it_folded(index, monkeypatch):
+    import fullpod_server.xmage_cards as xc
+
+    monkeypatch.setattr(xc, "implemented_cards", lambda: frozenset({"Lorien Revealed"}))
+    deck = Deck(name="D", mainboard=[DeckCard("Lórien Revealed", 1), DeckCard("Lorien Revealed", 1)])
+    result = validate(deck, index)
+    assert result["unresolved"] == []
+    assert result["unsupported"] == []
 
 
 def test_flavor_name_validates_as_the_real_card(index, monkeypatch):

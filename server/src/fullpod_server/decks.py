@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fullpod_server.card_data import CardIndex
+from fullpod_server.card_data import CardIndex, fold_name
 from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
 
@@ -305,9 +305,11 @@ def to_dck(deck: Deck, index: CardIndex) -> str:
         # is one (the engine falls back by name if it lacks the printing), else
         # the index's default printing. The name is always the index's — a deck
         # saved before canonicalization can still hold a flavor name, which the
-        # engine would reject.
+        # engine would reject — without diacritics: the importer drops a
+        # printing whose name doesn't match its own (`Lorien Revealed`) and
+        # then can't find the card by the accented name either.
         card = index.get(name)
-        engine_name = (card or {}).get("name") or name
+        engine_name = fold_name((card or {}).get("name") or name)
         if chosen is not None and chosen.set_code and chosen.collector_number:
             return f"{prefix}{count} [{chosen.set_code}:{chosen.collector_number}] {engine_name}"
         # An unknown name still renders (callers validate first): a placeholder

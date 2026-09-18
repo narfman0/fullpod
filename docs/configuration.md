@@ -46,6 +46,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_FLAVOR_NAMES` | `$FULLPOD_HOME/flavor-names.json` | flavor-name aliases (`preprocess.py`); read-only input |
 | `FULLPOD_CARD_DB` | `$FULLPOD_HOME/cards.sqlite3` | card index; the image seeds it read-only |
 | `FULLPOD_XMAGE_CARDS` | `$FULLPOD_HOME/xmage-cards.txt` | engine-implemented card list; seeded likewise |
+| `FULLPOD_MTGJSON_CACHE` | `$FULLPOD_HOME/mtgjson` | where `precon_sync` keeps MTGJSON's deck files (dev only; `decks.md` "Precons") |
 | `FULLPOD_IMPORT_DECKS` | `~/workspace/mtg/decks` | dev-box decklists auto-imported at startup |
 | `FULLPOD_PUBLIC_URL` | request host | magic links are built from it; must track the app name on Fly |
 

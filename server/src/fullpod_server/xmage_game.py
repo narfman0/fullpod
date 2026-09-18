@@ -44,8 +44,7 @@ DECISION_WAIT_MS = 60_000
 
 
 def _pick_decks(rng: random.Random, n: int = 2, lookup=None, store=None) -> list[dict]:
-    """n distinct precons, each with its commander on an SB: line (PreconStore
-    infers it for the lists that keep the commander in the mainboard)."""
+    """n distinct precons, each with its commander(s) on SB: lines."""
     from fullpod_server.precons import PreconStore
 
     store = store or PreconStore()

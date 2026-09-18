@@ -77,7 +77,11 @@ class Precon(TypedDict):
     precon_id: str
     name: str
     commander: str | None
-    commander_inferred: bool
+    """The first of `commanders` — the seat is named after it."""
+    commanders: list[str]
+    set: str
+    released: str
+    """Release date, YYYY-MM-DD; the list is newest first."""
     strategy: str
     colors: str
     card_count: int

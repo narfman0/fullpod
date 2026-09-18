@@ -62,10 +62,72 @@ importer falls back to name resolution when it lacks that printing).
 editor so unknown names are flagged rather than dropped.
 
 **Precons are playable and clonable.** `GET /api/precons` lists the
-bundled decks (`server/data/precons/*.json`); a seat can play one as-is,
-and `POST /api/decks {precon_id, name?}` clones one into your decks
-(commander and printings kept) so it can be adapted. The lobby's precons
-list has a "Clone" button that clones and opens the deckbuilder.
+bundled decks (`server/data/precons/*.json`, newest release first); a
+seat can play one as-is, and `POST /api/decks {precon_id, name?}` clones
+one into your decks (commander and printings kept) so it can be adapted.
+The lobby's precons list has a "Clone" button that clones and opens the
+deckbuilder. The registry itself: "Precons" below.
+
+## Names without diacritics
+
+XMage spells every card without diacritics (`Lorien Revealed`, `Eowyn,
+Shieldmaiden`, `Lim-Dul's Vault`), and so do most decklist exports;
+Scryfall — the index — keeps the marks. The two meet on the folded form
+(`card_data.fold_name`): `CardIndex.get` falls back to a folded lookup
+(a table of the few hundred names that fold to something else, built
+once), `xmage_cards.is_implemented` folds both sides, and `to_dck`
+writes the folded name — the engine's importer drops a printing whose
+name isn't its own and then looks the card up by the name given, so an
+accented name in a `.dck` failed twice. Before this (2026-09-17) a deck
+with `Lórien Revealed` was refused as "not in the game engine" and a
+pasted `Lim-Dul's Vault` as unknown. Board events carry the engine's
+spelling, which is why the fallback lives in `get` and not in the parser.
+
+## Precons
+
+The registry is every published Commander precon whose cards the engine
+has: 139 of MTGJSON's 166 (2026-09-17). `python -m
+fullpod_server.precon_sync` (`make precons`) is the only way a file gets
+there — a local authoring CLI in the same standing as `deck_gen`
+(`todo/golden-decks-authoring-pipeline.md`): it reads MTGJSON's
+`DeckList.json` (type "Commander Deck"; Collector's/Display editions,
+the two Commander Anthologies and MTGO's 2009 theme decks skipped —
+they repeat other lists) and each deck file, cached under
+`FULLPOD_MTGJSON_CACHE`, and writes `<slug>.json` as `{name, set,
+released, source, strategy, cards}`: the cards as `N [SET:NUM] Name` in
+the precon's own printings, every commander on an `SB:` line (partners
+are two lines; the lobby shows both), names spelled the engine's way
+(folded; split cards `A // B`, other multi-face cards by their front
+face). A list lands only when it is 100 cards, has a commander, and
+every card is in the index and implemented by the engine; the rest are
+printed as held back and arrive on their own once a later engine pin
+covers their cards (today: the five MOC decks on Ichor Elixir, the four
+Doctor Who and five SOC decks on shelved or unfinished cards, four whose
+commander is unimplemented — Family Matters, Death Toll, Miracle Worker,
+Dance of the Elements — Exit from Exile, Turtle Power!, Blame Game,
+Revenant Recon, Tricky Terrain, and the Marvel decks, 11–18 cards each).
+The gate was proven against the engine itself (2026-09-17): every
+committed `.dck` through `DckDeckImporter` on a built fork, 100 cards
+and no "can't find card" — which is how the ten shelved/unfinished
+decks were found, and the derivation fixed ("Engine-supported cards").
+`--check` re-validates the committed files against the local index and
+engine list: run it on an engine pin bump, then the sync to pick up what
+the pin unlocked. Re-runs keep a file's slug (found by name — game
+specs, table seats and goldens name precons by it) and its `strategy`,
+the one-line plan the pilot and the lobby show, written by hand once.
+`tests/test_precons.py` asserts the structural half over the whole
+directory (100 cards, an `SB:` line, folded names, provenance, a
+strategy) on every run; the card-by-card half needs the real data and is
+the sync's.
+
+History: the first 98 files came from mage-bench, whose source had
+dropped adventure, transform and split cards and every accented name —
+eleven lists were 96–99 cards, two of them without their face commander
+(Blood Rites, Fae Dominion), Veloci-Ramp-Tor seated *Dinosaur Egg* as
+its commander from a stray `SB:` line, Jump Scare wasn't the published
+list, and seven files weren't precons at all. A hand table of 22 face
+commanders (`KNOWN_COMMANDERS`) and a collector-number inference covered
+the missing `SB:` lines; both are gone.
 
 ## Bracket estimate
 
@@ -106,11 +168,16 @@ version so stored estimates recompute.
 ## Engine-supported cards
 
 `xmage_cards.py` derives the implemented-card list from the engine's
-`SetCardInfo(...)` lines, then subtracts XMage's hidden mutate list
-(`ExpansionSet.HIDE_MUTATE_CARDS` / `MUTATE_CARD_NAMES`) — those cards are
-in the set files but dropped before the card DB is built, so the engine
-answers "Card not found" for them (cache v3; names with escaped quotes
-such as `Kongming, "Sleeping Dragon"` are handled). `validate()` reports
+`SetCardInfo(...)` lines — the live ones: a commented-out line
+(`//cards.add(new SetCardInfo("Psychic Paper", …`) is a card someone
+started and shelved, and 250 of those counted as implemented until
+2026-09-17 — minus each set's own `unfinished` list where the file
+applies one (`cards.removeIf(… unfinished.contains …)`: SOC, SOS, FRA), then
+subtracts XMage's hidden mutate list (`ExpansionSet.HIDE_MUTATE_CARDS` /
+`MUTATE_CARD_NAMES`) — all of these are in the set files but never reach
+the card DB, so the engine answers "Card not found" for them (cache v4;
+names with escaped quotes such as `Kongming, "Sleeping Dragon"` are
+handled). `validate()` reports
 `unsupported`; `POST /api/games` refuses a deck containing one (422 "The
 game engine doesn't have … Swap them out") instead of hanging at
 "Seating players…". It refuses `unresolved` names the same way (422, with
@@ -123,4 +190,4 @@ named. Both lists are badged per card in the deckbuilder ("⚠ no engine",
 Why this matters: the original symptom was a deck hanging for 240 s at
 seating with no hint; the engine's H2 DB has 88 288 cards / 30 917 names,
 so nearly everything is playable, but the few gaps must be visible before
-a game starts. All 98 precons are clean.
+a game starts. Every bundled precon is clean by construction ("Precons").

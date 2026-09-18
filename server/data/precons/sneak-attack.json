@@ -1,5 +1,8 @@
 {
   "name": "Sneak Attack",
+  "set": "ZNC",
+  "released": "2020-09-25",
+  "source": "https://magic.wizards.com/en/articles/archive/card-preview/zendikar-rising-commander-decklists-2020-09-09",
   "strategy": "Rogue tribal with mill synergies, buffing rogues while milling opponents for card advantage.",
   "cards": [
     "1 [ZNC:92] Lazav, Dimir Mastermind",
@@ -56,8 +59,6 @@
     "1 [ZNC:118] Scytheclaw",
     "1 [ZNC:106] Arcane Signet",
     "1 [ZNC:109] Commander's Sphere",
-    "1 [ZNC:126] Dimir Aqueduct",
-    "1 [ZNC:127] Dimir Guildgate",
     "1 [ZNC:110] Dimir Keyrune",
     "1 [ZNC:111] Dimir Locket",
     "1 [ZNC:112] Dimir Signet",
@@ -66,19 +67,15 @@
     "1 [ZNC:120] Sol Ring",
     "1 [ZNC:31] Military Intelligence",
     "1 [ZNC:124] Command Tower",
+    "1 [ZNC:126] Dimir Aqueduct",
+    "1 [ZNC:127] Dimir Guildgate",
     "1 [ZNC:128] Dismal Backwater",
     "1 [ZNC:133] Jwar Isle Refuge",
     "1 [ZNC:135] Myriad Landscape",
     "1 [ZNC:138] Rogue's Passage",
     "1 [ZNC:141] Submerged Boneyard",
-    "4 [ZNR:269] Island",
-    "4 [ZNR:270] Island",
-    "5 [ZNR:271] Island",
-    "2 [ZNR:381] Island",
-    "5 [ZNR:273] Swamp",
-    "3 [ZNR:382] Swamp",
-    "4 [ZNR:272] Swamp",
-    "3 [ZNR:274] Swamp",
+    "15 [ZNR:381] Island",
+    "15 [ZNR:382] Swamp",
     "SB: 1 [ZNC:1] Anowon, the Ruin Thief"
   ]
 }

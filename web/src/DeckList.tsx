@@ -30,7 +30,7 @@ export function DeckList({ decks, precons, selected, onPick }: { decks: DeckSumm
   const [q, setQ] = useState("");
   const hit = (s: string) => !q || s.toLowerCase().includes(q.toLowerCase());
   const mine = decks.filter((d) => hit(`${d.name} ${d.commanders.join(" ")}`));
-  const bundled = precons.filter((p) => hit(`${p.name} ${p.commander ?? ""}`));
+  const bundled = precons.filter((p) => hit(`${p.name} ${p.commanders.join(" ")} ${p.set}`));
   const random: SeatChoice = { kind: "random" };
   return (
     <div className="picker">
@@ -57,14 +57,14 @@ export function DeckList({ decks, precons, selected, onPick }: { decks: DeckSumm
             <span className="muted">Surprise me</span>
           </button>
         )}
-        {bundled.slice(0, 80).map((p) => {
+        {bundled.map((p) => {
           const c: SeatChoice = { kind: "precon", precon_id: p.precon_id, name: p.name };
           return (
             <button key={p.precon_id} className={`picker-row ${same(selected, c) ? "on" : ""}`} onClick={() => onPick(c)}>
               <span className="picker-name">
                 {p.name} <Pips colors={p.colors} />
               </span>
-              <span className="muted">★ {p.commander}</span>
+              <span className="muted">★ {p.commanders.join(" & ")} · {p.set}</span>
             </button>
           );
         })}

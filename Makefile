@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web types server dev test lint fmt check smoke goldens engine data image image-run deploy deploy-prod
+.PHONY: setup web types server dev test lint fmt check smoke goldens engine data precons image image-run deploy deploy-prod
 
 engine:           ## clone our XMage fork @ engine/mage.pin and build the seat host
 	engine/setup-engine.sh
@@ -48,6 +48,14 @@ check: lint test  ## everything the server job in CI checks
 SMOKE_BASE ?=
 smoke:
 	cd server && uv run python -m fullpod_server.client smoke --turns 3 $(if $(SMOKE_BASE),--base $(SMOKE_BASE),--spawn)
+
+# The precon registry from MTGJSON (docs/decks.md "Precons"): writes every
+# clean published list into server/data/precons, prints the held-back ones.
+# `make precons CHECK=--check` only re-validates the committed files (run it
+# on an engine pin bump, then the sync). Needs the derived data (make data).
+CHECK ?=
+precons:
+	cd server && uv run python -m fullpod_server.precon_sync $(CHECK)
 
 # Pre-generate AI gameplans for all precons (one Haiku call per deck, cached
 # in ~/.fullpod/gameplans; a game generates its own on a cache miss anyway).
