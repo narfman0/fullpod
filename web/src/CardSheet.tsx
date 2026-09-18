@@ -104,6 +104,13 @@ export function CardDetail({ card, info, lookups, board, tokenArt }: DetailProps
           ))}
           {rules.length === 0 && <p className="muted">No rules text.</p>}
         </div>
+        {card.hints && card.hints.length > 0 && (
+          <div className="sheet-hints">
+            {card.hints.map((h, i) => (
+              <p key={i} className={`hint hint-${h.kind ?? "info"}`}><ManaText text={h.text} /></p>
+            ))}
+          </div>
+        )}
         {card.original_card && <div className="muted">Originally: {card.original_card}</div>}
       </div>
     </div>

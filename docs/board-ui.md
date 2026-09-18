@@ -755,6 +755,35 @@ the pool could pay part of what's owed, the payment falls through to the
 normal ask flow instead, same as any other ambiguous step. Pinned by
 `AutoPayGameTest` "leftoverFloatIsOfferedBeforeTheRestIsTappedForYou".
 
+## Hints: the engine's own "why" lines (2026-09-18)
+
+In a started game the engine appends dynamic *hints* to a card's rules
+(`CardUtil.getCardRulesWithAdditionalInfo`, `PermanentImpl.getRules`)
+after a `<br/><hintstart/>` marker: counts an ability depends on
+("Cards in your graveyard: 3", "Devotion to white: 0", "Mana you
+expended this turn: 2"), conditions ("You control a Desert."), and on
+permanents the restrictions and requirements in force — "Can't attack
+(Pacifism)", "Can't block", "Goaded by X (must attack)", "Must attack
+defender …" — some in a `<font color>` wrapper with an `ICON_RESTRICT` /
+`ICON_REQUIRE` / `ICON_GOOD` / `ICON_BAD` prefix. XMage's client shows
+them under the card in a smaller font. Passed through as rules they
+reached our board as literal text, and every hinted permanent read
+"Current rules (modified)" — the engine builds the comparison card
+without the game, so it never has hints (`docs/engine-ui-surface.md`).
+
+`pin/2026-09-18h`: the seat splits them (`Fmt.splitRules`): `rules` is
+the printed markup, `hints` is `[{text, kind?}]` with the kind from the
+icon (`restrict`, `require`, `good`, `bad`, `room_current`, `room_next`),
+on every card the board carries — hand, battlefield, graveyard, exile,
+piles — and `modified` compares the rules alone. The card sheet and the
+hover peek show hints as a muted block under the rules, restrictions and
+"bad" in the red tone, requirements and "good" in the green; the pilots
+get them in the card's flags ("Pacified Bear 2/2 [p8, Can't attack
+(Pacifism)]") — the count the model would otherwise work out, and the
+restriction it can't see in printed text. The goldens treat `hints` like
+`rules`: engine wording, not compared. This is the engine's own partial
+answer to "why won't it light" (`todo/unlit-card-reasons.md`).
+
 ## Convoke and delve: the engine's "Special" answer (2026-09-18)
 
 Convoke, delve, improvise and assist are *special actions* in XMage:

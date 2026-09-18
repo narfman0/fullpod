@@ -41,8 +41,8 @@ The "why is this unlit" question has no engine answer in either client:
 `canActivate` yields an `ActivationStatus` (yes/no plus the permitting
 object). What both have is the rules **hints**
 (`CardUtil.getCardRulesWithAdditionalInfo`: "Creatures on the battlefield:
-0", "Cards in your graveyard: 3", restriction lines) — and those reach our
-board mangled, see `CardView.rules` below. Deriving the obvious reasons is
+0", "Cards in your graveyard: 3", restriction lines) — on our board since
+`pin/2026-09-18h` (`board-ui.md` "Hints"). Deriving the rest is
 `todo/unlit-card-reasons.md`.
 
 ## Question options (`PlayerQueryEvent.getOptions()`)
@@ -99,7 +99,7 @@ board mangled, see `CardView.rules` below. Deriving the obvious reasons is
 | Field | Ours | Verdict |
 |---|---|---|
 | `name`/`displayName`, `manaCostStr`, `cardTypes`, `power`/`toughness`, `loyalty`, `counters`, `isToken`, `tapped`, `summoningSickness`, `attachments`/`attachedTo`, `nameOwner`, `isCopy`, `morphed`/`manifested`, `alternateName`, `original` (→ `modified`) | `cardInfo` / `permanentInfo` | same |
-| `rules` (current text **plus hints** after a `<br/><hintstart/>` line, some wrapped in `<font color=…>` or prefixed `ICON_RESTRICT`/`ICON_REQUIRE`) | passed through as written (`Fmt.rules`) | dropped in effect: `RulesText` renders only `<i>`/`<b>`/`<br>`, so the marker and font tags show as literal text, and because `original` is built without the game, any hinted permanent reads as `modified` — `todo/rules-hints-as-their-own-field.md` |
+| `rules` (current text **plus hints** after a `<br/><hintstart/>` line, some wrapped in `<font color=…>` or prefixed `ICON_RESTRICT`/`ICON_REQUIRE`) | `rules` (the printed markup) and `hints: [{text, kind}]` apart (`Fmt.splitRules`, `pin/2026-09-18h`); `modified` compares the rules alone | same (`board-ui.md` "Hints") |
 | `damage` (marked on a creature) | — | dropped — `todo/permanent-state-the-board-drops.md` |
 | `phasedIn` | — (a phased-out permanent looks normal) | dropped — same todo |
 | `attachedControllerDiffers` (an opponent's aura on your creature shows on *your* battlefield) | — | dropped — same todo |

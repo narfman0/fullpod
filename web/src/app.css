@@ -94,6 +94,12 @@ h1 { color: var(--accent); }
 .rules-src { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
 .sheet-rules { margin-top: 8px; font-size: 0.9rem; }
 .sheet-rules p { margin: 0 0 6px; }
+/* The engine's hints under the rules (docs/board-ui.md "Hints"): smaller, muted; restrictions and requirements in the bad/good tones. */
+.sheet-hints { margin-top: 6px; font-size: 0.8rem; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 4px; }
+.sheet-hints p { margin: 0 0 3px; }
+.sheet-hints .hint-restrict, .sheet-hints .hint-bad { color: var(--bad); }
+.sheet-hints .hint-require, .sheet-hints .hint-good { color: var(--good); }
+.sheet-hints .hint-room_current { color: var(--ink); font-weight: 600; }
 .sheet-close { margin-top: 10px; align-self: stretch; }
 /* Token art picker (docs/decks.md "Token art"): oldest-print default, overridable
    per-deck or per-account. */

@@ -122,7 +122,11 @@ left `&mdash;` half-decoded; passing it through keeps the information
 once. The web client renders exactly that vocabulary (`RulesText`: `<i>`,
 `<b>`, `<br>`, the entities the engine uses) and shows anything else as
 literal text; the pilots' prompts carry it verbatim. One-line labels
-built from rules (`text`, `ability_text`) stay flattened.
+built from rules (`text`, `ability_text`) stay flattened. The engine's
+dynamic hints — appended to a card's rules after a `<hintstart/>` marker
+in a started game — are split off as `hints: [{text, kind}]`
+(`Fmt.splitRules`, `pin/2026-09-18h`; `board-ui.md` "Hints"), and a
+permanent's `modified` compares the rules alone.
 
 Batch combat answers (`attackers=p1,p2`, `blockers=p5:p1`) are played out
 against the engine's own re-asks — one id per loop, the attacker on the

@@ -95,6 +95,17 @@ def test_question_and_legality():
     assert safe_default(ids, block) == "no"
     situation = render_situation(PRIORITY, {"You-x": "Jon"})
     assert "Jon: 40 life" in situation and "Sol Ring {1} [castable, p3]" in situation
+    # The engine's hints ride in the card's flags (docs/board-ui.md "Hints").
+    from fullpod_server.pilot import _card_line
+
+    hinted = {
+        "name": "Pacified Bear",
+        "power": "2",
+        "toughness": "2",
+        "id": "p8",
+        "hints": [{"text": "Can't attack (Pacifism)", "kind": "restrict"}],
+    }
+    assert _card_line(hinted) == "Pacified Bear 2/2 [p8, Can't attack (Pacifism)]"
 
 
 async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):
