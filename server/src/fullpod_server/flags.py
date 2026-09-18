@@ -41,6 +41,21 @@ FLAGS: tuple[Flag, ...] = (
         "Maintenance mode",
         "New games are refused with 'back soon'; running games finish; the lobby shows a banner.",
     ),
+    Flag(
+        "llm_openrouter",
+        "Model calls through OpenRouter",
+        "With both provider keys set, new games, gameplans, drafts and reviews go through OpenRouter "
+        "(DeepSeek Flash per turn and for reviews) instead of Anthropic (Haiku per turn, Sonnet for reviews). "
+        "With one key set this does nothing. A running game keeps the pilot it started with; a review is "
+        "cached per model, so flipping this reviews a game again beside the first.",
+    ),
+    Flag(
+        "llm_owner_only",
+        "LLM features for the owner only",
+        "LLM opponents, deck generation and reviews are switched off for every other account (they see "
+        "the controls locked, as on the free plan); the owner keeps them. For trying a model or a prompt "
+        "before anyone else pays for it.",
+    ),
 )
 _BY_KEY = {f.key: f for f in FLAGS}
 

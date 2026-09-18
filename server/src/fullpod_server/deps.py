@@ -14,6 +14,7 @@ from starlette.websockets import WebSocket
 
 from fullpod_server.auth import SESSION_COOKIE, Identity, read_cookie, user_budgets
 from fullpod_server.features import llm_enabled
+from fullpod_server.flags import FlagStore
 from fullpod_server.oplog import log_event
 from fullpod_server.services import Services
 from fullpod_server.usage import ledger
@@ -76,9 +77,14 @@ Owner = Annotated[Identity, Depends(owner_only)]
 # ---- gates ----
 
 
+def _owner_only_now(ident: Identity) -> bool:
+    """The `llm_owner_only` flag: LLM features held back from everyone but the owner."""
+    return not ident.is_owner and FlagStore().enabled("llm_owner_only")
+
+
 def llm_allowed(ident: Identity) -> bool:
-    """LLM opponents/generation for this account: the server switch AND the plan."""
-    return llm_enabled() and ident.llm_plan
+    """LLM opponents/generation/review for this account: the server switch, the plan, and the owner-only flag."""
+    return llm_enabled() and ident.llm_plan and not _owner_only_now(ident)
 
 
 def require_llm(ident: Identity) -> None:
@@ -86,6 +92,8 @@ def require_llm(ident: Identity) -> None:
         raise HTTPException(503, "LLM opponents are disabled on this server (no LLM provider key)")
     if not ident.llm_plan:
         raise HTTPException(403, "LLM opponents are part of the paid plan — ask the host to upgrade your account")
+    if _owner_only_now(ident):
+        raise HTTPException(403, "LLM features are switched off for everyone but the host right now")
 
 
 def resolve_cpu(ident: Identity, requested: bool | None) -> bool:

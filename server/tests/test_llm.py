@@ -8,6 +8,7 @@ import pytest
 from helpers import FakeProvider
 
 from fullpod_server import llm
+from fullpod_server.flags import FlagStore
 from fullpod_server.llm import Tool
 from fullpod_server.llm.anthropic import AnthropicProvider
 from fullpod_server.llm.openrouter import OpenRouterProvider
@@ -22,7 +23,8 @@ def no_keys(monkeypatch, tmp_path):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
 
-def test_selection_is_the_one_key(no_keys, monkeypatch):
+def test_selection_is_the_key_then_the_flag(no_keys, monkeypatch, tmp_path):
+    monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'flags.sqlite3'}")
     assert llm.providers() == [] and llm.provider() is None and not llm.enabled()
     with pytest.raises(AssertionError, match="no LLM provider"):
         llm.require()
@@ -30,9 +32,10 @@ def test_selection_is_the_one_key(no_keys, monkeypatch):
     assert llm.provider().name == "openrouter" and llm.enabled()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "an")
     assert {p.name for p in llm.providers()} == {"anthropic", "openrouter"}
-    with pytest.raises(llm.ProviderConflict, match="ANTHROPIC_API_KEY and OPENROUTER_API_KEY"):
-        llm.provider()  # two keys: a misconfiguration, never a preference
-    monkeypatch.setenv("OPENROUTER_API_KEY", "")  # "" forces one off
+    assert llm.provider().name == "anthropic"  # both keys: Anthropic until the flag says otherwise
+    FlagStore().set("llm_openrouter", True)
+    assert llm.provider().name == "openrouter"  # flipped at runtime, no restart
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")  # "" forces one off; the flag then has nothing to pick
     assert llm.provider().name == "anthropic"
 
 

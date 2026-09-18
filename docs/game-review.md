@@ -68,8 +68,8 @@ the earlier turns (the end of a game is where it was decided).
   per turn; a Haiku critique is the kind of feedback nobody acts on),
   OpenRouter `deepseek/deepseek-v4-flash` for both — the bake-off below
   asks whether Flash holds up. `FULLPOD_REVIEW_MODEL` overrides, as for
-  every tier, but the experiment does not use it — the switch is which
-  provider key is set.
+  every tier, but the experiment does not use it — the switch is the
+  `llm_openrouter` flag on the Admin page.
 - Forced tool call (`review_game`), so the sections are fields; `seq`s
   the record doesn't have are kept as entries with `seq: null` (no "Show
   me"), blank patterns dropped.
@@ -114,10 +114,12 @@ MTok in/out): `deepseek/deepseek-v4-flash` $0.05/$0.10,
 the 27 k-token review above is ≈ $0.003 / $0.04 / $0.125.
 
 The procedure is the provider switch and nothing else, because each
-provider bakes its review model in and the cache is keyed by model:
+provider bakes its review model in and the cache is keyed by model. Both
+keys set on the box; `llm_owner_only` on if anyone else might press
+Review meanwhile:
 
-    ANTHROPIC_API_KEY set, OPENROUTER_API_KEY unset → open three finished games, Review
-    swap the keys (fly secrets set / unset restarts the box)  → the same three games, Review
+    Admin → "Model calls through OpenRouter" off → open three finished games, Review
+    Admin → the flag on                          → the same three games, Review
 
 Both documents stay in the store (`GET /api/me/reviews` lists the
 owner's pairs); read them blind (a scratch

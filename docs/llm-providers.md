@@ -38,18 +38,30 @@ pilot-tier cost is the right budget for it (`docs/changelog.md`).
 
 ## Selection
 
-`llm.providers()` is every provider whose key resolves; a key comes from
-the environment (`""` forces that provider off) or, unset, from the dev
-`.env` at the repo root. `llm.provider()` is **the** configured provider:
-one key means that provider, no key means LLM features off, and two keys
-raise `ProviderConflict` naming both variables — the app's lifespan calls
-`provider()` first thing, so a box with both keys refuses to boot instead
-of preferring one (owner decision 2026-09-18: one provider, chosen by
-which key is set; no provider variable, because in practice there is
-only ever one option and a knob for it would be one more thing to
-misconfigure). `features.llm_enabled()` is `provider() is not None`;
-`llm.require()` is the same with an assertion that names the switch, for
-code that is only reached when LLM features are on.
+Keys initialize providers and nothing more (owner decision 2026-09-18:
+"initializing the LLM systems is decoupled from the features using
+them"). `llm.providers()` is every provider whose key resolves; a key
+comes from the environment (`""` forces that provider off) or, unset,
+from the dev `.env` at the repo root. `llm.provider()` is the active one:
+one key means that provider; no key means LLM features off; with both
+keys set, the **`llm_openrouter` feature flag** (Admin page, `flags.py`)
+routes model calls through OpenRouter when on and Anthropic when off — a
+runtime switch, no redeploy, read on every call, so it takes effect for
+the next game, gameplan, draft or review (a running game keeps the
+`Provider` its pilot started with). There is no provider environment
+variable: per `docs/configuration.md`, what an operator flips while the
+server runs is a flag. `features.llm_enabled()` is
+`provider() is not None`; `llm.require()` is the same with an assertion
+that names the switch, for code that is only reached when LLM features
+are on.
+
+Who may *use* LLM features is the other half of the decoupling, and a
+separate gate: `deps.llm_allowed` / `require_llm` — the server switch,
+the account's plan, and the **`llm_owner_only` flag**, which holds LLM
+opponents, generation and reviews back from every account but the
+owner's (they see the controls locked, as on the free plan; `POST`s
+return 403 with the reason). Both providers can be configured and
+warmed while only the owner spends against them.
 
 Callers that generate (`gameplan.get_or_generate`,
 `deck_gen.generate_ai_deck`) take a `generate(system, user) -> str`

@@ -224,7 +224,12 @@ def test_per_user_budget_blocks_llm_games_only(client, monkeypatch):
     assert client.post("/api/admin/flags/maintenance", json={"enabled": True}).json()["enabled"] is True
     assert client.post("/api/games", json={"opponents": [{"cpu": True}]}).status_code == 503
     assert client.get("/api/status").json()["features"]["maintenance"] is True
-    assert [f["key"] for f in client.get("/api/admin/flags").json()["flags"]] == ["open_signin", "maintenance"]
+    assert [f["key"] for f in client.get("/api/admin/flags").json()["flags"]] == [
+        "open_signin",
+        "maintenance",
+        "llm_openrouter",
+        "llm_owner_only",
+    ]
     assert client.post("/api/admin/flags/nope", json={"enabled": True}).status_code == 404
 
 
