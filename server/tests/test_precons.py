@@ -1,12 +1,17 @@
-"""Precon listing/lookup for the lobby."""
+"""Precon listing/lookup for the lobby, the bundled registry's invariants, and
+the parts of `precon_sync` that don't need the network."""
 
 import json
+import re
+from collections import Counter
 
-from fullpod_server.precons import PreconStore
+from fullpod_server.card_data import fold_name
+from fullpod_server.precon_sync import deck_lines, engine_name, problems, slugify
+from fullpod_server.precons import PRECON_DIR, PreconStore, _card_names, _count, _sb_commanders
 
 
-def _write(d, stem, name, cards, strategy="s"):
-    (d / f"{stem}.json").write_text(json.dumps({"name": name, "strategy": strategy, "cards": cards}))
+def _write(d, stem, name, cards, strategy="s", **extra):
+    (d / f"{stem}.json").write_text(json.dumps({"name": name, "strategy": strategy, "cards": cards, **extra}))
 
 
 def test_list_and_get(tmp_path):
@@ -15,63 +20,150 @@ def test_list_and_get(tmp_path):
         "evasive",
         "Evasive Maneuvers",
         ["1 [C13:67] Wonder", "36 [C13:1] Island", "SB: 1 [C13:186] Derevi, Empyrial Tactician"],
+        set="C13",
+        released="2013-11-01",
     )
-    _write(tmp_path, "army-rg", "Animated Army (RG)", ["1 [X:1] Goblin Guide", "59 [X:2] Mountain"])
+    _write(tmp_path, "army-rg", "Animated Army", ["1 [X:1] Goblin Guide", "59 [X:2] Mountain"], released="2024-08-02")
     lookup = {"Derevi, Empyrial Tactician": {"color_identity": ["G", "W", "U"]}}.get
     store = PreconStore(tmp_path)
     rows = {r["precon_id"]: r for r in store.list(lookup)}
     assert rows["evasive"]["commander"] == "Derevi, Empyrial Tactician"
+    assert rows["evasive"]["commanders"] == ["Derevi, Empyrial Tactician"]
     assert rows["evasive"]["colors"] == "WUG" and rows["evasive"]["card_count"] == 38
-    assert (
-        rows["army-rg"]["commander"] is None
-        and rows["army-rg"]["colors"] == "RG"
-        and rows["army-rg"]["card_count"] == 60
-    )
+    assert (rows["evasive"]["set"], rows["evasive"]["released"]) == ("C13", "2013-11-01")
+    assert rows["army-rg"]["commander"] is None and rows["army-rg"]["commanders"] == []
+    assert rows["army-rg"]["colors"] == "" and rows["army-rg"]["card_count"] == 60
+    # newest release first
+    assert [r["precon_id"] for r in store.list(lookup)] == ["army-rg", "evasive"]
     rec = store.get("evasive")
     assert (
         rec["name"] == "Evasive Maneuvers" and rec["cards"][0] == "1 [C13:67] Wonder" and rec["precon_id"] == "evasive"
     )
+    assert rec["commander"] == "Derevi, Empyrial Tactician"
     assert store.get("../../etc/passwd") is None and store.get("nope") is None
+
+
+def test_partners_are_both_commanders(tmp_path):
+    _write(
+        tmp_path,
+        "p",
+        "Partners",
+        ["98 [X:1] Island", "SB: 1 [X:2] Okaun, Eye of Chaos", "SB: 1 [X:3] Zndrsplt, Eye of Wisdom"],
+    )
+    row = PreconStore(tmp_path).list()[0]
+    assert row["commanders"] == ["Okaun, Eye of Chaos", "Zndrsplt, Eye of Wisdom"]
+    assert row["commander"] == "Okaun, Eye of Chaos"
 
 
 def test_missing_dir_lists_nothing(tmp_path):
     assert PreconStore(tmp_path / "none").list() == []
 
 
-def test_known_and_inferred_commanders_end_up_in_the_sideboard(tmp_path):
-    from fullpod_server.precons import infer_commander, with_commander_in_sideboard
+# ---- the bundled registry: what `precon_sync` guarantees for every file ----
 
-    lookup = {
-        "Sliver Gravemother": {"type_line": "Legendary Creature — Sliver", "color_identity": ["W", "U", "B", "R", "G"]},
-        "Sliver Hivelord": {"type_line": "Legendary Creature — Sliver", "color_identity": ["W", "U", "B", "R", "G"]},
-        "Plains": {"type_line": "Basic Land — Plains", "color_identity": ["W"]},
-        "Kozilek, the Great Distortion": {"type_line": "Legendary Creature — Eldrazi", "color_identity": []},
-    }.get
-    # curated name wins
-    _write(
-        tmp_path,
-        "sliver-swarm-wubrg",
-        "Sliver Swarm (WUBRG)",
-        ["1 [CMM:937] Sliver Hivelord", "1 [CMM:707] Sliver Gravemother", "30 [X:1] Plains"],
-    )
-    # unknown list: inference = lowest collector number in a commander-product set (CMM:2 here)
-    _write(
-        tmp_path,
-        "mystery",
-        "Mystery Deck",
-        ["1 [CMM:937] Sliver Hivelord", "1 [CMM:2] Kozilek, the Great Distortion", "1 [XYZ:1] Plains"],
-    )
-    store = PreconStore(tmp_path)
-    rows = {r["precon_id"]: r for r in store.list(lookup)}
+_DCK_LINE = re.compile(r"^(SB: )?\d+ \[[A-Z0-9]+:[^\]]+\] \S.*$")
+
+
+def test_every_bundled_precon_is_a_complete_commander_deck():
+    """100 cards, at least one commander on an `SB:` line, `.dck` lines the
+    engine's importer accepts, names spelled its way (no diacritics), and the
+    provenance fields the lobby shows. Card-by-card checks against the index
+    and the engine list are the sync's (`precon_sync --check`); they need the
+    real data."""
+    files = sorted(PRECON_DIR.glob("*.json"))
+    assert len(files) >= 139
+    names: Counter[str] = Counter()
+    for path in files:
+        data = json.loads(path.read_text())
+        cards = data["cards"]
+        assert sum(_count(ln) for ln in cards) == 100, path.name
+        assert _sb_commanders(cards), f"{path.name}: no commander"
+        assert all(_DCK_LINE.match(ln) for ln in cards), path.name
+        assert all(fold_name(n) == n for n in _card_names(cards)), f"{path.name}: accented name"
+        assert data["strategy"], f"{path.name}: no strategy line"
+        assert data["set"] and re.fullmatch(r"\d{4}-\d{2}-\d{2}", data["released"]), path.name
+        assert path.stem == slugify(path.stem), path.name
+        names[data["name"]] += 1
+    assert [n for n, k in names.items() if k > 1] == []
+
+
+def test_the_registry_lists_with_commanders_and_colours():
+    rows = PreconStore().list()
+    assert all(r["commander"] and r["card_count"] == 100 for r in rows)
+    assert rows[0]["released"] >= rows[-1]["released"]
+
+
+# ---- precon_sync: MTGJSON entries to .dck lines ----
+
+
+def test_engine_name_folds_and_takes_the_front_face():
+    assert engine_name({"name": "Lórien Revealed", "layout": "normal"}) == "Lorien Revealed"
     assert (
-        rows["sliver-swarm-wubrg"]["commander"] == "Sliver Gravemother"
-        and rows["sliver-swarm-wubrg"]["commander_inferred"] is True
+        engine_name({"name": "Brazen Borrower // Petty Theft", "faceName": "Brazen Borrower", "layout": "adventure"})
+        == "Brazen Borrower"
     )
-    assert rows["mystery"]["commander"] == "Kozilek, the Great Distortion"
-    rec = store.get("sliver-swarm-wubrg", lookup)
-    assert rec["commander"] == "Sliver Gravemother"
-    assert "SB: 1 [CMM:707] Sliver Gravemother" in rec["cards"] and sum(c.startswith("SB:") for c in rec["cards"]) == 1
-    assert "1 [CMM:937] Sliver Hivelord" in rec["cards"]  # the rest untouched
-    # a list that already has an SB: line is left alone
-    assert with_commander_in_sideboard(["SB: 1 [A:1] X", "1 [A:2] Y"], "Y") == ["SB: 1 [A:1] X", "1 [A:2] Y"]
-    assert infer_commander(["1 [A:1] Plains"], lookup) is None
+    assert engine_name({"name": "Wear // Tear", "faceName": "Wear", "layout": "split"}) == "Wear // Tear"
+    assert (
+        engine_name(
+            {
+                "name": "Okaun, Eye of Chaos // Okaun, Eye of Chaos",
+                "faceName": "Okaun, Eye of Chaos",
+                "layout": "reversible_card",
+            }
+        )
+        == "Okaun, Eye of Chaos"
+    )
+
+
+def test_deck_lines_merge_printings_and_put_commanders_in_the_sideboard():
+    deck = {
+        "mainBoard": [
+            {"name": "Sol Ring", "setCode": "LCC", "number": "300", "count": 1, "layout": "normal"},
+            {"name": "Sol Ring", "setCode": "LCC", "number": "300", "count": 1, "layout": "normal", "isFoil": True},
+            {"name": "Plains", "setCode": "LCC", "number": "350", "count": 5, "layout": "normal"},
+            {"name": "Plains", "setCode": "LCC", "number": "351", "count": 4, "layout": "normal"},
+            {
+                "name": "Nezumi Graverobber // Nighteyes the Desecrator",
+                "faceName": "Nighteyes the Desecrator",
+                "setCode": "CMD",
+                "number": "92",
+                "count": 1,
+                "layout": "flip",
+                "side": "b",
+            },
+        ],
+        "commander": [
+            {"name": "Pantlaza, Sun-Favored", "setCode": "LCC", "number": "4", "count": 1, "layout": "normal"}
+        ],
+    }
+    assert deck_lines(deck) == [
+        "2 [LCC:300] Sol Ring",
+        "5 [LCC:350] Plains",
+        "4 [LCC:351] Plains",
+        "SB: 1 [LCC:4] Pantlaza, Sun-Favored",
+    ]
+
+
+def test_problems_names_what_keeps_a_list_out():
+    class Index:
+        def get(self, name):
+            return {"name": name} if name != "Nope" else None
+
+    engine = frozenset({"Sol Ring", "Plains", "Pantlaza, Sun-Favored"})
+    ok = ["1 [A:1] Sol Ring", "98 [A:2] Plains", "SB: 1 [A:3] Pantlaza, Sun-Favored"]
+    assert problems(ok, Index(), engine) == []
+    assert problems(ok[:2], Index(), engine) == ["99 cards", "no commander"]
+    assert problems(
+        ["1 [A:1] Nope", "1 [A:1] Ichor Elixir", "97 [A:2] Plains", "SB: 1 [A:3] Pantlaza, Sun-Favored"],
+        Index(),
+        engine,
+    ) == [
+        "unknown: Nope",
+        "not in the engine: Ichor Elixir",
+    ]
+
+
+def test_slugify():
+    assert slugify("Everyone's Invited!") == "everyones-invited"
+    assert slugify("Counter Blitz (FINAL FANTASY X)") == "counter-blitz-final-fantasy-x"
+    assert slugify("Heads I Win, Tails You Lose") == "heads-i-win-tails-you-lose"

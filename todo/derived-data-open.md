@@ -19,8 +19,8 @@ predates the running code now logs an error naming the fix.
   eviction, no size bound and no provenance either. Decide whether they
   want the same manifest treatment or an explicit "these are caches" rule.
 - **Curated card-name tables still live in source**: `brackets.py`
-  (mass land denial, extra turns), `deck_gen.py` (`FAST_MANA`),
-  `precons.py` (`KNOWN_COMMANDERS`). Same class of checked-in card data as
+  (mass land denial, extra turns), `deck_gen.py` (`FAST_MANA`). Same
+  class of checked-in card data as
   the alias file was, much smaller, and each is a judgement call rather
   than a pure derivation — so they may be *correct* as source. Worth a
   decision either way rather than drift.

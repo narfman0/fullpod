@@ -44,6 +44,28 @@ def test_escaped_quotes_survive_the_derivation(tmp_path, monkeypatch):
     assert names == frozenset({"Sol Ring", 'Henzie "Toolbox" Torre', '"Ach! Hans, Run!"'})
 
 
+def test_shelved_and_unfinished_cards_are_not_implemented():
+    """A commented-out `SetCardInfo` line and a name on the set's `unfinished`
+    list never reach the card DB; the engine answers "can't find card" for
+    both (10 precons found out, 2026-09-17)."""
+    from fullpod_server.xmage_cards import set_cards
+
+    java = r"""
+    private static final List<String> unfinished = Arrays.asList("Stensian Sanguinist", "Kongming, \"Sleeping Dragon\"");
+    private Foo() {
+        cards.add(new SetCardInfo("Abrade", 234, Rarity.UNCOMMON, mage.cards.a.Abrade.class));
+        //cards.add(new SetCardInfo("Psychic Paper", 181, Rarity.UNCOMMON, mage.cards.p.PsychicPaper.class));
+        /* cards.add(new SetCardInfo("Susan Foreman", 110, Rarity.RARE, mage.cards.s.SusanForeman.class)); */
+        cards.add(new SetCardInfo("Stensian Sanguinist", 29, Rarity.RARE, mage.cards.s.StensianSanguinist.class));
+        cards.add(new SetCardInfo("Kongming, \"Sleeping Dragon\"", 30, Rarity.RARE, mage.cards.k.Kongming.class));
+        cards.removeIf(setCardInfo -> unfinished.contains(setCardInfo.getName()));
+    }
+    """
+    assert set_cards(java) == {"Abrade"}
+    # an `unfinished` list the file declares but never applies changes nothing
+    assert "Stensian Sanguinist" in set_cards(java.replace("cards.removeIf", "// cards.removeIf"))
+
+
 def test_the_shell_derivation_the_image_used_would_not(tmp_path, monkeypatch):
     """Pin the bug itself: if someone reintroduces the grep, this says why not."""
     root = _mage_root(tmp_path)

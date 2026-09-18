@@ -79,16 +79,10 @@ down-weighting is open); estimates are only recomputed by hand.
 
 ## Precons
 
-All 98 bundled commander precons (`server/data/precons`) are
-listed with a commander. 22 files keep the commander in the mainboard
-instead of an `SB:` line and used to play with an empty command zone;
-`precons.py` resolves the face commander (curated table for the 22;
-generic fallback = the legendary printed in a commander-product set with
-the lowest collector number — correct for 19/22, wrong where a backup
-commander is numbered lower: DSC/WOC/CMM) and moves it to an `SB:` line
-when a precon is loaded for either seat. Two file names carry wrong colour
-suffixes ("Peace Offering (GW)" is Bant; "Blood Rites (RWB)" has no red
-commander) — display only.
+All 139 bundled Commander precons (`server/data/precons`, written by
+`precon_sync` from MTGJSON — `decks.md` "Precons") are listed with their
+commander(s) on `SB:` lines, so a precon seat's command zone is filled
+by the file itself; the store no longer infers anything.
 
 ## Names
 

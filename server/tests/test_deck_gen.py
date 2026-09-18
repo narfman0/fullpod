@@ -398,7 +398,7 @@ def test_hidden_mutate_cards_are_not_implemented(tmp_path, monkeypatch):
     cache = tmp_path / "cards.txt"
     got = xc.implemented_cards(cache)
     assert got == frozenset({"Sol Ring", 'Kongming, "Sleeping Dragon"'})
-    assert cache.read_text().startswith("# fullpod xmage-cards v3")
+    assert cache.read_text().startswith("# fullpod xmage-cards v4")
     # a stale v1 cache (no header) is rebuilt even when newer than the sources
     cache.write_text("Cubwarden\nSol Ring\n")
     assert xc.implemented_cards(cache) == frozenset({"Sol Ring", 'Kongming, "Sleeping Dragon"'})

@@ -413,14 +413,14 @@ export function Lobby({
             <input placeholder="Filter precons…" value={preconFilter} onChange={(e) => setPreconFilter(e.target.value)} />
             <div className="precon-list">
               {precons
-                .filter((p) => !preconFilter || `${p.name} ${p.commander ?? ""} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
+                .filter((p) => !preconFilter || `${p.name} ${p.commanders.join(" ")} ${p.set} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
                 .map((p) => (
                   <div key={p.precon_id} className="precon">
                     <div className="ai-deck-main" title={p.strategy}>
                       <div className="ai-deck-name">
                         {p.name} <Pips colors={p.colors} />
                       </div>
-                      <div className="ai-deck-meta">{p.commander ? `★ ${p.commander}` : "commander unknown"} · {p.card_count} cards</div>
+                      <div className="ai-deck-meta">★ {p.commanders.join(" & ")} · {p.set} {p.released.slice(0, 4)}</div>
                     </div>
                     <div className="precon-actions">
                       <button title="Copy this precon into your decks and edit it" onClick={() => void clonePrecon(p.precon_id, p.name)}>

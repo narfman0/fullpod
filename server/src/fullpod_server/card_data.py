@@ -12,6 +12,7 @@ import json
 import logging
 import sqlite3
 import threading
+import unicodedata
 from pathlib import Path
 
 from fullpod_server.paths import under
@@ -48,6 +49,14 @@ def _flavor_aliases(path: Path = FLAVOR_NAMES_JSON) -> dict[str, dict]:
         logger.warning("flavor-name aliases not found: %s", path)
         return {}
     return json.loads(path.read_text()).get("aliases") or {}
+
+
+def fold_name(name: str) -> str:
+    """The name without diacritics: `Lórien Revealed` → `Lorien Revealed`.
+    XMage names every card this way and most decklist sites export this way;
+    Scryfall (the index) keeps the marks. Matching across the two happens on
+    the folded form, in `CardIndex.get` and `xmage_cards.is_implemented`."""
+    return "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
 
 
 # Layout types we skip (tokens, art cards, etc. aren't deckbuildable).
@@ -125,6 +134,8 @@ class CardIndex:
         # across threads (gameplan builds in to_thread + request handlers) garbles
         # rows under concurrency (seen: a NULL color_identity that doesn't exist).
         self._local = threading.local()
+        self._folded: dict[str, str] | None = None
+        self._folded_lock = threading.Lock()
 
     def _schema_version(self) -> int:
         with sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True) as conn:
@@ -215,6 +226,7 @@ class CardIndex:
         conn.close()
         tmp.replace(self.db_path)
         self._local = threading.local()
+        self._folded = None
         logger.info("Built card index: %d cards from %s", count, self.oracle_jsonl)
 
     @staticmethod
@@ -282,10 +294,32 @@ class CardIndex:
         )
         return card
 
+    def _unfold(self, name: str) -> str | None:
+        """The index's spelling of a name given without its diacritics
+        (`Lim-Dul's Vault` → `Lim-Dûl's Vault`), or None. The table of names
+        that fold to something else is small (a few hundred) and built once."""
+        if self._folded is None:
+            with self._folded_lock:
+                if self._folded is None:
+                    table: dict[str, str] = {}
+                    for sql in (
+                        "SELECT name FROM cards",
+                        "SELECT face_name FROM faces",
+                        "SELECT alias_name FROM aliases",
+                    ):
+                        for (n,) in self.conn.execute(sql):
+                            folded = fold_name(n)
+                            if folded != n:
+                                table.setdefault(folded.casefold(), n)
+                    self._folded = table
+        return self._folded.get(fold_name(name).casefold())
+
     def get(self, name: str) -> dict | None:
         """Card by exact name; a face name (split half, MDFC/transform back face,
         adventure) resolves to its card with that face's text and image, and a
-        flavor name (`Widow-Making Infiltrator`) to the real card it prints."""
+        flavor name (`Widow-Making Infiltrator`) to the real card it prints.
+        A name spelled without its diacritics (the engine's spelling, and most
+        decklist exports') resolves too — the returned `name` is the index's."""
         row = self.conn.execute("SELECT * FROM cards WHERE name = ? COLLATE NOCASE LIMIT 1", (name,)).fetchone()
         if row:
             return self._to_dict(row)
@@ -295,7 +329,10 @@ class CardIndex:
             (name,),
         ).fetchone()
         if not face:
-            return self._alias(name)
+            if alias := self._alias(name):
+                return alias
+            accented = self._unfold(name)
+            return self.get(accented) if accented and accented.casefold() != name.casefold() else None
         card = self._to_dict(face)
         card.update(
             {

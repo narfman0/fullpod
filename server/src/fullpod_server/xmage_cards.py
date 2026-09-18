@@ -12,13 +12,21 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from fullpod_server.card_data import fold_name
 from fullpod_server.paths import mage_root, under
 
 CACHE = under("FULLPOD_XMAGE_CARDS", "xmage-cards.txt")
 # Java string literal: quotes inside names are escaped (Kongming, \"Sleeping Dragon\").
 _SET_CARD = re.compile(r'SetCardInfo\("((?:[^"\\]|\\.)+)"')
+_LINE_COMMENT = re.compile(r"^\s*//")
+_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+# A set's own not-yet-implemented cards: listed, then dropped before the DB is
+# built — `private static final List<String> unfinished = Arrays.asList(...)`
+# and `cards.removeIf(setCardInfo -> unfinished.contains(setCardInfo.getName()))`.
+_UNFINISHED = re.compile(r"List<String>\s+unfinished\s*=\s*Arrays\.asList\((.*?)\);", re.DOTALL)
+_UNFINISHED_APPLIED = re.compile(r"cards\.removeIf\([^;]*unfinished\.contains")
 # Cache format marker: bump when the derivation changes so stale caches rebuild.
-_HEADER = "# fullpod xmage-cards v3 (hidden lists applied, escaped quotes)"
+_HEADER = "# fullpod xmage-cards v4 (comments and per-set unfinished lists skipped)"
 
 
 def _sets_dir() -> Path:
@@ -44,7 +52,7 @@ def hidden_cards() -> frozenset[str]:
 def _read_cache(cache: Path, *, require_header: bool = False) -> frozenset[str] | None:
     """The cached names, minus the format header. A cache without the current
     header was written by an older derivation: refuse it when we can rebuild."""
-    lines = cache.read_text().splitlines()
+    lines = [fold_name(ln) for ln in cache.read_text().splitlines()]
     if lines and lines[0] == _HEADER:
         return frozenset(lines[1:])
     return None if require_header else frozenset(lines)
@@ -66,15 +74,32 @@ def implemented_cards(cache: Path = CACHE, *, force: bool = False) -> frozenset[
             return names
     names: set[str] = set()
     for path in sets_dir.glob("*.java"):
-        names.update(n.replace('\\"', '"') for n in _SET_CARD.findall(path.read_text(errors="replace")))
+        names |= set_cards(path.read_text(errors="replace"))
     names -= hidden_cards()
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(_HEADER + "\n" + "\n".join(sorted(names)) + "\n")
-    return frozenset(names)
+    # The set `is_implemented` matches against is folded (one engine name,
+    # "Chicken à la King", carries a mark); the cache keeps the engine's text.
+    return frozenset(fold_name(n) for n in names)
+
+
+def set_cards(java: str) -> set[str]:
+    """The names one set file puts in the card DB: its live `SetCardInfo`
+    lines (a commented-out line is a card someone started and shelved —
+    `//cards.add(new SetCardInfo("Psychic Paper", ...` — and 250 of those
+    used to count as implemented), minus the set's `unfinished` list when the
+    file applies one. A name another set implements stays in through that set."""
+    live = "\n".join(line for line in _BLOCK_COMMENT.sub("", java).splitlines() if not _LINE_COMMENT.match(line))
+    names = {n.replace('\\"', '"') for n in _SET_CARD.findall(live)}
+    if (m := _UNFINISHED.search(live)) and _UNFINISHED_APPLIED.search(live):
+        names -= {n.replace('\\"', '"') for n in re.findall(r'"((?:[^"\\]|\\.)+)"', m.group(1))}
+    return names
 
 
 def is_implemented(name: str, implemented: frozenset[str] | None) -> bool:
     if implemented is None:
         return True
-    # XMage names split/MDFC cards by their front face.
+    # XMage names split/MDFC cards by their front face, and every card without
+    # diacritics (`Lorien Revealed`); the index keeps Scryfall's marks.
+    name = fold_name(name)
     return name in implemented or name.split(" // ")[0] in implemented

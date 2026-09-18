@@ -57,6 +57,20 @@ CARDS = [
         "collector_number": "86",
         "image_uris": {"normal": "https://img/dauthi.jpg", "small": "https://img/dauthi_s.jpg"},
     },
+    {  # a name with diacritics: the engine and most decklist sites drop them
+        "oracle_id": "o-lorien",
+        "name": "Lórien Revealed",
+        "layout": "normal",
+        "mana_cost": "{3}{U}{U}",
+        "cmc": 5,
+        "type_line": "Sorcery",
+        "oracle_text": "Draw three cards, then discard a card.",
+        "color_identity": ["U"],
+        "legalities": {"commander": "legal"},
+        "set": "ltr",
+        "collector_number": "60",
+        "image_uris": {"normal": "https://img/lorien.jpg", "small": "https://img/lorien_s.jpg"},
+    },
     {  # tokens must be skipped
         "oracle_id": "o-token",
         "name": "Goblin",
@@ -87,7 +101,7 @@ def index(tmp_path):
 
 
 def test_build_skips_tokens(index):
-    assert index.count() == 4
+    assert index.count() == 5
     assert index.get("Goblin") is None
 
 
@@ -118,6 +132,16 @@ def test_missing_flavor_file_is_not_fatal(tmp_path):
     assert idx.get("Widow-Making Infiltrator") is None
 
 
+def test_a_name_without_its_diacritics_resolves_to_the_index_spelling(index):
+    """XMage spells it `Lorien Revealed` (so does every board event and most
+    pasted lists); the index keeps Scryfall's mark. The returned name is the
+    index's — callers fold it again for the engine."""
+    assert index.get("Lorien Revealed")["name"] == "Lórien Revealed"
+    assert index.get("lorien revealed")["name"] == "Lórien Revealed"
+    assert index.get("Lórien Revealed")["name"] == "Lórien Revealed"
+    assert index.get("Lorien Concealed") is None
+
+
 def test_get_is_case_insensitive(index):
     card = index.get("sol ring")
     assert card["name"] == "Sol Ring"
@@ -144,7 +168,7 @@ def test_search_empty_returns_nothing(index):
 def test_rebuild_only_when_stale(index, tmp_path):
     # A second build without touching the source is a no-op (no exception, same count).
     index.build()
-    assert index.count() == 4
+    assert index.count() == 5
 
 
 def test_color_identity_and_legality_preserved(index):

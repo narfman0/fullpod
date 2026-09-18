@@ -47,15 +47,15 @@ function opponentLabel(o: OpponentChoice, llm = true): string {
 /** Pick a precon from the list with a filter. */
 function PreconPicker({ precons, onPick }: { precons: Precon[]; onPick: (p: Precon) => void }) {
   const [q, setQ] = useState("");
-  const rows = precons.filter((p) => !q || `${p.name} ${p.commander ?? ""}`.toLowerCase().includes(q.toLowerCase()));
+  const rows = precons.filter((p) => !q || `${p.name} ${p.commanders.join(" ")} ${p.set}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="picker">
       <input autoFocus={window.matchMedia("(min-width: 761px)").matches} placeholder="Filter precons…" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="picker-list">
-        {rows.slice(0, 60).map((p) => (
+        {rows.map((p) => (
           <button key={p.precon_id} className="picker-row" onClick={() => onPick(p)}>
             <span className="picker-name">{p.name} <Pips colors={p.colors} /></span>
-            <span className="muted">★ {p.commander}</span>
+            <span className="muted">★ {p.commanders.join(" & ")} · {p.set}</span>
           </button>
         ))}
         {rows.length === 0 && <div className="muted">No precons match.</div>}

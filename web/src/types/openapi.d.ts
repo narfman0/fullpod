@@ -2621,12 +2621,16 @@ export interface components {
             colors: string;
             /** Commander */
             commander: string | null;
-            /** Commander Inferred */
-            commander_inferred: boolean;
+            /** Commanders */
+            commanders: string[];
             /** Name */
             name: string;
             /** Precon Id */
             precon_id: string;
+            /** Released */
+            released: string;
+            /** Set */
+            set: string;
             /** Strategy */
             strategy: string;
         };
