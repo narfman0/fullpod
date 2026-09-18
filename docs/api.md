@@ -58,7 +58,8 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `POST /api/games/{id}/visibility` | host (seat "You", the creator, or the owner): `{visibility: public\|private}` → `{game_id, visibility}`; live or from History; a playing table follows; `403` for anyone else who can see the game |
 | `GET /api/games/{id}/events?since=&boards=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk. `boards=0` leaves board payloads out — each `board.state` carries `board_ref` instead — which is what the replay uses (`replay-notation.md`) |
 | `GET /api/games/{id}/board?at=<seq>` | one keyframe: `{seq, seat, board}` for the `board.state` at that seq |
-| `DELETE /api/games/{id}` | leave = abort (kills the game's engine processes) |
+| `POST /api/games/{id}/concede` | seated player: give up — the engine records the loss; the game ends (solo) or goes on for the rest of the table → `{game_id, seat}`; `403` for a watcher, `409` when nothing is running to concede to (`game-runtime.md` "Leaving and conceding") |
+| `DELETE /api/games/{id}` | abort: ends the game for everyone with no result (kills the pilots and the engine's game). The headless client's `--leave`; the browser's Leave doesn't call it — leaving keeps the seat for a Rejoin |
 | `POST /api/games/{id}/skip` | host or owner: `{seat}` → that human seat's pending decisions answered with the safe default; `{skipped: [request ids]}` |
 | `DELETE /api/games/{id}/history` | delete a finished game's directory; `409` while an open problem report points at it |
 | `POST /api/games/{id}/hide` | participant: `{hidden}` → `{game_id, hidden}` — leave one game out of your public history (`share-replays.md`) |

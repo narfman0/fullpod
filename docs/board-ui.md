@@ -112,7 +112,11 @@ targets by tapping permanents or the player strip; mana sources by
 tapping. The engine still enumerates every legal option — the client only
 maps `option.ref` (card id / player) onto what's on screen; anything it
 can't map stays a button, so no legal choice is ever unreachable. Header:
-Smart stops toggle, card-size slider, ↶ Undo, connection badge, Leave.
+Smart stops toggle, card-size slider, ↶ Undo, connection badge, Pause,
+Leave (back to the lobby, seat kept — Rejoin from History), Concede (a
+confirm, then `POST …/concede`; hidden for watchers and once you are out),
+Report. A seat knocked out at a table that plays on (`seat.out`) sees
+"You're out of this game — watching it to the end" where its decisions were.
 
 Text-only mode: every card image has a text fallback, so the board works
 with images blocked (legal posture: no bundled art, Scryfall hotlinks).

@@ -1,4 +1,4 @@
-# Going infinite: detect a loop that has already won, or let the player end the game without clicking through it
+# Going infinite: detect a loop that has already won, and shortcut it
 
 Winning with an infinite combo today means clicking through every
 iteration by hand — hundreds of priority passes, triggers and targets for
@@ -10,12 +10,10 @@ split whatever is worth building into its own files.
 
 ## What exists
 
-- The engine's seat protocol has `concede` (`docs/engine.md`), but the
-  app never sends it: `seat_engine.py` only names it in a docstring, no
-  `def concede`, no route, no button. The only exit is **Leave**
-  (`DELETE /api/games/{id}` → `end_game`), which aborts the game — no
-  winner, nothing in History that says who was ahead, and at a table it
-  ends the game for everyone.
+- **Concede** is real since 2026-09-17 (`docs/game-runtime.md` "Leaving
+  and conceding"): a seat gives up, the record shows the loss, a table
+  plays on. So the opponent of a loop has a way out; the person running
+  the loop still has to click.
 - Smart stops and the server-side auto-pass (`docs/game-runtime.md`)
   already skip windows where the human can't act; they don't help when
   the loop *is* the human's actions.
@@ -24,17 +22,12 @@ split whatever is worth building into its own files.
 
 ## Questions to answer
 
-1. **Cheapest useful thing: a real forfeit.** Plumb `concede` through
-   (`seat_engine.py` → driver → `POST /api/games/{id}/concede` → a
-   Concede button next to Leave, with a confirm). Concede is per seat:
-   the game continues for the rest of the pod, the record shows a
-   result, and a solo player who has clearly lost to a loop has a way
-   out that isn't "abort". Also the inverse: **an LLM pilot should be
-   able to concede** when its position is hopeless — does the pilot's
-   choice schema allow it, and would Haiku use it sensibly (or
-   ragequit)? Probably a gated option: only offered when the engine
-   says the seat is at ≤ N life facing lethal, or after K loop
-   iterations (below).
+1. **Should an LLM pilot concede?** Its position facing a demonstrated
+   loop is hopeless; does the pilot's choice schema allow a concede, and
+   would Haiku use it sensibly (or ragequit)? Probably a gated option:
+   only offered when the engine says the seat faces lethal, or after K
+   loop iterations (below). `Game.concede` works for any seat the driver
+   knows; the pilot would need its own path to it.
 2. **Detecting the loop.** Candidates, in order of effort:
    - *Same-state repetition*: hash the relevant board (permanents +
      tapped/counters, stack, life, hand sizes, graveyard sizes) at each
@@ -84,8 +77,8 @@ split whatever is worth building into its own files.
 ## Deliverable
 
 A short write-up in this file's replacement (a `docs/` record if
-anything ships, or a split into `todo/concede-button.md` and
-`todo/loop-detector.md` with the chosen approach), plus the measurements
+anything ships, or a `todo/loop-detector.md` with the chosen approach),
+plus the measurements
 that decide it: how many decisions a typical solo game takes, how many a
 known combo win takes on the current client, and whether the
 same-state hash is cheap per decision.

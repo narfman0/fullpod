@@ -439,9 +439,30 @@ async def skip_seat(game_id: str, body: SkipSeat, ident: Ident, svc: Svc) -> S.S
     return {"skipped": answered}
 
 
+@router.post("/api/games/{game_id}/concede")
+async def concede_game(game_id: str, ident: Ident, svc: Svc) -> S.Conceded:
+    """Give up your seat: the engine records the loss and the game ends
+    (solo) or goes on for the rest of the table (docs/game-runtime.md
+    "Leaving and conceding"). Seated players only — watching isn't playing.
+    Leaving is different: close the tab or go back to the lobby, and the
+    seat is yours to rejoin from History."""
+    game = svc.registry.get(game_id)
+    if game is None or not may_see(game, ident):
+        raise HTTPException(404, "unknown game")
+    seat = my_seat(game, ident)
+    if seat is None:
+        raise HTTPException(403, "only a seated player concedes")
+    if not await game.concede(seat):
+        raise HTTPException(409, "this game can't be conceded (not running, or no engine behind it)")
+    return {"game_id": game_id, "seat": seat}
+
+
 @router.delete("/api/games/{game_id}")
 async def abort_game(game_id: str, ident: Ident, svc: Svc) -> S.Aborted:
-    """Leave = stop: kills the AI pilot and engine processes for this game."""
+    """End the game for everyone, with no result: kills the AI pilots and
+    the engine's game. The headless client's `--leave` and the owner's
+    tools; the browser's Leave doesn't call it any more (the seat is kept
+    for a rejoin) and its Concede is the route above."""
     game = svc.registry.get(game_id)
     if game is None or not may_touch(game, ident):
         raise HTTPException(404, "unknown game")

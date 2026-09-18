@@ -536,7 +536,10 @@ export interface paths {
         post?: never;
         /**
          * Abort Game
-         * @description Leave = stop: kills the AI pilot and engine processes for this game.
+         * @description End the game for everyone, with no result: kills the AI pilots and
+         *     the engine's game. The headless client's `--leave` and the owner's
+         *     tools; the browser's Leave doesn't call it any more (the seat is kept
+         *     for a rejoin) and its Concede is the route above.
          */
         delete: operations["abort_game_api_games__game_id__delete"];
         options?: never;
@@ -558,6 +561,30 @@ export interface paths {
         get: operations["game_board_api_games__game_id__board_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/games/{game_id}/concede": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Concede Game
+         * @description Give up your seat: the engine records the loss and the game ends
+         *     (solo) or goes on for the rest of the table (docs/game-runtime.md
+         *     "Leaving and conceding"). Seated players only — watching isn't playing.
+         *     Leaving is different: close the tab or go back to the lobby, and the
+         *     seat is yours to rejoin from History.
+         */
+        post: operations["concede_game_api_games__game_id__concede_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1659,6 +1686,13 @@ export interface components {
         CardSearch: {
             /** Cards */
             cards: components["schemas"]["Card"][];
+        };
+        /** Conceded */
+        Conceded: {
+            /** Game Id */
+            game_id: string;
+            /** Seat */
+            seat: string;
         };
         /** DataManifest */
         DataManifest: {
@@ -4296,6 +4330,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BoardAt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    concede_game_api_games__game_id__concede_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conceded"];
                 };
             };
             /** @description Validation Error */

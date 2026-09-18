@@ -14,6 +14,16 @@
   and the pilot's driver cancels every prompt). `AutoPay` could plan a
   Signet as "tap a basic into it": the {1} is itself a payment to plan.
   Not a person's problem (they tap the Signet themselves).
+- `GameHost.concede` doesn't clear the seat's pending `Decision`: a
+  concede mid-question leaves the stale question in the seat, and
+  `next_decision` hands it out again (with `player_dead`, so the app
+  drops it — `docs/game-runtime.md` "Leaving and conceding"). Clear it
+  in `concede` (and consider a `conceded` flag on the result) so the
+  protocol doesn't rely on the client to notice. Also: a concede while
+  the game is still choosing its starting player (no priority player
+  yet) ends the game as a draw rather than a loss (`setConcedingPlayer`'s
+  no-player branch); a second later it's a loss. Seen on the concede
+  smoke, 2026-09-17.
 - Found by the golden games' first run (2026-09-17, `docs/engine.md`
   "Golden games"):
   - `DecisionRenderer.targetChoices` walks the query's target set (a

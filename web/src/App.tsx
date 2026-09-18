@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { abortGame, createGame, getMe, getStatus, logout, pauseGame, renameMe, resumeGame } from "./api";
+import { concedeGame, createGame, getMe, getStatus, logout, pauseGame, renameMe, resumeGame } from "./api";
 import { Admin } from "./Admin";
 import { Login } from "./Login";
 import { PodTable } from "./PodTable";
@@ -149,8 +149,12 @@ export default function App() {
             await pauseGame(view.gameId);
             setView({ screen: "lobby" });
           }}
+          onConcede={async () => {
+            await concedeGame(view.gameId);
+          }}
           onExit={() => {
-            void abortGame(view.gameId);
+            // Leave keeps the seat: the game runs on (a table passes for you
+            // after the grace; a solo game waits) and History offers Rejoin.
             setView({ screen: "lobby" });
           }}
         />

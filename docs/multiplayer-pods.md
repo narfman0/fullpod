@@ -57,6 +57,10 @@ asyncio broadcast.
   if the seat has a pending decision when it expires, answer the safe
   default (pass / no blocks) and keep doing so until the player reconnects
   (`?since=` resume already works). Show "waiting for <name>" to others.
+- A seat knocked out (dead, or conceded — `POST …/concede`) while others
+  play on stays in the session as a watcher (`seat.out`, boards from
+  `state`); the game ends when the engine's does, not when the first
+  person is out (`game-runtime.md` "Leaving and conceding", 2026-09-17).
 
 ## Client
 

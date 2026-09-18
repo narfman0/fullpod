@@ -10,6 +10,10 @@ from pathlib import Path
 
 HUMAN_SEAT = "You"
 AI_SEAT = "Haiku Rival"
+# The answer a pending question gets when its seat concedes mid-question
+# (`Game.concede`): not an engine choice — the loop drops the question and
+# asks the engine what happened. Same idea as the "__undo__:N" marker.
+CONCEDE = "__concede__"
 
 
 @dataclass
