@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, PersonGames, Precon, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -250,6 +250,18 @@ export async function getSharedBoardAt(gameId: string, seq: number): Promise<{ s
 
 export async function deleteHistory(gameId: string): Promise<void> {
   await del(`/api/games/${gameId}/history`);
+}
+
+/** A finished game's review for a seat (docs/game-review.md): the cached one (404 = none yet),
+ *  or ask for one — a Sonnet call charged to you; 409 while the game runs, 403 for a watcher. */
+export async function getReview(gameId: string, seat?: string): Promise<Review | null> {
+  const r = await fetch(`/api/games/${gameId}/review${seat ? `?seat=${q(seat)}` : ""}`);
+  if (r.status === 404) return null;
+  return jsonOrThrow(r);
+}
+
+export async function requestReview(gameId: string, seat?: string): Promise<Review> {
+  return post(`/api/games/${gameId}/review`, seat ? { seat } : {});
 }
 
 /** The Spectate tab: public games running now, and the public ones that finished recently. */

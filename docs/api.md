@@ -67,6 +67,13 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `DELETE /api/games/{id}/history` | delete a finished game's directory; `409` while an open problem report points at it |
 | `POST /api/games/{id}/hide` | participant: `{hidden}` → `{game_id, hidden}` — leave one game out of your public history (`share-replays.md`) |
 
+## Game review (`game-review.md`)
+
+| route | |
+|---|---|
+| `GET /api/games/{id}/review?seat=` | the cached after-action report for a seat (default: yours), or `404` — never generates |
+| `POST /api/games/{id}/review` | `{seat?, force?}` → `Review` (summary, turns with `seq`, patterns, deck_notes; model, usd, cached): the cached one, or one Sonnet call charged to you. `409` while the game runs, `403` for anyone who didn't sit at it or a free plan, `402` past a budget, `400` for a non-human seat; `force` is the owner's |
+
 ## Spectate (`spectate.md`)
 
 | route | |

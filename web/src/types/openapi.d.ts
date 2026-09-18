@@ -734,6 +734,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/games/{game_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Review
+         * @description The cached review for a seat, or 404 — never generates.
+         */
+        get: operations["get_review_api_games__game_id__review_get"];
+        put?: never;
+        /**
+         * Post Review
+         * @description Generate (or return the cached) review: one Sonnet call, charged to
+         *     the caller; 409 while the game runs, 403 for a watcher or a free plan,
+         *     402 past a budget.
+         */
+        post: operations["post_review_api_games__game_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/games/{game_id}/skip": {
         parameters: {
             query?: never;
@@ -3192,6 +3218,68 @@ export interface components {
             why: string;
         };
         /**
+         * Review
+         * @description A game's after-action report for one seat (docs/game-review.md), cached under the game dir.
+         */
+        Review: {
+            /** Cached */
+            cached: boolean;
+            /** Created */
+            created: number;
+            /** Deck Notes */
+            deck_notes: string;
+            /** Game Id */
+            game_id: string;
+            /** Model */
+            model: string;
+            /** Patterns */
+            patterns: string[];
+            /** Seat */
+            seat: string;
+            /** Seconds */
+            seconds: number;
+            /** Summary */
+            summary: string;
+            /** Transcript Chars */
+            transcript_chars: number;
+            /** Turns */
+            turns: components["schemas"]["ReviewTurn"][];
+            /** Usd */
+            usd: number | null;
+            /** Version */
+            version: number;
+        };
+        /**
+         * ReviewRequest
+         * @description `POST /api/games/{id}/review`: which seat to review (default: yours);
+         *     `force` regenerates a cached review (owner only — it spends).
+         */
+        ReviewRequest: {
+            /**
+             * Force
+             * @default false
+             */
+            force?: boolean;
+            /** Seat */
+            seat?: string | null;
+        };
+        /**
+         * ReviewTurn
+         * @description One moment the reviewer flagged; `seq` (when the record has it) opens the replay there.
+         */
+        ReviewTurn: {
+            /** Better */
+            better: string;
+            /** Did */
+            did: string;
+            /** Seq */
+            seq: number | null;
+            /** Turn */
+            turn: number;
+            /** Why */
+            why: string;
+        };
+        /**
          * RulesView
          * @description The table's rules (`models.TableRules`).
          */
@@ -4984,6 +5072,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GameResumed"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_review_api_games__game_id__review_get: {
+        parameters: {
+            query?: {
+                seat?: string | null;
+            };
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Review"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_review_api_games__game_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Review"];
                 };
             };
             /** @description Validation Error */

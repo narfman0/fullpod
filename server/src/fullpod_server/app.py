@@ -40,6 +40,7 @@ from fullpod_server.routes import (
     games,
     people,
     reports,
+    review,
     share,
     spectate,
     system,
@@ -222,7 +223,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             return JSONResponse({"detail": "sign in required"}, status_code=401)
         return await call_next(request)
 
-    for r in (system, auth, admin, reports, cards, decks, games, game_socket, tables, people, share, spectate):
+    for r in (system, auth, admin, reports, cards, decks, games, game_socket, tables, people, share, spectate, review):
         app.include_router(r.router)
 
     if WEB_DIST.exists():

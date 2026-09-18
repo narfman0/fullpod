@@ -204,7 +204,7 @@ export default function App() {
         me={me || null}
         onAdmin={() => { window.location.hash = "#admin"; setView({ screen: "admin" }); }}
         onTable={(code) => { window.location.hash = `#t/${code}`; setView({ screen: "table", code }); }}
-        onReplay={(gameId, pov) => setView({ screen: "replay", gameId, pov })}
+        onReplay={(gameId, pov, at) => setView({ screen: "replay", gameId, pov, at })}
         onWatch={(gameId) => { window.location.hash = `#spectate/${gameId}`; setView({ screen: "spectate", gameId }); }}
         onRejoin={(gameId) => setView({ screen: "game", gameId })}
         onResume={async (gameId) => {

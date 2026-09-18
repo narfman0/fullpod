@@ -20,6 +20,7 @@ class AnthropicProvider(Provider):
         "gameplan": "claude-sonnet-5",
         "draft": "claude-opus-5",
         "changelog": "claude-haiku-4-5",
+        "review": "claude-sonnet-5",
     }
 
     def __init__(self) -> None:
