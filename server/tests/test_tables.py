@@ -94,7 +94,7 @@ def test_table_http_flow_two_people(client):
     code = t["code"]
     assert t["you_are_host"] and t["seats"][0]["name"] == "Alice"
     assert t["visibility"] == "private"  # a code is an invitation, not an announcement
-    assert t["rules"] == {"free_mulligans": 0, "starting_player": "host"}  # the engine's own rules
+    assert t["rules"] == {"free_mulligans": 1, "starting_player": "host"}  # the app's default rules
     assert client.get("/api/tables").json()["tables"][0]["code"] == code
 
     # Person B on another browser, another account.

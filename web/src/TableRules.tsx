@@ -1,7 +1,7 @@
 import type { TableRules } from "./types";
 
-/** The engine's own rules: London with no free mulligan, the host choosing who goes first. */
-export const DEFAULT_RULES: TableRules = { free_mulligans: 0, starting_player: "host" };
+/** The default table rules: London with one free mulligan, the host choosing who goes first. */
+export const DEFAULT_RULES: TableRules = { free_mulligans: 1, starting_player: "host" };
 
 export const STARTING_PLAYER: { id: TableRules["starting_player"]; label: string; hint: string }[] = [
   { id: "host", label: "Host chooses", hint: "The host is asked who goes first (the engine's way)" },

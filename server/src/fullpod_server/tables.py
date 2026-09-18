@@ -25,9 +25,9 @@ TABLE_IDLE_S = 6 * 3600
 
 
 # The table's rules as the engine plays them unless the host says otherwise
-# (models.TableRules): the London mulligan with no free one, the host choosing
-# who goes first.
-DEFAULT_RULES: dict = {"free_mulligans": 0, "starting_player": "host"}
+# (models.TableRules): the London mulligan with one free one (the common
+# multiplayer table rule), the host choosing who goes first.
+DEFAULT_RULES: dict = {"free_mulligans": 1, "starting_player": "host"}
 
 
 def new_code() -> str:
