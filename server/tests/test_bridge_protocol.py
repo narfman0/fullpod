@@ -500,26 +500,51 @@ def _priority(step: str, active: str, **extra) -> dict:
     }
 
 
-def test_your_turn_stops_at_mains_and_blocks_only():
+STEPS = ("Upkeep", "Draw", "Precombat Main", "Begin Combat", "Declare Attackers", "Declare Blockers",
+         "Combat Damage", "End Combat", "Postcombat Main", "End Turn", "Cleanup")  # fmt: skip
+
+
+def test_your_turn_stops_at_mains_blocks_and_begin_combat():
     me = "You-1"
-    # Phases in turn order.
-    # fmt: off
-    asks = {s for s in ("Upkeep", "Draw", "Precombat Main", "Begin Combat", "Declare Attackers", "Declare Blockers",
-                        "Combat Damage", "End Combat", "Postcombat Main", "End Turn", "Cleanup")
-            if not should_auto_pass(_priority(s, me), me)}
-    # fmt: on
+    asks = {s for s in STEPS if not should_auto_pass(_priority(s, me), me)}
+    assert asks == {"Precombat Main", "Begin Combat", "Postcombat Main", "Declare Blockers"}
+
+
+def test_their_turn_stops_at_begin_combat_attackers_and_end():
+    me = "You-1"
+    asks = {s for s in STEPS if not should_auto_pass(_priority(s, "AI-1"), me)}
+    assert asks == {"Begin Combat", "Declare Attackers", "End Turn"}
+
+
+def test_pilots_keep_begin_combat_off():
+    me = "AI1-1"
+    asks = {s for s in STEPS if not should_auto_pass(_priority(s, "You-1"), me, begin_combat=False)}
+    assert asks == {"Declare Attackers", "End Turn"}
+    asks = {s for s in STEPS if not should_auto_pass(_priority(s, me), me, begin_combat=False)}
     assert asks == {"Precombat Main", "Postcombat Main", "Declare Blockers"}
 
 
-def test_their_turn_stops_at_attackers_and_end_only():
+def _blocked(active: str, mine: bool) -> dict:
+    """Their Declare Blockers window with a blocker in combat: ours, or another seat's."""
+    board = [
+        {"name": "You-1", "is_you": True, "battlefield": [{"id": "p5", "name": "Bears"}]},
+        {"name": active, "battlefield": [{"id": "p9", "name": "Elves"}]},
+        {"name": "P3", "battlefield": [{"id": "p7", "name": "Wall"}]},
+    ]
+    combat = [
+        {"attackers": [{"id": "p9", "name": "Elves"}], "blockers": [{"id": "p5" if mine else "p7"}], "blocked": True}
+    ]
+    return {**_priority("Declare Blockers", active), "board": board, "combat": combat}
+
+
+def test_their_declare_blockers_stops_once_you_have_blocked():
     me = "You-1"
-    # Phases in turn order.
-    # fmt: off
-    asks = {s for s in ("Upkeep", "Draw", "Precombat Main", "Begin Combat", "Declare Attackers", "Declare Blockers",
-                        "Combat Damage", "End Combat", "Postcombat Main", "End Turn", "Cleanup")
-            if not should_auto_pass(_priority(s, "AI-1"), me)}
-    # fmt: on
-    assert asks == {"Declare Attackers", "End Turn"}
+    assert not should_auto_pass(_blocked("AI-1", mine=True), me)
+    # Another seat's block, or no block at all: passed as before.
+    assert should_auto_pass(_blocked("AI-1", mine=False), me)
+    assert should_auto_pass(_priority("Declare Blockers", "AI-1"), me)
+    # The pilots get this stop too.
+    assert not should_auto_pass(_blocked("AI-1", mine=True), me, begin_combat=False)
 
 
 def test_never_auto_pass_with_stack_full_control_or_non_priority():

@@ -282,7 +282,9 @@ def safe_default(ids: list[str], result: dict) -> str:
 def routine(result: dict, user: str) -> str | None:
     """Answers that need no model: empty windows, Arena-style routine passes,
     mulligans by land count, the starting player, mana prompts (auto-pay failed)."""
-    if is_empty_priority_window(result) or should_auto_pass(result, user):
+    # No Begin Combat stop for a pilot: a model call per combat with an
+    # instant in hand is the cost, and it has the after-blocks window.
+    if is_empty_priority_window(result) or should_auto_pass(result, user, begin_combat=False):
         return "no"
     action = result.get("action_type")
     message = str(result.get("message") or "").lower()
