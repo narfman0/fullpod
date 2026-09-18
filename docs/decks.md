@@ -115,7 +115,12 @@ engine list: run it on an engine pin bump, then the sync to pick up what
 the pin unlocked. Re-runs keep a file's slug (found by name — game
 specs, table seats and goldens name precons by it) and its `strategy`,
 the one-line plan the pilot and the lobby show, written by hand once.
-`tests/test_precons.py` asserts the structural half over the whole
+**Precons are as printed** (owner decision, 2026-09-17): the sync doesn't
+errata them, so three carry what the box did — Mystic Intellect's
+Dockside Extortionist and Political Puppets' Trade Secrets (banned since
+they were printed) and Upgrades Unleashed's second Mossfire Valley
+(WotC's own list). A game plays them; a clone shows `validate()`'s
+warning. `tests/test_precons.py` asserts the structural half over the whole
 directory (100 cards, an `SB:` line, folded names, provenance, a
 strategy) on every run; the card-by-card half needs the real data and is
 the sync's.
