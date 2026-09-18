@@ -162,6 +162,12 @@ def render_question(result: dict) -> tuple[str, list[str]]:
         lines.append("(declare attackers: atk:all, atk:id,id, or no)")
     if kind == "blockers":
         lines.append("(declare blockers: blk:blocker:attacker,... using ids from the attackers above, or no)")
+    if result.get("chosen"):
+        # A several-targets prompt past its first pick: what is chosen already,
+        # and that "no" here is the engine's Done, not a cancel.
+        lines.append(
+            f"(already chosen: {', '.join(str(x) for x in result['chosen'])}; no = {result.get('done_text') or 'done'})"
+        )
     for o in options:
         extra = f" — {o.detail.splitlines()[0]}" if o.detail else ""
         lines.append(f"  {o.id}: {o.label}{extra}")

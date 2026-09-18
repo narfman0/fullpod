@@ -168,6 +168,12 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           </span>
         )}
         {kind === "target" && <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "")} names={knownNames} ctx={mentionCtx} />}
+        {kind === "target" && (pending.chosen?.length ?? 0) > 0 && (
+          <span className="muted">
+            {" · "}
+            {pending.chosen!.length} chosen{pending.done_text ? ` — ${pending.done_text} keeps them` : ""}
+          </span>
+        )}
         {kind === "target" && notTargetable.length > 0 && (
           <span className="muted">
             {" · Not targetable — "}
@@ -238,8 +244,16 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           <PassButton label={passOption.label.replace(" / decline", "")} onPass={() => answer("no")} onMenu={() => setPassMenu(true)} />
         )}
         {passOption && !canPassUntil && (
-          <button onClick={() => answer("no")}>
-            {kind === "target" || kind === "mana" ? "Cancel" : passOption.label.replace(" / decline", "")}
+          <button className={pending.chosen?.length && pending.done_text ? "primary" : undefined} onClick={() => answer("no")}>
+            {
+              // A several-targets prompt with picks made: the engine's own button
+              // ("Done") keeps them; before any pick, and on a mana prompt, "no" backs out.
+              kind === "target" && pending.chosen?.length && pending.done_text
+                ? pending.done_text
+                : kind === "target" || kind === "mana"
+                  ? "Cancel"
+                  : passOption.label.replace(" / decline", "")
+            }
           </button>
         )}
       </div>

@@ -39,6 +39,11 @@ export interface DecisionRequest {
   note?: string;
   incoming_attackers?: { id?: string; name?: string }[];
   already_attacking?: string[];
+  /** target, a several-targets prompt past its first pick: the ids chosen so
+   *  far (marked selected on the board), and the engine's label for the button
+   *  that keeps them ("Done") — the `no` option (server: DecisionRenderer.chosenSoFar). */
+  chosen?: string[];
+  done_text?: string;
   /** amount: the bounds for the number input; pile: the two piles' card names. */
   min?: number;
   max?: number;
