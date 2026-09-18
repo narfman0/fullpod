@@ -87,14 +87,12 @@ with no cookie at all.
   id is not theirs to confirm either way. Nothing about what a public game
   reveals changes — hidden information is still whatever that seat's
   recorded board already hid from the other players.
-- **Finished games only.** A link is a replay, not a spectator feed:
-  polling `/events?since=` on a running game would stream every seat's
-  board (their own hand) to anyone with the id, unauthenticated and
-  unrate-limited. A running public game is `409` ("still being played");
-  a running private one is `404` like any private game — visibility is
-  checked first so the id confirms nothing. Watching live stays a
-  signed-in spectator's thing (`multiplayer-pods.md`), and "Copy link"
-  only shows on rows that are over.
+- **Live or over** (owner decision, 2026-09-18: a link to a game in
+  progress should just work). A running public game reads the same way —
+  the stream so far — which is what any signed-in account already got.
+  What opens is the replay view, scrubbable to the latest stop, not a
+  live socket; reload to catch up. "Copy link" shows on any public row
+  with a turn played, live rows included.
 - **Where it lives.** `routes/share.py`: `GET /api/share/games/{id}`
   (+ `/events`, `/board?at=`), thin wrappers around the same
   `_game_info_data` / `_game_events_data` / `_game_board_data` the
