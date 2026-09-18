@@ -19,14 +19,14 @@
  "turns": 8,
  "policy": "scripted",
  "ended": "stopped after turn 8",
- "decisions": 65,
- "record_decisions": 65,
- "events": 122,
+ "decisions": 64,
+ "record_decisions": 64,
+ "events": 121,
  "reached_turn": 9,
  "casts": 1,
  "activations": 0,
  "attacks": 0,
  "blocks": 0,
- "recorded_on": "51d88a657c9ec4c1116c339c174fdbf763f0d14c",
+ "recorded_on": "f20e2ccbec4c33f3329fab12c17274b47cb92e87",
  "note": "piles: Fact or Fiction; the opponent puts one card in the first pile and stops, the caster chooses a pile"
 }

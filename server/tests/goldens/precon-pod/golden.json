@@ -24,14 +24,14 @@
  "turns": 12,
  "policy": "scripted",
  "ended": "stopped after turn 12",
- "decisions": 278,
- "record_decisions": 278,
- "events": 372,
+ "decisions": 273,
+ "record_decisions": 273,
+ "events": 367,
  "reached_turn": 13,
  "casts": 39,
  "activations": 0,
  "attacks": 0,
  "blocks": 0,
- "recorded_on": "0910ae34073c266da706accabf43b9b82c507f54",
+ "recorded_on": "f20e2ccbec4c33f3329fab12c17274b47cb92e87",
  "note": "a four-seat pod of precons: turn order, a removal spell with a target, discards, a cast whose mana prompt the script cancels"
 }

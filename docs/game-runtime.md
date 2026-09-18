@@ -122,6 +122,24 @@ note on the AI tab. The owner flips plans on the Admin page
   (`is_empty_priority_window`) while still refreshing the board. A held
   Pass arms a temporary per-seat override past those stops to a chosen
   window ("Pass until…", `board-ui.md` "Hold Pass").
+- **Your own cast is not a stop** (owner decision, 2026-09-18;
+  `pin/2026-09-18e`). The window right after your own cast or non-mana
+  activation — "Play instants and activated abilities" with your own
+  spell on top of the stack — is passed by the engine itself, the way
+  XMage's client and Arena do it: `SeatPlayer` turns on HumanPlayer's
+  `passPriorityCast` / `passPriorityActivation`, which
+  `UserData.getDefaultUserDataView()` leaves off and which the smart
+  stops could never skip (a non-empty stack is "something to respond
+  to"), so every cast with an instant in hand cost a second tap. Pilots
+  get the same and save a model call per cast. Tapping your own sources
+  at priority is a mana ability and never trips it. **Full control is
+  how you hold priority**: the toggle has an engine half now —
+  `set {full_control}` (`XMageGame.set_full_control` → `GameHost.setFullControl`)
+  turns the flags off for that seat, so under full control the seat is
+  asked with its own spell on the stack; tap F, cast, respond, tap F.
+  Every golden was re-recorded (only those windows disappeared — same
+  casts, attacks and blocks in each), and a record from before the pin
+  no longer resumes past its first cast.
 - **Blockers are engine-verified**: the callback does not carry per-blocker
   legal attackers, so the driver diffs the requested `blk:` pairs against
   the `combat` groups in the next result and posts "X can't block Y — the

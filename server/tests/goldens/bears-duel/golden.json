@@ -16,13 +16,14 @@
  "turns": 8,
  "policy": "scripted",
  "ended": "stopped after turn 8",
- "decisions": 92,
- "record_decisions": 96,
- "events": 171,
+ "decisions": 85,
+ "record_decisions": 89,
+ "events": 164,
  "reached_turn": 9,
  "casts": 7,
+ "activations": 0,
  "attacks": 2,
  "blocks": 2,
- "recorded_on": "621aacc6fa061da80e4abcb0c9a160a55f9d881e",
+ "recorded_on": "f20e2ccbec4c33f3329fab12c17274b47cb92e87",
  "note": "the fork harness deck against itself: casts, attacks and blocks from turn 2"
 }

@@ -24,7 +24,7 @@ connection are handled concurrently, so one seat's blocking
 | `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text` |
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
 | `rollback {game_id, seat, turns}` | undo (`game.rollbackTurns`) |
-| `concede`, `set {offer_mana_sources, auto_pay}`, `end_game`, `ping` | |
+| `concede`, `set {offer_mana_sources, auto_pay, full_control}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop") |
 | `SeatHost --scan-only` | builds the card DB in `./db` and exits (image builds) |
 
 Inside, per game (`GameHost`): the game is created the way XMage's own
@@ -44,7 +44,11 @@ pending" — the unconditional clear was a CI stall (engine waiting in
 
 **`SeatPlayer extends HumanPlayer`** is the seat. Everything HumanPlayer
 does — priority stops, holding priority, the combat loops, the response
-window — is inherited. One override: how mana is paid. `playManaHandling`
+window — is inherited; its `UserData` is the engine's default view with
+`passPriorityCast` / `passPriorityActivation` turned on, XMage's own
+client default (`pin/2026-09-18e`; `game-runtime.md` "Your own cast is
+not a stop"), off again under full control. One override: how mana is
+paid. `playManaHandling`
 hands what is still owed and the seat's untapped sources to **`AutoPay`**
 (pin 2026-09-17m; the rule is an owner decision, 2026-09-17: the engine
 must not make a mana choice for a person that changes what they have

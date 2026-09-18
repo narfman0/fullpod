@@ -173,6 +173,7 @@ class XMageGame:
     # loop clears it at the chosen window or the first real decision.
     pass_until_by_seat: dict[str, PassUntil] = field(default_factory=dict)
     client: object | None = None  # SeatClient, opened per game
+    engine_game: bool = False  # create_game has returned: `set` and friends may be sent
     _pilots: list[asyncio.Task] = field(default_factory=list)
     human_user: str = "You"
     ai_user: str = "AI"
@@ -257,8 +258,13 @@ class XMageGame:
         )
         if not created.get("ok"):
             raise RuntimeError(f"the engine couldn't create the game: {created.get('error')}")
+        self.engine_game = True
         for h in self.human_seats:
             await self.stream.append("engine.message", {"text": f"{h.label} seated"})
+            if self.stops_for(h.seat):
+                # Full control armed before the table was ready: the engine's
+                # side of it (the window after your own cast) goes with it.
+                await self._engine_full_control(h, True)
         for a in plan.llm_seats:
             # Pilots keep the auto-tapper: mana sources aren't offered at priority.
             await self.client.call("set", {"game_id": self.game_dir.name, "seat": a.user, "offer_mana_sources": False})  # type: ignore[attr-defined]
@@ -518,6 +524,24 @@ class XMageGame:
 
     def stops_for(self, seat: str) -> bool:
         return self.full_control_by_seat.get(seat, self.full_control)
+
+    def set_full_control(self, on: bool, seat: str) -> None:
+        """The seat's stops toggle, live. Two halves: the server's smart stops
+        (`should_auto_pass` asks at every window under full control) and the
+        engine's — the window right after the seat's own cast or activation,
+        which the engine passes on its own by default the way XMage's client
+        does (`SeatPlayer.setPassAfterOwnAction`; owner decision, 2026-09-18)
+        and asks under full control, so a person can respond to their own
+        spell. Sent as `set {full_control}` once the table exists."""
+        self.full_control_by_seat[seat] = on
+        h = next((s for s in self.human_seats if s.seat == seat), None)
+        if h is not None and self.engine_game:
+            # Fire-and-forget by design (a live toggle from the socket handler);
+            # kept with the pilots so cleanup cancels a straggler.
+            self._pilots.append(asyncio.create_task(self._engine_full_control(h, on), name=f"full-control-{seat}"))
+
+    async def _engine_full_control(self, h: HumanSeat, on: bool) -> None:
+        await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.user, "full_control": on})  # type: ignore[attr-defined]
 
     def prev_seat_user(self, seat: str) -> str | None:
         """Engine username of the seat whose turn comes right before this

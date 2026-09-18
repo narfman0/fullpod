@@ -130,7 +130,7 @@ board mangled, see `CardView.rules` below. Deriving the obvious reasons is
 |---|---|---|
 | `PASS_PRIORITY_UNTIL_MY_NEXT_TURN` (F9), `…END_STEP_BEFORE_MY_NEXT_TURN` (F11), `…STACK_RESOLVED` (F10) | "Pass until…" holds (`my_turn`, `prev_end_step`, `stack_resolves`), answered in `seat_loop` | different by design: server-side holds over the seat's fixed stops (`board-ui.md` Hold Pass) |
 | `…NEXT_TURN` (F4), `…TURN_END_STEP` (F5), `…NEXT_TURN_SKIP_STACK` (F6), `…NEXT_MAIN_PHASE` (F7), `PASS_PRIORITY_CANCEL_ALL_ACTIONS` | none | missing; the smart stops make F4/F7 nearly automatic and a hold is cancelled by tapping. Add a kind when a report asks |
-| `HOLD_PRIORITY` / `UNHOLD_PRIORITY`, and `UserData.passPriorityCast/Activation` (the Swing default: pass after your own cast unless held) | the seat's `UserData` default is *don't* pass, and a non-empty stack never auto-passes, so a cast is followed by "respond to your own spell?" whenever an instant-speed play is in hand | different — `todo/pass-after-your-own-cast.md` |
+| `HOLD_PRIORITY` / `UNHOLD_PRIORITY`, and `UserData.passPriorityCast/Activation` (the Swing default: pass after your own cast unless held) | the seat passes after its own cast too (`pin/2026-09-18e`); full control is the hold — `set {full_control}` turns the flags off for the seat (`game-runtime.md` "Your own cast is not a stop") | same; the hold is a mode, not a per-cast key |
 | `TRIGGER_AUTO_ORDER_*`, `REQUEST_AUTO_ANSWER_*`, `RESET_AUTO_SELECT_REPLACEMENT_EFFECTS` | "Auto-order" answers one run of prompts; nothing is remembered | missing — `todo/remembered-answers.md` |
 | `ROLLBACK_TURNS`, `UNDO` | `rollback` (whole turns). XMage's `UNDO` restores the bookmark taken when a cast started, i.e. "un-tap what I tapped for this"; our mana prompt's Cancel is the same back-out | same in effect |
 | `CONCEDE` | `concede` | same |
@@ -140,12 +140,12 @@ board mangled, see `CardView.rules` below. Deriving the obvious reasons is
 
 ## What this means
 
-Three findings change what a person can do at the table today, not just
-what they see: convoke and delve cannot be paid (`special-mana-actions`);
-a multi-target prompt's "Done" reads as "Cancel" and never shows what is
-already picked (`multi-target-prompts-show-chosen`); and a cast with an instant in hand
-costs a second tap that XMage's own client doesn't ask for
-(`pass-after-your-own-cast`). The rest is board information the engine
+Three findings changed what a person can do at the table, not just what
+they see: convoke and delve cannot be paid (`special-mana-actions`); a
+multi-target prompt's "Done" reads as "Cancel" and never shows what is
+already picked (`multi-target-prompts-show-chosen`); and a cast with an
+instant in hand cost a second tap that XMage's own client doesn't ask
+for (closed the same day, `pin/2026-09-18e`). The rest is board information the engine
 already computes and the seat leaves on the floor — hints, marked damage,
 monarch, emblems, the revealed top card — each its own small `Views`
 change plus a client badge. The Survival question itself
