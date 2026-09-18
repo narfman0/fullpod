@@ -15,8 +15,11 @@ whatever `latest` is and cannot fail on Scryfall.
 `Dockerfile.oracle` in this repo builds `ghcr.io/narfman0/fullpod-oracle`
 — the current `oracle` and `scryfall-seeds` stages moved out, nothing new:
 
-- `/oracle/oracle.jsonl` — the oracle-cards bulk (kept gzipped if that is
-  simpler; the card index reads either).
+- `/oracle/default-cards.jsonl` — Scryfall's `default_cards` bulk (~450 MB;
+  kept gzipped if that is simpler, the card index reads either). Not
+  `oracle_cards`: `todo/printings-offline.md` moves the card index onto
+  `default_cards` so it can carry every printing and the running box stops
+  calling Scryfall's API at all. One dataset feeds everything.
 - `/seed/flavor-names.json`, `/seed/token-art.json` and their `.meta.json`
   — from `preprocess flavor-names` / `token-art`, run the way the
   `scryfall-seeds` stage runs them: the six stdlib generator modules
@@ -32,9 +35,10 @@ preferred; record the reasoning next to the existing one in `derived-data.md`
 (generated and published is still not committed and still not curated).
 
 **The card index stays in fullpod's Dockerfile.** `cards.sqlite3` is keyed
-on the server's `SCHEMA_VERSION` — code-dependent — so it is built where
-the code is, bind-mounting the bulk from the data image as it bind-mounts
-the `oracle` stage today. The data image is code-independent: if the
+on the server's `SCHEMA_VERSION` — code-dependent (and with
+`printings-offline.md` it carries the printings table and picks each
+card's default art) — so it is built where the code is, bind-mounting the
+bulk from the data image as it bind-mounts the `oracle` stage today. The data image is code-independent: if the
 seed file formats ever change (`"version": 1` in both), bump the generator,
 publish the data image first, then the server.
 
@@ -52,30 +56,35 @@ Scryfall's 50–100 ms courtesy delay between pages — the deleted
 By hand, from podman: `make oracle-push` — same Dockerfile, same tags,
 `podman login ghcr.io` once. Both producers, one consumer.
 
-**Derive from bulk files, not the search API.** Today a cold build makes
-~24 Scryfall requests: 2 for the oracle bulk (fine — CDN, not rate-limited)
-and ~22 paged `/cards/search` calls for flavor names (~4) and token art
-(~18, 3113 prints at 175 a page), back-to-back with no delay — the surface
-the 429s hit. Everything those pages return is also in a bulk dataset, so
-the data image downloads instead: `GET /bulk-data` (1) + `oracle_cards`
-(1, the card index's source, no tokens in it) + `all_cards` (1, ~2 GB,
-every printing in every language) = **three deterministic CDN requests,
-no paging, nothing rate-limited**. `all_cards` rather than `default_cards`
-(~450 MB) because the 29 non-English-only flavor names ("Godzilla, König
-der Monster") exist nowhere else; on a weekly runner the size is nothing.
-Code: `flavor_names --bulk` already exists (`flavor_cards_from_bulk`; its
-"prefer the API" docstring was about a stale *vendored* dump, not the bulk
-path — retire that note); token art needs the mirror,
-`token_prints_from_bulk(path)`: stream the JSONL, keep
-`layout in {token, double_faced_token}`, run the existing `_compact`, sort
-by `(released_at, set, collector_number)` so the oldest print stays the
-deterministic default. Test: a fixture bulk and a fixture API page yield
-the same `signatures`. Record each dataset's `updated_at` as
-`source_modified` in the `.meta.json` (Scryfall regenerates every ~12 h,
+**Derive from one bulk file, not the search API.** Today a cold build
+makes ~24 Scryfall requests: 2 for the oracle bulk (fine — CDN, not
+rate-limited) and ~22 paged `/cards/search` calls for flavor names (~4)
+and token art (~18, 3113 prints at 175 a page), back-to-back with no
+delay — the surface the 429s hit. Everything those pages return is also
+in `default_cards`, so the data image downloads instead: `GET /bulk-data`
+(1) + the `default_cards` file (1) = **two deterministic CDN requests, no
+paging, nothing rate-limited**, and the card index, the printings, the
+token art and the flavor names all derive from that one file.
+
+English only (owner, 2026-09-18): `default_cards` carries every printing
+in English (or the printed language when a card exists in only one), and
+that is the product's scope now. The 29 flavor-name aliases that exist
+only on non-English printings ("Godzilla, König der Monster";
+`preprocess.py`'s `include:multilingual` note) are dropped by decision —
+`all_cards` (2 GB, every language) was the only way to keep them and is
+not worth it. Retire that comment and `flavor_cards_from_api`;
+`flavor_cards_from_bulk` (already there; its "prefer the API" docstring
+was about a stale *vendored* dump, not the bulk path) becomes the only
+path. Token art needs the mirror, `token_prints_from_bulk(path)`: stream
+the JSONL, keep `layout in {token, double_faced_token}`, run the existing
+`_compact`, sort by `(released_at, set, collector_number)` so the oldest
+print stays the deterministic default. Test: a fixture bulk yields the
+expected `signatures`. Record the dataset's `updated_at` as
+`source_modified` in each `.meta.json` (Scryfall regenerates every ~12 h,
 so "unchanged since last week" is never true — provenance, not a skip
-condition); keep both outputs sorted so a rebuild with no relevant change
+condition); keep every output sorted so a rebuild with no relevant change
 is byte-identical and nothing downstream rebuilds for nothing. The retry
-above then guards three requests instead of twenty-four.
+above then guards two requests instead of twenty-four.
 
 ## Consuming it: fullpod's `Dockerfile`
 
@@ -84,7 +93,7 @@ FROM ghcr.io/narfman0/fullpod-oracle:latest AS oracle
 …
 COPY --from=oracle /seed/ /opt/fullpod/seed/
 RUN --mount=type=bind,from=oracle,source=/oracle,target=/oracle \
-    … preprocess card-index --oracle /oracle/oracle.jsonl …
+    … preprocess card-index --oracle /oracle/default-cards.jsonl …
 ```
 
 `ORACLE_REFRESH`, the download heredoc and the `scryfall-seeds` stage go
