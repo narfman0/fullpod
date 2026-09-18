@@ -611,7 +611,7 @@ function GameList({ games, onReplay, onRejoin, onResume, onDelete, onHide, showS
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
               {onResume && paused && g.resume?.resumable && <button className="primary" title={g.resume.why} onClick={() => void onResume(g.game_id)}>Resume</button>}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id, pov)}>Replay</button>}
-              {!g.live && g.turns > 0 && g.visibility !== "private" && (
+              {g.turns > 0 && g.visibility !== "private" && (
                 <button className="link" title="Copy a link that opens this replay for anyone, no account needed" onClick={() => void copyShareLink(g.game_id)}>Copy link</button>
               )}
               {onHide && !g.live && g.hidden !== undefined && (
