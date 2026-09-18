@@ -94,6 +94,16 @@ def _card_line(c: dict, with_rules: bool = False) -> str:
         flags.append("castable")
     if c.get("id"):
         flags.append(str(c["id"]))
+    if c.get("damage"):
+        flags.append(f"{c['damage']} damage marked")
+    if c.get("phased_out"):
+        flags.append("phased out")
+    if c.get("x") is not None:
+        flags.append(f"X={c['x']}")
+    if c.get("controller"):
+        flags.append(f"{c['controller']}'s")
+    if c.get("attached_to_player"):
+        flags.append(f"on {c['attached_to_player']}")
     counters = c.get("counters")
     if isinstance(counters, dict) and counters:
         flags.append(", ".join(f"{k} x{v}" for k, v in counters.items()))
@@ -151,6 +161,7 @@ def render_situation(result: dict, label_of: dict[str, str] | None = None) -> st
             "Stack (top first): "
             + "; ".join(
                 str(s.get("name"))
+                + (f" (X={s['x']})" if s.get("x") is not None else "")
                 + (f" → {', '.join(t.get('name', '?') for t in s.get('targets', []))}" if s.get("targets") else "")
                 for s in stack
             )

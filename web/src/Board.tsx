@@ -104,6 +104,7 @@ export function BoardCardView({
     marks.blocks.has(id) ? "blocking" : "",
     marks.highlight.has(id) ? "highlight" : "",
     card.summoning_sick ? "sick" : "",
+    card.phased_out ? "phased" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -118,6 +119,9 @@ export function BoardCardView({
       <CardImage src={images(card, card.owner ?? owner)} name={card.name} size={size === "normal" ? "normal" : "small"} />
       {size !== "mini" && (card.power || card.toughness) && <span className="pt">{card.power}/{card.toughness}</span>}
       {size !== "mini" && card.loyalty !== undefined && <span className="pt">{card.loyalty}</span>}
+      {size !== "mini" && card.damage !== undefined && card.damage > 0 && (
+        <span className="dmg" title={`${card.damage} damage marked this turn`}>−{card.damage}</span>
+      )}
       {badge && (
         <span className={`ctr ctr-${badge.tone}`} title={`${describeCounters(card.counters)} counters`}>
           {badge.n}
@@ -126,6 +130,10 @@ export function BoardCardView({
       )}
       <span className="badges">
         {card.owner && <i className="own-badge" title={`Owned by ${card.owner}`}>⇄</i>}
+        {card.controller && <i className="own-badge" title={`${card.controller}'s — attached to your permanent`}>⇄</i>}
+        {card.attached_to_player && <i className="att-badge" title={`Attached to ${card.attached_to_player}`}>↷</i>}
+        {card.phased_out && <i className="kw-badge" title="Phased out — absent until its controller's next untap">PHASED</i>}
+        {card.x !== undefined && <i className="kw-badge" title={`Cast with X = ${card.x}`}>X={card.x}</i>}
         {card.attachments && card.attachments.length > 0 && (
           <i className="att-badge" title={`Attached: ${card.attachments.map(nameOf).join(", ")}`}>
             🔗{card.attachments.length}
@@ -181,7 +189,11 @@ function pileSignature(card: BoardCard): string | null {
     !!card.summoning_sick,
     !!card.modified,
     !!card.face_down,
+    !!card.phased_out,
+    card.damage ?? 0,
+    card.x ?? "",
     card.owner ?? "",
+    card.controller ?? "",
     card.power ?? "",
     card.toughness ?? "",
     card.loyalty ?? "",

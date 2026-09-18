@@ -181,6 +181,37 @@ already carried current rules. "Gains control" log lines get an
 Name: hexproof/shroud/protection" for obvious exclusions (client-derived;
 the engine's possibleTargets carries no reasons).
 
+## Permanent state: damage, phasing, whose aura, curses, the announced X (2026-09-18)
+
+`PermanentView` carries these and the seat dropped them
+(`docs/engine-ui-surface.md`); `pin/2026-09-18k` puts them on the board:
+
+- **`damage`** — damage marked on a creature this turn, a red `−n` pip by
+  the P/T (the difference between "my 4/4 survives the next block" and
+  not) and a line in the sheet.
+- **`phased_out`** — the card stays in its row, ghosted and greyed
+  (`.phased`), badged PHASED; it is not a control (the engine never
+  offers it) and the sheet says when it comes back.
+- **`controller`** on an attachment whose controller isn't its host's —
+  the engine draws an aura on the *host's* controller's battlefield
+  (`PlayerView.showInBattlefield`), so an opponent's Pacifism sits in
+  your host group; it now wears the ⇄ badge with "<name>'s — attached to
+  your permanent". **`attached_to_player`** for a curse: ↷ with the
+  player's name, on its controller's battlefield where the engine keeps
+  it.
+- **`x`** — the X announced for a spell, from the engine's own
+  `OTHER_COST_X` card icon: "Blaze (X=5)" in the stack view and an X=n
+  badge on a permanent that was cast with one. Zero is left out (the
+  icon reads 0 while X is still being announced).
+- **`face_down_kind`** — morph / manifest / disguise / cloak beside
+  `face_down` (disguise and cloak are face-down with ward); the sheet
+  names it.
+
+`pileSignature` folds damage, phasing, X and the attachment's controller
+in, so a damaged Bear peels off the pile of undamaged ones. The pilots
+get all of it in the card's flags ("Dreadmaw 6/6 [p9, 2 damage marked]",
+"Blaze (X=2)" on the stack line).
+
 ## Log lines link to cards (2026-09-15)
 
 `LogText.tsx`: engine log messages name cards as `Name [58c]`; those spans

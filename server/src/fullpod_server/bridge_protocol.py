@@ -239,6 +239,8 @@ def _stack_item(item: dict) -> dict:
     for key in ("id", "source_card", "ability_text", "owner"):
         if item.get(key):
             out[key] = str(item[key])
+    if item.get("x") is not None:
+        out["x"] = int(item["x"])  # the announced X (Blaze for 5)
     targets = item.get("targets")
     if isinstance(targets, list):
         refs = [
