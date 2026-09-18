@@ -12,10 +12,13 @@ overrides the mapping for whichever provider is active (owner decision
 
 Selection: `providers()` is every provider whose key resolves (the
 environment wins; `""` forces it off; unset falls back to the dev `.env` at
-the repo root). One key means that provider; no key means LLM features
-off; two keys is a misconfiguration and `provider()` raises — the server
-checks at boot, so a box never silently picks one (owner decision
-2026-09-18). `features.llm_enabled()` is `provider() is not None`.
+the repo root) — keys initialize providers, nothing more. One key means
+that provider; no key means LLM features off; with both, the
+`llm_openrouter` feature flag (Admin page, `flags.py`) says which one
+model calls go through, Anthropic unless it is on — a runtime switch, no
+redeploy (owner decision 2026-09-18). `features.llm_enabled()` is
+`provider() is not None`; who may *use* LLM features is a separate gate
+(`deps.llm_allowed`: the plan, and the `llm_owner_only` flag).
 
 Adding a provider is one module here and one entry in `ALL`; nothing
 outside `llm/` names a provider.
@@ -120,21 +123,20 @@ def _all() -> list[Provider]:
     return [AnthropicProvider(), OpenRouterProvider()]
 
 
-class ProviderConflict(RuntimeError):
-    """More than one provider key is set; the server refuses to guess."""
-
-
 def providers() -> list[Provider]:
     """Every provider with a key."""
     return [p for p in _all() if p.available()]
 
 
 def provider() -> Provider | None:
-    """The one configured provider, None when there is none; ProviderConflict when there are several."""
+    """The active provider: the one with a key, or None; with several, the
+    `llm_openrouter` flag picks OpenRouter, else Anthropic."""
     configured = providers()
     if len(configured) > 1:
-        keys = " and ".join(p.key_env for p in configured)
-        raise ProviderConflict(f"{keys} are both set — unset one; this server uses exactly one LLM provider")
+        from fullpod_server.flags import FlagStore  # the store, not the env: flipped at runtime
+
+        wanted = "openrouter" if FlagStore().enabled("llm_openrouter") else "anthropic"
+        return next((p for p in configured if p.name == wanted), configured[0])
     return configured[0] if configured else None
 
 

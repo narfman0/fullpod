@@ -153,6 +153,16 @@ the server runs is a flag. Registered today:
   URL; the Admin page says so in red.
 - **`maintenance`** (default off) — new games refused with "back soon",
   running games finish, lobby banner. Replaces `FULLPOD_MAINTENANCE`.
+- **`llm_openrouter`** (default off; 2026-09-18) — with both provider
+  keys set, model calls go through OpenRouter (DeepSeek Flash per turn
+  and for reviews) instead of Anthropic (Haiku / Sonnet). Read on every
+  call: the next game or review uses it, a running game keeps its pilot.
+  With one key it does nothing (`llm-providers.md` "Selection").
+- **`llm_owner_only`** (default off; 2026-09-18) — LLM opponents, deck
+  generation and reviews are locked for every account but the owner's
+  (`/api/me.llm_allowed` false, 403 on the routes with the reason). For
+  trying a model or a prompt before anyone else pays for it; the
+  providers stay configured and warm underneath.
 
 Why keep the allowlist at all: it is the invitation mechanism when
 `open_signin` is off (the real soft-launch flow), and the list of who has

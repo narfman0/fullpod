@@ -1,8 +1,8 @@
-import pytest
 from fastapi.testclient import TestClient
-from helpers import make_app
+from helpers import FakeProvider, make_app, sign_in
 
 from fullpod_server import features, llm
+from fullpod_server.auth import UserStore
 
 
 def test_key_from_env_wins_and_empty_forces_off(monkeypatch, tmp_path):
@@ -24,14 +24,22 @@ def test_dotenv_is_the_dev_fallback(monkeypatch, tmp_path):
     assert llm.provider().key() == "from-dotenv" and features.features() == {"llm": True}
 
 
-def test_two_keys_refuse_to_boot(monkeypatch, tmp_path):
-    """Two provider keys is a misconfiguration: the server says so at startup
-    instead of quietly preferring one (owner decision 2026-09-18)."""
+def test_owner_only_flag_holds_llm_features_back_from_everyone_else(monkeypatch, tmp_path):
+    """Providers come from keys; who may use them is a runtime decision — the
+    `llm_owner_only` flag locks LLM features for every account but the owner."""
     monkeypatch.setenv("FULLPOD_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'f.sqlite3'}")
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path / "games")
-    monkeypatch.setattr(llm, "repo_root", lambda: tmp_path)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "an")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "or")
-    with pytest.raises(llm.ProviderConflict, match="unset one"), TestClient(make_app()):
-        pass
+    monkeypatch.setattr(llm, "_all", lambda: [FakeProvider()])
+    with TestClient(make_app()) as c:
+        sign_in(c)
+        pro = sign_in(c, "pro@example.com")
+        UserStore().set_plan(pro, "pro")
+        assert c.get("/api/me").json()["llm_allowed"] is True
+        sign_in(c)
+        assert c.post("/api/admin/flags/llm_owner_only", json={"enabled": True}).json()["enabled"] is True
+        assert c.get("/api/me").json()["llm_allowed"] is True  # the owner keeps them
+        sign_in(c, "pro@example.com")
+        assert c.get("/api/me").json()["llm_allowed"] is False
+        r = c.post("/api/games", json={"opponents": [{"cpu": False}]})
+        assert r.status_code == 403 and "everyone but the host" in r.json()["detail"]
