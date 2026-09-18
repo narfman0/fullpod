@@ -52,6 +52,31 @@ Scryfall's 50–100 ms courtesy delay between pages — the deleted
 By hand, from podman: `make oracle-push` — same Dockerfile, same tags,
 `podman login ghcr.io` once. Both producers, one consumer.
 
+**Derive from bulk files, not the search API.** Today a cold build makes
+~24 Scryfall requests: 2 for the oracle bulk (fine — CDN, not rate-limited)
+and ~22 paged `/cards/search` calls for flavor names (~4) and token art
+(~18, 3113 prints at 175 a page), back-to-back with no delay — the surface
+the 429s hit. Everything those pages return is also in a bulk dataset, so
+the data image downloads instead: `GET /bulk-data` (1) + `oracle_cards`
+(1, the card index's source, no tokens in it) + `all_cards` (1, ~2 GB,
+every printing in every language) = **three deterministic CDN requests,
+no paging, nothing rate-limited**. `all_cards` rather than `default_cards`
+(~450 MB) because the 29 non-English-only flavor names ("Godzilla, König
+der Monster") exist nowhere else; on a weekly runner the size is nothing.
+Code: `flavor_names --bulk` already exists (`flavor_cards_from_bulk`; its
+"prefer the API" docstring was about a stale *vendored* dump, not the bulk
+path — retire that note); token art needs the mirror,
+`token_prints_from_bulk(path)`: stream the JSONL, keep
+`layout in {token, double_faced_token}`, run the existing `_compact`, sort
+by `(released_at, set, collector_number)` so the oldest print stays the
+deterministic default. Test: a fixture bulk and a fixture API page yield
+the same `signatures`. Record each dataset's `updated_at` as
+`source_modified` in the `.meta.json` (Scryfall regenerates every ~12 h,
+so "unchanged since last week" is never true — provenance, not a skip
+condition); keep both outputs sorted so a rebuild with no relevant change
+is byte-identical and nothing downstream rebuilds for nothing. The retry
+above then guards three requests instead of twenty-four.
+
 ## Consuming it: fullpod's `Dockerfile`
 
 ```dockerfile
