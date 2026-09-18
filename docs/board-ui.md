@@ -211,6 +211,61 @@ own tap target, only when the host is on the same battlefield. Cards with
 no `types` (replays recorded before this) fall into the middle row, so an
 old replay is one flat row, as before.
 
+## Battlefield stacking (2026-09-18)
+
+Owner: "the board state gets big, so e.g. having 10 elemental tokens on the
+board untapped is very noisy when instead it could be 10 stacked cards with
+a clear UX. same for basic lands." `layoutBattlefield`'s rows ("Battlefield
+rows by type" above) now go one step further within a row: permanents that
+would render pixel-identically collapse into one card plus a count, the way
+a physical table stacks its tokens and basics.
+
+**The rule is rendered-state equality, not a card-type special case.**
+`pileSignature` (`Board.tsx`) is a permanent's whole visible state — name,
+tapped, `token`, `summoning_sick`, `modified`, `face_down`, owner, power,
+toughness, loyalty, counters, current `rules` — or `null` for a card that
+can never stack (an attachment, or a host wearing one; `.host-group`
+already groups those and stays untouched). This one rule happens to cover
+"ten Elemental tokens" and "six Forests" without ever checking `types` for
+"Basic" or checking `token`.
+
+**A pile is decision-aware without any decision-specific code.**
+`markSignature` folds in every `CardMarks` flag (`actionable`, `mana`,
+`selected`, `attacking`, `blocks`, `highlight`) a card carries, and
+`bucketPiles` groups on `pileSignature` *and* `markSignature` together — so
+a permanent the pending decision marks differently from its otherwise-
+identical neighbours (three of ten legal blockers, one already `selected`)
+falls into its own bucket on its own; nothing decides that explicitly.
+Verified in the harness: marking 3 of 10 identical Forests `actionable`
+produces a glowing pile of 3 and a separate idle pile of the other 7, not
+ten loose cards — each still-uniform subset keeps piling.
+
+**Exactly one tap meaning at a time**, so it's never ambiguous:
+`PileView`'s `live = actionable || manaSource` (the same gate
+`BoardCardView` uses). Live, the pile glows like any actionable card and a
+tap **acts** — sends the first member's id through `handlers.onTap`, same
+as a single card's tap, and that member peels off the pile as its own
+state changes (a repeated tap on an all-legal-attackers pile reads like
+tapping a stack of paper creatures one at a time to declare each). A
+mana-source pile is live but never glows, matching "Tap your own mana
+first" below — offered, never advertised. Idle (no live member), the pile
+doesn't glow and a tap only expands it in place into ordinary
+`BoardCardView`s — full fidelity, nothing sent anywhere — with a small
+"−" chip to collapse it back; hold reads the representative card's sheet
+either way. Expansion is local `useState` inside `CardRow`, not a
+setting: a pile's key changes the moment its members stop matching, so
+there's nothing worth persisting past that.
+
+Scope: `Battlefield`'s two call sites (your own board, the focused
+single-seat view) via `CardRow`'s `group` prop — opponents get it for free
+since they share the same component. The ring tile's mini battlefield
+keeps its own "+N" cut-row decluttering rather than piling (a separate,
+unbatched render path); folding piles in there is open.
+**Known gap**: a permanent joining a pile has no motion of its own (no
+single `data-id` to fly to — the existing zone-level fallback covers a
+permanent *leaving* the battlefield from inside a pile, same as other
+un-animated transitions in this file).
+
 ## Decision options link to cards (2026-09-16)
 
 Born from "being asked to pick a card gives a list of names and nothing

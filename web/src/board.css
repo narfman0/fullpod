@@ -81,6 +81,17 @@
 .bcard.mana-source { cursor: pointer; }
 .bcard.mana-source:hover { box-shadow: 0 0 0 2px var(--line); }
 .bcard.mana-source:active { transform: scale(0.96); }
+/* Battlefield stacking (docs/board-ui.md "Battlefield stacking"): permanents
+   that render identically pile into one card plus a count. A pile is a
+   <button>, unlike every other .bcard (a <div>), so it needs its own chrome
+   reset; everything else (size, tapped rotation, actionable glow) it gets
+   free from .bcard. */
+.bcard.pile { display: block; padding: 0; border: none; background: none; color: inherit; font: inherit; cursor: pointer; }
+.bcard.pile:not(.actionable):not(.mana-source):hover { box-shadow: 0 0 0 2px var(--line); }
+.bcard.pile:not(.actionable):not(.mana-source):active { transform: scale(0.96); }
+.pile-n { position: absolute; left: 2px; bottom: 2px; background: rgba(0,0,0,0.75); color: #fff; border-radius: 4px; padding: 0 4px; font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pile-collapse { align-self: center; color: var(--muted); font-size: 0.9rem; padding: 0 6px; border: 1px dashed var(--line); border-radius: 99px; background: none; }
+.pile-collapse:hover { color: var(--accent-ink); border-color: var(--accent); }
 .pctr-pool { color: var(--accent-ink); border-color: var(--accent); }
 .pctr-pool .ms { width: 0.9em; height: 0.9em; vertical-align: -0.1em; }
 .player-strip.targetable { border-color: var(--accent); cursor: pointer; }

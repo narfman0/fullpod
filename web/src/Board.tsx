@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CardImage } from "./CardImage";
 import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
@@ -148,6 +148,127 @@ function hotFirst(cards: BoardCard[], marks: CardMarks): BoardCard[] {
   return [...cards.filter(hot), ...cards.filter((c) => !hot(c))];
 }
 
+/** Every mark that changes a card's face (glow, badge) or its tap gate,
+ *  as one string — two cards only stack when this, and `pileSignature`
+ *  below, both match, so a pile is never a lie about what's underneath it. */
+function markSignature(card: BoardCard, marks: CardMarks): string {
+  const id = card.id ?? "";
+  const actionable = marks.actionable.has(id);
+  const manaSource = !actionable && marks.mana.has(id);
+  return [actionable, manaSource, marks.selected.has(id), marks.attacking.has(id), marks.blocks.has(id), marks.highlight.has(id)]
+    .map((b) => (b ? "1" : "0"))
+    .join("");
+}
+
+/** A permanent's full rendered state — name, tapped, counters, P/T, current
+ *  rules (granted keywords ride on these) — or `null` when it can never
+ *  stack: an attachment, or a host wearing one (`.host-group` already
+ *  groups those, and a pile can't peek an aura out from behind itself). */
+function pileSignature(card: BoardCard): string | null {
+  if (!card.id || card.attached_to || (card.attachments && card.attachments.length)) return null;
+  return JSON.stringify([
+    card.name,
+    !!card.tapped,
+    !!card.token,
+    !!card.summoning_sick,
+    !!card.modified,
+    !!card.face_down,
+    card.owner ?? "",
+    card.power ?? "",
+    card.toughness ?? "",
+    card.loyalty ?? "",
+    card.counters ? Object.entries(card.counters).sort() : [],
+    (card.rules ?? []).join("\n"),
+  ]);
+}
+
+interface RowItem {
+  key: string;
+  cards: BoardCard[];
+}
+
+/** Bucket cards that render pixel-identically together (`docs/board-ui.md`
+ *  "Battlefield stacking"): same `pileSignature` *and* the same
+ *  `markSignature`, so a bucket a decision differentiates (some legal
+ *  blockers, some not) splits back into its own buckets on its own —
+ *  nothing here decides that explicitly, size-1 buckets just render as a
+ *  single card instead of a pile. */
+function bucketPiles(cards: BoardCard[], marks: CardMarks): RowItem[] {
+  const buckets = new Map<string, BoardCard[]>();
+  const order: string[] = [];
+  cards.forEach((c, i) => {
+    const sig = pileSignature(c);
+    const key = sig === null ? `solo:${i}` : `${sig}‖${markSignature(c, marks)}`;
+    if (!buckets.has(key)) {
+      buckets.set(key, []);
+      order.push(key);
+    }
+    buckets.get(key)!.push(c);
+  });
+  return order.map((key) => ({ key, cards: buckets.get(key)! }));
+}
+
+/** Ten identical tokens (or basics) as one card: the first's face, dimmed
+ *  by nothing (unlike a closed-zone pile, this is still live), a count
+ *  badge, and exactly one tap meaning at a time — never both, so there's no
+ *  ambiguity between "act" and "browse":
+ *  - every member shares one mark (all equally valid mana sources, say):
+ *    the pile glows and a tap acts, sending one member the same way a
+ *    single card's tap would (`handlers.onTap`) — it peels off as its own
+ *    state changes and the count drops.
+ *  - no member carries a mark: the pile doesn't glow, and a tap only
+ *    expands it in place into its members (`BoardCardView`s, one each,
+ *    full fidelity) — nothing is sent anywhere. */
+function PileView({
+  cards,
+  owner,
+  images,
+  size,
+  marks,
+  handlers,
+  lookups,
+  expanded,
+  onToggle,
+}: {
+  cards: BoardCard[];
+  owner?: string;
+  images: ImageLookup;
+  size: Size;
+  marks: CardMarks;
+  handlers: Handlers;
+  lookups?: CardLookups;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const rep = cards[0];
+  const id = rep.id ?? "";
+  const actionable = marks.actionable.has(id);
+  const manaSource = !actionable && marks.mana.has(id);
+  const live = actionable || manaSource;
+  const press = withPeek(useLongPress(() => (live ? handlers.onTap(rep) : onToggle()), () => handlers.onHold(rep)), handlers.peek?.(rep));
+  const badge = badgeCounter(rep.counters);
+  return (
+    <button
+      type="button"
+      className={["bcard", `bcard-${size}`, "pile", rep.tapped ? "tapped" : "", actionable ? "actionable" : "", manaSource ? "mana-source" : ""].filter(Boolean).join(" ")}
+      {...press}
+      style={{ touchAction: "pan-x pan-y" }}
+      title={`${cards.length} × ${rep.name}${expanded ? " (tap to collapse)" : live ? "" : " (tap to expand)"}`}
+      aria-label={`${cards.length} of ${rep.name}`}
+      aria-expanded={live ? undefined : expanded}
+    >
+      <CardImage src={images(rep.name, rep.owner ?? owner)} name={rep.name} size={size === "normal" ? "normal" : "small"} />
+      {badge && (
+        <span className={`ctr ctr-${badge.tone}`} title={`${describeCounters(rep.counters)} counters`}>
+          {badge.n}
+          {badge.more && <i className="ctr-more">+</i>}
+        </span>
+      )}
+      <span className="pile-n">×{cards.length}</span>
+    </button>
+  );
+}
+
 function CardRow({
   cards,
   owner,
@@ -159,6 +280,7 @@ function CardRow({
   limit,
   tucked,
   moreAnchor,
+  group,
 }: {
   cards: BoardCard[];
   /** The controller of every card in the row. */
@@ -173,27 +295,78 @@ function CardRow({
   tucked?: Map<string, BoardCard[]>;
   /** `data-more` on the "+N" marker: the motion anchor for a card cut by it. */
   moreAnchor?: string;
+  /** Stack cards that render identically into a counted pile (battlefield
+   *  rows only — a hand, a zone viewer or a mini ring tile shows every
+   *  card as itself). */
+  group?: boolean;
 }) {
+  // Which piles are manually expanded, by their (state-derived) key — a
+  // browsing convenience local to this row, not a preference: a pile's key
+  // changes the moment its members stop matching (a tap, a counter), so
+  // there is nothing worth persisting past that.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   if (!cards.length) return <div className="zone-empty">—</div>;
   const shown = cutRow(cards, marks, limit);
+  const items = group ? bucketPiles(shown, marks) : shown.map((c, i) => ({ key: c.id ?? `${c.name}-${i}`, cards: [c] }));
   return (
     <div className={`card-row card-row-${size}`}>
-      {shown.map((c, i) => {
-        const under = (c.id && tucked?.get(c.id)) || [];
-        const host = <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} owner={owner} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />;
-        if (!under.length) return host;
-        // An Aura or Equipment sits behind its host with its top peeking out —
-        // still its own tap target (equip, sacrifice) — so the row reads as
-        // "this creature, wearing these" instead of two unrelated cards.
+      {items.map((item) => {
+        if (item.cards.length > 1 && !expanded.has(item.key)) {
+          return (
+            <PileView
+              key={item.key}
+              cards={item.cards}
+              owner={owner}
+              images={images}
+              size={size}
+              marks={marks}
+              handlers={handlers}
+              lookups={lookups}
+              expanded={false}
+              onToggle={() => setExpanded((s) => new Set(s).add(item.key))}
+            />
+          );
+        }
+        const members = item.cards;
+        const wasPile = members.length > 1; // expanded, since the collapsed branch already returned above
         return (
-          <div key={c.id ?? `${c.name}-${i}`} className="host-group">
-            <div className="tucked">
-              {under.map((a) => (
-                <BoardCardView key={a.id} card={a} owner={owner} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />
-              ))}
-            </div>
-            {host}
-          </div>
+          <Fragment key={item.key}>
+            {members.map((c, i) => {
+              const under = (c.id && tucked?.get(c.id)) || [];
+              const key = c.id ?? `${c.name}-${i}`;
+              const host = <BoardCardView key={key} card={c} owner={owner} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />;
+              if (!under.length) return host;
+              // An Aura or Equipment sits behind its host with its top peeking out —
+              // still its own tap target (equip, sacrifice) — so the row reads as
+              // "this creature, wearing these" instead of two unrelated cards.
+              return (
+                <div key={key} className="host-group">
+                  <div className="tucked">
+                    {under.map((a) => (
+                      <BoardCardView key={a.id} card={a} owner={owner} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} />
+                    ))}
+                  </div>
+                  {host}
+                </div>
+              );
+            })}
+            {wasPile && (
+              <button
+                type="button"
+                className="pile-collapse"
+                onClick={() =>
+                  setExpanded((s) => {
+                    const next = new Set(s);
+                    next.delete(item.key);
+                    return next;
+                  })
+                }
+                title="Collapse back into a pile"
+              >
+                −
+              </button>
+            )}
+          </Fragment>
         );
       })}
       {shown.length < cards.length && (
@@ -274,7 +447,7 @@ function Battlefield({
   return (
     <div className="battlefield" data-zone={`battlefield:${owner}`}>
       {rows.map((row, i) => (
-        <CardRow key={`${rowOf(row[0])}-${i}`} cards={row} owner={owner} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} tucked={tucked} />
+        <CardRow key={`${rowOf(row[0])}-${i}`} cards={row} owner={owner} images={images} size={size} marks={marks} handlers={handlers} lookups={lookups} tucked={tucked} group />
       ))}
     </div>
   );
