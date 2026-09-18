@@ -2,6 +2,21 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-18 — 4cfa172
+
+Watch games live and dive deeper into your plays with new spectating and review tools. Also fixed: "Pass until my turn" no longer stops at the first opponent spell, and share links to running games no longer reveal hidden hands.
+
+**Fixes**
+- Pass until my turn now continues through opponents' spells and won't interrupt unless you need to make a real decision (choosing a target, paying mana, assigning blocks, or answering a question)
+- Fixed a privacy issue where share links to active games could expose other players' hands — spectators now see hidden hands the same way as the live game does
+
+**Changes**
+- New Spectate tab in the lobby: watch any public game as it happens or replay one that finished recently
+- When spectating a live game, you can scrub backward through what's happened and press Live to jump back to the current turn; when the game ends, it seamlessly becomes a replayable record
+- After your game finishes, request an AI-powered after-action report: get a summary of your play, the turns where your decisions mattered most (jump to any of them in the replay), your patterns, and notes on your deck
+- Your game reviews are saved to your account under Your reviews — they stick around even if you delete the game from History
+- Account page now scrolls properly on phones
+
 ## 2026-09-18 — 96a4a910
 
 Tutors only offer legal picks now, Pass can be held to skip ahead to a chosen window, and every seat gets its own playmat.
