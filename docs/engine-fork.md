@@ -62,8 +62,11 @@ merged one is one fewer commit to rebase (`engine-refresh.md`).
 
 ## Building
 
-`make engine` (= `engine/setup-engine.sh`): clone at the pin
-(`--filter=blob:none`, 200 MB), `mvn install -pl Mage.Player.Seat -am`
+`make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH
+(`git@github.com:narfman0/mage.git`, like the product repo — the clone
+pushes back, and an HTTPS remote stalls on a credential prompt; CI and
+the image read the fork over HTTPS with a token), `--filter=blob:none`
+(200 MB), `mvn install -pl Mage.Player.Seat -am`
 into the engine's own Maven repo (`~/.m2-fullpod-engine`, `FULLPOD_SEAT_M2`)
 so another XMage build on the box with the same `org.mage:*:1.4.61`
 coordinates is never clobbered, the runtime classpath

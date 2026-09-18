@@ -13,7 +13,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
 MAGE="$HERE/mage"
-UPSTREAM="https://github.com/narfman0/mage"
+# SSH, like the product repo: every engine change is pushed back from this
+# clone, and an HTTPS remote stalls on a credential prompt (owner decision,
+# 2026-09-18). CI and the image build read the fork over HTTPS with a token.
+UPSTREAM="git@github.com:narfman0/mage.git"
 PIN="$(cat "$HERE/mage.pin")"
 M2="${FULLPOD_SEAT_M2:-$HOME/.m2-fullpod-engine/repository}"
 export PATH="$ROOT/tools/maven/bin:$HOME/.local/bin:$PATH"
@@ -30,6 +33,8 @@ if [ ! -d "$MAGE/.git" ]; then
   # Upstream's history is 2 GB; the blob filter fetches what the checkout needs.
   git clone --filter=blob:none --branch fullpod "$UPSTREAM" "$MAGE"
 fi
+# A clone from before the switch to SSH keeps working and pushes without a prompt.
+git -C "$MAGE" remote set-url origin "$UPSTREAM"
 if [ "$(git -C "$MAGE" rev-parse HEAD)" != "$PIN" ]; then
   echo "Checking out engine $PIN"
   git -C "$MAGE" fetch -q origin
