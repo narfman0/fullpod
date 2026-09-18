@@ -103,6 +103,20 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   }, [pending, waitingSince.size, idleMs]);
   const idleSeats = [...waitingSince].filter(([, t]) => now - t > idleMs).map(([s]) => s);
   const amHost = seat === "You";
+  // The game's link for someone else: `#share/<id>` opens the live viewer
+  // with no account (docs/share-replays.md "Share links"); the address bar
+  // (`#game/<id>`) is the same game as a seat holder sees it.
+  const [copied, setCopied] = useState(false);
+  const copyLink = async () => {
+    const url = `${location.origin}/#share/${gameId}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      window.prompt("Share this link:", url);
+    }
+  };
   // Who may watch, read off the stream: game.created says, game.visibility changes it.
   const visibility = useMemo(() => {
     let v: "public" | "private" = "private";
@@ -258,6 +272,17 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         )}
         <button className="link" title="Something wrong? Attach where you are, the last events and the pending decision to a note for the host." onClick={report}>
           Report
+        </button>
+        <button
+          className="link"
+          title={
+            visibility === "private"
+              ? "Copy a link to this game. It's private: only the players and the owner can open it — make it Public to let anyone watch."
+              : "Copy a link anyone can watch this game with — live, hands hidden, no account needed."
+          }
+          onClick={() => void copyLink()}
+        >
+          {copied ? "copied ✓" : "Copy link"}
         </button>
         {amHost && (
           <button
