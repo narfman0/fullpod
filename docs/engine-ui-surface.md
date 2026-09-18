@@ -24,7 +24,7 @@ either names its `todo/` or says why it stays.
 |---|---|---|
 | `ASK` (`chooseUse`, mulligan, "pass with mana floating?") | `GAME_ASK` → `confirm`; `UI.left/right.btn.text` → `yes_text`/`no_text`; the mulligan ask carries `your_hand` | same |
 | `SELECT` (priority: "Play spells and abilities", declare attackers/blockers) | `GAME_SELECT` → `priority` / `attackers` / `blockers`; playables from `canPlayObjects`, `possibleAttackers`/`possibleBlockers`, `specialButton` → "All attack" | same; combat is answered as a batch the seat plays out against the engine's re-asks (`engine.md`) — different by design |
-| `PICK_TARGET` (targets, card searches, permanents to sacrifice) | `GAME_TARGET` → `target`; legal set from `targets`, else `possibleTargets`, else the whole `cards`/`perms` list | same for one target; a *multi*-target prompt drops `chosenTargets` and the "Done" label — `todo/multi-target-prompts-show-chosen.md` |
+| `PICK_TARGET` (targets, card searches, permanents to sacrifice) | `GAME_TARGET` → `target`; legal set from `targets`, else `possibleTargets`, else the whole `cards`/`perms` list; a several-targets round carries `chosen` and `done_text` (`pin/2026-09-18f`) | same |
 | `PICK_ABILITY` (trigger order) | `GAME_TARGET` over ability views (`target_type: ability`, rules text on each), the board's "Auto-order" | same; XMage's per-ability "always first/last" memory is `todo/remembered-answers.md` |
 | `CHOOSE_ABILITY` ("Choose spell or ability to play", "which mana") | `GAME_CHOOSE_ABILITY` → `choice`, one button per rule; "no" backs out (fork: null ability) | same. A permanent with two non-mana abilities is one tap then this prompt, always (`HumanPlayer.activateAbility` only skips it for a lone ability); the board renders it as buttons, not a tap-menu (`board-ui.md` known gap) |
 | `CHOOSE_MODE` | `GAME_CHOOSE_ABILITY` → `choice` (XMage's client also reuses the ability picker) | same |
@@ -49,10 +49,10 @@ board mangled, see `CardView.rules` below. Deriving the obvious reasons is
 
 | Key | Set by | Ours | Verdict |
 |---|---|---|---|
-| `UI.left.btn.text`, `UI.right.btn.text` | `chooseUse`, mulligan; "Done" on a target prompt once its minimum is met | `yes_text`/`no_text` on `ASK` only | dropped on targets: the board says "Cancel" where the engine says "Done" — `todo/multi-target-prompts-show-chosen.md` |
+| `UI.left.btn.text`, `UI.right.btn.text` | `chooseUse`, mulligan; "Done" on a target prompt once its minimum is met | `yes_text`/`no_text` on `ASK`; `done_text` on `GAME_TARGET` | same (`board-ui.md` "Several targets") |
 | `possibleAttackers`, `possibleBlockers`, `specialButton` | combat | attacker/blocker choices, "All attack" | same |
 | `possibleTargets` | card searches | the legal subset (`pin/2026-09-18c`) | same |
-| `chosenTargets` | every target prompt (what is picked so far; picking one again unpicks it) | — | dropped — `todo/multi-target-prompts-show-chosen.md` |
+| `chosenTargets` | every target prompt (what is picked so far; picking one again unpicks it) | `chosen` on the decision, `chosen: true` on a re-offered choice | same |
 | `targetZone` | target prompts (which zones the Swing client marks selectable) | — | dropped, not needed: our choices are explicit ids |
 | `secondMessage` | `MessageToClient`: the *source's* log name under an ask/target prompt ("for Lightning Bolt") | — | dropped — `todo/prompts-name-their-source.md` |
 | `hintText` | `MessageToClient` | — | never set anywhere in the engine; nothing to carry |
@@ -105,7 +105,7 @@ board mangled, see `CardView.rules` below. Deriving the obvious reasons is
 | `attachedControllerDiffers` (an opponent's aura on your creature shows on *your* battlefield) | — | dropped — same todo |
 | `flipped`, `disguised`, `cloaked`, `transformed`, `secondCardFace`, `transformable`, `mutateView`/`mutated`, `pairedCard`, `bandedCards` | `face_down` covers morph and manifest; a DFC's back face is not a second choice | dropped: disguise/cloak (face-down with ward) and the rest — same todo, low |
 | `cardIcons` (X value on a stack object or permanent, commander, ring-bearer, restrictions, "has targets") | targets on stack items; commanders from the command zone | dropped: the chosen X on a stack item, ring-bearer — same todo |
-| `isChoosable`, `isSelected`, `playableStats`, `canAttack`, `canBlock` | the decision's option refs mark the board (`CardMarks`) | same, by another route; `isSelected` is `chosenTargets` (above) |
+| `isChoosable`, `isSelected`, `playableStats`, `canAttack`, `canBlock` | the decision's option refs mark the board (`CardMarks`); `isSelected` is `chosen` (above) | same, by another route |
 | `defense`, `startingDefense` (battles) | — | dropped; no battle in a precon yet |
 | `color`, `subTypes`, `superTypes`, `rarity`, `manaValue`, `frameStyle`, image fields, split-card halves | the client reads printed data by name from the card index; tokens by name | different by design (Scryfall data client-side; no engine images) |
 | `hideInfo`, `controlledByOwner`, `zone`, `rotate`, `inViewerOnly` | — | n/a (Swing rendering) |
@@ -142,10 +142,10 @@ board mangled, see `CardView.rules` below. Deriving the obvious reasons is
 
 Three findings changed what a person can do at the table, not just what
 they see: convoke and delve cannot be paid (`special-mana-actions`); a
-multi-target prompt's "Done" reads as "Cancel" and never shows what is
-already picked (`multi-target-prompts-show-chosen`); and a cast with an
-instant in hand cost a second tap that XMage's own client doesn't ask
-for (closed the same day, `pin/2026-09-18e`). The rest is board information the engine
+multi-target prompt's "Done" read as "Cancel" and never showed what was
+already picked (closed, `pin/2026-09-18f`); and a cast with an instant in
+hand cost a second tap that XMage's own client doesn't ask for (closed,
+`pin/2026-09-18e`). The rest is board information the engine
 already computes and the seat leaves on the floor — hints, marked damage,
 monarch, emblems, the revealed top card — each its own small `Views`
 change plus a client badge. The Survival question itself

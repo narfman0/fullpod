@@ -49,6 +49,38 @@ def test_required_target_omits_pass():
     assert [o.id for o in options_for(result)] == ["idx:0"]
 
 
+def test_several_targets_second_round_is_done_not_cancel():
+    """Frost Breath's second round: one Bear chosen, the other offered, and
+    the engine's right button ("Done") is the label of the `no` that keeps
+    the pick — its id unchanged for pilots and replays. A re-offered pick (a
+    card search does that) says it will be removed."""
+    result = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "required": False,
+        "can_cancel": True,
+        "message": "Select creatures (selected 1 of 2)",
+        "chosen": ["p122"],
+        "done_text": "Done",
+        "choices": [
+            {"index": 0, "id": "p123", "name": "Grizzly Bears", "target_type": "permanent"},
+            {"index": 1, "id": "p122", "name": "Grizzly Bears", "target_type": "permanent", "chosen": True},
+        ],
+    }
+    opts = options_for(result)
+    assert [(o.id, o.label) for o in opts] == [
+        ("idx:0", "Grizzly Bears"),
+        ("idx:1", "Grizzly Bears (chosen — pick again to remove)"),
+        ("no", "Done"),
+    ]
+    meta = decision_meta(result)
+    assert meta["chosen"] == ["p122"] and meta["done_text"] == "Done"
+    # The first round: nothing chosen, the "no" is a plain decline.
+    first = {**result, "chosen": None, "choices": result["choices"][:1]}
+    assert [o.label for o in options_for(first)][-1] == "Pass / decline"
+    assert "chosen" not in decision_meta(first)
+
+
 def test_declare_attackers_offers_all_and_none():
     result = {"response_type": "select", "combat_phase": "declare_attackers", "choices": []}
     opts = options_for(result)

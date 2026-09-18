@@ -90,7 +90,12 @@ def _choice_label(choice: dict) -> str:
         return f"{label} — {choice['ability']}"
     cost = choice.get("mana_cost")
     suffix = " · ".join(str(x) for x in (action, cost) if x)
-    return f"{label} ({suffix})" if suffix else label
+    label = f"{label} ({suffix})" if suffix else label
+    if choice.get("chosen"):
+        # A several-targets prompt re-offering a pick (a card search does):
+        # the engine removes it when picked again.
+        label = f"{label} (chosen — pick again to remove)"
+    return label
 
 
 def _choice_detail(choice: dict) -> str:
@@ -154,9 +159,13 @@ def decision_meta(result: dict) -> dict:
     """Extra request fields the client uses to drive on-board interaction."""
     kind = decision_kind(result)
     meta: dict = {"kind": kind, "multi": kind in ("attackers", "blockers")}
-    for key in ("context", "required", "can_cancel", "combat_phase", "note"):
+    for key in ("context", "required", "can_cancel", "combat_phase", "note", "done_text"):
         if result.get(key) is not None:
             meta[key] = result[key]
+    if result.get("chosen"):
+        # A several-targets prompt on its second round and after: the picks so
+        # far, which the board marks selected (docs/board-ui.md "Several targets").
+        meta["chosen"] = [str(x) for x in result["chosen"]]
     if kind == "amount":
         meta["min"] = int(result.get("min") or 0)
         meta["max"] = int(result.get("max") or 0)
@@ -440,6 +449,11 @@ def options_for(result: dict) -> list[DecisionOption]:
         # ability) — say so, rather than "Pass" on a question that can't pass.
         if result.get("action_type") == "GAME_CHOOSE_ABILITY":
             pass_label = "Cancel"
+        # A several-targets prompt once its minimum is met: the engine's own
+        # right button ("Done") — the "no" keeps what is chosen, it doesn't
+        # back out. The id stays "no" for pilots and replays.
+        if result.get("done_text") and result.get("chosen"):
+            pass_label = str(result["done_text"])
         options.append(DecisionOption("no", pass_label))
     return options
 

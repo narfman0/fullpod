@@ -380,9 +380,13 @@ export function useDecision({
     }
     const attacking = new Set<string>(pending?.already_attacking ?? []);
     if (kind === "blockers") for (const id of incoming) attacking.add(id);
+    // A several-targets prompt past its first pick: the engine's chosenTargets
+    // stay marked while it asks for the next (a chosen card it re-offers is
+    // tappable — that tap removes it, the engine's own rule).
+    const chosen = kind === "target" ? new Set(pending?.chosen ?? []) : new Set<string>();
     return {
       actionable,
-      selected: kind === "attackers" ? selected : kind === "mana" ? new Set(manaSelected) : pendingBlocker ? new Set([pendingBlocker]) : new Set(),
+      selected: kind === "attackers" ? selected : kind === "mana" ? new Set(manaSelected) : pendingBlocker ? new Set([pendingBlocker]) : chosen,
       attacking,
       blocks,
       highlight,

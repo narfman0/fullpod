@@ -811,6 +811,28 @@ cancel; nothing is offered that the engine rejects:
 
 Space on the keyboard passes the empty window's lone Pass like a plain No.
 
+## Several targets: what is chosen, and Done (2026-09-18)
+
+The engine asks for several targets one pick at a time — "Select
+creatures (selected 1 of 2)" comes round after each — and each round
+carries what is picked so far (`chosenTargets`) and, once the minimum is
+met, a right button that reads **Done**. The seat dropped both
+(`docs/engine-ui-surface.md`), so the board showed the second round like
+the first and labelled the engine's Done "Cancel" — it worked (the `no`
+keeps the picks), it just read as backing out.
+
+`pin/2026-09-18f`: a `GAME_TARGET` carries `chosen` (short ids) and
+`done_text`; `decision_meta` passes both. The picks stay marked
+`selected` on the board while the next is asked; the action bar counts
+them ("1 chosen — Done keeps them") and its button is the engine's own
+label, primary, once anything is chosen — "Cancel" stays for a first
+round that can be declined. A permanent target's `possibleTargets` leaves
+the chosen ones out, so they aren't re-offered; a card search's can be,
+and then the option says "(chosen — pick again to remove)", which is the
+engine's rule (`HumanPlayer.choose`: picking a chosen target removes it).
+Ids are unchanged: the pilots see "(already chosen: p122; no = Done)" in
+the prompt and answer `no` as before.
+
 ## Keyboard (2026-09-16)
 
 Desktop play was all mouse. Keys follow Arena where the board has the
