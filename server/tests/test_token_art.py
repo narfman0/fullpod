@@ -24,31 +24,52 @@ def _print(name, power="", toughness="", set_="tst", num="1", released="2020-01-
 
 
 def test_signature_uses_power_toughness_only_for_creature_tokens():
-    assert signature("Elemental Token", "1", "1") == "elemental token|1/1"
-    assert signature("Elemental Token", "3", "3") == "elemental token|3/3"
+    assert signature("Elemental Token", "1", "1") == "elemental|1/1"
+    assert signature("Elemental Token", "3", "3") == "elemental|3/3"
     assert signature("Clue") == "clue"
     # diacritics fold like card names do (fold_name), and casing doesn't matter
     assert signature("ÉLEMENTAL Token", "1", "1") == signature("elemental token", "1", "1")
 
 
+def test_signature_drops_xmages_token_suffix_to_meet_scryfalls_name():
+    # XMage's "Beast Token" and Scryfall's "Beast" are the same token; the
+    # index is built from Scryfall's name, the lookup asks with XMage's.
+    assert signature("Beast Token", "3", "3") == "beast|3/3"
+    assert signature("Beast", "3", "3") == "beast|3/3"
+    assert signature("Treasure Token") == signature("Treasure") == "treasure"
+    # only a trailing word: a token whose name merely contains it keeps it
+    assert signature("Token of Faith") == "token of faith"
+    assert signature("Token") == "token"
+
+
+def test_index_answers_the_boards_name_for_a_scryfall_named_print(tmp_path):
+    path = tmp_path / "token-art.json"
+    path.write_text(
+        json.dumps(build_token_art([_print("Beast", "3", "3", set_="p04", released="2004-01-01", img="b")]))
+    )
+    index = TokenArtIndex(path)
+    assert index.default("Beast Token", "3", "3")["set"] == "P04"
+    assert index.default("Beast Token", "4", "4") is None
+
+
 def test_build_token_art_groups_by_signature_and_drops_unillustrated():
     prints = [
-        _print("Elemental Token", "1", "1", set_="aaa", released="2015-01-01", img="old"),
-        _print("Elemental Token", "1", "1", set_="bbb", released="2020-01-01", img="new"),
-        _print("Elemental Token", "3", "3", set_="ccc", released="2018-01-01", img="big"),
+        _print("Elemental", "1", "1", set_="aaa", released="2015-01-01", img="old"),
+        _print("Elemental", "1", "1", set_="bbb", released="2020-01-01", img="new"),
+        _print("Elemental", "3", "3", set_="ccc", released="2018-01-01", img="big"),
         {**_print("Clue"), "image": ""},  # no art: dropped
     ]
     data = build_token_art(prints)
     sigs = data["signatures"]
-    assert [p["set"] for p in sigs["elemental token|1/1"]] == ["AAA", "BBB"]
-    assert [p["set"] for p in sigs["elemental token|3/3"]] == ["CCC"]
+    assert [p["set"] for p in sigs["elemental|1/1"]] == ["AAA", "BBB"]
+    assert [p["set"] for p in sigs["elemental|3/3"]] == ["CCC"]
     assert "clue" not in sigs
 
 
 def test_token_prints_from_bulk_keeps_both_token_layouts_oldest_first(tmp_path):
     raw = [
         {
-            "name": "Elemental Token",
+            "name": "Elemental",
             "layout": "token",
             "power": "1",
             "toughness": "1",
@@ -58,7 +79,7 @@ def test_token_prints_from_bulk_keeps_both_token_layouts_oldest_first(tmp_path):
             "image_uris": {"normal": "n", "small": "s"},
         },
         {
-            "name": "Elemental Token",
+            "name": "Elemental",
             "layout": "token",
             "power": "1",
             "toughness": "1",
@@ -98,9 +119,9 @@ def test_token_prints_from_bulk_keeps_both_token_layouts_oldest_first(tmp_path):
     path.write_text("\n".join(json.dumps(c) for c in raw) + "\n")
     rows = token_prints_from_bulk(path)
     assert [(r["name"], r["set"]) for r in rows] == [
-        ("Elemental Token", "AAA"),
+        ("Elemental", "AAA"),
         ("Day // Night", "CCC"),
-        ("Elemental Token", "BBB"),
+        ("Elemental", "BBB"),
     ]
     assert rows[1]["power"] == "2" and rows[1]["image"] == "dn"  # a double-faced token: its front face
 
@@ -111,8 +132,8 @@ def test_index_resolves_oldest_print_by_default_and_lists_every_print(tmp_path):
         json.dumps(
             build_token_art(
                 [
-                    _print("Elemental Token", "1", "1", set_="old", released="2015-01-01", img="a"),
-                    _print("Elemental Token", "1", "1", set_="new", released="2020-01-01", img="b"),
+                    _print("Elemental", "1", "1", set_="old", released="2015-01-01", img="a"),
+                    _print("Elemental", "1", "1", set_="new", released="2020-01-01", img="b"),
                 ]
             )
         )

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from pathlib import Path
 
@@ -27,13 +28,18 @@ TOKEN_ART_JSON = under("FULLPOD_TOKEN_ART", "token-art.json")
 TOKEN_LAYOUTS = {"token", "double_faced_token"}
 
 
+_TOKEN_SUFFIX = re.compile(r"\s+token$", re.IGNORECASE)
+
+
 def signature(name: str, power: str | None = None, toughness: str | None = None) -> str:
-    """The key art is grouped and overridden by. Most token names are already
-    self-describing ("Zombie Token", "Clue Token"), so the name alone narrows
-    a lot; power/toughness splits the rest (two different 1/1 and 3/3
-    "Elemental Token"s). Non-creature tokens (Clue, Treasure, an emblem-like
-    token) have neither, so the name alone is the key."""
-    key = fold_name(name).strip().casefold()
+    """The key art is grouped and overridden by. The two sides name a token
+    differently: XMage says "Beast Token" (673 of its 782 token classes end
+    in " Token"), Scryfall says "Beast" — so the suffix comes off, and the
+    same rule keys both the build (Scryfall names) and the lookup (the
+    board's). The name alone narrows a lot; power/toughness splits the rest
+    (a 3/3 and a 4/4 "Beast"). Non-creature tokens (Clue, Treasure) have
+    neither, so the name alone is the key."""
+    key = _TOKEN_SUFFIX.sub("", fold_name(name).strip()).casefold()
     p, t = (power or "").strip(), (toughness or "").strip()
     return f"{key}|{p}/{t}" if (p or t) else key
 

@@ -186,6 +186,12 @@ every token print in the `default_cards` bulk (a seeded artifact of its own —
 grouped by signature (name, plus power/toughness for a
 creature token), and resolves the oldest print as the system default —
 `GET /api/tokens/art`, public like `by-name` (no user data in a token's art).
+The signature drops XMage's ` Token` suffix ("Beast Token" → `beast|3/3`):
+Scryfall names the same print "Beast", and 673 of the fork's 782 token
+classes carry the suffix — until 2026-09-18 the rule kept it, so 79 tokens
+matched and every other one rendered as the text tile. The board sends a
+token's *current* power/toughness, so a pumped token asks for the wrong
+signature (`todo/token-art-base-power-toughness.md`).
 
 Two overrides layer on top, deck winning: your account's standing pick
 (`UserStore.token_art`, `POST /api/me/token-art` — a "how I like my tokens to
