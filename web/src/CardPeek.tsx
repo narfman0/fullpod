@@ -24,6 +24,15 @@ if (typeof window !== "undefined") {
   );
 }
 
+/** A pointerenter that is a real mouse hover. pointerType alone is not
+ *  enough: after a touch, Chrome's post-layout hover update fires pointerenter
+ *  as "mouse" on whatever slid under the last touch point (a card played from
+ *  the hand shifts the rest). So: a device that hovers, and no touch in the
+ *  last second. */
+export function isHover(e: React.PointerEvent<HTMLElement>): boolean {
+  return e.pointerType === "mouse" && canHover() && Date.now() - lastTouch >= TOUCH_QUIET_MS;
+}
+
 export interface PeekProps {
   onPointerEnter: (e: React.PointerEvent<HTMLElement>) => void;
   onPointerLeave: () => void;
@@ -72,13 +81,7 @@ export function usePeek(ensure?: (name: string) => unknown) {
       };
       return {
         onPointerEnter: (e) => {
-          // pointerType alone is not enough: after a touch, Chrome's
-          // post-layout hover update fires pointerenter as "mouse" on
-          // whatever slid under the last touch point (a card played from
-          // the hand shifts the rest). So: a device that hovers, and no
-          // touch in the last second.
-          if (e.pointerType !== "mouse" || !canHover() || Date.now() - lastTouch < TOUCH_QUIET_MS) return;
-          open(e.currentTarget);
+          if (isHover(e)) open(e.currentTarget);
         },
         onPointerLeave: close,
         onFocus: (e) => {

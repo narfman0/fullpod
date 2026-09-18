@@ -154,8 +154,11 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       pendingBlocker,
       panelOptions: onBoard ? [] : (pending?.options ?? []),
       undoAvailable,
+      ring: (board ?? []).filter((p) => !p.is_you).map((p) => p.name),
+      you: youName ?? null,
+      focus: focus?.player ?? null,
     }),
-    [pending, kind, selected, manaSelected, blocks, pendingBlocker, onBoard, undoAvailable],
+    [pending, kind, selected, manaSelected, blocks, pendingBlocker, onBoard, undoAvailable, board, youName, focus],
   );
   const runKey = useCallback(
     (a: ShortcutAction) => {
@@ -172,6 +175,10 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
           return sendUndo(0);
         case "toggle-help":
           return setShowKeys((v) => !v);
+        case "focus":
+          return setFocus({ player: a.player, peek: a.peek });
+        case "unfocus":
+          return setFocus(null);
       }
     },
     [answer, clearSelection, payMana, fullControl, sendUndo],

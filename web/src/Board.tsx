@@ -5,7 +5,7 @@ import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
 import { ManaText } from "./ManaText";
 import { type TapSetting, useSettings } from "./settings";
 import type { BoardCard, BoardPlayer, CommanderCard, GameEvent } from "./types";
-import { type PeekProps, withPeek } from "./CardPeek";
+import { isHover, type PeekProps, withPeek } from "./CardPeek";
 import { useLongPress } from "./useLongPress";
 
 // Board card images: we only have names from the engine, so map name -> image
@@ -48,8 +48,18 @@ export interface Handlers {
   peek?: (card: BoardCard) => PeekProps;
 }
 
-/** What the table is showing: the whole ring, or one player's board up close. */
-export type Focus = { player: string } | null;
+/** How a momentary focus ("peek") was opened, which decides what closes it:
+ *  a held arrow key (its keyup, in shortcuts.tsx), the mouse resting on a ring
+ *  tile's head (the pointer leaving the focus view), or a press-and-hold on
+ *  the head (the pointer coming up). */
+export type PeekVia = "key" | "hover" | "hold";
+/** What the table is showing: the whole ring, or one player's board up close
+ *  — until "← Table" after a tap, or, with `peek`, until its release. */
+export type Focus = { player: string; peek?: PeekVia } | null;
+
+/** How long the mouse rests on a seat head before its board opens: longer
+ *  than a card's peek, since this swaps the whole table. */
+const SEAT_PEEK_MS = 350;
 
 type Size = "mini" | "small" | "normal";
 
@@ -517,6 +527,7 @@ function SeatHeader({
   targetable,
   onTargetPlayer,
   onFocus,
+  onPeek,
   focused,
   tick,
   taken,
@@ -528,7 +539,13 @@ function SeatHeader({
   taken?: DamageTaken[];
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
+  /** A tap: this board up close until "← Table". */
   onFocus?: () => void;
+  /** A momentary look at this board (docs/board-ui.md "Peek"): a hold on the
+   *  head, or — an opponent's tile only, and never while the seat is a
+   *  target, since the swap would move the tap target — the mouse resting
+   *  on it. */
+  onPeek?: (via: "hover" | "hold") => void;
   focused?: boolean;
 }) {
   const cmd = commanderNames(p);
@@ -537,8 +554,37 @@ function SeatHeader({
   // of all, where 10 is lethal.
   const pcounters = counterList(p.counters);
   const pool = floatingMana(p.mana_pool);
+  // The press is the action (target, else focus); a hold peeks. No
+  // right-click peek: its pointerup would close it at once on most desktops.
+  const { onContextMenu: _menu, ...press } = useLongPress(targetable ? () => onTargetPlayer(p.name) : onFocus, onPeek && !targetable ? () => onPeek("hold") : undefined);
+  const hoverTimer = useRef<number | null>(null);
+  const cancelHover = () => {
+    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  };
+  const hover = onPeek && !targetable && !focused && !p.is_you;
   return (
-    <div className="seat-head" data-seat={p.name} onClick={targetable ? () => onTargetPlayer(p.name) : onFocus}>
+    <div
+      className="seat-head"
+      data-seat={p.name}
+      {...press}
+      onPointerEnter={(e) => {
+        if (!hover || !isHover(e)) return;
+        cancelHover();
+        hoverTimer.current = window.setTimeout(() => {
+          hoverTimer.current = null;
+          onPeek("hover");
+        }, SEAT_PEEK_MS);
+      }}
+      onPointerLeave={() => {
+        press.onPointerLeave();
+        cancelHover();
+      }}
+      onPointerDown={(e) => {
+        cancelHover();
+        press.onPointerDown(e);
+      }}
+    >
       <div className="seat-line">
         <span className="seat-id">
           <span className="pname">{p.name}{p.is_you ? " (you)" : ""}</span>
@@ -667,6 +713,7 @@ function SeatTile({
   targetable,
   onTargetPlayer,
   onFocus,
+  onPeek,
   onOpenZone,
   taken,
   tick,
@@ -679,6 +726,7 @@ function SeatTile({
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
   onFocus: () => void;
+  onPeek: (via: "hover" | "hold") => void;
   onOpenZone: (zone: ZoneKey) => void;
   tick?: number;
   taken?: DamageTaken[];
@@ -689,7 +737,7 @@ function SeatTile({
   const limit = useMiniLimit(mini, ordered, marks, tap);
   return (
     <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""}`}>
-      <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} tick={tick} taken={taken} />
+      <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} onPeek={onPeek} tick={tick} taken={taken} />
       <div className="seat-body">
         <div ref={mini} className="seat-mini" data-zone={`battlefield:${p.name}`} onClick={(e) => e.currentTarget === e.target && onFocus()}>
           <CardRow cards={ordered} owner={p.name} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={limit} moreAnchor={`battlefield:${p.name}`} />
@@ -803,6 +851,40 @@ export function Table({
   // every update, so hold the name and re-look-up rather than the player).
   const [zone, setZone] = useState<{ player: string; zone: ZoneKey } | null>(null);
   const zoneSeat = zone ? board?.find((p) => p.name === zone.player) : undefined;
+  // What ends a peek (a key's is the keyup, in shortcuts.tsx): a hover's is
+  // the mouse leaving the focus view — watched on the window rather than as
+  // its pointerleave, since the view appears under a resting pointer and a
+  // browser only counts it "entered" on the next move — unless a press
+  // inside made it stay (a card sheet opened from it would otherwise pull
+  // the board out from under itself); a hold's is the pointer coming up,
+  // anywhere: the tile it started on is gone by then.
+  const focusView = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focus?.peek === "hover") {
+      const inside = (e: PointerEvent) => focusView.current?.contains(e.target as Node) ?? false;
+      const onMove = (e: PointerEvent) => {
+        if (!inside(e)) setFocus(null);
+      };
+      const onDown = (e: PointerEvent) => {
+        if (inside(e)) setFocus({ player: focus.player });
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerdown", onDown);
+      return () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerdown", onDown);
+      };
+    }
+    if (focus?.peek === "hold") {
+      const end = () => setFocus(null);
+      window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", end);
+      return () => {
+        window.removeEventListener("pointerup", end);
+        window.removeEventListener("pointercancel", end);
+      };
+    }
+  }, [focus, setFocus]);
 
   if (!board) return <div className="board-waiting">Waiting for the board…</div>;
 
@@ -821,7 +903,7 @@ export function Table({
   const focused = focus ? board.find((p) => p.name === focus.player) : undefined;
   if (focus && focused) {
     return (
-      <div className="table-focus">
+      <div className="table-focus" ref={focusView}>
         <div className="seat-rail">
           {board
             .filter((p) => p.name !== focused.name)
@@ -861,6 +943,7 @@ export function Table({
             targetable={targetablePlayers.has(p.name)}
             onTargetPlayer={onTargetPlayer}
             onFocus={() => setFocus({ player: p.name })}
+            onPeek={(via) => setFocus({ player: p.name, peek: via })}
             onOpenZone={(z) => setZone({ player: p.name, zone: z })}
             tick={lifeTicks?.get(p.name)}
             taken={taken.get(p.name)}
@@ -874,6 +957,7 @@ export function Table({
             targetable={targetablePlayers.has(you.name)}
             onTargetPlayer={onTargetPlayer}
             onFocus={() => setFocus({ player: you.name })}
+            onPeek={(via) => setFocus({ player: you.name, peek: via })}
             tick={lifeTicks?.get(you.name)}
             taken={taken.get(you.name)}
           />
