@@ -259,3 +259,21 @@ ability ids and indexes for that reason). Without a built engine the engine test
 smoke`. What the first run found is in `todo/followups-engine.md` and
 `todo/followups-ai-opponents.md`; a golden per golden deck is part of
 `todo/golden-decks-authoring-pipeline.md`.
+
+**A typed library search only offers what's legal** (`pin/2026-09-18c`,
+playtester report `7b2f2ef77e`: Worldly Tutor — "search your library for
+a creature card" — offered every land in the library too, alongside
+every creature). `HumanPlayer.choose`/`chooseTarget(Cards, TargetCard,
+...)` (upstream XMage) never fills `PlayerQueryEvent`'s own `targets`
+for this query shape — the legal subset only ever goes into
+`options["possibleTargets"]`, and only when it's non-empty.
+`DecisionRenderer.target()` read neither and fell back to "every card in
+the searched zone is legal" whenever `e.getTargets()` was empty, which
+for this query shape was always. Fixed to read `possibleTargets` first
+(unchanged when it's absent, for whatever other query shape reaches this
+method without ever setting it). `precon-duel` and `fact-or-fiction` had
+both baked the old over-broad choice lists into their goldens (a search
+and a Fact-or-fiction reveal) and needed regenerating; `worldlyTutorOnlyOffersCreatures`
+(`GameHostTest`) is the regression test, with a deck built the same way
+as the other harness fixtures (`worldly_tutor_forests.dck`: eight
+Worldly Tutor so the harness always draws one).
