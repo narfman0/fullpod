@@ -102,6 +102,18 @@ Blightsteel Colossus) is an `activate` with the ability's text, not a
 twelve-mana cast; an {X} announcement's `max` is the most mana the seat
 could make (`mana_available`), not the engine's unbounded value.
 
+Text is flattened for prompts (`Fmt.stripHtml`: tags dropped, `<br>` to
+": ", the `[58c]` object refs removed) but not for `rules` lists
+(`Fmt.rules`, 2026-09-18): the engine writes rules as markup for its own
+client, and that markup is the printed card's — `<i>Channel</i> &mdash;`
+is an ability word, a trailing `<i>(…)</i>` is reminder text, `<br>` and
+`&bull;` are a modal spell's lines. Stripping it lost the italics and
+left `&mdash;` half-decoded; passing it through keeps the information
+once. The web client renders exactly that vocabulary (`RulesText`: `<i>`,
+`<b>`, `<br>`, the entities the engine uses) and shows anything else as
+literal text; the pilots' prompts carry it verbatim. One-line labels
+built from rules (`text`, `ability_text`) stay flattened.
+
 Batch combat answers (`attackers=p1,p2`, `blockers=p5:p1`) are played out
 against the engine's own re-asks — one id per loop, the attacker on the
 engine's target question, then the confirm — and abandoned with a message
