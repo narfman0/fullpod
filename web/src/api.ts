@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, MyReview, PersonGames, Precon, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -42,7 +42,7 @@ export async function saveDeck(payload: DeckSave): Promise<Deck> {
   return post("/api/decks", payload);
 }
 
-export async function parseDeckText(text: string): Promise<{ mainboard: DeckCard[]; commanders: string[]; unknown: string[] }> {
+export async function parseDeckText(text: string): Promise<ParsedDeck> {
   return post("/api/decks/parse", { text });
 }
 

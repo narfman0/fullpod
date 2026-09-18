@@ -167,8 +167,17 @@ version so stored estimates recompute.
   default art, "Default art" clears. A pasted `(SET) NUM` gets its art the
   same way (`routes/decks._fill_printing_images`, one query; a printing the
   index doesn't carry — non-English, Arena-only — keeps the default). `DeckCard` carries optional
-  `set_code` / `collector_number` / `image` / `image_small`. In play your
-  cards use your chosen art (`useCardReader` reads the seat deck's images).
+  `set_code` / `collector_number` / `image` / `image_small`. **A commander
+  is a `DeckCard` too** (count 1; `Deck.commanders`, since 2026-09-18 —
+  before that a list of names, so a commander had no art picker and a
+  precon's `SB: 1 [SET:NUM]` commander lost its printing on clone): the
+  commander tile and line carry the same badge and "Choose art" as any
+  card, the text editor writes `1 Name (SET) NUM` for it, and the `.dck`
+  `SB:` line uses the chosen printing. Records and `POST /api/decks`
+  bodies with bare names still load (`DeckCard.from_dict` upgrades on
+  read); `DeckSummary.commanders` (lobby rows) stays names. In play your
+  cards use your chosen art (`useCardReader` reads the seat deck's images,
+  commander included).
   The board's image lookup takes the card's owner — the controller's name,
   or the board's `owner` field for a stolen permanent — and the chosen
   printing applies only to your own cards: an opponent's copy of a card

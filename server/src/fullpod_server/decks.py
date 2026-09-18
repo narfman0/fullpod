@@ -55,10 +55,14 @@ class DeckCard:
         return out
 
     @staticmethod
-    def from_dict(c: dict) -> DeckCard:
+    def from_dict(c: dict | str) -> DeckCard:
+        # A bare name is a commander from before commanders carried a
+        # printing (stored decks upgrade on read; `Deck.from_dict`).
+        if isinstance(c, str):
+            return DeckCard(c, 1)
         return DeckCard(
             c["name"],
-            int(c["count"]),
+            int(c.get("count", 1)),
             set_code=(c.get("set_code") or None) and str(c["set_code"]).upper(),
             collector_number=(c.get("collector_number") or None) and str(c["collector_number"]),
             image=c.get("image") or None,
@@ -70,7 +74,10 @@ class DeckCard:
 class Deck:
     name: str
     mainboard: list[DeckCard] = field(default_factory=list)
-    commanders: list[str] = field(default_factory=list)
+    # One DeckCard per commander (count 1) so a commander can carry a chosen
+    # printing like any mainboard line; `commander_names` for the callers
+    # that only want the names (lobby rows, mats, validation).
+    commanders: list[DeckCard] = field(default_factory=list)
     deck_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     user_id: str | None = None  # owner account; None = the implicit owner (legacy decks)
     # This deck's token-art overrides, by signature (`token_art.signature`):
@@ -79,6 +86,10 @@ class Deck:
     # player's own standing default (`auth.UserStore.set_token_art`).
     token_art: dict[str, dict] = field(default_factory=dict)
 
+    @property
+    def commander_names(self) -> list[str]:
+        return [c.name for c in self.commanders]
+
     def card_count(self) -> int:
         return sum(c.count for c in self.mainboard) + len(self.commanders)
 
@@ -86,7 +97,7 @@ class Deck:
         return {
             "deck_id": self.deck_id,
             "name": self.name,
-            "commanders": self.commanders,
+            "commanders": [c.to_dict() for c in self.commanders],
             "mainboard": [c.to_dict() for c in self.mainboard],
             "card_count": self.card_count(),
             "user_id": self.user_id,
@@ -98,7 +109,7 @@ class Deck:
         return Deck(
             name=data["name"],
             deck_id=data.get("deck_id", uuid.uuid4().hex[:12]),
-            commanders=list(data.get("commanders", [])),
+            commanders=[DeckCard.from_dict(c) for c in data.get("commanders", [])],
             mainboard=[DeckCard.from_dict(c) for c in data.get("mainboard", [])],
             user_id=data.get("user_id"),
             token_art=dict(data.get("token_art") or {}),
@@ -134,7 +145,7 @@ def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
             blocks[-1].append(line)
     blocks = [b for b in blocks if b]
 
-    commanders: list[str] = []
+    commanders: list[DeckCard] = []
     mainboard: list[DeckCard] = []
 
     def add_line(line: str, into_commanders: bool) -> None:
@@ -145,10 +156,14 @@ def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
         count = int(m.group("count"))
         set_code = (m.group("set") or m.group("xset") or "").upper() or None
         num = (m.group("num") or m.group("xnum") or "") or None
+        card = DeckCard(card_name, count, set_code=set_code, collector_number=num if set_code else None)
         if m.group("sb") or into_commanders:
-            commanders.extend([card_name] * count)
+            # One commander per line, whatever the count says ("2 Derevi" is a
+            # typo, not two commanders); partners are two lines.
+            card.count = 1
+            commanders.append(card)
         else:
-            mainboard.append(DeckCard(card_name, count, set_code=set_code, collector_number=num if set_code else None))
+            mainboard.append(card)
 
     # An explicit "Commander" block (marked) wins; otherwise a short trailing
     # block after the big mainboard block is treated as the commander(s).
@@ -207,7 +222,7 @@ def validate(deck: Deck, index: CardIndex) -> dict:
     from fullpod_server.xmage_cards import implemented_cards, is_implemented
 
     engine = implemented_cards()
-    for cmd in deck.commanders:
+    for cmd in deck.commander_names:
         card = index.get(cmd)
         if card is None:
             unresolved.append(cmd)
@@ -231,7 +246,7 @@ def validate(deck: Deck, index: CardIndex) -> dict:
             off_identity.append(dc.name)
         if card.get("commander_legal") == "banned":
             banned.append(dc.name)
-        if dc.count > _copies_allowed(card) or dc.name in deck.commanders:
+        if dc.count > _copies_allowed(card) or dc.name in deck.commander_names:
             duplicates.append(dc.name)
         if not is_implemented(card["name"], engine):
             unsupported.append(dc.name)
@@ -239,7 +254,7 @@ def validate(deck: Deck, index: CardIndex) -> dict:
 
     warnings: list[str] = []
     total = deck.card_count()
-    entries = [(dc.count, dc.name) for dc in deck.mainboard] + [(1, c) for c in deck.commanders]
+    entries = [(dc.count, dc.name) for dc in deck.mainboard] + [(1, c) for c in deck.commander_names]
     bracket = estimate_bracket(entries, index.get)
     if deck.commanders and total != 100:
         warnings.append(f"Commander decks are 100 cards; this has {total}.")
@@ -279,26 +294,19 @@ def commander_error(deck: Deck) -> str | None:
     return None
 
 
-def canonical_name(name: str, index: CardIndex) -> str:
-    """The name the engine knows, for a name a user may have typed under a
-    flavor name ("Widow-Making Infiltrator" -> "Dauthi Voidwalker"). Unknown
-    names come back unchanged — `validate` reports those."""
-    card = index.get(name)
-    return (card or {}).get("name") or name
-
-
 def canonicalize(deck: Deck, index: CardIndex) -> Deck:
-    """Rewrite flavor names in place to the names XMage has, adopting the
-    printing the flavor name belongs to when the deck didn't choose one (so the
-    board shows the art that was pasted, not the card's default printing)."""
-    for dc in deck.mainboard:
+    """Rewrite flavor names in place to the names XMage has ("Widow-Making
+    Infiltrator" -> "Dauthi Voidwalker"), adopting the printing the flavor
+    name belongs to when the deck didn't choose one (so the board shows the
+    art that was pasted, not the card's default printing). Commanders too.
+    Unknown names stay as typed — `validate` reports those."""
+    for dc in [*deck.mainboard, *deck.commanders]:
         card = index.get(dc.name)
         if not card or not card.get("flavor_name"):
             continue
         dc.name = card["name"]
         if not dc.set_code:
             dc.set_code, dc.collector_number = card["set_code"], card["collector_number"]
-    deck.commanders = [canonical_name(c, index) for c in deck.commanders]
     return deck
 
 
@@ -328,7 +336,7 @@ def to_dck(deck: Deck, index: CardIndex) -> str:
     for dc in deck.mainboard:
         lines.append(dck_line(dc.name, dc.count, chosen=dc))
     for cmd in deck.commanders:
-        lines.append(dck_line(cmd, 1, prefix="SB: "))
+        lines.append(dck_line(cmd.name, 1, prefix="SB: ", chosen=cmd))
     return "\n".join(lines) + "\n"
 
 
@@ -360,7 +368,9 @@ class DeckStore:
                 "deck_id": data["deck_id"],
                 "name": data["name"],
                 "card_count": data.get("card_count", 0),
-                "commanders": data.get("commanders", []),
+                # Names only, whichever shape the record has (bare names
+                # until commanders carried a printing).
+                "commanders": [c if isinstance(c, str) else c["name"] for c in data.get("commanders", [])],
             }
             if index is not None:
                 stamp = float(data.get("updated") or 0)

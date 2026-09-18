@@ -374,7 +374,9 @@ def assemble(
 
 
 def entries_to_deck(name: str, commander: str, entries: list[tuple[int, str]]) -> Deck:
-    return Deck(name=name, commanders=[commander], mainboard=[DeckCard(n, c) for c, n in entries if n != commander])
+    return Deck(
+        name=name, commanders=[DeckCard(commander, 1)], mainboard=[DeckCard(n, c) for c, n in entries if n != commander]
+    )
 
 
 class AIDeckStore:

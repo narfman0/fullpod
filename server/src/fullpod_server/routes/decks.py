@@ -30,13 +30,12 @@ def _fill_printing_images(deck: Deck, cards: CardIndex) -> None:
     index's printings, in one query. A printing the index doesn't carry (a
     non-English or digital-only one pasted from Moxfield) keeps the card's
     default art."""
-    missing = [
-        (c.set_code, c.collector_number) for c in deck.mainboard if c.set_code and c.collector_number and not c.image
-    ]
+    lines = [*deck.mainboard, *deck.commanders]
+    missing = [(c.set_code, c.collector_number) for c in lines if c.set_code and c.collector_number and not c.image]
     if not missing:
         return
     images = cards.printing_images(missing)
-    for c in deck.mainboard:
+    for c in lines:
         hit = images.get(((c.set_code or "").upper(), c.collector_number or ""))
         if hit and not c.image:
             c.image, c.image_small = hit
@@ -61,10 +60,12 @@ async def parse_deck_text(body: DeckParse, ident: Ident, svc: Svc) -> S.ParsedDe
     deck = parse_decklist(body.text, name="edit")
     await asyncio.to_thread(canonicalize, deck, svc.cards)
     await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
-    unknown = [dc.name for dc in deck.mainboard if svc.cards.get(dc.name) is None] + [
-        c for c in deck.commanders if svc.cards.get(c) is None
-    ]
-    return {"mainboard": [c.to_dict() for c in deck.mainboard], "commanders": deck.commanders, "unknown": unknown}
+    unknown = [dc.name for dc in [*deck.mainboard, *deck.commanders] if svc.cards.get(dc.name) is None]
+    return {
+        "mainboard": [c.to_dict() for c in deck.mainboard],
+        "commanders": [c.to_dict() for c in deck.commanders],
+        "unknown": unknown,
+    }
 
 
 @router.post("/decks")
@@ -91,7 +92,7 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
     else:
         deck = Deck(
             name=body.name or "Untitled",
-            commanders=list(body.commanders),
+            commanders=[DeckCard.from_dict(c if isinstance(c, str) else c.model_dump()) for c in body.commanders],
             mainboard=[DeckCard.from_dict(c.model_dump()) for c in body.mainboard],
             deck_id=body.deck_id or Deck(name="x").deck_id,
         )

@@ -179,7 +179,8 @@ class DeckParse(Body):
 
 
 class DeckCardIn(Body):
-    """A mainboard line from the builder; the chosen printing rides along."""
+    """A deck line from the builder (mainboard or commander); the chosen
+    printing rides along."""
 
     name: str
     count: int = 1
@@ -199,7 +200,8 @@ class DeckSave(Body):
     name: str | None = None
     paste: str | None = None
     precon_id: str | None = None
-    commanders: list[str] = Field(default_factory=list)
+    # A bare name still works (clients from before commanders carried a printing).
+    commanders: list[DeckCardIn | str] = Field(default_factory=list)
     mainboard: list[DeckCardIn] = Field(default_factory=list)
 
 

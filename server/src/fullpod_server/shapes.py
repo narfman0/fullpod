@@ -208,11 +208,12 @@ class Decks(TypedDict):
 
 
 class Deck(TypedDict):
-    """`decks.Deck.to_dict` plus its validation."""
+    """`decks.Deck.to_dict` plus its validation. A commander is a `DeckCard`
+    (count 1) so it carries a chosen printing like a mainboard line."""
 
     deck_id: str
     name: str
-    commanders: list[str]
+    commanders: list[DeckCard]
     mainboard: list[DeckCard]
     card_count: int
     user_id: str | None
@@ -222,7 +223,7 @@ class Deck(TypedDict):
 
 class ParsedDeck(TypedDict):
     mainboard: list[DeckCard]
-    commanders: list[str]
+    commanders: list[DeckCard]
     unknown: list[str]
 
 
