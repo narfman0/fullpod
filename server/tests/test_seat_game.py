@@ -168,18 +168,19 @@ def _priority(step: str, active: str, seq: int, **extra) -> dict:
 
 
 async def test_pass_until_my_turn_passes_their_stops_as_logged_passes_then_asks_again(tmp_path):
-    """Hold from the opponent's end step (a stack item they cast, not worth
-    a response): their next Declare Attackers and End Turn stops — the ones
-    smart stops would ask at — are passed for the player, each on the log,
-    and the hold ends at the first window of the player's own turn, which
-    is asked as usual. A new stack item mid-hold is a real decision."""
+    """Hold from the opponent's main phase (a spell they cast, not worth a
+    response): their next spell, their Declare Attackers and End Turn stops
+    — every window smart stops would ask at — are passed for the player,
+    each on the log, and the hold ends at the first window of the player's
+    own turn, which is asked as usual."""
     ok = {"ok": True, "success": True}
-    their_eot = _priority("End Turn", "AI1-1", 1, stack=[{"id": "s1", "name": "Sign in Blood"}])
-    their_attack = _priority("Declare Attackers", "AI1-1", 2)  # a stop, empty stack: held through
-    their_eot2 = _priority("End Turn", "AI1-1", 3)  # a stop: held through
-    my_main = _priority("Precombat Main", "You-1", 4)  # my turn: asked
+    their_main = _priority("Precombat Main", "AI1-1", 1, stack=[{"id": "s1", "name": "Sign in Blood"}])
+    their_cast = _priority("Precombat Main", "AI1-1", 2, stack=[{"id": "s2", "name": "Cultivate"}])  # held through
+    their_attack = _priority("Declare Attackers", "AI1-1", 3)  # a stop, empty stack: held through
+    their_eot = _priority("End Turn", "AI1-1", 4)  # a stop: held through
+    my_main = _priority("Precombat Main", "You-1", 5)  # my turn: asked
     over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
-    client = FakeClient([their_eot, ok, their_attack, ok, their_eot2, ok, my_main, ok, over])
+    client = FakeClient([their_main, ok, their_cast, ok, their_attack, ok, their_eot, ok, my_main, ok, over])
     game, _ = _game(tmp_path, client)
     h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
     game.human_seats = [h]
@@ -196,25 +197,25 @@ async def test_pass_until_my_turn_passes_their_stops_as_logged_passes_then_asks_
 
     result, _ = await asyncio.gather(human_loop(game, h), play())
     assert result["game_over"]
-    assert [c for c, _ in client.calls] == ["next_decision", "choose_action"] * 4 + ["next_decision"]
+    assert [c for c, _ in client.calls] == ["next_decision", "choose_action"] * 5 + ["next_decision"]
     assert all(args.get("choice") == "no" for c, args in client.calls if c == "choose_action")
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     requested = [e for e in events if e["type"] == "decision.requested"]
-    assert [e["data"]["context"] for e in requested] == [their_eot["context"], my_main["context"]]
+    assert [e["data"]["context"] for e in requested] == [their_main["context"], my_main["context"]]
     taken = [e["data"]["label"] for e in events if e["type"] == "decision.taken"]
-    # The menu choice, the two held windows, then the ordinary pass: never silent.
-    assert taken == ["Pass — holding for your turn"] * 3 + ["Pass / decline"]
+    # The menu choice, the three held windows, then the ordinary pass: never silent.
+    assert taken == ["Pass — holding for your turn"] * 4 + ["Pass / decline"]
     assert "You" not in game.pass_until_by_seat
 
 
 async def test_pass_until_ends_at_a_real_decision(tmp_path):
-    """Something new on the stack mid-hold (the opponent responded) is asked,
-    not passed, and the hold is gone afterwards."""
+    """A question that isn't plain priority mid-hold (here: blocks, the
+    opponent attacked) is asked, not passed, and the hold is gone afterwards."""
     ok = {"ok": True, "success": True}
     armed = _priority("End Turn", "AI1-1", 1)
-    grown = _priority("Upkeep", "AI1-1", 2, stack=[{"id": "s9", "name": "Counterspell"}])
+    blocks = {**_priority("Declare Blockers", "AI1-1", 2), "combat_phase": "declare_blockers"}
     over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
-    client = FakeClient([armed, ok, grown, ok, over])
+    client = FakeClient([armed, ok, blocks, ok, over])
     game, _ = _game(tmp_path, client)
     h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
     game.human_seats = [h]
@@ -233,7 +234,7 @@ async def test_pass_until_ends_at_a_real_decision(tmp_path):
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     assert [e["data"]["context"] for e in events if e["type"] == "decision.requested"] == [
         armed["context"],
-        grown["context"],
+        blocks["context"],
     ]
     assert "You" not in game.pass_until_by_seat
 

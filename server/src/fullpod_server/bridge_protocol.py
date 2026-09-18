@@ -287,8 +287,11 @@ def is_empty_priority_window(result: dict) -> bool:
 
 # "Pass until…" (docs/board-ui.md "Hold Pass"): a hold the player arms from
 # the held Pass button, overriding the seat's fixed stops until a chosen
-# window. Only ever plain priority with a stack no bigger than when armed —
-# the same "never eat a real decision" rule Pass-all follows client-side.
+# window. Only ever plain priority — never a target, mana, blocks or a
+# question, the "never eat a real decision" rule Pass-all follows
+# client-side. Whether the opponents' new spells count is the hold's own
+# business: a turn-shaped hold passes them (that is what it is for), a
+# stack-shaped one stops when the stack it was armed against grows.
 PASS_UNTIL_REASON = {
     "my_turn": "holding for your turn",
     "prev_end_step": "holding for the previous seat's end step",
@@ -315,7 +318,8 @@ class PassUntil:
     """An armed hold: the windows seat_loop answers "no" through on the
     player's behalf, and the one it stops at. `stop_active` is the engine
     username the stop is keyed to (yours for my_turn, the previous seat's for
-    prev_end_step); `armed_stack` is the stack seen when armed."""
+    prev_end_step); `armed_stack` is the stack seen when armed, which only
+    stack_resolves holds itself to."""
 
     label: str
     kind: str  # one of PASS_UNTIL_KINDS
@@ -332,9 +336,15 @@ class PassUntil:
         return ctx["step"] == "End Turn" if self.kind == "prev_end_step" else True
 
     def covers(self, result: dict) -> bool:
-        """Still safe to pass in the player's stead: plain priority, and nothing
-        on the stack that wasn't there when the hold was armed."""
-        return decision_kind(result) == "priority" and _stack_keys(result) <= self.armed_stack
+        """Still safe to pass in the player's stead: plain priority. A hold
+        until a turn or step passes whatever the opponents cast on the way
+        — on their turn that is nearly every window there is, so stopping at
+        each new spell made "Pass until my turn" one pass long. A hold until
+        the stack resolves is about that stack: a response or a new trigger
+        joining it is a different question, asked."""
+        if decision_kind(result) != "priority":
+            return False
+        return self.kind != "stack_resolves" or _stack_keys(result) <= self.armed_stack
 
 
 def make_pass_until(kind: str, result: dict, human_user: str, prev_user: str | None) -> PassUntil | None:
