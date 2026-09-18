@@ -65,6 +65,17 @@ export interface RevealedPile {
   cards: BoardCard[];
 }
 
+/** A command-zone object other than a commander: a planeswalker's emblem, a
+ *  dungeon (venture), a plane — a rule of the game with no card on the board
+ *  to read it from (engine ≥ pin/2026-09-18m). */
+export interface CommandObject {
+  kind: "emblem" | "dungeon" | "plane" | string;
+  id?: string;
+  name: string;
+  rules?: string[];
+  hints?: { text: string; kind?: string }[];
+}
+
 export interface BoardPlayer {
   name: string;
   life: number;
@@ -78,6 +89,8 @@ export interface BoardPlayer {
   exile?: BoardCard[];
   /** The command zone: each commander as a card (engine ≥ pin/2026-09-17b), or a bare name in older records. */
   commanders?: (string | CommanderCard)[];
+  /** The command zone's emblems, dungeons and planes. */
+  command_zone?: CommandObject[];
   /** Player-level counters: experience, poison, energy (engine: player.getCounters). */
   counters?: Record<string, number>;
   /** Floating mana by symbol (W U B R G C), present only while non-empty. */

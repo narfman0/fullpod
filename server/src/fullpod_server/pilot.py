@@ -143,6 +143,10 @@ def render_situation(result: dict, label_of: dict[str, str] | None = None) -> st
             head += "; " + ", ".join(str(d) for d in p["designations"])
         if p.get("out"):
             head += "; OUT of the game"
+        for o in p.get("command_zone") or []:
+            if isinstance(o, dict):
+                rules = " ".join(str(r) for r in (o.get("rules") or []))
+                head += f"; {o.get('kind')} {o.get('name')}" + (f" ({rules[:160]})" if rules else "")
         top = p.get("top_card")
         if isinstance(top, dict) and top.get("name"):
             head += f"; top of library revealed: {top['name']}" + (f" [{top['id']}]" if top.get("id") else "")

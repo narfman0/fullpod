@@ -5,7 +5,7 @@ import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
 import { ManaText } from "./ManaText";
 import { artCrop, matVars } from "./mats";
 import { type TapSetting, useSettings } from "./settings";
-import type { BoardCard, BoardPlayer, CommanderCard, GameEvent, MatChoice } from "./types";
+import type { BoardCard, BoardPlayer, CommandObject, CommanderCard, GameEvent, MatChoice } from "./types";
 import { isHover, type PeekProps, withPeek } from "./CardPeek";
 import { useLongPress } from "./useLongPress";
 
@@ -705,13 +705,42 @@ function CommandSlot({
 
 function CommandZone({ p, images, marks, handlers }: { p: BoardPlayer; images: ImageLookup; marks: CardMarks; handlers: Handlers }) {
   const cmds = commanderCards(p);
-  if (!cmds.length) return null;
+  const objects = p.command_zone ?? [];
+  if (!cmds.length && !objects.length) return null;
   return (
     <>
       {cmds.map((c) => (
         <CommandSlot key={c.id ?? c.name} card={c} owner={p.name} images={images} marks={marks} handlers={handlers} />
       ))}
+      {objects.map((o) => (
+        <EmblemSlot key={o.id ?? o.name} object={o} marks={marks} handlers={handlers} />
+      ))}
     </>
+  );
+}
+
+/** An emblem, dungeon or plane in the command zone: no printed card, so a
+ *  text tile (docs/board-ui.md "Emblems and dungeons"); hold or right-click
+ *  reads its rules in the sheet, a tap plays it when the engine offers an
+ *  ability of its own (Chandra's emblem). */
+function EmblemSlot({ object, marks, handlers }: { object: CommandObject; marks: CardMarks; handlers: Handlers }) {
+  const id = object.id ?? "";
+  const card: BoardCard = { id: object.id, name: object.name, rules: object.rules, hints: object.hints };
+  const actionable = !!id && marks.actionable.has(id);
+  const press = withPeek(useLongPress(actionable ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card)), handlers.peek?.(card));
+  const room = object.hints?.find((h) => h.kind === "room_current")?.text;
+  return (
+    <div
+      className={`cmd-slot cmd-object ${actionable ? "actionable" : ""} ${marks.highlight.has(id) ? "highlight" : ""}`}
+      data-zone="command"
+      data-id={id}
+      title={`${object.name}${room ? ` — ${room}` : ""}`}
+      {...press}
+      style={{ touchAction: "pan-x pan-y" }}
+    >
+      <span className="cmd-object-name">{object.name}</span>
+      <span className="cmd-label">{object.kind === "dungeon" ? "DUNGEON" : object.kind === "plane" ? "PLANE" : "EMBLEM"}</span>
+    </div>
   );
 }
 
@@ -994,7 +1023,7 @@ function FocusBoard({
         <button className="link" onClick={onBack}>← Table</button>
         <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused taken={taken} />
       </div>
-      {commanderCards(p).length > 0 && (
+      {(commanderCards(p).length > 0 || (p.command_zone?.length ?? 0) > 0) && (
         <>
           <div className="zone-label">Command zone</div>
           <div className="zone-strip focus-cmd">

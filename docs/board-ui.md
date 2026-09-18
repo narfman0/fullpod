@@ -1056,6 +1056,29 @@ the `★ Name` line in the seat header and the engine sent names.
   happens, and the board then shows `zone: battlefield`, `cast_count: 1`,
   `tax: 2` under the same id.
 
+## Emblems and dungeons (2026-09-18)
+
+`PlayerView.commandList` holds every command-zone object and the seat
+rendered commanders only (`docs/engine-ui-surface.md`). A planeswalker's
+emblem is a permanent rule of the game with no card on the board to
+read it from — the log said it once; a dungeon's current room is
+something the person had to remember; an emblem with an activated
+ability was a playable no view could find.
+
+`pin/2026-09-18m`: `command_zone: [{kind, id, name, rules, hints}]` on
+every player (`emblem`, `dungeon`, `plane`), after `commanders`; the
+seat's `findCardView` knows them, so an emblem's ability is an
+`activate` with a ref. `EmblemSlot` draws each as a text tile in the
+command-zone strip beside the commander slots (there is no printed
+card), labelled EMBLEM / DUNGEON / PLANE; hold or right-click reads the
+rules in the sheet, a tap plays it when it glows. A dungeon's current
+room comes as a `room_current` hint and is the tile's title. The
+command-zone slots — commanders in the zone, and these — are on-board
+controls now (`useDecision`'s visible ids), so a commander cast is a tap
+on its slot rather than a button; a public library top has no slot yet
+and stays a button. The pilots get "emblem Ajani's emblem (Creatures
+you control get +2/+2.)" on the player's head line.
+
 ## Compact seat tiles (2026-09-17)
 
 At 390 px with three opponents a ring tile is ~118 px wide (102 inside).
