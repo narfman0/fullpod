@@ -32,6 +32,12 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
     }
     case "seat.out":
       return `${label(e.seat)} is out of the game`;
+    case "undo.requested":
+      return `${label(e.seat)} asks the table to undo to ${String(e.data.where ?? "")}…`;
+    case "undo.allowed":
+      return `The table allows ${label(e.seat)}'s undo`;
+    case "undo.denied":
+      return `Undo denied by ${(e.data.denied_by as string[] | undefined)?.join(", ") ?? "the table"}`;
     case "game.finished":
       return `Game over: ${String(e.data.result ?? "")}`;
     case "error":
@@ -64,7 +70,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // Table focus: null = the whole ring; {player} = that board up close.
   const [focus, setFocus] = useState<Focus>(null);
 
-  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames } =
+  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, askingUndo, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
   const matFor = useMemo(() => matLookup(mats, showMats), [mats, showMats]);
   const {
@@ -387,7 +393,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} board={board} />}
         {!pending && !status && !finished && (
           <div className="waiting-bar muted">
-            {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
+            {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : askingUndo ? "Asking the table to allow the undo…" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
             {idleSeats.map((s) => (
               <span key={s} className="idle-seat">
                 {" "}· {seatLabel(s)} is taking a while
