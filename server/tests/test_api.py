@@ -324,7 +324,10 @@ def test_clone_a_precon_into_your_decks(client):
     assert r.status_code == 200
     body = r.json()
     assert body["name"] == "My Chaos" and body["card_count"] == 100
-    assert body["commanders"] == ["Kardur, Doomscourge"]
+    # The precon's own commander printing comes along (the SB: line's [SET:NUM]).
+    assert [(c["name"], c["set_code"], c["collector_number"]) for c in body["commanders"]] == [
+        ("Kardur, Doomscourge", "SCD", "5")
+    ]
     assert any(d["deck_id"] == body["deck_id"] for d in client.get("/api/decks").json()["decks"])
     assert client.post("/api/decks", json={"precon_id": "no-such-precon"}).status_code == 404
 
@@ -459,7 +462,7 @@ def test_parse_deck_text_round_trip(client):
         ("Nope Card", 1),
     ]
     assert r["mainboard"][0]["set_code"] == "CMM" and r["mainboard"][0]["collector_number"] == "391"
-    assert r["commanders"] == ["Sol Ring"] and r["unknown"] == ["Nope Card"]
+    assert [c["name"] for c in r["commanders"]] == ["Sol Ring"] and r["unknown"] == ["Nope Card"]
 
 
 def test_game_start_waits_for_a_warming_engine(tmp_path, monkeypatch):

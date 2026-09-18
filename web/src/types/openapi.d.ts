@@ -1980,13 +1980,14 @@ export interface components {
         };
         /**
          * Deck
-         * @description `decks.Deck.to_dict` plus its validation.
+         * @description `decks.Deck.to_dict` plus its validation. A commander is a `DeckCard`
+         *     (count 1) so it carries a chosen printing like a mainboard line.
          */
         Deck: {
             /** Card Count */
             card_count: number;
             /** Commanders */
-            commanders: string[];
+            commanders: components["schemas"]["DeckCard"][];
             /** Deck Id */
             deck_id: string;
             /** Mainboard */
@@ -2021,7 +2022,8 @@ export interface components {
         };
         /**
          * DeckCardIn
-         * @description A mainboard line from the builder; the chosen printing rides along.
+         * @description A deck line from the builder (mainboard or commander); the chosen
+         *     printing rides along.
          */
         DeckCardIn: {
             /** Collector Number */
@@ -2057,7 +2059,7 @@ export interface components {
          */
         DeckSave: {
             /** Commanders */
-            commanders?: string[];
+            commanders?: (components["schemas"]["DeckCardIn"] | string)[];
             /** Deck Id */
             deck_id?: string | null;
             /** Mainboard */
@@ -2842,7 +2844,7 @@ export interface components {
         /** ParsedDeck */
         ParsedDeck: {
             /** Commanders */
-            commanders: string[];
+            commanders: components["schemas"]["DeckCard"][];
             /** Mainboard */
             mainboard: components["schemas"]["DeckCard"][];
             /** Unknown */

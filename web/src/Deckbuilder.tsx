@@ -4,6 +4,13 @@ import { CardImage } from "./CardImage";
 import { ManaText } from "./ManaText";
 import type { BracketEstimate, Card, Deck, DeckCard, Printing } from "./types";
 
+/** A chosen printing carried over from a previous line of the same name (a bulk
+ *  edit that didn't re-specify one, a legendary promoted to commander). */
+function withArtFrom(d: DeckCard, prev: DeckCard | undefined): DeckCard {
+  if (d.set_code || !prev?.set_code) return d;
+  return { ...d, set_code: prev.set_code, collector_number: prev.collector_number, image: prev.image, image_small: prev.image_small };
+}
+
 const PIP: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -49,7 +56,8 @@ export function Deckbuilder({
 }) {
   const [name, setName] = useState("New deck");
   const [main, setMain] = useState<DeckCard[]>([]);
-  const [commanders, setCommanders] = useState<string[]>([]);
+  // Commanders are deck lines too (count 1), so a commander carries a chosen printing.
+  const [commanders, setCommanders] = useState<DeckCard[]>([]);
   const [cardInfo, setCardInfo] = useState<Map<string, Card>>(new Map());
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Card[]>([]);
@@ -94,7 +102,7 @@ export function Deckbuilder({
       setWarnings(d.validation?.warnings ?? []);
       setUnsupported(new Set(d.validation?.unsupported ?? []));
       setUnknownNames(new Set(d.validation?.unresolved ?? []));
-      const names = [...d.mainboard.map((c) => c.name), ...d.commanders];
+      const names = [...d.mainboard, ...d.commanders].map((c) => c.name);
       setCardInfo(new Map(await infoByDeckName(names)));
     });
   }, [deckId]);
@@ -127,38 +135,45 @@ export function Deckbuilder({
       setPicking(null);
     }
   };
-  const choosePrinting = (nm: string, p: Printing | null) =>
-    setMain((prev) =>
+  // Applies to whichever list holds the name — a commander picks art like any line.
+  const choosePrinting = (nm: string, p: Printing | null) => {
+    const apply = (prev: DeckCard[]) =>
       prev.map((d) =>
         d.name === nm
           ? p
             ? { ...d, set_code: p.set, collector_number: p.collector_number, image: p.image, image_small: p.image_small }
             : { name: d.name, count: d.count }
           : d,
-      ),
-    );
+      );
+    setMain(apply);
+    setCommanders(apply);
+  };
 
   const changeCount = (nm: string, delta: number) =>
     setMain((prev) => prev.flatMap((d) => (d.name === nm ? (d.count + delta <= 0 ? [] : [{ ...d, count: d.count + delta }]) : [d])));
   const setCommander = (c: Card) => {
     learn(c);
-    setCommanders((prev) => (prev.includes(c.name) ? prev : [c.name]));
+    // A legendary already in the deck with chosen art keeps it as commander.
+    const line = withArtFrom({ name: c.name, count: 1 }, main.find((d) => d.name === c.name));
+    setCommanders((prev) => (prev.some((d) => d.name === c.name) ? prev : [line]));
   };
+  const unsetCommander = (nm: string) => setCommanders((p) => p.filter((c) => c.name !== nm));
 
   const lineText = (d: DeckCard) => `${d.count} ${d.name}${d.set_code && d.collector_number ? ` (${d.set_code}) ${d.collector_number}` : ""}`;
   const openBulk = () =>
-    setBulk({ text: [...main.map(lineText), ...(commanders.length ? ["", ...commanders.map((c) => `1 ${c}`)] : [])].join("\n"), busy: false, unknown: [] });
+    setBulk({ text: [...main.map(lineText), ...(commanders.length ? ["", ...commanders.map(lineText)] : [])].join("\n"), busy: false, unknown: [] });
   const applyBulk = async () => {
     if (!bulk) return;
     setBulk({ ...bulk, busy: true });
     try {
       const parsed = await parseDeckText(bulk.text);
       // Keep chosen art for lines the text didn't re-specify.
-      const prevByName = new Map(main.map((d) => [d.name, d]));
-      const merged = parsed.mainboard.map((d) => (d.set_code ? d : { ...d, ...(prevByName.get(d.name)?.set_code ? { set_code: prevByName.get(d.name)!.set_code, collector_number: prevByName.get(d.name)!.collector_number, image: prevByName.get(d.name)!.image, image_small: prevByName.get(d.name)!.image_small } : {}) }));
+      const prevByName = new Map([...main, ...commanders].map((d) => [d.name, d]));
+      const merged = parsed.mainboard.map((d) => withArtFrom(d, prevByName.get(d.name)));
+      const cmds = parsed.commanders.map((d) => withArtFrom(d, prevByName.get(d.name)));
       setMain(merged);
-      setCommanders(parsed.commanders);
-      const names = [...merged.map((c) => c.name), ...parsed.commanders].filter((n) => !cardInfo.has(n));
+      setCommanders(cmds);
+      const names = [...merged, ...cmds].map((c) => c.name).filter((n) => !cardInfo.has(n));
       const found = await infoByDeckName(names);
       setCardInfo((m) => {
         const next = new Map(m);
@@ -294,19 +309,27 @@ export function Deckbuilder({
               <h3>Commander</h3>
               {view === "cards" ? (
                 <div className="card-grid">
-                  {commanders.map((nm) => (
-                    <div key={nm} className="card-tile" role="button" tabIndex={0} onClick={() => setFocusCard(nm)} onKeyDown={(e) => e.key === "Enter" && setFocusCard(nm)}>
-                      <CardImage src={cardInfo.get(nm)?.image_small} name={nm} size="normal" />
+                  {commanders.map((dc) => (
+                    <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocusCard(dc.name)} onKeyDown={(e) => e.key === "Enter" && setFocusCard(dc.name)}>
+                      <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
                       <span className="tile-badge tile-cmd">★</span>
+                      {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
                     </div>
                   ))}
                 </div>
               ) : (
-                commanders.map((nm) => (
-                  <div key={nm} className="deck-line">
+                commanders.map((dc) => (
+                  <div key={dc.name} className="deck-line">
                     <span className="cmd-star">★</span>
-                    <span className="line-name">{nm}</span>
-                    <button className="x" onClick={() => setCommanders((p) => p.filter((c) => c !== nm))}>×</button>
+                    <span className="line-name">{dc.name}</span>
+                    <button
+                      className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
+                      title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
+                      onClick={() => openPrintings(dc.name)}
+                    >
+                      {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
+                    </button>
+                    <button className="x" onClick={() => unsetCommander(dc.name)}>×</button>
                   </div>
                 ))
               )}
@@ -350,9 +373,12 @@ export function Deckbuilder({
       </div>
 
       {focusCard && (() => {
-        const dc = main.find((d) => d.name === focusCard);
+        // The mainboard line (count, remove) and/or the commander line; either carries art.
+        const line = main.find((d) => d.name === focusCard);
+        const cmd = commanders.find((d) => d.name === focusCard);
+        const dc = line ?? cmd;
         const info = cardInfo.get(focusCard);
-        const isCmd = commanders.includes(focusCard);
+        const isCmd = !!cmd;
         return (
           <div className="sheet-backdrop" onClick={() => setFocusCard(null)}>
             <div className="sheet deck-card-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={focusCard}>
@@ -367,9 +393,13 @@ export function Deckbuilder({
                   <div className="muted sheet-type">{info?.type_line ?? ""}</div>
                   {dc && (
                     <div className="tile-actions">
-                      <button className="step" onClick={() => changeCount(dc.name, -1)}>−</button>
-                      <span className="line-count">{dc.count}</span>
-                      <button className="step" onClick={() => changeCount(dc.name, +1)}>+</button>
+                      {line && (
+                        <>
+                          <button className="step" onClick={() => changeCount(line.name, -1)}>−</button>
+                          <span className="line-count">{line.count}</span>
+                          <button className="step" onClick={() => changeCount(line.name, +1)}>+</button>
+                        </>
+                      )}
                       <button onClick={() => { setFocusCard(null); openPrintings(dc.name); }}>{dc.set_code ? `Art: ${dc.set_code} ${dc.collector_number}` : "Choose art"}</button>
                     </div>
                   )}
@@ -377,8 +407,8 @@ export function Deckbuilder({
                     {info?.type_line.includes("Legendary") && !isCmd && (
                       <button onClick={() => { setCommander(info); setFocusCard(null); }}>★ Make commander</button>
                     )}
-                    {isCmd && <button onClick={() => { setCommanders((p) => p.filter((c) => c !== focusCard)); setFocusCard(null); }}>Remove as commander</button>}
-                    {dc && <button className="x" onClick={() => { setMain((p) => p.filter((d) => d.name !== dc.name)); setFocusCard(null); }}>Remove from deck</button>}
+                    {isCmd && <button onClick={() => { unsetCommander(focusCard); setFocusCard(null); }}>Remove as commander</button>}
+                    {line && <button className="x" onClick={() => { setMain((p) => p.filter((d) => d.name !== line.name)); setFocusCard(null); }}>Remove from deck</button>}
                   </div>
                   <div className="sheet-rules">
                     {(info?.oracle_text ?? "").split("\n").filter(Boolean).map((line, i) => (

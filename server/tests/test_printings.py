@@ -17,7 +17,8 @@ def test_parse_keeps_moxfield_printing():
     assert by["Sol Ring"].set_code == "CMM" and by["Sol Ring"].collector_number == "391"
     assert by["Command Tower"].set_code == "LCC" and by["Command Tower"].collector_number == "275"
     assert by["Plains"].set_code is None
-    assert deck.commanders == ["Derevi, Empyrial Tactician"]
+    assert deck.commander_names == ["Derevi, Empyrial Tactician"]
+    assert (deck.commanders[0].set_code, deck.commanders[0].collector_number) == ("C13", "186")
 
 
 def test_deck_round_trip_and_dck_uses_chosen_printing():
@@ -27,7 +28,7 @@ def test_deck_round_trip_and_dck_uses_chosen_printing():
 
     deck = Deck(
         name="d",
-        commanders=["Derevi, Empyrial Tactician"],
+        commanders=[DeckCard("Derevi, Empyrial Tactician", 1)],
         mainboard=[
             DeckCard("Sol Ring", 1, set_code="CMM", collector_number="391", image="img-n", image_small="img-s"),
             DeckCard("Plains", 2),
@@ -51,6 +52,34 @@ def test_deck_round_trip_and_dck_uses_chosen_printing():
         and "2 [PLST:1] Plains" in dck
         and "SB: 1 [PLST:1] Derevi, Empyrial Tactician" in dck
     )
+
+
+def test_a_commander_carries_its_chosen_printing_like_any_line():
+    """A commander is a DeckCard (count 1): the picker's choice survives the
+    record and reaches the .dck's SB: line. Records from before commanders
+    carried a printing hold bare names and upgrade on read."""
+
+    class Index:
+        def get(self, name):
+            return {"set_code": "PLST", "collector_number": "1"}
+
+    deck = Deck(
+        name="d",
+        commanders=[DeckCard("Derevi, Empyrial Tactician", 1, set_code="C13", collector_number="186", image="i")],
+        mainboard=[DeckCard("Plains", 1)],
+    )
+    data = deck.to_dict()
+    assert data["commanders"] == [
+        {"name": "Derevi, Empyrial Tactician", "count": 1, "set_code": "C13", "collector_number": "186", "image": "i"}
+    ]
+    assert data["card_count"] == 2
+    back = Deck.from_dict(data)
+    assert back.commanders[0].image == "i"
+    assert "SB: 1 [C13:186] Derevi, Empyrial Tactician" in to_dck(back, Index())
+
+    old = Deck.from_dict({"name": "old", "commanders": ["Derevi, Empyrial Tactician"], "mainboard": []})
+    assert [c.to_dict() for c in old.commanders] == [{"name": "Derevi, Empyrial Tactician", "count": 1}]
+    assert old.commander_names == ["Derevi, Empyrial Tactician"]
 
 
 def _card(set_, num, released, img):

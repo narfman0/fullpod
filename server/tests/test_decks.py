@@ -106,7 +106,7 @@ def index(tmp_path):
 def test_parse_plain_with_trailing_commander():
     deck = parse_decklist("2 Sol Ring\n10 Island\n\n1 Derevi, Empyrial Tactician", name="D")
     assert deck.card_count() == 13
-    assert deck.commanders == ["Derevi, Empyrial Tactician"]
+    assert deck.commander_names == ["Derevi, Empyrial Tactician"]
     counts = {c.name: c.count for c in deck.mainboard}
     assert counts == {"Sol Ring": 2, "Island": 10}
 
@@ -122,19 +122,24 @@ def test_parse_ignores_proxy_and_considering_sections():
     deck = parse_decklist(text)
     names = {c.name for c in deck.mainboard}
     assert names == {"Sol Ring"}
-    assert deck.commanders == ["Derevi, Empyrial Tactician"]
+    assert deck.commander_names == ["Derevi, Empyrial Tactician"]
 
 
 def test_parse_sb_marked_commander_and_bracket_set():
     deck = parse_decklist("1 [C13:67] Wonder\n1 Sol Ring\nSB: 1 [C13:186] Derevi, Empyrial Tactician")
-    assert deck.commanders == ["Derevi, Empyrial Tactician"]
+    assert deck.commander_names == ["Derevi, Empyrial Tactician"]
+    assert (deck.commanders[0].set_code, deck.commanders[0].collector_number, deck.commanders[0].count) == (
+        "C13",
+        "186",
+        1,
+    )
     assert {c.name for c in deck.mainboard} == {"Wonder", "Sol Ring"}
 
 
 def test_validate_flags_unresolved_and_off_identity(index):
     deck = Deck(
         name="D",
-        commanders=["Derevi, Empyrial Tactician"],
+        commanders=[DeckCard("Derevi, Empyrial Tactician", 1)],
         mainboard=[DeckCard("Sol Ring", 1), DeckCard("Lightning Bolt", 1), DeckCard("Not A Card", 1)],
     )
     result = validate(deck, index)
@@ -147,7 +152,9 @@ def test_validate_flags_unresolved_and_off_identity(index):
 
 def test_validate_ok_for_mono_identity(index):
     deck = Deck(
-        name="D", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Sol Ring", 1), DeckCard("Island", 1)]
+        name="D",
+        commanders=[DeckCard("Derevi, Empyrial Tactician", 1)],
+        mainboard=[DeckCard("Sol Ring", 1), DeckCard("Island", 1)],
     )
     result = validate(deck, index)
     assert result["ok"]
@@ -155,7 +162,9 @@ def test_validate_ok_for_mono_identity(index):
 
 
 def test_to_dck_format(index):
-    deck = Deck(name="My Deck", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Sol Ring", 2)])
+    deck = Deck(
+        name="My Deck", commanders=[DeckCard("Derevi, Empyrial Tactician", 1)], mainboard=[DeckCard("Sol Ring", 2)]
+    )
     dck = to_dck(deck, index)
     assert dck.startswith("NAME:My Deck\n")
     # XMage requires the [SET:NUM] bracket form; synthetic cards have no printing
@@ -208,11 +217,12 @@ def test_flavor_name_validates_as_the_real_card(index, monkeypatch):
 def test_canonicalize_rewrites_flavor_names_and_adopts_their_printing(index):
     deck = Deck(
         name="D",
-        commanders=["Widow-Making Infiltrator"],
+        commanders=[DeckCard("Widow-Making Infiltrator", 1)],
         mainboard=[DeckCard("Widow-Making Infiltrator", 1), DeckCard("Sol Ring", 1)],
     )
     canonicalize(deck, index)
-    assert deck.commanders == ["Dauthi Voidwalker"]
+    assert deck.commander_names == ["Dauthi Voidwalker"]
+    assert (deck.commanders[0].set_code, deck.commanders[0].collector_number) == ("MAR", "63")
     assert deck.mainboard[0].name == "Dauthi Voidwalker"
     assert (deck.mainboard[0].set_code, deck.mainboard[0].collector_number) == ("MAR", "63")
     assert deck.mainboard[1].name == "Sol Ring" and deck.mainboard[1].set_code is None
@@ -233,7 +243,7 @@ def test_canonicalize_leaves_unknown_names_for_validate_to_report(index):
 
 
 def test_validate_warns_about_unknown_names(index):
-    deck = Deck(name="D", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Not A Card", 1)])
+    deck = Deck(name="D", commanders=[DeckCard("Derevi, Empyrial Tactician", 1)], mainboard=[DeckCard("Not A Card", 1)])
     assert any("Not A Card" in w for w in validate(deck, index)["warnings"])
 
 
@@ -307,6 +317,6 @@ def test_a_deck_with_no_commander_is_flagged(index):
     bare = Deck(name="D", mainboard=[DeckCard("Sol Ring", 1)], commanders=[])
     assert any("no commander" in w.lower() for w in validate(bare, index)["warnings"])
     assert commander_error(bare)
-    has = Deck(name="D", commanders=["Derevi, Empyrial Tactician"], mainboard=[DeckCard("Island", 1)])
+    has = Deck(name="D", commanders=[DeckCard("Derevi, Empyrial Tactician", 1)], mainboard=[DeckCard("Island", 1)])
     assert not any("no commander" in w.lower() for w in validate(has, index)["warnings"])
     assert commander_error(has) is None
