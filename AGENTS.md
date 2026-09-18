@@ -34,7 +34,15 @@ task in `todo/` (rules below). Nothing here restates what `docs/` records.
   code; a skill may describe *when* to run it, never compose the calls
   itself. Hand-rolled `curl` against `fullpod-dev` is for finding out
   what the tool should be; it never becomes the process. First instance:
-  `todo/report-queue-cli-and-skill.md`.
+  `client.py reports …` (`docs/app-health.md` "Working it").
+- **Nothing vendor-specific in the repo's agent setup** (owner decision,
+  2026-09-18): `AGENTS.md` is the instructions (`CLAUDE.md` is one line
+  importing it); skills live in `.agents/skills/<name>/SKILL.md` in the
+  open Agent Skills format (agentskills.io — `name` and `description`
+  frontmatter only, no client-specific fields); `.claude/skills` is a
+  symlink to `.agents/skills` because Claude Code does not scan the
+  shared path yet, and goes away when it does. "What's next?" is the
+  `next` skill: `head -1 todo/*.md` plus `reports list` on every box.
 
 ## Open work: the `todo/` directory
 

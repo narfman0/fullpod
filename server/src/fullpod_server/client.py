@@ -210,6 +210,29 @@ class FullPod:
     async def leave(self, game_id: str) -> None:
         await self._json("DELETE", f"/api/games/{game_id}")
 
+    # reports (the queue; docs/app-health.md)
+    async def reports(self, state: str = "new", limit: int = 50) -> list[dict]:
+        return (await self._json("GET", "/api/reports", params={"state": state, "limit": limit}))["reports"]
+
+    async def report(self, report_id: str) -> dict:
+        return await self._json("GET", f"/api/reports/{report_id}")
+
+    async def patch_report(
+        self,
+        report_id: str,
+        *,
+        state: str | None = None,
+        labels: list[str] | None = None,
+        external_ref: str | None = None,
+    ) -> dict:
+        body = {
+            k: v for k, v in {"state": state, "labels": labels, "external_ref": external_ref}.items() if v is not None
+        }
+        return await self._json("PATCH", f"/api/reports/{report_id}", json=body)
+
+    async def note_report(self, report_id: str, text: str) -> dict:
+        return await self._json("POST", f"/api/reports/{report_id}/notes", json={"text": text})
+
     # tables (pods)
     async def host_table(self, name: str = "Host", seats: int = 2, visibility: str | None = None) -> dict:
         body: dict = {"name": name, "seats": seats}
@@ -459,6 +482,87 @@ async def pod(
                 await g.__aexit__(None, None, None)
 
 
+# ---- reports: the queue as a CLI (docs/app-health.md "Working it") ----
+
+REPORT_STATES = ("new", "in_progress", "closed")
+TAKE_NOTE = "Taking this as: {title}. ({todo})"
+DONE_NOTE = "Done on main in {sha}: {what}. Reaches {host} with the next deploy."
+DONE_LABEL = "fixed-on-main"
+
+
+def todo_title(todo: str) -> str:
+    """The `#` one-liner that heads every `todo/` file (AGENTS.md)."""
+    with open(todo, encoding="utf-8") as f:
+        first = f.readline().strip()
+    return first.lstrip("#").strip()
+
+
+def take_note(todo: str) -> str:
+    return TAKE_NOTE.format(title=todo_title(todo), todo=todo)
+
+
+def done_note(sha: str, what: str, base_url: str) -> str:
+    host = base_url.split("//", 1)[-1].split("/", 1)[0]
+    return DONE_NOTE.format(sha=sha, what=what.rstrip("."), host=host)
+
+
+def deployed(status: dict, external_ref: str) -> bool:
+    """Is the fix the report points at (`reports done --sha`) on this box?"""
+    sha = str((status.get("version") or {}).get("sha") or "")
+    return bool(external_ref) and sha.startswith(external_ref)
+
+
+def report_row(r: dict) -> str:
+    note = (r.get("note") or "").strip().splitlines()[0][:100] if (r.get("note") or "").strip() else ""
+    return (
+        f"{r['id']}  {r['state']:11s} {r.get('category') or '-':8s} {r.get('reporter') or '-':12s} {json.dumps(note)}"
+    )
+
+
+async def reports_cmd(fp: FullPod, args: argparse.Namespace) -> int:
+    if args.verb == "list":
+        rows = await fp.reports(args.state)
+        for r in rows:
+            print(json.dumps(r, separators=(",", ":")) if args.json else report_row(r))
+        return 0
+    if args.verb == "show":
+        rec = await fp.report(args.id)
+        text = json.dumps(rec, indent=1)
+        if args.out:
+            with open(args.out, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+            print(args.out)
+        else:
+            print(text)
+        return 0
+    rec = await fp.report(args.id)
+    labels = set(rec.get("labels") or [])
+    if args.verb == "take":
+        labels |= {rec.get("category") or "", *args.label} - {""}
+        await fp.note_report(args.id, take_note(args.todo))
+        out = await fp.patch_report(args.id, state="in_progress", labels=sorted(labels))
+    elif args.verb == "done":
+        await fp.note_report(args.id, done_note(args.sha, args.what, fp.base_url))
+        out = await fp.patch_report(args.id, external_ref=args.sha, labels=sorted(labels | {DONE_LABEL}))
+    elif args.verb == "close":
+        ref = rec.get("external_ref") or ""
+        if ref and not args.verified and not deployed(await fp.status(), ref):
+            raise FullPodError(
+                f"refusing to close {args.id}: its fix ({ref}) is not on {fp.base_url} — wait for the deploy, "
+                "or --verified if the reporter confirmed"
+            )
+        if not ref and not args.what:
+            raise FullPodError(f"refusing to close {args.id}: nothing was done, so say why (--what)")
+        if args.what:
+            await fp.note_report(args.id, args.what)
+        out = await fp.patch_report(args.id, state="closed")
+    else:
+        out = await fp.note_report(args.id, args.text)
+    latest = out.get("latest_note") or {}
+    print(f"{out['id']}  {out['state']}  {latest.get('text', '')}")
+    return 0
+
+
 @contextlib.asynccontextmanager
 async def spawned_server(port: int | None = None):
     """A server subprocess on a free port for the length of the block (the
@@ -545,6 +649,31 @@ def main(argv: list[str] | None = None) -> int:
     ev = sub.add_parser("events", help="print a game's events")
     ev.add_argument("game")
     ev.add_argument("--since", type=int, default=0)
+    rp = sub.add_parser("reports", help="work the problem-report queue (docs/app-health.md)")
+    rps = rp.add_subparsers(dest="verb", required=True)
+    rl = rps.add_parser("list", help='the queue, oldest first: id  state  category  reporter  "note"')
+    rl.add_argument("--state", choices=REPORT_STATES, default="new")
+    rl.add_argument("--json", action="store_true", help="one JSON record per line instead")
+    rs = rps.add_parser("show", help="one report's full capture as JSON")
+    rs.add_argument("id")
+    rs.add_argument("--out", help="write it here and print the path (the events window is long)")
+    rt = rps.add_parser("take", help="in_progress, labelled with its category, noted with the todo's title")
+    rt.add_argument("id")
+    rt.add_argument("--todo", required=True, help="the todo/<slug>.md that is the diagnosis")
+    rt.add_argument("--label", action="append", default=[])
+    rd = rps.add_parser("done", help="record the fixing commit on main; the reporter reads the note")
+    rd.add_argument("id")
+    rd.add_argument("--sha", required=True)
+    rd.add_argument("--what", required=True, help="one sentence for the reporter")
+    rc = rps.add_parser(
+        "close", help="closed for ever — a recorded fix must be on the box (or --verified); no fix needs --what"
+    )
+    rc.add_argument("id")
+    rc.add_argument("--what", help="a last note for the reporter (required when nothing was done)")
+    rc.add_argument("--verified", action="store_true", help="the reporter confirmed it")
+    rn = rps.add_parser("note", help="a free note when the templates don't fit")
+    rn.add_argument("id")
+    rn.add_argument("text")
     args = p.parse_args(argv)
 
     cookie = args.cookie
@@ -610,6 +739,8 @@ def main(argv: list[str] | None = None) -> int:
             print("smoke: OK", file=sys.stderr)
             return 0
         async with FullPod(args.base, cookie=cookie, email=email, token=token) as fp:
+            if args.cmd == "reports":
+                return await reports_cmd(fp, args)
             if args.cmd == "events":
                 for e in await fp.events(args.game, args.since):
                     print(json.dumps(e, separators=(",", ":")))

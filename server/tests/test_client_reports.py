@@ -1,0 +1,91 @@
+"""`client.py reports …` — the queue as a CLI (docs/app-health.md "Working
+it"): the templates, the close refusal, list ordering. Against a real
+uvicorn like test_client.py; reports are ideas (no game) filed as the owner."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+from test_client import server  # noqa: F401 — the uvicorn fixture
+
+from fullpod_server import client as c
+from fullpod_server.auth import SESSION_COOKIE
+
+
+def file_idea(base: str, cookie: str, note: str) -> str:
+    r = httpx.post(f"{base}/api/reports", json={"note": note, "category": "idea"}, cookies={SESSION_COOKIE: cookie})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def run(base: str, cookie: str, capsys, *argv: str) -> tuple[int, str]:
+    rc = c.main(["--base", base, "--cookie", cookie, "reports", *argv])
+    return rc, capsys.readouterr().out
+
+
+def test_templates(tmp_path):
+    todo = tmp_path / "keep-did-nothing.md"
+    todo.write_text("# Keep on the mulligan does nothing\n\nbody\n", encoding="utf-8")
+    assert c.take_note(str(todo)) == f"Taking this as: Keep on the mulligan does nothing. ({todo})"
+    assert (
+        c.done_note("abc1234", "Keep answers the mulligan.", "https://fullpod-dev.fly.dev")
+        == "Done on main in abc1234: Keep answers the mulligan. Reaches fullpod-dev.fly.dev with the next deploy."
+    )
+    assert c.deployed({"version": {"sha": "abc1234def"}}, "abc1234")
+    assert not c.deployed({"version": {"sha": "abc1234def"}}, "ffff")
+    assert not c.deployed({"version": {"sha": "abc1234def"}}, "")
+    row = c.report_row({"id": "r1", "state": "new", "category": "ui", "reporter": "friend", "note": "one\ntwo"})
+    assert row == 'r1  new         ui       friend       "one"'
+
+
+def test_list_show_take_done_close(server, capsys, tmp_path):  # noqa: F811
+    cookie = c.local_owner_cookie()
+    first = file_idea(server, cookie, "older idea")
+    second = file_idea(server, cookie, "newer idea")
+
+    rc, out = run(server, cookie, capsys, "list")
+    assert rc == 0 and [line.split()[0] for line in out.splitlines()] == [first, second]  # oldest first
+    rc, out = run(server, cookie, capsys, "list", "--json")
+    assert [json.loads(line)["id"] for line in out.splitlines()] == [first, second]
+
+    dump = tmp_path / "r.json"
+    rc, out = run(server, cookie, capsys, "show", first, "--out", str(dump))
+    assert rc == 0 and out.strip() == str(dump) and json.loads(dump.read_text())["note"] == "older idea"
+
+    todo = tmp_path / "older-idea.md"
+    todo.write_text("# Do the older idea\n", encoding="utf-8")
+    rc, out = run(server, cookie, capsys, "take", first, "--todo", str(todo), "--label", "client")
+    assert rc == 0 and out.startswith(f"{first}  in_progress  Taking this as: Do the older idea.")
+    rc, out = run(server, cookie, capsys, "list")
+    assert [line.split()[0] for line in out.splitlines()] == [second]
+    rc, out = run(server, cookie, capsys, "list", "--state", "in_progress", "--json")
+    assert sorted(json.loads(out)["labels"]) == ["client", "idea"]
+
+    rc, out = run(server, cookie, capsys, "done", first, "--sha", "deadbeef", "--what", "It is done")
+    assert rc == 0 and "Done on main in deadbeef: It is done. Reaches 127.0.0.1" in out
+    rec = json.loads(run(server, cookie, capsys, "show", first)[1])
+    assert rec["external_ref"] == "deadbeef" and c.DONE_LABEL in rec["labels"]
+
+    # A recorded fix that isn't on the box: refused, until the reporter confirms.
+    rc, out = run(server, cookie, capsys, "close", first)
+    assert rc == 2 and json.loads(run(server, cookie, capsys, "show", first)[1])["state"] == "in_progress"
+    rc, out = run(server, cookie, capsys, "close", first, "--verified")
+    assert rc == 0 and out.startswith(f"{first}  closed")
+
+    # Nothing done: closing needs a reason, and the reporter reads it.
+    rc, out = run(server, cookie, capsys, "close", second)
+    assert rc == 2
+    rc, out = run(server, cookie, capsys, "close", second, "--what", "Not a bug: that is how mulligans work")
+    assert rc == 0 and out == f"{second}  closed  Not a bug: that is how mulligans work\n"
+    rc, out = run(server, cookie, capsys, "note", second, "postscript")
+    assert rc == 0 and out.endswith("  closed  postscript\n")
+    assert run(server, cookie, capsys, "list")[1] == ""
+
+
+def test_close_needs_a_known_report(server, capsys):  # noqa: F811
+    with pytest.raises(SystemExit):
+        c.main(["reports", "close"])  # argparse: the id is required
+    rc, _ = run(server, c.local_owner_cookie(), capsys, "close", "nope", "--what", "x")
+    assert rc == 2
