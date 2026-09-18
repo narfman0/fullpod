@@ -103,7 +103,7 @@ interface PanelProps {
 
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
 export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems }: PanelProps & { stackItems: StackItem[] }) {
-  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrder, canPassAll, passAll, looseOptions, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana } = d;
+  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana } = d;
   return (
     <div className="action-bar">
       <div className="action-text">
@@ -181,8 +181,8 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems }
             Pay{manaSelected.length ? ` with ${manaSelected.length}` : ""}
           </button>
         )}
-        {canAutoOrder && <button onClick={autoOrder}>Auto-order</button>}
-        {canPassAll && <button onClick={passAll}>Pass all</button>}
+        {canAutoOrder && !autoOrdering && <button onClick={autoOrder}>Auto-order</button>}
+        {canPassAll && !passingAll && <button onClick={passAll}>Pass all</button>}
         {passOption && (
           <button className={kind === "priority" ? "primary" : ""} onClick={() => answer("no")}>
             {kind === "target" || kind === "mana" ? "Cancel" : passOption.label.replace(" / decline", "")}
