@@ -176,7 +176,7 @@ def test_dropped_seat_is_auto_answered_after_grace(tmp_path, monkeypatch):
         taken = next(e for e in game.stream.snapshot() if e.type == "decision.taken")
         assert taken.data["request_id"] == req["data"]["request_id"]
         assert any(
-            "lost connection" in str(e.data.get("text")) for e in game.stream.snapshot() if e.type == "engine.message"
+            "passing for them" in str(e.data.get("text")) for e in game.stream.snapshot() if e.type == "engine.message"
         )
         # Reconnecting cancels the watcher.
         with client.websocket_connect(f"/ws/games/{game_id}?since=0") as ws:
@@ -212,7 +212,9 @@ def test_undo_message_answers_pending_with_marker(tmp_path, monkeypatch):
         client.delete(f"/api/games/{game_id}")
 
 
-def test_abandoned_game_is_aborted(tmp_path, monkeypatch):
+def test_abandoned_table_is_aborted(tmp_path, monkeypatch):
+    """Every human seat gone past the abandon window at a table: the game
+    (not resumable — the demo is unseeded) is ended so pilots stop spending."""
     import time
 
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
@@ -224,6 +226,7 @@ def test_abandoned_game_is_aborted(tmp_path, monkeypatch):
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         game = app.state.registry.get(game_id)
+        game.human_seats = ["You", "P2"]  # a table: the second seat never connects
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
             _recv_until(ws, "decision.requested")
         for _ in range(200):
@@ -234,6 +237,33 @@ def test_abandoned_game_is_aborted(tmp_path, monkeypatch):
         assert any(
             e.type == "game.finished" and "Abandoned" in str(e.data.get("result")) for e in game.stream.snapshot()
         )
+
+
+def test_abandoned_solo_game_that_cant_be_parked_waits(tmp_path, monkeypatch):
+    """Leave a solo game the engine can't resume (a CPU seat; here the
+    unseeded demo) and nothing happens to it: no clock, no auto-pass, it
+    waits for its person, who rejoins from History."""
+    import time
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.DISCONNECT_GRACE_S", 0.1)
+    app = make_app()
+    app.state.registry.abandon_after = 0.2
+    app.state.registry.abandon_after_solo = 0.2
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        game = app.state.registry.get(game_id)
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            req = _recv_until(ws, "decision.requested")
+        time.sleep(0.8)
+        assert app.state.registry.get(game_id) is game and game.running
+        assert not any(e.type in ("game.finished", "game.parked") for e in game.stream.snapshot())
+        assert game.router.pending_for("You") == [req["data"]["request_id"]]
+        # Rejoining picks the same seat and the same question back up.
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            assert _recv_until(ws, "decision.requested")["data"]["request_id"] == req["data"]["request_id"]
+        client.delete(f"/api/games/{game_id}")
 
 
 def test_solo_game_pauses_instead_of_auto_passing(tmp_path, monkeypatch):
@@ -259,4 +289,47 @@ def test_solo_game_pauses_instead_of_auto_passing(tmp_path, monkeypatch):
         # nothing was answered for us: the decision is still pending
         assert not any(e.type == "decision.taken" for e in game.stream.snapshot())
         assert game.router.pending_for("You") == [req["data"]["request_id"]]
+        client.delete(f"/api/games/{game_id}")
+
+
+def test_concede_needs_an_engine_and_a_seat(tmp_path, monkeypatch):
+    """The demo driver has no engine to concede to (409); a watcher of a
+    public game has no seat to give up (403)."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            _recv_until(ws, "decision.requested")
+            assert client.post(f"/api/games/{game_id}/concede").status_code == 409
+        assert client.post("/api/games/nope/concede").status_code == 404
+        client.delete(f"/api/games/{game_id}")
+
+
+def test_concede_tells_the_engine_and_releases_the_pending_question(tmp_path, monkeypatch):
+    """With a driver that can concede: the engine is told for the seat's
+    engine username, and the question the seat was sitting on is answered
+    with the marker so its loop stops waiting on the browser."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        game = app.state.registry.get(game_id)
+        conceded = []
+
+        class Driver:
+            async def concede(self, seat):
+                conceded.append(seat)
+                return True
+
+        game.driver = Driver()
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            req = _recv_until(ws, "decision.requested")
+            assert client.post(f"/api/games/{game_id}/concede").json() == {"game_id": game_id, "seat": "You"}
+            taken = _recv_until(ws, "decision.taken")
+            assert taken["data"]["request_id"] == req["data"]["request_id"]
+            assert taken["data"]["choice"] == "__concede__"
+        assert conceded == ["You"]
         client.delete(f"/api/games/{game_id}")

@@ -701,6 +701,11 @@ class Aborted(TypedDict):
     aborted: str
 
 
+class Conceded(TypedDict):
+    game_id: str
+    seat: str
+
+
 # ---- tables (pods) ----
 
 

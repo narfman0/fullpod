@@ -18,14 +18,13 @@ from fullpod_server.bridge_protocol import (
     action_args_for,
     decision_meta,
     is_empty_priority_window,
-    is_game_over,
     label_for_choice,
     options_for,
     should_auto_pass,
     summarize_decision,
     unassigned_blocks,
 )
-from fullpod_server.seats import HUMAN_SEAT, HumanSeat
+from fullpod_server.seats import CONCEDE, HUMAN_SEAT, HumanSeat
 
 if TYPE_CHECKING:
     from fullpod_server.xmage_game import XMageGame
@@ -33,8 +32,11 @@ if TYPE_CHECKING:
 
 async def human_loops(game: XMageGame) -> dict:
     """One loop per human seat; the game is over when any of them sees it.
-    On a resume, a replay that diverges ends the session too (no
-    game.finished: the game stays paused, read-only, with the reason)."""
+    A seat that is knocked out (dead, or conceded) while others play on
+    keeps its loop as a watcher, so the session ends with the game, not
+    with the first person out (`watch_out`). On a resume, a replay that
+    diverges ends the session too (no game.finished: the game stays
+    paused, read-only, with the reason)."""
     tasks = [asyncio.create_task(human_loop(game, h), name=f"seat-{h.seat}") for h in game.human_seats]
     if game.resume_from is not None:
         tasks.append(asyncio.create_task(game.replay_failed.wait(), name="replay-failed"))
@@ -78,6 +80,35 @@ async def emit_board(game: XMageGame, h: HumanSeat, data: dict) -> None:
     await game.stream.append("board.state", data, seat=h.seat)
 
 
+async def watch_out(game: XMageGame, h: HumanSeat) -> dict:
+    """A seat that is out of a game other humans are still playing: no more
+    questions for it, but its board keeps up (`state`, every couple of
+    seconds — the engine's own log lines reach everyone anyway) until the
+    game ends, and that result is returned like any seat's."""
+    while True:
+        await asyncio.sleep(2.0)
+        result = await game.client.call("state", {"game_id": game.game_dir.name, "seat": h.user})  # type: ignore[attr-defined]
+        await relay_chat(game, h, result)
+        board = result.get("board")
+        if board:
+            await emit_board(game, h, {"board": board, "game_seq": result.get("game_seq")})
+        if result.get("game_over"):
+            return result
+
+
+async def seat_out(game: XMageGame, h: HumanSeat) -> dict | None:
+    """The engine says this seat has lost while the game is not over. At a
+    table where other humans are still in, mark the seat out (`seat.out`,
+    so its client can say so) and watch to the end; when it was the last
+    person standing the session ends here — an AI-only game plays to
+    nobody (the record says who lost)."""
+    game.out_seats.add(h.seat)
+    if all(s.seat in game.out_seats for s in game.human_seats):
+        return None
+    await game.stream.append("seat.out", {"label": h.label}, seat=h.seat)
+    return await watch_out(game, h)
+
+
 async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
     """Drive one human seat until the game ends; returns the final result."""
     result = await game.next_decision(h)
@@ -88,8 +119,10 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
         )
     while True:
         await relay_chat(game, h, result)
-        if is_game_over(result):
+        if result.get("game_over"):
             return result
+        if result.get("player_dead"):  # this seat is out; the game may go on
+            return (await seat_out(game, h)) or result
         if not result.get("action_pending"):
             result = await game.next_decision(h)
             continue
@@ -110,9 +143,16 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 if c == "__undo__:0"
                 else "Undo (to the start of last turn)"
                 if c.startswith("__undo__")
+                else "Concede"
+                if c == CONCEDE
                 else label_for_choice(c)
             ),
         )
+        if choice == CONCEDE:
+            # The engine already has the concession (`Game.concede`); this
+            # question is moot. Ask again: the next result says how it ended.
+            result = await game.next_decision(h)
+            continue
         if choice.startswith("__undo__:"):
             turns = int(choice.split(":", 1)[1] or 0)
             rb = await game.client.call("rollback", {"game_id": game.game_dir.name, "seat": h.user, "turns": turns})  # type: ignore[attr-defined]

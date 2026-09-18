@@ -147,15 +147,52 @@ note on the AI tab. The owner flips plans on the Admin page
 
 - `POST /api/games/{id}/pause` parks a resumable game (Pause in the game
   header); `DELETE /api/games/{id}` aborts: cancels the driver, which ends the
-  game on the engine (`end_game`) and cancels the pilots. The client's Leave button calls it;
-  app shutdown aborts all games; a dev restart refuses while
+  game on the engine (`end_game`) and cancels the pilots — the headless
+  client's `--leave` and the owner's tools, not a button any more (below).
+  App shutdown aborts all games; a dev restart refuses while
   `games_running > 0`.
+- **Leaving and conceding** (owner decision, 2026-09-17). They were one
+  button that aborted the game; now they are two things. **Leave** is
+  just going back to the lobby: the socket closes, the seat stays yours,
+  History shows the game live with Rejoin, and what the game does
+  meanwhile is the disconnect rule below — the server can't tell a Leave
+  from a dropped phone and doesn't need to. **Concede**
+  (`POST /api/games/{id}/concede`, a confirm in the header) tells the
+  engine (`concede`, `docs/engine.md`); the engine does the rest: the seat
+  loses (its "X wants to concede" line reaches everyone through the
+  engine record), a solo game ends with the AI as the winner (or "You
+  lost" when several AIs play on), a table goes on without you. Smoked
+  on the real engine 2026-09-17: concede at turn 2 of a CPU game ends it
+  with the AI as winner in under a second; a concede at the very first
+  question ("Select a starting player", before the game has a priority
+  player) ends it as a draw — the engine's pre-start path, noted in
+  `todo/followups-engine.md`. The
+  question you may have been sitting on is answered with the
+  `__concede__` marker (`decision.taken` "Concede" on the stream), so the
+  seat loop stops waiting on a browser and asks the engine what happened.
+  The route is for seated players; a watcher gets `403`.
+- **A seat out at a table** (`seat_loop.seat_out`): before this, the
+  first human to die ended the session for everyone (`player_dead` was
+  game over). Now a dead or conceded seat with other humans still in is
+  marked `seat.out` on the stream, and its loop turns into a watcher —
+  `state` every 2 s, boards to that seat until the engine's game ends —
+  so the session ends with the game. When the last person is out the
+  session ends there, as before: an AI-only game plays to nobody, and the
+  record says who lost. Known limit: the engine keeps the conceding
+  seat's stale pending question (`GameHost.concede` doesn't clear it);
+  harmless because nothing answers it, noted in `todo/followups-engine.md`.
 - **Disconnect grace** (`FULLPOD_DISCONNECT_GRACE_S`, 90 s): at a table a
-  dropped seat's decisions get the safe default until it reconnects.
-  **Solo games pause** instead (phones background the browser constantly)
-  and after `FULLPOD_ABANDON_SOLO_S` (60 min) are **parked** if resumable
+  dropped (or departed) seat's decisions get the safe default until it
+  reconnects ("X is away — passing for them until they're back").
+  **Solo games wait** instead (phones background the browser constantly;
+  the AI only moves when you answer, so nothing is spent) and after
+  `FULLPOD_ABANDON_SOLO_S` (60 min) are **parked** if resumable
   (`docs/save-resume.md`: processes stop, the record stays, History shows
-  Resume) or aborted if not. Caveat on Fly:
+  Resume). A solo game that can't be parked — one against XMage's CPU,
+  whose moves aren't recorded — is **left waiting** rather than ended
+  (owner decision, 2026-09-17: no clock against the computer); History
+  keeps it live with Rejoin, and it lives until a dev restart or the
+  owner aborts it. Caveat on Fly:
   a paused game holds no connection, and `auto_stop_machines = "stop"`
   with `min_machines_running = 0` stops the machine within minutes of
   zero traffic — the game dies with it (seen 2026-09-16: phone slept,

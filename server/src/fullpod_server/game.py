@@ -19,6 +19,7 @@ from pathlib import Path
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.oplog import log_event
+from fullpod_server.seats import CONCEDE
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,20 @@ class Game:
     def running(self) -> bool:
         return self.task is not None and not self.task.done()
 
+    async def concede(self, seat: str) -> bool:
+        """A seated player gives up: the engine is told (the seat loses; the
+        game ends, or goes on for the others) and the question the seat may
+        be sitting on is answered with the concede marker so its loop stops
+        waiting on a browser. False when this game's driver has no engine
+        to tell (the demo)."""
+        if self.driver is None or not hasattr(self.driver, "concede") or not self.running:
+            return False
+        ok = await self.driver.concede(seat)  # type: ignore[attr-defined]
+        if ok:
+            for rid in self.router.pending_for(seat):
+                self.router.answer(rid, CONCEDE, seat=seat)
+        return ok
+
     def seat_connected(self, seat: str) -> None:
         self.connections[seat] = self.connections.get(seat, 0) + 1
         task = self.absent.pop(seat, None)
@@ -118,11 +133,14 @@ class Game:
         return len(self.human_seats) <= 1
 
     def seat_disconnected(self, seat: str, grace: float, label: str | None = None) -> None:
-        """Last socket for a seat closed. At a table (2+ humans): after `grace`
-        seconds answer that seat's decisions with the safe default until it
-        reconnects, so a dropped phone doesn't freeze the others. Solo games
-        just pause (the AI only moves when you answer) and are freed after
-        `abandon_after` if nobody comes back."""
+        """Last socket for a seat closed — a dropped phone or the Leave
+        button, the same thing from here: the seat stays theirs and a new
+        socket picks it up (`seat_connected`). At a table (2+ humans): after
+        `grace` seconds answer that seat's decisions with the safe default
+        until it reconnects, so one absence doesn't freeze the others. Solo
+        games just wait (the AI only moves when you answer); after
+        `abandon_after` with nobody back, `on_abandoned` parks the game if it
+        can be resumed, else leaves it waiting (`GameRegistry._abandon`)."""
         self.connections[seat] = max(0, self.connections.get(seat, 0) - 1)
         if self.connections[seat] > 0 or seat in self.absent:
             return
@@ -138,7 +156,7 @@ class Game:
         if not self.solo:
             await asyncio.sleep(grace)
             await self.stream.append(
-                "engine.message", {"text": f"{label} lost connection — passing for them until they're back"}
+                "engine.message", {"text": f"{label} is away — passing for them until they're back"}
             )
         try:
             while self.task is not None and not self.task.done():
@@ -411,10 +429,27 @@ class GameRegistry:
 
     async def _abandon(self, game_id: str) -> None:
         """Everyone has been gone for the abandon window: park the game if it
-        can be resumed (parked, it costs nothing); end it otherwise."""
+        can be resumed (parked, it costs nothing). A table nobody came back
+        to is ended otherwise (its seats are being auto-passed; the pilots
+        would play on to an empty room). A solo game that can't be parked —
+        one against XMage's CPU, whose moves aren't recorded — stays live
+        instead: it waits on its one person without a clock, and History
+        offers Rejoin (owner decision, 2026-09-17)."""
+        game = self.games.get(game_id)
+        if game is not None and game.solo and not self._resume_state(game_id)["resumable"]:
+            logger.info("game %s: nobody came back and it can't be parked; it waits", game_id)
+            return
         await self.pause(
             game_id, reason="Paused — nobody came back", abort_reason="Abandoned — everyone left the table"
         )
+
+    def _resume_state(self, game_id: str) -> dict:
+        """Could this running game be parked and picked up later (history.resume_state)?"""
+        from fullpod_server.history import resume_state, summarize_game
+        from fullpod_server.seat_engine import engine_pin
+
+        summary = summarize_game(self.data_dir / game_id) or {}
+        return resume_state({**summary, "finished": False}, False, engine_pin())
 
     async def abort(self, game_id: str, reason: str = "Aborted by player") -> bool:
         """Stop a game: cancel its driver (which kills the per-game engine
@@ -435,14 +470,10 @@ class GameRegistry:
         provenance allows — resumable. A game that could never be resumed is
         aborted instead (ended), because "paused forever" would be a lie.
         Returns {"parked": bool, "why": text}."""
-        from fullpod_server.history import resume_state, summarize_game
-        from fullpod_server.seat_engine import engine_pin
-
         game = self.games.get(game_id)
         if game is None:
             return {"parked": False, "why": "unknown game"}
-        summary = summarize_game(self.data_dir / game_id) or {}
-        state = resume_state({**summary, "finished": False}, False, engine_pin())
+        state = self._resume_state(game_id)
         if not state["resumable"]:
             await self.abort(game_id, reason=abort_reason or f"Left — {state['why']}")
             return {"parked": False, "why": state["why"]}

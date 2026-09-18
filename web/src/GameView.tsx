@@ -28,6 +28,8 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
       const why = e.data.rationale ? ` — ${String(e.data.rationale)}` : "";
       return `${label(e.seat)} → ${String(e.data.label ?? e.data.choice)}${why}`;
     }
+    case "seat.out":
+      return `${label(e.seat)} is out of the game`;
     case "game.finished":
       return `Game over: ${String(e.data.result ?? "")}`;
     case "error":
@@ -41,7 +43,7 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
  *  `useGameRecord` (what the stream says), `useCardReader` (reading cards),
  *  `useDecision` (the pending decision as board controls), `useBoardMotion`
  *  (animation), `DecisionPanel` (how a decision is answered). */
-export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void> }) {
+export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void>; onConcede?: () => Promise<void> }) {
   const { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
@@ -185,6 +187,15 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
   );
 
   const { rootRef, lifeTicks } = useBoardMotion({ lastBoardEvent, board, motionOn, imageFor });
+  // Out of the game (dead or conceded) while the table plays on: no more
+  // decisions come; the board keeps up and Leave is the way out.
+  const out = useMemo(() => events.some((e) => e.type === "seat.out" && e.seat === seat), [events, seat]);
+  const concede = useCallback(() => {
+    if (!onConcede) return;
+    const tail = humanSeats.length > 1 ? "the game goes on without you." : "the game ends now.";
+    if (!window.confirm(`Concede? You lose this game and ${tail}`)) return;
+    void onConcede().catch(() => {});
+  }, [onConcede, humanSeats.length]);
 
   return (
     <div
@@ -203,7 +214,22 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
             Pause
           </button>
         )}
-        <button className="link" title={pausable ? "Leave for good (ends the game)" : undefined} onClick={onExit}>Leave game</button>
+        <button
+          className="link"
+          title={
+            humanSeats.length > 1
+              ? "Back to the lobby; your seat is kept and History offers Rejoin. The table plays on — after a bit your decisions are passed for you until you're back."
+              : "Back to the lobby; your seat is kept and History offers Rejoin. The game waits for you."
+          }
+          onClick={onExit}
+        >
+          Leave
+        </button>
+        {onConcede && !spectator && !finished && !out && (
+          <button className="link" title="Give up this game: you lose, and the record says so" onClick={concede}>
+            Concede
+          </button>
+        )}
         <button className="link" title="Something wrong? Attach where you are, the last events and the pending decision to a note for the host." onClick={report}>
           Report
         </button>
@@ -307,7 +333,7 @@ export function GameView({ gameId, deckId, onExit, onPause }: { gameId: string; 
         {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} />}
         {!pending && !status && !finished && (
           <div className="waiting-bar muted">
-            {replaying ?? (spectator ? "Spectating" : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
+            {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
             {idleSeats.map((s) => (
               <span key={s} className="idle-seat">
                 {" "}· {seatLabel(s)} is taking a while

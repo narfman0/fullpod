@@ -231,9 +231,11 @@ export async function skipSeat(gameId: string, seat: string): Promise<{ skipped:
   return post(`/api/games/${q(gameId)}/skip`, { seat });
 }
 
-/** Leave = stop: the server kills the AI pilot and engine processes for this game. */
-export async function abortGame(gameId: string): Promise<void> {
-  await fetch(`/api/games/${gameId}`, { method: "DELETE" });
+/** Concede your seat: the engine records the loss; the game ends (solo) or
+ *  goes on for the rest of the table. Leaving is not this — going back to
+ *  the lobby keeps the seat for a Rejoin from History. */
+export async function concedeGame(gameId: string): Promise<{ game_id: string; seat: string }> {
+  return post(`/api/games/${q(gameId)}/concede`);
 }
 
 /** open = live; reconnecting = dropped (backgrounded phone, flaky wifi) and retrying;

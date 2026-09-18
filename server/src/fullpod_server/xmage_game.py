@@ -187,6 +187,9 @@ class XMageGame:
     replay_failure: str = ""
     finished: bool = False
     started: float = 0.0
+    # Human seats out of the game (dead or conceded) while it goes on for
+    # the others; the session ends when the last one joins them.
+    out_seats: set[str] = field(default_factory=set)
 
     async def run(self) -> None:
         specs_preview = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
@@ -499,6 +502,17 @@ class XMageGame:
     async def answer(self, h: HumanSeat, args: dict) -> dict:
         assert self.client is not None
         return await self.client.call("choose_action", {"game_id": self.game_dir.name, "seat": h.user, **args})  # type: ignore[attr-defined]
+
+    async def concede(self, seat: str) -> bool:
+        """Tell the engine this human seat concedes (`docs/engine.md`). The
+        engine takes it from there — the seat loses, the game ends or goes
+        on for the others — and the seat's loop sees that on its next
+        result. False for a seat that isn't a human at this table."""
+        h = next((s for s in self.human_seats if s.seat == seat), None)
+        if h is None or self.client is None:
+            return False
+        r = await self.client.call("concede", {"game_id": self.game_dir.name, "seat": h.user})  # type: ignore[attr-defined]
+        return bool(r.get("ok", True))
 
     async def _cleanup(self) -> None:
         for t in self._pilots:

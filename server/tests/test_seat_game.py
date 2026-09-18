@@ -112,3 +112,83 @@ async def test_client_matches_responses_by_id_out_of_order():
     await client.close()
     server.close()
     await server.wait_closed()
+
+
+async def test_concede_mid_question_drops_it_and_asks_the_engine_what_happened(tmp_path):
+    """Concede while a question is pending: the engine is told for the seat's
+    engine name, the question is answered with the marker (no choose_action
+    for it), and the loop's next result — game over — ends the seat."""
+    ask = {
+        "ok": True,
+        "action_pending": True,
+        "action_type": "GAME_ASK",
+        "response_type": "boolean",
+        "message": "Pay {1}?",
+        "context": "T2 Precombat Main/Precombat Main (You-1) YOUR_MAIN",
+        "game_seq": 9,
+    }
+    over = {"ok": True, "action_pending": False, "game_over": True, "player_dead": True, "winner": "AI1"}
+    client = FakeClient([ask, {"ok": True}, over])
+    game, stream = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+
+    async def concede_when_asked():
+        for _ in range(100):
+            pending = game.router.pending_for("You")
+            if pending:
+                assert await game.concede("You")
+                game.router.answer(pending[0], "__concede__", seat="You")
+                return
+            await asyncio.sleep(0.01)
+
+    result, _ = await asyncio.gather(human_loop(game, h), concede_when_asked())
+    assert result["game_over"]
+    assert [c for c, _ in client.calls] == ["next_decision", "concede", "next_decision"]
+    assert client.calls[1][1] == {"game_id": tmp_path.name, "seat": "You-1"}
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    taken = [e for e in events if e["type"] == "decision.taken"]
+    assert taken and taken[0]["data"]["label"] == "Concede"
+
+
+async def test_a_seat_out_at_a_table_watches_to_the_end(tmp_path):
+    """Dead (or conceded) while another human plays on: the seat is marked
+    out, gets boards from `state` until the game ends, and the session ends
+    with the game, not with the first person out."""
+    dead = {"ok": True, "action_pending": False, "player_dead": True, "timed_out": True}
+    watching = {"ok": True, "action_pending": False, "player_dead": True, "game_seq": 20, "board": [{"name": "P2-1"}]}
+    over = {"ok": True, "action_pending": False, "player_dead": True, "game_over": True, "winner": "P2-1"}
+    client = FakeClient([dead, watching, over])
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    other = HumanSeat(seat="P2", user="P2-1", dck=tmp_path / "y.dck", label="Pat")
+    game.human_seats = [h, other]
+
+    from fullpod_server import seat_loop
+
+    real_sleep = asyncio.sleep
+    seat_loop.asyncio.sleep = lambda s: real_sleep(0)  # type: ignore[assignment]
+    try:
+        result = await human_loop(game, h)
+    finally:
+        seat_loop.asyncio.sleep = real_sleep  # type: ignore[assignment]
+    assert result["game_over"] and result["winner"] == "P2-1"
+    assert [c for c, _ in client.calls] == ["next_decision", "state", "state"]
+    assert game.out_seats == {"You"}
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    events = [e for e in events if e["type"] != "engine.message"]  # "Table ready in …"
+    assert [e["type"] for e in events] == ["seat.out", "board.state"]
+    assert events[0]["seat"] == "You" and events[0]["data"] == {"label": "You"}
+
+
+async def test_the_last_person_out_ends_the_session(tmp_path):
+    """Solo (or the last human standing) dead while AIs remain: the loop
+    returns at once — an AI-only game plays to nobody."""
+    dead = {"ok": True, "action_pending": False, "player_dead": True, "timed_out": True}
+    client = FakeClient([dead])
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+    result = await human_loop(game, h)
+    assert result["player_dead"] and not result.get("game_over")
+    assert [c for c, _ in client.calls] == ["next_decision"]
