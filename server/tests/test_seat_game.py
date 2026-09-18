@@ -247,9 +247,17 @@ def test_prev_seat_user_is_the_seat_before_yours_in_table_order(tmp_path):
     guest = HumanSeat(seat="P2", user="P2-1", dck=tmp_path / "y.dck", label="Pat")
     game.human_seats = [host, guest]
     game.ai_seats = [AISeat(seat="AI-1", user="AI1-1", deck={}, dck=tmp_path / "a.dck", label="A")]
-    assert game.prev_seat_user("You") == "AI1-1"  # the table wraps: the last seat plays before the host
+    # The engine's board says who plays before you: the seat with the highest turn_order.
+    board = [
+        {"name": "You-1", "turn_order": 0, "is_you": True},
+        {"name": "AI1-1", "turn_order": 1},
+        {"name": "P2-1", "turn_order": 2},
+    ]
+    assert game.prev_seat_user("You", {"board": board}) == "P2-1"
+    assert game.prev_seat_user("AI-1", {"board": board}) is None
+    # No board (an older engine): the seating order, wrapping.
+    assert game.prev_seat_user("You") == "AI1-1"
     assert game.prev_seat_user("P2") == "You-1"
-    assert game.prev_seat_user("AI-1") is None
     game.ai_seats = []
     game.human_seats = [host]
     assert game.prev_seat_user("You") is None

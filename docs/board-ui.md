@@ -35,7 +35,16 @@ its own screen. A Login screen, account bar and the owner Admin page
 Your hand is a docked, horizontally scrolling row at the bottom with the
 action bar above it. Opponents are compact seat tiles in a ring across the
 top (1 = centre, 2 = side by side, 3 = left/top/right with the far seat
-raised); each tile shows name, life, commander, hand/library/graveyard
+raised), **in turn order clockwise from you** (2026-09-18, engine
+`pin/2026-09-18p`): the seat that plays next is on your left, the one
+that plays right before you on your right, from the board's
+`turn_order` (0 = you). The engine's turn cycle runs opposite to seating
+order — XMage's player list inserts at the front, so seated P1, P2, AI1,
+AI2 the turns go P1, AI2, AI1, P2 — and the old alphabetical order
+agreed with it only by luck of the usernames at a one-human table. The
+"Pass until *X*'s end step" menu names the highest `turn_order`, and the
+server's hold reads the same field (`XMageGame.prev_seat_user`), so the
+two can't disagree; each tile shows name, life, commander, hand/library/graveyard
 counts, a miniature battlefield (two lines of thumbs, "+N" for the rest;
 cards the pending decision refers to are always shown) and graveyard/exile
 piles at its right edge (see "Closed zones"). Tap a seat to focus it:
