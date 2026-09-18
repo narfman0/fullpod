@@ -755,6 +755,39 @@ the pool could pay part of what's owed, the payment falls through to the
 normal ask flow instead, same as any other ambiguous step. Pinned by
 `AutoPayGameTest` "leftoverFloatIsOfferedBeforeTheRestIsTappedForYou".
 
+## Convoke and delve: the engine's "Special" answer (2026-09-18)
+
+Convoke, delve, improvise and assist are *special actions* in XMage:
+each round of a payment registers one for the spell, and the Swing
+client's mana prompt reaches it through a "Special" button whose answer
+is the string `special`. The seat's prompt offered sources and pool mana
+only, so no seat at a table could pay them — a lit convoke spell
+dead-ended at Cancel (`docs/engine-ui-surface.md`).
+
+`pin/2026-09-18g`: the mana prompt carries one `special` choice per
+action the seat controls, named from its keyword ("Convoke", "Delve")
+with the reminder text as the option's `detail`, and so does a priority
+window for the rare priority-window actions (Channel, Quenchable Fire).
+On the board it is a plain button beside Cancel in the mana action bar —
+there is no card to tap for it. Answering it runs the engine's own
+follow-up: convoke asks which creature to tap (one per answer, the
+prompt comes back for the rest); delve's cost is a pick of up to N
+graveyard cards, asked as a several-targets prompt ("Several targets"
+above).
+
+**Sources first.** The engine's rule (`ActivatedManaAbilityImpl.canActivate`):
+once a special payment has been used on a spell, no mana ability may pay
+for it. So the order is tap what you want to tap and Pay, then Convoke /
+Delve for what is left; the other way round leaves the rest unpayable
+and Cancel the only exit (XMage's own client has the same trap). The
+prompt says so as its `note` ("Tap sources first; Convoke pays what is
+left — once used, lands can't pay for this spell"), shown in the action
+bar and in the pilots' prompt. A person's seat is always asked while a
+special payment exists — the payment is theirs to choose, so `AutoPay`'s
+silent path steps aside and nothing is cancelled for want of a source —
+and a pilot's mana prompt with a special choice is a model call rather
+than the routine "no".
+
 ## Two-way questions keep their labels (2026-09-16)
 
 Tireless Provisioner's landfall ("create a Food or a Treasure") reached

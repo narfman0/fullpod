@@ -54,6 +54,17 @@ def test_routine_answers_need_no_model():
     }
     assert routine(start, "AI1-x") == "idx:1"
     assert routine({"action_type": "GAME_PLAY_MANA", "response_type": "boolean"}, "AI1-x") == "no"
+    # A mana prompt offering the engine's special payment (delve) is the model's call.
+    delve = {
+        "action_type": "GAME_PLAY_MANA",
+        "response_type": "select",
+        "message": "Pay {7}Treasure Cruise",
+        "note": "Tap sources first; Delve pays what is left — once used, lands can't pay for this spell.",
+        "choices": [{"index": 0, "id": "special", "choice_type": "special", "name": "Delve", "ability": "Delve (…)"}],
+    }
+    assert routine(delve, "AI1-x") is None
+    text, ids = render_question(delve)
+    assert ids == ["idx:0", "no"] and "(Tap sources first; Delve" in text and "idx:0: Delve — Delve (…)" in text
     assert routine(PRIORITY, "AI1-x") is None  # a real choice on our own main phase
 
 

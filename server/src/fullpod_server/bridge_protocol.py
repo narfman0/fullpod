@@ -107,7 +107,20 @@ def _choice_detail(choice: dict) -> str:
     # selected sources make (docs/board-ui.md "Paying with several sources").
     if choice.get("choice_type") in ("tap_source", "mana_source") and choice.get("ability"):
         return str(choice["ability"])
+    # The engine's "Special" answer (convoke, delve; Channel): the keyword's
+    # reminder text is the button's title (docs/board-ui.md "Convoke and delve").
+    if choice.get("choice_type") == "special" and choice.get("ability"):
+        return str(choice["ability"])
     return ""
+
+
+def has_special_action(result: dict) -> bool:
+    """A mana prompt or priority window offering one of the engine's special
+    actions (convoke, delve, improvise, assist; Channel's life for mana)."""
+    return any(
+        isinstance(c, dict) and c.get("choice_type") == "special" and c.get("id") == "special"
+        for c in (result.get("choices") or [])
+    )
 
 
 def _choice_ref(choice: dict) -> dict | None:

@@ -81,7 +81,13 @@ and prefers the clean. A spell that cares which colours paid for it, or
 a cast past its convoke / delve step, still asks; so do the rare pips the
 planner doesn't model (snow, {2/W}). Floating mana is spent before any
 source is touched, so "tap your own lands, then cast" always wins. When
-nothing at all can pay, the cast is cancelled with a message.
+nothing at all can pay, the cast is cancelled with a message. A spell
+with an alternate payment on offer — convoke, delve, improvise, assist
+are the engine's *special actions*, one registered per payment round —
+is a person's to pay by hand (the silent path steps aside and nothing is
+cancelled while one exists); the prompt carries a `special` choice per
+action and the engine's order as `note` (`pin/2026-09-18g`,
+`board-ui.md` "Convoke and delve").
 `AutoPayTest` is the planner on hand-built boards; `AutoPayGameTest` is
 the rule on the cards themselves, through the engine with cheated boards.
 
@@ -92,7 +98,7 @@ client; the shape is documented there): `action_type` (`GAME_ASK`,
 `GAME_CHOOSE_CHOICE`, `GAME_CHOOSE_PILE`, `GAME_GET_AMOUNT`,
 `GAME_GET_MULTI_AMOUNT`), `response_type`, `message`, `choices` with
 `index` / `id` (short id) / `name` / `action` (`cast`, `land`, `activate`,
-`mana`) / cost, `combat_phase`, `already_attacking`,
+`mana`) / cost, the `special` choice for the engine's "Special" answer, `combat_phase`, `already_attacking`,
 `incoming_attackers`, `yes_text` / `no_text` (the engine's button labels),
 `required`, a several-targets round's `chosen` / `done_text`, piles, amount bounds, `context` (`T7 Precombat Main/Precombat
 Main (You) YOUR_MAIN`), and the board (`Views`: every seat's life, hand
