@@ -265,7 +265,7 @@ Three rules that keep it that way:
   run, `token_art.fetch_json` (the one fetcher both seeds use) paces
   requests 100 ms apart and waits out a 429 (Retry-After, else a growing
   pause, five tries) — the first local build of this stage hit a 429 on the
-  ~150-page token walk the same day. Scryfall republishes
+  ~18-page token walk the same day. Scryfall republishes
   daily and nothing invalidates either stage on its own — pull fresher data
   with `--build-arg ORACLE_REFRESH=<anything new>` (`deploy.sh
   --refresh-cards`), or bump the default at the top of the Dockerfile. Known
