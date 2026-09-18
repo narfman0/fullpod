@@ -27,11 +27,11 @@ class OpenRouterProvider(Provider):
     name = "openrouter"
     key_env = "OPENROUTER_API_KEY"
     defaults = {
-        "pilot": "anthropic/claude-haiku-4.5",
+        "pilot": "deepseek/deepseek-v4-flash",  # owner 2026-09-18: Flash per turn and for the review, for now
         "gameplan": "anthropic/claude-sonnet-5",
         "draft": "anthropic/claude-opus-5",
         "changelog": "anthropic/claude-haiku-4.5",
-        "review": "deepseek/deepseek-v4-flash",  # the bake-off candidate (docs/game-review.md "Tier and cost")
+        "review": "deepseek/deepseek-v4-flash",
     }
 
     def __init__(self) -> None:

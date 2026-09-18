@@ -21,11 +21,11 @@ Product code names a **tier**, never a model:
 
 | tier | who | Anthropic default | OpenRouter default |
 |---|---|---|---|
-| `pilot` | one call per decision (`pilot.py`) | `claude-haiku-4-5` | `anthropic/claude-haiku-4.5` |
+| `pilot` | one call per decision (`pilot.py`) | `claude-haiku-4-5` | `deepseek/deepseek-v4-flash` |
 | `gameplan` | once per decklist, cached (`gameplan.py`) | `claude-sonnet-5` | `anthropic/claude-sonnet-5` |
 | `draft` | once per AI deck (`deck_gen.py`) | `claude-opus-5` | `anthropic/claude-opus-5` |
 | `changelog` | once per promotion (`changelog.py`) | `claude-haiku-4-5` | `anthropic/claude-haiku-4.5` |
-| `review` | once per finished game and seat, cached (`review.py`, `docs/game-review.md`) | `claude-haiku-4-5` (bake-off; Sonnet measured first) | `deepseek/deepseek-v4-flash` |
+| `review` | once per finished game and seat, cached (`review.py`, `docs/game-review.md`) | `claude-sonnet-5` | `deepseek/deepseek-v4-flash` |
 
 `FULLPOD_PILOT_MODEL` / `FULLPOD_GAMEPLAN_MODEL` / `FULLPOD_DRAFT_MODEL` /
 `FULLPOD_CHANGELOG_MODEL` / `FULLPOD_REVIEW_MODEL` override a tier for whichever provider is active
@@ -75,9 +75,11 @@ client's connection pool lives on it); `tests/helpers.py` has
   `prompt_tokens_details.cached_tokens`, so the ledger records the exact
   charge. It is the proof of the seam and the cheapest way to try another
   model family: set `OPENROUTER_API_KEY` (and only it) and
-  `FULLPOD_<TIER>_MODEL=<slug>` for the tier under test. Its `review`
-  default is `deepseek/deepseek-v4-flash`, the bake-off candidate
-  (`docs/game-review.md` "Tier and cost"); the other tiers route to the
+  `FULLPOD_<TIER>_MODEL=<slug>` for the tier under test. The per-turn
+  and review models are set distinctly per provider (owner 2026-09-18):
+  Anthropic is Haiku per turn and Sonnet for the review; OpenRouter is
+  `deepseek/deepseek-v4-flash` for both, for now (the review bake-off is
+  `docs/game-review.md` "Tier and cost"). The one-time tiers route to the
   same Claude models as the direct provider.
 
 Adding a provider is one module under `llm/` and one entry in `llm._all()`.
