@@ -119,7 +119,7 @@ object). What both have is the rules **hints**
 | `GAME_ERROR` (`TableEvent.ERROR`) | not forwarded; the engine's own `informPlayers("Auto-restored to … due game error")` reaches the log | dropped, covered |
 | `TableEvent.STATUS` (turn banner with life totals) | `turn_change` from the record | dropped, covered |
 | `END_GAME_INFO` / `GameEndView` | `game.finished` with the winner from the host's result | different by design |
-| `USER_REQUEST_DIALOG` (rollback permission, see-hand requests, quit confirms) | none: `rollback` is one seat's call and rolls the whole table back | dropped — `todo/undo-asks-the-table.md` |
+| `USER_REQUEST_DIALOG` (rollback permission, see-hand requests, quit confirms) | rollback consent: every other human is asked and all must allow (`game-runtime.md` "Undo", 2026-09-18); no see-hand requests (hands are per seat) | same for rollback |
 | `CHATMESSAGE` | none | `todo/player-chat.md` |
 | `AbilityPickerView` | `GAME_CHOOSE_ABILITY` choices | same |
 | `ExileView`, `RevealedView`, `LookedAtView`, `DungeonView`, `EmblemView`, `PlaneView`, `MutateView` | see the rows above | — |
@@ -135,7 +135,7 @@ object). What both have is the rules **hints**
 | `ROLLBACK_TURNS`, `UNDO` | `rollback` (whole turns). XMage's `UNDO` restores the bookmark taken when a cast started, i.e. "un-tap what I tapped for this"; our mana prompt's Cancel is the same back-out | same in effect |
 | `CONCEDE` | `concede` | same |
 | `MANA_AUTO_PAYMENT_(RESTRICTED_)ON/OFF`, `USE_FIRST_MANA_ABILITY_ON/OFF` | `AutoPay` + `offer_mana_sources` (`engine.md`) | different by design (owner decision, 2026-09-17) |
-| `REQUEST/ADD/REVOKE_PERMISSION_TO_SEE_HAND_CARDS`, `PERMISSION_REQUESTS_ALLOWED_*`, `…ROLLBACK_TURN` | none | missing: hands are per seat (`api.md`); rollback consent is `todo/undo-asks-the-table.md` |
+| `REQUEST/ADD/REVOKE_PERMISSION_TO_SEE_HAND_CARDS`, `PERMISSION_REQUESTS_ALLOWED_*`, `…ROLLBACK_TURN` | rollback consent through the router (`undo:allow` / `undo:deny`); no hand permissions | same for rollback; hands are per seat (`api.md`) |
 | `VIEW_LIMITED_DECK`, `VIEW_SIDEBOARD`, `CLIENT_*`, `TOGGLE_RECORD_MACRO` | none | n/a (no limited, no sideboard, macros are disabled upstream) |
 
 ## What this means
@@ -149,6 +149,6 @@ tap that XMage's own client doesn't ask for (`pin/2026-09-18e`). The
 board information the engine computed and the seat left on the floor —
 hints, marked damage, monarch, emblems, the revealed top card — landed
 the same day as pins `h` through `m`, each a `Views` change plus a
-client badge. What is left is `remembered-answers`, `undo-asks-the-table` and the Survival question
+client badge. What is left is `remembered-answers` and the Survival question
 itself (`unlit-card-reasons`), the one item with no engine data behind
 it.

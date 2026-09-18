@@ -61,6 +61,11 @@ asyncio broadcast.
   play on stays in the session as a watcher (`seat.out`, boards from
   `state`); the game ends when the engine's does, not when the first
   person is out (`game-runtime.md` "Leaving and conceding", 2026-09-17).
+- Undo asks the table (2026-09-18): with another person still in, ↶ is a
+  request — every other human gets "X wants to undo to the start of this
+  turn — allow it?" as a confirm laid over whatever they were asked; all
+  must allow, the first deny cancels it and the log says who (`game-runtime.md`
+  "Undo").
 
 ## Client
 

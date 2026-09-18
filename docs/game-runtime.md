@@ -153,8 +153,22 @@ note on the AI tab. The owner flips plans on the Admin page
   can't produce, else any needed colour; other prompts are untouched.
 - **Undo**: websocket `{type:"undo", turns}` answers the caller's pending
   decision with `__undo__:N`; the driver sends the engine `rollback`
-  (`GameHost.rollback` → `game.rollbackTurns`; no permissions to grant,
-  CPU seats are never asked) and takes the next decision. The engine
+  (`GameHost.rollback` → `game.rollbackTurns`; CPU and pilot seats are
+  never asked) and takes the next decision. **At a table with other
+  people it asks them first** (2026-09-18; XMage's rollback-permission
+  dialog, which the sweep found we had dropped): `seat_loop.table_allows_undo`
+  posts `undo.requested {by, turns, where}` and asks every other human
+  still in the game through the router — a confirm ("Jon wants to undo
+  to the start of last turn — allow it?", ids `undo:allow` / `undo:deny`)
+  laid over whatever that seat was asked, which the client now handles
+  by showing the newest *unanswered* request rather than hiding an older
+  one behind an answered newer one. All must allow (`undo.allowed`, then
+  the rollback); the first deny cancels it (`undo.denied {denied_by}` and
+  a log line "Undo denied by …") and the requester's own question is
+  asked again. A seat that is out isn't asked; one whose person has
+  dropped is answered by the disconnect grace with the router's safe
+  default, the first option — Allow. The requester's waiting bar reads
+  "Asking the table to allow the undo…" meanwhile. The engine
   forgets the question the seat held when it rolls back (`pin/2026-09-17r`):
   `rollbackTurns` aborts the player's wait and asks afresh from the
   restarted turn, and until then `awaitDecision` handed the dead question

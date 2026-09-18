@@ -26,6 +26,7 @@ from fullpod_server.bridge_protocol import (
     summarize_decision,
     unassigned_blocks,
 )
+from fullpod_server.decisions import DecisionOption
 from fullpod_server.seats import CONCEDE, HUMAN_SEAT, HumanSeat
 
 if TYPE_CHECKING:
@@ -122,6 +123,49 @@ async def seat_out(game: XMageGame, h: HumanSeat) -> dict | None:
     return await watch_out(game, h)
 
 
+UNDO_ALLOW = "undo:allow"
+UNDO_DENY = "undo:deny"
+
+
+def undo_label(turns: int) -> str:
+    return "the start of this turn" if turns == 0 else "the start of last turn"
+
+
+async def table_allows_undo(game: XMageGame, h: HumanSeat, turns: int) -> bool:
+    """Undo at a table with other people asks them first (docs/game-runtime.md
+    "Undo"; XMage's rollback-permission dialog). Every other human still in
+    the game gets a confirm through the router, beside whatever it was
+    asked; the rollback goes ahead when all allow, and the first deny
+    cancels it for everyone. A seat that is out is not asked; one whose
+    person has dropped is auto-answered after the disconnect grace with the
+    first option, Allow (`Game._auto_answer`, `router.safe_default`). Against AI seats alone —
+    the usual game — nobody is asked."""
+    others = [s for s in game.human_seats if s.seat != h.seat and s.seat not in game.out_seats]
+    if not others:
+        return True
+    where = undo_label(turns)
+    await game.stream.append("undo.requested", {"by": h.label, "turns": turns, "where": where}, seat=h.seat)
+    options = [DecisionOption(UNDO_ALLOW, "Allow"), DecisionOption(UNDO_DENY, "Deny")]
+    answers = await asyncio.gather(
+        *(
+            game.router.ask(
+                o.seat,
+                f"{h.label} wants to undo to {where} — allow it?",
+                options,
+                meta={"kind": "confirm", "undo_request": True},
+            )
+            for o in others
+        )
+    )
+    denied = [o.label for o, a in zip(others, answers, strict=True) if a != UNDO_ALLOW]
+    if denied:
+        await game.stream.append("undo.denied", {"by": h.label, "denied_by": denied, "where": where}, seat=h.seat)
+        await game.stream.append("engine.message", {"text": f"Undo denied by {', '.join(denied)}"})
+        return False
+    await game.stream.append("undo.allowed", {"by": h.label, "where": where}, seat=h.seat)
+    return True
+
+
 async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
     """Drive one human seat until the game ends; returns the final result."""
     result = await game.next_decision(h)
@@ -193,6 +237,10 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             continue
         if choice.startswith("__undo__:"):
             turns = int(choice.split(":", 1)[1] or 0)
+            if not await table_allows_undo(game, h, turns):
+                # Denied: the question this seat was on is asked again.
+                result = await game.next_decision(h)
+                continue
             rb = await game.client.call("rollback", {"game_id": game.game_dir.name, "seat": h.user, "turns": turns})  # type: ignore[attr-defined]
             if not rb.get("success"):
                 await game.stream.append(

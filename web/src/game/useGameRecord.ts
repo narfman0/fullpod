@@ -60,13 +60,18 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
   );
   const youName = board?.find((p) => p.is_you)?.name;
 
+  // The newest unanswered request for this seat. Two can be open at once —
+  // the engine's question and a table question laid over it (another
+  // seat's undo asking for consent, docs/game-runtime.md "Undo") — so an
+  // answered newer one hands the older back rather than hiding it.
   const pending = useMemo<DecisionRequest | null>(() => {
     const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
     for (let i = events.length - 1; i >= 0; i--) {
       const e = events[i];
+      if (e.type === "game.finished") return null;
       if (e.type === "decision.requested" && e.seat === seat) {
         const req = e.data as unknown as DecisionRequest;
-        return answered.has(req.request_id) ? null : req;
+        if (!answered.has(req.request_id)) return req;
       }
     }
     return null;
@@ -75,6 +80,17 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
   // driver passes for this seat and logs each pass as "Pass — holding for …";
   // the hold is over once a question is asked again. What to say instead of
   // "waiting", so the run of passes doesn't read as a frozen game.
+  // Our undo request is out to the table (docs/game-runtime.md "Undo"): from
+  // the undo.requested until the table's answer or our next question.
+  const askingUndo = useMemo<boolean>(() => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.seat !== seat) continue;
+      if (e.type === "undo.requested") return true;
+      if (e.type === "undo.allowed" || e.type === "undo.denied" || e.type === "decision.requested") return false;
+    }
+    return false;
+  }, [events, seat]);
   const holding = useMemo<string | null>(() => {
     if (pending) return null;
     for (let i = events.length - 1; i >= 0; i--) {
@@ -149,5 +165,5 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     [optionNamesByRequest],
   );
 
-  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames };
+  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, askingUndo, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames };
 }
