@@ -1120,6 +1120,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spectate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Spectate
+         * @description Public games: `live` (running now, newest first) and `recent`
+         *     (finished, with a result and at least a turn, newest first; a game a
+         *     participant hid stays out). No spend on the rows — this is what a
+         *     visitor sees.
+         */
+        get: operations["spectate_api_spectate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/status": {
         parameters: {
             query?: never;
@@ -3267,6 +3290,17 @@ export interface components {
         Skipped: {
             /** Skipped */
             skipped: string[];
+        };
+        /**
+         * Spectate
+         * @description The Spectate tab (docs/spectate.md): public games running now, and
+         *     public games that finished recently.
+         */
+        Spectate: {
+            /** Live */
+            live: components["schemas"]["GameSummary"][];
+            /** Recent */
+            recent: components["schemas"]["GameSummary"][];
         };
         /** TableAI */
         TableAI: {
@@ -5628,6 +5662,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GameEvents"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    spectate_api_spectate_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Spectate"];
                 };
             };
             /** @description Validation Error */

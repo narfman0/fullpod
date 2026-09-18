@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getBoardAt, getCardByName, getGameEvents, getSharedBoardAt, getSharedGameEvents } from "./api";
+import { getBoardAt, getCardByName, getGameEvents, getGameInfo, getSharedBoardAt, getSharedGameEvents } from "./api";
 import { type CardLookups, faces, type Focus, NO_MARKS, Table } from "./Board";
 import { CardPeek, usePeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
@@ -11,13 +11,19 @@ import { useMotionEnabled, useSettings } from "./settings";
 import { keyboardBusy } from "./shortcuts";
 import type { BoardCard, BoardPlayer, Card, DecisionOption, GameEvent } from "./types";
 
-/** Step through a finished game: the board at each snapshot, decisions as
- * they were asked and answered (every seat), the log in sync. Pure client
- * work over the persisted stream — no engine. */
-export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { gameId: string; at?: number; pov?: string; share?: boolean; onClose: () => void }) {
+/** Step through a game: the board at each snapshot, decisions as they were
+ * asked and answered (every seat), the log in sync. Pure client work over
+ * the stream — no engine. A running game is the same viewer with a tail
+ * that grows (docs/spectate.md): it opens at the live edge and follows it;
+ * scrub back and the timeline is the replay's over what has happened so
+ * far; reach the end again and it is live. */
+export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeLabel: closeLabelProp }: { gameId: string; at?: number; pov?: string; share?: boolean; onClose: () => void; closeLabel?: string }) {
   const [events, setEvents] = useState<GameEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cursor, setCursor] = useState(0); // index into `stops`
+  // Live = the server still runs this game; the tail is polled while it does.
+  const [live, setLive] = useState(false);
+  const lastSeq = useRef(-1);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [focus, setFocus] = useState<Focus>(null);
@@ -29,11 +35,76 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { ga
     // Without boards: a long game is ~100 KB instead of megabytes; each stop's
     // board is one keyframe, fetched as you scrub (docs/replay-notation.md).
     // `share`: a public game's link, no account (docs/share-replays.md "Share links").
-    (share ? getSharedGameEvents : getGameEvents)(gameId, { boards: false }).then(setEvents).catch((e) => setError(String(e)));
+    // The info read says whether the game is still running: the events alone
+    // can't (an interrupted game has no game.finished either).
+    Promise.all([
+      (share ? getSharedGameEvents : getGameEvents)(gameId, { boards: false }),
+      getGameInfo(gameId, share).catch(() => null),
+    ])
+      .then(([evs, info]) => {
+        lastSeq.current = evs.length ? evs[evs.length - 1].seq : -1;
+        setLive(!!info?.live && !evs.some((e) => e.type === "game.finished"));
+        setEvents(evs);
+      })
+      .catch((e) => setError(String(e)));
   }, [gameId, share]);
   // Keyframes by seq. The current stop's is fetched on demand and the next
   // one prefetched; a stop whose board hasn't arrived keeps showing the last.
   const [keyframes, setKeyframes] = useState<Map<number, BoardPlayer[]>>(new Map());
+  // The live tail: poll `?since=` (with boards — a poll is a handful of events,
+  // and their boards become keyframes directly) every 2 s while the tab is
+  // visible; every fifth poll re-asks the info read whether the game still
+  // runs. Polling rather than the game socket so a share link (no account,
+  // no socket) plays live the same way; a socket is a later refinement.
+  useEffect(() => {
+    if (!live || !events) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let polls = 0;
+    const tick = async () => {
+      if (stopped) return;
+      if (document.visibilityState === "visible") {
+        try {
+          const fresh = await (share ? getSharedGameEvents : getGameEvents)(gameId, { since: lastSeq.current + 1 });
+          if (stopped) return;
+          if (fresh.length) {
+            lastSeq.current = fresh[fresh.length - 1].seq;
+            setKeyframes((m) => {
+              const next = new Map(m);
+              for (const e of fresh) if (e.type === "board.state" && e.data.board) next.set(e.seq, e.data.board as BoardPlayer[]);
+              return next;
+            });
+            setEvents((prev) => [
+              ...(prev ?? []),
+              ...fresh.map((e) => (e.type === "board.state" && e.data.board ? { ...e, data: { ...e.data, board: undefined, board_ref: e.seq } } : e)),
+            ]);
+            if (fresh.some((e) => e.type === "game.finished")) {
+              setLive(false);
+              return;
+            }
+          }
+          if (++polls % 5 === 0 && !(await getGameInfo(gameId, share)).live) {
+            setLive(false);
+            return;
+          }
+        } catch {
+          // A 404 means the game is gone from the server (a restart); anything
+          // else is a blip. Either way the fifth failed tick calls it over.
+          if (++polls % 5 === 0) {
+            setLive(false);
+            return;
+          }
+        }
+      }
+      timer = setTimeout(tick, 2000);
+    };
+    timer = setTimeout(tick, 2000);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, events !== null, gameId, share]);
   const inflight = useRef<Set<number>>(new Set());
   const fetchKeyframe = useCallback(
     (seq: number | undefined) => {
@@ -67,6 +138,11 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { ga
     return listed.filter((s) => withBoards.has(s));
   }, [events]);
   const [pov, setPov] = useState<string>(povInit || "You");
+  // A spectator has no claim to "You": watch from the first seat that
+  // recorded boards (the host's, labelled by their name) unless a link said.
+  useEffect(() => {
+    if (humanSeats.length && !humanSeats.includes(pov)) setPov(humanSeats[0]);
+  }, [humanSeats, pov]);
 
   // Stops = every board snapshot from the host's seat ("You"), which is the
   // point of view the replay shows; each stop knows the turn it belongs to.
@@ -84,8 +160,23 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { ga
     return out;
   }, [events, pov]);
 
-  const at = stops[Math.min(cursor, Math.max(0, stops.length - 1))];
+  const last = Math.max(0, stops.length - 1);
+  const at = stops[Math.min(cursor, last)];
   const round = useMemo(() => (events && at ? roundAt(events, at.index + 1) : 0), [events, at]);
+  // The live edge: the cursor on the last stop of a running game. Opening a
+  // live game lands there and new stops carry the cursor along; scrubbing
+  // back leaves it (the tail keeps growing without moving the cursor);
+  // reaching the end again — by ›, the scrubber, play, or Live — is live.
+  const atEdge = live && cursor >= last;
+  const seen = useRef(0);
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = stops.length;
+    if (stops.length < was + 1) return;
+    if (live && cursor >= was - 1) setCursor(last);
+    else if (cursor > last) setCursor(last);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stops.length, live]);
   // A deep link (`?at=<event seq>`, from a problem report) opens scrubbed to
   // the last stop at or before that event — once, when the stream arrives.
   const jumped = useRef(false);
@@ -164,7 +255,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { ga
   useEffect(() => {
     if (!playing) return;
     if (cursor >= stops.length - 1) {
-      setPlaying(false);
+      setPlaying(false); // at the end; on a running game that is live, and stays there
       return;
     }
     const t = setTimeout(() => setCursor((c) => Math.min(c + 1, stops.length - 1)), 1600 / speed);
@@ -257,28 +348,37 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { ga
   };
   const result = events?.find((e) => e.type === "game.finished")?.data.result as string | undefined;
 
-  const closeLabel = share ? "✕ Close" : "← Lobby";
+  const closeLabel = closeLabelProp ?? (share ? "✕ Close" : "← Lobby");
   if (error) return <main className="lobby"><p className="gen-error">{error}</p><button onClick={onClose}>{closeLabel}</button></main>;
-  if (!events) return <main className="lobby"><p className="muted">Loading replay…</p></main>;
-  if (!stops.length) return <main className="lobby"><p className="muted">This game has no board snapshots to replay.</p><button onClick={onClose}>{closeLabel}</button></main>;
+  if (!events) return <main className="lobby"><p className="muted">Loading…</p></main>;
+  if (!stops.length && !live) return <main className="lobby"><p className="muted">This game has no board snapshots to replay.</p><button onClick={onClose}>{closeLabel}</button></main>;
+  if (!stops.length) return <main className="lobby"><p className="muted">Waiting for the first board — the game is just starting.</p><button onClick={onClose}>{closeLabel}</button></main>;
 
   return (
-    <div className="replay game-motion" ref={rootRef} data-motion={motionOn ? "on" : "off"} data-tap={tap} style={{ "--base-scale": cardScale, "--hand-scale": handScale, "--board-scale": boardScale, "--ring-scale": ringScale } as React.CSSProperties}>
+    <div className="replay game-motion" ref={rootRef} data-motion={motionOn ? "on" : "off"} data-tap={tap} data-live={live ? (atEdge ? "edge" : "behind") : undefined} style={{ "--base-scale": cardScale, "--hand-scale": handScale, "--board-scale": boardScale, "--ring-scale": ringScale } as React.CSSProperties}>
       <header className="topbar">
-        <span className="brand">Replay</span>
+        <span className="brand">{live ? "Live" : "Replay"}</span>
         <button className="link" onClick={onClose}>{closeLabel}</button>
-        <span className="muted">{result ?? "unfinished"}</span>
+        {live ? (
+          atEdge ? (
+            <span className="live-pill live-edge" title="Showing the latest board; new turns arrive as they happen">● live</span>
+          ) : (
+            <button className="live-pill live-behind" title="Jump to the latest board and follow the game" onClick={() => { setPlaying(false); setCursor(last); }}>▶ Live</button>
+          )
+        ) : (
+          <span className="muted">{result ?? "unfinished"}</span>
+        )}
       </header>
       <div className="replay-controls">
         <button onClick={() => setCursor((c) => Math.max(0, c - 1))} disabled={cursor === 0}>‹</button>
-        <button className="primary" onClick={() => setPlaying((p) => !p)}>{playing ? "Pause" : "Play"}</button>
-        <button onClick={() => setCursor((c) => Math.min(stops.length - 1, c + 1))} disabled={cursor >= stops.length - 1}>›</button>
-        <input type="range" min={0} max={stops.length - 1} value={cursor} onChange={(e) => setCursor(Number(e.target.value))} className="scrub" />
+        <button className="primary" onClick={() => setPlaying((p) => !p)} disabled={atEdge && !playing} title={atEdge ? "Caught up — the game plays as it happens" : undefined}>{playing ? "Pause" : "Play"}</button>
+        <button onClick={() => setCursor((c) => Math.min(last, c + 1))} disabled={cursor >= last}>›</button>
+        <input type="range" min={0} max={last} value={Math.min(cursor, last)} onChange={(e) => setCursor(Number(e.target.value))} className="scrub" />
         <span className="muted replay-pos" title={`Round ${round} · turn ${at?.turn ?? 0}`}>
-          R{round} · T{at?.turn ?? 0} · {cursor + 1}/{stops.length}
+          R{round} · T{at?.turn ?? 0} · {Math.min(cursor, last) + 1}/{stops.length}
         </span>
         {humanSeats.length > 1 && (
-          <select value={pov} onChange={(e) => { setPov(e.target.value); setCursor(0); }} title="Whose view">
+          <select value={pov} onChange={(e) => { setPov(e.target.value); if (!atEdge) setCursor(0); }} title="Whose view">
             {humanSeats.map((s) => (
               <option key={s} value={s}>{seatLabel(s)}'s view</option>
             ))}

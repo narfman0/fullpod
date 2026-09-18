@@ -40,6 +40,9 @@ plan is the artifact linked from `../AGENTS.md`.
   that curates it, `GET /api/changelog`, the lobby's "what's new" pip.
 - `share-replays.md` — following people, public histories, hiding a
   game; listing vs reading kept apart.
+- `spectate.md` — the Spectate tab (public games live and recent), the
+  one viewer that scrubs the past and plays live at the edge, the
+  per-seat rule every read of a running game applies.
 - `server-layout.md` — how the server is put together: services, deps,
   routers, request models, the game driver's steps, the one AI-seat rule.
 - `engine.md` — the engine as built: one JVM, the seat host's socket

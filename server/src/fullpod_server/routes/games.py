@@ -87,6 +87,32 @@ def may_see(game, ident: Identity | None) -> bool:
     return may_touch(game, ident) or (ident is not None and ident.user_id in game.spectators)
 
 
+def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict:
+    """Per-seat privacy on a live game's stream, for a viewer at `seat` (None
+    = a spectator): your own board (with your hand) and your own decisions
+    pass; another human's board keeps the table (public) but loses hands and
+    the is_you flag, and their decision.requested becomes a
+    `decision.waiting {seat, kind, request_id}` marker — the options would
+    name their hand. The socket and the REST reads (`/events`, `/board`)
+    apply the same rule, so scrubbing a live game back never shows a
+    spectator more than watching it did. A finished game's record is read
+    whole, as the replay always has (docs/share-replays.md)."""
+    ev_seat = event.get("seat")
+    if ev_seat is None or ev_seat == seat or ev_seat not in human_seats:
+        return event
+    data = event.get("data") or {}
+    if event.get("type") == "board.state" and "board" in data:
+        board = [{**p, "hand": [], "is_you": False} for p in (data.get("board") or [])]
+        return {**event, "data": {**data, "board": board}}
+    if event.get("type") == "decision.requested":
+        return {
+            **event,
+            "type": "decision.waiting",
+            "data": {"seat": ev_seat, "kind": data.get("kind"), "request_id": data.get("request_id")},
+        }
+    return event
+
+
 def is_host(game, ident: Identity | None) -> bool:
     """The table's host (seat "You") or the owner: who may skip a seat, and
     who decides whether the game is public or private."""
@@ -199,7 +225,11 @@ async def _events_for(svc: Services, game_id: str, ident: Identity | None, since
     if game is not None:
         if not may_see(game, ident):
             raise HTTPException(404, "unknown game")
-        return [e.to_dict() for e in game.stream.snapshot(max(0, since))]
+        events = [e.to_dict() for e in game.stream.snapshot(max(0, since))]
+        if game.running:
+            seat, humans = my_seat(game, ident), list(game.human_seats)
+            events = [redact(e, seat, humans) for e in events]
+        return events
     history_visible(svc, game_id, ident)
     return await asyncio.to_thread(load_events, svc, game_id, max(0, since))
 

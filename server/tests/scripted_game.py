@@ -70,6 +70,7 @@ class ScriptedDemoGame:
                 ],
                 "game_seq": 1,
             },
+            seat=you,  # the XMage driver stamps every board with its seat (docs/multiplayer-pods.md)
         )
 
         await self.stream.append("ai.thinking", {}, seat="Haiku Rival")

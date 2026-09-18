@@ -16,6 +16,8 @@ export type TableRules = S["RulesView"];
 export type TableSeat = S["TableSeat"];
 export type TableView = S["TableView"];
 export type GameSummary = S["GameSummary"];
+/** The Spectate tab: public games running now, and the public ones that finished recently (docs/spectate.md). */
+export type Spectate = S["Spectate"];
 export type GameInfo = S["GameInfo"];
 export type ResumeState = S["ResumeState"];
 export type Features = S["Features"];

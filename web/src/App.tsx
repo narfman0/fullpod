@@ -16,6 +16,7 @@ type View =
   | { screen: "admin" }
   | { screen: "table"; code: string }
   | { screen: "replay"; gameId: string; at?: number; pov?: string }
+  | { screen: "spectate"; gameId: string }
   | { screen: "share"; gameId: string }
   | { screen: "deckbuilder"; deckId: string | null }
   | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
@@ -71,6 +72,10 @@ export default function App() {
         const at = q.get("at");
         setView({ screen: "replay", gameId: r[1], at: at !== null && /^\d+$/.test(at) ? Number(at) : undefined, pov: q.get("pov") ?? undefined });
       }
+      // #spectate/<game_id> — a public game from the Spectate tab, live or
+      // over; the same viewer, back to the tab (docs/spectate.md).
+      const sp = window.location.hash.match(/^#spectate\/([0-9a-f]{12})$/);
+      if (sp) setView({ screen: "spectate", gameId: sp[1] });
       // #share/<game_id> — a public game's replay, no account needed
       // (docs/share-replays.md "Share links"); handled before the sign-in gate below.
       const sh = window.location.hash.match(/^#share\/([0-9a-f]{12})$/);
@@ -131,6 +136,10 @@ export default function App() {
 
   if (view.screen === "replay") {
     return <Replay gameId={view.gameId} at={view.at} pov={view.pov} onClose={() => { window.location.hash = "#history"; setView({ screen: "lobby" }); }} />;
+  }
+
+  if (view.screen === "spectate") {
+    return <Replay gameId={view.gameId} closeLabel="← Spectate" onClose={() => { window.location.hash = "#spectate"; setView({ screen: "lobby" }); }} />;
   }
 
   if (view.screen === "table") {
@@ -196,6 +205,7 @@ export default function App() {
         onAdmin={() => { window.location.hash = "#admin"; setView({ screen: "admin" }); }}
         onTable={(code) => { window.location.hash = `#t/${code}`; setView({ screen: "table", code }); }}
         onReplay={(gameId, pov) => setView({ screen: "replay", gameId, pov })}
+        onWatch={(gameId) => { window.location.hash = `#spectate/${gameId}`; setView({ screen: "spectate", gameId }); }}
         onRejoin={(gameId) => setView({ screen: "game", gameId })}
         onResume={async (gameId) => {
           await resumeGame(gameId);

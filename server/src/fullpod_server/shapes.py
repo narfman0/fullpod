@@ -656,6 +656,14 @@ class Games(TypedDict):
     games: list[GameSummary]
 
 
+class Spectate(TypedDict):
+    """The Spectate tab (docs/spectate.md): public games running now, and
+    public games that finished recently."""
+
+    live: list[GameSummary]
+    recent: list[GameSummary]
+
+
 class Anomaly(GameSummary):
     reasons: list[str]
 

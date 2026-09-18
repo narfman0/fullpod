@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -214,9 +214,22 @@ export async function gameLiveness(gameId: string): Promise<"running" | "gone" |
 
 /** A game's stream. `boards: false` leaves board payloads out (each board.state
  *  carries `board_ref` instead) — the replay fetches keyframes with getBoardAt. */
-export async function getGameEvents(gameId: string, opts: { boards?: boolean } = {}): Promise<GameEvent[]> {
-  const q = opts.boards === false ? "?boards=0" : "";
-  return (await get<{ events: GameEvent[] }>(`/api/games/${gameId}/events${q}`)).events;
+export async function getGameEvents(gameId: string, opts: { boards?: boolean; since?: number } = {}): Promise<GameEvent[]> {
+  return (await get<{ events: GameEvent[] }>(`/api/games/${gameId}/events${eventsQuery(opts)}`)).events;
+}
+
+/** `since` = only events from that seq on (the live tail, docs/spectate.md). */
+function eventsQuery(opts: { boards?: boolean; since?: number }): string {
+  const q = new URLSearchParams();
+  if (opts.boards === false) q.set("boards", "0");
+  if (opts.since) q.set("since", String(opts.since));
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
+/** Seats, status, turn, last seq — and `live`, which the viewer polls while true. */
+export async function getGameInfo(gameId: string, share = false): Promise<GameInfo> {
+  return get(`/api/${share ? "share/" : ""}games/${gameId}`);
 }
 
 /** One keyframe: the board.state at that seq (docs/replay-notation.md). */
@@ -227,9 +240,8 @@ export async function getBoardAt(gameId: string, seq: number): Promise<{ seq: nu
 /** The same two reads, no account required — a public game's share link
  *  (docs/share-replays.md "Share links"). 404s exactly like the authenticated route
  *  does for a private game. */
-export async function getSharedGameEvents(gameId: string, opts: { boards?: boolean } = {}): Promise<GameEvent[]> {
-  const q = opts.boards === false ? "?boards=0" : "";
-  return (await get<{ events: GameEvent[] }>(`/api/share/games/${gameId}/events${q}`)).events;
+export async function getSharedGameEvents(gameId: string, opts: { boards?: boolean; since?: number } = {}): Promise<GameEvent[]> {
+  return (await get<{ events: GameEvent[] }>(`/api/share/games/${gameId}/events${eventsQuery(opts)}`)).events;
 }
 
 export async function getSharedBoardAt(gameId: string, seq: number): Promise<{ seq: number; seat: string | null; board: BoardPlayer[] }> {
@@ -238,6 +250,11 @@ export async function getSharedBoardAt(gameId: string, seq: number): Promise<{ s
 
 export async function deleteHistory(gameId: string): Promise<void> {
   await del(`/api/games/${gameId}/history`);
+}
+
+/** The Spectate tab: public games running now, and the public ones that finished recently. */
+export async function getSpectate(limit = 20): Promise<Spectate> {
+  return get(`/api/spectate?limit=${limit}`);
 }
 
 export async function getUsage(): Promise<UsageSummary> {

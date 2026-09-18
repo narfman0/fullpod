@@ -12,7 +12,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from fullpod_server.bridge_protocol import PASS_UNTIL_KINDS
 from fullpod_server.deps import identity_or_none, ws_services
-from fullpod_server.routes.games import may_see, my_seat
+from fullpod_server.routes.games import may_see, my_seat, redact
 
 router = APIRouter()
 
@@ -50,30 +50,8 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
         game.seat_connected(seat)
 
     def visible(event) -> dict | None:
-        """Per-seat privacy: your own board (with your hand) and your own
-        decisions; other humans' boards are dropped (spectators get the
-        first human's board with hands stripped) and their decisions become
-        a 'waiting for <seat>' marker."""
-        d = event.to_dict()
-        if event.seat is None or event.seat == seat or event.seat not in human_seats:
-            return d
-        if event.type == "board.state":
-            # Another human's view: keep it (the table state is public) but
-            # strip hands and the is_you flag; the client prefers its own
-            # seat's boards and uses these only until one arrives.
-            board = [{**p, "hand": [], "is_you": False} for p in (event.data.get("board") or [])]
-            return {**d, "data": {**event.data, "board": board}}
-        if event.type == "decision.requested":
-            return {
-                **d,
-                "type": "decision.waiting",
-                "data": {
-                    "seat": event.seat,
-                    "kind": event.data.get("kind"),
-                    "request_id": event.data.get("request_id"),
-                },
-            }
-        return d
+        """Per-seat privacy (`games.redact`): the same rule the REST reads apply."""
+        return redact(event.to_dict(), seat, human_seats)
 
     async def pump_events() -> None:
         async for event in game.stream.subscribe(since_seq=since):

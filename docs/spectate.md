@@ -1,0 +1,130 @@
+# Spectate: live public games and their recent history, one viewer that scrubs the past and plays live at the edge (2026-09-18)
+
+Owner: "spectating a game is fun, and replay is interesting … merge
+replay and spectating to let people go back in time and replay up to the
+current moment, while when you are caught up it should play live, sort of
+like Twitch." Code: `routes/spectate.py`, `redact` in `routes/games.py`,
+`Replay.tsx` (the one viewer), the Spectate tab in `Lobby.tsx`.
+
+## A listing, not a reading rule
+
+Before this, a live game could only be watched by table code
+(`multiplayer-pods.md` "Spectators by code") and a solo game had no code
+at all; a replay was reached from History, People, a report, or a share
+link. What was missing was a place to *find* a game. Who may read one is
+unchanged: `may_see` (a public game: anyone, signed in or not; a private
+one: its participants, the code's spectators, the owner) and
+`history_visible` for the record on disk (`share-replays.md` "Two rules,
+kept apart").
+
+`GET /api/spectate?limit=` → `{live: [GameSummary], recent:
+[GameSummary]}`:
+
+- **live** — public games the server is running now, newest first
+  (`list_games` over the game dirs, kept to the registry's running ids).
+- **recent** — public games that finished with a result and at least one
+  turn played, newest first. A game any participant **hid**
+  (`hidden_games`, `share-replays.md`) stays out: it is still readable by
+  its link, but nobody who sat at it is putting it on the front page.
+  Aborted games and games that never reached a turn are not worth a row.
+
+Rows carry no spend (`usd` is 0) and no `hidden` flag — this is what a
+visitor sees, whoever asks; the owner's `all=` view stays on History.
+
+## The Spectate tab
+
+The lobby's sixth tab: **Live now** and **Recently finished**, the same
+`GameList` rows as History in a `spectating` mode — the host is named
+(their label and deck; "Host" when they never set a name) instead of
+"you", a finished row says who won instead of won/lost, and the action is
+**Watch** (primary on a live row). Copy link and Report stay. The list is
+re-read every 10 s while the tab is open. `#spectate/<game_id>` opens the
+viewer; closing it returns to the tab.
+
+## One viewer, two modes
+
+`Replay.tsx` is the viewer for both. On open it reads the stream without
+boards (`?boards=0`, keyframes fetched as you scrub — `replay-notation.md`)
+and the game's info; `info.live` and no `game.finished` on the stream
+means **live**.
+
+- **The live edge.** A live game opens at its last stop and the cursor
+  follows the tail: each poll's new stops carry it along, with the same
+  motion a step forward plays. The top bar says **● live**; Play is
+  disabled ("caught up — the game plays as it happens").
+- **Behind.** Scrubbing back — ‹, the slider, a turn button, ← — leaves
+  the edge. The timeline is the replay's over what has happened so far;
+  the tail keeps growing (the readout's denominator moves) without moving
+  the cursor. The top bar offers **▶ Live**, which jumps to the latest
+  stop. Play from a past point runs at the chosen speed until it reaches
+  the tail; the end of the timeline on a live game *is* live, so it stays
+  there. Reaching the last stop by any means is the edge again (`atEdge`
+  is derived: live and cursor on the last stop, nothing to get out of
+  sync).
+- **Over.** When `game.finished` arrives — or the info read says the game
+  no longer runs (an interrupted game has no `game.finished`) — polling
+  stops and the viewer is the replay of a finished game: the tail just
+  stopped growing. No reload, no mode switch the viewer notices. A game
+  opened from Recent is this from the start.
+
+**The tail is polled, not pushed.** Every 2 s while the tab is visible,
+`GET …/events?since=<last seq + 1>` (with boards: a poll is a handful of
+events and their boards become keyframes directly, the events kept
+without them as the initial read does); every fifth poll re-asks the info
+read whether the game still runs. Polling rather than the game socket so a
+**share link** — no account, no socket — plays live exactly the same way
+(`#share/<id>` renders this viewer; "reload to catch up" is gone). A
+socket for signed-in spectators is a later refinement, not a design
+change: the viewer's state machine doesn't care how events arrive.
+
+**Point of view.** As the replay: any human seat that recorded boards,
+switchable. A spectator has no claim to "You": the default is the first
+seat with boards (the host's, labelled by their name) unless a link named
+one. Switching seats keeps the edge if you were on it.
+
+## What a spectator can see — and scrubbing back never shows more
+
+The socket always stripped other humans' hands for a spectator and turned
+their `decision.requested` into a `decision.waiting` marker (the options
+would name the hand). The REST reads — `/events`, `/board?at=`, and their
+`/api/share/` twins — did **not**: a spectator or a share link on a
+*running* game could read every seat's hand from the keyframes. That
+rule now lives in one place, `redact(event, seat, human_seats)` in
+`routes/games.py`, and applies to the socket and to every read of a game
+the server is still **running**: your own seat's boards and decisions
+pass; another human's board keeps the table (public) but loses `hand` and
+`is_you`; their `decision.requested` becomes `decision.waiting {seat,
+kind, request_id}`. So going back in time shows a spectator exactly what
+watching live did.
+
+A **finished** game's record is read whole, as the replay always has
+(`share-replays.md`: hidden information is whatever that seat's recorded
+board already hid from the other players — after the game, a replay from
+any seat shows that seat's hand). The test fixture driver
+(`tests/scripted_game.py`) stamps its board with a seat for the same
+reason the XMage driver does; without one the rule has nothing to key on.
+
+## Tests
+
+- `tests/test_spectate.py`: the listing (public only; aborted, turnless,
+  paused and participant-hidden games left out; the owner sees the same
+  list) and, on the scripted driver, that a live game lists, that the
+  host's REST read keeps their hand while a stranger's — signed in or
+  through `/api/share/` — is hand-less with the host's question a marker,
+  and that the finished record is read whole.
+- `tests/e2e/spectate_in_browser.py` (Playwright Firefox, the built
+  engine, ~60 s; not collected): a friend's page finds the game on the
+  tab, Watch opens at the edge, the readout moves on its own, ‹ leaves the
+  edge and ▶ Live returns, a signed-out share link is live with no hand
+  shown, and both pages become a plain replay when the game ends.
+
+## Known limits
+
+- Two-second polling is the latency; a 15-minute tab in the background
+  polls nothing and catches up on return (one `since=` read).
+- The live list is the whole game-dir scan filtered to running ids — fine
+  at tens of games; index the registry directly if it ever isn't.
+- No chat, reactions, viewer counts, or "someone you follow went live";
+  no invitation to watch a private game (`share-replays.md` "Known
+  limits"); no signed-out Spectate tab — only the viewer is open, only for
+  public games, as `#share/` already was.
