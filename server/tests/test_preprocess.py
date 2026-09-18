@@ -11,6 +11,8 @@ import json
 import re
 import subprocess
 
+import pytest
+
 from fullpod_server import preprocess
 from fullpod_server.xmage_cards import implemented_cards
 
@@ -128,46 +130,43 @@ PRINTINGS = [
 ]
 
 
+def _bulk(tmp_path, cards, *, updated_at=None):
+    """A default_cards JSONL fixture, with the manifest `preprocess.bulk`
+    writes beside a real download when `updated_at` is given."""
+    path = tmp_path / "default-cards.jsonl"
+    path.write_text("\n".join(json.dumps(c) for c in cards) + "\n")
+    if updated_at:
+        preprocess._stamp(path, source="stub", source_modified=updated_at, rows=len(cards), generator="test")
+    return path
+
+
 def test_build_flavor_aliases_prefers_the_newest_printing_and_never_shadows():
     aliases = preprocess.build_flavor_aliases(PRINTINGS)["aliases"]
     assert aliases["Widow-Making Infiltrator"] == {"name": "Dauthi Voidwalker", "set": "MAR", "number": "63"}
     assert "Sol Ring" not in aliases
 
 
-def test_flavor_names_from_a_stub_api_writes_the_artifact_and_provenance(tmp_path):
-    pages = [{"data": PRINTINGS[:2], "next_page": "page2"}, {"data": PRINTINGS[2:]}]
-    out = tmp_path / "flavor-names.json"
-    assert preprocess.flavor_names(out, force=True, fetch=lambda url: pages.pop(0)) == 0
+def test_flavor_names_from_the_bulk_writes_the_artifact_and_its_snapshot(tmp_path):
+    bulk = _bulk(tmp_path, PRINTINGS, updated_at="2026-09-18T09:05:32Z")
+    out = tmp_path / "seed" / "flavor-names.json"
+    assert preprocess.flavor_names(out, bulk=bulk, force=True) == 0
     assert json.loads(out.read_text())["aliases"]["Widow-Making Infiltrator"]["name"] == "Dauthi Voidwalker"
-    meta = json.loads((tmp_path / "flavor-names.meta.json").read_text())
-    assert meta["rows"] == 1 and meta["source"] == "scryfall:has:flavorname"
+    meta = json.loads((tmp_path / "seed" / "flavor-names.meta.json").read_text())
+    assert meta["rows"] == 1 and meta["source"] == str(bulk)
+    assert meta["source_modified"] == "2026-09-18T09:05:32Z"  # the Scryfall snapshot, not the file's mtime
 
 
-def test_flavor_names_does_not_refetch_an_existing_file(tmp_path):
-    def boom(url):
-        raise AssertionError("should not have fetched")
-
+def test_flavor_names_does_not_rebuild_an_existing_file(tmp_path):
     out = tmp_path / "flavor-names.json"
     out.write_text('{"version": 1, "aliases": {}}')
-    assert preprocess.flavor_names(out, fetch=boom) == 0
+    assert preprocess.flavor_names(out, bulk=tmp_path / "missing.jsonl") == 0
 
 
 # ---- token art ----
 
-# Raw Scryfall shape (what the live search API returns) — `token_art.fetch_token_prints`
-# compacts it, same as `fetch_printings` does for regular cards.
+# Raw Scryfall printings as the bulk carries them; `token_prints_from_bulk`
+# keeps the token layouts and compacts them.
 TOKEN_PRINTS = [
-    {
-        "name": "Elemental Token",
-        "layout": "token",
-        "power": "1",
-        "toughness": "1",
-        "set": "aaa",
-        "set_name": "Old Set",
-        "collector_number": "1",
-        "released_at": "2015-01-01",
-        "image_uris": {"normal": "old-n", "small": "old-s"},
-    },
     {
         "name": "Elemental Token",
         "layout": "token",
@@ -179,26 +178,76 @@ TOKEN_PRINTS = [
         "released_at": "2020-01-01",
         "image_uris": {"normal": "new-n", "small": "new-s"},
     },
+    {
+        "name": "Elemental Token",
+        "layout": "token",
+        "power": "1",
+        "toughness": "1",
+        "set": "aaa",
+        "set_name": "Old Set",
+        "collector_number": "1",
+        "released_at": "2015-01-01",
+        "image_uris": {"normal": "old-n", "small": "old-s"},
+    },
+    {  # a real card that makes tokens: not a token print
+        "name": "Young Pyromancer",
+        "layout": "normal",
+        "oracle_text": "Whenever you cast an instant or sorcery spell, create a 1/1 red Elemental creature token.",
+        "set": "m14",
+        "collector_number": "163",
+        "released_at": "2013-07-19",
+    },
 ]
 
 
-def test_token_art_from_a_stub_api_writes_the_artifact_oldest_first(tmp_path):
-    pages = [{"data": TOKEN_PRINTS, "has_more": False}]
+def test_token_art_from_the_bulk_writes_the_artifact_oldest_first(tmp_path):
+    bulk = _bulk(tmp_path, TOKEN_PRINTS, updated_at="2026-09-18T09:05:32Z")
     out = tmp_path / "token-art.json"
-    assert preprocess.token_art(out, force=True, fetch=lambda url: pages.pop(0)) == 0
+    assert preprocess.token_art(out, bulk=bulk, force=True) == 0
     sigs = json.loads(out.read_text())["signatures"]
     assert [p["set"] for p in sigs["elemental token|1/1"]] == ["AAA", "BBB"]
+    assert list(sigs) == ["elemental token|1/1"]
     meta = json.loads((tmp_path / "token-art.meta.json").read_text())
-    assert meta["rows"] == 2 and meta["source"] == "scryfall:layout:token"
+    assert meta["rows"] == 2 and meta["source_modified"] == "2026-09-18T09:05:32Z"
 
 
-def test_token_art_does_not_refetch_an_existing_file(tmp_path):
-    def boom(url):
-        raise AssertionError("should not have fetched")
-
+def test_token_art_does_not_rebuild_an_existing_file(tmp_path):
     out = tmp_path / "token-art.json"
     out.write_text('{"version": 1, "signatures": {}}')
-    assert preprocess.token_art(out, fetch=boom) == 0
+    assert preprocess.token_art(out, bulk=tmp_path / "missing.jsonl") == 0
+
+
+# ---- the bulk itself ----
+
+
+def test_bulk_downloads_the_listed_dataset_and_records_the_snapshot(tmp_path):
+    entry = {
+        "type": "default_cards",
+        "updated_at": "2026-09-18T09:05:32.127+00:00",
+        "jsonl_download_uri": "https://data/x.jsonl",
+    }
+    fetched = []
+
+    def fetch(url, dest):
+        fetched.append(url)
+        dest.write_text("\n".join(json.dumps({"n": i}) for i in range(60000)) + "\n")
+
+    out = tmp_path / "default-cards.jsonl"
+    assert preprocess.bulk(out, force=True, listing=lambda: entry, fetch=fetch) == 0
+    assert fetched == ["https://data/x.jsonl"]
+    meta = json.loads((tmp_path / "default-cards.meta.json").read_text())
+    assert meta["rows"] == 60000 and meta["source"] == "https://data/x.jsonl"
+    assert meta["source_modified"] == "2026-09-18T09:05:32.127+00:00"
+    assert preprocess._snapshot(out) == "2026-09-18T09:05:32.127+00:00"
+    # present: no second download without --force
+    assert preprocess.bulk(out, listing=lambda: 1 / 0, fetch=lambda u, d: 1 / 0) == 0
+
+
+def test_bulk_refuses_a_truncated_download(tmp_path):
+    entry = {"jsonl_download_uri": "u", "updated_at": "t"}
+    out = tmp_path / "default-cards.jsonl"
+    with pytest.raises(AssertionError, match="truncated"):
+        preprocess.bulk(out, force=True, listing=lambda: entry, fetch=lambda u, d: d.write_text('{"n": 1}\n'))
 
 
 def test_provenance_reads_each_manifest_or_none(tmp_path):

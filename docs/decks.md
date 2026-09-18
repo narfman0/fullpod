@@ -2,18 +2,22 @@
 
 Covers the card index, deck import/validation, the bracket estimator, the
 deckbuilder UI, printings, and engine-compatibility checks. Server code:
-`card_data.py`, `decks.py`, `brackets.py`, `printings.py`, `xmage_cards.py`;
+`card_data.py`, `decks.py`, `brackets.py`, `xmage_cards.py`;
 client: `Deckbuilder.tsx`.
 
 ## Card index
 
-`card_data.py` reads the Scryfall oracle bulk (`~/workspace/mtg/
-oracle-cards.jsonl` on the dev box; built into the image in prod) into a
-SQLite + FTS index (`cards.sqlite3`, sub-second build, sub-ms search).
-Stored per card: oracle text, mana cost, type line, colour identity,
-legalities, set/collector number (for `.dck` export), `image_uris`
+`card_data.py` reads Scryfall's `default_cards` bulk (every printing;
+`~/.fullpod/default-cards.jsonl` from `make data` on a dev box, the data
+image in prod — `docs/derived-data.md`) into a SQLite + FTS index
+(`cards.sqlite3`, a few seconds to build, sub-ms search). Stored per card:
+oracle text, mana cost, type line, colour identity, legalities, the default
+printing's set/collector number (for `.dck` export) and `image_uris`
 (hotlinked at runtime — never bundled), `game_changer`, `edhrec_rank`,
-`keywords`. Face names (`card_faces[].name`) are indexed as aliases
+`keywords`; and, since schema v5 (2026-09-18), every English paper/MTGO
+printing of the card in a `printings` table, ordered by one rule
+(`printing_order`: plain printings first, newest first) whose first entry is
+the card's default art. Face names (`card_faces[].name`) are indexed as aliases
 (schema v3): a back face or split half resolves to its card with that
 face's text, cost and image (`full_name` + `face` in the response), so
 `/api/cards/by-name/Murkwater Pathway` returns the back-face art.
@@ -21,14 +25,13 @@ face's text, cost and image (`full_name` + `face` in the response), so
 **Flavor names** (schema v4): a Universes Beyond printing can print a card
 under another name — "Widow-Making Infiltrator" is Dauthi Voidwalker in
 Marvel Universe (MAR 63). Scryfall keeps `flavor_name` at the *printing*
-level, so it exists in the default-cards bulk and never in oracle-cards,
-which is what this index is built from; decklist sites export the flavor
-name, so a pasted list can carry names no oracle row has. ~550 of them are
-**generated, never committed** (`python -m fullpod_server.preprocess
-flavor-names`, from the Scryfall API or a local default-cards dump with
-`--bulk`): the file is a compilation of other companies' trademarks, and it
-goes stale with every crossover set. 544 of the 554 resolve against the
-current oracle file, and none collide with a real card or face name. With no
+level; decklist sites export the flavor name, so a pasted list can carry
+names no card row has. ~530 of them (English printings; `docs/derived-data.md`)
+are **generated, never committed** (`python -m fullpod_server.preprocess
+flavor-names`, out of the same bulk): the file is a compilation of other
+companies' trademarks, and it goes stale with every crossover set. None
+collide with a real card or face name — every card name in the bulk is
+checked, not just the flavor-named printings'. With no
 alias file the index simply has no aliases — flavor names then report as
 unknown names, which is the pre-existing behaviour. `get()` resolves a flavor name to its real card, keeps
 that printing's set/collector number (so the pasted art is what shows) and
@@ -158,8 +161,12 @@ version so stored estimates recompute.
   `POST /api/decks/parse`, keeps the chosen art for lines that didn't
   re-specify a printing, and flags unknown names.
 - **Printings**: an "art" badge per line opens a grid of thumbnails
-  (`printings.py` fetches `unique=prints` from Scryfall lazily, paginated,
-  cached 7 days on disk); "Default art" clears. `DeckCard` carries optional
+  (`GET /api/cards/{oracle_id}/printings`, out of the index's `printings`
+  table — no Scryfall call; until 2026-09-18 `printings.py` fetched them
+  lazily from the search API and cached them 7 days); the first is the
+  default art, "Default art" clears. A pasted `(SET) NUM` gets its art the
+  same way (`routes/decks._fill_printing_images`, one query; a printing the
+  index doesn't carry — non-English, Arena-only — keeps the default). `DeckCard` carries optional
   `set_code` / `collector_number` / `image` / `image_small`. In play your
   cards use your chosen art (`useCardReader` reads the seat deck's images).
   The board's image lookup takes the card's owner — the controller's name,
@@ -171,12 +178,12 @@ version so stored estimates recompute.
 
 ### Token art
 
-A generated token ("Elemental Token") has no oracle-cards row — Scryfall's
-oracle bulk excludes tokens, and even carried in full a token's name alone
-isn't a key (the same name reprints across sets/colors/power/toughness).
-`token_art.py` indexes every token print Scryfall has (a separate,
-API-fetched seeded artifact — `preprocess.py token-art`, since `oracle-cards`
-doesn't carry them) grouped by signature (name, plus power/toughness for a
+A generated token ("Elemental Token") isn't a deckbuildable card (the
+index skips token layouts), and a token's name alone isn't a key (the same
+name reprints across sets/colors/power/toughness). `token_art.py` indexes
+every token print in the `default_cards` bulk (a seeded artifact of its own —
+`preprocess.py token-art`, built into the data image; `docs/derived-data.md`)
+grouped by signature (name, plus power/toughness for a
 creature token), and resolves the oldest print as the system default —
 `GET /api/tokens/art`, public like `by-name` (no user data in a token's art).
 

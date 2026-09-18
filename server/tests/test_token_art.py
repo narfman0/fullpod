@@ -1,12 +1,9 @@
-"""Tests for token art (`docs/decks.md "Token art"`): the signature, the Scryfall
-fetch/build, and the in-memory index that resolves it."""
+"""Tests for token art (`docs/decks.md "Token art"`): the signature, the build
+from the bulk, and the in-memory index that resolves it."""
 
 import json
 
-import pytest
-
-from fullpod_server import token_art
-from fullpod_server.token_art import TokenArtIndex, build_token_art, fetch_token_prints, signature
+from fullpod_server.token_art import TokenArtIndex, build_token_art, signature, token_prints_from_bulk
 
 
 def _print(name, power="", toughness="", set_="tst", num="1", released="2020-01-01", img="i"):
@@ -48,62 +45,64 @@ def test_build_token_art_groups_by_signature_and_drops_unillustrated():
     assert "clue" not in sigs
 
 
-def test_fetch_token_prints_follows_pagination_and_queries_both_layouts():
-    calls = []
-
-    def fetch(url):
-        calls.append(url)
-        if "page=2" in url:
-            return {"data": [_print("Clue")], "has_more": False}
-        return {"data": [_print("Elemental Token", "1", "1")], "has_more": True, "next_page": "https://x?page=2"}
-
-    rows = fetch_token_prints(fetch)
-    assert [r["name"] for r in rows] == ["Elemental Token", "Clue"]
-    assert "layout%3Atoken" in calls[0] and "double_faced_token" in calls[0] and "order=released" in calls[0]
-
-
-def test_fetch_json_paces_requests_and_waits_out_a_429(monkeypatch):
-    """Scryfall's rules: ≥ 50 ms between requests, 429 on a burst. Two back-
-    to-back fetches sleep between them; a 429 is retried after Retry-After."""
-    import io
-    import urllib.error
-
-    answers = [
-        urllib.error.HTTPError("u", 429, "Too Many Requests", {"Retry-After": "3"}, io.BytesIO(b"")),
-        io.BytesIO(b'{"ok": 1}'),
-        io.BytesIO(b'{"ok": 2}'),
+def test_token_prints_from_bulk_keeps_both_token_layouts_oldest_first(tmp_path):
+    raw = [
+        {
+            "name": "Elemental Token",
+            "layout": "token",
+            "power": "1",
+            "toughness": "1",
+            "set": "bbb",
+            "collector_number": "1",
+            "released_at": "2020-01-01",
+            "image_uris": {"normal": "n", "small": "s"},
+        },
+        {
+            "name": "Elemental Token",
+            "layout": "token",
+            "power": "1",
+            "toughness": "1",
+            "set": "aaa",
+            "collector_number": "2",
+            "released_at": "2015-01-01",
+            "image_uris": {"normal": "n", "small": "s"},
+        },
+        {
+            "name": "Day // Night",
+            "layout": "double_faced_token",
+            "set": "ccc",
+            "collector_number": "3",
+            "released_at": "2018-01-01",
+            "card_faces": [
+                {"name": "Day", "power": "2", "toughness": "2", "image_uris": {"normal": "dn", "small": "ds"}},
+                {"name": "Night"},
+            ],
+        },
+        {
+            "name": "Young Pyromancer",
+            "layout": "normal",
+            "oracle_text": "create a 1/1 Elemental token",
+            "set": "m14",
+            "collector_number": "163",
+            "released_at": "2013-07-19",
+        },
+        {
+            "name": "Elemental",
+            "layout": "art_series",
+            "set": "ddd",
+            "collector_number": "4",
+            "released_at": "2019-01-01",
+        },
     ]
-
-    def urlopen(req, timeout):
-        a = answers.pop(0)
-        if isinstance(a, Exception):
-            raise a
-        return a
-
-    slept = []
-    monkeypatch.setattr(token_art.urllib.request, "urlopen", urlopen)
-    monkeypatch.setattr(token_art, "_last_request", 0.0)
-    assert token_art.fetch_json("https://x/1", sleep=slept.append) == {"ok": 1}
-    # the 429's Retry-After, then the pace before the retry (the clock was set
-    # by the first attempt; nothing before it, the clock was cold)
-    assert slept[0] == 3.0 and len(slept) == 2 and 0 < slept[1] <= token_art.PACE_S
-    assert token_art.fetch_json("https://x/2", sleep=slept.append) == {"ok": 2}
-    assert len(slept) == 3 and 0 < slept[2] <= token_art.PACE_S  # the pace between two requests
-    assert answers == []
-
-
-def test_fetch_json_gives_up_after_repeated_429s(monkeypatch):
-    import io
-    import urllib.error
-
-    def urlopen(req, timeout):
-        raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, io.BytesIO(b""))
-
-    monkeypatch.setattr(token_art.urllib.request, "urlopen", urlopen)
-    slept = []
-    with pytest.raises(urllib.error.HTTPError):
-        token_art.fetch_json("https://x", sleep=slept.append)
-    assert slept.count(2.0) == 1 and slept.count(4.0) == 1  # growing pause, no Retry-After
+    path = tmp_path / "default-cards.jsonl"
+    path.write_text("\n".join(json.dumps(c) for c in raw) + "\n")
+    rows = token_prints_from_bulk(path)
+    assert [(r["name"], r["set"]) for r in rows] == [
+        ("Elemental Token", "AAA"),
+        ("Day // Night", "CCC"),
+        ("Elemental Token", "BBB"),
+    ]
+    assert rows[1]["power"] == "2" and rows[1]["image"] == "dn"  # a double-faced token: its front face
 
 
 def test_index_resolves_oldest_print_by_default_and_lists_every_print(tmp_path):

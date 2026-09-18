@@ -77,8 +77,8 @@ pip install --user uv
 #    tools/maven, builds the seat host (slow the first time: Mage.Sets) and the
 #    card DB. Idempotent.
 make engine            # = engine/setup-engine.sh
-# 2. Card data: point FULLPOD_ORACLE_JSONL at your copy of Scryfall's oracle
-#    bulk, then build the derived artifacts — none of them are committed:
+# 2. Card data: downloads Scryfall's default_cards bulk (~90 MB, once) and
+#    builds the derived artifacts from it — none of them are committed:
 make data              # = python -m fullpod_server.preprocess
 # 3. Your account: sign-in is always required, and this address is the owner.
 #    The first sign-in link is printed in the server log (no mail setup needed);

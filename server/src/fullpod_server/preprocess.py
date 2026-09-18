@@ -1,13 +1,18 @@
 """Build the derived data artifacts, from one place.
 
     python -m fullpod_server.preprocess                    # whatever is stale
+    python -m fullpod_server.preprocess bulk --force       # a fresh default_cards
     python -m fullpod_server.preprocess engine-cards --force
-    python -m fullpod_server.preprocess card-index --oracle /tmp/oracle.jsonl
+    python -m fullpod_server.preprocess card-index --bulk /tmp/default-cards.jsonl
 
-Four artifacts are *seeded*: derived from an upstream, read-only at runtime,
-and rebuilt only here (the image builds them, `make data` builds them on a dev
-box). The lazy ones — printings, gameplans, AI decks — stay on their runtime
-paths; they are per-card/per-deck and have no build step to attach to.
+One upstream, Scryfall's `default_cards` bulk (`bulk`: two CDN requests, the
+only Scryfall API calls anywhere in the product — `scryfall.py`), and four
+*seeded* artifacts derived from it and from the engine checkout: read-only at
+runtime, rebuilt only here (the data image builds the bulk and the two
+code-independent seeds — `Dockerfile.oracle`; the app image builds the card
+index and the engine list; `make data` builds everything on a dev box). The
+lazy ones — gameplans, AI decks — stay on their runtime paths; they are
+per-deck and have no build step to attach to.
 
 The rule this file exists to enforce: **one derivation per artifact.** The
 image used to re-implement the engine-card list as a shell grep, which drifted
@@ -16,8 +21,8 @@ Torre` among them) because the grep couldn't handle Java's escaped quotes —
 a deployed box then refused legal decks. Call the function, don't re-derive.
 
 Each artifact writes `<stem>.meta.json` beside itself: where it came from, when,
-and how many rows. Nothing consumes that yet; it is what lets a human (or an
-admin endpoint) answer "is this stale, and which upstream produced it?".
+and how many rows. `/api/status.version.data` reports it, so "is this stale,
+and which snapshot produced it?" is answerable from outside.
 """
 
 from __future__ import annotations
@@ -26,32 +31,36 @@ import argparse
 import json
 import sys
 import time
-import urllib.parse
-from collections.abc import Callable
 from pathlib import Path
 
-from fullpod_server.card_data import DB_PATH, FLAVOR_NAMES_JSON, ORACLE_JSONL, SCHEMA_VERSION, CardIndex
+from fullpod_server import scryfall
+from fullpod_server.card_data import CARDS_BULK, DB_PATH, FLAVOR_NAMES_JSON, SCHEMA_VERSION, CardIndex
 from fullpod_server.paths import mage_root
-from fullpod_server.token_art import TOKEN_ART_JSON, build_token_art, fetch_json, fetch_token_prints
+from fullpod_server.token_art import TOKEN_ART_JSON, build_token_art, token_prints_from_bulk
 from fullpod_server.xmage_cards import CACHE as XMAGE_CARDS_CACHE
 from fullpod_server.xmage_cards import implemented_cards
-
-SCRYFALL_SEARCH = "https://api.scryfall.com/cards/search"
 
 
 def _iso(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
-def _stamp(output: Path, *, source: str, rows: int, generator: str, source_path: Path | None = None) -> Path:
+def _stamp(
+    output: Path,
+    *,
+    source: str,
+    rows: int,
+    generator: str,
+    source_path: Path | None = None,
+    source_modified: str | None = None,
+) -> Path:
     """Provenance beside the artifact, so staleness is answerable later.
-    `built_at` is when this derivation ran — which for the card index in the
-    image is every server-code change, since its layer follows `COPY
-    server/src` — so the upstream's own age is recorded too: `source_modified` is the source
-    file's mtime (for the oracle bulk, when it was downloaded)."""
+    `built_at` is when this derivation ran; `source_modified` is the upstream's
+    own age — Scryfall's `updated_at` for the bulk and everything derived from
+    it (`_snapshot`), else the source file's mtime."""
     meta = output.with_suffix(".meta.json")
-    modified = None
-    if source_path is not None:
+    modified = source_modified
+    if modified is None and source_path is not None:
         try:
             modified = _iso(source_path.stat().st_mtime)
         except OSError:
@@ -73,15 +82,14 @@ def _stamp(output: Path, *, source: str, rows: int, generator: str, source_path:
     return meta
 
 
-# ---- flavor names (Scryfall printings) ----
-
-# A Universes Beyond printing can print a card under another name ("Widow-Making
-# Infiltrator" is Dauthi Voidwalker in Marvel Universe). Scryfall keeps
-# `flavor_name` at the printing level, so it is in default-cards and never in
-# the oracle-cards bulk the card index is built from — and decklist sites export
-# it. Generated, never committed: it is a compilation of other companies'
-# trademarks, and it goes stale with every new crossover set.
-FLAVOR_GENERATOR = "flavor-names v1"
+def _snapshot(bulk: Path) -> str | None:
+    """Which Scryfall snapshot a bulk file is (`updated_at`, from the manifest
+    `bulk()` wrote beside it), so every artifact derived from it carries the
+    same date; None for a file that arrived some other way."""
+    try:
+        return json.loads(bulk.with_suffix(".meta.json").read_text(encoding="utf-8")).get("source_modified")
+    except (OSError, ValueError):
+        return None
 
 
 # The seeded artifacts, by the name /api/status reports them under.
@@ -98,8 +106,8 @@ def provenance(seeded: dict[str, Path] | None = None) -> dict:
     `.meta.json` each build stamps beside its artifact. None for an artifact
     with no manifest (built by hand, or before manifests existed). Surfaced
     on `/api/status.version.data` so a stale seed is visible from outside;
-    for the card index `source_modified` is the oracle bulk's download
-    time — the age that matters — and `built_at` only the last image build."""
+    `source_modified` is the Scryfall snapshot's date — the age that matters
+    — and `built_at` when the derivation last ran."""
     out: dict = {}
     for key, path in (seeded or SEEDED).items():
         meta = path.with_suffix(".meta.json")
@@ -112,46 +120,69 @@ def provenance(seeded: dict[str, Path] | None = None) -> dict:
     return out
 
 
-def flavor_cards_from_api(fetch: Callable[[str], dict] | None = None) -> list[dict]:
-    """Every printing with a flavor name (~550 cards, 4 requests)."""
-    fetch = fetch or fetch_json  # resolved here, so a test's stub is never bypassed
-    # `include:multilingual` because search defaults to English and a flavor name
-    # can be printed in another language ("Godzilla, König der Monster"): without
-    # it this path yields 29 fewer aliases than the --bulk path, and the two
-    # paths of one generator disagreeing is the bug this module exists to kill.
-    query = {"q": "has:flavorname include:multilingual", "unique": "prints", "order": "released"}
-    url = f"{SCRYFALL_SEARCH}?{urllib.parse.urlencode(query)}"
-    out: list[dict] = []
-    while url:
-        page = fetch(url)
-        out.extend(page.get("data") or [])
-        url = page.get("next_page")
-    return out
+# ---- the bulk (Scryfall default_cards, the one upstream) ----
 
 
-def flavor_cards_from_bulk(path: Path) -> list[dict]:
-    """The same rows from a local Scryfall default-cards/all-cards dump. A dump
-    is a snapshot: the one vendored in the engine checkout still calls Void
-    Beckoner's flavor name "Spacegodzilla, Void Invader" (Scryfall renamed it to
-    "…, Death Corona") and misspells "Luca Stadium". Prefer the API."""
-    out = []
-    with open(path) as f:
+def bulk(output: Path = CARDS_BULK, *, force: bool = False, listing=None, fetch=None) -> int:
+    """Download Scryfall's `default_cards` JSONL: every printing, English or
+    the printed language when a card exists in only one (~450 MB). Two
+    requests — the listing, then the file off the CDN — and the only two the
+    product makes to Scryfall's API. The manifest records which snapshot
+    (`updated_at`) so the artifacts derived from it can say so too."""
+    if output.exists() and not force:
+        print(f"bulk: present ({output}); --force to re-download")
+        return 0
+    entry = (listing or scryfall.bulk_listing)()
+    url = entry["jsonl_download_uri"]
+    print(f"bulk: downloading {scryfall.DATASET} ({entry.get('updated_at')}) from {url}", flush=True)
+    (fetch or scryfall.download)(url, output)
+    with open(output, "rb") as f:
+        rows = sum(1 for line in f if line.strip() not in (b"", b"[", b"]"))
+    assert rows > 50000, f"{output} looks truncated: {rows} lines"
+    _stamp(output, source=url, source_modified=entry.get("updated_at"), rows=rows, generator="scryfall.download")
+    print(f"bulk: {rows} printings -> {output}")
+    return 0
+
+
+# ---- flavor names (a printing-level field of the bulk) ----
+
+# A Universes Beyond printing can print a card under another name ("Widow-Making
+# Infiltrator" is Dauthi Voidwalker in Marvel Universe). Scryfall keeps
+# `flavor_name` at the printing level, and decklist sites export it. Generated,
+# never committed: it is a compilation of other companies' trademarks, and it
+# goes stale with every new crossover set. English only (owner, 2026-09-18):
+# the 29 aliases that exist only on non-English printings ("Godzilla, König
+# der Monster") are not in default_cards and not wanted.
+FLAVOR_GENERATOR = "flavor-names v1"
+
+
+def flavor_cards_from_bulk(path: Path) -> tuple[list[dict], set[str]]:
+    """Every printing with a flavor name, out of the bulk — and every card
+    name in it, because an alias must never shadow a real card's name and
+    the real card ("Sol Ring") is not itself a flavor-named printing. One
+    pass; a line is parsed only far enough for what it carries."""
+    flavored, names = [], set()
+    with open(path, encoding="utf-8") as f:
         for line in f:
-            if '"flavor_name"' not in line:
+            line = line.strip().rstrip(",")
+            if not line or line in "[]":
                 continue
-            card = json.loads(line.strip().rstrip(","))
+            card = json.loads(line)
+            if card.get("name"):
+                names.add(card["name"])
             if card.get("flavor_name"):
-                out.append(card)
-    return out
+                flavored.append(card)
+    return flavored, names
 
 
-def build_flavor_aliases(cards: list[dict]) -> dict:
+def build_flavor_aliases(cards: list[dict], real_names: set[str] | None = None) -> dict:
     """{flavor name: {name, set, number}}, newest printing wins. A flavor name
     that is also a real card's name is dropped — the index must never shadow a
-    real name with an alias. Ties break on set and collector number so the same
-    input always produces the same file (multilingual rows share a date)."""
+    real name with an alias (`real_names` is every card name in the bulk; the
+    flavor-named printings' own names when not given). Ties break on set and
+    collector number so the same input always produces the same file."""
     aliases: dict[str, dict] = {}
-    real_names = {c["name"] for c in cards if c.get("name")}
+    real_names = real_names if real_names is not None else {c["name"] for c in cards if c.get("name")}
     for card in sorted(
         cards, key=lambda c: (c.get("released_at") or "", c.get("set") or "", c.get("collector_number") or "")
     ):
@@ -166,23 +197,18 @@ def build_flavor_aliases(cards: list[dict]) -> dict:
     return {"version": 1, "aliases": dict(sorted(aliases.items()))}
 
 
-def flavor_names(
-    output: Path = FLAVOR_NAMES_JSON,
-    *,
-    bulk: Path | None = None,
-    force: bool = False,
-    fetch: Callable[[str], dict] | None = None,
-) -> int:
+def flavor_names(output: Path = FLAVOR_NAMES_JSON, *, bulk: Path = CARDS_BULK, force: bool = False) -> int:
     if output.exists() and not force:
         print(f"flavor-names: up to date ({output})")
         return 0
-    cards = flavor_cards_from_bulk(bulk) if bulk else flavor_cards_from_api(fetch)
-    data = build_flavor_aliases(cards)
+    data = build_flavor_aliases(*flavor_cards_from_bulk(bulk))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(data, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
     _stamp(
         output,
-        source=str(bulk) if bulk else "scryfall:has:flavorname",
+        source=str(bulk),
+        source_path=bulk,
+        source_modified=_snapshot(bulk),
         rows=len(data["aliases"]),
         generator=FLAVOR_GENERATOR,
     )
@@ -203,18 +229,19 @@ def engine_cards(output: Path = XMAGE_CARDS_CACHE, *, force: bool = False) -> in
     return 0
 
 
-# ---- card index (Scryfall oracle bulk -> SQLite + FTS) ----
+# ---- card index (the bulk -> SQLite + FTS, with every printing) ----
 
 
 def card_index(
-    output: Path = DB_PATH, *, oracle: Path = ORACLE_JSONL, flavor: Path = FLAVOR_NAMES_JSON, force: bool = False
+    output: Path = DB_PATH, *, bulk: Path = CARDS_BULK, flavor: Path = FLAVOR_NAMES_JSON, force: bool = False
 ) -> int:
-    index = CardIndex(db_path=output, oracle_jsonl=oracle, flavor_names=flavor)
+    index = CardIndex(db_path=output, bulk=bulk, flavor_names=flavor)
     index.build(force=force)
     _stamp(
         output,
-        source=str(oracle),
-        source_path=oracle,
+        source=str(bulk),
+        source_path=bulk,
+        source_modified=_snapshot(bulk),
         rows=index.count(),
         generator=f"CardIndex schema v{SCHEMA_VERSION}",
     )
@@ -222,26 +249,32 @@ def card_index(
     return 0
 
 
-# ---- token art (Scryfall's token prints, by signature) ----
+# ---- token art (the bulk's token prints, by signature) ----
 
-TOKEN_ART_GENERATOR = "token-art v1"
+TOKEN_ART_GENERATOR = "token-art v2"  # v2: from the bulk (v1 walked the search API)
 
 
-def token_art(output: Path = TOKEN_ART_JSON, *, force: bool = False, fetch: Callable[[str], dict] | None = None) -> int:
+def token_art(output: Path = TOKEN_ART_JSON, *, bulk: Path = CARDS_BULK, force: bool = False) -> int:
     if output.exists() and not force:
         print(f"token-art: up to date ({output})")
         return 0
-    prints = fetch_token_prints(fetch or fetch_json)
-    data = build_token_art(prints)
+    data = build_token_art(token_prints_from_bulk(bulk))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(data, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
     rows = sum(len(v) for v in data["signatures"].values())
-    _stamp(output, source="scryfall:layout:token", rows=rows, generator=TOKEN_ART_GENERATOR)
+    _stamp(
+        output,
+        source=str(bulk),
+        source_path=bulk,
+        source_modified=_snapshot(bulk),
+        rows=rows,
+        generator=TOKEN_ART_GENERATOR,
+    )
     print(f"token-art: {rows} prints across {len(data['signatures'])} signatures -> {output}")
     return 0
 
 
-ARTIFACTS = ("flavor-names", "engine-cards", "card-index", "token-art")
+ARTIFACTS = ("bulk", "flavor-names", "engine-cards", "card-index", "token-art")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -249,23 +282,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("artifacts", nargs="*", choices=[*ARTIFACTS, []], help=f"default: all ({', '.join(ARTIFACTS)})")
     ap.add_argument("--force", action="store_true", help="rebuild even when the artifact looks current")
     ap.add_argument("--out", type=Path, help="write this artifact here instead of its default path")
-    ap.add_argument("--bulk", type=Path, help="flavor-names: a local Scryfall default-cards dump instead of the API")
-    ap.add_argument("--oracle", type=Path, help="card-index: the oracle-cards bulk to build from")
+    ap.add_argument("--bulk", type=Path, help="the default_cards JSONL to derive from (default: where `bulk` puts it)")
     args = ap.parse_args(argv)
     wanted = args.artifacts or list(ARTIFACTS)
     if args.out and len(wanted) != 1:
         ap.error("--out applies to a single artifact")
+    source = args.bulk or CARDS_BULK
 
     rc = 0
     for name in wanted:
-        if name == "flavor-names":
-            rc |= flavor_names(args.out or FLAVOR_NAMES_JSON, bulk=args.bulk, force=args.force)
+        if name == "bulk":
+            rc |= bulk(args.out or source, force=args.force)
+        elif name == "flavor-names":
+            rc |= flavor_names(args.out or FLAVOR_NAMES_JSON, bulk=source, force=args.force)
         elif name == "engine-cards":
             rc |= engine_cards(args.out or XMAGE_CARDS_CACHE, force=args.force)
         elif name == "card-index":
-            rc |= card_index(args.out or DB_PATH, oracle=args.oracle or ORACLE_JSONL, force=args.force)
+            rc |= card_index(args.out or DB_PATH, bulk=source, force=args.force)
         elif name == "token-art":
-            rc |= token_art(args.out or TOKEN_ART_JSON, force=args.force)
+            rc |= token_art(args.out or TOKEN_ART_JSON, bulk=source, force=args.force)
     return rc
 
 

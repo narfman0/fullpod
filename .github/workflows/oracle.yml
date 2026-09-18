@@ -1,0 +1,50 @@
+# The card data image: ghcr.io/narfman0/fullpod-oracle (Dockerfile.oracle,
+# docs/derived-data.md "The data image"). Scryfall's default_cards bulk and
+# the two seeds derived from it that don't depend on server code, published
+# as `latest` plus a date tag. The app image does `FROM …:latest`, so a
+# promotion never talks to Scryfall — the two CDN requests happen here, on a
+# weekly schedule or by hand, and a 429 fails this run and nothing else: a red
+# badge, and `latest` stays at the last good snapshot. Deploys are unaffected;
+# Admin Health shows the data's age so a quietly red week is visible from the
+# product (docs/derived-data.md "Health").
+#
+# By hand from a laptop: `make oracle-push` (podman, `podman login ghcr.io`
+# once). Same Dockerfile, same tags — either producer, one consumer.
+name: Oracle
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays 06:17 UTC; Scryfall regenerates the bulk ~09:00 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: oracle
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # --no-cache: the image is a fresh snapshot each time, by definition.
+      - name: Build and push
+        run: |
+          date=$(date -u +%Y-%m-%d)
+          docker build --no-cache -f Dockerfile.oracle \
+            --build-arg BUILT_FROM="${GITHUB_SHA}" \
+            -t ghcr.io/narfman0/fullpod-oracle:latest \
+            -t "ghcr.io/narfman0/fullpod-oracle:${date}" .
+          docker push ghcr.io/narfman0/fullpod-oracle:latest
+          docker push "ghcr.io/narfman0/fullpod-oracle:${date}"
+      # What was published, for the run's summary: the snapshot each seed came from.
+      - name: Snapshot
+        run: docker run --rm ghcr.io/narfman0/fullpod-oracle:latest sh -c 'cat /oracle/default-cards.meta.json /seed/*.meta.json' | tee -a "$GITHUB_STEP_SUMMARY"

@@ -12,11 +12,13 @@ setup:            ## deps for server + web (engine build is separate, see README
 	cd server && uv sync
 	cd web && npm install
 
-# Derived data, none of it committed: the engine's implemented-card list (from
-# the checkout), flavor-name aliases (~550 printings from Scryfall), the card
-# index (from the oracle bulk at FULLPOD_ORACLE_JSONL), and token art (every
-# Scryfall token print, by signature). Idempotent; add FORCE=--force to
-# rebuild regardless. The image runs the same module.
+# Derived data, none of it committed (docs/derived-data.md): Scryfall's
+# default_cards bulk (the one upstream — two CDN requests, the only Scryfall
+# API calls in the product), then the engine's implemented-card list (from the
+# checkout), flavor-name aliases, the card index with every English printing,
+# and token art (every token print, by signature) — the last three all out of
+# the bulk. Idempotent; add FORCE=--force to rebuild regardless (`bulk` then
+# re-downloads too). The images run the same module.
 data:             ## build the derived data artifacts into ~/.fullpod
 	cd server && uv run python -m fullpod_server.preprocess $(FORCE)
 
@@ -74,18 +76,30 @@ dev:
 	cd web && npm run dev -- --host
 
 # Container image (podman; docker works the same). Cold build ≈ 15–25 min
-# (XMage maven build + Scryfall bulk download). Rebuilds are cheap because the
-# Dockerfile is ordered by how often each input changes — a client-only change
-# rebuilds the web stage and nothing else (docs/deploy-fly.md §5c). Every
-# Scryfall fetch (the oracle bulk, the flavor-name and token-art seeds) is a
-# stage of its own that is never re-fetched on its own; pass
-# ORACLE_REFRESH=<anything new> to pull fresher card data.
+# (XMage maven build). Rebuilds are cheap because the Dockerfile is ordered by
+# how often each input changes — a client-only change rebuilds the web stage
+# and nothing else (docs/deploy-fly.md §5c). Card data comes in as an image,
+# ghcr.io/narfman0/fullpod-oracle:latest (below); --pull=newer is what makes
+# podman re-check the registry for a newer `latest`, as BuildKit does anyway.
 # `make image-run` plays on http://localhost:8484 with LLM off and a persistent
 # named volume for /data.
 IMAGE ?= localhost/fullpod:dev
-ORACLE_REFRESH ?=
 image:
-	podman build $(if $(ORACLE_REFRESH),--build-arg ORACLE_REFRESH=$(ORACLE_REFRESH),) -t $(IMAGE) .
+	podman build --pull=newer -t $(IMAGE) .
+
+# The card data image (Dockerfile.oracle): Scryfall's default_cards bulk and
+# the code-independent seeds, a fresh snapshot every build (--no-cache). The
+# oracle workflow publishes it weekly; `make oracle-push` does the same from
+# here after a one-time `podman login ghcr.io`. `make oracle` alone builds it
+# locally, which is also how a laptop `make image` gets one without pulling.
+ORACLE_IMAGE ?= ghcr.io/narfman0/fullpod-oracle
+oracle:           ## build the card data image locally (fresh Scryfall snapshot)
+	podman build --no-cache -f Dockerfile.oracle --build-arg BUILT_FROM=$$(git rev-parse HEAD) \
+	  -t $(ORACLE_IMAGE):latest -t $(ORACLE_IMAGE):$$(date -u +%Y-%m-%d) .
+
+oracle-push: oracle  ## build and publish the card data image (podman login ghcr.io first)
+	podman push $(ORACLE_IMAGE):latest
+	podman push $(ORACLE_IMAGE):$$(date -u +%Y-%m-%d)
 
 image-run:
 	podman run --rm -it -p 8484:8484 -v fullpod-data:/data --memory 8g --cpus 4 -e FULLPOD_OWNER_EMAIL $(IMAGE)

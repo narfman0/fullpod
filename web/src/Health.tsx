@@ -7,6 +7,16 @@ import type { HealthView, MetricsView, ProblemReport } from "./types";
  * Health refreshes every 10 s; metrics and reports every minute. */
 const CATEGORY_LABEL: Record<string, string> = { rules: "Rules", ui: "UI", opponent: "Opponent", stuck: "Stuck", idea: "Idea" };
 
+/** The card data's snapshot date, flagged once it is over 30 days old: the data
+ *  image is published weekly by a workflow that never touches a deploy, so a
+ *  quietly red week shows up here and nowhere else (docs/derived-data.md). */
+function cardDataAge(cards: { source_modified: string | null; built_at: string | null }): string {
+  const date = (cards.source_modified ?? cards.built_at ?? "").slice(0, 10);
+  if (!date) return "?";
+  const days = Math.floor((Date.now() - new Date(date).getTime()) / 86400000);
+  return days > 30 ? `${date} (stale: ${days} days old)` : date;
+}
+
 export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
   const [health, setHealth] = useState<HealthView | null>(null);
   const [metrics, setMetrics] = useState<MetricsView | null>(null);
@@ -67,7 +77,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
         {health.version && (
           <span className="muted health-version" title="What is deployed: commit (-dirty = built from an unclean tree) · engine pin">
             {" "}· build <code>{health.version.sha.slice(0, 12)}</code> · engine <code>{health.version.engine_pin.slice(0, 12)}</code>
-            {health.version.data?.cards ? ` · oracle bulk ${(health.version.data.cards.source_modified ?? health.version.data.cards.built_at ?? "?").slice(0, 10)}` : " · cards: no manifest"}
+            {health.version.data?.cards ? ` · card data ${cardDataAge(health.version.data.cards)}` : " · cards: no manifest"}
           </span>
         )}
       </h2>

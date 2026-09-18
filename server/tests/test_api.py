@@ -50,7 +50,7 @@ CARDS = [
 def client(tmp_path, monkeypatch):
     oracle = tmp_path / "oracle.jsonl"
     oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
-    monkeypatch.setenv("FULLPOD_ORACLE_JSONL", str(oracle))
+    monkeypatch.setenv("FULLPOD_CARDS_BULK", str(oracle))
     monkeypatch.setenv("FULLPOD_CARD_DB", str(tmp_path / "cards.sqlite3"))
     monkeypatch.setenv("FULLPOD_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'home' / 'fullpod.sqlite3'}")
@@ -317,10 +317,9 @@ def test_create_game_rejects_a_deck_with_no_commander(client):
     assert "no commander" in r.json()["detail"].lower()
 
 
-def test_clone_a_precon_into_your_decks(client, monkeypatch):
+def test_clone_a_precon_into_your_decks(client):
     """`POST /api/decks {precon_id}` copies a bundled precon, commander and all,
     so it can be adapted without losing the original (docs/decks.md)."""
-    monkeypatch.setattr("fullpod_server.routes.decks._fill_printing_images", lambda _deck: None)
     r = client.post("/api/decks", json={"precon_id": "chaos-incarnate", "name": "My Chaos"})
     assert r.status_code == 200
     body = r.json()
@@ -371,12 +370,10 @@ def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):
         assert k["board"] == boards[0]["data"]["board"]
 
 
-def test_pasted_flavor_name_is_saved_as_the_real_card(client, monkeypatch):
+def test_pasted_flavor_name_is_saved_as_the_real_card(client):
     """End-to-end over the HTTP layer: decklist sites export flavor names,
-    which no oracle row has (the fixture's alias file stands in for the one
+    which no card row has (the fixture's alias file stands in for the one
     `preprocess.py` generates)."""
-
-    monkeypatch.setattr("fullpod_server.routes.decks.resolve_printing_images", lambda wanted: {})
     body = client.post("/api/decks", json={"paste": "1 Widow-Making Infiltrator", "name": "Flavor"}).json()
     card = body["mainboard"][0]
     assert card["name"] == "Dauthi Voidwalker"

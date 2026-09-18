@@ -424,7 +424,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Card Printings */
+        /**
+         * Card Printings
+         * @description Every English paper printing, the card's default art first (`card_data.
+         *     printing_order`); out of the index, no Scryfall call. Empty for an id it
+         *     doesn't know.
+         */
         get: operations["card_printings_api_cards__oracle_id__printings_get"];
         put?: never;
         post?: never;
@@ -3000,7 +3005,7 @@ export interface components {
         };
         /**
          * Printing
-         * @description One printing as `printings._compact` shapes Scryfall's card.
+         * @description One printing as the card index stores it (`card_data._printing_dict`).
          */
         Printing: {
             /** Artist */

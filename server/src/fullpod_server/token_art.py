@@ -1,13 +1,14 @@
-"""Token art: a generated token ("Elemental Token") has no oracle-cards row —
-Scryfall's oracle bulk excludes tokens (`card_data._SKIP_LAYOUTS`), and even if
-it didn't, a token's name alone isn't a key: the same name reprints across
-sets/colors/power/toughness. Resolved instead by a signature (name, plus
-power/toughness for a creature token) against a small, separately-fetched
-corpus of every token Scryfall has ever printed, defaulting to the oldest
-print — overridable per-player (`auth.UserStore`) and per-deck (`decks.Deck`).
+"""Token art: a generated token ("Elemental Token") isn't a deckbuildable card
+(`card_data._SKIP_LAYOUTS` keeps tokens out of the card index), and a token's
+name alone isn't a key: the same name reprints across sets/colors/power/
+toughness. Resolved instead by a signature (name, plus power/toughness for a
+creature token) against every token print in Scryfall's `default_cards` bulk
+(`token_prints_from_bulk`, run by `preprocess.py token-art`), defaulting to
+the oldest print — overridable per-player (`auth.UserStore`) and per-deck
+(`decks.Deck`).
 
-Legal posture unchanged from `card_data.py`/`printings.py`: Scryfall image
-URLs, hotlinked at runtime, nothing bundled.
+Legal posture unchanged from `card_data.py`: Scryfall image URLs, hotlinked
+at runtime, nothing bundled.
 """
 
 from __future__ import annotations
@@ -15,11 +16,6 @@ from __future__ import annotations
 import json
 import logging
 import threading
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
-from collections.abc import Callable
 from pathlib import Path
 
 from fullpod_server.card_data import fold_name
@@ -28,8 +24,7 @@ from fullpod_server.paths import under
 logger = logging.getLogger(__name__)
 
 TOKEN_ART_JSON = under("FULLPOD_TOKEN_ART", "token-art.json")
-USER_AGENT = "fullpod/0.1 (+https://github.com/narfman0/fullpod)"
-SEARCH = "https://api.scryfall.com/cards/search"
+TOKEN_LAYOUTS = {"token", "double_faced_token"}
 
 
 def signature(name: str, power: str | None = None, toughness: str | None = None) -> str:
@@ -59,56 +54,21 @@ def _compact(card: dict) -> dict:
     }
 
 
-# Scryfall's API rules: 50–100 ms between requests, a 429 for a burst. The
-# token walk is ~18 pages back to back (~22 with the flavor names), well past
-# the 10 req/s it allows — a local image build hit the 429 on 2026-09-18. One
-# process-wide clock keeps every Scryfall walk (this one, the flavor names)
-# under the limit, and a 429 is waited out (Retry-After when sent, else a
-# growing pause) a few times before it is an error.
-PACE_S = 0.1
-_RETRIES = 5
-_last_request = 0.0
-_pace_lock = threading.Lock()
-
-
-def fetch_json(url: str, *, sleep: Callable[[float], None] = time.sleep) -> dict:
-    """GET a Scryfall JSON document, paced and retried per its API rules."""
-    global _last_request
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    for attempt in range(_RETRIES):
-        with _pace_lock:
-            wait = _last_request + PACE_S - time.monotonic()
-            if wait > 0:
-                sleep(wait)
-            _last_request = time.monotonic()
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return json.loads(resp.read().decode())
-        except urllib.error.HTTPError as e:
-            if e.code != 429 or attempt == _RETRIES - 1:
-                raise
-            retry_after = (e.headers.get("Retry-After") or "").strip()
-            pause = float(retry_after) if retry_after.isdigit() else 2.0 * (attempt + 1)
-            logger.warning("scryfall 429 on %s; retrying in %.0fs", url, pause)
-            sleep(pause)
-    raise AssertionError("unreachable")
-
-
-def fetch_token_prints(fetch: Callable[[str], dict] = fetch_json) -> list[dict]:
-    """Every token / double-faced-token print Scryfall has, oldest first (so
-    the first print seen per signature is already the default)."""
-    query = {
-        "q": "(layout:token or layout:double_faced_token)",
-        "unique": "prints",
-        "order": "released",
-        "dir": "asc",
-    }
-    url = f"{SEARCH}?{urllib.parse.urlencode(query)}"
+def token_prints_from_bulk(path: Path) -> list[dict]:
+    """Every token print in a Scryfall `default_cards` JSONL, oldest first (so
+    the first print seen per signature is already the default), compacted.
+    Ties on release date break on set and collector number, so the same file
+    always yields the same order. Lines are pre-screened on the layout string
+    before parsing — the bulk is ~100k printings and tokens are ~3k of them."""
     out: list[dict] = []
-    while url:
-        page = fetch(url)
-        out.extend(_compact(c) for c in page.get("data", []))
-        url = page.get("next_page") if page.get("has_more") else None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if '"layout"' not in line or "token" not in line:
+                continue
+            card = json.loads(line.strip().rstrip(","))
+            if card.get("layout") in TOKEN_LAYOUTS:
+                out.append(_compact(card))
+    out.sort(key=lambda p: (p["released_at"], p["set"], p["collector_number"]))
     return out
 
 

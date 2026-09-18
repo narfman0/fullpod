@@ -23,7 +23,6 @@ from fullpod_server.flags import FlagStore
 from fullpod_server.game import GameRegistry
 from fullpod_server.health import health as health_view
 from fullpod_server.precons import PreconStore
-from fullpod_server.printings import PrintingsCache
 from fullpod_server.social import FollowStore
 from fullpod_server.tables import TableStore
 from fullpod_server.token_art import TokenArtIndex
@@ -38,7 +37,6 @@ class Services:
     ai_decks: AIDeckStore
     precons: PreconStore
     changelog: ChangelogStore
-    printings: PrintingsCache
     token_art: TokenArtIndex
     users: UserStore
     allowlist: Allowlist

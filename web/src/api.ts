@@ -25,7 +25,7 @@ export async function getCardByName(name: string): Promise<Card> {
   return get(`/api/cards/by-name/${q(name)}`);
 }
 
-/** All printings of a card (lazily fetched from Scryfall server-side, cached). */
+/** Every English printing of a card, the default art first (out of the card index; no Scryfall call). */
 export async function getPrintings(oracleId: string): Promise<Printing[]> {
   return (await get<{ printings: Printing[] }>(`/api/cards/${q(oracleId)}/printings`)).printings;
 }

@@ -7,27 +7,25 @@
 #      (the Dockerfile reads engine/mage.pin from the build context)
 #   3. fly status, then poll https://<app>.fly.dev/healthz until 200
 #      (cold wake ≈ 5 s, engine ready ≈ 30 s; grace is 180 s)
-# Flags: -y skips the dirty-tree prompt, --logs tails `fly logs` afterwards,
-#   --refresh-cards re-fetches everything Scryfall: the oracle bulk and the
-#   flavor-name / token-art seeds (cached stages of their own, otherwise reused
-#   across deploys; docs/deploy-fly.md §5c).
+# Flags: -y skips the dirty-tree prompt, --logs tails `fly logs` afterwards.
+#   Card data is not a flag: the image does `FROM ghcr.io/narfman0/fullpod-oracle:latest`
+#   and picks up whatever the oracle workflow last published (docs/derived-data.md).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-target=""; yes=0; logs=0; refresh=0
+target=""; yes=0; logs=0
 for a in "$@"; do
   case "$a" in
     dev|prod) target=$a ;;
     -y|--yes) yes=1 ;;
     --logs) logs=1 ;;
-    --refresh-cards) refresh=1 ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $a" >&2; usage 1 ;;
   esac
 done
-[ -n "$target" ] || { echo "usage: ./deploy.sh dev|prod [-y] [--logs] [--refresh-cards]" >&2; exit 1; }
+[ -n "$target" ] || { echo "usage: ./deploy.sh dev|prod [-y] [--logs]" >&2; exit 1; }
 
 case "$target" in
   dev)  cfg=fly.dev.toml ;;
@@ -61,11 +59,9 @@ fi
 echo "==> $app  ($cfg)  repo $(git rev-parse --short HEAD)  engine pin ${pin:0:12}"
 
 # 2. build + deploy. --ha=false: one machine, one volume (fly.toml [[mounts]]).
-# Layer cache does the work here: with only client changes the remote builder
-# reuses the engine, the oracle bulk, the venvs and the seeds, and rebuilds the
-# web stage alone. --refresh-cards is the one knob that deliberately busts it.
+# Layer cache does the work here: with only client changes the builder reuses
+# the engine, the venvs and the seeds, and rebuilds the web stage alone.
 build_args=()
-[ "$refresh" = 1 ] && build_args+=(--build-arg "ORACLE_REFRESH=$(date -u +%Y%m%dT%H%M%SZ)")
 # Stamp the image with what it was built from, so /api/status can answer
 # "what is on the box?" — a by-hand deploy of a dirty tree says so.
 sha="$(git rev-parse HEAD)"; [ -n "$(git status --porcelain)" ] && sha="$sha-dirty"

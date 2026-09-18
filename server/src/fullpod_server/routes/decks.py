@@ -3,20 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 
 from fastapi import APIRouter, HTTPException
 
 from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
+from fullpod_server.card_data import CardIndex
 from fullpod_server.deck_gen import generate_ai_deck
 from fullpod_server.decks import Deck, DeckCard, canonicalize, parse_decklist, validate
 from fullpod_server.deps import Ident, Svc, check_budget, require_llm
 from fullpod_server.models import AIDeckCreate, DeckParse, DeckSave, TokenArtSet
-from fullpod_server.printings import resolve_printing_images
 from fullpod_server.services import Services
 
-logger = logging.getLogger("fullpod_server.app")
 router = APIRouter(prefix="/api")
 
 
@@ -27,20 +25,19 @@ def own_deck(svc: Services, deck_id: str, ident: Identity) -> S.Deck:
     return deck
 
 
-def _fill_printing_images(deck: Deck) -> None:
-    """Cards pasted with "(SET) NUM" but no art yet: resolve images in bulk (best effort)."""
+def _fill_printing_images(deck: Deck, cards: CardIndex) -> None:
+    """Cards pasted with "(SET) NUM" but no art yet: their images from the
+    index's printings, in one query. A printing the index doesn't carry (a
+    non-English or digital-only one pasted from Moxfield) keeps the card's
+    default art."""
     missing = [
         (c.set_code, c.collector_number) for c in deck.mainboard if c.set_code and c.collector_number and not c.image
     ]
     if not missing:
         return
-    try:
-        images = resolve_printing_images(missing)
-    except (OSError, ValueError) as exc:
-        logger.warning("printing images unavailable: %s", exc)
-        return
+    images = cards.printing_images(missing)
     for c in deck.mainboard:
-        hit = images.get((c.set_code or "", c.collector_number or ""))
+        hit = images.get(((c.set_code or "").upper(), c.collector_number or ""))
         if hit and not c.image:
             c.image, c.image_small = hit
 
@@ -63,7 +60,7 @@ async def parse_deck_text(body: DeckParse, ident: Ident, svc: Svc) -> S.ParsedDe
     ones get their art resolved. Unknown names are reported, not dropped."""
     deck = parse_decklist(body.text, name="edit")
     await asyncio.to_thread(canonicalize, deck, svc.cards)
-    await asyncio.to_thread(_fill_printing_images, deck)
+    await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
     unknown = [dc.name for dc in deck.mainboard if svc.cards.get(dc.name) is None] + [
         c for c in deck.commanders if svc.cards.get(c) is None
     ]
@@ -82,7 +79,7 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
         if body.deck_id:
             deck.deck_id = body.deck_id  # re-import updates in place
         await asyncio.to_thread(canonicalize, deck, svc.cards)
-        await asyncio.to_thread(_fill_printing_images, deck)
+        await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
     elif body.precon_id:
         # Clone: the precon's list as your own deck, to adapt (docs/decks.md).
         precon = svc.precons.get(body.precon_id, svc.cards.get)
@@ -90,7 +87,7 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
             raise HTTPException(404, "precon not found")
         deck = parse_decklist("\n".join(precon["cards"]), name=body.name or precon["name"])
         await asyncio.to_thread(canonicalize, deck, svc.cards)
-        await asyncio.to_thread(_fill_printing_images, deck)
+        await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
     else:
         deck = Deck(
             name=body.name or "Untitled",
