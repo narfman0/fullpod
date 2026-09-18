@@ -295,7 +295,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         )}
         <button
           className={`link stops ${fullControl ? "on" : ""}`}
-          title={fullControl ? "Asking at every priority window" : "Only asking at main phases, blocks, end step, and when the stack is non-empty"}
+          title={fullControl ? "Asking at every priority window, including right after your own cast (hold priority)" : "Only asking at main phases, blocks, end step, and when the stack is non-empty; passing after your own cast"}
           onClick={() => updateSettings({ fullControl: !fullControl })}
         >
           {fullControl ? "Full control" : "Smart stops"}

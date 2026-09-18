@@ -181,7 +181,10 @@ class Game:
         """Live stops toggle (per seat at a table); drivers without the setting (demo) ignore it."""
         if self.driver is None or not hasattr(self.driver, "full_control"):
             return False
-        if seat and hasattr(self.driver, "full_control_by_seat"):
+        if seat and hasattr(self.driver, "set_full_control"):
+            # The engine driver: the server's stops and the engine's own-cast window together.
+            self.driver.set_full_control(on, seat)  # type: ignore[attr-defined]
+        elif seat and hasattr(self.driver, "full_control_by_seat"):
             self.driver.full_control_by_seat[seat] = on  # type: ignore[attr-defined]
         else:
             self.driver.full_control = on  # type: ignore[attr-defined]

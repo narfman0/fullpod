@@ -3,12 +3,12 @@
 {"seq":2,"type":"turn_change","turn":1,"active_player":null}
 {"seq":3,"type":"phase_change","turn":1,"phase":null,"step":null,"active_player":null}
 {"seq":4,"type":"game_action","message":"P2's library is shuffled"}
-{"seq":5,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p61","name":"Unknown"},{"id":"p60","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p60"}}
+{"seq":5,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p60","name":"Unknown"},{"id":"p61","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p60"}}
 {"seq":6,"type":"game_action","message":"P1 chooses that they take the first turn"}
 {"seq":7,"type":"decision","query_type":"ASK","player":"P1","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":8,"type":"decision","query_type":"ASK","player":"P2","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":9,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p6","name":"Island"}}
-{"seq":10,"type":"game_action","message":"P1 puts Island [2b6] from hand onto the Battlefield"}
+{"seq":10,"type":"game_action","message":"P1 puts Island [d29] from hand onto the Battlefield"}
 {"seq":11,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":12,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":13,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -19,7 +19,7 @@
 {"seq":18,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":19,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":20,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p32","name":"Mountain"}}
-{"seq":21,"type":"game_action","message":"P2 puts Mountain [2d9] from hand onto the Battlefield"}
+{"seq":21,"type":"game_action","message":"P2 puts Mountain [ceb] from hand onto the Battlefield"}
 {"seq":22,"type":"turn_change","turn":2,"active_player":"P2"}
 {"seq":23,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":24,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -31,108 +31,105 @@
 {"seq":30,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":31,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":32,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p7","name":"Island"}}
-{"seq":33,"type":"game_action","message":"P1 puts Island [e96] from hand onto the Battlefield"}
+{"seq":33,"type":"game_action","message":"P1 puts Island [c49] from hand onto the Battlefield"}
 {"seq":34,"type":"turn_change","turn":3,"active_player":"P1"}
 {"seq":35,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":36,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p27","name":"Ornithopter"}}
-{"seq":37,"type":"decision","query_type":"CHOOSE_ABILITY","player":"P1","message":"Choose spell or ability to play Ornithopter [42d]","choices":{"abilities":[{"index":0,"description":""}]},"response":{"type":"uuid","id":"p62","ability_index":0,"name":""}}
-{"seq":38,"type":"game_action","message":"P1 casts Ornithopter [42d] from hand"}
-{"seq":39,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":40,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":41,"type":"game_action","message":"P1 puts Ornithopter [42d] from stack onto the Battlefield"}
-{"seq":42,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":43,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":44,"type":"game_action","message":"P1 skip attack"}
-{"seq":45,"type":"phase_change","turn":3,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
-{"seq":46,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":47,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":48,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":49,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":50,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p35","name":"Mountain"}}
-{"seq":51,"type":"game_action","message":"P2 puts Mountain [760] from hand onto the Battlefield"}
-{"seq":52,"type":"turn_change","turn":4,"active_player":"P2"}
-{"seq":53,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":54,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":55,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":56,"type":"game_action","message":"P2 skip attack"}
-{"seq":57,"type":"phase_change","turn":4,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
-{"seq":58,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":59,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":60,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":61,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":62,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p10","name":"Swamp"}}
-{"seq":63,"type":"game_action","message":"P1 puts Swamp [59c] from hand onto the Battlefield"}
-{"seq":64,"type":"turn_change","turn":5,"active_player":"P1"}
-{"seq":65,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":66,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p28","name":"Satoru Umezawa"}}
-{"seq":67,"type":"game_action","message":"P1 casts Satoru Umezawa [5eb] from command"}
-{"seq":68,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":69,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":70,"type":"game_action","message":"P1 puts Satoru Umezawa [5eb] from stack onto the Battlefield"}
-{"seq":71,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":72,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":73,"type":"decision","query_type":"SELECT","player":"P1","message":"Select attackers","choices":{"can_pass":true},"response":{"type":"string","value":"special"}}
-{"seq":74,"type":"decision","query_type":"SELECT","player":"P1","message":"Select attackers","choices":{"can_pass":true},"response":{"type":"boolean","value":true}}
-{"seq":75,"type":"game_action","message":"P1 attacks P2 with 1 creature"}
-{"seq":76,"type":"phase_change","turn":5,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
-{"seq":77,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":78,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":79,"type":"game_action","message":"Attacker: Ornithopter [42d] (0/2) unblocked"}
-{"seq":80,"type":"phase_change","turn":5,"phase":"COMBAT","step":"DECLARE_BLOCKERS","active_player":"P1"}
+{"seq":37,"type":"decision","query_type":"CHOOSE_ABILITY","player":"P1","message":"Choose spell or ability to play Ornithopter [7e0]","choices":{"abilities":[{"index":0,"description":""}]},"response":{"type":"uuid","id":"p62","ability_index":0,"name":""}}
+{"seq":38,"type":"game_action","message":"P1 casts Ornithopter [7e0] from hand"}
+{"seq":39,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":40,"type":"game_action","message":"P1 puts Ornithopter [7e0] from stack onto the Battlefield"}
+{"seq":41,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":42,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":43,"type":"game_action","message":"P1 skip attack"}
+{"seq":44,"type":"phase_change","turn":3,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
+{"seq":45,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":46,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":47,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":48,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":49,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p35","name":"Mountain"}}
+{"seq":50,"type":"game_action","message":"P2 puts Mountain [c5d] from hand onto the Battlefield"}
+{"seq":51,"type":"turn_change","turn":4,"active_player":"P2"}
+{"seq":52,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
+{"seq":53,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":54,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":55,"type":"game_action","message":"P2 skip attack"}
+{"seq":56,"type":"phase_change","turn":4,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
+{"seq":57,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":58,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":59,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":60,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":61,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p10","name":"Swamp"}}
+{"seq":62,"type":"game_action","message":"P1 puts Swamp [896] from hand onto the Battlefield"}
+{"seq":63,"type":"turn_change","turn":5,"active_player":"P1"}
+{"seq":64,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
+{"seq":65,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p28","name":"Satoru Umezawa"}}
+{"seq":66,"type":"game_action","message":"P1 casts Satoru Umezawa [cd9] from command"}
+{"seq":67,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":68,"type":"game_action","message":"P1 puts Satoru Umezawa [cd9] from stack onto the Battlefield"}
+{"seq":69,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":70,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":71,"type":"decision","query_type":"SELECT","player":"P1","message":"Select attackers","choices":{"can_pass":true},"response":{"type":"string","value":"special"}}
+{"seq":72,"type":"decision","query_type":"SELECT","player":"P1","message":"Select attackers","choices":{"can_pass":true},"response":{"type":"boolean","value":true}}
+{"seq":73,"type":"game_action","message":"P1 attacks P2 with 1 creature"}
+{"seq":74,"type":"phase_change","turn":5,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
+{"seq":75,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":76,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":77,"type":"game_action","message":"Attacker: Ornithopter [7e0] (0/2) unblocked"}
+{"seq":78,"type":"phase_change","turn":5,"phase":"COMBAT","step":"DECLARE_BLOCKERS","active_player":"P1"}
+{"seq":79,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":80,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":81,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":82,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":83,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":83,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":84,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":85,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":86,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":87,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p41","name":"Mountain"}}
-{"seq":88,"type":"game_action","message":"P2 puts Mountain [528] from hand onto the Battlefield"}
-{"seq":89,"type":"turn_change","turn":6,"active_player":"P2"}
-{"seq":90,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":91,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":92,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":93,"type":"game_action","message":"P2 skip attack"}
-{"seq":94,"type":"phase_change","turn":6,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
-{"seq":95,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":85,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p41","name":"Mountain"}}
+{"seq":86,"type":"game_action","message":"P2 puts Mountain [eb7] from hand onto the Battlefield"}
+{"seq":87,"type":"turn_change","turn":6,"active_player":"P2"}
+{"seq":88,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
+{"seq":89,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":90,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":91,"type":"game_action","message":"P2 skip attack"}
+{"seq":92,"type":"phase_change","turn":6,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
+{"seq":93,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":94,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":95,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":96,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":97,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":98,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":99,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p8","name":"Island"}}
-{"seq":100,"type":"game_action","message":"P1 puts Island [357] from hand onto the Battlefield"}
-{"seq":101,"type":"turn_change","turn":7,"active_player":"P1"}
-{"seq":102,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":103,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":104,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":105,"type":"decision","query_type":"SELECT","player":"P1","message":"Select attackers","choices":{"can_pass":true},"response":{"type":"string","value":"special"}}
-{"seq":106,"type":"decision","query_type":"SELECT","player":"P1","message":"Select attackers","choices":{"can_pass":true},"response":{"type":"boolean","value":true}}
-{"seq":107,"type":"game_action","message":"P1 attacks P2 with 2 creatures"}
-{"seq":108,"type":"phase_change","turn":7,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
-{"seq":109,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":110,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":111,"type":"game_action","message":"Attacker: Ornithopter [42d] (0/2) unblocked"}
-{"seq":112,"type":"phase_change","turn":7,"phase":"COMBAT","step":"DECLARE_BLOCKERS","active_player":"P1"}
-{"seq":113,"type":"game_action","message":"Attacker: Satoru Umezawa [5eb] (2/4) unblocked"}
-{"seq":114,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p18","name":"Blightsteel Colossus"}}
-{"seq":115,"type":"game_action","message":"P1 reveals Blightsteel Colossus"}
-{"seq":116,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select an unblocked attacker you control","choices":{"targets":[{"id":"p27","name":"Ornithopter"},{"id":"p28","name":"Satoru Umezawa"}],"required":true},"response":{"type":"uuid","id":"p27","name":"Ornithopter"}}
-{"seq":117,"type":"game_action","message":"P1 puts Ornithopter [42d] from battlefield into their hand"}
-{"seq":118,"type":"game_action","message":"P1 activates: Put this card onto the battlefield from your hand tapped and attacking. from Blightsteel Colossus [8f4]"}
-{"seq":119,"type":"game_action","message":"P1 - Ability triggers: Satoru Umezawa [5eb] - Whenever you activate a ninjutsu ability, look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order. This ability triggers only once each turn."}
-{"seq":120,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":121,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":122,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a card (to put into your hand)","choices":{"required":true},"response":{"type":"uuid","id":"p19","name":"Blightsteel Colossus"}}
-{"seq":123,"type":"game_action","message":"P1 puts a card from library into their hand"}
-{"seq":124,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a card ORDER to put on the BOTTOM of your library (last one chosen will be bottommost)","choices":{"required":true},"response":{"type":"uuid","id":"p24","name":"Ornithopter"}}
-{"seq":125,"type":"game_action","message":"P1 puts a card from library to the bottom of their library (source: Satoru Umezawa [5eb])"}
-{"seq":126,"type":"game_action","message":"P1 puts a card from library to the bottom of their library (source: Satoru Umezawa [5eb])"}
+{"seq":97,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p8","name":"Island"}}
+{"seq":98,"type":"game_action","message":"P1 puts Island [ae5] from hand onto the Battlefield"}
+{"seq":99,"type":"turn_change","turn":7,"active_player":"P1"}
+{"seq":100,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
+{"seq":101,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":102,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":103,"type":"decision","query_type":"SELECT","player":"P1","message":"Select attackers","choices":{"can_pass":true},"response":{"type":"string","value":"special"}}
+{"seq":104,"type":"decision","query_type":"SELECT","player":"P1","message":"Select attackers","choices":{"can_pass":true},"response":{"type":"boolean","value":true}}
+{"seq":105,"type":"game_action","message":"P1 attacks P2 with 2 creatures"}
+{"seq":106,"type":"phase_change","turn":7,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
+{"seq":107,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":108,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":109,"type":"game_action","message":"Attacker: Ornithopter [7e0] (0/2) unblocked"}
+{"seq":110,"type":"phase_change","turn":7,"phase":"COMBAT","step":"DECLARE_BLOCKERS","active_player":"P1"}
+{"seq":111,"type":"game_action","message":"Attacker: Satoru Umezawa [cd9] (2/4) unblocked"}
+{"seq":112,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p18","name":"Blightsteel Colossus"}}
+{"seq":113,"type":"game_action","message":"P1 reveals Blightsteel Colossus"}
+{"seq":114,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select an unblocked attacker you control","choices":{"targets":[{"id":"p27","name":"Ornithopter"},{"id":"p28","name":"Satoru Umezawa"}],"required":true},"response":{"type":"uuid","id":"p27","name":"Ornithopter"}}
+{"seq":115,"type":"game_action","message":"P1 puts Ornithopter [7e0] from battlefield into their hand"}
+{"seq":116,"type":"game_action","message":"P1 activates: Put this card onto the battlefield from your hand tapped and attacking. from Blightsteel Colossus [2ae]"}
+{"seq":117,"type":"game_action","message":"P1 - Ability triggers: Satoru Umezawa [cd9] - Whenever you activate a ninjutsu ability, look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order. This ability triggers only once each turn."}
+{"seq":118,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":119,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a card (to put into your hand)","choices":{"required":true},"response":{"type":"uuid","id":"p19","name":"Blightsteel Colossus"}}
+{"seq":120,"type":"game_action","message":"P1 puts a card from library into their hand"}
+{"seq":121,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a card ORDER to put on the BOTTOM of your library (last one chosen will be bottommost)","choices":{"required":true},"response":{"type":"uuid","id":"p24","name":"Ornithopter"}}
+{"seq":122,"type":"game_action","message":"P1 puts a card from library to the bottom of their library (source: Satoru Umezawa [cd9])"}
+{"seq":123,"type":"game_action","message":"P1 puts a card from library to the bottom of their library (source: Satoru Umezawa [cd9])"}
+{"seq":124,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":125,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":126,"type":"game_action","message":"P1 puts Blightsteel Colossus [2ae] from hand onto the Battlefield"}
 {"seq":127,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":128,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":129,"type":"game_action","message":"P1 puts Blightsteel Colossus [8f4] from hand onto the Battlefield"}
-{"seq":130,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":131,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":132,"type":"game_action","message":"P2 loses 2 life at combat from Satoru Umezawa [5eb]"}
-{"seq":133,"type":"phase_change","turn":7,"phase":"COMBAT","step":"COMBAT_DAMAGE","active_player":"P1"}
-{"seq":134,"type":"game_action","message":"Satoru Umezawa [5eb] did 2 combat damage to P2 during the game."}
-{"seq":135,"type":"game_action","message":"P2 lost the game due poison counter >= 10"}
-{"seq":136,"type":"game_action","message":"P2 has lost the game."}
-{"seq":137,"type":"game_end","winner":"P1","life_totals":{"P1":40,"P2":38}}
+{"seq":129,"type":"game_action","message":"P2 loses 2 life at combat from Satoru Umezawa [cd9]"}
+{"seq":130,"type":"phase_change","turn":7,"phase":"COMBAT","step":"COMBAT_DAMAGE","active_player":"P1"}
+{"seq":131,"type":"game_action","message":"Satoru Umezawa [cd9] did 2 combat damage to P2 during the game."}
+{"seq":132,"type":"game_action","message":"P2 lost the game due poison counter >= 10"}
+{"seq":133,"type":"game_action","message":"P2 has lost the game."}
+{"seq":134,"type":"game_end","winner":"P1","life_totals":{"P1":40,"P2":38}}
