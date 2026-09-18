@@ -32,6 +32,7 @@ Decision kinds (`decision_meta`): what interaction the client should offer.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 from fullpod_server.decisions import DecisionOption
 
@@ -282,6 +283,68 @@ def is_empty_priority_window(result: dict) -> bool:
         and bool(choices)
         and all(isinstance(c, dict) and c.get("action") == "mana" for c in choices)
     )
+
+
+# "Pass until…" (docs/board-ui.md "Hold Pass"): a hold the player arms from
+# the held Pass button, overriding the seat's fixed stops until a chosen
+# window. Only ever plain priority with a stack no bigger than when armed —
+# the same "never eat a real decision" rule Pass-all follows client-side.
+PASS_UNTIL_REASON = {
+    "my_turn": "holding for your turn",
+    "prev_end_step": "holding for the previous seat's end step",
+    "stack_resolves": "holding for the stack to resolve",
+}
+PASS_UNTIL_KINDS = frozenset(PASS_UNTIL_REASON)
+
+
+def _stack_key(item: dict) -> str:
+    """An item's identity for the unchanged-stack check — the client's Pass-all
+    uses the same (`stackKey`, useDecision.ts): the engine id, else source/name
+    plus ability text for the rare item without one."""
+    if item.get("id"):
+        return str(item["id"])
+    return f"{item.get('source_card') or item.get('name')}:{item.get('ability_text') or ''}"
+
+
+def _stack_keys(result: dict) -> frozenset[str]:
+    return frozenset(_stack_key(i) for i in (result.get("stack") or []) if isinstance(i, dict))
+
+
+@dataclass(frozen=True)
+class PassUntil:
+    """An armed hold: the windows seat_loop answers "no" through on the
+    player's behalf, and the one it stops at. `stop_active` is the engine
+    username the stop is keyed to (yours for my_turn, the previous seat's for
+    prev_end_step); `armed_stack` is the stack seen when armed."""
+
+    label: str
+    kind: str  # one of PASS_UNTIL_KINDS
+    stop_active: str | None = None
+    armed_stack: frozenset[str] = frozenset()
+
+    def reached(self, result: dict) -> bool:
+        """The chosen window is here: hand it back, whatever it is."""
+        if self.kind == "stack_resolves":
+            return not result.get("stack")
+        ctx = parse_context(result.get("context"))
+        if ctx["active"] != self.stop_active:
+            return False
+        return ctx["step"] == "End Turn" if self.kind == "prev_end_step" else True
+
+    def covers(self, result: dict) -> bool:
+        """Still safe to pass in the player's stead: plain priority, and nothing
+        on the stack that wasn't there when the hold was armed."""
+        return decision_kind(result) == "priority" and _stack_keys(result) <= self.armed_stack
+
+
+def make_pass_until(kind: str, result: dict, human_user: str, prev_user: str | None) -> PassUntil | None:
+    """The hold a menu choice arms, snapshotting the stack it is armed against.
+    None for an unknown kind, or prev_end_step with no previous seat to name."""
+    reason = PASS_UNTIL_REASON.get(kind)
+    if reason is None or (kind == "prev_end_step" and not prev_user):
+        return None
+    stop_active = human_user if kind == "my_turn" else prev_user if kind == "prev_end_step" else None
+    return PassUntil(reason, kind, stop_active=stop_active, armed_stack=_stack_keys(result))
 
 
 def options_for(result: dict) -> list[DecisionOption]:

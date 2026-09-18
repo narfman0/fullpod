@@ -142,6 +142,9 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
   `decision.requested` addressed to your seat with one of its option ids.
 - `{"type": "undo", "turns": 0-3}` — answer the pending decision with the
   rollback marker (to the start of this turn / N turns back).
+- `{"type": "pass_until", "until": "my_turn" | "prev_end_step" | "stack_resolves"}`
+  — pass the pending priority window and keep passing until that window
+  (`board-ui.md` "Hold Pass"); the same marker mechanism as undo.
 - `{"type": "stops", "full_control": bool}` — ask at every priority
   window (true) or only at the smart stops.
 - `{"type": "ping"}`.
@@ -160,7 +163,7 @@ under the append lock, so nothing falls between the backlog and live.
 | `engine.message` | `text` (`— Turn N (who) —` marks turns — every one names the active player, turn 1's being held until the starting player is chosen; `setup_seconds` on "Table ready in Ns"), `game_seq?` | sometimes |
 | `board.state` | `board: [{name, life, hand_size, library_size, is_you, is_active, hand?, battlefield?, graveyard?, commanders?, …}]`, `game_seq` | the human seat it is for |
 | `decision.requested` | `request_id`, `message`, `options: [{id, label, detail?, ref?: {card?, player?, kind, can_block?}}]`, `kind: priority\|attackers\|blockers\|target\|mana\|confirm\|amount\|pile\|choice`, `multi?`, `context?`, `required?`, `can_cancel?`, `combat_phase?`, `note?`, `incoming_attackers?`, `already_attacking?`, `stack?` | the seat asked |
-| `decision.taken` | `request_id`, `choice`, `label` | the seat (AI seats use `engine-<seq>` ids) |
+| `decision.taken` | `request_id`, `choice`, `label` — no `request_id` for a pass the driver made under a "Pass until…" hold (label `Pass — holding for …`, `board-ui.md` "Hold Pass") | the seat (AI seats use `engine-<seq>` ids) |
 | `error` | `message`, `stuck?` | sometimes |
 | `game.finished` | `result`, `winner?`, `life_totals?`, `aborted?`, `source?` | |
 

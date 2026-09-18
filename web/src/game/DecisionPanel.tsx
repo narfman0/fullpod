@@ -1,11 +1,11 @@
 // How a pending decision is answered: the slim action bar for on-board kinds
 // (the cards are the controls), the button panel for everything else, and
 // the widgets they share (docs/board-ui.md "Decisions").
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { withPeek } from "../CardPeek";
 import { NamedText, NameLink, type MentionContext } from "../LogText";
 import { ManaText } from "../ManaText";
-import type { BoardCard, DecisionOption, DecisionRequest, StackItem } from "../types";
+import type { BoardCard, BoardPlayer, DecisionOption, DecisionRequest, PassUntilKind, StackItem } from "../types";
 import { useLongPress } from "../useLongPress";
 import type { DecisionControls } from "./useDecision";
 
@@ -101,9 +101,43 @@ interface PanelProps {
   sendError: string | null;
 }
 
+/** The Pass button of a priority window: a press passes; a hold (or
+ *  right-click, or a long-press on a phone — `useLongPress`, the same hold as
+ *  reading a card) opens the "Pass until…" menu instead (docs/board-ui.md
+ *  "Hold Pass"). Keyboard activation (`click` with detail 0) passes. */
+function PassButton({ label, onPass, onHold }: { label: string; onPass: () => void; onHold: () => void }) {
+  const press = useLongPress(onPass, onHold);
+  return (
+    <button className="primary" title="Pass priority (hold: pass until a chosen window)" {...press} onClick={(e) => e.detail === 0 && onPass()}>
+      {label}
+      <span className="hold-hint" aria-hidden="true">⌄</span>
+    </button>
+  );
+}
+
+/** Where a held Pass can jump to. The previous seat is the one before yours
+ *  in table order (the board lists seats in that order), whose end step is
+ *  the last window before your untap. */
+function PassUntilMenu({ board, stackItems, onPick, onCancel }: { board: BoardPlayer[] | null; stackItems: StackItem[]; onPick: (until: PassUntilKind) => void; onCancel: () => void }) {
+  const you = board?.findIndex((p) => p.is_you) ?? -1;
+  const prev = board && board.length > 1 && you >= 0 ? board[(you - 1 + board.length) % board.length] : null;
+  return (
+    <div className="pass-until" role="menu">
+      <button role="menuitem" onClick={() => onPick("my_turn")}>Pass until my turn</button>
+      {prev && <button role="menuitem" onClick={() => onPick("prev_end_step")}>Pass until {prev.name}'s end step</button>}
+      {stackItems.length > 0 && <button role="menuitem" onClick={() => onPick("stack_resolves")}>Pass until the stack resolves</button>}
+      <button className="link" onClick={onCancel}>Cancel</button>
+    </div>
+  );
+}
+
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
-export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems }: PanelProps & { stackItems: StackItem[] }) {
+export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void }) {
   const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana } = d;
+  // The held-Pass menu, closed again with the window it was opened on.
+  const [passMenu, setPassMenu] = useState(false);
+  useEffect(() => setPassMenu(false), [pending.request_id]);
+  const canPassUntil = kind === "priority";
   return (
     <div className="action-bar">
       <div className="action-text">
@@ -182,9 +216,23 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems }
           </button>
         )}
         {canAutoOrder && !autoOrdering && <button onClick={autoOrder}>Auto-order</button>}
-        {canPassAll && !passingAll && <button onClick={passAll}>Pass all</button>}
-        {passOption && (
-          <button className={kind === "priority" ? "primary" : ""} onClick={() => answer("no")}>
+        {canPassAll && !passingAll && !passMenu && <button onClick={passAll}>Pass all</button>}
+        {passOption && canPassUntil && passMenu && (
+          <PassUntilMenu
+            board={board}
+            stackItems={stackItems}
+            onPick={(until) => {
+              setPassMenu(false);
+              onPassUntil(until);
+            }}
+            onCancel={() => setPassMenu(false)}
+          />
+        )}
+        {passOption && canPassUntil && !passMenu && (
+          <PassButton label={passOption.label.replace(" / decline", "")} onPass={() => answer("no")} onHold={() => setPassMenu(true)} />
+        )}
+        {passOption && !canPassUntil && (
+          <button onClick={() => answer("no")}>
             {kind === "target" || kind === "mana" ? "Cancel" : passOption.label.replace(" / decline", "")}
           </button>
         )}

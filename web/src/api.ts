@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -440,7 +440,14 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "undo", turns }));
   }, []);
 
-  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, mySeat, humanSeats, idleSeatS };
+  /** Pass until a chosen window (the held Pass button); the driver passes this
+   *  window and the ones after it. Needs a pending priority decision. */
+  const sendPassUntil = useCallback((until: PassUntilKind) => {
+    const s = socketRef.current;
+    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "pass_until", until }));
+  }, []);
+
+  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, mySeat, humanSeats, idleSeatS };
 }
 
 // ---- tables (pods) ----
