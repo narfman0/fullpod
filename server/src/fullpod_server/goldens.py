@@ -84,9 +84,10 @@ STATUS = "replay_status.json"
 # divergence check strips them the same way (ReplayScript.LOG_REF).
 LOG_REF = re.compile(r"\s*\[[0-9a-f]{3}\]")
 # Per-request noise in a rendered decision, and card text (from the card DB,
-# not the seat) that would fail every golden on an oracle wording change.
+# not the seat) that would fail every golden on an oracle wording change —
+# and the engine's hints beside it, which are its wording too.
 DECISION_NOISE = frozenset({"id", "ok", "recent_chat", "engine_stack"})
-CARD_TEXT = frozenset({"rules"})
+CARD_TEXT = frozenset({"rules", "hints"})
 # Run-specific values inside events and decisions: a permanent's `uid` is the
 # same UUID-derived ref as in the log lines.
 VOLATILE_KEYS = frozenset({"uid"})

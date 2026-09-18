@@ -16,6 +16,10 @@ export interface BoardCard {
   mana_cost?: string;
   tapped?: boolean;
   rules?: string[];
+  /** The engine's dynamic lines beside the rules — "Cards in your graveyard: 3",
+   *  "Can't attack (Pacifism)", "Goaded by …" — with a kind from its icon:
+   *  restrict, require, good, bad, room_current, room_next (seat: Fmt.splitRules). */
+  hints?: { text: string; kind?: string }[];
   playable?: boolean;
   power?: string;
   toughness?: string;

@@ -97,6 +97,12 @@ def _card_line(c: dict, with_rules: bool = False) -> str:
     counters = c.get("counters")
     if isinstance(counters, dict) and counters:
         flags.append(", ".join(f"{k} x{v}" for k, v in counters.items()))
+    # The engine's own hints ("Cards in your graveyard: 3", "Can't attack
+    # (Pacifism)"): the count the model would otherwise have to work out,
+    # and the restriction it can't see from the printed text.
+    hints = c.get("hints")
+    if isinstance(hints, list) and hints:
+        flags.extend(str(h.get("text")) for h in hints if isinstance(h, dict) and h.get("text"))
     line = " ".join(bits) + (f" [{', '.join(flags)}]" if flags else "")
     rules = c.get("rules")
     if with_rules and isinstance(rules, list) and rules and not c.get("is_land"):
