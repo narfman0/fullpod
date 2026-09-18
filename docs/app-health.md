@@ -213,7 +213,11 @@ interprets it.
 - Reporter loop: `GET /api/reports/mine` feeds the lobby's **Account**
   sheet — each open report with its status in plain words and the notes;
   closing a report emails the reporter what was done (Resend when
-  configured, else the notice is logged and listed for the owner). `POST
+  configured, else the notice is logged and listed for the owner) unless
+  they turned that off — `report_emails` on the user document, absent =
+  on, `POST /api/me/report-emails {enabled}`, one button under "Your
+  reports" in the sheet; the email itself says so. The notes reach the
+  sheet either way, and the webhook never depends on it. `POST
   /api/reports/{id}/verify {worked, note?}` lets a reporter close one or
   send it back to no status with a reason (an API for the consumer's
   "test this"; the sheet doesn't surface it today).

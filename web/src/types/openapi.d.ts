@@ -862,6 +862,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/report-emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set My Report Emails
+         * @description Whether closing one of your problem reports emails you what was done
+         *     (`docs/app-health.md` "Reporter loop"). On by default; the Account sheet
+         *     lists the notes either way.
+         */
+        post: operations["set_my_report_emails_api_me_report_emails_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/token-art": {
         parameters: {
             query?: never;
@@ -2576,6 +2598,8 @@ export interface components {
              * @enum {string}
              */
             plan: "free" | "pro" | "owner";
+            /** Report Emails */
+            report_emails: boolean;
             /**
              * Role
              * @enum {string}
@@ -3058,6 +3082,11 @@ export interface components {
              * @default
              */
             name?: string;
+        };
+        /** ReportEmails */
+        ReportEmails: {
+            /** Report Emails */
+            report_emails: boolean;
         };
         /** ReportFiled */
         ReportFiled: {
@@ -5143,6 +5172,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasswordSet"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_my_report_emails_api_me_report_emails_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportEmails"];
                 };
             };
             /** @description Validation Error */

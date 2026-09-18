@@ -157,6 +157,9 @@ export const reports = {
     patch(`/api/reports/${q(id)}`, { state }),
   note: async (id: string, text: string): Promise<ProblemReport> =>
     post(`/api/reports/${q(id)}/notes`, { text }),
+  /** Whether closing one of your reports emails you what was done (on by default). */
+  setEmails: async (enabled: boolean): Promise<boolean> =>
+    (await post<{ report_emails: boolean }>("/api/me/report-emails", { enabled })).report_emails,
 };
 
 /** Personal access tokens (docs/soft-launch-auth.md): scripts and CI as this account. */

@@ -360,6 +360,8 @@ class Me(TypedDict):
     llm_allowed: bool
     has_password: bool
     history_visibility: Visibility
+    report_emails: bool
+    """Whether closing one of this account's problem reports emails it what was done."""
     token_art: dict[str, TokenArtChoice]
     """This account's standing token-art preferences, by signature
     (`token_art.signature`) — the default before a deck's own override."""
@@ -759,6 +761,10 @@ class PersonGames(TypedDict):
 
 class HistoryVisibility(TypedDict):
     history_visibility: Visibility
+
+
+class ReportEmails(TypedDict):
+    report_emails: bool
 
 
 class GameResumed(TypedDict):

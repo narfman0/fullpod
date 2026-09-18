@@ -416,9 +416,16 @@ def verify(data_dir: Path, report_id: str, *, worked: bool, by: str, note: str =
 # ---- telling the world ----
 
 
+def report_emails(user: dict | None) -> bool:
+    """Whether this account wants the closing email (`report_emails` on the
+    user document; absent = on). The Account sheet shows what was done
+    either way."""
+    return bool((user or {}).get("report_emails", True))
+
+
 def reporter_message(rec: dict, public_url: str) -> tuple[str, str] | None:
     """Subject and body for the reporter when a report is closed; None for
-    other states. Carries what was done."""
+    other states. Carries what was done, and how to stop these emails."""
     if rec.get("state") not in NOTIFY_REPORTER:
         return None
     done = "\n\n".join(n.get("text", "") for n in (rec.get("notes") or []) if n.get("text"))
@@ -427,7 +434,8 @@ def reporter_message(rec: dict, public_url: str) -> tuple[str, str] | None:
     body = f'Your report — "{what}" — is closed.\n\n'
     if done:
         body += f"What was done:\n{done}\n\n"
-    body += "Thanks for testing.\n"
+    body += "Thanks for testing.\n\n"
+    body += f"Don't want these emails? Account → Your reports at {public_url} turns them off.\n"
     return subject, body
 
 

@@ -191,6 +191,16 @@ class UserStore:
         self.store.put(USERS, user_id, user)
         return user
 
+    def set_report_emails(self, user_id: str, enabled: bool) -> dict | None:
+        """Whether this account is emailed when one of its problem reports is
+        closed (docs/app-health.md "Reporter loop"). Absent = on."""
+        user = self.get(user_id)
+        if user is None:
+            return None
+        user["report_emails"] = bool(enabled)
+        self.store.put(USERS, user_id, user)
+        return user
+
     def set_hidden(self, user_id: str, game_id: str, hidden: bool) -> dict | None:
         """Hide one game from (or return it to) this account's public history."""
         user = self.get(user_id)
