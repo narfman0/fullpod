@@ -123,7 +123,7 @@ export function StackView({
         const cardName = item.source_card ?? item.name;
         return (
           <button key={item.id ?? `${item.name}-${i}`} data-id={item.id} className={`stack-item ${i === 0 ? "stack-top" : ""}`} onClick={() => onInspect(item)}>
-            <CardImage src={images(cardName, item.owner)} name={cardName} size="small" className="stack-thumb" />
+            <CardImage src={images({ name: cardName }, item.owner)} name={cardName} size="small" className="stack-thumb" />
             <span className="stack-info">
               <span className="stack-name">{item.name}</span>
               {item.owner && <span className={`stack-owner ${item.owner === youName ? "stack-owner-you" : ""}`}>{item.owner}</span>}

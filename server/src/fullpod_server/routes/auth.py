@@ -13,7 +13,7 @@ from fullpod_server import shapes as S
 from fullpod_server.auth import PASSWORD_MIN, SESSION_COOKIE, SESSION_DAYS, check_password, make_cookie, user_budgets
 from fullpod_server.deps import Ident, Svc, identity_or_none, llm_allowed, public_url, set_cookie
 from fullpod_server.features import llm_enabled
-from fullpod_server.models import EmailIn, PasswordIn, PasswordSignIn, Rename, TokenCreate
+from fullpod_server.models import EmailIn, PasswordIn, PasswordSignIn, Rename, TokenArtSet, TokenCreate
 from fullpod_server.oplog import log_event
 from fullpod_server.social import history_visibility
 from fullpod_server.usage import ledger
@@ -44,6 +44,7 @@ async def me(request: Request, svc: Svc) -> S.Me:
         "llm_allowed": llm_allowed(ident),
         "has_password": bool(user.get("password")),
         "history_visibility": history_visibility(user),
+        "token_art": user.get("token_art") or {},
     }
 
 
@@ -51,6 +52,15 @@ async def me(request: Request, svc: Svc) -> S.Me:
 async def rename_me(body: Rename, ident: Ident, svc: Svc) -> S.Name:
     user = svc.users.rename(ident.user_id, body.name)
     return {"name": (user or {}).get("name", "")}
+
+
+@router.post("/api/me/token-art")
+async def set_my_token_art(body: TokenArtSet, ident: Ident, svc: Svc) -> S.TokenArtOverrides:
+    """This account's standing pick for a token (`docs/decks.md "Token art"`); a
+    deck's own override (`POST /api/decks/{id}/token-art`) wins over it."""
+    choice = body.choice.model_dump() if body.choice else None
+    user = await asyncio.to_thread(svc.users.set_token_art, ident.user_id, body.signature, choice)
+    return {"token_art": (user or {}).get("token_art") or {}}
 
 
 @router.post("/api/auth/request")

@@ -95,6 +95,18 @@ h1 { color: var(--accent); }
 .sheet-rules { margin-top: 8px; font-size: 0.9rem; }
 .sheet-rules p { margin: 0 0 6px; }
 .sheet-close { margin-top: 10px; align-self: stretch; }
+/* Token art picker (docs/decks.md "Token art"): oldest-print default, overridable
+   per-deck or per-account. */
+.sheet-token-art { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.sheet-token-art-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sheet-token-art-scope { display: flex; gap: 4px; }
+.sheet-token-art-scope button { padding: 3px 10px; font-size: 0.78rem; background: transparent; }
+.sheet-token-art-scope button.on { border-color: var(--accent); color: var(--accent-ink); background: rgba(210, 178, 94, 0.12); }
+.sheet-token-art-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.sheet-token-art-thumb { padding: 2px; border-radius: 6px; }
+.sheet-token-art-thumb img { display: block; width: 52px; height: auto; border-radius: 4px; }
+.sheet-token-art-thumb.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sheet-token-art-clear { margin-top: 8px; font-size: 0.8rem; }
 @media (max-width: 760px) {
   body { font-size: 14px; }
   button { min-height: 40px; }

@@ -13,9 +13,10 @@ setup:            ## deps for server + web (engine build is separate, see README
 	cd web && npm install
 
 # Derived data, none of it committed: the engine's implemented-card list (from
-# the checkout), flavor-name aliases (~550 printings from Scryfall), and the
-# card index (from the oracle bulk at FULLPOD_ORACLE_JSONL). Idempotent; add
-# FORCE=--force to rebuild regardless. The image runs the same module.
+# the checkout), flavor-name aliases (~550 printings from Scryfall), the card
+# index (from the oracle bulk at FULLPOD_ORACLE_JSONL), and token art (every
+# Scryfall token print, by signature). Idempotent; add FORCE=--force to
+# rebuild regardless. The image runs the same module.
 data:             ## build the derived data artifacts into ~/.fullpod
 	cd server && uv run python -m fullpod_server.preprocess $(FORCE)
 

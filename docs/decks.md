@@ -165,10 +165,31 @@ version so stored estimates recompute.
   The board's image lookup takes the card's owner — the controller's name,
   or the board's `owner` field for a stolen permanent — and the chosen
   printing applies only to your own cards: an opponent's copy of a card
-  you run shows the default art (2026-09-17). Limits: tokens/copies have
-  no printing; an opponent's deck's chosen printings are not shown (the
-  client only reads your deck).
+  you run shows the default art (2026-09-17). Limit: an opponent's deck's
+  chosen printings are not shown (the client only reads your deck).
 - **Unsupported cards** are badged "⚠ no engine" in both views.
+
+### Token art
+
+A generated token ("Elemental Token") has no oracle-cards row — Scryfall's
+oracle bulk excludes tokens, and even carried in full a token's name alone
+isn't a key (the same name reprints across sets/colors/power/toughness).
+`token_art.py` indexes every token print Scryfall has (a separate,
+API-fetched seeded artifact — `preprocess.py token-art`, since `oracle-cards`
+doesn't carry them) grouped by signature (name, plus power/toughness for a
+creature token), and resolves the oldest print as the system default —
+`GET /api/tokens/art`, public like `by-name` (no user data in a token's art).
+
+Two overrides layer on top, deck winning: your account's standing pick
+(`UserStore.token_art`, `POST /api/me/token-art` — a "how I like my tokens to
+look" preference, so unlike chosen printings it applies to every token you
+see, not just your own), and a deck's own pick for a token it makes
+(`Deck.token_art`, `POST /api/decks/{id}/token-art` — tokens aren't decklist
+lines, so this is its own signature-keyed map, not a `DeckCard` field). Set
+from the reader sheet the first time you actually see the token in a game
+(`CardSheet`'s "Token art" picker), not hunted for in the deckbuilder
+beforehand. A copy (`copy: true`) is a different, smaller case: its name is
+a real printed card's name, so default art already resolves for it.
 
 ## Engine-supported cards
 

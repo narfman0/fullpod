@@ -64,7 +64,24 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
 
   const { rawBoard, labels, seatLabel, board, youName, pausable, replaying, pending, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
-  const { cards, imageFor, byId, lookups, peek, peekFor, closePeek, sheet, setSheet, openSheet, highlight, mentionCtx, inspectStack } = useCardReader({
+  const {
+    cards,
+    imageFor,
+    byId,
+    lookups,
+    peek,
+    peekFor,
+    closePeek,
+    sheet,
+    setSheet,
+    openSheet,
+    highlight,
+    mentionCtx,
+    inspectStack,
+    tokenArtFor,
+    setTokenArtOverride,
+    canSetDeckArt,
+  } = useCardReader({
     board,
     stackItems,
     deckId,
@@ -378,8 +395,21 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         </ol>
       </section>
 
-      {peek && !sheet && <CardPeek peek={peek} info={cards.get(peek.card.name)} lookups={lookups} board={board} onGone={closePeek} />}
-      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} board={board} onClose={() => setSheet(null)} />}
+      {peek && !sheet && (
+        <CardPeek peek={peek} info={cards.get(peek.card.name)} lookups={lookups} board={board} tokenArt={peek.card.token ? tokenArtFor(peek.card) : undefined} onGone={closePeek} />
+      )}
+      {sheet && (
+        <CardSheet
+          card={sheet}
+          info={cards.get(sheet.name)}
+          lookups={lookups}
+          board={board}
+          tokenArt={sheet.token ? tokenArtFor(sheet) : undefined}
+          canSetDeckArt={canSetDeckArt}
+          onSetTokenArt={setTokenArtOverride}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {showSettings && <SettingsSheet inGame onClose={() => setShowSettings(false)} />}
       {showKeys && <ShortcutsSheet onClose={() => setShowKeys(false)} />}
     </div>

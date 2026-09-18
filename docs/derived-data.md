@@ -12,15 +12,16 @@ preprocess.py`, `card_data.py`, `xmage_cards.py`.
 | `xmage-cards.txt` | the engine checkout's `SetCardInfo(...)` lines | `xmage_cards.implemented_cards()` | `FULLPOD_XMAGE_CARDS` |
 | `flavor-names.json` | Scryfall printings (`has:flavorname`) | `preprocess.flavor_names()` | `FULLPOD_FLAVOR_NAMES` |
 | `cards.sqlite3` | Scryfall oracle bulk + the alias file | `CardIndex.build()` | `FULLPOD_CARD_DB` |
+| `token-art.json` | Scryfall token prints (`layout:token`) | `preprocess.token_art()` | `FULLPOD_TOKEN_ART` |
 
-One entry point builds all three — `python -m fullpod_server.preprocess
+One entry point builds all four — `python -m fullpod_server.preprocess
 [artifact…] [--force]`, wrapped as `make data`. The image runs the same module
 (`Dockerfile`, stage 3) and writes into `/opt/fullpod/seed`; a dev box writes
 into `~/.fullpod`. Each artifact gets a `<stem>.meta.json` beside it recording
 upstream, row count, generator and build time — nothing consumes it yet, but it
 is what makes "is this stale, and from which bulk?" answerable at all.
 
-None of the three is committed. The alias file in particular is a compilation
+None of the four is committed. The alias file in particular is a compilation
 of other companies' trademarks (Secret Lair, Final Fantasy, Lord of the Rings,
 Avatar, Marvel, Fallout, Warhammer) and goes stale with every crossover set:
 generating it is both the legally cleaner and the more correct option. The

@@ -201,6 +201,23 @@ class UserStore:
         self.store.put(USERS, user_id, user)
         return user
 
+    def set_token_art(self, user_id: str, signature: str, choice: dict | None) -> dict | None:
+        """This account's standing preference for a token signature
+        (`token_art.signature`) — the default before a deck's own override
+        (`decks.Deck.token_art`, `docs/decks.md "Token art"`). `choice=None` clears
+        it back to the system default (oldest Scryfall print)."""
+        user = self.get(user_id)
+        if user is None:
+            return None
+        art = dict(user.get("token_art") or {})
+        if choice is None:
+            art.pop(signature, None)
+        else:
+            art[signature] = choice
+        user["token_art"] = art
+        self.store.put(USERS, user_id, user)
+        return user
+
     def search(self, text: str, limit: int = 20) -> list[dict]:
         """Accounts whose display name contains `text` (case-insensitive); [] for a blank query."""
         needle = text.strip().lower()

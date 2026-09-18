@@ -138,6 +138,12 @@ RUN --mount=type=bind,from=oracle,source=/oracle,target=/oracle \
     server/.venv/bin/python -m fullpod_server.preprocess card-index --force \
       --oracle /oracle/oracle.jsonl --out /opt/fullpod/seed/cards.sqlite3 \
  && rm -rf /tmp/seedhome
+# Token art: every Scryfall token print, grouped by signature (docs/decks.md "Token art"
+# disposed of by this; docs/decks.md "Token art"). API-only, like flavor names —
+# tokens aren't in the oracle bulk.
+RUN FULLPOD_HOME=/tmp/seedhome server/.venv/bin/python -m fullpod_server.preprocess token-art --force \
+      --out /opt/fullpod/seed/token-art.json \
+ && rm -rf /tmp/seedhome
 # LAST: the client bundle changes on nearly every deploy, and nothing above
 # reads it. Keeping it here is what makes a TypeScript-only build a web
 # rebuild plus this one small COPY.
@@ -150,7 +156,8 @@ ENV FULLPOD_HOME=/data \
     FULLPOD_SEAT_M2=/opt/m2 \
     FULLPOD_CARD_DB=/opt/fullpod/seed/cards.sqlite3 \
     FULLPOD_XMAGE_CARDS=/opt/fullpod/seed/xmage-cards.txt \
-    FULLPOD_FLAVOR_NAMES=/opt/fullpod/seed/flavor-names.json
+    FULLPOD_FLAVOR_NAMES=/opt/fullpod/seed/flavor-names.json \
+    FULLPOD_TOKEN_ART=/opt/fullpod/seed/token-art.json
 EXPOSE 8484
 HEALTHCHECK --interval=30s --timeout=5s --start-period=180s CMD curl -fsS http://127.0.0.1:8484/healthz || exit 1
 CMD ["/opt/fullpod/server/.venv/bin/uvicorn", "fullpod_server.app:app", "--host", "0.0.0.0", "--port", "8484"]

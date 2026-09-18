@@ -91,6 +91,47 @@ class Precons(TypedDict):
     precons: list[Precon]
 
 
+# ---- token art (docs/decks.md "Token art") ----
+
+
+class TokenPrint(TypedDict):
+    """One Scryfall print of a token, as `token_art._compact` shapes it."""
+
+    set: str
+    set_name: str
+    collector_number: str
+    released_at: str
+    image: str
+    image_small: str
+
+
+class TokenArtChoice(TypedDict):
+    """A chosen print (player default or deck override): enough to render
+    without another lookup."""
+
+    set: str
+    collector_number: str
+    image: str
+    image_small: str
+
+
+class TokenArt(TypedDict):
+    """`GET /api/tokens/art`: the signature this (name, power, toughness)
+    resolves to, its system default (oldest print, None if Scryfall has no
+    match), and every print for the override picker."""
+
+    signature: str
+    default: TokenPrint | None
+    prints: list[TokenPrint]
+
+
+class TokenArtOverrides(TypedDict):
+    """The full override map after a set/clear — player-level
+    (`POST /api/me/token-art`) or deck-level (`POST /api/decks/{id}/token-art`)."""
+
+    token_art: dict[str, TokenArtChoice]
+
+
 # ---- decks ----
 
 
@@ -156,6 +197,7 @@ class Deck(TypedDict):
     card_count: int
     user_id: str | None
     validation: DeckValidation
+    token_art: dict[str, TokenArtChoice]
 
 
 class ParsedDeck(TypedDict):
@@ -284,6 +326,9 @@ class Me(TypedDict):
     llm_allowed: bool
     has_password: bool
     history_visibility: Visibility
+    token_art: dict[str, TokenArtChoice]
+    """This account's standing token-art preferences, by signature
+    (`token_art.signature`) — the default before a deck's own override."""
 
 
 class Name(TypedDict):

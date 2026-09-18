@@ -41,6 +41,21 @@ class TokenCreate(Body):
     label: str = ""
 
 
+class TokenArtChoiceIn(Body):
+    set: str = ""
+    collector_number: str = ""
+    image: str = ""
+    image_small: str = ""
+
+
+class TokenArtSet(Body):
+    """A token-art override, player- or deck-level (`docs/decks.md "Token art"`):
+    `choice` omitted (or null) clears it back to the system default."""
+
+    signature: str = ""
+    choice: TokenArtChoiceIn | None = None
+
+
 # ---- admin ----
 
 

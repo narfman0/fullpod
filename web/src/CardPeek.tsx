@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardLookups } from "./Board";
-import { CardDetail } from "./CardSheet";
+import { CardDetail, type TokenArtInfo } from "./CardSheet";
 import type { BoardCard, BoardPlayer, Card } from "./types";
 
 /** How long the mouse rests on a card before the peek shows: long enough that
@@ -140,12 +140,15 @@ export function CardPeek({
   info,
   lookups,
   board,
+  tokenArt,
   onGone,
 }: {
   peek: PeekState;
   info?: Card;
   lookups?: CardLookups;
   board?: BoardPlayer[] | null;
+  /** This token's resolved art, read-only here — the picker only lives in the sheet. */
+  tokenArt?: TokenArtInfo;
   /** The anchor left the page (the option was answered, the card moved). */
   onGone: () => void;
 }) {
@@ -160,7 +163,7 @@ export function CardPeek({
   }, [peek, info, board, onGone]);
   return (
     <div ref={ref} className="card-peek" role="tooltip" aria-label={peek.card.name} style={pos ?? { left: -9999, top: 0 }}>
-      <CardDetail card={peek.card} info={info} lookups={lookups} board={board} />
+      <CardDetail card={peek.card} info={info} lookups={lookups} board={board} tokenArt={tokenArt} />
     </div>
   );
 }
