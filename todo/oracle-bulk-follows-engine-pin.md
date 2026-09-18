@@ -19,6 +19,9 @@ Wanted:
    override) — so a pin bump re-downloads the bulk (~200 MB, Scryfall
    republishes daily) and an unchanged pin keeps the layer. Keep `ORACLE_REFRESH` as the by-hand override for a
    refresh with no engine change (a Scryfall correction, a new alias).
+   The `scryfall-seeds` stage (flavor names, token art) shares that key
+   since 2026-09-18 and should follow the same move — a new engine set
+   brings new tokens too.
 2. **Prove coverage at build time.** After both artifacts are seeded, a
    `preprocess` check: every name in `xmage-cards.txt` resolves in the card
    index (through the alias file for flavor names), with a short allowlist

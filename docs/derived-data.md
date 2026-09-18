@@ -16,8 +16,11 @@ preprocess.py`, `card_data.py`, `xmage_cards.py`.
 
 One entry point builds all four — `python -m fullpod_server.preprocess
 [artifact…] [--force]`, wrapped as `make data`. The image runs the same module
-(`Dockerfile`, stage 3) and writes into `/opt/fullpod/seed`; a dev box writes
-into `~/.fullpod`. Each artifact gets a `<stem>.meta.json` beside it recording
+and writes into `/opt/fullpod/seed`; a dev box writes into `~/.fullpod`. In
+the image the two Scryfall-API seeds (`flavor-names.json`, `token-art.json`)
+are built in their own stage keyed on `ORACLE_REFRESH`, the other two below
+`COPY server/src` (`deploy-fly.md` §5c) — so a server edit rebuilds the
+engine-card list and the card index, and nothing calls Scryfall. Each artifact gets a `<stem>.meta.json` beside it recording
 upstream, row count, generator and build time — nothing consumes it yet, but it
 is what makes "is this stale, and from which bulk?" answerable at all.
 
@@ -66,9 +69,9 @@ that is a property of layer ordering, not a guarantee.
 Since 2026-09-16 the manifests are read: `preprocess.provenance()` collects
 each seeded artifact's `.meta.json` (source, `source_modified`, rows,
 built_at; `null` when an artifact has no manifest) once at startup and
-`/api/status.version.data` reports it. `built_at` is nearly useless in the
-image — the seed layer follows `COPY server/src`, so it is the last deploy
-— which is why the card index also records `source_modified`, the oracle
+`/api/status.version.data` reports it. `built_at` is nearly useless for the
+card index in the image — its layer follows `COPY server/src`, so it is the
+last deploy — which is why it also records `source_modified`, the oracle
 bulk's download time; that is what the Admin Health "Now" heading shows
 ("oracle bulk 2026-09-15") next to the commit and engine pin. Card data still only refreshes
 when `ORACLE_REFRESH` is bumped (`deploy-fly.md` §5c); this makes that age

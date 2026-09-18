@@ -47,9 +47,9 @@ def _iso(ts: float) -> str:
 
 def _stamp(output: Path, *, source: str, rows: int, generator: str, source_path: Path | None = None) -> Path:
     """Provenance beside the artifact, so staleness is answerable later.
-    `built_at` is when this derivation ran — which in the image is every
-    server-code change, since the seed layer follows `COPY server/src` — so
-    the upstream's own age is recorded too: `source_modified` is the source
+    `built_at` is when this derivation ran — which for the card index in the
+    image is every server-code change, since its layer follows `COPY
+    server/src` — so the upstream's own age is recorded too: `source_modified` is the source
     file's mtime (for the oracle bulk, when it was downloaded)."""
     meta = output.with_suffix(".meta.json")
     modified = None

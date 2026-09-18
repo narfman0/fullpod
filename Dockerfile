@@ -8,13 +8,19 @@
 # Layer order is load-bearing: stages and steps are sorted by how often their
 # inputs change, so a deploy only redoes what actually moved.
 #   engine pin   -> maven build, engine tree        (rare)
-#   ORACLE_REFRESH -> Scryfall oracle bulk download (rare, and deliberate)
+#   ORACLE_REFRESH -> every Scryfall fetch: the oracle bulk and the two
+#                   API-derived seeds (flavor names, token art) (rare, and deliberate)
 #   server/uv.lock -> python dependency install     (occasional)
-#   server/src   -> server venv, prewarm, seeds     (often)
+#   server/src   -> server venv, prewarm, card index (often)
 #   web/         -> the client bundle               (most edits)
 # The client bundle is therefore the LAST thing copied in: a TypeScript-only
-# deploy must not re-import the 30k-card H2 database or re-download the bulk.
+# deploy must not re-import the 30k-card H2 database or re-download the bulk —
+# and no deploy calls Scryfall's API unless ORACLE_REFRESH moved.
 ARG MAGE_PIN=
+# Scryfall republishes daily; nothing here refreshes on its own. Bump this (or
+# `--build-arg ORACLE_REFRESH=<anything new>`; deploy.sh --refresh-cards does)
+# to re-fetch the bulk and the API seeds together.
+ARG ORACLE_REFRESH=2026-09-15
 
 # ---------- 1. web client ----------
 FROM docker.io/library/node:22-alpine AS web
@@ -62,10 +68,9 @@ RUN find . -type d -name src -not -path './src' -prune -exec rm -rf {} + \
 # Its own stage so no product code is in its cache key: ~200 MB of download and
 # decompress that a TypeScript or Python edit has no business repeating. The
 # card index bind-mounts it below, so the bulk never lands in a shipped layer.
-# Scryfall republishes daily; change ORACLE_REFRESH to pull a fresher one
-# (`--build-arg ORACLE_REFRESH=2026-10-01`, or bump the default here).
+# ORACLE_REFRESH (top of file) is the only thing that busts it.
 FROM docker.io/library/python:3.12-slim-bookworm AS oracle
-ARG ORACLE_REFRESH=2026-09-15
+ARG ORACLE_REFRESH
 ENV ORACLE_REFRESH=$ORACLE_REFRESH
 WORKDIR /oracle
 RUN python3 - <<'PY'
@@ -96,6 +101,31 @@ rows = sum(1 for _ in open("/oracle/oracle.jsonl", "rb"))
 print(f"oracle bulk: {rows} lines, gzipped={gzipped}", flush=True)
 assert rows > 20000, f"oracle bulk looks truncated: {rows} lines"
 PY
+
+# ---------- 2d. Scryfall API seeds: flavor names and token art ----------
+# The two artifacts derived from Scryfall's search API rather than the bulk
+# (tokens and multilingual flavor-name printings aren't in oracle-cards).
+# Their own stage, keyed on ORACLE_REFRESH like the bulk, for the same reason
+# the bulk has one: these change when a set releases, not when server code
+# does — and the seed layer used to follow `COPY server/src`, so nearly
+# every promotion re-walked ~22 pages of search from Fly's shared builder IP
+# until one 429 (no retry) killed the build (twice on 2026-09-18). Only the
+# generator's own modules are copied in (all stdlib — no venv needed), so a
+# server edit elsewhere leaves this layer alone; an edit to the generator
+# itself correctly rebuilds it.
+FROM docker.io/library/python:3.12-slim-bookworm AS scryfall-seeds
+ARG ORACLE_REFRESH
+ENV ORACLE_REFRESH=$ORACLE_REFRESH
+COPY server/src/fullpod_server/__init__.py server/src/fullpod_server/paths.py \
+     server/src/fullpod_server/card_data.py server/src/fullpod_server/xmage_cards.py \
+     server/src/fullpod_server/token_art.py server/src/fullpod_server/preprocess.py \
+     /gen/fullpod_server/
+RUN echo "scryfall seeds refresh key: $ORACLE_REFRESH" \
+ && PYTHONPATH=/gen FULLPOD_HOME=/tmp/seedhome python -m fullpod_server.preprocess flavor-names --force \
+      --out /seed/flavor-names.json \
+ && PYTHONPATH=/gen FULLPOD_HOME=/tmp/seedhome python -m fullpod_server.preprocess token-art --force \
+      --out /seed/token-art.json \
+ && rm -rf /tmp/seedhome
 
 # ---------- 3. runtime ----------
 FROM docker.io/library/python:3.12-slim-bookworm
@@ -128,21 +158,15 @@ RUN --mount=type=bind,from=engine,source=/opt/fullpod/engine/mage,target=/mnt/ma
  && FULLPOD_HOME=/tmp/seedhome FULLPOD_MAGE_ROOT=/mnt/mage \
     server/.venv/bin/python -m fullpod_server.preprocess engine-cards --force \
       --out /opt/fullpod/seed/xmage-cards.txt
-# Flavor-name aliases (~550 Scryfall printings, 4 API calls) and the card index
-# from the oracle bulk bind-mounted off the `oracle` stage: both read-only at
-# runtime, neither committed to the repo.
+# The API-derived seeds (flavor-name aliases, token art) come from the
+# `scryfall-seeds` stage with their manifests — no network here.
+COPY --from=scryfall-seeds /seed/ /opt/fullpod/seed/
+# The card index from the oracle bulk bind-mounted off the `oracle` stage, plus
+# the alias file above: read-only at runtime, not committed to the repo.
 RUN --mount=type=bind,from=oracle,source=/oracle,target=/oracle \
-    FULLPOD_HOME=/tmp/seedhome server/.venv/bin/python -m fullpod_server.preprocess flavor-names --force \
-      --out /opt/fullpod/seed/flavor-names.json \
- && FULLPOD_HOME=/tmp/seedhome FULLPOD_FLAVOR_NAMES=/opt/fullpod/seed/flavor-names.json \
+    FULLPOD_HOME=/tmp/seedhome FULLPOD_FLAVOR_NAMES=/opt/fullpod/seed/flavor-names.json \
     server/.venv/bin/python -m fullpod_server.preprocess card-index --force \
       --oracle /oracle/oracle.jsonl --out /opt/fullpod/seed/cards.sqlite3 \
- && rm -rf /tmp/seedhome
-# Token art: every Scryfall token print, grouped by signature (docs/decks.md "Token art"
-# disposed of by this; docs/decks.md "Token art"). API-only, like flavor names —
-# tokens aren't in the oracle bulk.
-RUN FULLPOD_HOME=/tmp/seedhome server/.venv/bin/python -m fullpod_server.preprocess token-art --force \
-      --out /opt/fullpod/seed/token-art.json \
  && rm -rf /tmp/seedhome
 # LAST: the client bundle changes on nearly every deploy, and nothing above
 # reads it. Keeping it here is what makes a TypeScript-only build a web

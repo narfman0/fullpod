@@ -8,8 +8,9 @@
 #   3. fly status, then poll https://<app>.fly.dev/healthz until 200
 #      (cold wake ≈ 5 s, engine ready ≈ 30 s; grace is 180 s)
 # Flags: -y skips the dirty-tree prompt, --logs tails `fly logs` afterwards,
-#   --refresh-cards re-downloads the Scryfall oracle bulk (it is a cached stage
-#   of its own, so it is otherwise reused across deploys; docs/deploy-fly.md §5c).
+#   --refresh-cards re-fetches everything Scryfall: the oracle bulk and the
+#   flavor-name / token-art seeds (cached stages of their own, otherwise reused
+#   across deploys; docs/deploy-fly.md §5c).
 set -euo pipefail
 cd "$(dirname "$0")"
 
