@@ -66,6 +66,18 @@ def test_routine_answers_need_no_model():
     text, ids = render_question(delve)
     assert ids == ["idx:0", "no"] and "(Tap sources first; Delve" in text and "idx:0: Delve — Delve (…)" in text
     assert routine(PRIORITY, "AI1-x") is None  # a real choice on our own main phase
+    # A searchable list: the first few as options, the rest by name, txt:<name> legal for any.
+    types = {
+        "action_type": "GAME_CHOOSE_CHOICE",
+        "response_type": "index",
+        "required": True,
+        "searchable": True,
+        "message": "Choose a creature type",
+        "choices": [{"index": i, "description": f"Type{i}"} for i in range(30)],
+    }
+    text, ids = render_question(types)
+    assert "idx:11: Type11" in text and "idx:12:" not in text and "txt:<exact name>" in text and "Type29" in text
+    assert legal("txt:Type29", ids, types) and not legal("txt:Dragon", ids, types)
 
 
 def test_question_and_legality():

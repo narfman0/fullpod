@@ -427,6 +427,8 @@
 .stack-title:active { cursor: grabbing; }
 .stack-title > span { flex: 1; }
 .stack-home { flex: none; padding: 0 5px; min-height: 0; font-size: 0.85rem; line-height: 1.2; border-radius: 6px; }
+/* A searchable list question's filter box (docs/board-ui.md "List questions"). */
+.choice-filter { width: 100%; box-sizing: border-box; margin: 6px 0; padding: 6px 8px; font: inherit; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; }
 /* Revealed / looked-at piles (docs/board-ui.md "Revealed and looked-at cards"): a strip of named thumbs above the table. */
 .reveal-tray { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
 .reveal-pile { display: flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }

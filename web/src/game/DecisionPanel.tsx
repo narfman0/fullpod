@@ -278,6 +278,12 @@ function sourceCard(pending: DecisionRequest, board: BoardPlayer[] | null): Boar
 /** Every other kind: the message and one button per option (plus the amount widgets). */
 export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board }: PanelProps & { board?: BoardPlayer[] | null }) {
   const { kind, knownNames, cardForOption, answer } = d;
+  // A searchable list (a creature type, ~300 items): a filter box over the
+  // buttons, cleared with each new decision (docs/board-ui.md "List questions").
+  const [filter, setFilter] = useState("");
+  useEffect(() => setFilter(""), [pending.request_id]);
+  const needle = filter.trim().toLowerCase();
+  const shown = pending.searchable && needle ? pending.options.filter((o) => o.id === "no" || o.label.toLowerCase().includes(needle)) : pending.options;
   return (
     <div className="decision">
       {ctx && <div className="action-ctx">{ctx}</div>}
@@ -289,13 +295,25 @@ export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board }: P
             <NameLink name={pending.source.name} card={sourceCard(pending, board ?? null)} ctx={mentionCtx} />
           </span>
         )}
+        {pending.sub_message && <span className="muted"> {pending.sub_message}</span>}
       </div>
       {kind === "multi_amount" && pending.items && <MultiAmount items={pending.items} totalMin={pending.total_min ?? 0} totalMax={pending.total_max ?? 0} onAnswer={answer} />}
       {kind === "amount" && pending.max !== undefined && pending.max - (pending.min ?? 0) > 2 && <Amount min={pending.min ?? 0} max={pending.max} onAnswer={answer} />}
+      {pending.searchable && (
+        <input
+          className="choice-filter"
+          type="search"
+          placeholder={`Filter ${pending.options.length} choices…`}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          autoFocus
+        />
+      )}
       <div className="decision-options">
-        {pending.options.map((o) => (
+        {shown.map((o) => (
           <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />
         ))}
+        {pending.searchable && needle && shown.every((o) => o.id === "no") && <span className="muted">Nothing matches "{filter}".</span>}
       </div>
       {sendError && <div className="decision-error">{sendError}</div>}
     </div>
