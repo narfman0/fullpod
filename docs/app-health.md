@@ -227,6 +227,36 @@ design: triage, diagnosis, branches, deploys — the consumer's own repo
 and guardrails (budget per report, one run per transition, report text
 and events are untrusted input, never touch `main`).
 
+### Working it (2026-09-18)
+
+The consumer is `python -m fullpod_server.client --base <box> reports …`
+(sign-in as for every other verb: `--email` under `open_signin`,
+`--token` / `FULLPOD_TOKEN`, or the local owner cookie), never a
+hand-rolled `curl` (AGENTS.md: maintenance is CLI tools). Output is one
+line per item; the note text is a template constant in `client.py`,
+tested in `tests/test_client_reports.py`:
+
+- `list [--state new|in_progress|closed] [--json]` — oldest first,
+  `id  state  category  reporter  "note"`.
+- `show <id> [--out FILE]` — the full capture as JSON (an agent Reads
+  the file; the events window is long).
+- `take <id> --todo todo/<slug>.md [--label …]` — in progress, the
+  category as a label, note `Taking this as: <the todo's # line>. (<path>)`.
+- `done <id> --sha <sha> --what "…"` — `external_ref` = sha, label
+  `fixed-on-main`, note `Done on main in <sha>: <what>. Reaches <host>
+  with the next deploy.`
+- `close <id> [--what "…"] [--verified]` — closed (the reporter's email
+  carries every note). Refused while a recorded sha is not on the box
+  (`/api/status.version.sha` must start with it) unless `--verified`
+  (the reporter confirmed); with no sha recorded — nothing was done —
+  `--what` is required, so the reporter always reads why.
+- `note <id> "…"` — a free note.
+
+Who runs it and when is the `next` skill (`.agents/skills/next`): the
+owner asks what's next, the skill lists `todo/` and `reports list` on
+each box, and a report becomes a `todo/` file only when the owner picks
+it. Nothing is scheduled; nothing triages on its own.
+
 ## Health panel (`Health.tsx`)
 
 Top of Admin. Alerts → cards (engine, disk, server errors + today's
