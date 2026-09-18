@@ -2,6 +2,20 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-18 — de47416f
+
+A sweep of what the engine knows and the board didn't show: casting no longer stops on your own spell, convoke and delve can be paid, multi-target prompts show what you picked, and the board carries hints, damage, the monarch, emblems, revealed cards and more.
+
+**Changes**
+- Casting a spell no longer asks you to respond to your own spell — the game moves on, as Arena and XMage do; toggle Full control (F) to hold priority and respond to your own spells
+- Convoke, delve, improvise, and assist can now be paid through the mana prompt — just tap lands first, then hit the button for the alternate cost
+- When picking multiple targets, your selections stay highlighted and the button changes to 'Done' once you've picked at least one
+- Card hints appear cleaner under the rules text — you'll see 'Cards in your graveyard: 3' or 'Can't attack (Pacifism)' without stray formatting
+- Seat tiles now display the monarch, the initiative, blessings, land drops with allowance (like Azusa's 3), and an 'out' badge for eliminated players
+- Creatures show damage dealt this turn; phased-out permanents appear ghosted; opponent auras on your creatures show who controls them; spells cast for X display 'X=5' on the stack
+- Revealed library tops (like from Courser of Kruphix) show on the board and can be played as normal land drops
+- Target and yes/no prompts now tell you which card is asking and highlight it on the stack
+
 ## 2026-09-18 — 6dc2d2a
 
 Token art and card rules text render properly, the game you are in is a link you can reload or share, and card art and printings come from bundled data instead of live lookups.
