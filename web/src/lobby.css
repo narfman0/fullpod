@@ -123,6 +123,11 @@
 .play-row .usage-pill { margin-left: 0; }
 .engine-pill { font-size: 0.8rem; border: 1px solid var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 2px 10px; }
 .engine-pill.engine-down { border-color: var(--bad); color: var(--bad); }
+.whatsnew-pill { font-size: 0.8rem; border: 1px solid var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 2px 10px; cursor: pointer; background: none; font-family: inherit; }
+.whatsnew-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: -6px 0 18px; max-width: 480px; }
+.whatsnew-panel h4 { margin: 0 0 4px; font-size: 0.85rem; }
+.whatsnew-panel ul { margin: 4px 0; padding-left: 18px; font-size: 0.85rem; }
+.whatsnew-panel .whatsnew-close { float: right; }
 /* Recent games */
 .recent-games { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .recent-game { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Response
 
 from fullpod_server import shapes as S
@@ -13,6 +15,13 @@ router = APIRouter()
 @router.get("/api/status")
 async def status(svc: Svc) -> S.ServerStatus:
     return svc.status()
+
+
+@router.get("/api/changelog")
+async def changelog(svc: Svc) -> S.ChangelogView:
+    """Public, like `/api/status`: the last few promotions, newest first, for
+    the lobby's "what's new" pip (`docs/changelog.md`)."""
+    return {"entries": await asyncio.to_thread(svc.changelog.list)}
 
 
 @router.get("/healthz")

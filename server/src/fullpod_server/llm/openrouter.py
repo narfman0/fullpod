@@ -30,6 +30,7 @@ class OpenRouterProvider(Provider):
         "pilot": "anthropic/claude-haiku-4.5",
         "gameplan": "anthropic/claude-sonnet-5",
         "draft": "anthropic/claude-opus-5",
+        "changelog": "anthropic/claude-haiku-4.5",
     }
 
     def __init__(self) -> None:

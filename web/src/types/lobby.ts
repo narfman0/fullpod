@@ -24,6 +24,8 @@ export type Me = S["Me"];
 export type AdminUser = S["AdminUser"];
 export type ServerVersion = S["ServerVersion"];
 export type ServerStatus = S["ServerStatus"];
+/** One promotion, player-facing (`docs/changelog.md`). */
+export type ChangelogEntry = S["ChangelogEntry"];
 export type UsageSummary = S["UsageSummary"];
 export type AccessToken = S["AccessToken"];
 /** Another account as the lobby shows it (docs/share-replays.md): no email, no role. */

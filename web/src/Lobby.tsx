@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, tables } from "./api";
+import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getChangelog, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, tables } from "./api";
 import { AccountSheet } from "./Account";
 import { COLORS, Pips } from "./DeckList";
 import { People, seatOf } from "./People";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
 import { SettingsSheet } from "./Settings";
-import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, TableView, UsageSummary } from "./types";
+import type { AIDeckSummary, ChangelogEntry, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, TableView, UsageSummary } from "./types";
+
+/** Remembers the newest changelog entry a visitor has dismissed, so the "what's
+ *  new" pip only shows up after a promotion they haven't seen (docs/changelog.md). */
+const CHANGELOG_SEEN_KEY = "fullpod.changelogSeenSha";
 
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
@@ -98,6 +102,9 @@ export function Lobby({
   const [allGames, setAllGames] = useState(false);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
+  const [changelog, setChangelog] = useState<ChangelogEntry[]>([]);
+  const [unseenChangelog, setUnseenChangelog] = useState(false);
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
   // Owner-only banner (docs/app-health.md): engine down, pool starved, budget, disk, stuck games.
   const [alerts, setAlerts] = useState<OwnerAlert[]>([]);
   const [showSettings, setShowSettings] = useState(false);
@@ -188,6 +195,42 @@ export function Lobby({
     const t = setInterval(() => getStatus().then(setStatus).catch(() => {}), 4000);
     return () => clearInterval(t);
   }, [status]);
+  // Release notes: fetched once (it only changes on a redeploy, not the 30s
+  // status poll). A brand-new visitor has nothing to "see" yet — mark the
+  // newest entry seen silently rather than dumping the whole history on them.
+  useEffect(() => {
+    getChangelog()
+      .then((entries) => {
+        setChangelog(entries);
+        const newest = entries[0]?.sha;
+        if (!newest) return;
+        let seen: string | null = null;
+        try {
+          seen = localStorage.getItem(CHANGELOG_SEEN_KEY);
+        } catch {
+          /* private mode */
+        }
+        if (seen === null) {
+          try {
+            localStorage.setItem(CHANGELOG_SEEN_KEY, newest);
+          } catch {
+            /* private mode */
+          }
+          return;
+        }
+        if (seen !== newest) setUnseenChangelog(true);
+      })
+      .catch(() => {});
+  }, []);
+  const dismissChangelog = () => {
+    setUnseenChangelog(false);
+    setShowWhatsNew(false);
+    try {
+      if (changelog[0]) localStorage.setItem(CHANGELOG_SEEN_KEY, changelog[0].sha);
+    } catch {
+      /* private mode */
+    }
+  };
 
   const importPaste = async () => {
     const d = await saveDeck({ paste, name: pasteName });
@@ -248,6 +291,11 @@ export function Lobby({
                 {status.engine === "warming" ? "Warming up the engine…" : "Engine is down"}
               </span>
             )}
+            {unseenChangelog && changelog[0] && (
+              <button type="button" className="whatsnew-pill" onClick={() => setShowWhatsNew((s) => !s)}>
+                What's new
+              </button>
+            )}
             {llm && me?.budget && (
               <span className="usage-pill" title="Your share of today's / this month's API spend">
                 you: ${me.budget.today_usd.toFixed(2)}{me.budget.daily_usd !== null ? ` of $${me.budget.daily_usd.toFixed(2)}` : ""} today
@@ -265,6 +313,28 @@ export function Lobby({
               </span>
             )}
           </div>
+
+          {showWhatsNew && changelog[0] && (
+            <div className="whatsnew-panel">
+              <button type="button" className="link whatsnew-close" onClick={dismissChangelog} aria-label="Dismiss">✕</button>
+              <h4>What's new — {changelog[0].date}</h4>
+              <p>{changelog[0].summary}</p>
+              {changelog[0].fixes.length > 0 && (
+                <ul>
+                  {changelog[0].fixes.map((f) => (
+                    <li key={f}>{f}</li>
+                  ))}
+                </ul>
+              )}
+              {changelog[0].changes.length > 0 && (
+                <ul>
+                  {changelog[0].changes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           <div className="lobby-actions">
             <button className="primary" onClick={() => onNewGame()}>▶ New game</button>

@@ -11,3 +11,4 @@ server/*.egg-info
 docs
 *.md
 !server/README.md
+!CHANGELOG.md

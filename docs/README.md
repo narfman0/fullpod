@@ -36,6 +36,8 @@ plan is the artifact linked from `../AGENTS.md`.
   access tokens, allowlist, per-user budgets, admin.
 - `multiplayer-pods.md` — tables, join codes, N-human driver, per-seat
   streams, disconnect grace.
+- `changelog.md` — `CHANGELOG.md` per promotion, the Haiku-drafted CLI
+  that curates it, `GET /api/changelog`, the lobby's "what's new" pip.
 - `share-replays.md` — following people, public histories, hiding a
   game; listing vs reading kept apart.
 - `server-layout.md` — how the server is put together: services, deps,

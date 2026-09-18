@@ -296,9 +296,13 @@ not re-measured yet; the ≈ 7 min in §1 is the figure from before this change.
 Pushing to `deploy/dev` deploys `fullpod-dev`; **main never auto-deploys**.
 Several agents commit to main, and main being green is CI's claim — deciding
 to ship is the owner's. Promotion is therefore an explicit act on a vetted
-SHA:
+SHA — with one step first: draft the changelog entry for what this
+promotion is about to ship (`docs/changelog.md`), review it, and commit it
+to main, so the entry the box serves matches what's actually running:
 
 ```sh
+uv run python -m fullpod_server.changelog draft --fixes fixes.txt --notes notes.txt   # server/, review, then:
+git add CHANGELOG.md && git commit -m "changelog: <date>"
 git push origin main:deploy/dev       # or: git push origin <sha>:deploy/dev
 ```
 

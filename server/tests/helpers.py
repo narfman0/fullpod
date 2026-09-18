@@ -32,7 +32,12 @@ class FakeProvider(Provider):
 
     name = "fake"
     key_env = "FAKE_KEY"
-    defaults = {"pilot": "fake-pilot", "gameplan": "fake-gameplan", "draft": "fake-draft"}
+    defaults = {
+        "pilot": "fake-pilot",
+        "gameplan": "fake-gameplan",
+        "draft": "fake-draft",
+        "changelog": "fake-changelog",
+    }
 
     def __init__(self, answers=()):
         self.answers = list(answers)
