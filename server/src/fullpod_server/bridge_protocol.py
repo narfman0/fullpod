@@ -15,6 +15,7 @@ Option id encoding (round-tripped through the client untouched):
   amt:N        -> {"amount": N}
   amts:a,b,c   -> {"amounts": [a, b, c]}   one per item of a multi_amount
   pile:N       -> {"pile": N}          which of two piles (Fact or Fiction)
+  txt:Elf      -> {"text": "Elf"}      a list question by its text (a searchable list)
 
 Decision kinds (`decision_meta`): what interaction the client should offer.
   priority   choose a card to cast/play/activate, or pass  (tap the card)
@@ -131,6 +132,14 @@ def _choice_ref(choice: dict) -> dict | None:
     kind = choice.get("action") or choice.get("choice_type") or choice.get("target_type")
     if choice.get("target_type") == "player":
         return {"player": str(choice.get("name")), "kind": "target"}
+    if "description" in choice and (choice.get("card") or choice.get("id")):
+        # A list question's item with a card behind it (the engine's hintData:
+        # a replacement effect's source, a dungeon room's card): open it like
+        # any option's card (docs/board-ui.md "List questions").
+        ref: dict = {"kind": "choice", "name": str(choice.get("card") or choice.get("description"))}
+        if choice.get("id"):
+            ref["card"] = str(choice["id"])
+        return ref
     obj_id = choice.get("id")
     if not obj_id or kind in ("special", "pool_mana"):
         return None
@@ -198,6 +207,12 @@ def decision_meta(result: dict) -> dict:
     if kind == "pile":
         for key in ("pile1", "pile2"):
             meta[key] = [str(c.get("name") or "?") for c in (result.get(key) or []) if isinstance(c, dict)]
+    if kind == "choice":
+        # A list question: the engine's sub-message, and a search box for a
+        # long list (a creature type is ~300 items).
+        for key in ("searchable", "sub_message"):
+            if result.get(key):
+                meta[key] = result[key]
     if kind == "multi_amount":
         # Selvala's "Distribute mana among colors": one stepper per item with
         # its own bounds, and a total the engine holds you to.
@@ -447,7 +462,11 @@ def options_for(result: dict) -> list[DecisionOption]:
     if combat_phase == "declare_attackers":
         options.append(DecisionOption("atk:all", "Attack with everything"))
 
-    for choice in result.get("choices") or []:
+    choices = list(result.get("choices") or [])
+    if any(isinstance(c, dict) and c.get("sort") is not None for c in choices):
+        # The engine's own order for a list question (sortData); ties keep the list order.
+        choices.sort(key=lambda c: (c.get("sort") is None, c.get("sort") or 0))
+    for choice in choices:
         if choice.get("choice_type") == "special" and choice.get("id") == "all":
             continue  # already offered as atk:all
         options.append(
@@ -505,6 +524,10 @@ def action_args_for(option_id: str) -> dict:
         return {"amounts": [int(x or 0) for x in option_id.removeprefix("amts:").split(",")]}
     if option_id.startswith("pile:"):
         return {"pile": int(option_id.removeprefix("pile:"))}
+    if option_id.startswith("txt:"):
+        # A list question answered by its text ("Elf"): the engine takes the
+        # value itself, which is how a pilot names one of ~300 creature types.
+        return {"text": option_id.removeprefix("txt:")}
     if option_id in ("yes", "no"):
         return {"choice": option_id}
     # Raw object id (e.g. "p3") — allowed by the bridge.

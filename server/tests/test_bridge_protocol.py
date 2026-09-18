@@ -86,6 +86,44 @@ def test_several_targets_second_round_is_done_not_cancel():
     assert "chosen" not in decision_meta(first)
 
 
+def test_list_question_items_link_cards_sort_and_search():
+    """A CHOOSE_CHOICE item with a card behind it (the engine's hintData) gets a
+    ref like any option; the engine's sort order wins; a long list is
+    searchable and answerable by text."""
+    result = {
+        "action_type": "GAME_CHOOSE_CHOICE",
+        "response_type": "index",
+        "required": True,
+        "message": "Choose replacement effect to resolve first",
+        "sub_message": "two apply",
+        "choices": [
+            {"index": 0, "description": "Rest in Peace: exile it instead", "card": "Rest in Peace", "sort": 2},
+            {
+                "index": 1,
+                "description": "Leyline of the Void: exile it instead",
+                "id": "p7",
+                "card": "Leyline of the Void",
+                "sort": 1,
+            },
+        ],
+    }
+    opts = options_for(result)
+    assert [o.id for o in opts] == ["idx:1", "idx:0"]  # the engine's order
+    assert opts[0].ref == {"kind": "choice", "name": "Leyline of the Void", "card": "p7"}
+    assert opts[1].ref == {"kind": "choice", "name": "Rest in Peace"}
+    assert decision_meta(result)["sub_message"] == "two apply" and "searchable" not in decision_meta(result)
+    types = {
+        "action_type": "GAME_CHOOSE_CHOICE",
+        "response_type": "index",
+        "required": True,
+        "searchable": True,
+        "choices": [{"index": i, "description": t} for i, t in enumerate(["Advisor", "Elf", "Goblin"])],
+    }
+    assert decision_meta(types)["searchable"] is True
+    assert action_args_for("txt:Elf") == {"text": "Elf"}
+    assert options_for(types)[1].ref is None
+
+
 def test_declare_attackers_offers_all_and_none():
     result = {"response_type": "select", "combat_phase": "declare_attackers", "choices": []}
     opts = options_for(result)

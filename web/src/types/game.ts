@@ -44,6 +44,9 @@ export interface DecisionRequest {
    *  that keeps them ("Done") — the `no` option (server: DecisionRenderer.chosenSoFar). */
   chosen?: string[];
   done_text?: string;
+  /** choice: a long list (a creature type) gets a filter box; the engine's sub-message. */
+  searchable?: boolean;
+  sub_message?: string;
   /** Which card is asking (ask / target prompts; server: DecisionRenderer.source):
    *  the engine's second message, with the live card's id when it resolved. */
   source?: { name: string; id?: string };

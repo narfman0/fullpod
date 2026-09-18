@@ -893,6 +893,29 @@ otherwise; the stack item with that id gets a green outline
 their targets" gap, in the other direction. The pilots' question reads
 "Soul's Attendant asks: Gain 1 life?".
 
+## List questions: cards behind the items, the engine's order, a filter (2026-09-18)
+
+`CHOOSE_CHOICE` is the engine's generic list question — a colour, a
+creature type, which replacement effect first, "which mode" — and the
+board rendered each item as a bare button (`docs/engine-ui-surface.md`).
+The Swing dialog has more, and `pin/2026-09-18o` carries it:
+
+- An item's **card** (`Choice.hintData`): the replacement-effect
+  question sets each effect's source, a dungeon room its card. The item
+  gets `card` (a name) or `id` (a short id, for a game object), and the
+  bridge builds a `ref` of kind `choice` from it, so the button opens the
+  card on hover / hold like any option ("Decision options link to cards").
+- The engine's **order** (`sortData` → `sort`): `options_for` sorts by
+  it when any item has one; ties keep the list order.
+- **`searchable`** when the choice allows search and the list is longer
+  than twelve — a creature type is ~300 items. The button panel shows a
+  filter box (cleared with each new decision; the Pass stays visible),
+  and an answer can be the item's text: `txt:Elf` → `{"text": "Elf"}`,
+  which `choose_action` already took. The pilots' prompt lists the first
+  twelve as options and the rest by name with "txt:<exact name> for any
+  of: …", and `legal()` accepts a `txt:` that matches an item.
+- The engine's `sub_message`, after the question.
+
 ## Two-way questions keep their labels (2026-09-16)
 
 Tireless Provisioner's landfall ("create a Food or a Treasure") reached

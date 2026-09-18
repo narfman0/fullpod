@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 MAX_CONSECUTIVE_ERRORS = 5
 MEMORY = 6  # recent decisions carried into the next prompt
+SEARCHABLE_SHOWN = 12  # of a searchable list, the options listed one by one; the rest by name
 
 PILOT_RULES = """You are a competitive Magic: The Gathering player in a game of Commander. Play to win: \
 develop your mana, deploy threats on curve, attack when it's profitable, block to survive, \
@@ -216,6 +217,21 @@ def render_question(result: dict) -> tuple[str, list[str]]:
         lines.append(
             f"(already chosen: {', '.join(str(x) for x in result['chosen'])}; no = {result.get('done_text') or 'done'})"
         )
+    if result.get("searchable"):
+        # A long list (a creature type): the first few as options, the rest by
+        # name — txt:<exact text> is legal for any item on the list.
+        shown = options[:SEARCHABLE_SHOWN]
+        rest = [o for o in options[SEARCHABLE_SHOWN:] if o.id != "no"]
+        for o in shown:
+            lines.append(f"  {o.id}: {o.label}")
+        if rest:
+            names = ", ".join(o.label for o in rest[:40])
+            more = f", … ({len(rest) - 40} more)" if len(rest) > 40 else ""
+            lines.append(f"  … or txt:<exact name> for any of: {names}{more}")
+        passes = [o for o in options[SEARCHABLE_SHOWN:] if o.id == "no"]
+        for o in passes:
+            lines.append(f"  {o.id}: {o.label}")
+        return "\n".join(lines), [o.id for o in options]
     for o in options:
         extra = f" — {o.detail.splitlines()[0]}" if o.detail else ""
         lines.append(f"  {o.id}: {o.label}{extra}")
@@ -244,6 +260,9 @@ def legal(option: str, ids: list[str], result: dict) -> bool:
             if b not in blockers or a not in attackers:
                 return False
         return True
+    if option.startswith("txt:") and result.get("action_type") == "GAME_CHOOSE_CHOICE":
+        text = option[4:]
+        return any(isinstance(c, dict) and c.get("description") == text for c in choices)
     if option.startswith("amt:") and decision_kind(result) == "amount":
         try:
             n = int(option[4:])

@@ -28,7 +28,7 @@ either names its `todo/` or says why it stays.
 | `PICK_ABILITY` (trigger order) | `GAME_TARGET` over ability views (`target_type: ability`, rules text on each), the board's "Auto-order" | same; XMage's per-ability "always first/last" memory is `todo/remembered-answers.md` |
 | `CHOOSE_ABILITY` ("Choose spell or ability to play", "which mana") | `GAME_CHOOSE_ABILITY` → `choice`, one button per rule; "no" backs out (fork: null ability) | same. A permanent with two non-mana abilities is one tap then this prompt, always (`HumanPlayer.activateAbility` only skips it for a lone ability); the board renders it as buttons, not a tap-menu (`board-ui.md` known gap) |
 | `CHOOSE_MODE` | `GAME_CHOOSE_ABILITY` → `choice` (XMage's client also reuses the ability picker) | same |
-| `CHOOSE_CHOICE` (`Choice`: colours, creature types, replacement-effect order, numbers) | `GAME_CHOOSE_CHOICE` → `choice`; key or plain choices, `required` | different: `hintData` (an item's card or object), `subMessage`, `sortData`, `searchEnabled` and the "remember answer" special are dropped — a creature-type choice is ~300 unsearchable buttons — `todo/choice-prompts-carry-cards-and-search.md` |
+| `CHOOSE_CHOICE` (`Choice`: colours, creature types, replacement-effect order, numbers) | `GAME_CHOOSE_CHOICE` → `choice`; key or plain choices, `required`, each item's `card`/`id` from `hintData`, `sort`, `sub_message`, `searchable` for a long list (`pin/2026-09-18o`, `board-ui.md` "List questions") | same; the "remember answer" special is `todo/remembered-answers.md` |
 | `PLAY_MANA` | `GAME_PLAY_MANA` → `mana`; one choice per mana ability, pool buttons, Cancel, and a `special` choice per alternate payment (convoke, delve, improvise, assist — `pin/2026-09-18g`); `AutoPay` answers most before the prompt (`engine.md`) | same (payment itself is different by design) |
 | `PLAY_X_MANA` | `GAME_PLAY_XMANA` | never fired by this XMage (X is announced through `AMOUNT`); harmless |
 | `AMOUNT` (X, "how many") | `GAME_GET_AMOUNT` → `amount`; X's unbounded `max` becomes `mana_available` | same |
@@ -149,8 +149,6 @@ tap that XMage's own client doesn't ask for (`pin/2026-09-18e`). The
 board information the engine computed and the seat left on the floor —
 hints, marked damage, monarch, emblems, the revealed top card — landed
 the same day as pins `h` through `m`, each a `Views` change plus a
-client badge. What is left is the prompt-shaped work
-(`choice-prompts-carry-cards-and-search`, `remembered-answers`,
-`undo-asks-the-table`) and the Survival question
+client badge. What is left is `remembered-answers`, `undo-asks-the-table` and the Survival question
 itself (`unlit-card-reasons`), the one item with no engine data behind
 it.
