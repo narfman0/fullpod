@@ -154,12 +154,14 @@ game log. Same runtime-hotlink posture as card art.
 
 ## History and replay
 
-`Replay.tsx` opens a finished game: the board at each snapshot, scrub /
+`Replay.tsx` opens a game: the board at each snapshot, scrub /
 turn jump / play at 0.5–4×, decisions asked and answered for every seat,
 and the log in sync; data from `GET /api/games/{id}/events` (memory while
 live, disk after). A point-of-view selector shows any seat that recorded
 boards (host or guests). Pure client work over the stream — no engine.
-Shareable replay links and seed-based resume are open (`save-resume.md`).
+A running game is the same viewer with a growing tail — live at the edge,
+scrubbable back — reached from the Spectate tab (`spectate.md`); share
+links are `share-replays.md`; seed-based resume is `save-resume.md`.
 
 ## Board legibility (2026-09-15)
 

@@ -67,6 +67,14 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `DELETE /api/games/{id}/history` | delete a finished game's directory; `409` while an open problem report points at it |
 | `POST /api/games/{id}/hide` | participant: `{hidden}` → `{game_id, hidden}` — leave one game out of your public history (`share-replays.md`) |
 
+## Spectate (`spectate.md`)
+
+| route | |
+|---|---|
+| `GET /api/spectate?limit=` | `{live: [GameSummary], recent: [GameSummary]}` — public games running now, and public games that finished with a result and a turn played, newest first; a game a participant hid stays out of `recent`. No spend on the rows |
+
+While a game is **running**, `/events`, `/board?at=` and the socket apply the same per-seat rule (`games.redact`): another human seat's boards lose `hand` and `is_you`, their `decision.requested` is a `decision.waiting {seat, kind, request_id}`; your own seat's pass whole. A finished record is read whole.
+
 ## People (`share-replays.md`)
 
 | route | |

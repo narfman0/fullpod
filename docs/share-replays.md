@@ -89,10 +89,11 @@ with no cookie at all.
   recorded board already hid from the other players.
 - **Live or over** (owner decision, 2026-09-18: a link to a game in
   progress should just work). A running public game reads the same way —
-  the stream so far — which is what any signed-in account already got.
-  What opens is the replay view, scrubbable to the latest stop, not a
-  live socket; reload to catch up. "Copy link" shows on any public row
-  with a turn played, live rows included.
+  the stream so far, hands of seats that aren't yours stripped while it
+  runs (`spectate.md` "What a spectator can see"). What opens is the one
+  viewer (`spectate.md`): live at the edge, scrubbable back, a replay once
+  the game ends. "Copy link" shows on any public row with a turn played,
+  live rows included.
 - **Where it lives.** `routes/share.py`: `GET /api/share/games/{id}`
   (+ `/events`, `/board?at=`), thin wrappers around the same
   `_game_info_data` / `_game_events_data` / `_game_board_data` the

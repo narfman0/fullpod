@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getChangelog, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, tables } from "./api";
+import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, tables } from "./api";
 import { AccountSheet } from "./Account";
 import { COLORS, Pips } from "./DeckList";
 import { People, seatOf } from "./People";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
 import { SettingsSheet } from "./Settings";
-import type { AIDeckSummary, ChangelogEntry, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, TableView, UsageSummary } from "./types";
+import type { AIDeckSummary, ChangelogEntry, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
 
 /** Remembers the newest changelog entry a visitor has dismissed, so the "what's
  *  new" pip only shows up after a promotion they haven't seen (docs/changelog.md). */
@@ -25,18 +25,19 @@ async function copyShareLink(gameId: string) {
   }
 }
 
-type Tab = "play" | "decks" | "ai" | "history" | "people";
+type Tab = "play" | "decks" | "ai" | "history" | "people" | "spectate";
 const TABS: { id: Tab; label: string }[] = [
   { id: "play", label: "Play" },
   { id: "decks", label: "Decks" },
   { id: "ai", label: "AI opponents" },
   { id: "history", label: "History" },
   { id: "people", label: "People" },
+  { id: "spectate", label: "Spectate" },
 ];
 const TAB_KEY = "fullpod.lobbyTab";
 
 function isTab(v: string | null | undefined): v is Tab {
-  return v === "play" || v === "decks" || v === "ai" || v === "history" || v === "people";
+  return v === "play" || v === "decks" || v === "ai" || v === "history" || v === "people" || v === "spectate";
 }
 
 /** The URL hash wins (back button / reload / shared link), then the last tab used. */
@@ -69,6 +70,7 @@ export function Lobby({
   onLogout,
   onTable,
   onReplay,
+  onWatch,
   onRejoin,
   onResume,
   playerName,
@@ -84,6 +86,8 @@ export function Lobby({
   onTable?: (code: string) => void;
   /** Open a replay; `pov` is the seat to watch from (someone else's history opens from their seat). */
   onReplay?: (gameId: string, pov?: string) => void;
+  /** Watch a public game from the Spectate tab — live, or its replay (docs/spectate.md). */
+  onWatch?: (gameId: string) => void;
   onRejoin?: (gameId: string) => void;
   /** Continue a paused game (docs/save-resume.md); rejects with the server's reason. */
   onResume?: (gameId: string) => Promise<void>;
@@ -98,6 +102,9 @@ export function Lobby({
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [games, setGames] = useState<GameSummary[]>([]);
+  // Spectate: public games live now and finished recently; the live list
+  // is re-read every 10 s while the tab is open.
+  const [spectate, setSpectate] = useState<Spectate | null>(null);
   // Owner only: History shows the owner's own games unless this is on.
   const [allGames, setAllGames] = useState(false);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
@@ -182,6 +189,13 @@ export function Lobby({
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [llm, tab === "history", allGames]);
+  useEffect(() => {
+    if (tab !== "spectate") return;
+    const poll = () => getSpectate().then(setSpectate).catch(() => {});
+    poll();
+    const t = setInterval(poll, 10000);
+    return () => clearInterval(t);
+  }, [tab]);
   useEffect(() => {
     if (me?.role !== "owner") return;
     const poll = () => admin.alerts().then(setAlerts).catch(() => {});
@@ -546,6 +560,18 @@ export function Lobby({
         </section>
       )}
 
+      {tab === "spectate" && (
+        <section className="tab-panel" role="tabpanel">
+          <h2 className="decks-title">Live now{spectate ? ` · ${spectate.live.length}` : ""}</h2>
+          {spectate && spectate.live.length === 0 && <p className="muted">No public game is running right now.</p>}
+          {!spectate && <p className="muted">Looking…</p>}
+          {spectate && spectate.live.length > 0 && <GameList games={spectate.live} onWatch={onWatch} spectating me={me?.user_id} following={following} onFollow={follow} />}
+          <h2 className="decks-title">Recently finished{spectate ? ` · ${spectate.recent.length}` : ""}</h2>
+          {spectate && spectate.recent.length === 0 && <p className="muted">Nothing public has finished yet.</p>}
+          {spectate && spectate.recent.length > 0 && <GameList games={spectate.recent} onWatch={onWatch} spectating me={me?.user_id} following={following} onFollow={follow} />}
+        </section>
+      )}
+
       {tab === "people" && (
         <People
           me={me}
@@ -617,9 +643,12 @@ function fmtDuration(s: number | null | undefined): string {
   return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
 
-function GameList({ games, onReplay, onRejoin, onResume, onDelete, onHide, showSpend, me, following, onFollow, povFor }: {
+function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, onDelete, onHide, showSpend, me, following, onFollow, povFor }: {
   games: GameSummary[];
   onReplay?: (id: string, pov?: string) => void;
+  /** Spectate rows: someone else's game — the host is named, not "you"; a result is whose, not won/lost; the action is Watch. */
+  onWatch?: (id: string) => void;
+  spectating?: boolean;
   onRejoin?: (id: string) => void;
   onResume?: (id: string) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
@@ -641,12 +670,12 @@ function GameList({ games, onReplay, onRejoin, onResume, onDelete, onHide, showS
         const pov = povFor ? seatOf(g, povFor) : undefined;
         // Every game is running, paused (resumable or read-only), or ended.
         const paused = !g.live && !g.finished;
-        const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : g.resume?.resumable ? "paused" : "readonly";
+        const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (spectating ? "done" : g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : g.resume?.resumable ? "paused" : "readonly";
         return (
           <li key={g.game_id} className={`recent-game status-${status}`} title={g.resume?.why ?? g.result ?? ""}>
             <div className="recent-main">
               <div className="recent-seats">
-                <span className="recent-you">{you?.deck ?? you?.label ?? "You"}</span>
+                <span className="recent-you">{spectating ? `${you?.label && you.label !== "You" ? you.label : "Host"}${you?.deck ? ` (${you.deck})` : ""}` : you?.deck ?? you?.label ?? "You"}</span>
                 <span className="muted"> vs </span>
                 {others.map((o, i) => {
                   const who = g.seat_people?.[o.seat] ?? null;
@@ -667,6 +696,7 @@ function GameList({ games, onReplay, onRejoin, onResume, onDelete, onHide, showS
                 {status === "won" && <span className="badge badge-won">won</span>}
                 {status === "lost" && <span className="badge badge-lost">lost</span>}
                 {status === "aborted" && <span className="badge">left</span>}
+                {spectating && status === "done" && g.winner && <span className="badge">{g.winner} won</span>}
                 {status === "paused" && <span className="badge badge-paused">paused</span>}
                 {status === "readonly" && <span className="badge badge-readonly" title={g.resume?.why}>read-only</span>}
                 {g.turns > 0 ? ` ${g.turns} turn${g.turns === 1 ? "" : "s"} · ` : " "}
@@ -678,6 +708,7 @@ function GameList({ games, onReplay, onRejoin, onResume, onDelete, onHide, showS
               {paused && g.resume && <div className="recent-why muted">{g.resume.why}</div>}
             </div>
             <div className="recent-actions">
+              {onWatch && <button className={g.live ? "primary" : "link"} title={g.live ? "Watch it live — scrub back any time" : "Watch the replay"} onClick={() => onWatch(g.game_id)}>Watch</button>}
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
               {onResume && paused && g.resume?.resumable && <button className="primary" title={g.resume.why} onClick={() => void onResume(g.game_id)}>Resume</button>}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id, pov)}>Replay</button>}

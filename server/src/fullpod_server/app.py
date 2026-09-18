@@ -31,7 +31,20 @@ from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
 from fullpod_server.preprocess import provenance
 from fullpod_server.printings import PrintingsCache
-from fullpod_server.routes import admin, auth, cards, decks, game_socket, games, people, reports, share, system, tables
+from fullpod_server.routes import (
+    admin,
+    auth,
+    cards,
+    decks,
+    game_socket,
+    games,
+    people,
+    reports,
+    share,
+    spectate,
+    system,
+    tables,
+)
 from fullpod_server.seat_engine import engine_pin
 from fullpod_server.services import Services
 from fullpod_server.social import FollowStore
@@ -209,7 +222,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             return JSONResponse({"detail": "sign in required"}, status_code=401)
         return await call_next(request)
 
-    for r in (system, auth, admin, reports, cards, decks, games, game_socket, tables, people, share):
+    for r in (system, auth, admin, reports, cards, decks, games, game_socket, tables, people, share, spectate):
         app.include_router(r.router)
 
     if WEB_DIST.exists():
