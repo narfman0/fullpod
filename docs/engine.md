@@ -181,6 +181,11 @@ commander cast from the command zone and taxed, undo from turn 3, a
 double-faced card as one choice, the socket round trip. Refresh onto the
 next XMage release is a rebase (`engine-refresh.md`).
 
+What of XMage's client-facing API the seat, bridge and board carry, and
+what they drop, is `engine-ui-surface.md` (2026-09-18): every query kind,
+option key, view field and `PlayerAction`, with a verdict and the `todo/`
+for each gap worth closing.
+
 Known gaps, in `todo/seat-harness-coverage.md`: harness coverage for
 piles, amounts, modes and X costs; the one-open-decision gap in the record
 (`todo/record-pending-queries-on-game-end.md`); Playwright checks in CI.
