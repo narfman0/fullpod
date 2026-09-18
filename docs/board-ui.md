@@ -321,6 +321,31 @@ The panel re-renders on every event, so the position lives in the
 settings store, and the live spot during a drag is a ref, not component
 state a re-render would reset.
 
+## Trigger order: Auto-order (2026-09-18)
+
+Playtester feedback: ordering several of your own simultaneously-triggered
+abilities one at a time is several taps for a decision nobody is actually
+making (which Soul Warden ping goes on the stack first rarely matters).
+The engine's "Pick triggered ability" query (`PICK_ABILITY`,
+`DecisionRenderer.pickAbility`) asks once per remaining trigger; each
+option's `ref.kind` is `"ability"` — the only place that ref kind occurs
+(`Views.targetInfo`, `target_type "ability"`, set only for entries built
+from an `AbilityView`), so the client can recognize a trigger-order prompt
+without any protocol change.
+
+`useDecision`'s `canAutoOrder` is true on a `"target"` decision whose
+options are *all* `ref.kind === "ability"` and there's more than one (a
+single trigger has nothing to order); `ActionBar` then offers an
+"Auto-order" button alongside the trigger buttons themselves. Clicking it
+answers the current prompt with the engine's own first-listed option — the
+same `idx:0` heuristic `pilot.py` already uses for CPU/LLM seats — and an
+effect keeps doing that for every trigger-order prompt that follows,
+purely client-side (one round trip per remaining trigger, same as
+answering by hand), until a decision arrives that isn't one, at which
+point the button and the ordinary trigger buttons are back. Each answer is
+a normal `decision.taken` through `sendDecision`, so the log, replay and
+undo see nothing different from the player clicking each one themselves.
+
 ## Closed zones: graveyard and exile (2026-09-16)
 
 Graveyard and exile were only reachable by focusing a seat, so in practice

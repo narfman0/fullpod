@@ -28,6 +28,16 @@ export interface DecisionControls {
   /** Options with no card on the board to tap (players are handled separately). */
   looseOptions: DecisionOption[];
   notTargetable: { card: BoardCard; reason: string }[];
+  /** True when the pending decision is "which of your triggers goes on the
+   *  stack next" with more than one still to order — the "Auto-order" button
+   *  is worth showing. */
+  canAutoOrder: boolean;
+  /** True while a click on "Auto-order" is still answering a run of trigger-order
+   *  prompts (docs/board-ui.md "Trigger order: Auto-order"). */
+  autoOrdering: boolean;
+  /** Answer this and every trigger-order prompt that follows it with the
+   *  engine's own first-listed option, same as the CPU/LLM pilots do. */
+  autoOrder: () => void;
   /** Names the pending prompt may mention as plain text: NamedText links exactly these. */
   knownNames: Set<string>;
   /** Option -> the live permanent to open (granted abilities, counters), if it is on the board. */
@@ -191,6 +201,36 @@ export function useDecision({
     [pending, sendDecision],
   );
 
+  // Trigger order ("Pick triggered ability"): the engine offers one option
+  // per still-unordered trigger, all with ref.kind "ability" — the only
+  // place that ref kind is used (bridge_protocol._choice_ref, off
+  // target_type "ability", set only by DecisionRenderer.pickAbility). A run
+  // of these is answered one at a time; "Auto-order" answers the first with
+  // the engine's own listed order (pilot.py's "idx:0" heuristic for CPU/LLM
+  // seats) and keeps doing that for whatever trigger-order prompt follows,
+  // until a decision that isn't one arrives.
+  const isTriggerOrder = useCallback(
+    (p: DecisionRequest | null) => !!p && p.kind === "target" && p.options.length > 0 && p.options.every((o) => o.ref?.kind === "ability"),
+    [],
+  );
+  const canAutoOrder = isTriggerOrder(pending) && (pending?.options.length ?? 0) > 1;
+  const [autoOrdering, setAutoOrdering] = useState(false);
+  const autoOrderedId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autoOrdering) return;
+    if (!isTriggerOrder(pending)) {
+      setAutoOrdering(false);
+      return;
+    }
+    const p = pending as DecisionRequest;
+    if (autoOrderedId.current === p.request_id) return;
+    autoOrderedId.current = p.request_id;
+    sendDecision(p.request_id, p.options[0].id);
+  }, [autoOrdering, pending, isTriggerOrder, sendDecision]);
+  const autoOrder = useCallback(() => {
+    if (isTriggerOrder(pending)) setAutoOrdering(true);
+  }, [pending, isTriggerOrder]);
+
   const manaCost = useMemo(() => parseCost(pending?.cost), [pending?.cost]);
   const manaTally = useMemo(
     () =>
@@ -319,6 +359,9 @@ export function useDecision({
     allOption,
     looseOptions,
     notTargetable,
+    canAutoOrder,
+    autoOrdering,
+    autoOrder,
     knownNames,
     cardForOption,
     answer,
