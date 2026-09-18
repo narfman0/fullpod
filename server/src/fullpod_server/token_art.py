@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -57,13 +59,42 @@ def _compact(card: dict) -> dict:
     }
 
 
-def _fetch_json(url: str) -> dict:
+# Scryfall's API rules: 50–100 ms between requests, a 429 for a burst. The
+# token walk is ~150 pages back to back, which is exactly a burst — a local
+# image build hit the 429 on 2026-09-18. One process-wide clock keeps every
+# Scryfall walk (this one, the flavor names) under the limit, and a 429 is
+# waited out (Retry-After when sent, else a growing pause) a few times before
+# it is an error.
+PACE_S = 0.1
+_RETRIES = 5
+_last_request = 0.0
+_pace_lock = threading.Lock()
+
+
+def fetch_json(url: str, *, sleep: Callable[[float], None] = time.sleep) -> dict:
+    """GET a Scryfall JSON document, paced and retried per its API rules."""
+    global _last_request
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode())
+    for attempt in range(_RETRIES):
+        with _pace_lock:
+            wait = _last_request + PACE_S - time.monotonic()
+            if wait > 0:
+                sleep(wait)
+            _last_request = time.monotonic()
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode())
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == _RETRIES - 1:
+                raise
+            retry_after = (e.headers.get("Retry-After") or "").strip()
+            pause = float(retry_after) if retry_after.isdigit() else 2.0 * (attempt + 1)
+            logger.warning("scryfall 429 on %s; retrying in %.0fs", url, pause)
+            sleep(pause)
+    raise AssertionError("unreachable")
 
 
-def fetch_token_prints(fetch: Callable[[str], dict] = _fetch_json) -> list[dict]:
+def fetch_token_prints(fetch: Callable[[str], dict] = fetch_json) -> list[dict]:
     """Every token / double-faced-token print Scryfall has, oldest first (so
     the first print seen per signature is already the default)."""
     query = {
