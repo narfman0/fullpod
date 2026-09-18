@@ -15,6 +15,7 @@ from fastapi import HTTPException
 
 from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore
 from fullpod_server.card_data import CardIndex
+from fullpod_server.changelog import ChangelogStore
 from fullpod_server.deck_gen import AIDeckStore
 from fullpod_server.decks import DeckStore
 from fullpod_server.features import features
@@ -36,6 +37,7 @@ class Services:
     decks: DeckStore
     ai_decks: AIDeckStore
     precons: PreconStore
+    changelog: ChangelogStore
     printings: PrintingsCache
     token_art: TokenArtIndex
     users: UserStore

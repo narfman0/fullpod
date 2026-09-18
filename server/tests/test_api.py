@@ -425,6 +425,20 @@ def test_status_and_llm_off_gating(client, monkeypatch):
     assert r.status_code == 503
 
 
+def test_changelog_is_public_and_served_from_the_store(client, tmp_path):
+    from fullpod_server.changelog import ChangelogStore, Entry, prepend_entry
+
+    path = tmp_path / "CHANGELOG.md"
+    prepend_entry(Entry(date="2026-09-18", sha="abc1234", summary="s", fixes=["f"], changes=["c"]), path)
+    client.app.state.services.changelog = ChangelogStore(path)
+    client.cookies.clear()  # no session: /api/changelog is public like /api/status
+    r = client.get("/api/changelog")
+    assert r.status_code == 200
+    assert r.json() == {
+        "entries": [{"date": "2026-09-18", "sha": "abc1234", "summary": "s", "fixes": ["f"], "changes": ["c"]}]
+    }
+
+
 def test_game_events_and_history_delete(client):
     gid = client.post("/api/games", json={}).json()["game_id"]
     ev = client.get(f"/api/games/{gid}/events").json()["events"]

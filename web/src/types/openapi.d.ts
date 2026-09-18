@@ -434,6 +434,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/changelog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Changelog
+         * @description Public, like `/api/status`: the last few promotions, newest first, for
+         *     the lobby's "what's new" pip (`docs/changelog.md`).
+         */
+        get: operations["changelog_api_changelog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/decks": {
         parameters: {
             query?: never;
@@ -1799,6 +1820,27 @@ export interface components {
         CardSearch: {
             /** Cards */
             cards: components["schemas"]["Card"][];
+        };
+        /**
+         * ChangelogEntry
+         * @description One promotion, player-facing (`fullpod_server/changelog.py`).
+         */
+        ChangelogEntry: {
+            /** Changes */
+            changes: string[];
+            /** Date */
+            date: string;
+            /** Fixes */
+            fixes: string[];
+            /** Sha */
+            sha: string;
+            /** Summary */
+            summary: string;
+        };
+        /** ChangelogView */
+        ChangelogView: {
+            /** Entries */
+            entries: components["schemas"]["ChangelogEntry"][];
         };
         /** Conceded */
         Conceded: {
@@ -4249,6 +4291,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    changelog_api_changelog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangelogView"];
                 };
             };
         };

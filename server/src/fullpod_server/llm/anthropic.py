@@ -15,7 +15,12 @@ RETRIES = 2  # the SDK retries 408/429/5xx and connection errors itself
 class AnthropicProvider(Provider):
     name = "anthropic"
     key_env = "ANTHROPIC_API_KEY"
-    defaults = {"pilot": "claude-haiku-4-5", "gameplan": "claude-sonnet-5", "draft": "claude-opus-5"}
+    defaults = {
+        "pilot": "claude-haiku-4-5",
+        "gameplan": "claude-sonnet-5",
+        "draft": "claude-opus-5",
+        "changelog": "claude-haiku-4-5",
+    }
 
     def __init__(self) -> None:
         self._async_client: Any = None  # one per provider instance: the pilot keeps its connection pool

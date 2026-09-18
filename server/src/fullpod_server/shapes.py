@@ -277,6 +277,20 @@ class ServerStatus(TypedDict):
     version: ServerVersion
 
 
+class ChangelogEntry(TypedDict):
+    """One promotion, player-facing (`fullpod_server/changelog.py`)."""
+
+    date: str
+    sha: str
+    summary: str
+    fixes: list[str]
+    changes: list[str]
+
+
+class ChangelogView(TypedDict):
+    entries: list[ChangelogEntry]
+
+
 class UsageSummary(TypedDict):
     cache_hit_rate: float | None
     cache_warning: bool

@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from fullpod_server import oplog
 from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore, owner_email
 from fullpod_server.card_data import CardIndex
+from fullpod_server.changelog import ChangelogStore
 from fullpod_server.deck_gen import AIDeckStore
 from fullpod_server.decks import DeckStore
 from fullpod_server.deps import identity_or_none
@@ -66,8 +67,17 @@ IDLE_SEAT_S = float(os.environ.get("FULLPOD_IDLE_SEAT_S", "300"))
 # card data carries no user info and is free to read (AGENTS.md legal bright
 # lines). `/api/tokens/art` only ever returns the system default (oldest
 # print); a signed-in viewer's own overrides come from `/api/me` and their
-# deck, both of which stay behind the session.
-PUBLIC_API = ("/api/auth/", "/api/status", "/healthz", "/api/share/", "/api/cards/by-name/", "/api/tokens/art")
+# deck, both of which stay behind the session. `/api/changelog` is release
+# notes, public like `/api/status` (docs/changelog.md).
+PUBLIC_API = (
+    "/api/auth/",
+    "/api/status",
+    "/healthz",
+    "/api/share/",
+    "/api/cards/by-name/",
+    "/api/tokens/art",
+    "/api/changelog",
+)
 
 
 def _init_sentry() -> None:
@@ -100,6 +110,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         decks=DeckStore(),
         ai_decks=AIDeckStore(),
         precons=PreconStore(),
+        changelog=ChangelogStore(),
         printings=PrintingsCache(),
         token_art=TokenArtIndex(),
         users=UserStore(),

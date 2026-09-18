@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -170,6 +170,11 @@ export async function reportProblem(payload: ReportPayload): Promise<{ id: strin
 
 export async function getStatus(): Promise<ServerStatus> {
   return get("/api/status");
+}
+
+/** Release notes, newest first (`docs/changelog.md`) — fetched once, not on the status poll. */
+export async function getChangelog(): Promise<ChangelogEntry[]> {
+  return (await get<{ entries: ChangelogEntry[] }>("/api/changelog")).entries;
 }
 
 /** Pause = park a game to resume later (docs/save-resume.md). A game that

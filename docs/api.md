@@ -32,8 +32,9 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 
 | route | response |
 |---|---|
-| `GET /api/status` | `{features: {llm, open_signin, maintenance}, engine: ready\|warming\|down\|off, games_running}` |
+| `GET /api/status` | `{features: {llm, open_signin, maintenance}, engine: ready\|warming\|down\|off, games_running, version: {sha, engine_pin, data}}` |
 | `GET /healthz` | same body; `503` only when the engine is `down` (see `app-health.md`) |
+| `GET /api/changelog` | public, no auth needed: `{entries: [{date, sha, summary, fixes, changes}]}`, newest first, last 10 (`changelog.md`) |
 | `GET /api/usage` | the usage ledger summary (`cost-and-usage.md`) |
 
 ## Cards and decks

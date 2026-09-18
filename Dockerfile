@@ -148,6 +148,10 @@ RUN FULLPOD_HOME=/tmp/seedhome server/.venv/bin/python -m fullpod_server.preproc
 # reads it. Keeping it here is what makes a TypeScript-only build a web
 # rebuild plus this one small COPY.
 COPY --from=web /w/dist /opt/fullpod/web/dist
+# Release notes for the lobby's "what's new" pip (docs/changelog.md): tiny,
+# so it doesn't need the cache-order care above — `paths.repo_root()`
+# resolves to /opt/fullpod here, same as in a dev checkout.
+COPY CHANGELOG.md /opt/fullpod/CHANGELOG.md
 # What is on the box: deploy.sh passes the commit (plus -dirty when the tree
 # wasn't clean); /api/status reports it. Last, so it never busts a cached layer.
 ARG GIT_SHA=
