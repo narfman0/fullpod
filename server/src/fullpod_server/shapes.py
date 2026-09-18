@@ -656,6 +656,34 @@ class Games(TypedDict):
     games: list[GameSummary]
 
 
+class ReviewTurn(TypedDict):
+    """One moment the reviewer flagged; `seq` (when the record has it) opens the replay there."""
+
+    turn: int
+    seq: int | None
+    did: str
+    better: str
+    why: str
+
+
+class Review(TypedDict):
+    """A game's after-action report for one seat (docs/game-review.md), cached under the game dir."""
+
+    version: int
+    game_id: str
+    seat: str
+    model: str
+    created: float
+    seconds: float
+    usd: float | None
+    transcript_chars: int
+    summary: str
+    turns: list[ReviewTurn]
+    patterns: list[str]
+    deck_notes: str
+    cached: bool
+
+
 class Spectate(TypedDict):
     """The Spectate tab (docs/spectate.md): public games running now, and
     public games that finished recently."""

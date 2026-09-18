@@ -4,7 +4,8 @@ configured provider have a key", not "is `ANTHROPIC_API_KEY` set".
 
 Product code names a **tier**, never a model: `pilot` (per-decision, cheap),
 `gameplan` (one-time per deck, cached), `draft` (one-time per AI deck),
-`changelog` (one call per promotion, `fullpod_server/changelog.py`).
+`changelog` (one call per promotion, `fullpod_server/changelog.py`), `review`
+(one call per finished game and seat, cached; `review.py`).
 Each provider maps a tier to its default model; `FULLPOD_<TIER>_MODEL`
 overrides the mapping for whichever provider is active (owner decision
 2026-09-15: Haiku pilots, Sonnet plans, Opus drafts).
@@ -27,7 +28,7 @@ from dataclasses import dataclass, field
 from fullpod_server.features import dotenv_values
 from fullpod_server.paths import repo_root
 
-TIERS = ("pilot", "gameplan", "draft", "changelog")
+TIERS = ("pilot", "gameplan", "draft", "changelog", "review")
 
 
 @dataclass

@@ -25,9 +25,10 @@ Product code names a **tier**, never a model:
 | `gameplan` | once per decklist, cached (`gameplan.py`) | `claude-sonnet-5` | `anthropic/claude-sonnet-5` |
 | `draft` | once per AI deck (`deck_gen.py`) | `claude-opus-5` | `anthropic/claude-opus-5` |
 | `changelog` | once per promotion (`changelog.py`) | `claude-haiku-4-5` | `anthropic/claude-haiku-4.5` |
+| `review` | once per finished game and seat, cached (`review.py`, `docs/game-review.md`) | `claude-sonnet-5` | `anthropic/claude-sonnet-5` |
 
 `FULLPOD_PILOT_MODEL` / `FULLPOD_GAMEPLAN_MODEL` / `FULLPOD_DRAFT_MODEL` /
-`FULLPOD_CHANGELOG_MODEL` override a tier for whichever provider is active
+`FULLPOD_CHANGELOG_MODEL` / `FULLPOD_REVIEW_MODEL` override a tier for whichever provider is active
 (so an override is a model id in that provider's namespace). The tiers
 encode the owner decision of 2026-09-15: Haiku pilots, a stronger model
 where the call is one-time and cached. `changelog` stays Haiku — it is

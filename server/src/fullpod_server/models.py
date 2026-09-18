@@ -284,3 +284,11 @@ class Hidden(Body):
     """`POST /api/games/{id}/hide`: hide one game from (or return it to) your public history."""
 
     hidden: bool = True
+
+
+class ReviewRequest(Body):
+    """`POST /api/games/{id}/review`: which seat to review (default: yours);
+    `force` regenerates a cached review (owner only — it spends)."""
+
+    seat: str | None = None
+    force: bool = False

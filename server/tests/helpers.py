@@ -37,6 +37,7 @@ class FakeProvider(Provider):
         "gameplan": "fake-gameplan",
         "draft": "fake-draft",
         "changelog": "fake-changelog",
+        "review": "fake-review",
     }
 
     def __init__(self, answers=()):

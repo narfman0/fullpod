@@ -20,7 +20,7 @@ validation numbers. Code: `usage.py`, budgets in `auth.py` / `deps.py` (`check_b
 ## Ledger
 
 Every LLM call appends to the usage ledger (`usage.jsonl` / the SQLite
-store): kind (pilot / gameplan / draft), model, tokens (input, cache read,
+store): kind (pilot / gameplan / draft / changelog / review), model, tokens (input, cache read,
 cache write, output), a USD estimate at Anthropic first-party rates
 (cache read 0.1×, write 1.25×), user, `game_id`, seat. Pilot usage is
 recorded per call by `pilot.py` (cache reads and writes broken out). AI seats' spend is

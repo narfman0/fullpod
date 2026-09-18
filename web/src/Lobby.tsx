@@ -3,6 +3,7 @@ import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAID
 import { AccountSheet } from "./Account";
 import { COLORS, Pips } from "./DeckList";
 import { People, seatOf } from "./People";
+import { ReviewSheet } from "./Review";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
 import { SettingsSheet } from "./Settings";
@@ -84,8 +85,9 @@ export function Lobby({
   onAdmin?: () => void;
   onLogout?: () => void;
   onTable?: (code: string) => void;
-  /** Open a replay; `pov` is the seat to watch from (someone else's history opens from their seat). */
-  onReplay?: (gameId: string, pov?: string) => void;
+  /** Open a replay; `pov` is the seat to watch from (someone else's history opens from their seat);
+   *  `at` an event seq to open scrubbed to (a review's "Show me"). */
+  onReplay?: (gameId: string, pov?: string, at?: number) => void;
   /** Watch a public game from the Spectate tab — live, or its replay (docs/spectate.md). */
   onWatch?: (gameId: string) => void;
   onRejoin?: (gameId: string) => void;
@@ -105,6 +107,8 @@ export function Lobby({
   // Spectate: public games live now and finished recently; the live list
   // is re-read every 10 s while the tab is open.
   const [spectate, setSpectate] = useState<Spectate | null>(null);
+  // A game's review, open as a sheet over History (docs/game-review.md).
+  const [reviewing, setReviewing] = useState<{ gameId: string; seat: string } | null>(null);
   // Owner only: History shows the owner's own games unless this is on.
   const [allGames, setAllGames] = useState(false);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
@@ -556,7 +560,16 @@ export function Lobby({
             me={me?.user_id}
             following={following}
             onFollow={follow}
+            onReview={llm ? (id, seat) => setReviewing({ gameId: id, seat }) : undefined}
           />
+          {reviewing && (
+            <ReviewSheet
+              gameId={reviewing.gameId}
+              seat={reviewing.seat}
+              onClose={() => setReviewing(null)}
+              onJump={onReplay ? (seq) => { setReviewing(null); onReplay(reviewing.gameId, reviewing.seat, seq); } : undefined}
+            />
+          )}
         </section>
       )}
 
@@ -643,9 +656,11 @@ function fmtDuration(s: number | null | undefined): string {
   return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
 
-function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, onDelete, onHide, showSpend, me, following, onFollow, povFor }: {
+function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, onDelete, onHide, showSpend, me, following, onFollow, povFor, onReview }: {
   games: GameSummary[];
-  onReplay?: (id: string, pov?: string) => void;
+  onReplay?: (id: string, pov?: string, at?: number) => void;
+  /** Your own finished games: open the after-action report for your seat (docs/game-review.md). */
+  onReview?: (id: string, seat: string) => void;
   /** Spectate rows: someone else's game — the host is named, not "you"; a result is whose, not won/lost; the action is Watch. */
   onWatch?: (id: string) => void;
   spectating?: boolean;
@@ -712,6 +727,9 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, on
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
               {onResume && paused && g.resume?.resumable && <button className="primary" title={g.resume.why} onClick={() => void onResume(g.game_id)}>Resume</button>}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id, pov)}>Replay</button>}
+              {onReview && g.finished && !g.aborted && g.turns > 0 && (you || me) && (
+                <button className="link" title="What could you have done better? An AI coach reads the game and says (a few cents)" onClick={() => onReview(g.game_id, (me && seatOf(g, me)) || you?.seat || "You")}>Review</button>
+              )}
               {g.turns > 0 && g.visibility !== "private" && (
                 <button className="link" title="Copy a link that opens this replay for anyone, no account needed" onClick={() => void copyShareLink(g.game_id)}>Copy link</button>
               )}

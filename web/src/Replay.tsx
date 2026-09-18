@@ -3,6 +3,7 @@ import { getBoardAt, getCardByName, getGameEvents, getGameInfo, getSharedBoardAt
 import { type CardLookups, faces, type Focus, NO_MARKS, Table } from "./Board";
 import { CardPeek, usePeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
+import { ReviewSheet } from "./Review";
 import { LogText, type MentionContext } from "./LogText";
 import { matLookup, seatMats } from "./mats";
 import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
@@ -29,6 +30,9 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
   const [focus, setFocus] = useState<Focus>(null);
   const [sheet, setSheet] = useState<BoardCard | null>(null);
   const [cards, setCards] = useState<Map<string, Card>>(new Map());
+  // The after-action report (docs/game-review.md): a sheet over the replay,
+  // whose "Show me" scrubs to the stop at or before the cited event.
+  const [reviewOpen, setReviewOpen] = useState(false);
   const logRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
@@ -162,6 +166,18 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
 
   const last = Math.max(0, stops.length - 1);
   const at = stops[Math.min(cursor, last)];
+  const jumpToSeq = useCallback(
+    (seq: number) => {
+      let idx = 0;
+      stops.forEach((s, i) => {
+        if (s.seq <= seq) idx = i;
+      });
+      setPlaying(false);
+      setCursor(idx);
+      setReviewOpen(false);
+    },
+    [stops],
+  );
   const round = useMemo(() => (events && at ? roundAt(events, at.index + 1) : 0), [events, at]);
   // The live edge: the cursor on the last stop of a running game. Opening a
   // live game lands there and new stops carry the cursor along; scrubbing
@@ -368,6 +384,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
         ) : (
           <span className="muted">{result ?? "unfinished"}</span>
         )}
+        {!live && !share && result && <button className="link" title="What could you have done better? An AI coach reads the game and says (a few cents)" onClick={() => setReviewOpen(true)}>Review</button>}
       </header>
       <div className="replay-controls">
         <button onClick={() => setCursor((c) => Math.max(0, c - 1))} disabled={cursor === 0}>‹</button>
@@ -428,6 +445,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
       </ol>
       {peek && !sheet && <CardPeek peek={peek} info={cards.get(peek.card.name)} lookups={lookups} board={board} onGone={closePeek} />}
       {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} board={board} onClose={() => setSheet(null)} />}
+      {reviewOpen && <ReviewSheet gameId={gameId} seat={pov} onClose={() => setReviewOpen(false)} onJump={jumpToSeq} />}
     </div>
   );
 }
