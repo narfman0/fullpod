@@ -39,8 +39,8 @@ back to the engine's own.
 
 - **Mulligans** — London, as XMage's `GAME_DEFAULT` always was (draw
   seven, bottom one per mulligan taken), with the table's free count:
-  0 as the rule is written, or 1 (the common multiplayer table rule).
-  Verified through the seat host (`TableRulesTest` in the engine): with
+  0 as the rule is written, or 1 (the common multiplayer table rule,
+  and the app's default). Verified through the seat host (`TableRulesTest` in the engine): with
   one free, the first ask is "Mulligan for free, draw another 7 cards?",
   the next "Mulligan down to 6 cards?", then "Select a card (1 more) to
   put on the bottom of your library" as a required `GAME_TARGET` over the
