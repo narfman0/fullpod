@@ -71,7 +71,7 @@ def client(tmp_path, monkeypatch):
             {
                 "version": 1,
                 "signatures": {
-                    "elemental token|1/1": [
+                    "elemental|1/1": [
                         {
                             "set": "AAA",
                             "set_name": "Old Set",
@@ -129,7 +129,7 @@ def test_token_art_default_and_overrides(client):
     deck override layer on top of it, deck winning."""
     r = client.get("/api/tokens/art", params={"name": "Elemental Token", "power": "1", "toughness": "1"})
     body = r.json()
-    assert body["signature"] == "elemental token|1/1"
+    assert body["signature"] == "elemental|1/1"
     assert body["default"]["set"] == "AAA"  # oldest print
     assert [p["set"] for p in body["prints"]] == ["AAA", "BBB"]
 
@@ -139,19 +139,19 @@ def test_token_art_default_and_overrides(client):
 
     # player-level default
     choice = {"set": "BBB", "collector_number": "1", "image": "new-n", "image_small": "new-s"}
-    r = client.post("/api/me/token-art", json={"signature": "elemental token|1/1", "choice": choice})
-    assert r.json()["token_art"] == {"elemental token|1/1": choice}
-    assert client.get("/api/me").json()["token_art"] == {"elemental token|1/1": choice}
+    r = client.post("/api/me/token-art", json={"signature": "elemental|1/1", "choice": choice})
+    assert r.json()["token_art"] == {"elemental|1/1": choice}
+    assert client.get("/api/me").json()["token_art"] == {"elemental|1/1": choice}
 
     # deck-level override wins over the player default
     deck_id = client.post("/api/decks", json={"paste": "1 Sol Ring", "name": "Token deck"}).json()["deck_id"]
     deck_choice = {"set": "AAA", "collector_number": "1", "image": "old-n", "image_small": "old-s"}
-    r = client.post(f"/api/decks/{deck_id}/token-art", json={"signature": "elemental token|1/1", "choice": deck_choice})
-    assert r.json()["token_art"] == {"elemental token|1/1": deck_choice}
-    assert client.get(f"/api/decks/{deck_id}").json()["token_art"] == {"elemental token|1/1": deck_choice}
+    r = client.post(f"/api/decks/{deck_id}/token-art", json={"signature": "elemental|1/1", "choice": deck_choice})
+    assert r.json()["token_art"] == {"elemental|1/1": deck_choice}
+    assert client.get(f"/api/decks/{deck_id}").json()["token_art"] == {"elemental|1/1": deck_choice}
 
     # clearing (choice omitted) removes the override
-    r = client.post(f"/api/decks/{deck_id}/token-art", json={"signature": "elemental token|1/1"})
+    r = client.post(f"/api/decks/{deck_id}/token-art", json={"signature": "elemental|1/1"})
     assert r.json()["token_art"] == {}
     assert client.post("/api/decks/does-not-exist/token-art", json={"signature": "x"}).status_code == 404
 

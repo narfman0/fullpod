@@ -168,7 +168,7 @@ def test_flavor_names_does_not_rebuild_an_existing_file(tmp_path):
 # keeps the token layouts and compacts them.
 TOKEN_PRINTS = [
     {
-        "name": "Elemental Token",
+        "name": "Elemental",
         "layout": "token",
         "power": "1",
         "toughness": "1",
@@ -179,7 +179,7 @@ TOKEN_PRINTS = [
         "image_uris": {"normal": "new-n", "small": "new-s"},
     },
     {
-        "name": "Elemental Token",
+        "name": "Elemental",
         "layout": "token",
         "power": "1",
         "toughness": "1",
@@ -205,8 +205,8 @@ def test_token_art_from_the_bulk_writes_the_artifact_oldest_first(tmp_path):
     out = tmp_path / "token-art.json"
     assert preprocess.token_art(out, bulk=bulk, force=True) == 0
     sigs = json.loads(out.read_text())["signatures"]
-    assert [p["set"] for p in sigs["elemental token|1/1"]] == ["AAA", "BBB"]
-    assert list(sigs) == ["elemental token|1/1"]
+    assert [p["set"] for p in sigs["elemental|1/1"]] == ["AAA", "BBB"]
+    assert list(sigs) == ["elemental|1/1"]
     meta = json.loads((tmp_path / "token-art.meta.json").read_text())
     assert meta["rows"] == 2 and meta["source_modified"] == "2026-09-18T09:05:32Z"
 
