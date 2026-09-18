@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
-import { people, reports, tokens } from "./api";
+import { myReviews, people, reports, tokens } from "./api";
 import { MatSettings } from "./MatPicker";
-import type { AccessToken, Me, ProblemReport, ReportState, Visibility } from "./types";
+import { ReviewSheet } from "./Review";
+import type { AccessToken, Me, MyReview, ProblemReport, ReportState, Visibility } from "./types";
 
 /**
  * The account sheet, from the lobby's account bar: your problem reports with
  * their status and what was done about them (docs/app-health.md "queue"),
  * personal access tokens for scripts and CI (docs/soft-launch-auth.md;
  * tokens show once, there is nothing to copy later), and whether your
- * history is listed to other people (docs/share-replays.md), and your
- * playmats (`MatPicker.tsx`, docs/board-ui.md "Playmats").
+ * history is listed to other people (docs/share-replays.md), your
+ * playmats (`MatPicker.tsx`, docs/board-ui.md "Playmats"), and the game
+ * reviews you paid for (docs/game-review.md) — yours to reopen even after
+ * the game's logs are gone.
  */
 
 /** What each state means to the person who filed the report. */
@@ -19,8 +22,10 @@ export const STATE_WORDS: Record<ReportState, string> = {
   closed: "Closed",
 };
 
-export function AccountSheet({ me, onClose }: { me: Me | null; onClose: () => void }) {
+export function AccountSheet({ me, onClose, onReplay }: { me: Me | null; onClose: () => void; /** Open a game's replay from a review's row (`at` = the cited decision). */ onReplay?: (gameId: string, pov: string, at?: number) => void }) {
   const [mine, setMine] = useState<ProblemReport[] | null>(null);
+  const [paid, setPaid] = useState<MyReview[] | null>(null);
+  const [open, setOpen] = useState<MyReview | null>(null);
   const [history, setHistory] = useState<Visibility>(me?.history_visibility ?? "public");
   const [emails, setEmails] = useState<boolean>(me?.report_emails ?? true);
   const [toks, setToks] = useState<AccessToken[] | null>(null);
@@ -35,6 +40,7 @@ export function AccountSheet({ me, onClose }: { me: Me | null; onClose: () => vo
   const refresh = () => {
     reports.mine().then(setMine).catch((e) => setError(String(e)));
     tokens.list().then(setToks).catch((e) => setError(String(e)));
+    myReviews().then(setPaid).catch(() => setPaid([]));
   };
   useEffect(refresh, []);
 
@@ -86,6 +92,46 @@ export function AccountSheet({ me, onClose }: { me: Me | null; onClose: () => vo
         </div>
 
         <MatSettings initial={me?.mats} onError={(e) => setError(String(e))} />
+
+        <h3>Your reviews</h3>
+        <p className="muted">What you paid for stays here: a review opens even after its game's logs are deleted.</p>
+        {paid === null ? (
+          <p className="muted">Loading…</p>
+        ) : paid.length === 0 ? (
+          <p className="muted">None yet. "Review" on a finished game in History asks an AI coach what you could have done better.</p>
+        ) : (
+          <ul className="recent-games">
+            {paid.map((m) => {
+              const g = m.game;
+              const seats = g ? g.seats.map((s) => s.deck ?? s.label).join(" vs ") : `game ${m.review.game_id} (logs deleted)`;
+              return (
+                <li key={`${m.review.game_id}:${m.review.seat}`} className="recent-game">
+                  <div className="recent-main">
+                    <div className="recent-seats">{seats}</div>
+                    <div className="recent-meta muted">
+                      {new Date(m.review.created * 1000).toLocaleDateString()}
+                      {m.review.usd ? ` · $${m.review.usd.toFixed(2)}` : ""}
+                      {g?.result ? ` · ${g.result}` : ""}
+                    </div>
+                  </div>
+                  <div className="recent-actions">
+                    <button className="link" onClick={() => setOpen(m)}>Open</button>
+                    {g && onReplay && <button className="link" onClick={() => { onClose(); onReplay(m.review.game_id, m.review.seat); }}>Replay</button>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {open && (
+          <ReviewSheet
+            gameId={open.review.game_id}
+            seat={open.review.seat}
+            initial={open.review}
+            onClose={() => setOpen(null)}
+            onJump={open.game && onReplay ? (seq) => { setOpen(null); onClose(); onReplay(open.review.game_id, open.review.seat, seq); } : undefined}
+          />
+        )}
 
         <h3>Your reports</h3>
         <p className="muted">

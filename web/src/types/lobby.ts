@@ -21,6 +21,8 @@ export type Spectate = S["Spectate"];
 /** A game's after-action report for one seat (docs/game-review.md). */
 export type Review = S["Review"];
 export type ReviewTurn = S["ReviewTurn"];
+/** A review you paid for, with the game's row while its logs exist. */
+export type MyReview = S["MyReview"];
 export type GameInfo = S["GameInfo"];
 export type ResumeState = S["ResumeState"];
 export type Features = S["Features"];

@@ -17,6 +17,7 @@
 .deck-card-name { font-weight: 600; font-size: 1.05rem; }
 .deck-card-meta { color: var(--muted); font-size: 0.82rem; margin: 4px 0 12px; }
 .deck-card-actions { display: flex; gap: 6px; }
+.account-sheet { overflow-y: auto; }
 .account-sheet h3 { margin: 12px 0 6px; }
 .account-sheet .sheet-actions input { flex: 1; }
 /* Playmats on the account page (MatPicker.tsx): a swatch per felt, the

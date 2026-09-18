@@ -743,14 +743,14 @@ export interface paths {
         };
         /**
          * Get Review
-         * @description The cached review for a seat, or 404 — never generates.
+         * @description The stored review for a seat, or 404 — never generates.
          */
         get: operations["get_review_api_games__game_id__review_get"];
         put?: never;
         /**
          * Post Review
-         * @description Generate (or return the cached) review: one Sonnet call, charged to
-         *     the caller; 409 while the game runs, 403 for a watcher or a free plan,
+         * @description Generate (or return the cached) review: one `review`-tier call, charged
+         *     to the caller; 409 while the game runs, 403 for a watcher or a free plan,
          *     402 past a budget.
          */
         post: operations["post_review_api_games__game_id__review_post"];
@@ -904,6 +904,27 @@ export interface paths {
          *     lists the notes either way.
          */
         post: operations["set_my_report_emails_api_me_report_emails_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Reviews
+         * @description Every review you paid for, newest first, each with its game's row
+         *     while the game's logs exist (a deleted game leaves the review).
+         */
+        get: operations["my_reviews_api_me_reviews_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2734,6 +2755,19 @@ export interface components {
             /** Latency Median Ms */
             latency_median_ms: number | null;
         };
+        /**
+         * MyReview
+         * @description One review an account paid for, with the game's row while its logs exist.
+         */
+        MyReview: {
+            game: components["schemas"]["GameSummary"] | null;
+            review: components["schemas"]["Review"];
+        };
+        /** MyReviews */
+        MyReviews: {
+            /** Reviews */
+            reviews: components["schemas"]["MyReview"][];
+        };
         /** Name */
         Name: {
             /** Name */
@@ -3222,6 +3256,8 @@ export interface components {
          * @description A game's after-action report for one seat (docs/game-review.md), cached under the game dir.
          */
         Review: {
+            /** By */
+            by: string | null;
             /** Cached */
             cached: boolean;
             /** Created */
@@ -5404,6 +5440,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_reviews_api_me_reviews_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyReviews"];
                 };
             };
         };

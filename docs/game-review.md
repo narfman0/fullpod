@@ -73,15 +73,24 @@ the earlier turns (the end of a game is where it was decided).
 - Forced tool call (`review_game`), so the sections are fields; `seq`s
   the record doesn't have are kept as entries with `seq: null` (no "Show
   me"), blank patterns dropped.
-- Cached under the game dir as `review-<seat>.<model>.json` (the model
-  id with `/` and `:` as `-`) with model, seconds, usd, transcript size;
-  scoped by `REVIEW_VERSION` (bump when the prompt or shape changes — a
-  stale review is regenerated only when someone asks again, never
-  unasked). The key includes the model so that switching the provider
-  reviews the game again *beside* the first review, never over it;
-  `GET` and `POST` look for the file of the model this server would
-  review with. A `review-<seat>.json` from before the model key counts
-  when its `model` matches. `GET` reads the cache only.
+- **Kept with the account, not the game** (owner, 2026-09-18: "someone
+  is paying for the LLM review, so we need to persist it … anything they
+  pay for stays attached to their account"). The document store,
+  collection `reviews`, id `<game_id>:<seat>:<model>` (the model id with
+  `/` and `:` as `-`), with `by` (the account that asked), model,
+  seconds, usd, transcript size; scoped by `REVIEW_VERSION` (bump when
+  the prompt or shape changes — a stale review is regenerated only when
+  someone asks again, never unasked). The key includes the model so that
+  switching the provider reviews the game again *beside* the first
+  review, never over it; `GET` and `POST` look for the document of the
+  model this server would review with. `GET` reads the store only.
+  Deleting a game's logs (`DELETE …/history`) does not touch it: `GET
+  /api/me/reviews` still lists it, with `game: null`, and it opens from
+  the account page — only "Show me" and Replay need the record and go
+  with it. Reviews written to game dirs before the store
+  (`review-<seat>[.<model>].json`, one day's worth) are imported once
+  at boot (`import_legacy_reviews`, files kept) with no `by`: they open
+  from their game, not from an account.
 - Ledger `kind: review`, with `game_id`, `seat` and the account that
   asked; `GET /api/usage` `by_kind` picks it up.
 - Measured (2026-09-18, the 33-turn game above, `claude-sonnet-5`):
@@ -110,12 +119,13 @@ provider bakes its review model in and the cache is keyed by model:
     ANTHROPIC_API_KEY set, OPENROUTER_API_KEY unset → open three finished games, Review
     swap the keys (fly secrets set / unset restarts the box)  → the same three games, Review
 
-Both files stay under each game dir; read the pairs blind (a scratch
+Both documents stay in the store (`GET /api/me/reviews` lists the
+owner's pairs); read them blind (a scratch
 script that prints them in shuffled order with the key last — a
 throwaway, not a tool) and score each: something to act on (the test
 `todo/game-review.md` set), and anything invented that the log doesn't
-support. Sonnet's review of the game above (`review-<seat>.json`, the
-pre-key file) is one of the three Sonnet reviews.
+support. Sonnet's review of the game above (the `claude-sonnet-5`
+document) is one of the three Sonnet reviews.
 
 | model | $/review | acted-on | invented | notes |
 |---|---|---|---|---|
@@ -131,6 +141,7 @@ invalid-action rate).
 | route | |
 |---|---|
 | `GET /api/games/{id}/review?seat=` | the cached review for a seat (default: your seat, else the host's), or `404` — never generates |
+| `GET /api/me/reviews` | every review you paid for (`by` = you), newest first, each with the game's `GameSummary` while its logs exist, else `null` |
 | `POST /api/games/{id}/review {seat?, force?}` | the cached review, or one generated now: `409` while the game runs, `403` for anyone who didn't sit at the game (the transcript carries that seat's hand) or a free plan (`require_llm`), `402` past a budget (`check_budget`), `400` for a non-human seat. `force` regenerates and is the owner's (it spends) |
 
 Participants only is the rule even for a public game: `history_visible`
@@ -151,6 +162,12 @@ link's review (a hands-stripped transcript) is not offered.
   share link — a stranger can't ask); "Show me" scrubs in place to the
   stop at or before the cited seq and closes the sheet. The seat
   reviewed is the point of view shown.
+- **Account** ("Your reviews"): what you paid for, one row per review —
+  the game's decks (or "logs deleted"), the date, the price, the result;
+  **Open** shows the review (the sheet is handed the document, no fetch),
+  **Replay** opens the game from your seat while it exists. The account
+  sheet scrolls now (it didn't; playmats plus reports already ran past a
+  phone's height).
 - Mana symbols in the text render through `ManaText`. Errors show the
   server's reason (the plan gate, a budget, a running game).
 
