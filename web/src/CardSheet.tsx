@@ -4,6 +4,7 @@ import { CardImage } from "./CardImage";
 import { counterList, counterTone } from "./counters";
 import { grantedKeywords } from "./keywords";
 import { ManaText } from "./ManaText";
+import { RulesText } from "./RulesText";
 import type { BoardCard, BoardPlayer, Card, TokenArt, TokenArtChoice, TokenPrint } from "./types";
 
 /** A token's resolved art (`useCardReader.tokenArtFor`): the signature + every
@@ -99,7 +100,7 @@ export function CardDetail({ card, info, lookups, board, tokenArt }: DetailProps
             </div>
           )}
           {rules.map((line, i) => (
-            <p key={i}><ManaText text={line} /></p>
+            <p key={i}><RulesText text={line} /></p>
           ))}
           {rules.length === 0 && <p className="muted">No rules text.</p>}
         </div>
