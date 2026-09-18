@@ -59,6 +59,7 @@ h1 { color: var(--accent); }
 .pip { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 99px; color: #221; font-size: 0.75rem; font-weight: 700; }
 /* ---------- Card images ---------- */
 .card-img, .card-fallback { border-radius: 6px; display: block; }
+.card-img { object-fit: contain; }
 .card-small { width: 68px; height: 95px; }
 .card-normal { width: 104px; height: 145px; }
 .card-large { width: min(60vw, 260px); height: auto; aspect-ratio: 488 / 680; flex: none; }
