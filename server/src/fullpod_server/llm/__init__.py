@@ -12,9 +12,10 @@ overrides the mapping for whichever provider is active (owner decision
 
 Selection: `providers()` is every provider whose key resolves (the
 environment wins; `""` forces it off; unset falls back to the dev `.env` at
-the repo root), Anthropic first. `FULLPOD_LLM_PROVIDER` names one when
-several are configured. `provider()` is the active one or None, and
-`features.llm_enabled()` is `provider() is not None`.
+the repo root). One key means that provider; no key means LLM features
+off; two keys is a misconfiguration and `provider()` raises — the server
+checks at boot, so a box never silently picks one (owner decision
+2026-09-18). `features.llm_enabled()` is `provider() is not None`.
 
 Adding a provider is one module here and one entry in `ALL`; nothing
 outside `llm/` names a provider.
@@ -119,17 +120,21 @@ def _all() -> list[Provider]:
     return [AnthropicProvider(), OpenRouterProvider()]
 
 
+class ProviderConflict(RuntimeError):
+    """More than one provider key is set; the server refuses to guess."""
+
+
 def providers() -> list[Provider]:
-    """Every provider with a key, in preference order (Anthropic first)."""
+    """Every provider with a key."""
     return [p for p in _all() if p.available()]
 
 
 def provider() -> Provider | None:
-    """The active provider: `FULLPOD_LLM_PROVIDER` when set (and configured), else the first available."""
+    """The one configured provider, None when there is none; ProviderConflict when there are several."""
     configured = providers()
-    wanted = (os.environ.get("FULLPOD_LLM_PROVIDER") or "").strip().lower()
-    if wanted:
-        return next((p for p in configured if p.name == wanted), None)
+    if len(configured) > 1:
+        keys = " and ".join(p.key_env for p in configured)
+        raise ProviderConflict(f"{keys} are both set — unset one; this server uses exactly one LLM provider")
     return configured[0] if configured else None
 
 

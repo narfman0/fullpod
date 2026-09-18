@@ -31,7 +31,7 @@ class OpenRouterProvider(Provider):
         "gameplan": "anthropic/claude-sonnet-5",
         "draft": "anthropic/claude-opus-5",
         "changelog": "anthropic/claude-haiku-4.5",
-        "review": "anthropic/claude-sonnet-5",
+        "review": "deepseek/deepseek-v4-flash",  # the bake-off candidate (docs/game-review.md "Tier and cost")
     }
 
     def __init__(self) -> None:

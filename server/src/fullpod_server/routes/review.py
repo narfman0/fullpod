@@ -11,6 +11,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
+from fullpod_server import llm
 from fullpod_server import shapes as S
 from fullpod_server.auth import Identity
 from fullpod_server.deps import Ident, Svc, check_budget, require_llm
@@ -45,11 +46,18 @@ def _seat(summary: dict, ident: Identity, wanted: str | None) -> str:
     return seat
 
 
+def _cached(game_dir: Path, seat: str) -> dict | None:
+    """The cached review by the model this server would review with (the
+    cache is keyed by model: another provider's review is another file)."""
+    model = llm.model_for("review")
+    return cached_review(game_dir, seat, model) if model else None
+
+
 @router.get("/games/{game_id}/review")
 async def get_review(game_id: str, ident: Ident, svc: Svc, seat: str | None = None) -> S.Review:
     """The cached review for a seat, or 404 — never generates."""
     game_dir, summary = _record(svc, game_id, ident)
-    data = cached_review(game_dir, _seat(summary, ident, seat))
+    data = _cached(game_dir, _seat(summary, ident, seat))
     if data is None:
         raise HTTPException(404, "no review yet")
     return data
@@ -57,13 +65,13 @@ async def get_review(game_id: str, ident: Ident, svc: Svc, seat: str | None = No
 
 @router.post("/games/{game_id}/review")
 async def post_review(game_id: str, body: ReviewRequest, ident: Ident, svc: Svc) -> S.Review:
-    """Generate (or return the cached) review: one Sonnet call, charged to
-    the caller; 409 while the game runs, 403 for a watcher or a free plan,
+    """Generate (or return the cached) review: one `review`-tier call, charged
+    to the caller; 409 while the game runs, 403 for a watcher or a free plan,
     402 past a budget."""
     game_dir, summary = _record(svc, game_id, ident)
     which = _seat(summary, ident, body.seat)
     force = body.force and ident.is_owner
-    if force or cached_review(game_dir, which) is None:
+    if force or _cached(game_dir, which) is None:
         require_llm(ident)
         check_budget(svc, ident)
     events = await asyncio.to_thread(load_events, svc, game_id)
