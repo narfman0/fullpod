@@ -441,7 +441,9 @@ worth a response, then wanting to hold that mana until just before your
 own turn — which meant tapping Pass at every smart stop between here and
 there. Smart stops (`should_auto_pass`, `game-runtime.md`) are a fixed
 per-seat default and can't know the plan for held mana; full control is
-the opposite lever and is untouched by this.
+the opposite lever and is untouched by this. A hold passes the
+conditional stops too (beginning of combat, the window after your
+blocks): they are plain priority, which is what a hold is for.
 
 **The control.** On a priority window Pass is a *split button*, `[ Pass ][ ▾ ]`
 (`.split`): a tap on the `▾` half opens the menu — the standard "this

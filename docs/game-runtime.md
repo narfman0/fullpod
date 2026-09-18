@@ -121,7 +121,24 @@ note on the AI tab. The owner flips plans on the Admin page
   (nothing castable) are auto-passed server-side
   (`is_empty_priority_window`) while still refreshing the board. A held
   Pass arms a temporary per-seat override past those stops to a chosen
-  window ("Pass until…", `board-ui.md` "Hold Pass").
+  window ("Pass until…", `board-ui.md` "Hold Pass"). Two windows are
+  stops on a condition (2026-09-18, the engine-vs-product pass — the
+  narrowest of the three clients: XMage's stops everywhere unless a key
+  skips, Arena stops wherever you hold an instant-speed play):
+  - *Beginning of combat*, either turn, when the seat has a non-mana
+    play. The engine lists only what is legal now, so at that step a
+    play is instant-speed by construction: the tapper's window — tap
+    their attacker before attacks are declared, their blocker before
+    yours. A window with only lands to tap is still passed.
+  - *Declare blockers on an opponent's turn* once a creature of this
+    seat's is blocking (`has_own_blocker`: the `combat` groups against
+    the seat's own battlefield): the defender's window for a pump, a
+    fog or a trick after blocks. Before this, blocking then casting a
+    combat trick needed full control.
+  Pilots keep Begin Combat off (`should_auto_pass(..., begin_combat=False)`):
+  a model call per combat with an instant in hand is the cost, and the
+  after-blocks stop they get. Upkeep is never a stop: a stop there would
+  fire every turn, and an upkeep trigger on the stack asks anyway.
 - **Your own cast is not a stop** (owner decision, 2026-09-18;
   `pin/2026-09-18e`). The window right after your own cast or non-mana
   activation — "Play instants and activated abilities" with your own

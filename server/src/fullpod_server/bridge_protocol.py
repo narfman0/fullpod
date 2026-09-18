@@ -294,23 +294,57 @@ def parse_context(context: str | None) -> dict:
 
 # Arena-style default stops. Everything else is passed automatically, unless
 # the stack is non-empty (something to respond to) or full control is on.
+# Two more windows are stops on a condition (docs/game-runtime.md "Smart
+# stops", 2026-09-18): Begin Combat on either turn — the window reaches
+# here only with a non-mana play, which at that step is instant-speed by
+# the engine's own timing, so this is the tapper's window (tap their
+# attacker before attacks, their blocker before yours) — and Declare
+# Blockers on an opponent's turn once this seat has a blocker in combat,
+# the defender's window for a pump, a fog or a trick after blocks.
 STOPS_YOUR_TURN = frozenset({"Precombat Main", "Postcombat Main", "Declare Blockers"})
 STOPS_THEIR_TURN = frozenset({"Declare Attackers", "End Turn"})
+BEGIN_COMBAT = "Begin Combat"
+DECLARE_BLOCKERS = "Declare Blockers"
 
 
-def should_auto_pass(result: dict, human_user: str, full_control: bool = False) -> bool:
+def has_own_blocker(result: dict) -> bool:
+    """A creature of this seat's is blocking in the current combat: the
+    `combat` groups' blockers against the seat's own battlefield (a pod's
+    combat lists every attacker, so the other seats' blockers are there too)."""
+    mine = {
+        str(c.get("id"))
+        for p in (result.get("board") or [])
+        if isinstance(p, dict) and p.get("is_you")
+        for c in (p.get("battlefield") or [])
+        if isinstance(c, dict) and c.get("id")
+    }
+    for g in result.get("combat") or []:
+        for b in (g.get("blockers") or []) if isinstance(g, dict) else []:
+            if isinstance(b, dict) and str(b.get("id")) in mine:
+                return True
+    return False
+
+
+def should_auto_pass(result: dict, human_user: str, full_control: bool = False, *, begin_combat: bool = True) -> bool:
     """Pass a castable-but-routine priority window without asking.
 
     Applies only to plain priority (kind "priority"): never to combat
     declarations, targets, mana, questions, or when the stack is non-empty.
+    `begin_combat=False` keeps the Begin Combat stop off — the pilots' choice,
+    a model call per combat with an instant in hand being the cost.
     """
     if full_control or decision_kind(result) != "priority" or result.get("stack"):
         return False
     ctx = parse_context(result.get("context"))
     if not ctx["step"]:
         return False
-    stops = STOPS_YOUR_TURN if ctx["active"] == human_user else STOPS_THEIR_TURN
-    return ctx["step"] not in stops
+    if begin_combat and ctx["step"] == BEGIN_COMBAT:
+        return False
+    if ctx["active"] == human_user:
+        return ctx["step"] not in STOPS_YOUR_TURN
+    if ctx["step"] == DECLARE_BLOCKERS and has_own_blocker(result):
+        return False
+    return ctx["step"] not in STOPS_THEIR_TURN
 
 
 def is_empty_priority_window(result: dict) -> bool:
