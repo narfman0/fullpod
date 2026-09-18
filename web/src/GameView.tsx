@@ -44,7 +44,7 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
  *  `useDecision` (the pending decision as board controls), `useBoardMotion`
  *  (animation), `DecisionPanel` (how a decision is answered). */
 export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void>; onConcede?: () => Promise<void> }) {
-  const { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
+  const { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -62,7 +62,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // Table focus: null = the whole ring; {player} = that board up close.
   const [focus, setFocus] = useState<Focus>(null);
 
-  const { rawBoard, labels, seatLabel, board, youName, pausable, replaying, pending, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames } =
+  const { rawBoard, labels, seatLabel, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
   const {
     cards,
@@ -353,11 +353,11 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       </section>
 
       <div className="action-area">
-        {pending && onBoard && <ActionBar d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} stackItems={stackItems} />}
+        {pending && onBoard && <ActionBar d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} stackItems={stackItems} board={board} onPassUntil={sendPassUntil} />}
         {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} />}
         {!pending && !status && !finished && (
           <div className="waiting-bar muted">
-            {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
+            {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
             {idleSeats.map((s) => (
               <span key={s} className="idle-seat">
                 {" "}· {seatLabel(s)} is taking a while

@@ -68,6 +68,9 @@ export interface StackItem {
   targets?: { id?: string; name: string }[];
 }
 
+/** Where a held Pass keeps passing to (server: bridge_protocol.PASS_UNTIL_KINDS). */
+export type PassUntilKind = "my_turn" | "prev_end_step" | "stack_resolves";
+
 export type ServerMessage =
   | { type: "event"; event: GameEvent }
   | { type: "error"; message: string }

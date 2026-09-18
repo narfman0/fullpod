@@ -119,7 +119,9 @@ note on the AI tab. The owner flips plans on the Admin page
   phases, declare attackers/blockers, end of turn and when the stack is
   non-empty; "full control" asks at every window. Empty priority windows
   (nothing castable) are auto-passed server-side
-  (`is_empty_priority_window`) while still refreshing the board.
+  (`is_empty_priority_window`) while still refreshing the board. A held
+  Pass arms a temporary per-seat override past those stops to a chosen
+  window ("Pass until…", `board-ui.md` "Hold Pass").
 - **Blockers are engine-verified**: the callback does not carry per-blocker
   legal attackers, so the driver diffs the requested `blk:` pairs against
   the `combat` groups in the next result and posts "X can't block Y — the

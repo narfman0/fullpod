@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from fullpod_server import llm
+from fullpod_server.bridge_protocol import PassUntil
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.engine_record import drain_engine_events, emit_finished_from_host, tail_engine_events, watch_replay
 from fullpod_server.events import EventStream
@@ -164,6 +165,9 @@ class XMageGame:
     human_seats: list[HumanSeat] = field(default_factory=list)
     # Per-seat smart-stops override (None = the game default `full_control`).
     full_control_by_seat: dict[str, bool] = field(default_factory=dict)
+    # A "Pass until…" hold a seat armed from the held Pass button; the seat's
+    # loop clears it at the chosen window or the first real decision.
+    pass_until_by_seat: dict[str, PassUntil] = field(default_factory=dict)
     client: object | None = None  # SeatClient, opened per game
     _pilots: list[asyncio.Task] = field(default_factory=list)
     human_user: str = "You"
@@ -489,6 +493,16 @@ class XMageGame:
 
     def stops_for(self, seat: str) -> bool:
         return self.full_control_by_seat.get(seat, self.full_control)
+
+    def prev_seat_user(self, seat: str) -> str | None:
+        """Engine username of the seat whose turn comes right before this
+        human seat's — the one whose end step is the last window before your
+        untap. Table order is the seating order (`game.created` players)."""
+        order = [h.user for h in self.human_seats] + [a.user for a in self.ai_seats]
+        h = next((s for s in self.human_seats if s.seat == seat), None)
+        if h is None or len(order) < 2:
+            return None
+        return order[order.index(h.user) - 1]
 
     async def next_decision(self, h: HumanSeat) -> dict:
         assert self.client is not None

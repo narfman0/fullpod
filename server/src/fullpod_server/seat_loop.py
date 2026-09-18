@@ -15,10 +15,12 @@ import json
 from typing import TYPE_CHECKING
 
 from fullpod_server.bridge_protocol import (
+    PASS_UNTIL_REASON,
     action_args_for,
     decision_meta,
     is_empty_priority_window,
     label_for_choice,
+    make_pass_until,
     options_for,
     should_auto_pass,
     summarize_decision,
@@ -133,6 +135,20 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             await game.answer(h, {"choice": "no"})
             result = await game.next_decision(h)
             continue
+        # A "Pass until…" hold: pass the windows the fixed stops would have
+        # asked at, each an explicit logged pass (this is what the player
+        # asked for, unlike the silent skip above), until the chosen window
+        # or anything that isn't plain priority with an unchanged stack.
+        hold = game.pass_until_by_seat.get(h.seat)
+        if hold is not None:
+            if hold.covers(result) and not hold.reached(result):
+                await game.stream.append(
+                    "decision.taken", {"choice": "no", "label": f"Pass — {hold.label}"}, seat=h.seat
+                )
+                await game.answer(h, {"choice": "no"})
+                result = await game.next_decision(h)
+                continue
+            game.pass_until_by_seat.pop(h.seat, None)
         choice = await game.router.ask(
             h.seat,
             summarize_decision(result),
@@ -145,12 +161,24 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 if c.startswith("__undo__")
                 else "Concede"
                 if c == CONCEDE
+                else f"Pass — {PASS_UNTIL_REASON.get(c.removeprefix('__pass_until__:'), 'holding')}"
+                if c.startswith("__pass_until__:")
                 else label_for_choice(c)
             ),
         )
         if choice == CONCEDE:
             # The engine already has the concession (`Game.concede`); this
             # question is moot. Ask again: the next result says how it ended.
+            result = await game.next_decision(h)
+            continue
+        if choice.startswith("__pass_until__:"):
+            # The menu choice is itself a pass at this window; the hold covers
+            # the ones after it. An unknown kind is just the pass.
+            kind = choice.removeprefix("__pass_until__:")
+            hold = make_pass_until(kind, result, h.user, game.prev_seat_user(h.seat))
+            if hold is not None:
+                game.pass_until_by_seat[h.seat] = hold
+            await game.answer(h, {"choice": "no"})
             result = await game.next_decision(h)
             continue
         if choice.startswith("__undo__:"):

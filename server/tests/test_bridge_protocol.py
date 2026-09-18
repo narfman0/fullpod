@@ -7,6 +7,7 @@ from fullpod_server.bridge_protocol import (
     is_empty_priority_window,
     is_game_over,
     label_for_choice,
+    make_pass_until,
     mana_prompt_parts,
     options_for,
     parse_context,
@@ -425,6 +426,63 @@ def test_never_auto_pass_with_stack_full_control_or_non_priority():
         {**_priority("Upkeep", "AI-1"), "action_type": "GAME_TARGET", "response_type": "index"}, me
     )
     assert not should_auto_pass({**_priority("Upkeep", "AI-1"), "context": None}, me)
+
+
+def test_pass_until_my_turn_covers_their_stops_and_stops_on_your_turn():
+    me = "You-1"
+    hold = make_pass_until("my_turn", _priority("End Turn", "AI-1"), me, None)
+    assert hold is not None and hold.label == "holding for your turn"
+    # Their stop windows, an empty stack: held through.
+    for step in ("Declare Attackers", "End Turn"):
+        r = _priority(step, "AI-1")
+        assert hold.covers(r) and not hold.reached(r)
+    # The first window of your own turn ends the hold, whatever the step.
+    assert hold.reached(_priority("Upkeep", me))
+    assert hold.reached(_priority("Precombat Main", me))
+
+
+def test_pass_until_prev_end_step_wants_that_seat_and_that_step():
+    me = "You-1"
+    hold = make_pass_until("prev_end_step", _priority("Upkeep", "AI-1"), me, "AI-2")
+    assert hold is not None
+    assert not hold.reached(_priority("End Turn", "AI-1"))  # the wrong seat's end step
+    assert not hold.reached(_priority("Postcombat Main", "AI-2"))
+    assert hold.reached(_priority("End Turn", "AI-2"))
+    # No previous seat to name (should never happen at a real table): no hold.
+    assert make_pass_until("prev_end_step", _priority("Upkeep", "AI-1"), me, None) is None
+    assert make_pass_until("bogus", _priority("Upkeep", "AI-1"), me, None) is None
+
+
+def test_pass_until_stack_resolves_and_the_unchanged_stack_rule():
+    me = "You-1"
+    armed = _priority("Upkeep", "AI-1", stack=[{"id": "s1", "name": "Wrath of God"}, {"id": "s2", "name": "Ping"}])
+    hold = make_pass_until("stack_resolves", armed, me, None)
+    assert hold is not None
+    # The same stack, or a smaller one: still covered, not yet reached.
+    assert hold.covers(armed) and not hold.reached(armed)
+    smaller = _priority("Upkeep", "AI-1", stack=[{"id": "s1", "name": "Wrath of God"}])
+    assert hold.covers(smaller) and not hold.reached(smaller)
+    # Someone responded: a real decision, never passed for the player.
+    grown = _priority(
+        "Upkeep", "AI-1", stack=[{"id": "s1", "name": "Wrath of God"}, {"id": "s3", "name": "Counterspell"}]
+    )
+    assert not hold.covers(grown)
+    # Empty: reached (and an empty stack is a subset — reached wins in the loop).
+    assert hold.reached(_priority("Upkeep", "AI-1"))
+    # Anything that isn't plain priority is never covered.
+    assert not hold.covers({**smaller, "combat_phase": "declare_blockers"})
+    assert not hold.covers({**smaller, "action_type": "GAME_TARGET", "response_type": "index"})
+    # Items without an engine id are keyed by source + rule text.
+    named = _priority(
+        "Upkeep", "AI-1", stack=[{"name": "Ping", "source_card": "Soul Warden", "ability_text": "gain 1 life"}]
+    )
+    same_named = make_pass_until("my_turn", named, me, None)
+    assert same_named is not None and same_named.covers(named)
+    assert not same_named.covers(
+        _priority(
+            "Upkeep", "AI-1", stack=[{"name": "Ping", "source_card": "Soul Warden", "ability_text": "lose 1 life"}]
+        )
+    )
 
 
 def test_unassigned_blocks_diffs_requested_pairs_against_combat():

@@ -371,6 +371,72 @@ different, larger feature — not this one). No protocol change: every pass
 is a normal `decision.taken`, so the log and replay read as though the
 player clicked through it themselves.
 
+## Hold Pass: "Pass until…" a chosen window (2026-09-18)
+
+Playtester feedback (a friend of Matt's, relayed 2026-09-18): floating mana
+for an instant on an opponent's turn, deciding nothing on the stack is
+worth a response, then wanting to hold that mana until just before your
+own turn — which meant tapping Pass at every smart stop between here and
+there. Smart stops (`should_auto_pass`, `game-runtime.md`) are a fixed
+per-seat default and can't know the plan for held mana; full control is
+the opposite lever and is untouched by this.
+
+**The control.** On a priority window the Pass button carries a `⌄` and a
+title; a *hold* on it (`useLongPress`, the same ~450 ms hold / right-click
+/ phone long-press that reads a card, so the affordance is one the player
+already knows) swaps the button for a menu in the same row:
+
+- Pass until my turn
+- Pass until *<previous seat>*'s end step — the seat before yours in table
+  order (the board lists seats in that order), whose end step is the last
+  window before your untap; the "just before my turn" case
+- Pass until the stack resolves — offered only with something on the stack
+
+A plain press is still a plain pass; a keyboard press (`click` with
+`detail 0`) too. Cancel, or a new question, closes the menu. Picking one
+sends `{"type": "pass_until", "until": …}` on the socket (`api.md`), which
+— like undo — answers the pending decision with a marker
+(`__pass_until__:<kind>`) rather than adding a second decision channel.
+
+**The driver** (`seat_loop.human_loop`, `bridge_protocol.PassUntil`): the
+marker is itself a pass at that window, and it arms a per-seat hold
+(`XMageGame.pass_until_by_seat`) that overrides the fixed stops: every
+following window that `should_auto_pass` would have asked at — their
+Declare Attackers and End Turn stops, a stack that is still what it was —
+is answered "no" by the loop. Two things end it, whichever comes first:
+
+- *reached*: the chosen window is here — the first window of your own turn
+  (any step; the ordinary stops take over from there, so in practice you
+  are asked at your precombat main), the previous seat's End Turn step,
+  or an empty stack. That window is handed to the normal flow, not passed.
+- *not covered*: anything that isn't a plain priority window whose stack
+  is a subset of the stack seen when the hold was armed — a target, a mana
+  prompt, blocks, a may-ability, a trigger to order, or someone responding
+  with something new on the stack. The same "never eat a real decision"
+  rule as Pass all, generalised across steps and turns. The hold is
+  dropped and that decision is asked as usual; it is not re-armed.
+
+`is_empty_priority_window` and `should_auto_pass` still run first, so a
+hold only ever changes windows the player would otherwise have seen.
+
+**The log.** A silent auto-pass has no event; a held pass is what the
+player asked for, so every one is a `decision.taken` for the seat with the
+label `Pass — holding for your turn` (or `… the previous seat's end step`
+/ `… the stack to resolve`) — the marker's own `decision.taken` reads the
+same — so a replay shows the passes, not a turn that played itself. The
+client reads the run off the stream (`useGameRecord.holding`: the seat's
+last decision event is one of these passes and nothing has been asked
+since) and the waiting bar says `Passing — holding for your turn…` instead
+of "Waiting for the opponent…", so it doesn't look frozen; a reload shows
+the same. No engine change: XMage's own F9/F10/F11 pass-until flags exist
+but are unwired from the JSON API, and this is a variant of the Python
+loop, not new rules logic.
+
+**Known limits.** "Pass until my turn" from your own turn is a no-op (the
+next window is already yours). The previous-seat label on the menu is
+taken from the board's seat order; the driver uses the table's own order
+(`prev_seat_user`) so a mismatch could only mislabel, never mis-stop.
+
 ## Closed zones: graveyard and exile (2026-09-16)
 
 Graveyard and exile were only reachable by focusing a seat, so in practice
@@ -734,9 +800,10 @@ its first keydown to its keyup (a window blur mid-hold counts as the
 release, or the peek would stick) — and Space any decision younger than 300 ms
 (`SPACE_GRACE_MS`) — a double tap on the previous prompt must not pass
 the next one. Not mapped, on purpose: Arena's Enter / Shift+Enter
-(pass the turn) — smart stops already skip the routine windows, and an
-"until end of turn" needs a server-side stop rule first; Q (tap all
-lands) — tapping a source is one click now (above).
+(pass the turn) — smart stops already skip the routine windows, and
+"pass until a chosen window" is the held Pass button's menu ("Hold
+Pass" below), a pick rather than a key; Q (tap all lands) — tapping a
+source is one click now (above).
 
 ## One control per button: hover, hold, right-click to read (2026-09-17)
 

@@ -10,6 +10,7 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from fullpod_server.bridge_protocol import PASS_UNTIL_KINDS
 from fullpod_server.deps import identity_or_none, ws_services
 from fullpod_server.routes.games import may_see, my_seat
 
@@ -108,6 +109,21 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                         json.dumps(
                             {"type": "error", "message": "Undo needs a pending decision (wait for your priority)"}
                         )
+                    )
+            elif kind == "pass_until":
+                # Pass until a chosen window (docs/board-ui.md "Hold Pass"): like
+                # undo, it answers our pending decision with a marker the driver
+                # turns into the pass and the hold that follows it.
+                until = str(msg.get("until") or "")
+                pending = game.router.pending_for(seat) if seat else []
+                ok = (
+                    until in PASS_UNTIL_KINDS
+                    and bool(pending)
+                    and game.router.answer(pending[0], f"__pass_until__:{until}", seat=seat)
+                )
+                if not ok:
+                    await ws.send_text(
+                        json.dumps({"type": "error", "message": "Pass until… needs a pending priority window"})
                     )
             elif kind == "stops":
                 applied = seat is not None and game.set_full_control(bool(msg.get("full_control")), seat=seat)

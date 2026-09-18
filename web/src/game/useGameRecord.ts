@@ -68,6 +68,23 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     }
     return null;
   }, [events, seat]);
+  // A "Pass until…" hold in progress (docs/board-ui.md "Hold Pass"): the
+  // driver passes for this seat and logs each pass as "Pass — holding for …";
+  // the hold is over once a question is asked again. What to say instead of
+  // "waiting", so the run of passes doesn't read as a frozen game.
+  const holding = useMemo<string | null>(() => {
+    if (pending) return null;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.seat !== seat) continue;
+      if (e.type === "decision.requested") return null;
+      if (e.type === "decision.taken") {
+        const m = /^Pass — (holding for .*)$/.exec(String(e.data.label ?? ""));
+        return m ? m[1] : null;
+      }
+    }
+    return null;
+  }, [events, seat, pending]);
   // The newest board.state for this seat, with what the engine sent along
   // with it: zone moves since the previous board (motion), the stack and
   // combat (every decision the engine asks carries a board, so these are
@@ -125,5 +142,5 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     [optionNamesByRequest],
   );
 
-  return { rawBoard, labels, seatLabel, board, youName, pausable, replaying, pending, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames };
+  return { rawBoard, labels, seatLabel, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames };
 }
