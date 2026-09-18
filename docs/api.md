@@ -21,9 +21,10 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 | `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
 | `POST /api/auth/logout` | clears the cookie |
 | `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
-| `GET /api/me` | `{user_id, name, role: owner\|friend, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, has_password, history_visibility}` |
+| `GET /api/me` | `{user_id, name, role: owner\|friend, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, has_password, history_visibility, token_art, mats}` |
 | `POST /api/me` | `{name}` → `{name}` |
 | `POST /api/me/history-visibility` | `{visibility: public\|private}` → `{history_visibility}` — whether your history is listed to others (`share-replays.md`) |
+| `POST /api/me/mats` | `{default?: {style, art}, by_commander?: {name: {style, art}}, share?}` → `{mats}` — your playmats, the whole record (`board-ui.md` "Playmats") |
 
 On the box that runs the server, `client.local_owner_cookie()` mints the
 owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
@@ -158,7 +159,7 @@ under the append lock, so nothing falls between the backlog and live.
 |---|---|---|
 | `game.created` | `players`, `format`, `seat_labels`, `display`, `owner`, `visibility`, `seat_people`, `human_seats`, `mode` | |
 | `game.visibility` | `visibility: public\|private`, `by` — the host changed who may watch; the last one wins over `game.created` (a record with neither is private) | |
-| `seat.joined` | `deck`, `strategy`, `ai_deck_id?`, `cpu?` | the seat |
+| `seat.joined` | `deck`, `strategy`, `ai_deck_id?`, `cpu?`, `mat?: {style, art}` (the seat's playmat as resolved for this game, `docs/board-ui.md` "Playmats"; absent = kept private) | the seat |
 | `ai.gameplan` | `deck`, `hash`, `cached`, `plan` | AI seat |
 | `engine.message` | `text` (`— Turn N (who) —` marks turns — every one names the active player, turn 1's being held until the starting player is chosen; `setup_seconds` on "Table ready in Ns"), `game_seq?` | sometimes |
 | `board.state` | `board: [{name, life, hand_size, library_size, is_you, is_active, hand?, battlefield?, graveyard?, commanders?, …}]`, `game_seq` | the human seat it is for |

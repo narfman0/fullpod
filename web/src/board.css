@@ -179,7 +179,7 @@
 .ring-3 > .seat:nth-child(2) { margin-top: -6px; }   /* the far seat sits a little "higher" in the circle */
 .ring-3 > .seat:nth-child(1), .ring-3 > .seat:nth-child(3) { margin-top: 18px; }
 .ring-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.seat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.seat { background: var(--mat-bg, var(--surface)); border: 1px solid var(--mat-line, var(--line)); border-radius: 12px; padding: 8px 10px; min-width: 0; }
 .seat.active { border-color: var(--accent); }
 .seat.targetable, .my-board.targetable, .focus-board.targetable { border-color: var(--accent); }
 .seat-head { position: relative; cursor: pointer; border-radius: 8px; padding-right: 22px; }
@@ -206,9 +206,24 @@
 [data-tap="45"] .seat-mini { --mini-line: calc((var(--mini-w) + var(--mini-h)) * 0.7072); }
 .seat-mini .card-row { align-content: flex-start; }
 .targetable .seat-head { animation: glow 1.6s ease-in-out infinite; padding: 2px 6px; margin: -2px -6px 2px; }
-.my-board { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.my-board { background: var(--mat-bg, var(--surface)); border: 1px solid var(--mat-line, var(--line)); border-radius: 12px; padding: 10px 12px; }
 .my-board.active { border-color: var(--accent); }
 .my-board .seat-head { margin-bottom: 8px; }
+
+/* Playmats (docs/board-ui.md "Playmats"): a board's felt is `--mat-bg` /
+   `--mat-line` when its seat has a mat (mats.ts sets them inline), else the
+   surface it always had. Commander art is a layer under the content — a
+   pseudo-element behind the children (isolate + z-index -1 keeps it above
+   the felt and below everything else, with nothing clipped), the art crop
+   darkened by a gradient so cards, pills and the glow states read on it. An
+   image that doesn't load leaves the felt alone (text-only mode). */
+.has-art { position: relative; isolation: isolate; }
+.has-art::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: linear-gradient(to bottom, rgba(10, 8, 6, 0.62), rgba(10, 8, 6, 0.88)), var(--mat-art) center 30% / cover no-repeat;
+}
+.seat.has-art::before { background-position: center 25%; }
+.has-art .seat-head { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); }
 
 /* Closed zones: graveyard + exile live as piles at the right of each seat,
    the way the XMage client parks them next to a player's battlefield. The
@@ -264,7 +279,7 @@
 .seat-rail { display: flex; gap: 6px; flex-wrap: wrap; }
 .rail-seat { padding: 4px 10px; font-size: 0.8rem; }
 .rail-seat.active { border-color: var(--accent); }
-.focus-board { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.focus-board { background: var(--mat-bg, var(--surface)); border: 1px solid var(--mat-line, var(--line)); border-radius: 12px; padding: 10px 12px; }
 .focus-board.active { border-color: var(--accent); }
 .focus-top { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 6px; }
 .focus-top .seat-head { flex: 1; cursor: default; }

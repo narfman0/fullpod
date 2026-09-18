@@ -237,6 +237,7 @@ class GameRegistry:
         guests: list[dict] | None = None,
         visibility: str = "public",
         rules: dict | None = None,
+        host_mats: dict | None = None,
     ) -> Game:
         game_id = uuid.uuid4().hex[:12]
         game_dir = self.data_dir / game_id
@@ -280,6 +281,7 @@ class GameRegistry:
                 guests=list(guests or []),
                 visibility=game.visibility,
                 rules=dict(rules or {}),
+                host_mats=host_mats,
                 **engine_kw,
             )
 

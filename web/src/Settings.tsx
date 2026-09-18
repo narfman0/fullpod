@@ -91,6 +91,16 @@ export function SettingsSheet({ onClose, inGame }: { onClose: () => void; inGame
           </label>
         </div>
 
+        <div className="setting">
+          <label className="setting-check">
+            <input type="checkbox" checked={s.showMats} onChange={(e) => updateSettings({ showMats: e.target.checked })} />
+            <span>
+              Show opponents' mats
+              <span className="muted"> · their playmats on their boards; off is the plain felt for everyone but you. Yours is in Account.</span>
+            </span>
+          </label>
+        </div>
+
         <button className="sheet-close" onClick={onClose}>Close</button>
       </div>
     </div>

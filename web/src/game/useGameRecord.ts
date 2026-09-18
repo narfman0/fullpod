@@ -4,6 +4,7 @@
 // never holds mutable board state).
 import { useCallback, useMemo } from "react";
 import { latestBoard } from "../Board";
+import { seatMats } from "../mats";
 import type { DecisionOption, DecisionRequest, GameEvent, StackItem } from "../types";
 
 // Setup progress derived from engine.message before the first board arrives.
@@ -51,6 +52,8 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     return null;
   }, [events]);
   const seatLabel = useCallback((seat?: string) => (seat ? labels.seats[seat] ?? seat : ""), [labels]);
+  // Each seat's playmat, by display name (docs/board-ui.md "Playmats").
+  const mats = useMemo(() => seatMats(events, labels.seats), [events, labels]);
   const board = useMemo(
     () => rawBoard?.map((p) => ({ ...p, name: labels.display[p.name] ?? p.name })) ?? null,
     [rawBoard, labels],
@@ -142,5 +145,5 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     [optionNamesByRequest],
   );
 
-  return { rawBoard, labels, seatLabel, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames };
+  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames };
 }

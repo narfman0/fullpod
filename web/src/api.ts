@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckCard, DeckSave, DeckSummary, GameCreate, GameEvent, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, PassUntilKind, People, Person, PersonGames, Precon, Printing, ProblemReport, ServerMessage, ServerStatus, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -84,6 +84,11 @@ export async function getMe(): Promise<Me | null> {
 
 export async function renameMe(name: string): Promise<void> {
   await post("/api/me", { name });
+}
+
+/** Your playmats (docs/board-ui.md "Playmats"): the whole record, replaced. */
+export async function setMyMats(mats: MatPrefs): Promise<MatPrefs> {
+  return (await post<{ mats: MatPrefs }>("/api/me/mats", mats)).mats;
 }
 
 /** Magic-link request; with the open_signin flag the server signs the browser in directly (`signed_in`). */

@@ -13,7 +13,8 @@ from fullpod_server import shapes as S
 from fullpod_server.auth import PASSWORD_MIN, SESSION_COOKIE, SESSION_DAYS, check_password, make_cookie, user_budgets
 from fullpod_server.deps import Ident, Svc, identity_or_none, llm_allowed, public_url, set_cookie
 from fullpod_server.features import llm_enabled
-from fullpod_server.models import EmailIn, PasswordIn, PasswordSignIn, Rename, TokenArtSet, TokenCreate
+from fullpod_server.mats import normalize_prefs
+from fullpod_server.models import EmailIn, MatsSet, PasswordIn, PasswordSignIn, Rename, TokenArtSet, TokenCreate
 from fullpod_server.oplog import log_event
 from fullpod_server.social import history_visibility
 from fullpod_server.usage import ledger
@@ -45,6 +46,7 @@ async def me(request: Request, svc: Svc) -> S.Me:
         "has_password": bool(user.get("password")),
         "history_visibility": history_visibility(user),
         "token_art": user.get("token_art") or {},
+        "mats": normalize_prefs(user.get("mats")),
     }
 
 
@@ -61,6 +63,14 @@ async def set_my_token_art(body: TokenArtSet, ident: Ident, svc: Svc) -> S.Token
     choice = body.choice.model_dump() if body.choice else None
     user = await asyncio.to_thread(svc.users.set_token_art, ident.user_id, body.signature, choice)
     return {"token_art": (user or {}).get("token_art") or {}}
+
+
+@router.post("/api/me/mats")
+async def set_my_mats(body: MatsSet, ident: Ident, svc: Svc) -> S.Mats:
+    """This account's playmats (`docs/board-ui.md "Playmats"`): the default,
+    one per commander, and whether opponents see them. Replaces the record."""
+    user = await asyncio.to_thread(svc.users.set_mats, ident.user_id, body.model_dump())
+    return {"mats": normalize_prefs((user or {}).get("mats"))}
 
 
 @router.post("/api/auth/request")

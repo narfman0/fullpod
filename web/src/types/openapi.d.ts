@@ -818,6 +818,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/mats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set My Mats
+         * @description This account's playmats (`docs/board-ui.md "Playmats"`): the default,
+         *     one per commander, and whether opponents see them. Replaces the record.
+         */
+        post: operations["set_my_mats_api_me_mats_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/password": {
         parameters: {
             query?: never;
@@ -2472,6 +2493,67 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * MatChoice
+         * @description A playmat choice (`mats.normalize_choice`): a felt id from `mats.MATS`,
+         *     or "auto" in a preference (a resolved seat mat is always a felt id).
+         */
+        MatChoice: {
+            /** Art */
+            art: boolean;
+            /** Style */
+            style: string;
+        };
+        /**
+         * MatChoiceIn
+         * @description One playmat choice: a felt id from `mats.MATS` or "auto" (from the
+         *     commander's colour identity), and whether the commander's art shows over it.
+         */
+        MatChoiceIn: {
+            /**
+             * Art
+             * @default false
+             */
+            art?: boolean;
+            /**
+             * Style
+             * @default auto
+             */
+            style?: string;
+        };
+        /**
+         * MatPrefs
+         * @description An account's playmat preferences (`docs/board-ui.md "Playmats"`).
+         */
+        MatPrefs: {
+            /** By Commander */
+            by_commander: {
+                [key: string]: components["schemas"]["MatChoice"];
+            };
+            default: components["schemas"]["MatChoice"] | null;
+            /** Share */
+            share: boolean;
+        };
+        /** Mats */
+        Mats: {
+            mats: components["schemas"]["MatPrefs"];
+        };
+        /**
+         * MatsSet
+         * @description `POST /api/me/mats`: the whole preference record (`docs/board-ui.md "Playmats"`).
+         */
+        MatsSet: {
+            /** By Commander */
+            by_commander?: {
+                [key: string]: components["schemas"]["MatChoiceIn"];
+            };
+            default?: components["schemas"]["MatChoiceIn"] | null;
+            /**
+             * Share
+             * @default true
+             */
+            share?: boolean;
+        };
         /** Me */
         Me: {
             budget: components["schemas"]["Budget"] | null;
@@ -2486,6 +2568,7 @@ export interface components {
             history_visibility: "public" | "private";
             /** Llm Allowed */
             llm_allowed: boolean;
+            mats: components["schemas"]["MatPrefs"];
             /** Name */
             name: string;
             /**
@@ -4994,6 +5077,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryVisibility"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_my_mats_api_me_mats_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatsSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Mats"];
                 };
             };
             /** @description Validation Error */

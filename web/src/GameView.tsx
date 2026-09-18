@@ -11,6 +11,7 @@ import { roundAt } from "./game/rounds";
 import { rulesLabel } from "./TableRules";
 import { useGameRecord } from "./game/useGameRecord";
 import { LogText } from "./LogText";
+import { matLookup } from "./mats";
 import { openReport } from "./report";
 import { ShortcutsSheet, useShortcuts, type ShortcutAction, type ShortcutState } from "./shortcuts";
 import { StackView } from "./StackView";
@@ -51,7 +52,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // Stops: smart = Arena-style (mains, blocks, EOT, non-empty stack); full = every window.
   // Preferences live in the settings store (one sheet for all of them);
   // full control is also sent to the server, which asks at every window.
-  const { fullControl, cardScale, handScale, boardScale, ringScale, logOpen, tap } = useSettings();
+  const { fullControl, cardScale, handScale, boardScale, ringScale, logOpen, tap, showMats } = useSettings();
   const motionOn = useMotionEnabled();
   const [showSettings, setShowSettings] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
@@ -62,8 +63,9 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // Table focus: null = the whole ring; {player} = that board up close.
   const [focus, setFocus] = useState<Focus>(null);
 
-  const { rawBoard, labels, seatLabel, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames } =
+  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, lastBoardEvent, stackItems, waitingOn, waitingSince, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
+  const matFor = useMemo(() => matLookup(mats, showMats), [mats, showMats]);
   const {
     cards,
     imageFor,
@@ -337,6 +339,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             }}
             focus={focus}
             setFocus={setFocus}
+            matFor={matFor}
           />
         )}
         {finished && (

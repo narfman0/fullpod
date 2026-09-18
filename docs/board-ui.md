@@ -935,6 +935,65 @@ the full name. Compact ring tiles drop the name (the tooltip keeps it; your
 own board and the focus view show it). The command zone slot keeps its
 `⚔N` dealt. Replays get it for free (same `Table`).
 
+## Playmats (2026-09-18)
+
+Every board used to be the same felt (`var(--surface)`). Now each seat has
+a mat: a **style, not an image** — a named felt painted from CSS tokens
+(`web/src/mats.ts`: base and highlight tones, a border, and an SVG-noise
+grain drawn inline), so nothing is bundled that we don't own. Eleven felts:
+four neutrals (felt — the surface as it was —, slate, walnut, midnight),
+one per colour (ivory, ocean, onyx, ember, forest), gold for a multicolour
+deck and steel for a colourless one. All of them are dark enough that the
+ink, the accent glows (`.active`, `.targetable`, `.actionable`) and the
+pills read on every one; checked at 390 and 1440.
+
+**Commander art** (owner decision, 2026-09-18) is the one option that puts
+a picture on the table: the art crop of the player's commander, laid under
+the cards, darkened by a gradient so everything above it still reads. It is
+the same Scryfall image the command zone shows — `artCrop()` rewrites the
+card image URL's `normal` path segment to `art_crop`, one CDN path per
+print — hotlinked at runtime like every other card image, never fetched
+for the mat on its own, and on your own board it follows your chosen
+printing. Legal posture unchanged (`AGENTS.md` bright lines: no bundled
+art); decorative use of card art is a step past "the cards in play", which
+the owner weighed and took. Text-only mode keeps working: a background
+image that doesn't load leaves the felt alone.
+
+**Whose mat, who sees it.** The choice is the player's, per account, not
+per browser: `UserStore.set_mats` / `POST /api/me/mats` / `Me.mats` —
+`{default, by_commander: {key: choice}, share}`, a choice being `{style:
+<felt id> | "auto", art: bool}` (`mats.normalize_prefs`; `auto` = the
+felt of the commander's colour identity). The `by_commander` key is the
+commander's name, partners both names sorted (`commander_key`). Set on the
+account page (`MatPicker.tsx`): the default as a row of named swatches, the
+art and "Others see my mat" boxes, and a row per distinct commander across
+the decks you own. `share: false` keeps the mat to yourself: opponents get
+the plain felt for your board. The viewer's side is per browser, with the
+other conveniences in `settings.ts`: "Show opponents' mats" (on by
+default) off is the plain felt for everyone but you.
+
+**Resolved once, on the stream.** The driver resolves each seat's mat at
+`seat.joined` (`xmage_game._announce_seats` → `mats.seat_mat`: the choice
+for the commander(s) on the deck's `SB:` lines, else the default, `auto`
+made concrete from the card index's colour identity; an AI seat gets the
+auto felt, never art; a private one gets no `mat` at all), so every viewer
+and every replay shows the table as it was. The client reads it back off
+the record (`mats.seatMats`, keyed by the seat's display name — the board
+names players by label) and hands `Table` a `matFor(player)`; a board
+element gets the tokens inline (`--mat-bg`, `--mat-line`, `--mat-art`)
+and `board.css` paints the felt from them, the art as a pseudo-element
+behind the children (`isolation: isolate` + `z-index: -1`, so nothing is
+clipped and the felt stays under it). The host's preferences reach the
+driver as `host_mats` (from their account at `POST /api/games` and a
+table's start), a guest's on the guest record (`mats`). Nothing in the
+engine or the protocol changed; a resume keeps the mats it recorded.
+
+Not done: image mats (a player's own upload) — the choice shape leaves
+room for a `kind`, and the IP burden of an upload is the uploader's, but
+hosting and re-serving one to opponents needs limits, storage and a way to
+remove it. A CC0 texture (ambientCG, Poly Haven) under the tint is the
+cheap upgrade if the gradients look flat.
+
 ## Known gaps
 
 - Landscape under 560 px wide (an old small phone) gets the portrait

@@ -56,6 +56,22 @@ class TokenArtSet(Body):
     choice: TokenArtChoiceIn | None = None
 
 
+class MatChoiceIn(Body):
+    """One playmat choice: a felt id from `mats.MATS` or "auto" (from the
+    commander's colour identity), and whether the commander's art shows over it."""
+
+    style: str = "auto"
+    art: bool = False
+
+
+class MatsSet(Body):
+    """`POST /api/me/mats`: the whole preference record (`docs/board-ui.md "Playmats"`)."""
+
+    default: MatChoiceIn | None = None
+    by_commander: dict[str, MatChoiceIn] = Field(default_factory=dict)
+    share: bool = True
+
+
 # ---- admin ----
 
 

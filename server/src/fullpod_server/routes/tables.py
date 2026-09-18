@@ -267,7 +267,15 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
             # pick (host + AI seats) can't collide with it.
             p = svc.precons.get(rng.choice(svc.precons.ids()), svc.cards.get)
             dck, name = "\n".join(p["cards"]) + "\n", p["name"]
-        guests.append({"person": s["person"], "name": s["name"], "dck": dck, "deck_name": name})
+        guests.append(
+            {
+                "person": s["person"],
+                "name": s["name"],
+                "dck": dck,
+                "deck_name": name,
+                "mats": ((svc.users.get(s["person"]) if s.get("person") else None) or {}).get("mats"),
+            }
+        )
     # Seat kinds were settled when added (resolve_cpu); the key can have gone since.
     ai_decks = [
         await resolve_ai_deck(svc, s.get("deck"), rng=rng, cpu=s["kind"] == "cpu" or not llm_enabled())
@@ -288,6 +296,7 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
             guests=guests,
             visibility=t.get("visibility") or "private",
             rules=TableRules.model_validate(t.get("rules") or {}).model_dump(),
+            host_mats=(svc.users.get(t["host"]) or {}).get("mats"),
         )
     except Exception:
         svc.tables.reopen(t)
