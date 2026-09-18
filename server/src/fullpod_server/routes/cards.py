@@ -31,13 +31,10 @@ async def card_by_name(name: str, svc: Svc) -> S.Card:
 
 @router.get("/cards/{oracle_id}/printings")
 async def card_printings(oracle_id: str, svc: Svc) -> S.Printings:
-    try:
-        rows = await asyncio.to_thread(svc.printings.get, oracle_id)
-    except AssertionError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except OSError as exc:
-        raise HTTPException(502, f"Scryfall unavailable: {exc}") from exc
-    return {"printings": rows}
+    """Every English paper printing, the card's default art first (`card_data.
+    printing_order`); out of the index, no Scryfall call. Empty for an id it
+    doesn't know."""
+    return {"printings": await asyncio.to_thread(svc.cards.printings, oracle_id)}
 
 
 @router.get("/tokens/art")

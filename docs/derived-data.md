@@ -1,35 +1,142 @@
-# Derived data — design (as built, 2026-09-15)
+# Derived data — design (as built, 2026-09-15; one upstream and a data image, 2026-09-18)
 
 Everything the product knows about cards is derived from something else. This
 records what is derived, by what, and the one rule that matters: **each
 artifact has exactly one derivation.** Code: `server/src/fullpod_server/
-preprocess.py`, `card_data.py`, `xmage_cards.py`.
+preprocess.py`, `scryfall.py`, `card_data.py`, `token_art.py`,
+`xmage_cards.py`; `Dockerfile.oracle`, `.github/workflows/oracle.yml`.
+
+## One upstream: Scryfall's `default_cards` bulk
+
+Every card fact comes out of one file, Scryfall's `default_cards` JSONL: every
+printing of every card, in English or the printed language when a card exists
+in only one (~118k printings, ~630 MB unpacked, ~90 MB gzipped off their CDN).
+Fetching it is `GET /bulk-data` for the listing, then the file — **two
+requests, and the only two the product makes to `api.scryfall.com`**
+(`scryfall.py`, which paces them and waits out a 429). Nothing at runtime
+calls Scryfall: the running box only hotlinks `image_uris` (plan §07).
+
+Why this dataset and not the others (owner decisions, 2026-09-18):
+
+- Not `oracle_cards` (one representative print per card, what the index was
+  built from until 2026-09-18): it carries no printings and no tokens, so the
+  art picker and the token art each walked the paged search API instead —
+  ~22 requests per image build and two more kinds at runtime, and the day
+  two promotions in a row died on a 429 from a shared builder IP was the day
+  that stopped. The one thing `oracle_cards` gave us, Scryfall's choice of
+  representative print, is now our own rule (`card_data.printing_order`).
+- Not `all_cards` (every language, ~2 GB): the product is English-only for
+  now. The 29 flavor-name aliases that exist only on non-English printings
+  ("Godzilla, König der Monster") are the whole difference, and not wanted.
 
 ## Seeded artifacts (built ahead of time, read-only at runtime)
 
-| artifact | upstream | built by | override |
-|---|---|---|---|
-| `xmage-cards.txt` | the engine checkout's `SetCardInfo(...)` lines | `xmage_cards.implemented_cards()` | `FULLPOD_XMAGE_CARDS` |
-| `flavor-names.json` | Scryfall printings (`has:flavorname`) | `preprocess.flavor_names()` | `FULLPOD_FLAVOR_NAMES` |
-| `cards.sqlite3` | Scryfall oracle bulk + the alias file | `CardIndex.build()` | `FULLPOD_CARD_DB` |
-| `token-art.json` | Scryfall token prints (`layout:token`) | `preprocess.token_art()` | `FULLPOD_TOKEN_ART` |
+| artifact | upstream | built by | where | override |
+|---|---|---|---|---|
+| `default-cards.jsonl` | Scryfall (`/bulk-data`, CDN) | `preprocess.bulk()` → `scryfall.download` | data image; `make data` | `FULLPOD_CARDS_BULK` |
+| `flavor-names.json` | the bulk's `flavor_name` printings | `preprocess.flavor_names()` | data image | `FULLPOD_FLAVOR_NAMES` |
+| `token-art.json` | the bulk's token prints | `token_art.token_prints_from_bulk()` | data image | `FULLPOD_TOKEN_ART` |
+| `cards.sqlite3` | the bulk + the alias file | `CardIndex.build()` | app image | `FULLPOD_CARD_DB` |
+| `xmage-cards.txt` | the engine checkout's `SetCardInfo(...)` lines | `xmage_cards.implemented_cards()` | app image | `FULLPOD_XMAGE_CARDS` |
 
-One entry point builds all four — `python -m fullpod_server.preprocess
-[artifact…] [--force]`, wrapped as `make data`. The image runs the same module
-and writes into `/opt/fullpod/seed`; a dev box writes into `~/.fullpod`. In
-the image the two Scryfall-API seeds (`flavor-names.json`, `token-art.json`)
-are built in their own stage keyed on `ORACLE_REFRESH`, the other two below
-`COPY server/src` (`deploy-fly.md` §5c) — so a server edit rebuilds the
-engine-card list and the card index, and nothing calls Scryfall. Each artifact gets a `<stem>.meta.json` beside it recording
-upstream, row count, generator and build time — nothing consumes it yet, but it
-is what makes "is this stale, and from which bulk?" answerable at all.
+One entry point builds all of them — `python -m fullpod_server.preprocess
+[artifact…] [--force] [--bulk PATH]`, wrapped as `make data` — and both images
+run the same module. Each artifact gets a `<stem>.meta.json` beside it: source,
+row count, generator, `built_at`, and `source_modified` — for the bulk and
+everything derived from it, Scryfall's `updated_at` for that snapshot, so the
+four card-data artifacts on a box all name the same date.
 
-None of the four is committed. The alias file in particular is a compilation
-of other companies' trademarks (Secret Lair, Final Fantasy, Lord of the Rings,
+None of them is committed. The alias file in particular is a compilation of
+other companies' trademarks (Secret Lair, Final Fantasy, Lord of the Rings,
 Avatar, Marvel, Fallout, Warhammer) and goes stale with every crossover set:
 generating it is both the legally cleaner and the more correct option. The
 server degrades rather than failing when one is missing — no alias file means
 no flavor names, which is how the product behaved before they existed.
+
+## The data image: `ghcr.io/narfman0/fullpod-oracle`
+
+Card data has its own lifecycle, separate from deploys (owner decision,
+2026-09-18). `Dockerfile.oracle` builds an image holding the bulk at
+`/oracle/default-cards.jsonl` and the two code-independent seeds at
+`/seed/` (flavor names, token art, with manifests). It copies in only the
+generator's own modules — all stdlib, no venv — so it is built by the code at
+HEAD and keyed on nothing else in the tree, always `--no-cache`: a fresh
+snapshot by definition. Tags: `latest`, which deploys consume, and the build
+date, to pin or roll back if a bad one lands.
+
+Two producers, one consumer:
+
+- `.github/workflows/oracle.yml` — weekly (Mondays) and on demand, pushes
+  with the repo's `GITHUB_TOKEN`. A Scryfall 429 fails *this* run and nothing
+  else: a red badge, and `latest` stays at the last good snapshot.
+- `make oracle-push` — the same Dockerfile and tags from a laptop, after a
+  one-time `podman login ghcr.io`. `make oracle` alone builds it locally,
+  which is also how a laptop `make image` gets one without pulling.
+- The app image (`Dockerfile`) does `FROM ghcr.io/narfman0/fullpod-oracle:latest
+  AS oracle`, `COPY --from=oracle /seed/`, and bind-mounts `/oracle` to build
+  the card index. BuildKit (Depot, on a promotion) re-resolves `latest`
+  against the registry on every build; podman does not, so `make image`
+  passes `--pull=newer`. A new snapshot busts only the two layers that read
+  from it — the seed copy and the card index, about a minute.
+
+The image is **public**: `FROM` a public image is zero-config for Depot and
+podman alike, and everything in it is free data — oracle text, printings,
+token names and Scryfall URIs — except `flavor-names.json`, the 53 KB alias
+compilation above. Publishing it generated and unreviewed in an image is the
+same posture as generating it on every build was: not committed, not curated,
+derived by a program from Scryfall's data (owner decision, 2026-09-18).
+
+The card index stays in the app image because its schema is the server's
+(`card_data.SCHEMA_VERSION`): the data image is code-independent; the index
+is not. If the seed file formats ever change (`"version": 1` in both), bump
+the generator, publish the data image first, then the server.
+
+Reproducibility is deliberately traded away: the same commit deployed twice can
+ship different card data. If that ever matters, a digest pin in a file is the
+same mechanism as `engine/mage.pin` — one file, nothing else changes. Not now.
+
+## The card index: every printing, one ordering rule
+
+`cards.sqlite3` is one row per card (oracle id) for search and lookup, plus a
+`printings` table — every English printing Scryfall carries for paper or MTGO
+(~100k rows), with the columns the art picker shows — indexed by card and by
+`(set, collector number)`. Two runtime paths read it that used to call
+Scryfall: `GET /api/cards/{oracle_id}/printings` (the picker; was a paged
+`/cards/search` per card with a 7-day disk cache) and the `(SET) NUM`
+references in a pasted Moxfield list (`routes/decks._fill_printing_images`;
+was a POST to `/cards/collection`). Both are now one SQL query. A printing the
+index doesn't carry — non-English, Arena-only — resolves to nothing, and the
+card keeps its default art, as an unknown identifier always did.
+
+What is kept: `lang == "en"`, and `games` including `paper` or `mtgo`. That
+drops Arena-only Alchemy rebalances (`A-` names, their own oracle ids, never
+Commander cards) and the odd single-language non-English promo; MTGO-only
+prints stay because a few cards XMage implements exist nowhere else in
+Scryfall's data (`"Name Sticker" Goblin`). The `cards` table is **not**
+filtered by Commander legality: import and validate use it to say "not
+legal" rather than "unknown card", and XMage implements plenty that is not
+legal.
+
+`card_data.printing_order` is the one rule, used twice: it orders the
+picker, and the first printing is the card's default art — so the default is
+always the picker's top option. Tiers, then newest first within a tier, ties
+on set and collector number:
+
+0. plain — a real set, black border, no showcase/extended/inverted frame
+   effect, no promo or crossover marking, not full-art or textless
+1. a special treatment — Secret Lair (`box`), Un-sets, borderless, showcase,
+   Universes Beyond crossover art
+2. promos
+3. digital-only prints (MTGO art)
+4. oversized and minigame memorabilia
+5+ anything whose image Scryfall hasn't got yet (a preview placeholder)
+
+Checked against Scryfall's own representative prints on 2026-09-18: Derevi,
+Rhystic Study and Dauthi Voidwalker agree; Sol Ring and Command Tower pick
+the newest plain Commander-precon printing where Scryfall picked a
+crossover. When someone dislikes a default, the rule is the place to tune —
+it is code, tested (`tests/test_card_data.py`), and the change shows up in
+the picker's order too.
 
 ## Why one derivation per artifact is the rule
 
@@ -48,40 +155,41 @@ sources; a second stage (`engine-slim`) strips them for shipping; the runtime
 stage bind-mounts the unstripped tree and runs our own function against it, so
 the image and the dev box cannot disagree. `tests/test_preprocess.py` pins
 this: it runs the old shell derivation against a fixture and asserts it loses
-names the real one keeps.
+names the real one keeps. The same shape now holds for card data: the data
+image runs `preprocess.py`, not a copy of it.
 
 ## Staleness
 
 Each seeded artifact decides its own freshness, and the rules differ because
-the upstreams differ: the card index compares the oracle file's mtime and the
-schema version stamped in `PRAGMA user_version`; the engine list compares the
-set sources' mtime and a header line naming the derivation version; the alias
-file has no freshness signal at all (it is rebuilt when asked, and a new
-crossover set is the only thing that dates it).
+the upstreams differ: the bulk is present-or-absent (`--force` re-downloads);
+the card index compares the bulk's mtime and the schema version stamped in
+`PRAGMA user_version`; the engine list compares the set sources' mtime and a
+header line naming the derivation version; the alias file and token art have
+no freshness signal of their own (rebuilt when asked; a new set is the only
+thing that dates them — which the weekly data image covers).
 
-Prod deletes the oracle bulk after seeding, so a runtime rebuild is impossible
-by design — `_needs_rebuild()` keeps the existing DB when the source is gone,
-but logs an error naming the fix if that DB's schema predates the running code.
-Today the `COPY server/src` layer invalidates the seed layers whenever server
-code changes, so the mismatch can't survive a deploy; the log exists because
-that is a property of layer ordering, not a guarantee.
+Prod has no bulk at runtime (it is bind-mounted at build, never shipped), so a
+runtime rebuild is impossible by design — `_needs_rebuild()` keeps the existing
+DB when the source is gone, but logs an error naming the fix if that DB's
+schema predates the running code. The `COPY server/src` layer invalidates the
+card-index layer whenever server code changes, so the mismatch can't survive a
+deploy; the log exists because that is a property of layer ordering, not a
+guarantee.
 
 Since 2026-09-16 the manifests are read: `preprocess.provenance()` collects
 each seeded artifact's `.meta.json` (source, `source_modified`, rows,
 built_at; `null` when an artifact has no manifest) once at startup and
-`/api/status.version.data` reports it. `built_at` is nearly useless for the
-card index in the image — its layer follows `COPY server/src`, so it is the
-last deploy — which is why it also records `source_modified`, the oracle
-bulk's download time; that is what the Admin Health "Now" heading shows
-("oracle bulk 2026-09-15") next to the commit and engine pin. Card data still only refreshes
-when `ORACLE_REFRESH` is bumped (`deploy-fly.md` §5c); this makes that age
-legible from outside rather than automatic.
+`/api/status.version.data` reports it; the Admin Health "Now" heading shows
+the card data's snapshot date ("card data 2026-09-18") next to the commit and
+engine pin, and flags it once it is more than 30 days old — the one product
+signal that the oracle workflow has been quietly red, since a failing data
+build never touches a deploy.
 
-## Lazy artifacts (fetched or generated on demand, not here)
+## Lazy artifacts (generated on demand, not here)
 
-Printings (`printings.py`, 7-day TTL per oracle id), gameplans
-(`gameplan.py`, keyed by decklist hash), AI decks (`deck_gen.py`, kept
-forever) and the engine's own H2 card database (`prewarm.py`, built into the
-image) are per-card, per-deck or per-engine-version. They have no single build
-step to attach to and stay on their runtime paths; they are listed here so the
-inventory is complete.
+Gameplans (`gameplan.py`, keyed by decklist hash), AI decks (`deck_gen.py`,
+kept forever) and the engine's own H2 card database (`prewarm.py`, built into
+the image) are per-deck or per-engine-version. They have no single build step
+to attach to and stay on their runtime paths; they are listed here so the
+inventory is complete. Printings were one of these until 2026-09-18; they are
+seeded now (above).

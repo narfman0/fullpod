@@ -1,9 +1,13 @@
-"""Card data service: local Scryfall oracle index with fast search.
+"""Card data service: a local SQLite index of Scryfall's `default_cards` bulk
+with fast search. One row per card (oracle id) for search and lookup, every
+English paper printing of it for the art picker and for resolving a pasted
+`(SET) NUM`, and the card's default art — the first printing in
+`printing_order` — so the board, the picker and a Moxfield import all agree.
+Serves the deckbuilder and card images (hotlinked Scryfall image_uris).
 
-Reads the user's existing `~/workspace/mtg/oracle-cards.jsonl` (managed by their
-sync_cards.py — we never rewrite it) into a SQLite DB with an FTS index, rebuilt
-only when the source file is newer than the DB. Serves card search + lookup for
-the deckbuilder and card images (hotlinked Scryfall image_uris) for the board.
+Built ahead of time (`preprocess.py card-index`, `make data`, the image) and
+read-only at runtime; the bulk itself is gone from a deployed box. Nothing
+here calls Scryfall.
 """
 
 from __future__ import annotations
@@ -19,27 +23,24 @@ from fullpod_server.paths import under
 
 logger = logging.getLogger(__name__)
 
-
-def _default_oracle() -> Path:
-    # Scryfall's oracle-cards bulk file: under FULLPOD_HOME in prod images; the
-    # dev box keeps a copy in ~/workspace/mtg.
-    candidate = under("FULLPOD_ORACLE_JSONL", "oracle-cards.jsonl")
-    legacy = Path.home() / "workspace/mtg/oracle-cards.jsonl"
-    return candidate if candidate.exists() or not legacy.exists() else legacy
-
-
-ORACLE_JSONL = _default_oracle()
+# Scryfall's default_cards bulk (every printing, English or the printed
+# language when a card exists in only one): `preprocess.py bulk` downloads it
+# here; the image bind-mounts the data image's copy (Dockerfile).
+CARDS_BULK = under("FULLPOD_CARDS_BULK", "default-cards.jsonl")
 DB_PATH = under("FULLPOD_CARD_DB", "cards.sqlite3")
 
 # Bump when the table layout changes; a mismatched DB is rebuilt on startup.
-SCHEMA_VERSION = 4  # v4: flavor-name aliases (v3: face names for split/MDFC/adventure cards)
+# v5: built from default_cards — a printings table, and the default art is
+#     the first printing in `printing_order` (v4: flavor-name aliases; v3:
+#     face names for split/MDFC/adventure cards)
+SCHEMA_VERSION = 5
 
 # Flavor names ("Widow-Making Infiltrator" = Dauthi Voidwalker in Marvel
-# Universe) are a *printing* field: Scryfall puts them in default-cards, never
-# in the oracle-cards bulk this index is built from. Decklist sites export
-# them, so a pasted list can carry names no oracle row has. Generated data, not
-# source — `python -m fullpod_server.preprocess flavor-names` (`make data`)
-# writes it; the index simply has no aliases until it does.
+# Universe) are a *printing* field, and decklist sites export them, so a pasted
+# list can carry names no card row has. Derived from the same bulk by
+# `python -m fullpod_server.preprocess flavor-names` (`make data`) into a file
+# of its own — generated data, not source (`docs/derived-data.md`); the index
+# simply has no aliases until it exists.
 FLAVOR_NAMES_JSON = under("FULLPOD_FLAVOR_NAMES", "flavor-names.json")
 
 
@@ -61,6 +62,124 @@ def fold_name(name: str) -> str:
 
 # Layout types we skip (tokens, art cards, etc. aren't deckbuildable).
 _SKIP_LAYOUTS = {"token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar"}
+# Set types that are cards but nobody's default art: oversized memorabilia,
+# minigame inserts. They stay in the picker, sorted last.
+_ODDBALL_SET_TYPES = {"memorabilia", "minigame"}
+# Sets whose every printing is a special treatment: Secret Lair drops (`box`),
+# Un-sets, Masterpieces, From the Vault, Spellbooks… Real cards, in the picker,
+# but a plain printing from a real set beats them as the default.
+_FANCY_SET_TYPES = {
+    "box",
+    "funny",
+    "masterpiece",
+    "from_the_vault",
+    "premium_deck",
+    "spellbook",
+    "arsenal",
+    "treasure_chest",
+    "promo",
+}
+
+
+def _keep_printing(card: dict) -> bool:
+    """English, and printed for paper or MTGO (owner, 2026-09-18: no other
+    languages for now). Drops Arena-only Alchemy rebalances (own oracle ids,
+    never Commander cards) and the odd single-language non-English promo; an
+    MTGO-only print stays because a few cards XMage implements exist nowhere
+    else in Scryfall's data ("Name Sticker" Goblin). A row without
+    `lang`/`games` (hand-written fixtures) is kept."""
+    if card.get("layout") in _SKIP_LAYOUTS:
+        return False
+    if card.get("lang", "en") != "en":
+        return False
+    games = card.get("games")
+    return games is None or "paper" in games or "mtgo" in games
+
+
+def _is_plain(card: dict) -> bool:
+    """A printing that looks like the card as most people know it: a real
+    set, black border, normal frame, no showcase/extended/inverted treatment,
+    no promo stamp or crossover marking, not full-art or textless."""
+    return not (
+        card.get("set_type") in _FANCY_SET_TYPES
+        or card.get("border_color", "black") != "black"
+        or card.get("full_art")
+        or card.get("textless")
+        or card.get("frame_effects")
+        or card.get("promo_types")
+    )
+
+
+def printing_order(card: dict) -> tuple:
+    """The one ordering rule. Tiers: a plain printing (`_is_plain`), then a
+    special treatment (Secret Lair, borderless, showcase, crossover…), then
+    promos, then digital-only prints, then oversized/minigame memorabilia; a
+    print Scryfall has no real image for yet (a preview placeholder) sinks
+    below all of those. Within a tier newest first, ties on set then
+    collector number. The picker lists printings in this order and the
+    card's default art is the first — one rule, and the default is always
+    the top option in the picker. When it disagrees with Scryfall's own
+    representative print, this is the place to tune."""
+    released = (card.get("released_at") or "").replace("-", "")
+    if card.get("set_type") in _ODDBALL_SET_TYPES:
+        tier = 4
+    elif card.get("digital"):
+        tier = 3
+    elif card.get("promo"):
+        tier = 2
+    elif not _is_plain(card):
+        tier = 1
+    else:
+        tier = 0
+    if card.get("image_status") in {"missing", "placeholder"}:
+        tier += 5
+    return (
+        tier,
+        -int(released) if released.isdigit() else 0,
+        (card.get("set") or "").upper(),
+        card.get("collector_number") or "",
+    )
+
+
+def _printing_row(card: dict) -> tuple:
+    """The columns the picker shows (`shapes.Printing`, minus rank), from a raw
+    Scryfall printing."""
+    faces = card.get("card_faces") or []
+    img = card.get("image_uris") or (faces[0].get("image_uris") if faces else None) or {}
+    return (
+        card["oracle_id"],
+        (card.get("set") or "").upper(),
+        card.get("collector_number") or "",
+        card.get("set_name") or "",
+        card.get("released_at") or "",
+        img.get("normal") or img.get("large") or "",
+        img.get("small") or img.get("normal") or "",
+        1 if card.get("promo") else 0,
+        1 if card.get("digital") else 0,
+        1 if card.get("full_art") else 0,
+        json.dumps(card.get("frame_effects") or []),
+        card.get("border_color") or "",
+        json.dumps(card.get("finishes") or []),
+        card.get("artist") or "",
+    )
+
+
+def _printing_dict(row: sqlite3.Row) -> dict:
+    return {
+        "set": row["set_code"],
+        "collector_number": row["collector_number"],
+        "set_name": row["set_name"],
+        "released_at": row["released_at"],
+        "image": row["image"],
+        "image_small": row["image_small"],
+        "promo": bool(row["promo"]),
+        "digital": bool(row["digital"]),
+        "full_art": bool(row["full_art"]),
+        "frame_effects": json.loads(row["frame_effects"] or "[]"),
+        "border_color": row["border_color"],
+        "finishes": json.loads(row["finishes"] or "[]"),
+        "artist": row["artist"],
+    }
 
 
 def _face_rows(card: dict) -> list[tuple]:
@@ -93,7 +212,8 @@ def _face_rows(card: dict) -> list[tuple]:
 
 
 def _card_row(card: dict) -> tuple | None:
-    """Extract the columns we store from a raw Scryfall oracle card."""
+    """The card row from its default printing: the oracle-level columns are
+    the same on every printing; image, set and number are this printing's."""
     if card.get("layout") in _SKIP_LAYOUTS:
         return None
     name = card.get("name")
@@ -124,11 +244,9 @@ def _card_row(card: dict) -> tuple | None:
 class CardIndex:
     """SQLite-backed card index with FTS search. Thread-safe for reads."""
 
-    def __init__(
-        self, db_path: Path = DB_PATH, oracle_jsonl: Path = ORACLE_JSONL, flavor_names: Path = FLAVOR_NAMES_JSON
-    ):
+    def __init__(self, db_path: Path = DB_PATH, bulk: Path = CARDS_BULK, flavor_names: Path = FLAVOR_NAMES_JSON):
         self.db_path = db_path
-        self.oracle_jsonl = oracle_jsonl
+        self.bulk = bulk
         self.flavor_names = flavor_names
         # One read-only connection per thread: a single sqlite3 connection shared
         # across threads (gameplan builds in to_thread + request handlers) garbles
@@ -144,29 +262,32 @@ class CardIndex:
     def _needs_rebuild(self) -> bool:
         if not self.db_path.exists():
             return True
-        if not self.oracle_jsonl.exists():
+        if not self.bulk.exists():
             # Keep the existing DB if the source is gone (prod: the image drops
             # the bulk after seeding). Say so loudly if it predates this code —
             # queries against a missing table are a much worse way to find out.
             if self._schema_version() != SCHEMA_VERSION:
                 logger.error(
-                    "card index %s is schema v%d but this code expects v%d, and the oracle bulk (%s) is gone: "
+                    "card index %s is schema v%d but this code expects v%d, and the cards bulk (%s) is gone: "
                     "rebuild the seed with `python -m fullpod_server.preprocess card-index`",
                     self.db_path,
                     self._schema_version(),
                     SCHEMA_VERSION,
-                    self.oracle_jsonl,
+                    self.bulk,
                 )
             return False
-        if self.oracle_jsonl.stat().st_mtime > self.db_path.stat().st_mtime:
+        if self.bulk.stat().st_mtime > self.db_path.stat().st_mtime:
             return True
         return self._schema_version() != SCHEMA_VERSION
 
     def build(self, *, force: bool = False) -> None:
-        """Build the SQLite index from the oracle JSONL if stale."""
+        """Build the SQLite index from the default_cards JSONL if stale. One
+        pass over the file: every kept printing goes to `printings`; per card
+        the best printing so far (`printing_order`) is remembered as the card
+        row, so the raw card objects never sit in memory together."""
         if not force and not self._needs_rebuild():
             return
-        assert self.oracle_jsonl.exists(), f"oracle file not found: {self.oracle_jsonl}"
+        assert self.bulk.exists(), f"cards bulk not found: {self.bulk}"
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.db_path.with_suffix(".building")
         tmp.unlink(missing_ok=True)
@@ -193,28 +314,51 @@ class CardIndex:
                 set_code TEXT, collector_number TEXT
             );
             CREATE INDEX idx_alias_name ON aliases(alias_name COLLATE NOCASE);
+            CREATE TABLE printings(
+                oracle_id TEXT NOT NULL, rank INTEGER NOT NULL,
+                set_code TEXT NOT NULL, collector_number TEXT NOT NULL, set_name TEXT, released_at TEXT,
+                image TEXT, image_small TEXT, promo INTEGER, digital INTEGER, full_art INTEGER,
+                frame_effects TEXT, border_color TEXT, finishes TEXT, artist TEXT
+            );
+            CREATE INDEX idx_printings_card ON printings(oracle_id, rank);
+            CREATE INDEX idx_printings_number ON printings(set_code, collector_number);
             """
         )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        rows, faces, count = [], [], 0
-        with open(self.oracle_jsonl) as f:
+        # oracle_id -> (order key, card row, face rows) of the best printing so far
+        best: dict[str, tuple[tuple, tuple, list[tuple]]] = {}
+        # oracle_id -> [(order key, printing row)]; ranked once the file is read
+        prints: dict[str, list[tuple[tuple, tuple]]] = {}
+        with open(self.bulk, encoding="utf-8") as f:
             for line in f:
-                line = line.strip()
-                if not line:
+                line = line.strip().rstrip(",")
+                if not line or line in "[]":
                     continue
                 card = json.loads(line)
-                row = _card_row(card)
-                if row is None:
+                if not _keep_printing(card) or not card.get("oracle_id") or not card.get("name"):
                     continue
-                rows.append(row)
-                faces.extend(_face_rows(card))
-                if len(rows) >= 2000:
-                    count += self._flush(conn, rows)
-                    rows = []
-        count += self._flush(conn, rows)
-        conn.executemany("INSERT INTO faces VALUES (?,?,?,?,?,?,?,?)", faces)
-        # Alias rows join by oracle name; a flavor name whose card isn't in the
-        # index (a card this oracle file predates) simply inserts nothing.
+                key = printing_order(card)
+                prints.setdefault(card["oracle_id"], []).append((key, _printing_row(card)))
+                if card["oracle_id"] not in best or key < best[card["oracle_id"]][0]:
+                    best[card["oracle_id"]] = (key, _card_row(card), _face_rows(card))
+        rows = [row for _, row, _ in best.values()]
+        conn.executemany("INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        conn.executemany(
+            "INSERT INTO cards_fts(rowid, name, type_line, oracle_text) "
+            "VALUES ((SELECT rowid FROM cards WHERE oracle_id=?), ?, ?, ?)",
+            [(r[0], r[1], r[4], r[5]) for r in rows],
+        )
+        conn.executemany("INSERT INTO faces VALUES (?,?,?,?,?,?,?,?)", [f for _, _, fs in best.values() for f in fs])
+        conn.executemany(
+            "INSERT INTO printings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [
+                (row[0], rank, *row[1:])
+                for ranked in prints.values()
+                for rank, (_, row) in enumerate(sorted(ranked, key=lambda kr: kr[0]))
+            ],
+        )
+        # Alias rows join by card name; a flavor name whose card isn't in the
+        # index (a card this bulk predates) simply inserts nothing.
         conn.executemany(
             "INSERT INTO aliases SELECT ?, oracle_id, ?, ? FROM cards WHERE name = ? COLLATE NOCASE",
             [
@@ -227,18 +371,7 @@ class CardIndex:
         tmp.replace(self.db_path)
         self._local = threading.local()
         self._folded = None
-        logger.info("Built card index: %d cards from %s", count, self.oracle_jsonl)
-
-    @staticmethod
-    def _flush(conn: sqlite3.Connection, rows: list[tuple]) -> int:
-        conn.executemany("INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
-        # FTS rowid tracks cards.rowid via name; keep it simple: reinsert names.
-        conn.executemany(
-            "INSERT INTO cards_fts(rowid, name, type_line, oracle_text) "
-            "VALUES ((SELECT rowid FROM cards WHERE oracle_id=?), ?, ?, ?)",
-            [(r[0], r[1], r[4], r[5]) for r in rows],
-        )
-        return len(rows)
+        logger.info("Built card index: %d cards from %s", len(rows), self.bulk)
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -251,6 +384,29 @@ class CardIndex:
 
     def count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+
+    def printings(self, oracle_id: str) -> list[dict]:
+        """Every English paper printing of a card in `printing_order` — the
+        first is the card's default art. Empty for an unknown id."""
+        rows = self.conn.execute("SELECT * FROM printings WHERE oracle_id = ? ORDER BY rank", (oracle_id,)).fetchall()
+        return [_printing_dict(r) for r in rows]
+
+    def printing_images(self, printings: list[tuple[str, str]]) -> dict[tuple[str, str], tuple[str, str]]:
+        """(SET, number) -> (image, image_small) for many printings at once: a
+        pasted Moxfield list gets its art in one query. A pair the index
+        doesn't know (a non-English or digital-only print) is simply absent."""
+        wanted = list({((s or "").upper(), n) for s, n in printings if s and n})
+        out: dict[tuple[str, str], tuple[str, str]] = {}
+        for i in range(0, len(wanted), 400):  # SQLite's default variable limit is 999
+            chunk = wanted[i : i + 400]
+            rows = self.conn.execute(
+                "SELECT set_code, collector_number, image, image_small FROM printings WHERE "
+                + " OR ".join("(set_code = ? AND collector_number = ?)" for _ in chunk),
+                [v for pair in chunk for v in pair],
+            ).fetchall()
+            for r in rows:
+                out[(r["set_code"], r["collector_number"])] = (r["image"], r["image_small"])
+        return out
 
     @staticmethod
     def _to_dict(row: sqlite3.Row) -> dict:

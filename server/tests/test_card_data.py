@@ -95,7 +95,7 @@ def index(tmp_path):
     oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
     flavor = tmp_path / "flavor_names.json"
     flavor.write_text(json.dumps(FLAVOR_NAMES))
-    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", oracle_jsonl=oracle, flavor_names=flavor)
+    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", bulk=oracle, flavor_names=flavor)
     idx.build()
     return idx
 
@@ -126,7 +126,7 @@ def test_unknown_name_is_still_unknown(index):
 def test_missing_flavor_file_is_not_fatal(tmp_path):
     oracle = tmp_path / "oracle.jsonl"
     oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
-    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", oracle_jsonl=oracle, flavor_names=tmp_path / "nope.json")
+    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", bulk=oracle, flavor_names=tmp_path / "nope.json")
     idx.build()
     assert idx.get("Sol Ring")["name"] == "Sol Ring"
     assert idx.get("Widow-Making Infiltrator") is None
@@ -199,7 +199,7 @@ def test_concurrent_lookups_from_many_threads_are_consistent(tmp_path):
     ]
     oracle = tmp_path / "o.jsonl"
     oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
-    index = CardIndex(db_path=tmp_path / "c.sqlite3", oracle_jsonl=oracle)
+    index = CardIndex(db_path=tmp_path / "c.sqlite3", bulk=oracle)
     index.build()
 
     def worker(seed: int) -> int:
@@ -272,7 +272,7 @@ def test_face_names_resolve_to_their_card(tmp_path):
     ]
     oracle = tmp_path / "o.jsonl"
     oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
-    index = CardIndex(db_path=tmp_path / "c.sqlite3", oracle_jsonl=oracle)
+    index = CardIndex(db_path=tmp_path / "c.sqlite3", bulk=oracle)
     index.build()
     back = index.get("Murkwater Pathway")
     assert back is not None
@@ -283,3 +283,99 @@ def test_face_names_resolve_to_their_card(tmp_path):
     assert ice["image"] == "fireice.jpg" and ice["mana_cost"] == "{1}{U}"
     assert index.get("Fire // Ice")["name"] == "Fire // Ice"  # full name still exact
     assert index.get("Nope") is None
+
+
+# ---- printings: every English paper printing, one ordering rule ----
+
+
+def _printing(oracle_id, name, set_, num, released, *, lang="en", games=("paper",), **extra):
+    return {
+        "oracle_id": oracle_id,
+        "name": name,
+        "layout": "normal",
+        "lang": lang,
+        "games": list(games),
+        "set": set_,
+        "set_name": set_.upper(),
+        "collector_number": num,
+        "released_at": released,
+        "cmc": 1,
+        "type_line": "Artifact",
+        "oracle_text": "{T}: Add {C}{C}.",
+        "color_identity": [],
+        "legalities": {"commander": "legal"},
+        "image_uris": {"normal": f"{set_}-{num}-n", "small": f"{set_}-{num}-s"},
+        "artist": "A",
+        "finishes": ["nonfoil"],
+        **extra,
+    }
+
+
+SOL_RING_PRINTINGS = [
+    _printing("o-sol", "Sol Ring", "lea", "233", "1993-08-05"),
+    _printing("o-sol", "Sol Ring", "cmm", "391", "2023-08-04"),  # newest regular: the default
+    _printing("o-sol", "Sol Ring", "sld", "1", "2024-06-01", promo=True),  # a promo sorts after regulars
+    _printing("o-sol", "Sol Ring", "pmei", "7", "2025-01-01", set_type="memorabilia"),  # oversized: last
+    _printing("o-sol", "Sol Ring", "cmm", "391", "2023-08-04", lang="ja"),  # not English: dropped
+    _printing("o-sol", "Sol Ring", "y24", "9", "2024-01-01", games=("arena",)),  # Arena only: dropped
+    _printing("o-sol", "Sol Ring", "vma", "5", "2014-06-16", games=("mtgo",), digital=True),  # MTGO: kept, sorted late
+]
+
+
+@pytest.fixture
+def printings_index(tmp_path):
+    bulk = tmp_path / "default-cards.jsonl"
+    bulk.write_text("\n".join(json.dumps(c) for c in SOL_RING_PRINTINGS) + "\n")
+    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", bulk=bulk, flavor_names=tmp_path / "nope.json")
+    idx.build()
+    return idx
+
+
+def test_one_card_row_from_many_printings_and_the_default_is_the_pickers_first(printings_index):
+    idx = printings_index
+    assert idx.count() == 1
+    card = idx.get("Sol Ring")
+    prints = idx.printings("o-sol")
+    assert [(p["set"], p["collector_number"]) for p in prints] == [
+        ("CMM", "391"),
+        ("LEA", "233"),
+        ("SLD", "1"),
+        ("VMA", "5"),
+        ("PMEI", "7"),
+    ]
+    assert (card["set_code"], card["collector_number"], card["image"]) == ("CMM", "391", "cmm-391-n")
+    assert (card["set_code"], card["collector_number"]) == (prints[0]["set"], prints[0]["collector_number"])
+    assert prints[2]["promo"] is True and prints[0]["artist"] == "A" and prints[0]["finishes"] == ["nonfoil"]
+
+
+def test_non_english_and_arena_only_printings_are_not_in_the_index(printings_index):
+    assert {p["set"] for p in printings_index.printings("o-sol")} == {"CMM", "LEA", "SLD", "VMA", "PMEI"}
+    assert printings_index.printings("o-unknown") == []
+
+
+def test_printing_images_resolves_many_pasted_references_in_one_query(printings_index):
+    out = printings_index.printing_images([("cmm", "391"), ("LEA", "233"), ("Y24", "9"), ("", "1"), ("XXX", "")])
+    assert out == {("CMM", "391"): ("cmm-391-n", "cmm-391-s"), ("LEA", "233"): ("lea-233-n", "lea-233-s")}
+    # more pairs than one statement's variables: still one answer
+    many = [("X", str(i)) for i in range(900)] + [("CMM", "391")]
+    assert printings_index.printing_images(many) == {("CMM", "391"): ("cmm-391-n", "cmm-391-s")}
+
+
+def test_printing_order_is_the_documented_rule():
+    from fullpod_server.card_data import printing_order
+
+    regular_new = _printing("o", "X", "aaa", "1", "2024-01-01", set_type="commander")
+    regular_old = _printing("o", "X", "bbb", "1", "2020-01-01", set_type="expansion")
+    secret_lair = _printing("o", "X", "sld", "1", "2026-01-01", set_type="box")
+    borderless = _printing("o", "X", "bbb", "300", "2020-01-01", border_color="borderless", frame_effects=["showcase"])
+    crossover = _printing("o", "X", "fic", "1", "2025-06-13", set_type="commander", promo_types=["universesbeyond"])
+    promo = _printing("o", "X", "ccc", "1", "2025-01-01", promo=True)
+    digital = _printing("o", "X", "ddd", "1", "2025-01-01", digital=True)
+    oversized = _printing("o", "X", "eee", "1", "2025-01-01", set_type="memorabilia")
+    preview = _printing("o", "X", "fut", "1", "2027-01-01", set_type="expansion", image_status="placeholder")
+    ordered = sorted(
+        [preview, oversized, digital, promo, crossover, borderless, secret_lair, regular_old, regular_new],
+        key=printing_order,
+    )
+    assert [c["set"] for c in ordered] == ["aaa", "bbb", "sld", "fic", "bbb", "ccc", "ddd", "eee", "fut"]
+    assert ordered[4]["collector_number"] == "300"

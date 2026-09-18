@@ -9,7 +9,7 @@ plan is the artifact linked from `../AGENTS.md`.
 
 - `decks.md` — card index, import/validation, bracket estimate,
   deckbuilder (card view, bulk edit, printings), engine-supported cards.
-- `derived-data.md` — what is derived from Scryfall and the engine
+- `derived-data.md` — what is derived from Scryfall and the engine; the one bulk, the card data image, the printing order
   checkout, the one-derivation-per-artifact rule, staleness and provenance.
 - `ai-opponents.md` — pilots (LLM vs XMage CPU), gameplans, generated
   decks by bracket, precons, naming, pilot error visibility.

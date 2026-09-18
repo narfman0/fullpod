@@ -101,7 +101,7 @@ def test_open_signin_creates_the_account_and_allowlists_it(tmp_path, monkeypatch
 def client(tmp_path, monkeypatch):
     oracle = tmp_path / "oracle.jsonl"
     oracle.write_text("\n".join(json.dumps(c) for c in CARDS) + "\n")
-    monkeypatch.setenv("FULLPOD_ORACLE_JSONL", str(oracle))
+    monkeypatch.setenv("FULLPOD_CARDS_BULK", str(oracle))
     monkeypatch.setenv("FULLPOD_CARD_DB", str(tmp_path / "cards.sqlite3"))
     monkeypatch.setenv("FULLPOD_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("FULLPOD_DB_URL", f"sqlite:///{tmp_path / 'home' / 'fullpod.sqlite3'}")

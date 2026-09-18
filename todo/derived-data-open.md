@@ -13,9 +13,9 @@ predates the running code now logs an error naming the fix.
   Health heading read the manifests (2026-09-16). Still worth a CI check
   that fails when the alias file is older than the newest set in the
   oracle bulk.
-- **The lazy artifacts are still unmodelled**: printings (7-day TTL),
-  gameplans (decklist hash), AI decks (kept forever), the engine H2 DB
-  (image build). They don't belong in the build step, but they have no
+- **The lazy artifacts are still unmodelled**: gameplans (decklist hash),
+  AI decks (kept forever), the engine H2 DB (image build); printings were
+  one until 2026-09-18 and are seeded now. They don't belong in the build step, but they have no
   eviction, no size bound and no provenance either. Decide whether they
   want the same manifest treatment or an explicit "these are caches" rule.
 - **Curated card-name tables still live in source**: `brackets.py`

@@ -42,7 +42,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_SEAT_M2` | `~/.m2-fullpod-engine/repository` | the Maven repo the engine was built into (`/opt/m2` in the image) |
 | `FULLPOD_JVM_HEAP_SEAT` | `2048m` | heap ceiling of the engine JVM (the number to plan a box around: the heap grows into it under the CPU player's simulations) |
 | `FULLPOD_MAVEN_BIN` | `<repo>/tools/maven/bin` | only needed to build the classpath cache |
-| `FULLPOD_ORACLE_JSONL` | `$FULLPOD_HOME/oracle-cards.jsonl` (dev: `~/workspace/mtg/…`) | Scryfall oracle bulk; read-only input |
+| `FULLPOD_CARDS_BULK` | `$FULLPOD_HOME/default-cards.jsonl` | Scryfall `default_cards` bulk (`make data` downloads it); read-only input, build-time only |
 | `FULLPOD_FLAVOR_NAMES` | `$FULLPOD_HOME/flavor-names.json` | flavor-name aliases (`preprocess.py`); read-only input |
 | `FULLPOD_CARD_DB` | `$FULLPOD_HOME/cards.sqlite3` | card index; the image seeds it read-only |
 | `FULLPOD_XMAGE_CARDS` | `$FULLPOD_HOME/xmage-cards.txt` | engine-implemented card list; seeded likewise |

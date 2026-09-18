@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1.7
+# Full Pod's card data as an image: ghcr.io/narfman0/fullpod-oracle (docs/derived-data.md
+# "The data image"). Scryfall's default_cards bulk plus the two seeds derived
+# from it that don't depend on server code — flavor-name aliases and token art.
+# The app image (Dockerfile) does `FROM …/fullpod-oracle:latest AS oracle`,
+# copies /seed in and bind-mounts /oracle to build the card index, so a deploy
+# never talks to Scryfall: the two CDN requests happen here, on the oracle
+# workflow's schedule (.github/workflows/oracle.yml, weekly + by hand) or from
+# a laptop (`make oracle-push`). A 429 fails this build and nothing else.
+#
+# Only the generator's own modules come in (all stdlib — no venv), so this
+# image is built by the code at HEAD but keyed on nothing else in the tree.
+# Tags: `latest` (what deploys consume) and the build date (pin or roll back).
+FROM docker.io/library/python:3.12-slim-bookworm
+ARG BUILT_FROM=
+LABEL org.opencontainers.image.source=https://github.com/narfman0/fullpod \
+      org.opencontainers.image.description="Full Pod card data: Scryfall default_cards + derived seeds" \
+      fullpod.built_from=$BUILT_FROM
+COPY server/src/fullpod_server/__init__.py server/src/fullpod_server/paths.py \
+     server/src/fullpod_server/scryfall.py server/src/fullpod_server/card_data.py \
+     server/src/fullpod_server/xmage_cards.py server/src/fullpod_server/token_art.py \
+     server/src/fullpod_server/preprocess.py \
+     /gen/fullpod_server/
+ENV PYTHONPATH=/gen FULLPOD_HOME=/tmp/seedhome
+# Built with --no-cache (Makefile, the workflow): the whole point of the image
+# is to be a fresh snapshot each time it is made.
+RUN python -m fullpod_server.preprocess bulk --force --out /oracle/default-cards.jsonl \
+ && python -m fullpod_server.preprocess flavor-names --force --bulk /oracle/default-cards.jsonl \
+      --out /seed/flavor-names.json \
+ && python -m fullpod_server.preprocess token-art --force --bulk /oracle/default-cards.jsonl \
+      --out /seed/token-art.json \
+ && rm -rf /tmp/seedhome \
+ && ls -la /oracle /seed

@@ -147,8 +147,9 @@ mage-bench, Xvfb, a second Python venv — and is gone with it):
    runtime, so the 62 MB `mage-sets.jar` stays out), and the card DB built
    once with `SeatHost --scan-only`. `engine-slim` drops sources, jars,
    tests and the client modules.
-3. `oracle` — the Scryfall bulk in its own stage (no product code in its
-   cache key; `ORACLE_REFRESH` busts it deliberately).
+3. `oracle` — not a stage of ours at all since 2026-09-18 but `FROM
+   ghcr.io/narfman0/fullpod-oracle:latest`, the card data image
+   (`docs/derived-data.md` "The data image").
 4. runtime — `python:3.12-slim` + JRE 25, no X libs: the server venv
    (deps keyed on the lockfile, then our package), `server/data`
    (the bundled precons), the engine tree and `/opt/m2`, the derived data
@@ -167,8 +168,9 @@ Config (all env, one root):
   `usage.py`, `card_data.py`, `xmage_cards.py`, the engine launcher).
   (Per-store `FULLPOD_*_DIR` overrides were later removed — `FULLPOD_HOME`
   is the only root; `docs/configuration.md`.)
-- Drop dev-box defaults that leak into prod: `FULLPOD_ORACLE_JSONL` →
-  `~/workspace/mtg/oracle-cards.jsonl` (build-time only in prod),
+- Drop dev-box defaults that leak into prod: `FULLPOD_CARDS_BULK` (was
+  `FULLPOD_ORACLE_JSONL` → `~/workspace/mtg/oracle-cards.jsonl`; build-time
+  only in prod),
   `FULLPOD_IMPORT_DECKS` (optional import dir), `FULLPOD_MAGE_ROOT` →
   the dev box's engine checkout (make it relative to the repo, or
   env), `FULLPOD_MAVEN_BIN`.
@@ -238,11 +240,11 @@ deploy only redoes what actually moved. Fastest-changing input goes last:
 | `server/src/**` | server venv (project only), prewarm, the engine-card list and the card index |
 | `server/uv.lock` | + the dependency install |
 | `engine/mage.pin` | + the Maven build and the engine tree |
-| `ORACLE_REFRESH` | every Scryfall fetch: the bulk download and the two API-derived seeds (flavor names, token art), then the card index below them (an axis of its own, not a superset of the rows above) |
+| `ghcr.io/narfman0/fullpod-oracle:latest` moved (the oracle workflow published; weekly) | the seed copy and the card index (an axis of its own, not a superset of the rows above) |
 
 The bug this replaced: `COPY --from=web /w/dist` sat *above* the prewarm and
 `preprocess` steps, so a one-line TypeScript change re-imported the 30k-card
-H2 database, re-downloaded ~200 MB of Scryfall oracle bulk, rebuilt the
+H2 database, re-downloaded ~200 MB of Scryfall bulk, rebuilt the
 SQLite index, and pushed all of those fat layers to Fly's registry again —
 that is what made a warm-cache remote build ≈ 7 min. The client bundle is now
 the last thing copied in, and nothing above it reads it.
@@ -251,26 +253,23 @@ Three rules that keep it that way:
 
 - **The client bundle is copied last.** Anything added after it must be
   metadata only (`ENV`, `EXPOSE`, `HEALTHCHECK`, `CMD`).
-- **Every Scryfall fetch is behind `ORACLE_REFRESH`, in a stage of its own.**
-  The oracle bulk (`oracle`): no product code in its cache key; the card
-  index bind-mounts it, so the bulk never lands in a shipped layer. The two
-  API-derived seeds, flavor names and token art (`scryfall-seeds`,
-  2026-09-18): only the generator's own modules are copied in — they are all
-  stdlib, so the stage runs them without the venv — and the four output files
-  are `COPY --from`'d into the runtime image. Before that, those seeds sat
-  below `COPY server/src`, so nearly every promotion re-walked ~22 pages of
-  `/cards/search` from Fly's shared builder IP, and the day one 429 (no retry
-  in `_fetch_json`) killed two promotions in a row was the day this moved. A
-  code-only deploy now makes no Scryfall call at all. When the stage does
-  run, `token_art.fetch_json` (the one fetcher both seeds use) paces
-  requests 100 ms apart and waits out a 429 (Retry-After, else a growing
-  pause, five tries) — the first local build of this stage hit a 429 on the
-  ~18-page token walk the same day. Scryfall republishes
-  daily and nothing invalidates either stage on its own — pull fresher data
-  with `--build-arg ORACLE_REFRESH=<anything new>` (`deploy.sh
-  --refresh-cards`), or bump the default at the top of the Dockerfile. Known
-  limit: on that rare refresh the API walk still has no retry; a 429 fails
-  the build and `gh run rerun --failed` is the remedy.
+- **Nothing in the Dockerfile talks to Scryfall.** Card data arrives as an
+  image: `FROM ghcr.io/narfman0/fullpod-oracle:latest AS oracle` — the
+  `default_cards` bulk plus the two code-independent seeds (flavor names,
+  token art), built by `Dockerfile.oracle` on the oracle workflow's weekly
+  schedule (`docs/derived-data.md` "The data image"). The runtime stage
+  `COPY --from=oracle /seed/`s the seeds and bind-mounts `/oracle` to build
+  the card index, so the bulk never lands in a shipped layer. BuildKit
+  (Depot — what a promotion actually builds on; `deploy-dev.yml` runs
+  `fly deploy`, whose builder defaults to Depot's persistent per-org cache)
+  re-resolves `latest` on every build, so a new snapshot is picked up by the
+  next promotion and busts only those two layers. History, for why: until
+  2026-09-18 the bulk was downloaded in a stage keyed on an `ORACLE_REFRESH`
+  build arg and the two seeds walked ~22 pages of `/cards/search` below
+  `COPY server/src` — on nearly every promotion, from a shared builder IP,
+  with no retry — and two promotions in a row died on a 429 the day this
+  changed. A deploy can no longer fail on Scryfall; a data build can, and
+  that fails the oracle workflow alone.
 - **Dependencies install before our own source.** `uv sync
   --no-install-project` is keyed on `uv.lock` alone; the second `uv sync`
   after `COPY server/src` installs only `fullpod-server`. Both use a
@@ -401,5 +400,6 @@ signal is "don't trust this box", not a rollback. `setup-flyctl` is pinned
 (`@1.6`), the last moving action in the repo.
 
 Still open from the drift list: a monthly cache-busting build (`fly deploy
---build-only --no-cache` on a cron) and a scheduled `--refresh-cards`
-deploy; the oracle bulk's age is on `/api/status` now (§8).
+--build-only --no-cache` on a cron). Card data refreshes on its own schedule
+now (the oracle workflow, weekly — `docs/derived-data.md`), and its age is on
+`/api/status` and the Admin Health heading (§8).

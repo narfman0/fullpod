@@ -50,7 +50,7 @@ class CardSearch(TypedDict):
 
 
 class Printing(TypedDict):
-    """One printing as `printings._compact` shapes Scryfall's card."""
+    """One printing as the card index stores it (`card_data._printing_dict`)."""
 
     set: str
     collector_number: str

@@ -105,7 +105,7 @@ def _cards():
 def index(tmp_path):
     oracle = tmp_path / "oracle.jsonl"
     oracle.write_text("\n".join(json.dumps(c) for c in _cards()) + "\n")
-    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", oracle_jsonl=oracle)
+    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", bulk=oracle)
     idx.build()
     return idx
 
@@ -296,7 +296,7 @@ def test_game_changer_lands_count_against_the_budget(index, tmp_path):
     ]
     oracle = tmp_path / "o2.jsonl"
     oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
-    idx = CardIndex(db_path=tmp_path / "c2.sqlite3", oracle_jsonl=oracle)
+    idx = CardIndex(db_path=tmp_path / "c2.sqlite3", bulk=oracle)
     idx.build()
     cmd = idx.get("Meren of Clan Nel Toth")
     nonland, lands = candidate_pool(idx, {"B", "G"}, 3)
@@ -346,7 +346,7 @@ def test_tutor_cap_enforced_for_low_brackets(index, tmp_path):
     )
     oracle = tmp_path / "o3.jsonl"
     oracle.write_text("\n".join(_json.dumps(c) for c in cards) + "\n")
-    idx = CardIndex(db_path=tmp_path / "c3.sqlite3", oracle_jsonl=oracle)
+    idx = CardIndex(db_path=tmp_path / "c3.sqlite3", bulk=oracle)
     idx.build()
     cmd = idx.get("Meren of Clan Nel Toth")
     nonland, lands = candidate_pool(idx, {"B", "G"}, 2)

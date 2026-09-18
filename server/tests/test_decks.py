@@ -98,7 +98,7 @@ def index(tmp_path):
             }
         )
     )
-    idx = CardIndex(db_path=tmp_path / "c.sqlite3", oracle_jsonl=oracle, flavor_names=flavor)
+    idx = CardIndex(db_path=tmp_path / "c.sqlite3", bulk=oracle, flavor_names=flavor)
     idx.build()
     return idx
 

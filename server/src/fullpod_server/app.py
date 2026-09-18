@@ -30,7 +30,6 @@ from fullpod_server.ops import ops_loop
 from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
 from fullpod_server.preprocess import provenance
-from fullpod_server.printings import PrintingsCache
 from fullpod_server.review import import_legacy_reviews
 from fullpod_server.routes import (
     admin,
@@ -126,7 +125,6 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         ai_decks=AIDeckStore(),
         precons=PreconStore(),
         changelog=ChangelogStore(),
-        printings=PrintingsCache(),
         token_art=TokenArtIndex(),
         users=UserStore(),
         allowlist=Allowlist(),
