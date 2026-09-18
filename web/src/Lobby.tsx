@@ -10,6 +10,17 @@ import type { AIDeckSummary, DeckSummary, Features, GameSummary, Me, OwnerAlert,
 
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
+/** A public game's replay, openable by anyone — no account needed
+ *  (docs/share-replays.md "Share links", `#share/<id>` in App.tsx). */
+async function copyShareLink(gameId: string) {
+  const url = `${location.origin}/#share/${gameId}`;
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    window.prompt("Share this link:", url);
+  }
+}
+
 type Tab = "play" | "decks" | "ai" | "history" | "people";
 const TABS: { id: Tab; label: string }[] = [
   { id: "play", label: "Play" },
@@ -600,6 +611,9 @@ function GameList({ games, onReplay, onRejoin, onResume, onDelete, onHide, showS
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
               {onResume && paused && g.resume?.resumable && <button className="primary" title={g.resume.why} onClick={() => void onResume(g.game_id)}>Resume</button>}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id, pov)}>Replay</button>}
+              {!g.live && g.turns > 0 && g.visibility !== "private" && (
+                <button className="link" title="Copy a link that opens this replay for anyone, no account needed" onClick={() => void copyShareLink(g.game_id)}>Copy link</button>
+              )}
               {onHide && !g.live && g.hidden !== undefined && (
                 <button className="link" title={g.hidden ? "Show this game in your public history again" : "Leave this game out of your public history"} onClick={() => void onHide(g.game_id, !g.hidden)}>
                   {g.hidden ? "Unhide" : "Hide"}

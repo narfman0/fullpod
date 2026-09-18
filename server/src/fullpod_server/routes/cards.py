@@ -1,5 +1,7 @@
-"""Card lookups, printings, precons and the usage summary — read-only,
-signed-in (the middleware) but not per-user."""
+"""Card lookups, printings, precons and the usage summary — read-only and not
+per-user. Signed-in (the middleware), except the exact-name lookup
+(`/cards/by-name/`), which a signed-out shared replay also needs for images
+and oracle text (`app.py` PUBLIC_API, `routes/share.py`)."""
 
 from __future__ import annotations
 

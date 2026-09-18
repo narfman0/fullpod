@@ -30,7 +30,7 @@ from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
 from fullpod_server.preprocess import provenance
 from fullpod_server.printings import PrintingsCache
-from fullpod_server.routes import admin, auth, cards, decks, game_socket, games, people, reports, system, tables
+from fullpod_server.routes import admin, auth, cards, decks, game_socket, games, people, reports, share, system, tables
 from fullpod_server.seat_engine import engine_pin
 from fullpod_server.services import Services
 from fullpod_server.social import FollowStore
@@ -59,7 +59,11 @@ DISCONNECT_GRACE_S = float(os.environ.get("FULLPOD_DISCONNECT_GRACE_S", "90"))
 IDLE_SEAT_S = float(os.environ.get("FULLPOD_IDLE_SEAT_S", "300"))
 
 # Everything under /api/ needs a session or a token, except these.
-PUBLIC_API = ("/api/auth/", "/api/status", "/healthz")
+# `/api/share/` is a public game's replay, no account required
+# (docs/share-replays.md "Share links"); `/api/cards/by-name/` is the exact-name
+# lookup that same replay needs for card images and oracle text — card data
+# carries no user info and is free to read (AGENTS.md legal bright lines).
+PUBLIC_API = ("/api/auth/", "/api/status", "/healthz", "/api/share/", "/api/cards/by-name/")
 
 
 def _init_sentry() -> None:
@@ -189,7 +193,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             return JSONResponse({"detail": "sign in required"}, status_code=401)
         return await call_next(request)
 
-    for r in (system, auth, admin, reports, cards, decks, games, game_socket, tables, people):
+    for r in (system, auth, admin, reports, cards, decks, games, game_socket, tables, people, share):
         app.include_router(r.router)
 
     if WEB_DIST.exists():

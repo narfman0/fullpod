@@ -192,6 +192,18 @@ export async function getBoardAt(gameId: string, seq: number): Promise<{ seq: nu
   return get(`/api/games/${gameId}/board?at=${seq}`);
 }
 
+/** The same two reads, no account required — a public game's share link
+ *  (docs/share-replays.md "Share links"). 404s exactly like the authenticated route
+ *  does for a private game. */
+export async function getSharedGameEvents(gameId: string, opts: { boards?: boolean } = {}): Promise<GameEvent[]> {
+  const q = opts.boards === false ? "?boards=0" : "";
+  return (await get<{ events: GameEvent[] }>(`/api/share/games/${gameId}/events${q}`)).events;
+}
+
+export async function getSharedBoardAt(gameId: string, seq: number): Promise<{ seq: number; seat: string | null; board: BoardPlayer[] }> {
+  return get(`/api/share/games/${gameId}/board?at=${seq}`);
+}
+
 export async function deleteHistory(gameId: string): Promise<void> {
   await del(`/api/games/${gameId}/history`);
 }

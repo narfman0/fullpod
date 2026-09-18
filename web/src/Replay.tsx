@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getBoardAt, getCardByName, getGameEvents } from "./api";
+import { getBoardAt, getCardByName, getGameEvents, getSharedBoardAt, getSharedGameEvents } from "./api";
 import { type CardLookups, faces, type Focus, NO_MARKS, Table } from "./Board";
 import { CardPeek, usePeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
@@ -13,7 +13,7 @@ import type { BoardCard, BoardPlayer, Card, DecisionOption, GameEvent } from "./
 /** Step through a finished game: the board at each snapshot, decisions as
  * they were asked and answered (every seat), the log in sync. Pure client
  * work over the persisted stream — no engine. */
-export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: string; at?: number; pov?: string; onClose: () => void }) {
+export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose }: { gameId: string; at?: number; pov?: string; share?: boolean; onClose: () => void }) {
   const [events, setEvents] = useState<GameEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cursor, setCursor] = useState(0); // index into `stops`
@@ -27,8 +27,9 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   useEffect(() => {
     // Without boards: a long game is ~100 KB instead of megabytes; each stop's
     // board is one keyframe, fetched as you scrub (docs/replay-notation.md).
-    getGameEvents(gameId, { boards: false }).then(setEvents).catch((e) => setError(String(e)));
-  }, [gameId]);
+    // `share`: a public game's link, no account (docs/share-replays.md "Share links").
+    (share ? getSharedGameEvents : getGameEvents)(gameId, { boards: false }).then(setEvents).catch((e) => setError(String(e)));
+  }, [gameId, share]);
   // Keyframes by seq. The current stop's is fetched on demand and the next
   // one prefetched; a stop whose board hasn't arrived keeps showing the last.
   const [keyframes, setKeyframes] = useState<Map<number, BoardPlayer[]>>(new Map());
@@ -37,12 +38,12 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
     (seq: number | undefined) => {
       if (seq === undefined || keyframes.has(seq) || inflight.current.has(seq)) return;
       inflight.current.add(seq);
-      getBoardAt(gameId, seq)
+      (share ? getSharedBoardAt : getBoardAt)(gameId, seq)
         .then((k) => setKeyframes((m) => new Map(m).set(seq, k.board)))
         .catch(() => {})
         .finally(() => inflight.current.delete(seq));
     },
-    [gameId, keyframes],
+    [gameId, share, keyframes],
   );
 
   const labels = useMemo(() => {
@@ -252,15 +253,16 @@ export function Replay({ gameId, at: atSeq, pov: povInit, onClose }: { gameId: s
   };
   const result = events?.find((e) => e.type === "game.finished")?.data.result as string | undefined;
 
-  if (error) return <main className="lobby"><p className="gen-error">{error}</p><button onClick={onClose}>← Lobby</button></main>;
+  const closeLabel = share ? "✕ Close" : "← Lobby";
+  if (error) return <main className="lobby"><p className="gen-error">{error}</p><button onClick={onClose}>{closeLabel}</button></main>;
   if (!events) return <main className="lobby"><p className="muted">Loading replay…</p></main>;
-  if (!stops.length) return <main className="lobby"><p className="muted">This game has no board snapshots to replay.</p><button onClick={onClose}>← Lobby</button></main>;
+  if (!stops.length) return <main className="lobby"><p className="muted">This game has no board snapshots to replay.</p><button onClick={onClose}>{closeLabel}</button></main>;
 
   return (
     <div className="replay game-motion" ref={rootRef} data-motion={motionOn ? "on" : "off"} data-tap={tap} style={{ "--base-scale": cardScale, "--hand-scale": handScale, "--board-scale": boardScale, "--ring-scale": ringScale } as React.CSSProperties}>
       <header className="topbar">
         <span className="brand">Replay</span>
-        <button className="link" onClick={onClose}>← Lobby</button>
+        <button className="link" onClick={onClose}>{closeLabel}</button>
         <span className="muted">{result ?? "unfinished"}</span>
       </header>
       <div className="replay-controls">

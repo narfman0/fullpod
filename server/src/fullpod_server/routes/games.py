@@ -54,7 +54,9 @@ def person(ident: Identity) -> str:
     return ident.user_id
 
 
-def my_seat(game, ident: Identity) -> str | None:
+def my_seat(game, ident: Identity | None) -> str | None:
+    if ident is None:
+        return None
     people = game.seat_people()
     me = person(ident)
     for seat, who in people.items():
@@ -65,41 +67,53 @@ def my_seat(game, ident: Identity) -> str | None:
     return None
 
 
-def may_touch(game, ident: Identity) -> bool:
+def may_touch(game, ident: Identity | None) -> bool:
     """Act on a live game (pause, leave, answer, skip): the owner, whoever
-    created it, and everyone seated. Watching is not touching."""
+    created it, and everyone seated. Watching is not touching. `None` is
+    signed out — never touches anything."""
+    if ident is None:
+        return False
     return ident.is_owner or game.owner in (None, ident.user_id) or my_seat(game, ident) is not None
 
 
-def may_see(game, ident: Identity) -> bool:
+def may_see(game, ident: Identity | None) -> bool:
     """Read a live game (info, events, the socket as a spectator): the
     participants, the spectators its table's code admitted, and — when the
-    game is public — anyone signed in (docs/multiplayer-pods.md)."""
-    return may_touch(game, ident) or ident.user_id in game.spectators or game.visibility == "public"
+    game is public — anyone at all, signed in or not (docs/multiplayer-pods.md,
+    docs/share-replays.md "Share links": a public game's replay is a link,
+    not an account requirement)."""
+    if game.visibility == "public":
+        return True
+    return may_touch(game, ident) or (ident is not None and ident.user_id in game.spectators)
 
 
-def is_host(game, ident: Identity) -> bool:
+def is_host(game, ident: Identity | None) -> bool:
     """The table's host (seat "You") or the owner: who may skip a seat, and
     who decides whether the game is public or private."""
+    if ident is None:
+        return False
     return ident.is_owner or game.owner == ident.user_id or my_seat(game, ident) == "You"
 
 
-def history_visible(svc: Services, game_id: str, ident: Identity) -> dict:
+def history_visible(svc: Services, game_id: str, ident: Identity | None) -> dict:
     """A recorded game is visible to the owner, whoever created it, everyone
     who sat at it (a table's guests need their paused game), and — when it
-    is public — anyone signed in. A private game a stranger asks for is
-    404, not 403: the id is not theirs to confirm."""
+    is public — anyone at all, signed in or not. A private game a stranger
+    (or a signed-out viewer) asks for is 404, not 403: the id is not theirs
+    to confirm."""
     s = summarize_game(svc.data_dir / game_id)
     if s is None:
         raise HTTPException(404, "unknown game")
-    if not ident.is_owner and not is_participant(s, ident.user_id) and s.get("visibility") != "public":
+    if s.get("visibility") == "public":
+        return s
+    if ident is None or (not ident.is_owner and not is_participant(s, ident.user_id)):
         raise HTTPException(404, "unknown game")
     return s
 
 
-def record_host(summary: dict, ident: Identity) -> bool:
+def record_host(summary: dict, ident: Identity | None) -> bool:
     """`is_host` for a game that is on disk only."""
-    return ident.is_owner or (summary.get("owner") or OWNER_ID) == ident.user_id
+    return ident is not None and (ident.is_owner or (summary.get("owner") or OWNER_ID) == ident.user_id)
 
 
 def load_events(svc: Services, game_id: str, since: int = 0) -> list[dict]:
@@ -179,7 +193,7 @@ def strip_boards(events: list[dict]) -> list[dict]:
     return out
 
 
-async def _events_for(svc: Services, game_id: str, ident: Identity, since: int = 0) -> list[dict]:
+async def _events_for(svc: Services, game_id: str, ident: Identity | None, since: int = 0) -> list[dict]:
     """A game's events, live from memory or from disk, with the visibility rule."""
     game = svc.registry.get(game_id)
     if game is not None:
@@ -190,18 +204,20 @@ async def _events_for(svc: Services, game_id: str, ident: Identity, since: int =
     return await asyncio.to_thread(load_events, svc, game_id, max(0, since))
 
 
+async def game_events_data(game_id: str, ident: Identity | None, svc: Services, since: int, boards: int) -> dict:
+    events = await _events_for(svc, game_id, ident, since)
+    return {"events": strip_boards(events) if not boards else events}
+
+
 @router.get("/api/games/{game_id}/events")
 async def game_events(game_id: str, ident: Ident, svc: Svc, since: int = 0, boards: int = 1) -> S.GameEvents:
     """The event stream of a game (for replays): live from memory, else from
     disk. `?since=<seq>` returns only events from that seq on (cheap resume);
     `?boards=0` leaves the board payloads out (fetch one with /board?at=)."""
-    events = await _events_for(svc, game_id, ident, since)
-    return {"events": strip_boards(events) if not boards else events}
+    return await game_events_data(game_id, ident, svc, since, boards)
 
 
-@router.get("/api/games/{game_id}/board")
-async def game_board(game_id: str, at: int, ident: Ident, svc: Svc) -> S.BoardAt:
-    """One keyframe: the board.state event with seq `at` (from a `board_ref`)."""
+async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Services) -> dict:
     for e in await _events_for(svc, game_id, ident, at):
         if e.get("seq") == at and e.get("type") == "board.state":
             return {"seq": at, "seat": e.get("seat"), "board": (e.get("data") or {}).get("board")}
@@ -210,8 +226,13 @@ async def game_board(game_id: str, at: int, ident: Ident, svc: Svc) -> S.BoardAt
     raise HTTPException(404, "no board at that seq")
 
 
-@router.get("/api/games/{game_id}")
-async def game_info(game_id: str, ident: Ident, svc: Svc) -> S.GameInfo:
+@router.get("/api/games/{game_id}/board")
+async def game_board(game_id: str, at: int, ident: Ident, svc: Svc) -> S.BoardAt:
+    """One keyframe: the board.state event with seq `at` (from a `board_ref`)."""
+    return await game_board_data(game_id, at, ident, svc)
+
+
+async def game_info_data(game_id: str, ident: Identity | None, svc: Services) -> dict:
     """What a client needs before (or instead of) reading the stream: seats
     and labels, which seat is mine, status, turn, last seq, who it waits on."""
     game = svc.registry.get(game_id)
@@ -259,8 +280,8 @@ async def game_info(game_id: str, ident: Ident, svc: Svc) -> S.GameInfo:
     created = next((e["data"] for e in events if e["type"] == "game.created"), {})
     people = created.get("seat_people") or {}
     humans = created.get("human_seats") or ["You"]
-    mine = next((seat for seat, who in people.items() if who == ident.user_id), None)
-    if mine is None and not people and (s.get("owner") or OWNER_ID) == ident.user_id:
+    mine = next((seat for seat, who in people.items() if ident is not None and who == ident.user_id), None)
+    if mine is None and not people and ident is not None and (s.get("owner") or OWNER_ID) == ident.user_id:
         mine = "You"
     return {
         "game_id": game_id,
@@ -279,6 +300,11 @@ async def game_info(game_id: str, ident: Ident, svc: Svc) -> S.GameInfo:
         "result": s.get("result"),
         "winner": s.get("winner"),
     }
+
+
+@router.get("/api/games/{game_id}")
+async def game_info(game_id: str, ident: Ident, svc: Svc) -> S.GameInfo:
+    return await game_info_data(game_id, ident, svc)
 
 
 @router.post("/api/games/{game_id}/visibility")
