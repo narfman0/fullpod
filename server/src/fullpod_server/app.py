@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from fullpod_server import oplog
+from fullpod_server import llm, oplog
 from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore, owner_email
 from fullpod_server.card_data import CardIndex
 from fullpod_server.changelog import ChangelogStore
@@ -169,6 +169,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        llm.provider()  # two provider keys is a misconfiguration: refuse to boot rather than pick one
         # Build the card index and import the user's decks (both cheap/idempotent).
         await asyncio.to_thread(svc.cards.build)
         await asyncio.to_thread(_import_legacy, svc)

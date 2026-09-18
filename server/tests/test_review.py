@@ -177,10 +177,36 @@ def test_review_game_calls_the_review_tier_and_caches(tmp_path):
     assert doc["summary"].startswith("You lost")
     assert doc["turns"][0]["seq"] == 12 and doc["turns"][1]["seq"] is None  # an unknown seq is dropped, the entry kept
     assert doc["patterns"] == ["You never attacked with open mana."]  # blanks dropped
-    assert (tmp_path / "review-You.json").exists()
+    assert (tmp_path / "review-You.fake-review.json").exists()
     again = review.review_game(tmp_path, ev, "You", provider=fake)
     assert again["cached"] is True and len(fake.calls) == 1
-    assert review.cached_review(tmp_path, "P2") is None
+    assert review.cached_review(tmp_path, "P2", "fake-review") is None
+
+
+def test_review_cache_is_per_model(tmp_path):
+    """Switching the provider reviews the game again beside the first review,
+    never over it — that pair is the bake-off (docs/game-review.md)."""
+    ev = _events({"You": "alice"})
+    first = FakeProvider([REVIEW])
+    review.review_game(tmp_path, ev, "You", provider=first)
+    other = FakeProvider([REVIEW])
+    other.defaults = {**other.defaults, "review": "deepseek/deepseek-v4-flash"}
+    doc = review.review_game(tmp_path, ev, "You", provider=other)
+    assert doc["cached"] is False and len(other.calls) == 1
+    assert sorted(p.name for p in tmp_path.glob("review-*.json")) == [
+        "review-You.deepseek-deepseek-v4-flash.json",
+        "review-You.fake-review.json",
+    ]
+    assert review.review_game(tmp_path, ev, "You", provider=first)["cached"] is True
+    assert review.review_game(tmp_path, ev, "You", provider=other)["cached"] is True
+    assert len(first.calls) == len(other.calls) == 1
+
+
+def test_review_written_before_the_model_key_still_counts(tmp_path):
+    legacy = {"version": review.REVIEW_VERSION, "model": "claude-sonnet-5", "seat": "You", "summary": "old"}
+    (tmp_path / "review-You.json").write_text(json.dumps(legacy))
+    assert review.cached_review(tmp_path, "You", "claude-sonnet-5")["summary"] == "old"
+    assert review.cached_review(tmp_path, "You", "deepseek/deepseek-v4-flash") is None
 
 
 @pytest.fixture

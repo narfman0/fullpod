@@ -20,22 +20,20 @@ def no_keys(monkeypatch, tmp_path):
     monkeypatch.setattr(llm, "repo_root", lambda: tmp_path)  # no dev .env
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    monkeypatch.delenv("FULLPOD_LLM_PROVIDER", raising=False)
 
 
-def test_selection_is_any_key_anthropic_first(no_keys, monkeypatch):
+def test_selection_is_the_one_key(no_keys, monkeypatch):
     assert llm.providers() == [] and llm.provider() is None and not llm.enabled()
     with pytest.raises(AssertionError, match="no LLM provider"):
         llm.require()
     monkeypatch.setenv("OPENROUTER_API_KEY", "or")
     assert llm.provider().name == "openrouter" and llm.enabled()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "an")
-    assert [p.name for p in llm.providers()] == ["anthropic", "openrouter"]
+    assert {p.name for p in llm.providers()} == {"anthropic", "openrouter"}
+    with pytest.raises(llm.ProviderConflict, match="ANTHROPIC_API_KEY and OPENROUTER_API_KEY"):
+        llm.provider()  # two keys: a misconfiguration, never a preference
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")  # "" forces one off
     assert llm.provider().name == "anthropic"
-    monkeypatch.setenv("FULLPOD_LLM_PROVIDER", "openrouter")
-    assert llm.provider().name == "openrouter"
-    monkeypatch.setenv("FULLPOD_LLM_PROVIDER", "gemini")  # named but not configured: off, not a silent fallback
-    assert llm.provider() is None
 
 
 def test_tiers_and_overrides(no_keys, monkeypatch):
@@ -44,10 +42,11 @@ def test_tiers_and_overrides(no_keys, monkeypatch):
     assert llm.model_for("gameplan") == "claude-sonnet-5" and llm.model_for("draft") == "claude-opus-5"
     monkeypatch.setenv("FULLPOD_GAMEPLAN_MODEL", "claude-opus-5")
     assert llm.model_for("gameplan") == "claude-opus-5"
-    monkeypatch.setenv("FULLPOD_LLM_PROVIDER", "openrouter")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     monkeypatch.setenv("OPENROUTER_API_KEY", "or")
     assert llm.model_for("gameplan") == "claude-opus-5"  # the override applies to whichever provider is active
     assert llm.model_for("pilot") == "anthropic/claude-haiku-4.5"
+    assert llm.model_for("review") == "deepseek/deepseek-v4-flash"  # each provider bakes in its review model
     with pytest.raises(AssertionError):
         llm.provider().model("judge")
 

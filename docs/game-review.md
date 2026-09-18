@@ -61,18 +61,25 @@ the earlier turns (the end of a game is where it was decided).
 
 ## The call, the cache, the cost
 
-- Tier `review` — its own tier in `llm/` (`docs/llm-providers.md`),
-  Sonnet by default on both providers, `FULLPOD_REVIEW_MODEL` to
-  override. One-time, cached: the model-policy exception
-  (`AGENTS.md`), like gameplans. A Haiku critique is the kind of
-  feedback nobody acts on; a pilot-tier fallback is not offered.
+- Tier `review` — its own tier in `llm/` (`docs/llm-providers.md`).
+  One-time, cached: the model-policy exception (`AGENTS.md`), like
+  gameplans. The model is baked into each provider's defaults and is
+  mid-bake-off (below): Anthropic `claude-haiku-4-5`, OpenRouter
+  `deepseek/deepseek-v4-flash`; Sonnet was the first measured.
+  `FULLPOD_REVIEW_MODEL` overrides, as for every tier, but the
+  experiment does not use it — the switch is which provider key is set.
 - Forced tool call (`review_game`), so the sections are fields; `seq`s
   the record doesn't have are kept as entries with `seq: null` (no "Show
   me"), blank patterns dropped.
-- Cached under the game dir as `review-<seat>.json` with model, seconds,
-  usd, transcript size; scoped by `REVIEW_VERSION` (bump when the prompt
-  or shape changes — a stale review is regenerated only when someone
-  asks again, never unasked). `GET` reads the cache only.
+- Cached under the game dir as `review-<seat>.<model>.json` (the model
+  id with `/` and `:` as `-`) with model, seconds, usd, transcript size;
+  scoped by `REVIEW_VERSION` (bump when the prompt or shape changes — a
+  stale review is regenerated only when someone asks again, never
+  unasked). The key includes the model so that switching the provider
+  reviews the game again *beside* the first review, never over it;
+  `GET` and `POST` look for the file of the model this server would
+  review with. A `review-<seat>.json` from before the model key counts
+  when its `model` matches. `GET` reads the cache only.
 - Ledger `kind: review`, with `game_id`, `seat` and the account that
   asked; `GET /api/usage` `by_kind` picks it up.
 - Measured (2026-09-18, the 33-turn game above, `claude-sonnet-5`):
@@ -83,6 +90,38 @@ the earlier turns (the end of a game is where it was decided).
   a game at the transcript cap is ~40 s, under Fly's 60 s proxy
   timeout — the first game that isn't makes this the first job-shaped
   feature (a pending document and a poll).
+
+### Tier and cost: the bake-off
+
+Owner (2026-09-18): "compare Haiku and DeepSeek Flash, quality and
+cost." The review is the most expensive call in the product, and the
+one where a cheap model's weakness — inventing a card, a line, a rule —
+would be visible to a player. List prices (OpenRouter, 2026-09-18, per
+MTok in/out): `deepseek/deepseek-v4-flash` $0.05/$0.10,
+`anthropic/claude-haiku-4.5` $1/$5, `anthropic/claude-sonnet-5` $2/$10;
+the 27 k-token review above is ≈ $0.003 / $0.04 / $0.125.
+
+The procedure is the provider switch and nothing else, because each
+provider bakes its review model in and the cache is keyed by model:
+
+    ANTHROPIC_API_KEY set, OPENROUTER_API_KEY unset → open three finished games, Review
+    swap the keys (fly secrets set / unset restarts the box)  → the same three games, Review
+
+Both files stay under each game dir; read the pairs blind (a scratch
+script that prints them in shuffled order with the key last — a
+throwaway, not a tool) and score each: something to act on (the test
+`todo/game-review.md` set), and anything invented that the log doesn't
+support. Sonnet's review of the game above is the reference bar
+(`review-<seat>.json`, the pre-key file).
+
+| model | $/review | acted-on | invented | notes |
+|---|---|---|---|---|
+| `claude-sonnet-5` | $0.125 | yes (1 of 1) | none seen | the reference: 4 turns, 3 patterns, read like a coach |
+| `claude-haiku-4-5` | — | — | — | not yet run |
+| `deepseek/deepseek-v4-flash` | — | — | — | not yet run |
+
+The result sets the `review` defaults; until it is in, the defaults are
+the two candidates, and a Sonnet review is `FULLPOD_REVIEW_MODEL`.
 
 ## Routes (`routes/review.py`)
 

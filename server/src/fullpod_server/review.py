@@ -5,7 +5,9 @@ from the record — the log lines, the reviewed seat's questions and answers
 — never the boards themselves. The rubric is fixed: a summary always,
 turn-by-turn entries only where a choice changed the game, patterns across
 the game, deck notes only when the deck was the problem. Cached under the
-game dir as `review-<seat>.json`, scoped by REVIEW_VERSION.
+game dir as `review-<seat>.<model>.json`, scoped by REVIEW_VERSION — keyed
+by model so switching the provider reviews again beside the first, never
+over it (the bake-off in docs/game-review.md reads the pair).
 """
 
 from __future__ import annotations
@@ -101,8 +103,13 @@ use the rules text as the log shows it, and if you aren't sure what a card does,
 Prefer fewer, correct entries over many speculative ones."""
 
 
-def review_path(game_dir: Path, seat: str) -> Path:
-    return game_dir / f"review-{seat}.json"
+def model_slug(model: str) -> str:
+    """A model id as a file-name part: `deepseek/deepseek-v4-flash` → `deepseek-deepseek-v4-flash`."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", model).strip("-")
+
+
+def review_path(game_dir: Path, seat: str, model: str) -> Path:
+    return game_dir / f"review-{seat}.{model_slug(model)}.json"
 
 
 def _trim(text: str, n: int) -> str:
@@ -223,16 +230,20 @@ def gameplan_for(events: list[dict], seat: str) -> str | None:
     return None
 
 
-def cached_review(game_dir: Path, seat: str) -> dict | None:
-    """The review on disk for this seat, if it is this version's."""
-    path = review_path(game_dir, seat)
-    if not path.exists():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except ValueError:
-        return None
-    return {**data, "cached": True} if data.get("version") == REVIEW_VERSION else None
+def cached_review(game_dir: Path, seat: str, model: str) -> dict | None:
+    """The review on disk for this seat by this model, if it is this version's.
+    A review from before the cache was keyed by model (`review-<seat>.json`)
+    counts when it was written by this model."""
+    for path in (review_path(game_dir, seat, model), game_dir / f"review-{seat}.json"):
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if data.get("version") == REVIEW_VERSION and (path.name.count(".") > 1 or data.get("model") == model):
+            return {**data, "cached": True}
+    return None
 
 
 def _turns_from(data: dict, events: list[dict]) -> list[dict]:
@@ -268,13 +279,15 @@ def review_game(
     user: str | None = None,
     force: bool = False,
 ) -> dict:
-    """The cached review for `seat`, or a fresh one: one `review`-tier call,
-    recorded in the ledger as `kind: review` against the game and the
-    account that asked. Returns the review document (`cached` says which)."""
-    path = review_path(game_dir, seat)
-    if not force and (data := cached_review(game_dir, seat)) is not None:
-        return data
+    """The cached review for `seat` by the provider's review model, or a fresh
+    one: one `review`-tier call, recorded in the ledger as `kind: review`
+    against the game and the account that asked. Returns the review document
+    (`cached` says which)."""
     p = provider or llm.require()
+    model = p.model("review")
+    path = review_path(game_dir, seat, model)
+    if not force and (data := cached_review(game_dir, seat, model)) is not None:
+        return data
     transcript = transcript_for(events, seat, gameplan)
     t0 = time.monotonic()
     completion = p.complete("review", SYSTEM_PROMPT, transcript, tool=TOOL, max_tokens=3000, timeout=240)
