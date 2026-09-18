@@ -235,10 +235,10 @@ deploy only redoes what actually moved. Fastest-changing input goes last:
 | input that changed | what rebuilds |
 |---|---|
 | `web/**` (most deploys) | the `web` stage + one small `COPY` |
-| `server/src/**` | server venv (project only), prewarm, the three seeds |
+| `server/src/**` | server venv (project only), prewarm, the engine-card list and the card index |
 | `server/uv.lock` | + the dependency install |
 | `engine/mage.pin` | + the Maven build and the engine tree |
-| `ORACLE_REFRESH` | the bulk download, then the card index below it (an axis of its own, not a superset of the rows above) |
+| `ORACLE_REFRESH` | every Scryfall fetch: the bulk download and the two API-derived seeds (flavor names, token art), then the card index below them (an axis of its own, not a superset of the rows above) |
 
 The bug this replaced: `COPY --from=web /w/dist` sat *above* the prewarm and
 `preprocess` steps, so a one-line TypeScript change re-imported the 30k-card
@@ -251,12 +251,22 @@ Three rules that keep it that way:
 
 - **The client bundle is copied last.** Anything added after it must be
   metadata only (`ENV`, `EXPOSE`, `HEALTHCHECK`, `CMD`).
-- **The oracle bulk has its own stage** (`oracle`), so no product code is in
-  its cache key. The card index bind-mounts it, so the bulk never lands in a
-  shipped layer. Scryfall republishes daily and nothing invalidates the stage
-  on its own — pull a fresher one with
-  `--build-arg ORACLE_REFRESH=<anything new>`, or bump the default in the
-  Dockerfile.
+- **Every Scryfall fetch is behind `ORACLE_REFRESH`, in a stage of its own.**
+  The oracle bulk (`oracle`): no product code in its cache key; the card
+  index bind-mounts it, so the bulk never lands in a shipped layer. The two
+  API-derived seeds, flavor names and token art (`scryfall-seeds`,
+  2026-09-18): only the generator's own modules are copied in — they are all
+  stdlib, so the stage runs them without the venv — and the four output files
+  are `COPY --from`'d into the runtime image. Before that, those seeds sat
+  below `COPY server/src`, so nearly every promotion re-walked ~22 pages of
+  `/cards/search` from Fly's shared builder IP, and the day one 429 (no retry
+  in `_fetch_json`) killed two promotions in a row was the day this moved. A
+  code-only deploy now makes no Scryfall call at all. Scryfall republishes
+  daily and nothing invalidates either stage on its own — pull fresher data
+  with `--build-arg ORACLE_REFRESH=<anything new>` (`deploy.sh
+  --refresh-cards`), or bump the default at the top of the Dockerfile. Known
+  limit: on that rare refresh the API walk still has no retry; a 429 fails
+  the build and `gh run rerun --failed` is the remedy.
 - **Dependencies install before our own source.** `uv sync
   --no-install-project` is keyed on `uv.lock` alone; the second `uv sync`
   after `COPY server/src` installs only `fullpod-server`. Both use a
