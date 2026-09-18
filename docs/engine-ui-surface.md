@@ -83,7 +83,7 @@ object). What both have is the rules **hints**
 |---|---|---|
 | `name`, `life`, `libraryCount`, `handCount`, `isActive`, `manaPool`, `counters` (poison, energy, experience) | all on the player entry | same |
 | `battlefield`, `graveyard`, `exile` | same, sorted by name (graveyard order is lost — `board-ui.md`) | same |
-| `commandList` (`CommanderView`, `EmblemView`, `DungeonView`, `PlaneView`) | `commanders` only, from the game (cast count, tax, damage dealt) | dropped: emblems, dungeons, planes — `todo/command-zone-emblems-and-dungeons.md` |
+| `commandList` (`CommanderView`, `EmblemView`, `DungeonView`, `PlaneView`) | `commanders` from the game (cast count, tax, damage dealt); `command_zone` for emblems, dungeons and planes (`pin/2026-09-18m`, `board-ui.md` "Emblems and dungeons") | same |
 | `topCard` (library top revealed: Courser of Kruphix) | `top_card` on the player (`pin/2026-09-18l`) | same |
 | `attachments` (auras and curses on the *player*) | `attached_to_player` on the curse (`pin/2026-09-18k`) | same |
 | `monarch`, `initiative`, `designationNames` (city's blessing) | `monarch`, `initiative`, `designations` on the player (`pin/2026-09-18i`) | same (`board-ui.md` "The seat tile's table state") |
@@ -145,8 +145,12 @@ what they saw, and all three closed the same day: convoke and delve
 could not be paid (`pin/2026-09-18g`); a multi-target prompt's "Done"
 read as "Cancel" and never showed what was already picked
 (`pin/2026-09-18f`); and a cast with an instant in hand cost a second
-tap that XMage's own client doesn't ask for (`pin/2026-09-18e`). The rest is board information the engine
-already computes and the seat leaves on the floor — hints, marked damage,
-monarch, emblems, the revealed top card — each its own small `Views`
-change plus a client badge. The Survival question itself
-(`unlit-card-reasons`) is the one item with no engine data behind it.
+tap that XMage's own client doesn't ask for (`pin/2026-09-18e`). The
+board information the engine computed and the seat left on the floor —
+hints, marked damage, monarch, emblems, the revealed top card — landed
+the same day as pins `h` through `m`, each a `Views` change plus a
+client badge. What is left is the prompt-shaped work
+(`prompts-name-their-source`, `choice-prompts-carry-cards-and-search`,
+`remembered-answers`, `undo-asks-the-table`) and the Survival question
+itself (`unlit-card-reasons`), the one item with no engine data behind
+it.
