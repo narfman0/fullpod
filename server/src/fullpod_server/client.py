@@ -506,10 +506,33 @@ def done_note(sha: str, what: str, base_url: str) -> str:
     return DONE_NOTE.format(sha=sha, what=what.rstrip("."), host=host)
 
 
-def deployed(status: dict, external_ref: str) -> bool:
-    """Is the fix the report points at (`reports done --sha`) on this box?"""
+def deployed(status: dict, external_ref: str, repo: str | os.PathLike[str] | None = None) -> bool:
+    """Is the fix the report points at (`reports done --sha`) on this box? The
+    box reports the promotion's HEAD (the changelog commit), so the fix is
+    almost always an *ancestor* of it, which only git can say: ask the
+    checkout this runs from (the cwd), fetching once when it has not seen
+    the box's commit. The prefix match alone covers a box running the fix
+    commit itself."""
     sha = str((status.get("version") or {}).get("sha") or "")
-    return bool(external_ref) and sha.startswith(external_ref)
+    if not external_ref or not sha:
+        return False
+    return sha.startswith(external_ref) or _is_ancestor(external_ref, sha, repo)
+
+
+def _is_ancestor(ref: str, sha: str, repo: str | os.PathLike[str] | None) -> bool:
+    import subprocess
+
+    def git(*args: str) -> int:
+        try:
+            return subprocess.run(["git", "-C", str(repo or "."), *args], capture_output=True).returncode
+        except OSError:  # no git here
+            return 2
+
+    rc = git("merge-base", "--is-ancestor", ref, sha)
+    if rc not in (0, 1):  # neither yes nor no: a commit is unknown here — fetch once and ask again
+        git("fetch", "-q", "origin")
+        rc = git("merge-base", "--is-ancestor", ref, sha)
+    return rc == 0
 
 
 def report_row(r: dict) -> str:
