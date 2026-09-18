@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CardMarks, NO_MARKS } from "../Board";
 import { keywordsIn } from "../keywords";
-import type { BoardCard, BoardPlayer, Card, DecisionKind, DecisionOption, DecisionRequest } from "../types";
+import type { BoardCard, BoardPlayer, Card, DecisionKind, DecisionOption, DecisionRequest, StackItem } from "../types";
 import { parseCost, parseProduced, type Tally, tally } from "./manaPay";
 
 // Kinds where the board itself is the control; everything else is buttons.
@@ -38,6 +38,14 @@ export interface DecisionControls {
   /** Answer this and every trigger-order prompt that follows it with the
    *  engine's own first-listed option, same as the CPU/LLM pilots do. */
   autoOrder: () => void;
+  /** True on a priority window with more than one thing on the stack — worth
+   *  offering "Pass all" instead of one pass per item. */
+  canPassAll: boolean;
+  /** True while "Pass all" is still passing through the stack it saw when pressed. */
+  passingAll: boolean;
+  /** Pass this priority window and every one after it, as long as the stack
+   *  keeps shrinking and nothing new joins it. */
+  passAll: () => void;
   /** Names the pending prompt may mention as plain text: NamedText links exactly these. */
   knownNames: Set<string>;
   /** Option -> the live permanent to open (granted abilities, counters), if it is on the board. */
@@ -231,6 +239,41 @@ export function useDecision({
     if (isTriggerOrder(pending)) setAutoOrdering(true);
   }, [pending, isTriggerOrder]);
 
+  // "Pass all": clear a stack of several items (usually triggers) without a
+  // pass per item. should_auto_pass (server) never fires with a non-empty
+  // stack by design — this is the player saying so explicitly, so it must
+  // stop the moment anything not already on the stack when pressed shows up
+  // (someone responded), not just when the stack runs out.
+  const stackKey = (item: string | StackItem): string => (typeof item === "string" ? item : item.id ?? `${item.source_card ?? item.name}:${item.ability_text ?? ""}`);
+  const isPriorityWithStack = useCallback((p: DecisionRequest | null) => !!p && p.kind === "priority" && !!p.stack && p.stack.length > 0, []);
+  const canPassAll = isPriorityWithStack(pending) && (pending?.stack?.length ?? 0) > 1;
+  const [passingAll, setPassingAll] = useState(false);
+  const passAllKnown = useRef<Set<string> | null>(null);
+  const passAllAnsweredId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!passingAll) return;
+    const known = passAllKnown.current;
+    if (!known || !isPriorityWithStack(pending)) {
+      setPassingAll(false);
+      passAllKnown.current = null;
+      return;
+    }
+    const p = pending as DecisionRequest;
+    if ((p.stack ?? []).some((item) => !known.has(stackKey(item)))) {
+      setPassingAll(false);
+      passAllKnown.current = null;
+      return;
+    }
+    if (passAllAnsweredId.current === p.request_id) return;
+    passAllAnsweredId.current = p.request_id;
+    answer("no");
+  }, [passingAll, pending, isPriorityWithStack, answer]);
+  const passAll = useCallback(() => {
+    if (!isPriorityWithStack(pending)) return;
+    passAllKnown.current = new Set((pending!.stack ?? []).map(stackKey));
+    setPassingAll(true);
+  }, [pending, isPriorityWithStack]);
+
   const manaCost = useMemo(() => parseCost(pending?.cost), [pending?.cost]);
   const manaTally = useMemo(
     () =>
@@ -362,6 +405,9 @@ export function useDecision({
     canAutoOrder,
     autoOrdering,
     autoOrder,
+    canPassAll,
+    passingAll,
+    passAll,
     knownNames,
     cardForOption,
     answer,
