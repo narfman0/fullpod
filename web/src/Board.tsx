@@ -79,6 +79,7 @@ export function BoardCardView({
   marks,
   handlers,
   lookups,
+  lifted,
 }: {
   card: BoardCard;
   /** The controller's name; `card.owner` overrides it for a stolen permanent. */
@@ -88,6 +89,9 @@ export function BoardCardView({
   marks: CardMarks;
   handlers: Handlers;
   lookups?: CardLookups;
+  /** Held clear of an overlapping fan (the hand only): the card rises and
+   *  paints over its neighbours so it can be read whole. */
+  lifted?: boolean;
 }) {
   const id = card.id ?? "";
   const actionable = marks.actionable.has(id);
@@ -105,6 +109,7 @@ export function BoardCardView({
     marks.highlight.has(id) ? "highlight" : "",
     card.summoning_sick ? "sick" : "",
     card.phased_out ? "phased" : "",
+    lifted ? "lifted" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -474,8 +479,10 @@ function Battlefield({
 }
 
 /** Which closed zone a player is looking at. */
-export type ZoneKey = "graveyard" | "exile";
-const ZONE_TITLE: Record<ZoneKey, string> = { graveyard: "Graveyard", exile: "Exile" };
+/** A zone the full-size `ZoneViewer` can open. The hand is one of them — not
+ *  a pile beside a board, but the dock's label (see `HandDock`). */
+export type ZoneKey = "graveyard" | "exile" | "hand";
+const ZONE_TITLE: Record<ZoneKey, string> = { graveyard: "Graveyard", exile: "Exile", hand: "Hand" };
 
 /**
  * One closed zone as a compact pile: a count you can read at a glance and tap
@@ -574,7 +581,7 @@ function ZoneViewer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  const cards = (zone === "graveyard" ? p.graveyard : p.exile) ?? [];
+  const cards = (zone === "graveyard" ? p.graveyard : zone === "exile" ? p.exile : p.hand) ?? [];
   // Answering a decision from in here closes the viewer; holding to read a
   // card does not (the sheet stacks on top and you come back to the list).
   const zoneHandlers: Handlers = {
@@ -593,7 +600,7 @@ function ZoneViewer({
           <span className="sheet-name">
             {p.is_you ? "Your" : `${p.name}'s`} {ZONE_TITLE[zone].toLowerCase()}
           </span>
-          <span className="sheet-cost">{cards.length} cards · sorted by name</span>
+          <span className="sheet-cost">{cards.length} cards{zone === "hand" ? "" : " · sorted by name"}</span>
         </div>
         <div className="zone-sheet-body">
           <CardRow cards={cards} owner={p.name} images={images} size="small" marks={marks} handlers={zoneHandlers} lookups={lookups} />
@@ -1245,7 +1252,8 @@ export function Table({
   );
 }
 
-/** Your hand: always docked at the bottom, horizontally scrollable. */
+/** Your hand: always docked at the bottom, fanned so every card fits
+ *  (`docs/board-ui.md` "A big hand fans"). */
 export function HandDock({
   you,
   images,
@@ -1260,18 +1268,140 @@ export function HandDock({
   lookups?: CardLookups;
 }) {
   const hand = you?.hand ?? [];
+  const row = useRef<HTMLDivElement>(null);
+  // The card held clear of an overlapping fan by a touch scrub or the arrow
+  // keys (a mouse has :hover for this, in CSS). A position in the fan, not a
+  // card id: it drops the moment the hand changes under it.
+  const [lifted, setLifted] = useState<number | null>(null);
+  // …also as a ref, because the pointer handlers below read it between
+  // renders (two taps inside one frame must not both see the old lift).
+  const liftedNow = useRef<number | null>(null);
+  const lift = (i: number | null) => {
+    liftedNow.current = i;
+    setLifted(i);
+  };
+  const [open, setOpen] = useState(false);
+  const handKey = hand.map((c, i) => c.id ?? `${c.name}-${i}`).join(",");
+  useEffect(() => lift(null), [handKey]);
+
+  // Where the fan's cards are right now, read off the rendered row: whether
+  // it overlaps at all, and which card a finger is on, both come from the
+  // DOM, so the gap formula in `board.css` stays the only thing that decides
+  // the layout.
+  const fanRects = () => Array.from(row.current?.children ?? []).map((el) => el.getBoundingClientRect());
+  const cardAt = (x: number, rects: DOMRect[], raised: number | null) => {
+    // The lifted card paints over its neighbours, so its whole face is its
+    // target; everywhere else the card under a point is the last one that
+    // starts at or before it.
+    if (raised !== null && rects[raised] && x >= rects[raised].left && x <= rects[raised].right) return raised;
+    let at = 0;
+    rects.forEach((r, i) => {
+      if (x >= r.left) at = i;
+    });
+    return at;
+  };
+
+  // Touch has no hover and a phone never peeks, so on an overlapped fan the
+  // lift is a gesture of its own: touch the strip and slide, and whichever
+  // card is under the finger rises. `useLongPress` gives up on both tap and
+  // hold past 10 px of movement, so a scrub answers nothing and reads
+  // nothing. A tap (a zero-length scrub) on a covered card lifts it; only a
+  // tap on the already-lifted card acts, so nothing is cast blind.
+  const scrubbing = useRef(false);
+  const scrubRects = useRef<DOMRect[]>([]);
+  const tapActs = useRef(true);
+  const onPointerDown = (e: React.PointerEvent) => {
+    tapActs.current = true;
+    if (e.pointerType === "mouse") return;
+    const rects = fanRects();
+    if (rects.length < 2 || rects[1].left >= rects[0].right) return; // it fits: tap acts, hold reads, exactly as before
+    scrubRects.current = rects;
+    scrubbing.current = true;
+    const at = cardAt(e.clientX, rects, liftedNow.current);
+    tapActs.current = at === liftedNow.current;
+    lift(at);
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (scrubbing.current) lift(cardAt(e.clientX, scrubRects.current, null));
+  };
+  const endScrub = () => {
+    scrubbing.current = false;
+  };
+
+  // The arrows peek at seats everywhere else on the table ("Keyboard"); with
+  // the dock focused they move the lift along the fan and the window
+  // listener must not also see them (`stopPropagation`: React delegates at
+  // the root, below the window). Space, Esc and 1–9 still belong to the
+  // decision.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!hand.length) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const step = e.key === "ArrowRight" ? 1 : -1;
+      const i = liftedNow.current;
+      lift(i === null ? (step > 0 ? 0 : hand.length - 1) : Math.min(hand.length - 1, Math.max(0, i + step)));
+    } else if (e.key === "Enter" && liftedNow.current !== null) {
+      const card = hand[liftedNow.current];
+      const id = card?.id ?? "";
+      if (marks.actionable.has(id) || marks.mana.has(id)) handlers.onTap(card);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  // A covered card can be read (hold / right-click) but not answered with:
+  // only the lifted one's tap reaches the decision.
+  const handHandlers: Handlers = {
+    onTap: (c) => {
+      if (tapActs.current) handlers.onTap(c);
+    },
+    onHold: handlers.onHold,
+    peek: handlers.peek,
+  };
+
   return (
-    <div className="hand-dock" data-zone={you ? `hand:${you.name}` : undefined}>
-      <div className="zone-label">Your hand · {hand.length}</div>
+    <div
+      className="hand-dock"
+      data-zone={you ? `hand:${you.name}` : undefined}
+      onPointerDown={(e) => {
+        if (!row.current?.contains(e.target as Node)) lift(null); // a tap anywhere else in the dock drops the lift
+      }}
+    >
+      <button type="button" className="zone-label hand-label" onClick={() => setOpen(true)} disabled={!hand.length} title="Open your hand at full size">
+        Your hand · {hand.length} <span aria-hidden="true">⤢</span>
+      </button>
       {hand.length ? (
-        <div className="hand-row">
+        <div
+          className="hand-row"
+          ref={row}
+          tabIndex={0}
+          role="group"
+          aria-label={`Your hand, ${hand.length} cards`}
+          style={{ "--n": hand.length, "--gaps": Math.max(1, hand.length - 1) } as CSSProperties}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endScrub}
+          onPointerCancel={endScrub}
+          onPointerLeave={endScrub}
+          onKeyDown={onKeyDown}
+        >
           {hand.map((c, i) => (
-            <BoardCardView key={c.id ?? `${c.name}-${i}`} card={c} owner={you?.name} images={images} size="small" marks={marks} handlers={handlers} lookups={lookups} />
+            <BoardCardView
+              key={c.id ?? `${c.name}-${i}`}
+              card={c}
+              owner={you?.name}
+              images={images}
+              size="small"
+              marks={marks}
+              handlers={handHandlers}
+              lookups={lookups}
+              lifted={i === lifted}
+            />
           ))}
         </div>
       ) : (
         <div className="zone-empty">—</div>
       )}
+      {open && you && <ZoneViewer p={you} zone="hand" images={images} marks={marks} handlers={handlers} lookups={lookups} onClose={() => setOpen(false)} />}
     </div>
   );
 }
