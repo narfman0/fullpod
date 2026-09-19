@@ -88,6 +88,15 @@ class RoleIn(Body):
     role: str = ""
 
 
+class CreditGrant(Body):
+    """Put credit into (or take it out of) one account (docs/credits.md).
+    `usd` may be negative — that is the correction, and it says so."""
+
+    usd: float = 0.0
+    reason: str = "grant"
+    note: str = ""
+
+
 # ---- reports (docs/app-health.md) ----
 
 

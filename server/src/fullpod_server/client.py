@@ -233,6 +233,18 @@ class FullPod:
     async def note_report(self, report_id: str, text: str) -> dict:
         return await self._json("POST", f"/api/reports/{report_id}/notes", json={"text": text})
 
+    # credits (the balance; docs/credits.md)
+    async def credit_accounts(self) -> list[dict]:
+        return (await self._json("GET", "/api/admin/credits"))["accounts"]
+
+    async def credit_account(self, user_id: str) -> dict:
+        return await self._json("GET", f"/api/admin/credits/{user_id}")
+
+    async def grant_credit(self, user_id: str, usd: float, reason: str, note: str = "") -> dict:
+        return await self._json(
+            "POST", f"/api/admin/credits/{user_id}", json={"usd": usd, "reason": reason, "note": note}
+        )
+
     # tables (pods)
     async def host_table(self, name: str = "Host", seats: int = 2, visibility: str | None = None) -> dict:
         body: dict = {"name": name, "seats": seats}
@@ -591,6 +603,52 @@ async def reports_cmd(fp: FullPod, args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- credits: the balance as a CLI (docs/credits.md "Granting") ----
+
+CREDIT_REASONS = ("grant", "purchase", "refund", "adjust")
+GRANT_NOTE = "{user}: {reason} {sign}${usd:.2f} — balance ${balance:.2f}"
+
+
+def account_row(a: dict) -> str:
+    """One account, one line: id, name, plan, balance, charged this month."""
+    return (
+        f"{a['user_id']:14s} {(a['name'] or '-')[:18]:18s} {a['plan']:5s} "
+        f"${a['balance_usd']:8.2f}  ${a['month_charged_usd']:7.2f}/mo"
+    )
+
+
+def entry_row(e: dict) -> str:
+    """One ledger row: when, what for, how much, against what, by whom."""
+    when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(e["ts"]))
+    return f"{when}  {e['reason']:8s} {e['delta_usd']:+9.4f}  {e.get('ref') or '-':24s} {e.get('by') or '-'}"
+
+
+def grant_note(account: dict, reason: str, usd: float) -> str:
+    return GRANT_NOTE.format(
+        user=account["user_id"],
+        reason=reason,
+        sign="+" if usd > 0 else "-",
+        usd=abs(usd),
+        balance=account["balance_usd"],
+    )
+
+
+async def credits_cmd(fp: FullPod, args: argparse.Namespace) -> int:
+    if args.verb == "list":
+        for a in await fp.credit_accounts():
+            print(json.dumps(a, separators=(",", ":")) if args.json else account_row(a))
+        return 0
+    if args.verb == "show":
+        view = await fp.credit_account(args.user)
+        print(account_row(view["account"]))
+        for e in view["entries"][: args.limit]:
+            print("  " + entry_row(e))
+        return 0
+    view = await fp.grant_credit(args.user, args.usd, args.reason, args.note)
+    print(grant_note(view["account"], args.reason, args.usd))
+    return 0
+
+
 @contextlib.asynccontextmanager
 async def spawned_server(port: int | None = None):
     """A server subprocess on a free port for the length of the block (the
@@ -702,6 +760,18 @@ def main(argv: list[str] | None = None) -> int:
     rn = rps.add_parser("note", help="a free note when the templates don't fit")
     rn.add_argument("id")
     rn.add_argument("text")
+    cr = sub.add_parser("credits", help="balances and grants, owner-only (docs/credits.md)")
+    crs = cr.add_subparsers(dest="verb", required=True)
+    cl = crs.add_parser("list", help="every account: user_id  name  plan  balance  charged/mo")
+    cl.add_argument("--json", action="store_true", help="one JSON record per line instead")
+    cs = crs.add_parser("show", help="one account's balance and its ledger, newest first")
+    cs.add_argument("user")
+    cs.add_argument("--limit", type=int, default=20, help="ledger rows to print")
+    cg = crs.add_parser("grant", help="put credit into an account (a negative amount takes it back)")
+    cg.add_argument("user")
+    cg.add_argument("usd", type=float)
+    cg.add_argument("--reason", choices=CREDIT_REASONS, default="grant")
+    cg.add_argument("--note", default="", help="what it was for; stored as the row's ref")
     args = p.parse_args(argv)
 
     cookie = args.cookie
@@ -769,6 +839,8 @@ def main(argv: list[str] | None = None) -> int:
         async with FullPod(args.base, cookie=cookie, email=email, token=token) as fp:
             if args.cmd == "reports":
                 return await reports_cmd(fp, args)
+            if args.cmd == "credits":
+                return await credits_cmd(fp, args)
             if args.cmd == "events":
                 for e in await fp.events(args.game, args.since):
                     print(json.dumps(e, separators=(",", ":")))
