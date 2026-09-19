@@ -1,0 +1,33 @@
+{
+ "name": "zone-plays",
+ "format": "duel",
+ "seed": 1,
+ "seats": [
+  {
+   "name": "P1",
+   "deck": "seat1-flashback-adventure.dck"
+  },
+  {
+   "name": "P2",
+   "deck": "seat2-wall.dck"
+  }
+ ],
+ "offer_mana_sources": false,
+ "prefer": [
+  "Think Twice",
+  "Bonecrusher Giant"
+ ],
+ "turns": 12,
+ "policy": "scripted",
+ "ended": "stopped after turn 12",
+ "decisions": 106,
+ "record_decisions": 106,
+ "events": 190,
+ "reached_turn": 13,
+ "casts": 8,
+ "activations": 0,
+ "attacks": 0,
+ "blocks": 0,
+ "recorded_on": "79217a77ed87da9a85a100fd9f86de29cde703dd",
+ "note": "plays from closed zones: Think Twice's flashback from the graveyard, Bonecrusher Giant from exile after Stomp - each a cast from there, lit in its zone (five of eight seeds reach both)"
+}
