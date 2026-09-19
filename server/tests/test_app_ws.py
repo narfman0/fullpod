@@ -373,13 +373,17 @@ def test_concede_tells_the_engine_and_releases_the_pending_question(tmp_path, mo
         client.delete(f"/api/games/{game_id}")
 
 
-def _recv_error(ws, limit: int = 30) -> str:
-    """Receive until the socket refuses something; return the message."""
+def _recv_refusal(ws, limit: int = 30) -> dict:
+    """Receive until the socket refuses something; return the refusal."""
     for _ in range(limit):
         msg = json.loads(ws.receive_text())
         if msg["type"] == "error":
-            return str(msg["message"])
+            return msg
     raise AssertionError("no error came back")
+
+
+def _recv_error(ws, limit: int = 30) -> str:
+    return str(_recv_refusal(ws, limit)["message"])
 
 
 def _chat_events(app, game_id: str) -> list:
@@ -446,7 +450,10 @@ def test_chat_is_trimmed_bounded_and_rate_limited(tmp_path, monkeypatch):
                 ws.send_text(json.dumps({"type": "chat", "text": f"line {i}"}))
                 assert _recv_until(ws, "chat.message")["data"]["text"] == f"line {i}"
             ws.send_text(json.dumps({"type": "chat", "text": "one too many"}))
-            assert "Slow down" in _recv_error(ws)
+            # The refusal names the message it refuses, so the client can hand
+            # the line back to the composer instead of losing it.
+            refusal = _recv_refusal(ws)
+            assert "Slow down" in refusal["message"] and refusal["kind"] == "chat"
         assert len(_chat_events(app, game_id)) == CHAT_BURST
         client.delete(f"/api/games/{game_id}")
 
@@ -482,7 +489,10 @@ def test_chat_survives_a_since_resume_and_the_events_read(tmp_path, monkeypatch)
             ws.send_text(json.dumps({"type": "chat", "text": "back in a sec"}))
             seq = _recv_until(ws, "chat.message")["seq"]
         with client.websocket_connect(f"/ws/games/{game_id}?since={seq}") as ws:
-            assert json.loads(ws.receive_text())["type"] == "seat"
+            hello = json.loads(ws.receive_text())
+            # The hello says where the record stood, so the client can tell what
+            # was already said from what is said while it watches.
+            assert hello["type"] == "seat" and hello["last_seq"] >= seq
             msg = json.loads(ws.receive_text())
             assert msg["event"]["seq"] == seq and msg["event"]["type"] == "chat.message"
         events = client.get(f"/api/games/{game_id}/events").json()["events"]

@@ -760,9 +760,15 @@ mine marked, and a composer under them that Enter sends. The composer
 shows for a seated human only, with a one-line note that the chat is
 part of the game's record and anyone who can watch can read it; a
 spectator sees the panel without it, and a game whose rules turned chat
-off has no panel at all. Open/closed is `chatOpen` in `settings.ts`
-beside `logOpen` — open where there is room beside the table, a drawer
-on a phone, where the header's icon carries the unread count.
+off has no panel at all. A line the server refuses comes back to the box
+with the reason under it, so a rate limit costs a pause and not the
+sentence. Open/closed is `chatOpen` in `settings.ts` beside `logOpen` —
+open where there is room beside the table, a drawer on a phone, where the
+header's icon carries the unread count. Unread counts what was said while
+the panel was closed and you were watching: the socket's hello says where
+the record stood when you connected (`last_seq`), and that much reads as
+already read, so joining or reloading into a chatty table opens with no
+badge of history.
 
 **Rounds** (2026-09-17, owner: "instead of Tn ... remove that label
 entirely, and put rounds up top"): the action bar's context line used to

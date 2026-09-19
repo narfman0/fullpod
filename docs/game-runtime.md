@@ -101,6 +101,13 @@ entirely (`engine.message`, "The engine's own messages reach the board").
   `CHAT_MAX_CHARS` (500) characters, and a seat may send `CHAT_BURST` (5)
   in `CHAT_WINDOW_S` (10 s). The window is per seat rather than per
   socket (`Game.chat_allowed`), so a second tab is not a second voice.
+- **A refused line is not a lost line.** Each refusal is
+  `{"type": "error", "kind": "chat", "message"}`, and the client puts the
+  text back in the composer with the reason under it (`api.ts`
+  `chatRefused`, `Chat.tsx`) — the rate limit is the one refusal a real
+  player meets, and five short lines in ten seconds is easy, so it must
+  cost nothing but a pause. A send while the socket is reconnecting is
+  refused the same way, by the client itself.
 - **Who may read** is exactly who may read the game (`may_see`): chat is
   public to the room by definition — no hand-stripping applies — so a
   private game's chat reaches the people who can read the game and nobody

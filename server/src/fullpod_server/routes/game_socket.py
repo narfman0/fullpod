@@ -59,8 +59,18 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
     # Tell the client which seat it is (None = spectator); the client keys
     # its hand/decisions off this instead of assuming "You". `idle_seat_s`
     # is when an unanswered seat is "taking a while" and the host may Skip.
+    # `last_seq` is where the record stood as you connected — everything up to
+    # it was already said when you arrived (the chat's unread count leans on it).
     await ws.send_text(
-        json.dumps({"type": "seat", "seat": seat, "human_seats": human_seats, "idle_seat_s": svc.idle_seat_s})
+        json.dumps(
+            {
+                "type": "seat",
+                "seat": seat,
+                "human_seats": human_seats,
+                "idle_seat_s": svc.idle_seat_s,
+                "last_seq": game.stream.last_seq,
+            }
+        )
     )
     if seat is not None:
         game.seat_connected(seat)
@@ -88,7 +98,13 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                 ok = seat is not None and game.router.answer(str(msg["request_id"]), str(msg["choice"]), seat=seat)
                 if not ok:
                     await ws.send_text(
-                        json.dumps({"type": "error", "message": "decision already answered, unknown, or not yours"})
+                        json.dumps(
+                            {
+                                "type": "error",
+                                "kind": kind,
+                                "message": "decision already answered, unknown, or not yours",
+                            }
+                        )
                     )
             elif kind == "ping":
                 await ws.send_text(json.dumps({"type": "pong"}))
@@ -101,7 +117,11 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                 if not ok:
                     await ws.send_text(
                         json.dumps(
-                            {"type": "error", "message": "Undo needs a pending decision (wait for your priority)"}
+                            {
+                                "type": "error",
+                                "kind": kind,
+                                "message": "Undo needs a pending decision (wait for your priority)",
+                            }
                         )
                     )
             elif kind == "take_back":
@@ -111,7 +131,9 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                 ok = bool(pending) and game.router.answer(pending[0], TAKE_BACK, seat=seat)
                 if not ok:
                     await ws.send_text(
-                        json.dumps({"type": "error", "message": "Take back needs a pending priority window"})
+                        json.dumps(
+                            {"type": "error", "kind": kind, "message": "Take back needs a pending priority window"}
+                        )
                     )
             elif kind == "pass_until":
                 # Pass until a chosen window (docs/board-ui.md "Hold Pass"): like
@@ -123,7 +145,7 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                     ok = seat is not None and await game.stop_pass_until(seat)
                     if not ok:
                         await ws.send_text(
-                            json.dumps({"type": "error", "message": "Nothing to stop: no hold is armed"})
+                            json.dumps({"type": "error", "kind": kind, "message": "Nothing to stop: no hold is armed"})
                         )
                     continue
                 until = str(msg.get("until") or "")
@@ -135,7 +157,9 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                 )
                 if not ok:
                     await ws.send_text(
-                        json.dumps({"type": "error", "message": "Pass until… needs a pending priority window"})
+                        json.dumps(
+                            {"type": "error", "kind": kind, "message": "Pass until… needs a pending priority window"}
+                        )
                     )
             elif kind == "chat":
                 # A line of table talk (docs/game-runtime.md "Player chat"):
@@ -156,14 +180,16 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                     why = None
                     await game.stream.append("chat.message", {"text": text, "name": seat_label(game, seat)}, seat=seat)
                 if why is not None:
-                    await ws.send_text(json.dumps({"type": "error", "message": why}))
+                    await ws.send_text(json.dumps({"type": "error", "kind": kind, "message": why}))
             elif kind == "stops":
                 applied = seat is not None and game.set_full_control(bool(msg.get("full_control")), seat=seat)
                 await ws.send_text(
                     json.dumps({"type": "stops", "full_control": bool(msg.get("full_control")), "applied": applied})
                 )
             else:
-                await ws.send_text(json.dumps({"type": "error", "message": f"unknown message type: {kind}"}))
+                await ws.send_text(
+                    json.dumps({"type": "error", "kind": kind, "message": f"unknown message type: {kind}"})
+                )
     except WebSocketDisconnect:
         pass
     finally:

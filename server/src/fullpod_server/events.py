@@ -63,6 +63,13 @@ class EventStream:
     def last_ts(self) -> float | None:
         return self._events[-1].ts if self._events else None
 
+    @property
+    def last_seq(self) -> int:
+        """The newest event's seq, -1 while the stream is empty: where the
+        record stood at a moment (a socket's hello says it, so a client can
+        tell what was already there from what happened while it watched)."""
+        return self._events[-1].seq if self._events else -1
+
     def _log(self, event: Event) -> None:
         """The server log's view of the stream: lifecycle and errors only, with
         the game id, so `fly logs` alone tells a game's story."""

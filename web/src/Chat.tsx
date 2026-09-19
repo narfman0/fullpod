@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { GameEvent } from "./types";
+import type { ChatRefusal, GameEvent } from "./types";
 
 /** How long one message may be — the server's limit (`game_socket.CHAT_MAX_CHARS`). */
 export const CHAT_MAX_CHARS = 500;
@@ -16,6 +16,7 @@ export function ChatPanel({
   seat,
   canSend,
   finished,
+  refused,
   onSend,
   onClose,
   seatLabel,
@@ -24,6 +25,7 @@ export function ChatPanel({
   seat: string | null;
   canSend: boolean;
   finished: boolean;
+  refused: ChatRefusal | null;
   onSend: (text: string) => void;
   onClose: () => void;
   seatLabel: (seat?: string) => string;
@@ -33,6 +35,12 @@ export function ChatPanel({
   useEffect(() => {
     listRef.current?.scrollTo(0, listRef.current.scrollHeight);
   }, [messages]);
+  // A line the server refused (the rate limit, or a socket that dropped under
+  // us) comes back to the box with the reason under it, so nothing a player
+  // typed is lost to a refusal nobody saw. Anything typed since wins.
+  useEffect(() => {
+    if (refused) setDraft((d) => (d.trim() ? d : refused.text));
+  }, [refused]);
 
   const send = () => {
     const text = draft.trim();
@@ -75,6 +83,11 @@ export function ChatPanel({
           <button type="submit" disabled={!draft.trim()}>
             Send
           </button>
+          {refused && (
+            <p className="chat-refused" role="alert">
+              {refused.message}
+            </p>
+          )}
           <p className="chat-note muted">Chat is part of the game's record — anyone who can watch this game can read it.</p>
         </form>
       ) : (
