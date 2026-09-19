@@ -57,7 +57,7 @@ The measured estimates (`ESTIMATE_USD`):
 |---|---|---|
 | `game` | 0.06 | a Haiku 1v1 (`docs/phase0-metrics.md`) |
 | `review` | 0.10 | one after-action report (`docs/game-review.md`) |
-| `strengthen` | 0.30 | reserved for `todo/deck-strengthen.md`, not built |
+| `strengthen` | 0.30 | one strengthen pass over a deck (`docs/deck-strengthen.md`) |
 
 **A running game is never stranded.** Exhausting a balance mid-game does
 not stop it: the reservation is what keeps the overrun small, and the game

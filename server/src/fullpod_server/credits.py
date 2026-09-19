@@ -68,8 +68,9 @@ def overrun_multiple() -> float:
 
 # What one LLM action is expected to cost, measured (docs/cost-and-usage.md):
 # reserved before an open-ended one starts, and quoted to the player before
-# they ask for it. `strengthen` is here for `todo/deck-strengthen.md`, which
-# has not landed — the number is the one that task's file names.
+# they ask for it. A one-call action (a review, a strengthen pass) reserves
+# nothing — its estimate is the affordability test and the quoted price, and
+# the charge lands when the call does.
 ESTIMATE_USD = {"game": 0.06, "review": 0.10, "strengthen": 0.30}
 
 

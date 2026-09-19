@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, DeckSync, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, DeckSync, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -312,6 +312,20 @@ export async function getReview(gameId: string, seat?: string): Promise<Review |
 
 export async function requestReview(gameId: string, seat?: string): Promise<Review> {
   return post(`/api/games/${gameId}/review`, seat ? { seat } : {});
+}
+
+/** The newest strengthen report about this deck as it now stands, or null —
+ *  never generates, never spends (`docs/deck-strengthen.md`). */
+export async function getStrengthen(deckId: string): Promise<Strengthen | null> {
+  const r = await fetch(`/api/decks/${q(deckId)}/strengthen`);
+  if (r.status === 404) return null;
+  return jsonOrThrow(r);
+}
+
+/** Ask for one: the cached report, or one Opus call charged to you. The deck
+ *  is never edited by this — the swaps are advice you apply in the builder. */
+export async function requestStrengthen(deckId: string, goal = "", bracket?: number): Promise<Strengthen> {
+  return post(`/api/decks/${q(deckId)}/strengthen`, { goal, ...(bracket ? { bracket } : {}) });
 }
 
 /** Every review you paid for, newest first — kept with the account whatever happens to the game's logs. */

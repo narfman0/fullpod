@@ -160,3 +160,12 @@ h1 { color: var(--accent); }
 .review-why { color: var(--muted); margin-top: 2px; }
 .review-patterns { margin: 0; padding-left: 20px; line-height: 1.45; }
 .review-patterns li + li { margin-top: 6px; }
+/* Make this deck stronger (docs/deck-strengthen.md): swaps you apply one at a time. */
+.strengthen-goal { width: 100%; margin: 8px 0; }
+.strengthen-swap-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.strengthen-swap-head button { margin-left: auto; }
+.strengthen-out { color: var(--muted); text-decoration: line-through; }
+.strengthen-in { font-weight: 600; }
+.strengthen-card { cursor: help; }
+.strengthen-keep, .strengthen-note { line-height: 1.45; margin: 4px 0 0; }
+

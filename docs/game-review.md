@@ -27,7 +27,7 @@ a player learns what to expect:
    most 4.
 4. **deck_notes** — only when the loss was the deck's fault more than
    the pilot's; otherwise empty. (The hand-off to
-   `todo/deck-strengthen.md`.)
+   `docs/deck-strengthen.md`.)
 
 Actionable is the test for every line; the prompt says so and says a
 well-played game gets a short review that says so. Accuracy rules as the

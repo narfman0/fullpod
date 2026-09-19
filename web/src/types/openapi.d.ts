@@ -633,6 +633,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/decks/{deck_id}/strengthen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Strengthen
+         * @description The newest report about this deck as it now stands — whatever bracket or
+         *     goal it was asked with — or 404. Never generates, never spends; a deck
+         *     edited since its report is a miss, because old advice is worse than none.
+         */
+        get: operations["get_strengthen_api_decks__deck_id__strengthen_get"];
+        put?: never;
+        /**
+         * Post Strengthen
+         * @description The cached report, or one generated now: one `draft`-tier call charged
+         *     to the caller. Advice only — the deck is never edited here; the player
+         *     applies swaps in the builder and saves. `409` while a pass for this deck
+         *     runs, `403` for a free plan, `402` without the credit (docs/credits.md).
+         */
+        post: operations["post_strengthen_api_decks__deck_id__strengthen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/decks/{deck_id}/token-art": {
         parameters: {
             query?: never;
@@ -3841,6 +3870,74 @@ export interface components {
             /** Recent */
             recent: components["schemas"]["GameSummary"][];
         };
+        /**
+         * Strengthen
+         * @description An LLM pass over one of your decks (docs/deck-strengthen.md): advice,
+         *     never a generated deck. Every `in` was validated against the card index,
+         *     the colour identity, the deck and the engine before it got here; what was
+         *     dropped says so in `warnings`.
+         */
+        Strengthen: {
+            /** Assessment */
+            assessment: string;
+            /** Bracket */
+            bracket: number;
+            /** By */
+            by: string | null;
+            /** Cached */
+            cached: boolean;
+            /** Created */
+            created: number;
+            /** Deck Id */
+            deck_id: string;
+            /** Deck Name */
+            deck_name: string;
+            /** Goal */
+            goal: string;
+            /** Keep */
+            keep: string[];
+            /** Key */
+            key: string;
+            /** Model */
+            model: string;
+            /** Seconds */
+            seconds: number;
+            /** Swaps */
+            swaps: components["schemas"]["StrengthenSwap"][];
+            /** Target Bracket */
+            target_bracket: number;
+            /** Usd */
+            usd: number | null;
+            /** Version */
+            version: number;
+            /** Warnings */
+            warnings: string[];
+        };
+        /**
+         * StrengthenRequest
+         * @description `POST /api/decks/{id}/strengthen` (docs/deck-strengthen.md): the bracket
+         *     to keep the deck in (default: the estimator's reading of it — never higher
+         *     unasked) and what the player wants out of the pass, in their own words
+         *     ("more interaction", "faster").
+         */
+        StrengthenRequest: {
+            /** Bracket */
+            bracket?: number | null;
+            /**
+             * Goal
+             * @default
+             */
+            goal?: string;
+        };
+        /** StrengthenSwap */
+        StrengthenSwap: {
+            /** In */
+            in: string;
+            /** Out */
+            out: string;
+            /** Why */
+            why: string;
+        };
         /** TableAI */
         TableAI: {
             /** Cpu */
@@ -5334,6 +5431,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeckSync"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_strengthen_api_decks__deck_id__strengthen_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Strengthen"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_strengthen_api_decks__deck_id__strengthen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StrengthenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Strengthen"];
                 };
             };
             /** @description Validation Error */

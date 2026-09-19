@@ -233,6 +233,9 @@ version so stored estimates recompute.
   you run shows the default art (2026-09-17). Limit: an opponent's deck's
   chosen printings are not shown (the client only reads your deck).
 - **Unsupported cards** are badged "⚠ no engine" in both views.
+- **✦ Strengthen** (your own saved deck) opens an LLM read of the list — an
+  assessment and a few validated swaps you apply one at a time, then save
+  like any other edit. Advice, never a generated deck: `docs/deck-strengthen.md`.
 
 ### Opening a deck read-only
 
