@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, DeckSync, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -48,6 +48,19 @@ export async function parseDeckText(text: string): Promise<ParsedDeck> {
 
 export async function deleteDeck(deckId: string): Promise<void> {
   await fetch(`/api/decks/${deckId}`, { method: "DELETE" });
+}
+
+/** Link a deck to the Moxfield deck it's maintained on (its URL or bare public
+ *  id); an empty `url` unlinks (`docs/decks.md "Moxfield sync"`). */
+export async function linkMoxfield(deckId: string, url: string): Promise<Deck> {
+  return post(`/api/decks/${q(deckId)}/moxfield`, { url });
+}
+
+/** Re-read a linked deck from Moxfield over the same deck_id. Answers with the
+ *  deck and the diff (cards in / out); a Moxfield that won't answer throws and
+ *  the stored list is untouched. */
+export async function syncMoxfield(deckId: string): Promise<DeckSync> {
+  return post(`/api/decks/${q(deckId)}/moxfield/sync`);
 }
 
 /** A token's art by signature (name + power/toughness): the system default
