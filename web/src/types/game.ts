@@ -48,6 +48,8 @@ export interface DecisionRequest {
   defenders?: { id: string; name: string; kind: string; controller?: string }[];
   /** attackers: everything is attacking and the engine re-asks only to confirm — the `no` option is "Done". */
   confirm?: boolean;
+  /** priority: mana was tapped at this window and can be taken back (XMage's UNDO; the socket's `take_back`). */
+  can_take_back?: boolean;
   /** target, a several-targets prompt past its first pick: the ids chosen so
    *  far (marked selected on the board), and the engine's label for the button
    *  that keeps them ("Done") — the `no` option (server: DecisionRenderer.chosenSoFar). */

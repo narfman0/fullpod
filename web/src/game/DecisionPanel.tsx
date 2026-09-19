@@ -143,7 +143,7 @@ function PassUntilMenu({ board, stackItems, onPick, onCancel }: { board: BoardPl
 }
 
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
-export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void }) {
+export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil, onTakeBack }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void; onTakeBack?: () => void }) {
   const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything } = d;
   // A pod's attack (docs/board-ui.md "Attacking at a pod"): with more than one
   // defender each attacker names its target — the selection is sent to a
@@ -258,6 +258,13 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
         {kind === "mana" && (
           <button className="primary" disabled={!manaSelected.length || !manaTally.covered} onClick={payMana}>
             Pay{manaSelected.length ? ` with ${manaSelected.length}` : ""}
+          </button>
+        )}
+        {kind === "priority" && pending.can_take_back && onTakeBack && (
+          // Mana tapped at this window, not yet spent: untap it (XMage's UNDO;
+          // docs/game-runtime.md "Undo"). Gone once you pass, play a land or cast.
+          <button onClick={onTakeBack} title="Untap the mana you tapped at this window">
+            ↶ Take back
           </button>
         )}
         {canAutoOrder && !autoOrdering && <button onClick={autoOrder}>Auto-order</button>}

@@ -123,6 +123,7 @@ async def seat_out(game: XMageGame, h: HumanSeat) -> dict | None:
     return await watch_out(game, h)
 
 
+TAKE_BACK = "__take_back__"
 UNDO_ALLOW = "undo:allow"
 UNDO_DENY = "undo:deny"
 
@@ -225,6 +226,8 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 if c.startswith("__undo__")
                 else "Concede"
                 if c == CONCEDE
+                else "Take back the mana tapped"
+                if c == TAKE_BACK
                 else f"Pass — {PASS_UNTIL_REASON.get(c.removeprefix('__pass_until__:'), 'holding')}"
                 if c.startswith("__pass_until__:")
                 else label_for_choice(c, defenders)
@@ -233,6 +236,19 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
         if choice == CONCEDE:
             # The engine already has the concession (`Game.concede`); this
             # question is moot. Ask again: the next result says how it ended.
+            result = await game.next_decision(h)
+            continue
+        if choice == TAKE_BACK:
+            # XMage's UNDO: untap what this seat tapped at this window
+            # (docs/game-runtime.md "Undo"). The engine renders the same
+            # window again over the restored state; next_decision hands it out.
+            tb = await game.client.call("take_back", {"game_id": game.game_dir.name, "seat": h.user})  # type: ignore[attr-defined]
+            if not tb.get("success"):
+                await game.stream.append(
+                    "engine.message",
+                    {"text": f"Nothing to take back: {tb.get('error') or 'the engine declined'}"},
+                    seat=h.seat,
+                )
             result = await game.next_decision(h)
             continue
         if choice.startswith("__pass_until__:"):

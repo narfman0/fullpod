@@ -52,7 +52,7 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
  *  `useDecision` (the pending decision as board controls), `useBoardMotion`
  *  (animation), `DecisionPanel` (how a decision is answered). */
 export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void>; onConcede?: () => Promise<void> }) {
-  const { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
+  const { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendTakeBack, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -392,7 +392,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       </section>
 
       <div className="action-area">
-        {pending && onBoard && <ActionBar d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} stackItems={stackItems} board={board} onPassUntil={sendPassUntil} />}
+        {pending && onBoard && <ActionBar d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} stackItems={stackItems} board={board} onPassUntil={sendPassUntil} onTakeBack={sendTakeBack} />}
         {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} board={board} />}
         {!pending && !status && !finished && (
           <div className="waiting-bar muted">

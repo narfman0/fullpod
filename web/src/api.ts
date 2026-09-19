@@ -489,7 +489,13 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "pass_until", until }));
   }, []);
 
-  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, mySeat, humanSeats, idleSeatS };
+  /** Take back the mana tapped at this priority window (XMage's UNDO; docs/game-runtime.md "Undo"). */
+  const sendTakeBack = useCallback(() => {
+    const s = socketRef.current;
+    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "take_back" }));
+  }, []);
+
+  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendTakeBack, mySeat, humanSeats, idleSeatS };
 }
 
 // ---- tables (pods) ----

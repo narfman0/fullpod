@@ -163,6 +163,9 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
 - `{"type": "pass_until", "until": "my_turn" | "prev_end_step" | "stack_resolves"}`
   — pass the pending priority window and keep passing until that window
   (`board-ui.md` "Hold Pass"); the same marker mechanism as undo.
+- `{"type": "take_back"}` — untap the mana tapped at the pending priority
+  window (`game-runtime.md` "Undo"; offered when the request carries
+  `can_take_back`); the same marker mechanism, the window is asked again.
 - `{"type": "stops", "full_control": bool}` — ask at every priority
   window (true) or only at the smart stops.
 - `{"type": "ping"}`.
