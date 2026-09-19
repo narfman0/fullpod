@@ -1302,10 +1302,13 @@ afterwards is its own non-question and reaches no log, which is the
 point; the game record, the replay and the resume all agree because the
 engine, not the client, is what stopped asking.
 
-**Forget answers** is in the game header, beside Settings: one tap sends
-`{"type": "forget_answers"}`, the driver sends the engine's three reset
-actions for that seat, and the stream says "Forgot the remembered
-answers" so the log shows where the questions came back.
+**Forget answers** appears in the game header, beside Settings, once
+there is something to forget — read off the stream like everything else
+(an answer logged "(remembered)" with no "Forgot…" after it; the memory
+itself is the engine's). One tap sends `{"type": "forget_answers"}`, the
+driver sends the engine's three reset actions for that seat, and the
+stream says "Forgot the remembered answers" so the log shows where the
+questions came back.
 
 **A pilot keeps its own map** (`pilot.py`): a confirm with a key offers
 the model `always:yes` / `always:no` beside `yes` / `no`, and `routine`

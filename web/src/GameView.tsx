@@ -264,6 +264,18 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // Out of the game (dead or conceded) while the table plays on: no more
   // decisions come; the board keeps up and Leave is the way out.
   const out = useMemo(() => events.some((e) => e.type === "seat.out" && e.seat === seat), [events, seat]);
+  // Something to forget? Read off the stream, like everything else: an answer
+  // logged "(remembered)" with no "Forgot…" after it (docs/board-ui.md
+  // "Remembered answers"). The memory itself is the engine's.
+  const remembering = useMemo(() => {
+    let on = false;
+    for (const e of events) {
+      if (e.seat !== seat) continue;
+      if (e.type === "decision.taken" && String(e.data.label ?? "").includes("(remembered")) on = true;
+      else if (e.type === "engine.message" && String(e.data.text ?? "").startsWith("Forgot the remembered")) on = false;
+    }
+    return on;
+  }, [events, seat]);
   const concede = useCallback(() => {
     if (!onConcede) return;
     const tail = humanSeats.length > 1 ? "the game goes on without you." : "the game ends now.";
@@ -334,10 +346,11 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         >
           {fullControl ? "Full control" : "Smart stops"}
         </button>
-        {!spectator && !finished && !out && (
+        {remembering && !spectator && !finished && !out && (
           // Every "always answer this the same way" this seat gave the engine
           // (docs/board-ui.md "Remembered answers"), dropped in one tap: the
-          // questions come back at the next creature.
+          // questions come back at the next creature. Only here when there is
+          // something to forget.
           <button
             className="link"
             title="Ask me again: forget the answers you told this table to always give"
