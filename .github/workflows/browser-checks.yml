@@ -1,0 +1,151 @@
+# The checks that need a real engine and a real browser — the two things
+# ci.yml deliberately has neither of (it builds no engine, and stays a minute
+# long). Here: the host's Skip watched in Playwright's Firefox
+# (server/tests/e2e/skip_in_browser.py) and `make smoke`, a CPU game to turn 3,
+# both against a server this runner spawns on the engine at engine/mage.pin.
+# That closes the gap `todo/followups-headless-client.md` named: a pin bump
+# used to be proven only once it was promoted (docs/deploy-fly.md §9).
+#
+# Building the engine on a runner is affordable, which is the whole reason
+# this workflow exists rather than a by-hand gate: the fork's own CI does the
+# same Maven build in 2m20s (.github/workflows/seat.yml on narfman0/mage), and
+# `engine/setup-engine.sh` — clone at the pin, `mvn install -pl
+# Mage.Player.Seat -am`, the runtime classpath, the card DB — took 3m59s on
+# the engine-pin run of 2026-09-17. The whole job is ~10 min. So it runs when
+# what it proves can have moved (the engine, the e2e scripts, this file) and
+# once a night — never on every push, where ci.yml's minute is the point.
+#
+# The engine is built by the script a fresh dev box runs, not by steps copied
+# into YAML, for the same reason the promotion has no steps of its own: the
+# build this proves has to be the build a dev box gets. A runner has no SSH
+# key, so it reads the fork over HTTPS (FULLPOD_ENGINE_REMOTE).
+name: Browser checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      # The pin, the setup script — the seat harness itself lives on the fork
+      # and reaches us as a pin bump (docs/engine-fork.md).
+      - "engine/**"
+      - "server/tests/e2e/**"
+      - ".github/workflows/browser-checks.yml"
+  pull_request:
+    paths:
+      - "engine/**"
+      - "server/tests/e2e/**"
+      - ".github/workflows/browser-checks.yml"
+  schedule:
+    - cron: "43 5 * * *"  # 05:43 UTC nightly: nothing else is on the runners then (oracle is Mondays 11:17, cold build the 1st at 04:17)
+  workflow_dispatch:
+
+concurrency:
+  group: browser-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45  # the engine build is ~4 min of it; the rest is the data image and two games
+    env:
+      # The card data lives in the workspace, and every artifact is named
+      # explicitly rather than left to FULLPOD_HOME: both checks spawn a
+      # server with a FULLPOD_HOME of their own (a throwaway user store), and
+      # a relocated home must not mean a card index rebuilt from nothing.
+      # Same set the image ENVs (Dockerfile), same reason.
+      FULLPOD_HOME: ${{ github.workspace }}/.fullpod
+      FULLPOD_CARDS_BULK: ${{ github.workspace }}/.fullpod/default-cards.jsonl
+      FULLPOD_FLAVOR_NAMES: ${{ github.workspace }}/.fullpod/flavor-names.json
+      FULLPOD_TOKEN_ART: ${{ github.workspace }}/.fullpod/token-art.json
+      FULLPOD_CARD_DB: ${{ github.workspace }}/.fullpod/cards.sqlite3
+      FULLPOD_XMAGE_CARDS: ${{ github.workspace }}/.fullpod/xmage-cards.txt
+      # The spawned servers' owner account. Nothing leaves this runner, and no
+      # API key is set: every opponent is XMage's own AI (AGENTS.md, free).
+      FULLPOD_OWNER_EMAIL: ci@fullpod.local
+      # setup-engine.sh clones over SSH so the dev box can push back; a runner
+      # has no key and never pushes (docs/engine-fork.md "Building").
+      FULLPOD_ENGINE_REMOTE: https://github.com/narfman0/mage.git
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"  # the engine compiles with --release 21, like the fork's CI
+          distribution: temurin
+      - uses: astral-sh/setup-uv@v10.1.0  # no moving major tag is published
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The dev group comes with it: Playwright is a server dev dependency.
+      - run: uv sync --frozen --python 3.12
+        working-directory: server
+
+      # Third-party jars only: org/mage is what the build produces (same
+      # cache as engine-pin.yml, and the same reason it is keyed on the pin).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2-fullpod-engine/repository
+            !~/.m2-fullpod-engine/repository/org/mage
+          key: engine-m2-${{ runner.os }}-${{ hashFiles('engine/mage.pin') }}
+          restore-keys: engine-m2-${{ runner.os }}-
+      - name: Build the engine at the pin
+        run: make engine
+
+      # Card data without a Scryfall request. The bulk and the two seeds
+      # derived from it come out of the data image the app image builds from;
+      # `make data` then derives the card index and the engine-card list here
+      # and checks that every implemented card resolves. One derivation per
+      # artifact, and a shared runner IP never meets a 429
+      # (docs/derived-data.md).
+      - name: Card data from the oracle image
+        run: |
+          mkdir -p "$FULLPOD_HOME"
+          docker pull -q ghcr.io/narfman0/fullpod-oracle:latest
+          c=$(docker create ghcr.io/narfman0/fullpod-oracle:latest)
+          docker cp "$c:/oracle/." "$FULLPOD_HOME/"
+          docker cp "$c:/seed/." "$FULLPOD_HOME/"
+          docker rm -f "$c" > /dev/null
+          make data
+
+      # The browser check drives the real client, so it needs the real bundle.
+      - run: npm ci
+        working-directory: web
+      - run: make web
+
+      - name: Playwright's Firefox
+        run: uv run --no-sync playwright install --with-deps firefox
+        working-directory: server
+
+      # Eight assertions across two browser pages: the idle marker and Skip on
+      # the host's page, neither on the friend's, and the skipped decision
+      # answered on the event stream (docs/multiplayer-pods.md).
+      - name: Skip, in a browser
+        run: uv run --no-sync python tests/e2e/skip_in_browser.py "$RUNNER_TEMP/skip-in-browser"
+        working-directory: server
+
+      # What a promotion proves against the box (docs/deploy-fly.md §9), here
+      # against this runner's own server: the engine boots, a game is created,
+      # decisions flow to turn 3. On a pin bump that is now proven before the
+      # promotion rather than after it.
+      - name: A game starts on this engine
+        run: make smoke
+
+      # The screenshots the browser check takes at each step, and the spawned
+      # server's log — what a failure is read from.
+      - name: Screenshots and the server log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: skip-in-browser
+          path: ${{ runner.temp }}/skip-in-browser/
+          if-no-files-found: ignore
+
+      - name: Say what was proved
+        run: |
+          echo "Skip-in-a-browser and \`make smoke\` passed on engine pin $(cut -c1-12 engine/mage.pin), card data of $(jq -r .source_modified "$FULLPOD_HOME/default-cards.meta.json")." >> "$GITHUB_STEP_SUMMARY"

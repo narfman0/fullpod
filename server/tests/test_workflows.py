@@ -1,0 +1,129 @@
+"""What CI is allowed to be (docs/deploy-fly.md §7, §12). Actions can't be run
+from a test, so the workflows are read as data: that they parse at all, that
+`ci.yml` still builds no engine (its minute is the point), and that the
+browser checks only ever name a Make target, an e2e script and a card-data
+env that actually exist. The engine remote the runner needs is proved by
+running `setup-engine.sh` against a throwaway fork, the way test_deploy.py
+runs `deploy.sh` against a fake `fly`."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml  # rides on uvicorn[standard], a direct dependency
+
+REPO = Path(__file__).resolve().parents[2]
+WORKFLOWS = REPO / ".github" / "workflows"
+BROWSER = WORKFLOWS / "browser-checks.yml"
+
+
+def _load(path: Path) -> dict:
+    """YAML's `on:` is the boolean True, which is why every reader of a
+    workflow has this line."""
+    doc = yaml.safe_load(path.read_text())
+    doc["on"] = doc.get("on", doc.get(True))
+    return doc
+
+
+def _runs(job: dict) -> list[str]:
+    return [step["run"] for step in job["steps"] if "run" in step]
+
+
+def _make_targets() -> set[str]:
+    return set(re.findall(r"^([A-Za-z][\w-]*):", (REPO / "Makefile").read_text(), re.M))
+
+
+def test_every_workflow_parses():
+    """A workflow with a syntax error is a push that silently runs nothing."""
+    files = sorted(WORKFLOWS.glob("*.yml"))
+    assert len(files) >= 6
+    for path in files:
+        assert _load(path)["jobs"], path.name
+
+
+def test_ci_builds_no_engine():
+    """ci.yml runs on every push and stays a minute long: the engine is
+    built by the workflows that are triggered by it moving, never here."""
+    for job in _load(WORKFLOWS / "ci.yml")["jobs"].values():
+        for run in _runs(job):
+            assert "make engine" not in run and "setup-engine" not in run
+
+
+def test_browser_checks_never_run_on_every_push():
+    on = _load(BROWSER)["on"]
+    # A path filter on both push and pull_request, so an ordinary commit is free.
+    for event in ("push", "pull_request"):
+        paths = on[event]["paths"]
+        assert "engine/**" in paths and "server/tests/e2e/**" in paths
+    assert on["schedule"] and "workflow_dispatch" in on  # nightly, and by hand
+
+
+def test_browser_checks_only_name_things_that_exist():
+    job = _load(BROWSER)["jobs"]["browser"]
+    targets = _make_targets()
+    ran = set()
+    for run in _runs(job):
+        for target in re.findall(r"\bmake ([a-z][\w-]*)", run):
+            assert target in targets, f"no Makefile target `{target}`"
+            ran.add(target)
+        for script in re.findall(r"(tests/e2e/[\w./-]+\.py)", run):
+            assert (REPO / "server" / script).exists(), script
+    # The engine, the card data, the client bundle, the two checks.
+    assert {"engine", "data", "web", "smoke"} <= ran
+
+
+def test_browser_checks_name_every_card_data_artifact():
+    """Both checks spawn a server with a FULLPOD_HOME of their own, so a
+    card-data path left to the home would be a card index rebuilt from a bulk
+    that isn't there. The image's ENV block names the same set."""
+    env = _load(BROWSER)["jobs"]["browser"]["env"]
+    for var in ("FULLPOD_CARDS_BULK", "FULLPOD_FLAVOR_NAMES", "FULLPOD_CARD_DB", "FULLPOD_XMAGE_CARDS"):
+        assert env[var].startswith("${{ github.workspace }}/")
+    # A runner has no SSH key and never pushes (docs/engine-fork.md).
+    assert env["FULLPOD_ENGINE_REMOTE"].startswith("https://")
+
+
+@pytest.mark.skipif(any(shutil.which(t) is None for t in ("git", "bash", "javac")), reason="needs git, bash and a JDK")
+def test_setup_engine_clones_the_remote_it_is_given(tmp_path):
+    """`make engine` clones over SSH so a dev box can push back; CI sets
+    FULLPOD_ENGINE_REMOTE because a runner has no key. Proved against a
+    throwaway fork so the test needs no network and no Maven."""
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"), "GIT_CONFIG_SYSTEM": "/dev/null"}
+
+    def git(cwd: Path, *args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True, env=env
+        ).stdout.strip()
+
+    fork = tmp_path / "fork"
+    fork.mkdir()
+    git(fork, "init", "-q", "-b", "fullpod")
+    (fork / "pom.xml").write_text("<project/>\n")
+    git(fork, "add", "-A")
+    git(fork, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x")
+    pin = git(fork, "rev-parse", "HEAD")
+
+    root = tmp_path / "checkout"
+    (root / "engine").mkdir(parents=True)
+    shutil.copy(REPO / "engine" / "setup-engine.sh", root / "engine" / "setup-engine.sh")
+    (root / "engine" / "mage.pin").write_text(pin + "\n")
+    # A Maven that is already there, so --no-build downloads nothing.
+    (root / "tools" / "maven" / "bin").mkdir(parents=True)
+    (root / "tools" / "maven" / "bin" / "mvn").write_text("#!/bin/sh\nexit 1\n")
+    (root / "tools" / "maven" / "bin" / "mvn").chmod(0o755)
+
+    subprocess.run(
+        [str(root / "engine" / "setup-engine.sh"), "--no-build"],
+        check=True,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        env={**env, "FULLPOD_ENGINE_REMOTE": str(fork)},
+    )
+    clone = root / "engine" / "mage"
+    assert git(clone, "rev-parse", "HEAD") == pin
+    assert git(clone, "remote", "get-url", "origin") == str(fork)
