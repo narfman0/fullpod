@@ -112,7 +112,10 @@ battlefield. The commander in the command zone is offered as a `cast`
 with `from: "command"`; a double-faced card's face is not a second choice;
 a hand card whose only play is a granted ability (Satoru's ninjutsu on a
 Blightsteel Colossus) is an `activate` with the ability's text, not a
-twelve-mana cast; an {X} announcement's `max` is the most mana the seat
+twelve-mana cast; a card castable from the graveyard or exile is a `cast`
+(or `land`) `from` there, the way it is cast ("Flashback {2}{U}") as
+`ability` in the cost's place and the card flagged `playable` in its zone
+(`pin/2026-09-18s`, `ZonePlayTest`); an {X} announcement's `max` is the most mana the seat
 could make (`mana_available`), not the engine's unbounded value.
 
 Text is flattened for prompts (`Fmt.stripHtml`: tags dropped, `<br>` to

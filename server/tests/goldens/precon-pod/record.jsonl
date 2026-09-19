@@ -5,14 +5,14 @@
 {"seq":4,"type":"game_action","message":"P2's library is shuffled"}
 {"seq":5,"type":"game_action","message":"P3's library is shuffled"}
 {"seq":6,"type":"game_action","message":"P4's library is shuffled"}
-{"seq":7,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p404","name":"Unknown"},{"id":"p402","name":"Unknown"},{"id":"p401","name":"Unknown"},{"id":"p403","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p401"}}
+{"seq":7,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p402","name":"Unknown"},{"id":"p404","name":"Unknown"},{"id":"p401","name":"Unknown"},{"id":"p403","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p401"}}
 {"seq":8,"type":"game_action","message":"P1 chooses that they take the first turn"}
 {"seq":9,"type":"decision","query_type":"ASK","player":"P1","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":10,"type":"decision","query_type":"ASK","player":"P4","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":11,"type":"decision","query_type":"ASK","player":"P3","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":12,"type":"decision","query_type":"ASK","player":"P2","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":13,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p7","name":"Forest"}}
-{"seq":14,"type":"game_action","message":"P1 puts Forest [cf3] from hand onto the Battlefield"}
+{"seq":14,"type":"game_action","message":"P1 puts Forest [b38] from hand onto the Battlefield"}
 {"seq":15,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":16,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":17,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -29,15 +29,15 @@
 {"seq":28,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":29,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":30,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p391","name":"Simic Growth Chamber"}}
-{"seq":31,"type":"game_action","message":"P4 puts Simic Growth Chamber [c59] from hand onto the Battlefield"}
+{"seq":31,"type":"game_action","message":"P4 puts Simic Growth Chamber [9a9] from hand onto the Battlefield"}
 {"seq":32,"type":"turn_change","turn":2,"active_player":"P4"}
 {"seq":33,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P4"}
-{"seq":34,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [c59] - When Simic Growth Chamber [c59] enters, return a land you control to its owner's hand."}
+{"seq":34,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [9a9] - When Simic Growth Chamber [9a9] enters, return a land you control to its owner's hand."}
 {"seq":35,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":36,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":37,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":38,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":39,"type":"game_action","message":"P4 puts Simic Growth Chamber [c59] from battlefield into their hand"}
+{"seq":39,"type":"game_action","message":"P4 puts Simic Growth Chamber [9a9] from battlefield into their hand"}
 {"seq":40,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":41,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":42,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -54,10 +54,10 @@
 {"seq":53,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":54,"type":"game_action","message":"P4 discards down to 7 hand cards"}
 {"seq":55,"type":"phase_change","turn":2,"phase":"END","step":"CLEANUP","active_player":"P4"}
-{"seq":56,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p303","name":"Slipstream Eel"},{"id":"p376","name":"Living Death"},{"id":"p385","name":"Rise from the Grave"},{"id":"p332","name":"Acidic Slime"},{"id":"p340","name":"Brawn"},{"id":"p391","name":"Simic Growth Chamber"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p393","name":"Dimir Signet"}],"required":true},"response":{"type":"uuid","id":"p332","name":"Acidic Slime"}}
-{"seq":57,"type":"game_action","message":"P4 discards Acidic Slime [bb6]"}
+{"seq":56,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p303","name":"Slipstream Eel"},{"id":"p393","name":"Dimir Signet"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p385","name":"Rise from the Grave"},{"id":"p332","name":"Acidic Slime"},{"id":"p340","name":"Brawn"},{"id":"p376","name":"Living Death"},{"id":"p391","name":"Simic Growth Chamber"}],"required":true},"response":{"type":"uuid","id":"p332","name":"Acidic Slime"}}
+{"seq":57,"type":"game_action","message":"P4 discards Acidic Slime [218]"}
 {"seq":58,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p246","name":"Plains"}}
-{"seq":59,"type":"game_action","message":"P3 puts Plains [a5e] from hand onto the Battlefield"}
+{"seq":59,"type":"game_action","message":"P3 puts Plains [b8d] from hand onto the Battlefield"}
 {"seq":60,"type":"turn_change","turn":3,"active_player":"P3"}
 {"seq":61,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P3"}
 {"seq":62,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -75,7 +75,7 @@
 {"seq":74,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":75,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":76,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p119","name":"Forest"}}
-{"seq":77,"type":"game_action","message":"P2 puts Forest [854] from hand onto the Battlefield"}
+{"seq":77,"type":"game_action","message":"P2 puts Forest [a3b] from hand onto the Battlefield"}
 {"seq":78,"type":"turn_change","turn":4,"active_player":"P2"}
 {"seq":79,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":80,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -93,26 +93,26 @@
 {"seq":92,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":93,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":94,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p10","name":"Forest"}}
-{"seq":95,"type":"game_action","message":"P1 puts Forest [838] from hand onto the Battlefield"}
+{"seq":95,"type":"game_action","message":"P1 puts Forest [013] from hand onto the Battlefield"}
 {"seq":96,"type":"turn_change","turn":5,"active_player":"P1"}
 {"seq":97,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":98,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p55","name":"Selesnya Guildmage"}}
-{"seq":99,"type":"game_action","message":"P1 casts Selesnya Guildmage [e70] from hand"}
+{"seq":99,"type":"game_action","message":"P1 casts Selesnya Guildmage [a7f] from hand"}
 {"seq":100,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":101,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":102,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":103,"type":"game_action","message":"P1 puts Selesnya Guildmage [e70] from stack onto the Battlefield"}
+{"seq":103,"type":"game_action","message":"P1 puts Selesnya Guildmage [a7f] from stack onto the Battlefield"}
 {"seq":104,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":105,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":106,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p211","name":"Path to Exile"}}
 {"seq":107,"type":"decision","query_type":"PICK_TARGET","player":"P3","message":"Select a creature","choices":{"targets":[{"id":"p55","name":"Selesnya Guildmage"}],"required":false},"response":{"type":"uuid","id":"p55","name":"Selesnya Guildmage"}}
-{"seq":108,"type":"game_action","message":"P3 casts Path to Exile [b59] targeting Selesnya Guildmage [e70] from hand"}
+{"seq":108,"type":"game_action","message":"P3 casts Path to Exile [2b0] targeting Selesnya Guildmage [a7f] from hand"}
 {"seq":109,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":110,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":111,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":112,"type":"game_action","message":"P3 moves Selesnya Guildmage [e70] from battlefield to the exile zone (source: Path to Exile [b59])"}
+{"seq":112,"type":"game_action","message":"P3 moves Selesnya Guildmage [a7f] from battlefield to the exile zone (source: Path to Exile [2b0])"}
 {"seq":113,"type":"decision","query_type":"ASK","player":"P1","message":"Search your library for a basic land card?","choices":{"question":"Search your library for a basic land card?"},"response":{"type":"boolean","value":false}}
-{"seq":114,"type":"game_action","message":"P3 puts Path to Exile [b59] from stack into their graveyard"}
+{"seq":114,"type":"game_action","message":"P3 puts Path to Exile [2b0] from stack into their graveyard"}
 {"seq":115,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":116,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":117,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -128,15 +128,15 @@
 {"seq":127,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":128,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":129,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p391","name":"Simic Growth Chamber"}}
-{"seq":130,"type":"game_action","message":"P4 puts Simic Growth Chamber [c59] from hand onto the Battlefield"}
+{"seq":130,"type":"game_action","message":"P4 puts Simic Growth Chamber [9a9] from hand onto the Battlefield"}
 {"seq":131,"type":"turn_change","turn":6,"active_player":"P4"}
 {"seq":132,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P4"}
-{"seq":133,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [c59] - When Simic Growth Chamber [c59] enters, return a land you control to its owner's hand."}
+{"seq":133,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [9a9] - When Simic Growth Chamber [9a9] enters, return a land you control to its owner's hand."}
 {"seq":134,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":135,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":136,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":137,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":138,"type":"game_action","message":"P4 puts Simic Growth Chamber [c59] from battlefield into their hand"}
+{"seq":138,"type":"game_action","message":"P4 puts Simic Growth Chamber [9a9] from battlefield into their hand"}
 {"seq":139,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":140,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":141,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -153,18 +153,18 @@
 {"seq":152,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":153,"type":"game_action","message":"P4 discards down to 7 hand cards"}
 {"seq":154,"type":"phase_change","turn":6,"phase":"END","step":"CLEANUP","active_player":"P4"}
-{"seq":155,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p303","name":"Slipstream Eel"},{"id":"p376","name":"Living Death"},{"id":"p385","name":"Rise from the Grave"},{"id":"p340","name":"Brawn"},{"id":"p391","name":"Simic Growth Chamber"},{"id":"p308","name":"Vow of Flight"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p393","name":"Dimir Signet"}],"required":true},"response":{"type":"uuid","id":"p340","name":"Brawn"}}
-{"seq":156,"type":"game_action","message":"P4 discards Brawn [f77]"}
+{"seq":155,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p303","name":"Slipstream Eel"},{"id":"p393","name":"Dimir Signet"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p385","name":"Rise from the Grave"},{"id":"p308","name":"Vow of Flight"},{"id":"p340","name":"Brawn"},{"id":"p376","name":"Living Death"},{"id":"p391","name":"Simic Growth Chamber"}],"required":true},"response":{"type":"uuid","id":"p340","name":"Brawn"}}
+{"seq":156,"type":"game_action","message":"P4 discards Brawn [13f]"}
 {"seq":157,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p209","name":"Swamp"}}
-{"seq":158,"type":"game_action","message":"P3 puts Swamp [fd1] from hand onto the Battlefield"}
+{"seq":158,"type":"game_action","message":"P3 puts Swamp [2fa] from hand onto the Battlefield"}
 {"seq":159,"type":"turn_change","turn":7,"active_player":"P3"}
 {"seq":160,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P3"}
 {"seq":161,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p291","name":"Boros Signet"}}
-{"seq":162,"type":"game_action","message":"P3 casts Boros Signet [ebf] from hand"}
+{"seq":162,"type":"game_action","message":"P3 casts Boros Signet [70d] from hand"}
 {"seq":163,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":164,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":165,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":166,"type":"game_action","message":"P3 puts Boros Signet [ebf] from stack onto the Battlefield"}
+{"seq":166,"type":"game_action","message":"P3 puts Boros Signet [70d] from stack onto the Battlefield"}
 {"seq":167,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":168,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":169,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -180,7 +180,7 @@
 {"seq":179,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":180,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":181,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p165","name":"Opal Palace"}}
-{"seq":182,"type":"game_action","message":"P2 puts Opal Palace [71a] from hand onto the Battlefield"}
+{"seq":182,"type":"game_action","message":"P2 puts Opal Palace [574] from hand onto the Battlefield"}
 {"seq":183,"type":"turn_change","turn":8,"active_player":"P2"}
 {"seq":184,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":185,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -198,19 +198,19 @@
 {"seq":197,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":198,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":199,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p28","name":"Swamp"}}
-{"seq":200,"type":"game_action","message":"P1 puts Swamp [2f6] from hand onto the Battlefield"}
+{"seq":200,"type":"game_action","message":"P1 puts Swamp [356] from hand onto the Battlefield"}
 {"seq":201,"type":"turn_change","turn":9,"active_player":"P1"}
 {"seq":202,"type":"phase_change","turn":9,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":203,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p90","name":"Selesnya Signet"}}
-{"seq":204,"type":"game_action","message":"P1 casts Selesnya Signet [d90] from hand"}
+{"seq":204,"type":"game_action","message":"P1 casts Selesnya Signet [578] from hand"}
 {"seq":205,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":206,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":207,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":208,"type":"game_action","message":"P1 puts Selesnya Signet [d90] from stack onto the Battlefield"}
+{"seq":208,"type":"game_action","message":"P1 puts Selesnya Signet [578] from stack onto the Battlefield"}
 {"seq":209,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p93","name":"Soul Snare"}}
-{"seq":210,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {W} Soul Snare [da2]","choices":{"message":"Pay {W} Soul Snare [da2]"},"response":{"type":"boolean","value":false}}
+{"seq":210,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {W} Soul Snare [2be]","choices":{"message":"Pay {W} Soul Snare [2be]"},"response":{"type":"boolean","value":false}}
 {"seq":211,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p93","name":"Soul Snare"}}
-{"seq":212,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {W} Soul Snare [da2]","choices":{"message":"Pay {W} Soul Snare [da2]"},"response":{"type":"boolean","value":false}}
+{"seq":212,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {W} Soul Snare [2be]","choices":{"message":"Pay {W} Soul Snare [2be]"},"response":{"type":"boolean","value":false}}
 {"seq":213,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":214,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":215,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -218,42 +218,42 @@
 {"seq":217,"type":"game_action","message":"P1 skip attack"}
 {"seq":218,"type":"phase_change","turn":9,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
 {"seq":219,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":220,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":220,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":221,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":222,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":222,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":223,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":224,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":225,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":226,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":227,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p93","name":"Soul Snare"}}
-{"seq":228,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {W} Soul Snare [da2]","choices":{"message":"Pay {W} Soul Snare [da2]"},"response":{"type":"boolean","value":false}}
+{"seq":228,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {W} Soul Snare [2be]","choices":{"message":"Pay {W} Soul Snare [2be]"},"response":{"type":"boolean","value":false}}
 {"seq":229,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p93","name":"Soul Snare"}}
-{"seq":230,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {W} Soul Snare [da2]","choices":{"message":"Pay {W} Soul Snare [da2]"},"response":{"type":"boolean","value":false}}
+{"seq":230,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {W} Soul Snare [2be]","choices":{"message":"Pay {W} Soul Snare [2be]"},"response":{"type":"boolean","value":false}}
 {"seq":231,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":232,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":233,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":234,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":235,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p391","name":"Simic Growth Chamber"}}
-{"seq":236,"type":"game_action","message":"P4 puts Simic Growth Chamber [c59] from hand onto the Battlefield"}
+{"seq":236,"type":"game_action","message":"P4 puts Simic Growth Chamber [9a9] from hand onto the Battlefield"}
 {"seq":237,"type":"turn_change","turn":10,"active_player":"P4"}
 {"seq":238,"type":"phase_change","turn":10,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P4"}
-{"seq":239,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [c59] - When Simic Growth Chamber [c59] enters, return a land you control to its owner's hand."}
+{"seq":239,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [9a9] - When Simic Growth Chamber [9a9] enters, return a land you control to its owner's hand."}
 {"seq":240,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":241,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":242,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":243,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":244,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":244,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":245,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":246,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":246,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":247,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":248,"type":"game_action","message":"P4 puts Simic Growth Chamber [c59] from battlefield into their hand"}
+{"seq":248,"type":"game_action","message":"P4 puts Simic Growth Chamber [9a9] from battlefield into their hand"}
 {"seq":249,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":250,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":251,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":252,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":253,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":253,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":254,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":255,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":255,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":256,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":257,"type":"game_action","message":"P4 skip attack"}
 {"seq":258,"type":"phase_change","turn":10,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P4"}
@@ -261,36 +261,36 @@
 {"seq":260,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":261,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":262,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":263,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":263,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":264,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":265,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":265,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":266,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":267,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":268,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":269,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":270,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":271,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":271,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":272,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":273,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":273,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":274,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":275,"type":"game_action","message":"P4 discards down to 7 hand cards"}
 {"seq":276,"type":"phase_change","turn":10,"phase":"END","step":"CLEANUP","active_player":"P4"}
-{"seq":277,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p344","name":"Syphon Mind"},{"id":"p303","name":"Slipstream Eel"},{"id":"p376","name":"Living Death"},{"id":"p385","name":"Rise from the Grave"},{"id":"p391","name":"Simic Growth Chamber"},{"id":"p308","name":"Vow of Flight"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p393","name":"Dimir Signet"}],"required":true},"response":{"type":"uuid","id":"p347","name":"Butcher of Malakir"}}
-{"seq":278,"type":"game_action","message":"P4 discards Butcher of Malakir [71d]"}
+{"seq":277,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p303","name":"Slipstream Eel"},{"id":"p393","name":"Dimir Signet"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p344","name":"Syphon Mind"},{"id":"p385","name":"Rise from the Grave"},{"id":"p308","name":"Vow of Flight"},{"id":"p376","name":"Living Death"},{"id":"p391","name":"Simic Growth Chamber"}],"required":true},"response":{"type":"uuid","id":"p347","name":"Butcher of Malakir"}}
+{"seq":278,"type":"game_action","message":"P4 discards Butcher of Malakir [12d]"}
 {"seq":279,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p223","name":"Swamp"}}
-{"seq":280,"type":"game_action","message":"P3 puts Swamp [8ed] from hand onto the Battlefield"}
+{"seq":280,"type":"game_action","message":"P3 puts Swamp [950] from hand onto the Battlefield"}
 {"seq":281,"type":"turn_change","turn":11,"active_player":"P3"}
 {"seq":282,"type":"phase_change","turn":11,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P3"}
 {"seq":283,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p300","name":"Kaalia of the Vast"}}
-{"seq":284,"type":"decision","query_type":"PLAY_MANA","player":"P3","message":"Pay {1}{R}{W}{B} Kaalia of the Vast [dc9]","choices":{"message":"Pay {1}{R}{W}{B} Kaalia of the Vast [dc9]"},"response":{"type":"boolean","value":false}}
+{"seq":284,"type":"decision","query_type":"PLAY_MANA","player":"P3","message":"Pay {1}{R}{W}{B} Kaalia of the Vast [953]","choices":{"message":"Pay {1}{R}{W}{B} Kaalia of the Vast [953]"},"response":{"type":"boolean","value":false}}
 {"seq":285,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p300","name":"Kaalia of the Vast"}}
-{"seq":286,"type":"decision","query_type":"PLAY_MANA","player":"P3","message":"Pay {1}{R}{W}{B} Kaalia of the Vast [dc9]","choices":{"message":"Pay {1}{R}{W}{B} Kaalia of the Vast [dc9]"},"response":{"type":"boolean","value":false}}
+{"seq":286,"type":"decision","query_type":"PLAY_MANA","player":"P3","message":"Pay {1}{R}{W}{B} Kaalia of the Vast [953]","choices":{"message":"Pay {1}{R}{W}{B} Kaalia of the Vast [953]"},"response":{"type":"boolean","value":false}}
 {"seq":287,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":288,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":289,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":290,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":290,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":291,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":292,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":292,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":293,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":294,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":295,"type":"game_action","message":"P3 skip attack"}
@@ -298,52 +298,52 @@
 {"seq":297,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":298,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":299,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":300,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":300,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":301,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":302,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":302,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":303,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":304,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":305,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p300","name":"Kaalia of the Vast"}}
-{"seq":306,"type":"decision","query_type":"PLAY_MANA","player":"P3","message":"Pay {1}{R}{W}{B} Kaalia of the Vast [dc9]","choices":{"message":"Pay {1}{R}{W}{B} Kaalia of the Vast [dc9]"},"response":{"type":"boolean","value":false}}
+{"seq":306,"type":"decision","query_type":"PLAY_MANA","player":"P3","message":"Pay {1}{R}{W}{B} Kaalia of the Vast [953]","choices":{"message":"Pay {1}{R}{W}{B} Kaalia of the Vast [953]"},"response":{"type":"boolean","value":false}}
 {"seq":307,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p300","name":"Kaalia of the Vast"}}
-{"seq":308,"type":"decision","query_type":"PLAY_MANA","player":"P3","message":"Pay {1}{R}{W}{B} Kaalia of the Vast [dc9]","choices":{"message":"Pay {1}{R}{W}{B} Kaalia of the Vast [dc9]"},"response":{"type":"boolean","value":false}}
+{"seq":308,"type":"decision","query_type":"PLAY_MANA","player":"P3","message":"Pay {1}{R}{W}{B} Kaalia of the Vast [953]","choices":{"message":"Pay {1}{R}{W}{B} Kaalia of the Vast [953]"},"response":{"type":"boolean","value":false}}
 {"seq":309,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":310,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":311,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":312,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":312,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":313,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":314,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":314,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":315,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":316,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":317,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p146","name":"Plains"}}
-{"seq":318,"type":"game_action","message":"P2 puts Plains [926] from hand onto the Battlefield"}
+{"seq":318,"type":"game_action","message":"P2 puts Plains [a0e] from hand onto the Battlefield"}
 {"seq":319,"type":"turn_change","turn":12,"active_player":"P2"}
 {"seq":320,"type":"phase_change","turn":12,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":321,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p103","name":"Pilgrim's Eye"}}
-{"seq":322,"type":"game_action","message":"P2 casts Pilgrim's Eye [bcf] from hand"}
+{"seq":322,"type":"game_action","message":"P2 casts Pilgrim's Eye [3d9] from hand"}
 {"seq":323,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":324,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":324,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":325,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":326,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":326,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":327,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":328,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":329,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":330,"type":"game_action","message":"P2 puts Pilgrim's Eye [bcf] from stack onto the Battlefield"}
-{"seq":331,"type":"game_action","message":"P2 - Ability triggers: Pilgrim's Eye [bcf] - When Pilgrim's Eye [bcf] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle."}
+{"seq":330,"type":"game_action","message":"P2 puts Pilgrim's Eye [3d9] from stack onto the Battlefield"}
+{"seq":331,"type":"game_action","message":"P2 - Ability triggers: Pilgrim's Eye [3d9] - When Pilgrim's Eye [3d9] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle."}
 {"seq":332,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":333,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":334,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":334,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":335,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":336,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":336,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":337,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":338,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":339,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":340,"type":"decision","query_type":"ASK","player":"P2","message":"When Pilgrim's Eye [bcf] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle.","choices":{"question":"When Pilgrim's Eye [bcf] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle."},"response":{"type":"boolean","value":false}}
+{"seq":340,"type":"decision","query_type":"ASK","player":"P2","message":"When Pilgrim's Eye [3d9] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle.","choices":{"question":"When Pilgrim's Eye [3d9] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle."},"response":{"type":"boolean","value":false}}
 {"seq":341,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":342,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":343,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":343,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":344,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":345,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":345,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":346,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":347,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":348,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -351,17 +351,17 @@
 {"seq":350,"type":"phase_change","turn":12,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
 {"seq":351,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":352,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":353,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":353,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":354,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":355,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":355,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":356,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":357,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":358,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":359,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":360,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":361,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":361,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":362,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p96","name":"Tribute to the Wild"}}
-{"seq":363,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [1b7]","choices":{"message":"Pay {1}{G} Tribute to the Wild [1b7]"},"response":{"type":"boolean","value":false}}
+{"seq":363,"type":"decision","query_type":"PLAY_MANA","player":"P1","message":"Pay {1}{G} Tribute to the Wild [84c]","choices":{"message":"Pay {1}{G} Tribute to the Wild [84c]"},"response":{"type":"boolean","value":false}}
 {"seq":364,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":365,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":366,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}

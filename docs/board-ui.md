@@ -601,6 +601,22 @@ spectator views get the zones for free — both render the same `Table`.
 `marks.actionable`, the pile glows and carries a dot — otherwise the only
 clue is a bare name in the button row.
 
+**Plays from a closed zone are plays** (2026-09-18, engine
+`pin/2026-09-18s`). A card castable from your graveyard (flashback,
+escape, unearth, Muldrotha) or from exile (an adventure's creature after
+the adventure, foretell, an impulse draw's "you may play it this turn")
+used to reach the board as "Bonecrusher Giant (activate)": no cost, no
+zone, a loose button, and nothing lit — the engine had it in
+`canPlayObjects` but the renderer set `from` only for the library top
+and the command zone. Now the option is a cast (or a land play) *from*
+that zone, labelled with how it is cast in the cost's place — "Think
+Twice (cast · Flashback {2}{U} · from graveyard)"; an adventure's
+return shows the creature's own cost, not the view's joined halves —
+the card carries `playable` in its zone, so the pile lights the way a
+target in it does, and the viewer's card is the control: tap it to
+play. Pilots read the same label. The `zone-plays` golden (Think Twice
+and Bonecrusher Giant against a wall) replays both on every build.
+
 **Opponents' zones are readable too**, deliberately: reading an opponent's
 graveyard is normal Commander decision-making, and the board carries
 every seat's zones.

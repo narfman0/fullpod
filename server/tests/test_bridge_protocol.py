@@ -217,6 +217,37 @@ def test_attackers_meta_and_special_all_dedup():
     assert meta["context"] == "T4 COMBAT (You)"
 
 
+def test_plays_from_closed_zones_say_where_and_how():
+    # A flashback from the graveyard: the way it is cast in the cost's place;
+    # an adventure's creature from exile: its own cost.
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "choices": [
+            {
+                "index": 0,
+                "id": "p7",
+                "name": "Think Twice",
+                "action": "cast",
+                "from": "graveyard",
+                "ability": "Flashback {2}{U}",
+            },
+            {
+                "index": 1,
+                "id": "p9",
+                "name": "Bonecrusher Giant",
+                "action": "cast",
+                "from": "exile",
+                "mana_cost": "{2}{R}",
+            },
+        ],
+    }
+    opts = options_for(result)
+    assert opts[0].label == "Think Twice (cast · Flashback {2}{U} · from graveyard)"
+    assert opts[0].ref == {"card": "p7", "kind": "cast", "name": "Think Twice"}
+    assert opts[1].label == "Bonecrusher Giant (cast · {2}{R} · from exile)"
+
+
 def test_pod_attackers_carry_defenders_and_name_them_in_answers():
     # A pod: the engine lists who can be attacked; an attacker restricted to
     # some of them (goaded) carries its subset; the label names the defender.
