@@ -2521,10 +2521,16 @@ export interface components {
          * @description The engine state plus `SeatEngine.info()` when there is an engine.
          */
         EngineHealth: {
+            /** Games */
+            games?: number | null;
+            /** Games Known */
+            games_known?: number;
             /** Heap */
             heap?: {
                 [key: string]: string;
             };
+            /** Orphans */
+            orphans?: number | null;
             /** Pid */
             pid?: number | null;
             /** Pin */
@@ -3076,6 +3082,8 @@ export interface components {
             cache_hit_rate: number | null;
             /** Date */
             date: string;
+            /** Decision Median Ms */
+            decision_median_ms: number | null;
             /** Diverged */
             diverged: number;
             /** Finished */
@@ -3130,6 +3138,8 @@ export interface components {
             actions: number;
             /** Calls */
             calls: number;
+            /** Decision Median Ms */
+            decision_median_ms: number | null;
             /** Errors */
             errors: number;
             /** Invalid */
@@ -3839,6 +3849,8 @@ export interface components {
              */
             engine: "ready" | "warming" | "down" | "off";
             features: components["schemas"]["Features"];
+            /** Games On Engine */
+            games_on_engine: number | null;
             /** Games Running */
             games_running: number;
             version: components["schemas"]["ServerVersion"];

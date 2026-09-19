@@ -391,6 +391,9 @@ class ServerStatus(TypedDict):
     features: Features
     engine: EngineState
     games_running: int
+    # The engine's own count of the games it holds, as of the last ops ping;
+    # None when it has not answered (docs/app-health.md "Orphans").
+    games_on_engine: int | None
     version: ServerVersion
 
 
@@ -689,6 +692,10 @@ class EngineHealth(TypedDict):
     heap: NotRequired[dict[str, str]]
     pool: NotRequired[None]
     pin: NotRequired[str]
+    # Games alive on the engine, games the app knows of, and the difference.
+    games: NotRequired[int | None]
+    games_known: NotRequired[int]
+    orphans: NotRequired[int | None]
 
 
 class Disk(TypedDict):
@@ -745,6 +752,7 @@ class MetricsDay(TypedDict):
     ttfd_median_s: float | None
     ttfd_p90_s: float | None
     latency_median_ms: float | None
+    decision_median_ms: float | None
     llm_calls: int
     llm_errors: int
     llm_error_rate: float | None
@@ -760,7 +768,9 @@ class ModelMetrics(TypedDict):
     actions: int
     invalid: int
     invalid_rate: float | None
+    # The model round trip, and the whole decision the engine waited for.
     latency_median_ms: float | None
+    decision_median_ms: float | None
 
 
 # ---- games, history ----

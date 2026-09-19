@@ -196,6 +196,81 @@ async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):
     assert any(e["type"] == "error" and "LLM error #1" in e["data"]["message"] for e in events)
 
 
+async def test_the_pilot_log_carries_both_clocks(tmp_path):
+    """Every seat writes `<user>_llm.jsonl` as it plays (docs/app-health.md):
+    a line per model call and a line per answered question, the latter with
+    `decision_ms` — what the engine waited for, model call or not — beside the
+    round trip. `health.pilot_stats` reads it back."""
+    from fullpod_server import health
+
+    stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
+    game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
+    seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "d", "cards": []}, dck=tmp_path / "d.dck", label="Rival")
+    pilot = LLMPilot(game, seat, "rules", FakeProvider())
+    # A real question, then a routine window (no model call), then game over.
+    empty = {"action_pending": True, "action_type": "GAME_SELECT", "response_type": "boolean", "choices": []}
+    results = [PRIORITY, empty, {"game_over": True}]
+
+    async def next_decision(h):
+        return results.pop(0)
+
+    async def answer(h, args):
+        return {"success": True}
+
+    async def fake_model(prompt):
+        return "idx:0"
+
+    game.next_decision = next_decision  # type: ignore[method-assign]
+    game.answer = answer  # type: ignore[method-assign]
+    pilot._call_model = fake_model  # type: ignore[method-assign]
+    await pilot.run()
+
+    rows = [json.loads(line) for line in (tmp_path / "AI1-x_llm.jsonl").read_text().splitlines()]
+    assert [r["type"] for r in rows] == ["game_start", "llm_response", "tool_call", "tool_call"]
+    assert rows[0]["model"] == "fake-pilot" and rows[0]["seat"] == "AI-1"
+    assert rows[1]["llm_ms"] >= 0 and rows[2]["option"] == "idx:0" and rows[2]["result"] == {"ok": True}
+    assert rows[2]["decision_ms"] >= rows[2]["llm_ms"]
+    # The routine pass is a decision the engine waited for with no model in it.
+    assert rows[3]["option"] == "no" and rows[3]["llm_ms"] is None and rows[3]["decision_ms"] >= 0
+
+    stats = health.pilot_stats(tmp_path)["models"]["fake-pilot"]
+    assert stats["calls"] == 1 and stats["actions"] == 2 and stats["invalid"] == 0
+    assert len(stats["latency_ms"]) == 1 and len(stats["decision_ms"]) == 2
+
+
+async def test_a_rejected_answer_is_in_the_pilot_log(tmp_path):
+    """The engine refusing an answer is the invalid-action rate (AGENTS.md's
+    tracked metric): the `tool_call` line carries the error the engine gave."""
+    from fullpod_server import health
+
+    stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
+    game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
+    seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "d", "cards": []}, dck=tmp_path / "d.dck", label="Rival")
+    pilot = LLMPilot(game, seat, "rules", FakeProvider())
+    results = [PRIORITY, {"game_over": True}]
+    answers: list[dict] = []
+
+    async def next_decision(h):
+        return results.pop(0)
+
+    async def answer(h, args):
+        answers.append(args)
+        return {"success": False, "error": "index out of range"} if len(answers) == 1 else {"success": True}
+
+    async def fake_model(prompt):
+        return "idx:0"
+
+    game.next_decision = next_decision  # type: ignore[method-assign]
+    game.answer = answer  # type: ignore[method-assign]
+    pilot._call_model = fake_model  # type: ignore[method-assign]
+    await pilot.run()
+
+    rows = [json.loads(line) for line in (tmp_path / "AI1-x_llm.jsonl").read_text().splitlines()]
+    rejected = next(r for r in rows if r["type"] == "tool_call")
+    assert rejected["result"] == {"error": "index out of range"} and len(answers) == 2  # then the safe default
+    assert health.pilot_stats(tmp_path)["models"]["fake-pilot"]["invalid"] == 1
+
+
 def test_a_pilot_remembers_an_always_answer_and_stops_asking_the_model():
     """A may-trigger on every creature is a model call per creature. The model
     can say `always:yes` once; after that `routine` answers it from the pilot's

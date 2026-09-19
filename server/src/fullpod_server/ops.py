@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 
 from fullpod_server import reports as rp
 from fullpod_server.auth import owner_email
-from fullpod_server.health import digest_text, metrics, stuck_seconds
+from fullpod_server.health import alerts, digest_text, metrics, stuck_seconds
 from fullpod_server.oplog import log_event
 from fullpod_server.services import Services
 from fullpod_server.usage import ledger
@@ -47,6 +47,7 @@ async def ops_loop(svc: Services, server) -> None:
                     logger.exception("engine restart failed (%d)", restart_failures)
                     await asyncio.sleep(min(300, 10 * 2**restart_failures))
                     continue
+            await _ping_engine(server)
             await _flag_stuck_games(svc)
             await _maybe_send_digest(svc)
             n_tables = await asyncio.to_thread(svc.tables.sweep_idle)
@@ -63,6 +64,16 @@ async def ops_loop(svc: Services, server) -> None:
         except Exception:
             logger.exception("ops loop step failed")
         await asyncio.sleep(OPS_INTERVAL_S)
+
+
+async def _ping_engine(server) -> None:
+    """Ask the engine how many games it still holds, so `/api/status` and the
+    health page can put that next to what the app knows (docs/app-health.md
+    "Orphans"). One short call on a connection kept for it; failure is the
+    engine's own state, already alerted on."""
+    ping = getattr(server, "ping", None)
+    if ping is not None:
+        await ping()
 
 
 async def _flag_stuck_games(svc: Services) -> None:
@@ -100,6 +111,8 @@ async def _maybe_send_digest(svc: Services) -> None:
         return
     svc.flags.store.put("ops", "digest", {"last": today, "ts": time.time()})
     m = await asyncio.to_thread(metrics, svc.data_dir, ledger().rows(), live_ids=set(svc.registry.games), days=2)
-    text = digest_text(m, await asyncio.to_thread(ledger().summary))
+    usage = await asyncio.to_thread(ledger().summary)
+    health = await asyncio.to_thread(svc.health)
+    text = digest_text(m, usage, alerts(health, usage))
     await asyncio.to_thread(svc.links.sender.notify, owner_email(), f"Full Pod digest {today}", text)
     log_event(logger, "digest.sent", date=today, sender=svc.links.sender.kind)

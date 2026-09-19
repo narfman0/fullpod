@@ -109,6 +109,11 @@ class Services:
             "features": {**features(), **self.flags.public()},
             "engine": self.engine_state(),
             "games_running": running,
+            # What the JVM itself says it is holding, as of the last ops ping:
+            # more than the app knows about means games nobody is playing are
+            # still on the engine (docs/app-health.md "Orphans"). None = it has
+            # not answered (no engine, or not running).
+            "games_on_engine": getattr(self.registry.xmage_server, "games_on_engine", None),
             # Deploy drift (docs/deploy-fly.md §8): the commit this build came
             # from (stamped by deploy.sh; "dev" when running from a checkout),
             # whether that tree was clean, the engine pin and each seeded

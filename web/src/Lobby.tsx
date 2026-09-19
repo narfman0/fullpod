@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, linkMoxfield, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, syncMoxfield, tables } from "./api";
-import { AccountSheet } from "./Account";
+import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, linkMoxfield, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, reports, saveDeck, setPassword, syncMoxfield, tables } from "./api";
+import { AccountSheet, STATE_BADGE, STATE_WORDS } from "./Account";
 import type { DeckSource } from "./Deckbuilder";
 import { COLORS, Pips } from "./DeckList";
 import { People, seatOf } from "./People";
@@ -8,7 +8,7 @@ import { ReviewSheet } from "./Review";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
 import { SettingsSheet } from "./Settings";
-import type { AIDeckSummary, ChangelogEntry, DeckDiff, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
+import type { AIDeckSummary, ChangelogEntry, DeckDiff, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ProblemReport, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
 
 /** Remembers the newest changelog entry a visitor has dismissed, so the "what's
  *  new" pip only shows up after a promotion they haven't seen (docs/changelog.md). */
@@ -168,6 +168,10 @@ export function Lobby({
   const [alerts, setAlerts] = useState<OwnerAlert[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  // Your open problem reports, by game: a History row says where the report it
+  // carries got to, and the Account sheet stays the list (docs/app-health.md).
+  // A closed report is done for ever and leaves that list, so it leaves the row.
+  const [myReports, setMyReports] = useState<ProblemReport[]>([]);
   // Who you follow (People tab, and the follow links in History).
   const [following, setFollowing] = useState<Set<string>>(new Set());
   const [resumeError, setResumeError] = useState<string | null>(null);
@@ -231,7 +235,11 @@ export function Lobby({
       getStatus().then(setStatus).catch(() => {}),
       tables.mine().then(setMyTables).catch(() => {}),
       me ? peopleApi.list().then((p) => setFollowing(new Set(p.following.map((f) => f.user_id)))).catch(() => {}) : Promise.resolve(),
+      me ? reports.mine().then(setMyReports).catch(() => {}) : Promise.resolve(),
     ]);
+  // The newest open report per game — what a History row shows.
+  const reportsByGame = new Map<string, ProblemReport>();
+  for (const r of myReports) if (r.game_id && !reportsByGame.has(r.game_id)) reportsByGame.set(r.game_id, r);
   const follow = async (userId: string) => {
     await peopleApi.follow(userId);
     setFollowing((s) => new Set([...s, userId]));
@@ -614,6 +622,8 @@ export function Lobby({
           {resumeError && <p className="gen-error">{resumeError}</p>}
           <GameList
             games={games}
+            reportsByGame={reportsByGame}
+            onOpenAccount={() => setShowAccount(true)}
             onReplay={onReplay}
             onRejoin={onRejoin}
             onResume={resume}
@@ -719,8 +729,12 @@ function fmtDuration(s: number | null | undefined): string {
   return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
 
-function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, onDelete, onHide, showSpend, me, following, onFollow, povFor, onReview }: {
+function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, onDelete, onHide, showSpend, me, following, onFollow, povFor, onReview, reportsByGame, onOpenAccount }: {
   games: GameSummary[];
+  /** Your open reports by game (docs/app-health.md): the row says where one got to. */
+  reportsByGame?: Map<string, ProblemReport>;
+  /** Open the Account sheet, which is the list of your reports and what was done. */
+  onOpenAccount?: () => void;
   onReplay?: (id: string, pov?: string, at?: number) => void;
   /** Your own finished games: open the after-action report for your seat (docs/game-review.md). */
   onReview?: (id: string, seat: string) => void;
@@ -748,6 +762,7 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, on
         const pov = povFor ? seatOf(g, povFor) : undefined;
         // Every game is running, paused (resumable or read-only), or ended.
         const paused = !g.live && !g.finished;
+        const reported = reportsByGame?.get(g.game_id);
         const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (spectating ? "done" : g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : g.resume?.resumable ? "paused" : "readonly";
         return (
           <li key={g.game_id} className={`recent-game status-${status}`} title={g.resume?.why ?? g.result ?? ""}>
@@ -782,6 +797,18 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, on
                 {g.duration ? ` · ${fmtDuration(g.duration)}` : ""}
                 {showSpend && g.usd ? ` · $${g.usd.toFixed(2)}` : ""}
                 {g.format ? ` · ${g.format}` : ""}
+                {reported && (
+                  <>
+                    {" · "}
+                    <button
+                      className={`link badge report-${reported.state}`}
+                      title={`You reported this game: ${STATE_WORDS[reported.state] ?? reported.state}${reported.latest_note ? ` — ${reported.latest_note.text}` : ""}. Your account has the whole list.`}
+                      onClick={() => onOpenAccount?.()}
+                    >
+                      {STATE_BADGE[reported.state] ?? "reported"}
+                    </button>
+                  </>
+                )}
               </div>
               {paused && g.resume && <div className="recent-why muted">{g.resume.why}</div>}
             </div>

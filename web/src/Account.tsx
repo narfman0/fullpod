@@ -23,6 +23,13 @@ export const STATE_WORDS: Record<ReportState, string> = {
   closed: "Closed",
 };
 
+/** The same states in a badge's worth of words (a History row, docs/app-health.md). */
+export const STATE_BADGE: Record<ReportState, string> = {
+  new: "reported",
+  in_progress: "reported · in progress",
+  closed: "reported · closed",
+};
+
 export function AccountSheet({ me, onClose, onReplay }: { me: Me | null; onClose: () => void; /** Open a game's replay from a review's row (`at` = the cited decision). */ onReplay?: (gameId: string, pov: string, at?: number) => void }) {
   const [mine, setMine] = useState<ProblemReport[] | null>(null);
   const [paid, setPaid] = useState<MyReview[] | null>(null);

@@ -2,11 +2,9 @@
 
 - A real pager (webhook / Sentry alert rule) once someone other than the
   owner depends on the box; today: the lobby banner and the daily digest.
-- Engine-side pilot decision latency (requested → answered) — the pilot
-  log only gives the LLM round trip.
 - Reports could carry a client-side screenshot (needs a canvas library);
   the console tail and the replay-at-step landed 2026-09-16.
-- Reports: History rows don't show a report's state (the Account sheet
-  is the list); no "fresh capture" on reopen (the reporter's note is it).
-- Health: count games alive on the engine vs games the app knows, alert
-  on orphans (cold-path games still leak on abandon).
+
+The rest landed 2026-09-19 (`docs/app-health.md`): the pilot log's decision
+clock next to the LLM round trip, a report's state on its History row, and
+the engine's own game count with an orphan alert.

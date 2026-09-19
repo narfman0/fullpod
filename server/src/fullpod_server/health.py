@@ -108,12 +108,29 @@ def game_row(game, now: float | None = None, spend: dict[str, float] | None = No
     }
 
 
+def orphan_count(engine_info: dict | None, known: int) -> dict:
+    """Games alive on the engine against games the app knows it has.
+
+    The app holds a row for every game it started until it aborts or parks it,
+    and ends the engine's game when the driver stops — so anything the JVM
+    still holds beyond that is a game nobody is playing and nothing will free
+    (the cold path: a game abandoned without the driver getting there). The
+    engine's count is `SeatEngine.ping`, as of the last ops tick; no answer
+    means no comparison, not zero orphans.
+    """
+    on_engine = (engine_info or {}).get("games")
+    if not isinstance(on_engine, int):
+        return {"games_known": known, "orphans": None}
+    return {"games_known": known, "orphans": max(0, on_engine - known)}
+
+
 def health(
     registry, *, engine_info: dict | None, engine_state: str, ledger_rows: list[dict], now: float | None = None
 ) -> dict:
     now = now or time.time()
     spend = spend_by_game(ledger_rows)
     games = [game_row(g, now, spend) for g in registry.games.values()]
+    engine = {"state": engine_state, **(engine_info or {}), **orphan_count(engine_info, len(games))}
     try:
         du = shutil.disk_usage(registry.data_dir if registry.data_dir.exists() else registry.data_dir.parent)
         disk = {"free_bytes": du.free, "total_bytes": du.total, "low": du.free < DISK_LOW_BYTES}
@@ -121,7 +138,7 @@ def health(
         disk = {"free_bytes": None, "total_bytes": None, "low": False}
     return {
         "ts": now,
-        "engine": {"state": engine_state, **(engine_info or {})},
+        "engine": engine,
         "disk": disk,
         "games": games,
         "stuck_seconds": stuck_seconds(),
@@ -135,8 +152,9 @@ def health(
 
 def pilot_stats(game_dir: Path) -> dict:
     """What the pilots' `<user>_llm.jsonl` logs say about one game: calls,
-    errors, invalid actions (a `choose_action` the engine rejected) and LLM
-    latency, per model. Cached per file like `summarize_game`."""
+    errors, invalid actions (a `choose_action` the engine rejected) and the two
+    latencies — the LLM round trip and the whole decision the engine waited for
+    — per model. Cached per file like `summarize_game`."""
     out: dict = {"models": {}}
     for path in sorted(game_dir.glob("*_llm.jsonl")):
         try:
@@ -151,18 +169,24 @@ def pilot_stats(game_dir: Path) -> dict:
             stats = _read_pilot_log(path)
             _PILOT_CACHE[path] = (key, stats)
         m = out["models"].setdefault(
-            stats["model"], {"calls": 0, "errors": 0, "actions": 0, "invalid": 0, "latency_ms": []}
+            stats["model"], {"calls": 0, "errors": 0, "actions": 0, "invalid": 0, "latency_ms": [], "decision_ms": []}
         )
         for k in ("calls", "errors", "actions", "invalid"):
             m[k] += stats[k]
         m["latency_ms"] += stats["latency_ms"]
+        m["decision_ms"] += stats["decision_ms"]
     return out
 
 
 def _read_pilot_log(path: Path) -> dict:
+    """One seat's log. `llm_ms` and `decision_ms` are written by the pilot
+    (`pilot.PilotLog`); a log from before they were is still read the old way —
+    the gap between the previous line and an `llm_response` is the round trip,
+    and it has no decision clock at all."""
     model = "unknown"
     calls = errors = actions = invalid = 0
     latency: list[float] = []
+    decisions: list[float] = []
     prev_ts: float | None = None
     with path.open(encoding="utf-8") as fh:
         for line in fh:
@@ -176,12 +200,16 @@ def _read_pilot_log(path: Path) -> dict:
                 model = str(r.get("model") or model)
             elif t == "llm_response":
                 calls += 1
-                if ts is not None and prev_ts is not None:
+                if isinstance(r.get("llm_ms"), int | float):
+                    latency.append(float(r["llm_ms"]))
+                elif ts is not None and prev_ts is not None:
                     latency.append(round((ts - prev_ts) * 1000))
             elif t == "llm_error":
                 errors += 1
             elif t == "tool_call" and r.get("tool") == "choose_action":
                 actions += 1
+                if isinstance(r.get("decision_ms"), int | float):
+                    decisions.append(float(r["decision_ms"]))
                 res = r.get("result")
                 try:
                     parsed = json.loads(res) if isinstance(res, str) else res
@@ -198,6 +226,7 @@ def _read_pilot_log(path: Path) -> dict:
         "actions": actions,
         "invalid": invalid,
         "latency_ms": latency,
+        "decision_ms": decisions,
     }
 
 
@@ -248,6 +277,7 @@ def metrics(
                 "actions": 0,
                 "invalid": 0,
                 "latency_ms": [],
+                "decision_ms": [],
                 "prompt_tokens": 0,
                 "cached_tokens": 0,
             },
@@ -281,10 +311,14 @@ def metrics(
             b["actions"] += m["actions"]
             b["invalid"] += m["invalid"]
             b["latency_ms"] += m["latency_ms"]
-            bm = by_model.setdefault(model, {"calls": 0, "errors": 0, "actions": 0, "invalid": 0, "latency_ms": []})
+            b["decision_ms"] += m["decision_ms"]
+            bm = by_model.setdefault(
+                model, {"calls": 0, "errors": 0, "actions": 0, "invalid": 0, "latency_ms": [], "decision_ms": []}
+            )
             for k in ("calls", "errors", "actions", "invalid"):
                 bm[k] += m[k]
             bm["latency_ms"] += m["latency_ms"]
+            bm["decision_ms"] += m["decision_ms"]
         reasons = []
         if interrupted:
             reasons.append("interrupted")
@@ -315,12 +349,17 @@ def metrics(
     def finish(b: dict) -> dict:
         n = b["started"]
         return {
-            **{k: v for k, v in b.items() if k not in ("ttfd", "latency_ms", "prompt_tokens", "cached_tokens")},
+            **{
+                k: v
+                for k, v in b.items()
+                if k not in ("ttfd", "latency_ms", "decision_ms", "prompt_tokens", "cached_tokens")
+            },
             "usd": round(b["usd"], 4),
             "usd_per_game": round(b["usd"] / n, 4) if n else None,
             "ttfd_median_s": _median(b["ttfd"]),
             "ttfd_p90_s": _p90(b["ttfd"]),
             "latency_median_ms": _median(b["latency_ms"]),
+            "decision_median_ms": _median(b["decision_ms"]),
             "llm_error_rate": round(b["llm_errors"] / b["llm_calls"], 4) if b["llm_calls"] else None,
             "invalid_rate": round(b["invalid"] / b["actions"], 4) if b["actions"] else None,
             "cache_hit_rate": round(b["cached_tokens"] / b["prompt_tokens"], 3) if b["prompt_tokens"] else None,
@@ -337,6 +376,7 @@ def metrics(
                 "invalid": m["invalid"],
                 "invalid_rate": round(m["invalid"] / m["actions"], 4) if m["actions"] else None,
                 "latency_median_ms": _median(m["latency_ms"]),
+                "decision_median_ms": _median(m["decision_ms"]),
             }
             for model, m in sorted(by_model.items())
             if m["calls"] or m["actions"]  # an empty pilot log has no model line
@@ -346,8 +386,11 @@ def metrics(
     }
 
 
-def digest_text(m: dict, usage: dict) -> str:
-    """The daily digest: yesterday and today from `metrics()`, plain text."""
+def digest_text(m: dict, usage: dict, now_alerts: list[dict] | None = None) -> str:
+    """The daily digest: yesterday and today from `metrics()`, plain text, and
+    whatever `alerts()` says is wrong right now — the digest and the lobby
+    banner are the alerting (docs/app-health.md), so a condition the owner
+    would only see by opening Admin (orphaned engine games) belongs in it."""
     lines = [f"Full Pod daily digest — {datetime.now(UTC).date().isoformat()}", ""]
     for d in m["days"][:2]:
         lines.append(
@@ -366,7 +409,9 @@ def digest_text(m: dict, usage: dict) -> str:
     for model, bm in m["by_model"].items():
         rate = f"{bm['invalid_rate'] * 100:.1f}%" if bm["invalid_rate"] is not None else "n/a"
         lat = f"{bm['latency_median_ms'] / 1000:.1f}s" if bm["latency_median_ms"] is not None else "n/a"
-        lines.append(f"{model}: {bm['calls']} calls, invalid-action rate {rate}, median latency {lat}")
+        # Two clocks: what the model took, and what the engine waited for.
+        dec = f", median decision {bm['decision_median_ms'] / 1000:.1f}s" if bm.get("decision_median_ms") else ""
+        lines.append(f"{model}: {bm['calls']} calls, invalid-action rate {rate}, median latency {lat}{dec}")
     lines.append(
         f"Spend: today ${usage.get('today_usd', 0):.2f}, month ${usage.get('month_usd', 0):.2f}"
         + (f", budget ${usage['daily_budget_usd']:.2f}/day" if usage.get("daily_budget_usd") else "")
@@ -374,6 +419,10 @@ def digest_text(m: dict, usage: dict) -> str:
     # What we owe people, next to what we spent (docs/credits.md): credit
     # granted and not yet used is a promise we have to be able to keep.
     lines.append(f"Credit outstanding: ${usage.get('credit_liability_usd', 0):.2f}")
+    if now_alerts:
+        lines.append("")
+        lines.append("Alerts right now:")
+        lines += [f"  [{a['level']}] {a['text']}" for a in now_alerts]
     if m["anomalies"]:
         lines.append("")
         lines.append("Games with anomalies:")
@@ -408,6 +457,15 @@ def alerts(h: dict, usage: dict) -> list[dict]:
                 "key": "stuck",
                 "level": "error",
                 "text": f"{len(stuck)} game{'s' if len(stuck) > 1 else ''} stuck (quiet for over {int(h['stuck_seconds'] // 60)} min)",
+            }
+        )
+    orphans = eng.get("orphans")
+    if orphans:
+        out.append(
+            {
+                "key": "orphans",
+                "level": "warn",
+                "text": f"{orphans} game{'s' if orphans > 1 else ''} left on the engine that the app has let go of",
             }
         )
     if h["disk"].get("low"):

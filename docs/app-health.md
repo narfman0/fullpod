@@ -43,6 +43,14 @@ Events emitted (grep `"event":`):
 The engine's own log is `$FULLPOD_HOME/engine/seat-host.log` (the JVM's
 stdout and stderr); each game's record is in its game dir.
 
+**The pilot log** is the other file per game: every LLM seat appends
+`<game_dir>/<user>_llm.jsonl` as it plays (`pilot.PilotLog`) — a
+`game_start` line naming the model, an `llm_response` (with `llm_ms`) or
+`llm_error` per model call, and a `tool_call` per answered question carrying
+the option, what the engine said about it, and both clocks. It is what
+`health.pilot_stats` rolls up, and it is best effort: a log that can't be
+written never stops a game.
+
 `oplog.recent` keeps the last 50 WARN+ records in memory for the health
 page; `errors_10m` counts them.
 
@@ -52,7 +60,7 @@ page; `errors_10m` counts them.
 
 - **engine**: `_status()`'s state plus `SeatEngine.info()` — pid,
   returncode, port, started_at, uptime, `restarts` (boots after the first),
-  the heap ceiling, the engine pin.
+  the heap ceiling, the engine pin, and the game counts (**Orphans** below).
 - **disk**: `shutil.disk_usage` of the games dir; `low` under 1 GB.
 - **games**: one row per game the registry holds (`game_row`): seat
   labels, which human seats have a socket, turn (last "— Turn N" message),
@@ -72,6 +80,23 @@ move and nothing has happened is. The ops loop appends one `error` event
 log, the health row and the history summary all show it; the game itself
 is left alone (the person can still leave it).
 
+### Orphans
+
+**Games alive on the engine against games the app knows.** The ops loop
+`ping`s the seat host every tick over one connection kept for it
+(`SeatEngine.ping`, `games_on_engine`); the app holds a row for every game
+it started until it aborts or parks it, and ends the engine's game when the
+driver stops. Anything the JVM still holds beyond that is a game nobody is
+playing and nothing will free — the cold path, a table abandoned without the
+driver getting there. `health.orphan_count` is the subtraction: `games`,
+`games_known`, `orphans` on the engine card, an owner alert ("N games left
+on the engine that the app has let go of") when it is positive, and the
+count on **`/api/status` as `games_on_engine`**, next to `games_running` —
+where the Health heading reads what is live on a box, and `client.py status
+--json` carries it through for a script that wants to compare the two (the
+one-line reading keeps to the app's count). No answer from the engine is no
+comparison, not zero orphans.
+
 ## `GET /api/admin/metrics?days=14` (owner)
 
 `health.metrics()` walks `history.list_games()` for the window (its
@@ -87,8 +112,13 @@ per-file cache makes this cheap) and the pilots' logs
   `choose_action` tool call whose result carried `error` (the engine
   rejected the pilot's choice), per day and **per model** (`AGENTS.md`'s
   tracked metric; the model comes from the pilot log's `game_start`);
-- median pilot **latency**: time from the previous pilot log line to an
-  `llm_response`, i.e. the LLM round trip;
+- two medians per day and per model: **latency**, the LLM round trip
+  (`llm_ms` on an `llm_response` line), and **decision**, the whole question
+  the engine waited for — `decision_ms`, from the question reaching the seat
+  to the engine taking its answer, a routine answer with no model call in it
+  included. A log written before these fields still reads: the gap between
+  the previous line and an `llm_response` is the round trip, and it has no
+  decision clock;
 - $ and $ per game (ledger, by game_id); cache hit rate from the ledger's
   pilot rows (cache_read / prompt tokens);
 - **anomalies**: the recent games that were interrupted, stuck, had LLM
@@ -108,8 +138,11 @@ app, each step guarded so one failure can't stop the others:
 2. **Stuck detector** (above).
 3. **Daily digest**: after `FULLPOD_DIGEST_HOUR` UTC (default 8; empty
    disables), once per date (recorded in the document store, so restarts
-   don't resend): the two most recent days of `metrics()` plus spend and
-   anomalies, sent through the magic-link sender — Resend when configured
+   don't resend): the two most recent days of `metrics()` plus spend,
+   whatever `alerts()` says is wrong right now (the digest and the banner
+   are the alerting, so a condition only Admin would show — orphaned engine
+   games — is in it) and the anomalies, sent through the magic-link sender —
+   Resend when configured
    (`Sender.notify`), else logged and kept on the Admin page (`PasteSender`
    notices). The last line is `Credit outstanding: $x.xx` — what we owe
    people, next to what we spent (`docs/credits.md`).
@@ -213,6 +246,11 @@ interprets it.
   external_ref?}` · `POST /api/reports/{id}/notes {text}`.
 - Reporter loop: `GET /api/reports/mine` feeds the lobby's **Account**
   sheet — each open report with its status in plain words and the notes;
+  the same rows also say where a report got to on the **History row** of the
+  game it is about: a badge ("reported", "reported · in progress") whose
+  title carries the newest note and which opens the Account sheet, the list.
+  A closed report is done for ever and leaves that list, so it leaves the
+  row with it.
   closing a report emails the reporter what was done (Resend when
   configured, else the notice is logged and listed for the owner) unless
   they turned that off — `report_emails` on the user document, absent =
@@ -279,9 +317,9 @@ it. Nothing is scheduled; nothing triages on its own.
 
 ## Health panel (`Health.tsx`)
 
-Top of Admin. Alerts → cards (engine, disk, server errors + today's
-spend and cache rate) → running games table (● connected / ○
-absent human seats, turn, age, quiet, waiting on, pilots, errors, $; stuck
+Top of Admin. Alerts → cards (engine, with what it holds against what the
+app knows; disk; server errors + today's spend and cache rate) → running
+games table (● connected / ○ absent human seats, turn, age, quiet, waiting on, pilots, errors, $; stuck
 rows in red) → last 14 days table + per-model row → games that went wrong
 with Replay → problem reports → recent server errors (collapsed) → last
 digest. Health refreshes every 10 s, metrics and reports every minute.
@@ -289,23 +327,31 @@ digest. Health refreshes every 10 s, metrics and reports every minute.
 ## Tests
 
 `tests/test_health.py`: metrics from fixture streams and pilot logs (per
-day, per model, anomalies, digest text); `game_row` and stuck detection
-(quiet vs waiting-on-a-person); the ops loop flags a stuck game exactly
-once and it shows in `/health` and `/alerts`; the structured log for a full
+day, per model, both latencies, anomalies, digest text); `game_row` and
+stuck detection (quiet vs waiting-on-a-person); the engine's game count
+against the app's, the orphan alert and its digest line, `games_on_engine`
+on `/api/status`, and `SeatEngine.ping` over a stubbed socket (a count, a
+dead socket dropped, the next tick reconnecting); the ops loop flags a stuck
+game exactly once and it shows in `/health` and `/alerts`; the structured log for a full
 scripted game (`game.create` → `game.created` → `game.finished`, with
 `game_id`); formatter shapes; alerts; reports live and from History,
-visibility, owner-only routes.
+visibility, owner-only routes. `tests/test_pilot.py` covers the log a pilot
+writes: both clocks on an answered decision, no `llm_ms` on a routine one,
+and a rejected answer landing in the invalid-action rate.
 
 ## Known limits
 
-- Latency is measured from the pilot's own log timestamps (LLM round trip
-  only); there is no engine-side "decision requested → answered" clock for
-  pilots.
+- Both latencies are the pilot's own clocks. `decision_ms` starts where the
+  engine's question reaches the seat, so the socket hop and whatever the
+  engine spent before parking the question are outside it; there is still no
+  clock inside the JVM.
 - Cache hit rate per day uses the ledger's pilot rows; cache writes aren't
   broken out by the pilot, so they count as uncached input (same as the
   ledger).
 - No paging. The digest and the banner are the alerting; a real pager can
   hang off `FULLPOD_SENTRY_DSN` or a future webhook.
+- Orphans are a count, not a list: the engine's `ping` says how many games
+  it holds, not which, so nothing can name or free one — a restart does.
 - `metrics()` reads every game dir in the window on each call (cached per
   file, but the directory walk is O(games)); fine for hundreds of games a
   fortnight, revisit at thousands.
