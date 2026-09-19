@@ -553,11 +553,16 @@ hangs off whichever face is on screen (in hand, on the battlefield, in a
 zone viewer, on a focused board) and closes itself when that face leaves
 the page. Exactly one tap meaning at a time holds: while the menu is
 open it is the control — a pick answers, a press outside, Esc, Cancel or
-another tap of the card closes it, and the card wears the menu's ring
+another tap of the card closes it (the menu leaves the card's own face to
+its tap, whose toggle is the close; a press there that closed the menu
+too would be undone by the tap that follows it), and the card wears the
+menu's ring
 (`.bcard.menu-open`, `CardMarks.menu`) so it is clear whose menu it is.
 Touch taps the items; the keyboard gets the first item focused, Tab walks
-them, and `1`–`9` answer the menu exactly as they answer a button panel
-(`panelOptions` points at the menu while it is open). Unplaced it sits
+them, Enter and Space pick the focused one, and `1`–`9` answer the menu
+exactly as they answer a button panel (`panelOptions` points at the menu
+while it is open, and Space steps aside from the pass for as long as
+it is). Unplaced it sits
 hidden in the corner rather than parked off-screen, because a label's
 mana glyphs are lazy images and off-screen they would never load.
 
@@ -1462,7 +1467,7 @@ on phones) and `?` open the cheat sheet.
 | Key | Does |
 |---|---|
 | Space | pass priority · no attacks / no blocks · declare the picked attackers or blocks · pay with the picked mana sources · No to a plain Yes / No |
-| Esc | cancel a target / mana prompt · clear picked attackers / blocks / mana sources (sheets take Esc first) |
+| Esc | close an open card menu · cancel a target / mana prompt · clear picked attackers / blocks / mana sources (sheets take Esc first) |
 | 1–9 | the Nth button of a button-panel question (choice, confirm, amount, pile, ability picker), or the Nth item of an open card menu |
 | Shift+1–9 | hold: peek at the Nth opponent tile's board, left to right; released: back to the table ("Peek" above) |
 | ← → (hand dock tabbed to) | move the lift along the fan · Enter plays the lifted card |
@@ -1473,7 +1478,9 @@ on phones) and `?` open the cheat sheet.
 | Replay: Space, ← / → | play / pause, step |
 
 Guards: nothing fires while a text field or a sheet has focus (sheets
-own Esc), Esc closes an open card menu before it means anything else,
+own Esc), Esc closes an open card menu before it means anything else
+(only the menu — the targets or mana sources picked under it stay
+picked) and Space belongs to the menu's focused item while it is open,
 the hand dock keeps `←` / `→` and `Enter` for its own fan when
 it was tabbed to (it stops them at the React root, below the window
 listener; a click on a card focuses the row too, and there the arrows

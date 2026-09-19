@@ -12,6 +12,8 @@ import type { DecisionKind, DecisionOption, DecisionRequest } from "./types";
 export type ShortcutAction =
   | { type: "answer"; id: string }
   | { type: "clear-selection" }
+  /** Close an open card tap-menu, and nothing else (Esc, while it is open). */
+  | { type: "close-menu" }
   | { type: "pay-mana" }
   | { type: "toggle-full-control" }
   | { type: "undo" }
@@ -105,6 +107,9 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "code" | "repeat" | "
   const pass = p.options.find((o) => o.id === "no");
 
   if (key === " ") {
+    // An open menu has the focus: Space is the focused item's own key there,
+    // and passing the window out from under it would be a nasty surprise.
+    if (s.menuOpen) return null;
     if (e.repeat || s.pendingAge < SPACE_GRACE_MS || !SPACE_PASSES.has(s.kind)) return null;
     if (s.kind === "attackers" && s.selection.length) return { type: "answer", id: `atk:${s.selection.join(",")}` };
     if (s.kind === "blockers" && s.blocks.length) return { type: "answer", id: `blk:${s.blocks.map(([b, a]) => `${b}:${a}`).join(",")}` };
@@ -116,8 +121,9 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "code" | "repeat" | "
     return pass ? { type: "answer", id: "no" } : null;
   }
   if (key === "Escape") {
-    // An open card menu is the top thing to back out of.
-    if (s.menuOpen) return { type: "clear-selection" };
+    // An open card menu is the top thing to back out of — and the only
+    // thing: the targets or mana sources picked under it stay picked.
+    if (s.menuOpen) return { type: "close-menu" };
     if (s.kind === "mana" && s.manaSelection.length) return { type: "clear-selection" };
     if ((s.kind === "target" || s.kind === "mana") && pass) return { type: "answer", id: "no" };
     if (s.kind === "attackers" && s.selection.length) return { type: "clear-selection" };
@@ -186,7 +192,7 @@ export function useShortcuts(enabled: boolean, state: () => ShortcutState, run: 
 
 const ROWS: [string, string][] = [
   ["Space", "Pass priority · no attacks / no blocks · declare the attackers or blocks you picked · pay with the mana sources you picked · No to a plain yes/no"],
-  ["Esc", "Cancel a target or mana prompt · clear picked attackers / blocks / mana sources"],
+  ["Esc", "Close an open card menu · cancel a target or mana prompt · clear picked attackers / blocks / mana sources"],
   ["1 – 9", "The Nth button when a question is shown as buttons, or in a card's tap-menu"],
   ["Shift + 1 – 9", "Hold to peek at that opponent's board — 1 is the leftmost seat tile — and release to come back"],
   ["← ↑ → ↓", "Hold to peek at that seat's board — the left, far or right opponent, ↓ your own — and release to come back. A tap opens it like tapping the tile; the same arrow again, or Esc, is ← Table"],

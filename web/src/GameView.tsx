@@ -192,7 +192,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
     pendingSince.current = performance.now();
   }, [pendingRequestId]);
   const undoAvailable = !spectator && !finished && pending !== null;
-  const { selected, blocks, pendingBlocker, clearSelection, manaSelected, payMana } = d;
+  const { selected, blocks, pendingBlocker, clearSelection, closeCardMenu, manaSelected, payMana } = d;
   const keyState = useCallback(
     (): ShortcutState => ({
       pending,
@@ -220,6 +220,8 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
           return answer(a.id);
         case "clear-selection":
           return clearSelection();
+        case "close-menu":
+          return closeCardMenu();
         case "pay-mana":
           return payMana();
         case "toggle-full-control":
@@ -234,7 +236,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
           return setFocus(null);
       }
     },
-    [answer, clearSelection, payMana, fullControl, sendUndo],
+    [answer, clearSelection, closeCardMenu, payMana, fullControl, sendUndo],
   );
   useShortcuts(!status, keyState, runKey);
 
