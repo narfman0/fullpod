@@ -40,6 +40,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_GOLDENS_MAGE_ROOT` | `<repo>/engine/mage` | the built engine the golden games replay on (`engine.md` "Golden games") — not `FULLPOD_MAGE_ROOT`, which the test suite points at a fixture tree; set it in a worktree that shares the main checkout's build |
 | `FULLPOD_GOLDENS` | unset | `require`: the golden games fail instead of skipping when no engine is built (`make goldens`) |
 | `FULLPOD_SEAT_M2` | `~/.m2-fullpod-engine/repository` | the Maven repo the engine was built into (`/opt/m2` in the image) |
+| `FULLPOD_ENGINE_REMOTE` | `git@github.com:narfman0/mage.git` | where `make engine` clones the fork from. SSH on a dev box, which pushes back; CI sets the HTTPS URL because a runner has no key and never pushes (`engine-fork.md` "Building") |
 | `FULLPOD_JVM_HEAP_SEAT` | `2048m` | heap ceiling of the engine JVM (the number to plan a box around: the heap grows into it under the CPU player's simulations) |
 | `FULLPOD_MAVEN_BIN` | `<repo>/tools/maven/bin` | only needed to build the classpath cache |
 | `FULLPOD_CARDS_BULK` | `$FULLPOD_HOME/default-cards.jsonl` | Scryfall `default_cards` bulk (`make data` downloads it); read-only input, build-time only |
