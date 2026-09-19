@@ -167,6 +167,28 @@ async def table_allows_undo(game: XMageGame, h: HumanSeat, turns: int) -> bool:
     return True
 
 
+async def say_loop(game: XMageGame, h: HumanSeat, result: dict, args: dict) -> None:
+    """Tell a seat it is going in circles (docs/game-runtime.md "Decisions in
+    play"). The table's `LoopWatch` sees every human seat's answer, after the
+    auto-passes and before the engine gets it; the fourth repeat of the same
+    normalised action, within one turn and with no other seat answering in
+    between, posts `loop.detected` for the record and one `engine.message` for
+    the person. It never blocks, never changes an answer and never reaches the
+    opponents: the first cut is here to learn whether it fires on real games."""
+    hit = game.loop_watch.saw(h.seat, result, args)
+    if hit is None:
+        return
+    await game.stream.append("loop.detected", {"key_label": hit.label, "repeats": hit.repeats}, seat=h.seat)
+    await game.stream.append(
+        "engine.message",
+        {
+            "text": f"Looks like you've gone infinite — {hit.label} {hit.repeats} times with nothing between.",
+            "loop": True,  # addressed to one seat: the other logs at a table leave it out
+        },
+        seat=h.seat,
+    )
+
+
 def defender_names(result: dict) -> dict[str, str]:
     """The attackers window's defenders, id -> name, for the log label of an `atk:p1>P2`."""
     return {
@@ -293,7 +315,9 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 )
             result = await game.next_decision(h)
             continue
-        answered = await game.answer(h, action_args_for(choice))
+        args = action_args_for(choice)
+        await say_loop(game, h, result, args)
+        answered = await game.answer(h, args)
         if not answered.get("success"):
             note = f"Engine rejected that: {answered.get('error')}"
             if answered.get("retryable", True):

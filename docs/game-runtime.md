@@ -234,6 +234,38 @@ note on the AI tab. The owner flips plans on the Admin page
   engine left it unassigned" for any pair XMage dropped. (A per-blocker
   legality hint the fork once published was dropped on 2026-09-17: the
   engine's own next question already lists only legal attackers.)
+- **Loop detector** (2026-09-19): a banner that notices a seat going in
+  circles, and nothing more. The key is the action, normalised —
+  `(action_type, message, the sorted names on the menu, the name of the card
+  picked)`, no engine object ids anywhere (`bridge_protocol.loop_key`): a
+  loop that mints a permanent every pass writes a fresh id into the menu and
+  into the answer, so the raw question-and-answer key the goldens' recorder
+  uses never fires on one, and an exact state hash never repeats either — the
+  life total or the token count moves each pass, which is what makes the loop
+  a win. Passes are not counted (a full-control turn is ten passed windows in
+  one seat's turn, which is not a loop). The table's `LoopWatch` is fed every
+  human seat's answer after the auto-passes and before the engine gets it
+  (`seat_loop.say_loop`); it resets at a turn boundary and whenever another
+  seat answers anything — that ends "with nothing between". The fourth repeat
+  posts `loop.detected {key_label, repeats}` for the record and one
+  `engine.message` for the person ("Looks like you've gone infinite — Kiki-Jiki,
+  Mirror Breaker 4 times with nothing between."), once per key per turn; the
+  client draws it over the table until the turn ends or it is dismissed.
+  Four is where the false positives stop: over the nine goldens' 1,691
+  recorded decisions (2- and 4-seat games, no combo in any of them) this key
+  fires nothing at three repeats and above, and `test_bridge_protocol.py`
+  holds that zero — a new golden that trips it is a false positive to fix,
+  not a golden to re-record. **It acts on nothing**: no shortcut, no repeat
+  ×N, no concede offered to anyone, and the opponents are not told. That is
+  deliberate — the expensive half is what to do once it fires, and it stays
+  unbuilt until the banner has shown the detector firing on real games.
+  **The engine's own loop detector is a different thing.**
+  `GameImpl.checkInfiniteLoop` counts resolutions where the stack never got
+  shorter and **resets the moment any player's life goes down**, so a winning
+  loop never trips it; past 15 it asks every player in range "Draw game
+  because of infinite looping?", which reaches our seat as an ordinary
+  `GAME_ASK`. It is a safety net against a hung game offering a draw, not a
+  shortcut, and it is not what the banner is reading.
 - **Mana colour auto-pick** (fork, `ManaColorChooser`): the engine already
   auto-taps; the only prompt was a two-colour cost payable by an any-colour
   source (Command Tower + `{U}{B}`), where the wrong pick strands a pip.

@@ -1,12 +1,18 @@
 """Tests for the pure ActionResult ⇄ decision translation."""
 
+import json
+
+from fullpod_server import goldens
 from fullpod_server.bridge_protocol import (
+    LoopHit,
+    LoopWatch,
     action_args_for,
     decision_kind,
     decision_meta,
     is_empty_priority_window,
     is_game_over,
     label_for_choice,
+    loop_key,
     make_pass_until,
     mana_prompt_parts,
     options_for,
@@ -929,3 +935,118 @@ def test_a_spell_being_countered_says_stack_not_hidden():
     }
     assert options_for(result)[0].ref["zone"] == "stack"
     assert decision_meta(result)["search_zone"] == "stack"
+
+
+# --- The loop detector (docs/game-runtime.md "Decisions in play") ---
+
+
+def _kiki(i: int) -> tuple[dict, dict]:
+    """One iteration's real action: tap Kiki-Jiki to copy a Zealous Conscripts,
+    which mints a fresh permanent (`p20{i}`) and moves a life total every pass —
+    which is what makes the raw `(question, choices, answer)` key and an exact
+    state hash both useless here. The names on the menu don't move."""
+    return (
+        {
+            "action_type": "GAME_SELECT",
+            "response_type": "select",
+            "context": "T7 Precombat Main (You-1a) YOUR_MAIN",
+            "message": "Select card to play or pass priority",
+            "board": [{"name": "You", "is_you": True, "life": 40 - i}],
+            "choices": [
+                {"index": 0, "id": "p9", "name": "Kiki-Jiki, Mirror Breaker", "action": "activate"},
+                {"index": 1, "id": f"p20{i}", "name": "Zealous Conscripts", "action": "activate"},
+            ],
+        },
+        {"choice": "p9"},
+    )
+
+
+def _respond_window(i: int) -> tuple[dict, dict]:
+    """The copy's own priority window, passed — a loop is full of these, and
+    counting them is what would make a quiet turn look like a loop."""
+    return (
+        {
+            "action_type": "GAME_SELECT",
+            "response_type": "boolean",
+            "context": "T7 Precombat Main (You-1a) YOUR_MAIN",
+            "message": "Play instants and activated abilities?",
+            "choices": [],
+        },
+        {"choice": "no"},
+    )
+
+
+def _loop(iterations: int) -> list[tuple[dict, dict]]:
+    return [q for i in range(iterations) for q in (_kiki(i), _respond_window(i))]
+
+
+def test_loop_key_drops_engine_ids_where_the_raw_key_cannot():
+    a, b = _kiki(1), _kiki(2)
+    assert loop_key(*a) == loop_key(*b)
+    # The key the goldens' own recorder uses to stop a scripted seat looping
+    # (question + choices + answer) sees a different question every pass.
+    assert json.dumps(a[0]["choices"], sort_keys=True) != json.dumps(b[0]["choices"], sort_keys=True)
+
+
+def test_a_pass_is_never_counted():
+    assert loop_key(*_respond_window(0)) is None
+
+
+def test_a_hand_built_loop_fires_once_on_the_fourth_repeat():
+    watch = LoopWatch()
+    hits = [(i, h) for i, (r, a) in enumerate(_loop(30)) if (h := watch.saw("You", r, a))]
+    assert len(hits) == 1
+    at, hit = hits[0]
+    assert hit == LoopHit("You", "Kiki-Jiki, Mirror Breaker", 4)
+    assert at == 6  # the fourth iteration's activation, seven questions in
+
+
+def test_a_full_control_turn_of_passes_is_not_a_loop():
+    """Ten priority windows in one turn, all passed: the shape full control has
+    on a turn where nothing is done."""
+    watch = LoopWatch()
+    assert not [h for r, a in [_respond_window(i) for i in range(10)] if (h := watch.saw("You", r, a))]
+
+
+def test_an_opponents_answer_between_two_repeats_resets_it():
+    watch = LoopWatch()
+    other = (
+        {
+            "action_type": "GAME_SELECT",
+            "response_type": "select",
+            "context": "T7 Precombat Main (You-1a) YOUR_MAIN",
+            "message": "Select card to play or pass priority",
+            "choices": [{"index": 0, "id": "p50", "name": "Swords to Plowshares", "action": "cast"}],
+        },
+        {"choice": "p50"},
+    )
+    script = [_kiki(i) for i in range(3)] + [other] + [_kiki(i) for i in range(3, 6)]
+    seats = ["You"] * 3 + ["P2"] + ["You"] * 3
+    assert not [h for s, (r, a) in zip(seats, script, strict=True) if (h := watch.saw(s, r, a))]
+    # The fourth in an unbroken run does fire.
+    assert watch.saw("You", *_kiki(6)) == LoopHit("You", "Kiki-Jiki, Mirror Breaker", 4)
+
+
+def test_a_turn_boundary_resets_it():
+    watch = LoopWatch()
+    for i in range(3):
+        assert watch.saw("You", *_kiki(i)) is None
+    next_turn = _kiki(3)
+    next_turn[0]["context"] = "T8 Precombat Main (You-1a) YOUR_MAIN"
+    assert watch.saw("You", *next_turn) is None
+
+
+def test_the_goldens_never_look_like_a_loop():
+    """The regression that matters: nine recorded games, 1,691 seat decisions,
+    2- and 4-seat tables, no combo in any of them. A new golden that trips the
+    detector is a false positive to fix, not a golden to re-record."""
+    seen = 0
+    for golden in goldens.golden_dirs():
+        if not goldens.has_decisions(golden):
+            continue
+        watch = LoopWatch()
+        rows = goldens.read_jsonl(golden / goldens.DECISIONS)
+        seen += len(rows)
+        hits = [h for d in rows if (h := watch.saw(d["seat"], d["decision"], d["answer"]))]
+        assert hits == [], f"{golden.name}: {hits}"
+    assert seen > 1000, "the goldens' recorded decisions are missing"
