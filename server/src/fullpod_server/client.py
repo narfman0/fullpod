@@ -258,6 +258,11 @@ class FullPod:
     async def ready(self, code: str, ready: bool = True) -> dict:
         return await self._json("POST", f"/api/tables/{code}/ready", json={"ready": ready})
 
+    async def watch_table(self, code: str) -> dict:
+        """Watch a started table's game read-only (docs/multiplayer-pods.md
+        "Spectators by code"): what the table page does for a late arrival."""
+        return await self._json("POST", f"/api/tables/{code}/watch")
+
     async def start_table(self, code: str) -> str:
         return (await self._json("POST", f"/api/tables/{code}/start"))["game_id"]
 

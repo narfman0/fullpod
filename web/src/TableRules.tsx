@@ -1,7 +1,8 @@
 import type { TableRules } from "./types";
 
-/** The default table rules: London with one free mulligan, the host choosing who goes first. */
-export const DEFAULT_RULES: TableRules = { free_mulligans: 1, starting_player: "host" };
+/** The default table rules: London with one free mulligan, the host choosing
+ *  who goes first, and the table's chat on. */
+export const DEFAULT_RULES: TableRules = { free_mulligans: 1, starting_player: "host", chat: true };
 
 export const STARTING_PLAYER: { id: TableRules["starting_player"]; label: string; hint: string }[] = [
   { id: "host", label: "Host chooses", hint: "The host is asked who goes first (the engine's way)" },
@@ -16,16 +17,18 @@ export function rulesLabel(r: Partial<TableRules> | undefined): string {
   if ((r?.free_mulligans ?? 0) > 0) parts.push(`${r!.free_mulligans} free mulligan`);
   const s = r?.starting_player ?? "host";
   if (s !== "host") parts.push(STARTING_PLAYER.find((o) => o.id === s)?.label.toLowerCase() ?? s);
+  if (r?.chat === false) parts.push("no chat");
   return parts.join(" · ");
 }
 
 /**
  * The table's rules, the same control in the new-game wizard and on the pod
- * table: the London mulligan's free count and who goes first
+ * table: the London mulligan's free count, who goes first, and — where there
+ * are other people to talk to (`chat`) — the table's chat
  * (docs/game-runtime.md "Table rules"). Read-only when `onChange` is absent
  * (a guest at a table sees the host's choice).
  */
-export function TableRulesPicker({ rules, onChange, disabled }: { rules: TableRules; onChange?: (r: TableRules) => void; disabled?: boolean }) {
+export function TableRulesPicker({ rules, onChange, disabled, chat }: { rules: TableRules; onChange?: (r: TableRules) => void; disabled?: boolean; chat?: boolean }) {
   const ro = !onChange || disabled;
   return (
     <div className="table-rules">
@@ -46,6 +49,17 @@ export function TableRulesPicker({ rules, onChange, disabled }: { rules: TableRu
           </button>
         ))}
       </div>
+      {chat && (
+        <div className="opp-count">
+          <span className="muted">Chat</span>
+          <button className={rules.chat ? "on" : ""} disabled={ro} title="The people at this table can talk to each other; spectators read it" onClick={() => onChange?.({ ...rules, chat: true })}>
+            On
+          </button>
+          <button className={rules.chat ? "" : "on"} disabled={ro} title="No chat at this table — nobody can send a message, and no panel is shown" onClick={() => onChange?.({ ...rules, chat: false })}>
+            Off
+          </button>
+        </div>
+      )}
     </div>
   );
 }
