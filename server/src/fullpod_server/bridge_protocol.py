@@ -20,6 +20,11 @@ Option id encoding (round-tripped through the client untouched):
   amts:a,b,c   -> {"amounts": [a, b, c]}   one per item of a multi_amount
   pile:N       -> {"pile": N}          which of two piles (Fact or Fiction)
   txt:Elf      -> {"text": "Elf"}      a list question by its text (a searchable list)
+  always:yes   -> {"choice": "yes", "remember": "ability"}   answer, and let the
+  always:no:text -> {"choice": "no", "remember": "text"}     engine answer it from
+                                             now on — for this asking ability, or
+                                             for any card asking this question
+                                             (docs/board-ui.md "Remembered answers")
 
 Decision kinds (`decision_meta`): what interaction the client should offer.
   priority   choose a card to cast/play/activate, or pass  (tap the card)
@@ -277,6 +282,14 @@ def decision_meta(result: dict, *, holding: str | None = None) -> dict:
         # A several-targets prompt on its second round and after: the picks so
         # far, which the board marks selected (docs/board-ui.md "Several targets").
         meta["chosen"] = [str(x) for x in result["chosen"]]
+    if kind == "confirm" and result.get("auto_answer_text"):
+        # What this answer could be remembered by (docs/board-ui.md
+        # "Remembered answers"): the question with the source's name as
+        # {this}, and the asking ability when something asked it. The client
+        # offers "always" only where both the gesture and a key exist.
+        meta["auto_answer_text"] = str(result["auto_answer_text"])
+        if result.get("original_id"):
+            meta["original_id"] = str(result["original_id"])
     source = result.get("source")
     if isinstance(source, dict) and source.get("name"):
         # Which card is asking (docs/board-ui.md "Prompts name their source").
@@ -778,6 +791,30 @@ def options_for(result: dict) -> list[DecisionOption]:
     return options
 
 
+def answer_key(result: dict) -> str | None:
+    """What a yes/no answer is remembered by, keyed the way the engine keys it
+    (`HumanPlayer.requestAutoAnswerId`/`Text`): the asking ability and the
+    question with the source's name as `{this}`, or the question alone when
+    nothing asked it. None when the question carries neither — nothing to
+    remember. A pilot keeps its own map under this key; a person's seat hands
+    the key back to the engine instead (`always:` option ids)."""
+    text = result.get("auto_answer_text")
+    if not text:
+        return None
+    original_id = result.get("original_id")
+    return f"{original_id}#{text}" if original_id else str(text)
+
+
+def remembered_label(option_id: str, result: dict) -> str:
+    """Log label for a remembered answer: the button's own text — the engine's
+    labels when it gave them (Food / Treasure) — and what was remembered, once,
+    where the answer was given. Every answer the engine gives afterwards is its
+    own non-question and nothing appears in the log, which is the point."""
+    choice, _, scope = option_id.removeprefix("always:").partition(":")
+    label = next((o.label for o in options_for(result) if o.id == choice), choice)
+    return f"{label} (remembered{' for this question' if scope == 'text' else ''})"
+
+
 def label_for_choice(option_id: str, names: dict[str, str] | None = None) -> str | None:
     """Log label for client-composed combat answers; `names` (id -> name, the
     defenders) names who is attacked."""
@@ -817,6 +854,12 @@ def action_args_for(option_id: str) -> dict:
         # A list question answered by its text ("Elf"): the engine takes the
         # value itself, which is how a pilot names one of ~300 creature types.
         return {"text": option_id.removeprefix("txt:")}
+    if option_id.startswith("always:"):
+        # "Always answer this the same way": the answer, plus the key the
+        # engine remembers it by — the asking ability, or the question itself
+        # (`always:yes:text`), which covers every card that asks it.
+        choice, _, scope = option_id.removeprefix("always:").partition(":")
+        return {"choice": choice, "remember": "text" if scope == "text" else "ability"}
     if option_id in ("yes", "no"):
         return {"choice": option_id}
     # Raw object id (e.g. "p3") — allowed by the bridge.

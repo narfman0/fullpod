@@ -216,6 +216,17 @@ class Game:
         await self.stream.append("engine.message", {"text": "Stopped holding", "hold_ended": True}, seat=seat)
         return True
 
+    async def forget_answers(self, seat: str) -> bool:
+        """The player drops every remembered answer (docs/board-ui.md
+        "Remembered answers"). Nothing is answered — the memory is the
+        engine's, and the stream says so, so the log shows where the
+        questions came back. False for a driver without the setting (the demo)."""
+        forget = getattr(self.driver, "forget_answers", None)
+        if forget is None or not await forget(seat):
+            return False
+        await self.stream.append("engine.message", {"text": "Forgot the remembered answers"}, seat=seat)
+        return True
+
     def set_full_control(self, on: bool, seat: str | None = None) -> bool:
         """Live stops toggle (per seat at a table); drivers without the setting (demo) ignore it."""
         if self.driver is None or not hasattr(self.driver, "full_control"):

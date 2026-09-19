@@ -1087,3 +1087,38 @@ def test_the_goldens_never_look_like_a_loop():
         hits = [h for d in rows if (h := watch.saw(d["seat"], d["decision"], d["answer"]))]
         assert hits == [], f"{golden.name}: {hits}"
     assert seen > 1000, "the goldens' recorded decisions are missing"
+
+
+def test_a_remembered_answer_carries_its_keys_and_maps_to_the_engines_remember():
+    """ "Always answer this the same way" (docs/board-ui.md "Remembered
+    answers"): the ask carries what the engine keys the memory by, the client
+    answers `always:yes` (this ability) or `always:no:text` (any card asking
+    this question), and the log says so once — every answer after that is the
+    engine's own and never reaches the stream."""
+    from fullpod_server.bridge_protocol import answer_key, remembered_label
+
+    ask = {
+        "action_type": "GAME_ASK",
+        "response_type": "boolean",
+        "message": "Whenever another creature enters, you may gain 1 life.",
+        "auto_answer_text": "Whenever another creature enters, you may gain 1 life.",
+        "original_id": "b1e0-4d2f",
+        "source": {"name": "Soul's Attendant", "id": "p24"},
+    }
+    meta = decision_meta(ask)
+    assert meta["auto_answer_text"].startswith("Whenever another") and meta["original_id"] == "b1e0-4d2f"
+    assert answer_key(ask) == "b1e0-4d2f#Whenever another creature enters, you may gain 1 life."
+    assert action_args_for("always:yes") == {"choice": "yes", "remember": "ability"}
+    assert action_args_for("always:no:text") == {"choice": "no", "remember": "text"}
+    assert remembered_label("always:yes", ask) == "Yes (remembered)"
+    assert remembered_label("always:no:text", ask) == "No (remembered for this question)"
+    # The engine's own labels when it gave them (Tireless Provisioner).
+    two_way = {**ask, "yes_text": "Food", "no_text": "Treasure"}
+    assert remembered_label("always:yes", two_way) == "Food (remembered)"
+    # Nothing asked it (a mulligan): the question itself is the only key.
+    mulligan = {"action_type": "GAME_ASK", "response_type": "boolean", "auto_answer_text": "Mulligan down to 6 cards?"}
+    assert answer_key(mulligan) == "Mulligan down to 6 cards?"
+    assert "original_id" not in decision_meta(mulligan)
+    # A question the engine sent nothing to remember it by offers nothing.
+    assert answer_key({"action_type": "GAME_ASK", "response_type": "boolean"}) is None
+    assert "auto_answer_text" not in decision_meta({"action_type": "GAME_ASK", "response_type": "boolean"})

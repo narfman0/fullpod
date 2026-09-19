@@ -21,11 +21,11 @@ connection are handled concurrently, so one seat's blocking
 |---|---|
 | `create_game {game_id, format, seed, game_log_dir, seats[], offer_mana_sources, replay_from?, hold_through_seq?}` | creates and starts a game; each seat is `{name, kind: seat\|cpu, deck (.dck path), skill}` |
 | `next_decision {game_id, seat, timeout_ms}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart) |
-| `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text` |
+| `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text`; `remember` beside the choice answers and stops the question being asked again ("Remembered answers" below) |
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
 | `rollback {game_id, seat, turns}` | undo (`game.rollbackTurns`) |
 | `take_back {game_id, seat}` | XMage's UNDO for the seat: untap the mana it tapped at this priority window (`game.undo`; the window is rendered again over the restored state); a priority window carries `can_take_back` while the engine's bookmark stands (`pin/2026-09-18t`, `game-runtime.md` "Undo") |
-| `concede`, `set {offer_mana_sources, auto_pay, full_control}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop") |
+| `concede`, `set {offer_mana_sources, auto_pay, full_control, forget_answers}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop"); `forget_answers: true` drops the seat's remembered answers |
 | `SeatHost --scan-only` | builds the card DB in `./db` and exits (image builds) |
 
 Inside, per game (`GameHost`): the game is created the way XMage's own
@@ -233,6 +233,44 @@ the generic line) and the alternative costs `canPlay` also tries (a
 flashback cost is not what "needs …" names). The engine's own rules hints
 (`hints`) render beside the reason, not folded into it.
 
+## Remembered answers (2026-09-19, `pin/2026-09-19e`)
+
+XMage keeps three per-player memories for a game, all of them the
+engine's own; the seat hands them the keys and stores nothing
+(`board-ui.md` "Always answer this the same way").
+
+- **A yes/no ask** carries `original_id` (the asking ability — absent
+  when nothing asked, a mulligan) and `auto_answer_text` (the question
+  with the source's name as `{this}`). `choose_action {choice: "yes",
+  remember: "ability" | "text"}` answers and sends
+  `REQUEST_AUTO_ANSWER_ID_YES` / `…_TEXT_NO` and friends with the key the
+  engine looks answers up under, so `HumanPlayer.chooseUse` answers the
+  repeats without asking.
+- **A trigger-order pick** takes `remember: "first" | "last"`
+  (`TRIGGER_AUTO_ORDER_ABILITY_FIRST`/`LAST` with the chosen ability):
+  that ability goes first or last every time it triggers with others.
+  Each copy of a card is its own ability, so each is remembered once.
+- **The replacement-effect order** is a list question with the engine's
+  own "Remember answer" special, published as `remember_text`;
+  `remember: "answer"` sends the `#`-prefixed key
+  `HumanPlayer.chooseReplacementEffect` keeps.
+
+The memory is registered *before* the answer goes back: the game thread
+is parked on the question until then, so a trigger memory still finds
+the triggers the question was about. `set {forget_answers: true}` is the
+three reset actions. An invalid `remember` for the question is a
+`invalid_choice` the answer is refused with.
+
+**In the record.** A remembered answer means fewer questions, so a
+resume replaying the record would be asked one the record has no answer
+for — the feeder saw an ASK where a SELECT was recorded and refused the
+resume. The decision that carried it therefore records
+`response.remember` — the scope alone, since an ability's id is new
+every game — and `ReplayFeederCollector` applies it from the live
+question before feeding the recorded answer, and into its own record, so
+a resumed game can be resumed again. The `wardens-remembered` golden is
+that game (both replay modes).
+
 ## The record
 
 Every game writes `server_game_events.jsonl` in its game dir through the
@@ -362,13 +400,16 @@ Ornithopter attacks unblocked on turn 7, Blightsteel ninjutsus in for it
 trigger asks what to keep and what goes to the bottom), and the wall dies
 to infect: 73 decisions, the whole combo in the seat's own view. Twelve of
 fourteen seeds produced it, so the deck, not the seed, carries the
-scenario. Three more scenario goldens cover the question kinds the fork
+scenario. Four more scenario goldens cover the question kinds the fork
 harness never asks: `charms-duel` (modes and X, in the person's view:
 Blaze announces X and targets the opponent, Boros Charm asks for a mode
 then a target), `fact-or-fiction` (piles: the opponent's pick-several,
 the caster's pile choice), `wardens-triggers` (Soul Wardens and Soul's
 Attendants see bears enter: the trigger-order question, the may-gain
-question, a stack of triggers). The rest of what a scripted game happens
+question, a stack of triggers) and `wardens-remembered` (the same game
+with the may-gain answered "yes, always for this ability": the questions
+the engine goes on answering by itself, and the resume that has to apply
+the memory to stay in step — `--remember` on the recorder). The rest of what a scripted game happens
 to reach is in the three general goldens: `bears-duel` (the harness deck
 against itself, duel: casts, attacks and blocks), `precon-duel` (two
 precons, a library search answered wrongly then declined), `precon-pod`

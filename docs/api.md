@@ -185,6 +185,9 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
   `can_take_back`); the same marker mechanism, the window is asked again.
 - `{"type": "stops", "full_control": bool}` — ask at every priority
   window (true) or only at the smart stops.
+- `{"type": "forget_answers"}` — drop every "always answer this the same
+  way" this seat gave the engine (`board-ui.md` "Remembered answers").
+  Answers nothing and needs no pending decision; the stream says so.
 - `{"type": "chat", "text"}` — say something to the table
   (`game-runtime.md` "Player chat"): appended as a `chat.message` event.
   Seated humans only, while the table's `chat` rule is on and the game is
@@ -218,7 +221,10 @@ list; ref kind `mana` = tap that permanent for floating mana before
 casting), `atk:all` / `atk:p1,p2` — at a pod `atk:p1>P2,p3>P3` /
 `atk:all>P2`, each attacker with its defender from the request's
 `defenders` (`board-ui.md` "Attacking at a pod") — `blk:…`, `amt:N`,
-`__undo__:N`.
+`always:yes` / `always:no:text` (answer and let the engine answer every
+repeat of this question, for the asking ability or for the question
+itself; offered where the request carries `auto_answer_text` —
+`board-ui.md` "Remembered answers"), `__undo__:N`.
 
 ## Transcript: host a table, seat a CPU, play to turn 3
 

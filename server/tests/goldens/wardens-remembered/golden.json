@@ -1,0 +1,34 @@
+{
+ "name": "wardens-remembered",
+ "format": "duel",
+ "seed": 5,
+ "seats": [
+  {
+   "name": "P1",
+   "deck": "seat1-seat1-wardens.dck"
+  },
+  {
+   "name": "P2",
+   "deck": "seat2-seat2-wall.dck"
+  }
+ ],
+ "offer_mana_sources": false,
+ "prefer": [
+  "Soul Warden",
+  "Soul's Attendant"
+ ],
+ "remember": true,
+ "turns": 8,
+ "policy": "scripted",
+ "ended": "stopped after turn 8",
+ "decisions": 136,
+ "record_decisions": 138,
+ "events": 226,
+ "reached_turn": 9,
+ "casts": 5,
+ "activations": 0,
+ "attacks": 2,
+ "blocks": 0,
+ "recorded_on": "43338536f62df5edf61cbc078e84a434fcb86ca9",
+ "note": "wardens-triggers answered with a remembered yes: each Attendant's may-gain is answered once and the engine answers every repeat itself, through the resume too"
+}

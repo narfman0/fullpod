@@ -177,6 +177,43 @@ function PassUntilMenu({ board, stackItems, onPick, onCancel }: { board: BoardPl
   );
 }
 
+/** A Yes/No that can be held: the answer on a tap, and on a hold (or
+ *  right-click, or a phone long-press — the same gesture as the Pass button's
+ *  "Pass until…") the "always" menu, which answers and lets the engine answer
+ *  every repeat of this question itself (docs/board-ui.md "Remembered answers"). */
+function ConfirmButton({ o, onAnswer, onAlways }: { o: DecisionOption; onAnswer: (id: string) => void; onAlways: (id: string) => void }) {
+  const press = useLongPress(
+    () => onAnswer(o.id),
+    () => onAlways(o.id),
+  );
+  return (
+    <button className="pass-hold" title={`${o.label} — hold to answer this question the same way every time`} {...press} onClick={(e) => e.detail === 0 && onAnswer(o.id)}>
+      <ManaText text={o.label} />
+    </button>
+  );
+}
+
+/** What a held Yes/No can be remembered for: the card that asked (the engine's
+ *  own ability key, absent on a question nothing asked — a mulligan) or the
+ *  question itself, whatever asks it. */
+function AlwaysMenu({ label, forAbility, source, onPick, onCancel }: { label: string; forAbility: boolean; source?: string; onPick: (scope: "" | ":text") => void; onCancel: () => void }) {
+  return (
+    <div className="pass-until" role="menu">
+      {forAbility && (
+        <button role="menuitem" onClick={() => onPick("")}>
+          Always {label} for {source ?? "this ability"}
+        </button>
+      )}
+      <button role="menuitem" onClick={() => onPick(":text")}>
+        Always {label} for this question
+      </button>
+      <button className="link" onClick={onCancel}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
 /** A "Pass until…" hold that survived this question (`pending.holding`, the
  *  server's `decision_meta`): blocks and targets are asked, and the driver
  *  goes back to passing once they are answered — so this is where the player
@@ -379,6 +416,13 @@ export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board, onS
   useEffect(() => setFilter(""), [pending.request_id]);
   const needle = filter.trim().toLowerCase();
   const shown = pending.searchable && needle ? pending.options.filter((o) => o.id === "no" || o.label.toLowerCase().includes(needle)) : pending.options;
+  // "Always answer this the same way" (docs/board-ui.md "Remembered answers"):
+  // a hold on Yes or No, the gesture the Pass button already has. Offered only
+  // where the engine sent something to remember the answer by; the menu takes
+  // the buttons' place until a pick or Cancel, and closes with the question.
+  const canRemember = kind === "confirm" && !!pending.auto_answer_text;
+  const [always, setAlways] = useState<DecisionOption | null>(null);
+  useEffect(() => setAlways(null), [pending.request_id]);
   return (
     <div className="decision">
       {ctx && <div className="action-ctx">{ctx}</div>}
@@ -406,9 +450,23 @@ export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board, onS
         />
       )}
       <div className="decision-options">
-        {shown.map((o) => (
-          <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />
-        ))}
+        {always ? (
+          <AlwaysMenu
+            label={always.label}
+            forAbility={!!pending.original_id}
+            source={pending.source?.name}
+            onPick={(scope) => answer(`always:${always.id}${scope}`)}
+            onCancel={() => setAlways(null)}
+          />
+        ) : (
+          shown.map((o) =>
+            canRemember && (o.id === "yes" || o.id === "no") ? (
+              <ConfirmButton key={o.id} o={o} onAnswer={answer} onAlways={() => setAlways(o)} />
+            ) : (
+              <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />
+            ),
+          )
+        )}
         {pending.searchable && needle && shown.every((o) => o.id === "no") && <span className="muted">Nothing matches "{filter}".</span>}
       </div>
       {rest && rest.length > 0 && <RestOfDeck rest={rest} ctx={mentionCtx} />}

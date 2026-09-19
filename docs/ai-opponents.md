@@ -24,7 +24,9 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
   with the deck's gameplan in its cached system prompt: the seat is a `SeatPlayer` in the engine and the model
   picks among `options_for(result)` — the same list a person is shown —
   with routine windows passed without a call (empty windows, Arena-style
-  stops, mulligans by land count, the starting player, trigger order),
+  stops, mulligans by land count, the starting player, trigger order, and
+  any yes/no the model has already said to answer "always" — its own map,
+  keyed as the engine keys one, `board-ui.md` "Remembered answers"),
   one reprompt on an illegal answer, then the safe default; errors and a
   reached budget put the seat on autopilot, loudly. Its reasons stream as
   `ai.thought`; usage goes to the ledger per call.

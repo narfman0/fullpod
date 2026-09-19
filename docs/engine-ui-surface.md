@@ -25,10 +25,10 @@ either names its `todo/` or says why it stays.
 | `ASK` (`chooseUse`, mulligan, "pass with mana floating?") | `GAME_ASK` → `confirm`; `UI.left/right.btn.text` → `yes_text`/`no_text`; the mulligan ask carries `your_hand` | same |
 | `SELECT` (priority: "Play spells and abilities", declare attackers/blockers) | `GAME_SELECT` → `priority` / `attackers` / `blockers`; playables from `canPlayObjects`, `possibleAttackers`/`possibleBlockers`, `specialButton` → "All attack"; at a pod the window carries `defenders` and the empty re-ask is `confirm` (`pin/2026-09-18q`) | same; combat is answered as a batch the seat plays out against the engine's re-asks, the per-attacker defender question included (`engine.md`) — different by design |
 | `PICK_TARGET` (targets, card searches, permanents to sacrifice) | `GAME_TARGET` → `target`; legal set from `targets`, else `possibleTargets`, else the whole `cards`/`perms` list; a several-targets round carries `chosen` and `done_text` (`pin/2026-09-18f`) | same |
-| `PICK_ABILITY` (trigger order) | `GAME_TARGET` over ability views (`target_type: ability`, rules text on each), the board's "Auto-order" | same; XMage's per-ability "always first/last" memory is `todo/remembered-answers.md` |
+| `PICK_ABILITY` (trigger order) | `GAME_TARGET` over ability views (`target_type: ability`, rules text on each), the board's "Auto-order" | same; XMage's per-ability "always first/last" memory is `choose_action`'s `remember: "first" \| "last"` (`pin/2026-09-19e`, `board-ui.md` "Remembered answers"), with no board gesture for it yet |
 | `CHOOSE_ABILITY` ("Choose spell or ability to play", "which mana") | `GAME_CHOOSE_ABILITY` → `choice`, one button per rule; "no" backs out (fork: null ability) | same. A permanent with two non-mana abilities is one tap then this prompt, always (`HumanPlayer.activateAbility` only skips it for a lone ability); the board renders it as buttons, not a tap-menu (`board-ui.md` known gap) |
 | `CHOOSE_MODE` | `GAME_CHOOSE_ABILITY` → `choice` (XMage's client also reuses the ability picker) | same |
-| `CHOOSE_CHOICE` (`Choice`: colours, creature types, replacement-effect order, numbers) | `GAME_CHOOSE_CHOICE` → `choice`; key or plain choices, `required`, each item's `card`/`id` from `hintData`, `sort`, `sub_message`, `searchable` for a long list (`pin/2026-09-18o`, `board-ui.md` "List questions") | same; the "remember answer" special is `todo/remembered-answers.md` |
+| `CHOOSE_CHOICE` (`Choice`: colours, creature types, replacement-effect order, numbers) | `GAME_CHOOSE_CHOICE` → `choice`; key or plain choices, `required`, each item's `card`/`id` from `hintData`, `sort`, `sub_message`, `searchable` for a long list (`pin/2026-09-18o`, `board-ui.md` "List questions"), the "remember answer" special as `remember_text` | same; answered with `remember: "answer"` (`pin/2026-09-19e`), no board gesture for it yet |
 | `PLAY_MANA` | `GAME_PLAY_MANA` → `mana`; one choice per mana ability, pool buttons, Cancel, and a `special` choice per alternate payment (convoke, delve, improvise, assist — `pin/2026-09-18g`); `AutoPay` answers most before the prompt (`engine.md`) | same (payment itself is different by design) |
 | `PLAY_X_MANA` | `GAME_PLAY_XMANA` | never fired by this XMage (X is announced through `AMOUNT`); harmless |
 | `AMOUNT` (X, "how many") | `GAME_GET_AMOUNT` → `amount`; X's unbounded `max` becomes `mana_available` | same |
@@ -57,7 +57,7 @@ unlit card is unlit", `pin/2026-09-19c`).
 | `targetZone` | target prompts (which zones the Swing client marks selectable) | — | dropped, not needed: our choices are explicit ids |
 | `secondMessage` | `MessageToClient`: the *source's* log name under an ask/target prompt ("for Lightning Bolt") | `source: {name, id}` on asks and targets (`pin/2026-09-18n`, `board-ui.md` "Prompts name their source") | same |
 | `hintText` | `MessageToClient` | — | never set anywhere in the engine; nothing to carry |
-| `originalId`, `autoAnswerMessage` | asks: keys for the client's "always answer this yes/no" | — | dropped — `todo/remembered-answers.md` |
+| `originalId`, `autoAnswerMessage` | asks: keys for the client's "always answer this yes/no" | `original_id` / `auto_answer_text` on the ask; a held Yes/No answers `always:yes` and the engine answers the repeats (`pin/2026-09-19e`, `board-ui.md` "Remembered answers") | same |
 | `header`, `title`, `canCancel` | multi-amount | `header` → message | same (see above) |
 | `queryType` | every event (the client tells PICK_ABILITY from PICK_TARGET by it) | `action_type` + `target_type: ability` | same |
 | `dialog` | client-side only | — | n/a |
@@ -133,7 +133,7 @@ unlit card is unlit", `pin/2026-09-19c`).
 | `PASS_PRIORITY_UNTIL_MY_NEXT_TURN` (F9), `…END_STEP_BEFORE_MY_NEXT_TURN` (F11), `…STACK_RESOLVED` (F10) | "Pass until…" holds (`my_turn`, `prev_end_step`, `stack_resolves`), answered in `seat_loop` | different by design: server-side holds over the seat's fixed stops (`board-ui.md` Hold Pass) |
 | `…NEXT_TURN` (F4), `…TURN_END_STEP` (F5), `…NEXT_TURN_SKIP_STACK` (F6), `…NEXT_MAIN_PHASE` (F7), `PASS_PRIORITY_CANCEL_ALL_ACTIONS` | none | missing; the smart stops make F4/F7 nearly automatic and a hold is cancelled by tapping. Add a kind when a report asks |
 | `HOLD_PRIORITY` / `UNHOLD_PRIORITY`, and `UserData.passPriorityCast/Activation` (the Swing default: pass after your own cast unless held) | the seat passes after its own cast too (`pin/2026-09-18e`); full control is the hold — `set {full_control}` turns the flags off for the seat (`game-runtime.md` "Your own cast is not a stop") | same; the hold is a mode, not a per-cast key |
-| `TRIGGER_AUTO_ORDER_*`, `REQUEST_AUTO_ANSWER_*`, `RESET_AUTO_SELECT_REPLACEMENT_EFFECTS` | "Auto-order" answers one run of prompts; nothing is remembered | missing — `todo/remembered-answers.md` |
+| `TRIGGER_AUTO_ORDER_*`, `REQUEST_AUTO_ANSWER_*`, `RESET_AUTO_SELECT_REPLACEMENT_EFFECTS` | `choose_action`'s `remember` sends each one, `set {forget_answers}` the three resets (`pin/2026-09-19e`); "Auto-order" still answers one run of prompts for the trigger order the board has no memory gesture for | same |
 | `ROLLBACK_TURNS`, `UNDO` | `rollback` (whole turns); `take_back` (`pin/2026-09-18t`) is XMage's `UNDO`: the bookmark before the seat's last mana tap, restored while it stands — until a pass, a land drop, or a completed cast or activation, each of which resets it (`PlayerImpl.cast` / `activateAbility`), so a spell on the stack is never undone in this XMage, only backed out of mid-payment, which is our mana prompt's Cancel | same |
 | `CONCEDE` | `concede` | same |
 | `MANA_AUTO_PAYMENT_(RESTRICTED_)ON/OFF`, `USE_FIRST_MANA_ABILITY_ON/OFF` | `AutoPay` + `offer_mana_sources` (`engine.md`) | different by design (owner decision, 2026-09-17) |
@@ -151,7 +151,10 @@ tap that XMage's own client doesn't ask for (`pin/2026-09-18e`). The
 board information the engine computed and the seat left on the floor —
 hints, marked damage, monarch, emblems, the revealed top card — landed
 the same day as pins `h` through `m`, each a `Views` change plus a
-client badge. What is left is `remembered-answers`. The Survival question itself — the
+client badge. The last of it, remembered answers, is
+`pin/2026-09-19e`: the engine keeps the memory and the seat hands it the
+keys, so a may-trigger is one question instead of one per creature (a
+resume replays it too — `engine.md` "Remembered answers"). The Survival question itself — the
 one item with no engine data behind it — is answered by deriving the
 reason in the seat (`engine.md` "Why an unlit card is unlit",
 `pin/2026-09-19c`).

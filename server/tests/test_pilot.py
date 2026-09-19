@@ -194,3 +194,32 @@ async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):
     assert pilot.stats.llm_errors == 1 and seat.llm_errors == 1
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     assert any(e["type"] == "error" and "LLM error #1" in e["data"]["message"] for e in events)
+
+
+def test_a_pilot_remembers_an_always_answer_and_stops_asking_the_model():
+    """A may-trigger on every creature is a model call per creature. The model
+    can say `always:yes` once; after that `routine` answers it from the pilot's
+    own map, keyed the way the engine keys it (docs/board-ui.md "Remembered
+    answers")."""
+    from fullpod_server.bridge_protocol import answer_key
+
+    ask = {
+        "action_type": "GAME_ASK",
+        "response_type": "boolean",
+        "message": "Whenever another creature enters, you may gain 1 life.",
+        "auto_answer_text": "Whenever another creature enters, you may gain 1 life.",
+        "original_id": "b1e0-4d2f",
+    }
+    question, ids = render_question(ask)
+    assert "always:yes" in ids and "always:no" in ids and "always:yes or always:no" in question
+    assert legal("always:yes", ids, ask)
+    assert routine(ask, "AI1-x", {}) is None  # nothing remembered yet: the model decides
+    remembered = {answer_key(ask): "yes"}
+    assert routine(ask, "AI1-x", remembered) == "yes"
+    # Another card asking another question is still the model's call.
+    other = dict(ask, auto_answer_text="Sacrifice a creature?", original_id="c2f1-9a70")
+    assert routine(other, "AI1-x", remembered) is None
+    # A question with nothing to key on is never remembered.
+    bare = {"action_type": "GAME_ASK", "response_type": "boolean", "message": "Pass anyway?"}
+    _, bare_ids = render_question(bare)
+    assert "always:yes" not in bare_ids

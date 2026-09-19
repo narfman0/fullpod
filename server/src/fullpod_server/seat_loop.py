@@ -22,6 +22,7 @@ from fullpod_server.bridge_protocol import (
     label_for_choice,
     make_pass_until,
     options_for,
+    remembered_label,
     should_auto_pass,
     summarize_decision,
     unassigned_blocks,
@@ -262,7 +263,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             summarize_decision(result),
             options_for(result),
             meta=decision_meta(result, holding=hold.label if hold is not None else None),
-            labeler=lambda c, defenders=defenders: (
+            labeler=lambda c, defenders=defenders, result=result: (
                 "Undo (to the start of this turn)"
                 if c == "__undo__:0"
                 else "Undo (to the start of last turn)"
@@ -273,6 +274,8 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 if c == TAKE_BACK
                 else f"Pass — {PASS_UNTIL_REASON.get(c.removeprefix('__pass_until__:'), 'holding')}"
                 if c.startswith("__pass_until__:")
+                else remembered_label(c, result)
+                if c.startswith("always:")
                 else label_for_choice(c, defenders)
             ),
         )
