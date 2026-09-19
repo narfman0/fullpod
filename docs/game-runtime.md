@@ -399,7 +399,10 @@ aborts, so a game survives a deploy at the cost of a minute.
   those polls for the engine exactly as a game start does (`await_engine`), so
   a warming box answers 200 when the boot finishes and only a box whose engine
   is genuinely down answers 503 with the reason — the boot is never a 500 the
-  logs and the `docs/app-health.md` counters read as a fault.
+  logs and the `docs/app-health.md` counters read as a fault. Running and
+  resumable are asked again on the far side of that wait, so when both seats
+  of a table poll through one boot the second one gets the rejoin 409 rather
+  than starting a second game over the first.
 - **The promotion looks first.** `deploy-dev.yml` reads
   `/api/status.games_running` and `version.engine_pin` before deploying
   (`docs/deploy-fly.md` §10).

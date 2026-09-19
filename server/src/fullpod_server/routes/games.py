@@ -372,16 +372,26 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc) -> S.GameResumed:
     running: each seeded game has its own generator on the engine. A board
     that picks itself up after a promotion (docs/game-runtime.md "A promotion
     parks live games") asks while the new box's engine is still booting, so
-    this holds the request for the engine exactly as a game start does."""
-    if svc.registry.get(game_id) is not None:
-        raise HTTPException(409, "this game is already running — rejoin it")
-    s = history_visible(svc, game_id, ident)
-    state = resume_state(s, False, svc.engine_pin())
-    if not state["resumable"]:
-        raise HTTPException(409, state["why"])
+    this holds the request for the engine exactly as a game start does — and
+    asks again on the far side of the wait, so the second seat of a table
+    resuming through the same boot gets the rejoin 409."""
+
+    def refuse_unless_resumable() -> None:
+        if svc.registry.get(game_id) is not None:
+            raise HTTPException(409, "this game is already running — rejoin it")
+        state = resume_state(history_visible(svc, game_id, ident), False, svc.engine_pin())
+        if not state["resumable"]:
+            raise HTTPException(409, state["why"])
+
+    refuse_unless_resumable()
     # Warming is a wait, down is a 503 with the reason; either way the
     # registry's "the engine is not running" assertion never becomes a 500.
     await svc.await_engine()
+    # Every seat of a table recovers for itself, so the wait is where a
+    # second seat catches up with the first: ask again, with nothing awaited
+    # between the answer and `resume`, so the late one rejoins the game the
+    # first one started instead of rotating its record aside under it.
+    refuse_unless_resumable()
     try:
         game = svc.registry.resume(game_id)
     except Exception as exc:

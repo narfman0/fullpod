@@ -723,6 +723,7 @@ def test_resume_waits_for_a_warming_engine_and_503s_for_a_dead_one(tmp_path, mon
     monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
     _paused_game(tmp_path, "warm1")
     _paused_game(tmp_path, "warm2")
+    _paused_game(tmp_path, "warm3")
     app = make_app(engine=True)  # "has an engine" — no lifespan, so a fake stands in for the JVM
     client = TestClient(app)
     sign_in(client)
@@ -740,6 +741,31 @@ def test_resume_waits_for_a_warming_engine_and_503s_for_a_dead_one(tmp_path, mon
         r = client.post("/api/games/warm1/resume")
         assert r.status_code == 200, r.text
         assert time.time() - t0 >= 0.4  # it waited for the boot instead of bouncing
+
+        # Two boards of one game recover through the same boot (each human
+        # seat recovers on its own): one resumes, the one that wakes second
+        # is told to rejoin — it does not start a second game over the first,
+        # and the engine record is rotated aside once.
+        FakeServer.starting = True
+        codes: list[int] = []
+        lock = threading.Lock()
+
+        def seat():
+            status = client.post("/api/games/warm3/resume").status_code
+            with lock:
+                codes.append(status)
+
+        seats = [threading.Thread(target=seat) for _ in range(2)]
+        for t in seats:
+            t.start()
+            time.sleep(0.1)
+        threading.Thread(target=booted).start()
+        for t in seats:
+            t.join()
+        assert sorted(codes) == [200, 409], codes
+        assert [p.name for p in sorted((tmp_path / "warm3").glob("server_game_events*.jsonl"))] == [
+            "server_game_events.1.jsonl"
+        ]
 
         # No engine at all: the reason, not the registry's assertion as a 500.
         registry.xmage_server = None
