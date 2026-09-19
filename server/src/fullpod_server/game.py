@@ -177,6 +177,19 @@ class Game:
         finally:
             self.absent.pop(seat, None)
 
+    async def stop_pass_until(self, seat: str) -> bool:
+        """The player drops a "Pass until…" hold (the Stop control,
+        docs/board-ui.md "Hold Pass"). Nothing is answered — a question the
+        seat is sitting on stays theirs to answer — the driver simply stops
+        passing for them, and the stream says so, which is also how the
+        client's "Passing — holding…" run ends (`hold_ended`). False when
+        this seat has no hold, or the driver has no holds (the demo)."""
+        holds = getattr(self.driver, "pass_until_by_seat", None)
+        if not isinstance(holds, dict) or holds.pop(seat, None) is None:
+            return False
+        await self.stream.append("engine.message", {"text": "Stopped holding", "hold_ended": True}, seat=seat)
+        return True
+
     def set_full_control(self, on: bool, seat: str | None = None) -> bool:
         """Live stops toggle (per seat at a table); drivers without the setting (demo) ignore it."""
         if self.driver is None or not hasattr(self.driver, "full_control"):

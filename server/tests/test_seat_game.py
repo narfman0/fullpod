@@ -152,6 +152,20 @@ async def test_concede_mid_question_drops_it_and_asks_the_engine_what_happened(t
     assert taken and taken[0]["data"]["label"] == "Concede"
 
 
+async def _wait_pending(game) -> str:
+    """The request id this seat is being asked, once the loop gets there."""
+    for _ in range(200):
+        pending = game.router.pending_for("You")
+        if pending:
+            return pending[0]
+        await asyncio.sleep(0.01)
+    raise AssertionError("no decision was asked")
+
+
+async def _answer_next(game, choice: str) -> None:
+    game.router.answer(await _wait_pending(game), choice, seat="You")
+
+
 def _priority(step: str, active: str, seq: int, **extra) -> dict:
     phase = "Combat" if step == "Declare Attackers" else step
     return {
@@ -287,26 +301,63 @@ async def test_pass_until_prev_end_step_ends_on_an_empty_end_step_and_asks_my_ma
     assert "You" not in game.pass_until_by_seat
 
 
-async def test_pass_until_ends_at_a_real_decision(tmp_path):
+async def test_pass_until_survives_a_real_decision_and_keeps_passing(tmp_path):
     """A question that isn't plain priority mid-hold (here: blocks, the
-    opponent attacked) is asked, not passed, and the hold is gone afterwards."""
+    opponent attacked) is asked, never eaten — and the hold lives through it
+    (XMage's F9): the request says so, and once blocks are answered the loop
+    goes back to passing until the player's own turn."""
     ok = {"ok": True, "success": True}
-    armed = _priority("End Turn", "AI1-1", 1)
+    armed = _priority("Precombat Main", "AI1-1", 1, stack=[{"id": "s1", "name": "Sign in Blood"}])
     blocks = {**_priority("Declare Blockers", "AI1-1", 2), "combat_phase": "declare_blockers"}
+    their_eot = _priority("End Turn", "AI1-1", 3)  # after the blocks: still held through
+    my_main = _priority("Precombat Main", "You-1", 4)  # my turn: asked, the hold done
     over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
-    client = FakeClient([armed, ok, blocks, ok, over])
+    client = FakeClient([armed, ok, blocks, ok, their_eot, ok, my_main, ok, over])
     game, _ = _game(tmp_path, client)
     h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
     game.human_seats = [h]
 
     async def play():
-        for marker in ("__pass_until__:my_turn", "no"):
-            for _ in range(200):
-                pending = game.router.pending_for("You")
-                if pending:
-                    game.router.answer(pending[0], marker, seat="You")
-                    break
-                await asyncio.sleep(0.01)
+        # The menu choice, no blocks, then the ordinary pass on my own turn.
+        for marker in ("__pass_until__:my_turn", "no", "no"):
+            await _answer_next(game, marker)
+
+    result, _ = await asyncio.gather(human_loop(game, h), play())
+    assert result["game_over"]
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    requested = [e for e in events if e["type"] == "decision.requested"]
+    assert [e["data"]["context"] for e in requested] == [armed["context"], blocks["context"], my_main["context"]]
+    # The blocks question carries the armed hold; my own window doesn't.
+    assert requested[1]["data"]["holding"] == "holding for your turn"
+    assert "holding" not in requested[2]["data"]
+    taken = [e["data"]["label"] for e in events if e["type"] == "decision.taken"]
+    # The menu's own pass, the blocks answer, the held End Turn pass, my pass.
+    assert taken[0] == "Pass — holding for your turn"
+    assert taken[2] == "Pass — holding for your turn"
+    assert "You" not in game.pass_until_by_seat
+
+
+async def test_stop_holding_during_a_question_ends_the_hold(tmp_path):
+    """The "Stop" control (`Game.stop_pass_until` drops the hold from
+    `pass_until_by_seat`) while a mid-hold question is on screen: the window
+    after it is asked as usual instead of being passed."""
+    ok = {"ok": True, "success": True}
+    armed = _priority("Precombat Main", "AI1-1", 1, stack=[{"id": "s1", "name": "Sign in Blood"}])
+    blocks = {**_priority("Declare Blockers", "AI1-1", 2), "combat_phase": "declare_blockers"}
+    their_eot = _priority("End Turn", "AI1-1", 3)  # the hold is gone: asked, not passed
+    over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
+    client = FakeClient([armed, ok, blocks, ok, their_eot, ok, over])
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+
+    async def play():
+        await _answer_next(game, "__pass_until__:my_turn")
+        await _wait_pending(game)  # the blocks question, with the hold still on
+        assert game.pass_until_by_seat["You"].kind == "my_turn"
+        game.pass_until_by_seat.pop("You")  # the player taps Stop
+        await _answer_next(game, "no")
+        await _answer_next(game, "no")
 
     result, _ = await asyncio.gather(human_loop(game, h), play())
     assert result["game_over"]
@@ -314,7 +365,39 @@ async def test_pass_until_ends_at_a_real_decision(tmp_path):
     assert [e["data"]["context"] for e in events if e["type"] == "decision.requested"] == [
         armed["context"],
         blocks["context"],
+        their_eot["context"],
     ]
+    taken = [e["data"]["label"] for e in events if e["type"] == "decision.taken"]
+    assert taken.count("Pass — holding for your turn") == 1  # only the menu's own pass
+
+
+async def test_pass_until_stack_resolves_still_ends_at_a_response(tmp_path):
+    """The one hold a question ends: it was armed against a stack, so a new
+    item on it is the end of its premise (the unchanged-stack rule)."""
+    ok = {"ok": True, "success": True}
+    armed = _priority("Precombat Main", "You-1", 1, stack=[{"id": "s1", "name": "Cultivate"}])
+    target = {
+        **_priority(
+            "Precombat Main", "You-1", 2, stack=[{"id": "s1", "name": "Cultivate"}, {"id": "s2", "name": "Bolt"}]
+        ),
+        "action_type": "GAME_TARGET",
+    }
+    over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
+    client = FakeClient([armed, ok, target, ok, over])
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+
+    async def play():
+        for marker in ("__pass_until__:stack_resolves", "no"):
+            await _answer_next(game, marker)
+
+    result, _ = await asyncio.gather(human_loop(game, h), play())
+    assert result["game_over"]
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    requested = [e for e in events if e["type"] == "decision.requested"]
+    assert [e["data"]["context"] for e in requested] == [armed["context"], target["context"]]
+    assert "holding" not in requested[1]["data"]  # dropped before the question
     assert "You" not in game.pass_until_by_seat
 
 

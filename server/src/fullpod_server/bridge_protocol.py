@@ -198,10 +198,15 @@ def decision_kind(result: dict) -> str:
     return "choice"
 
 
-def decision_meta(result: dict) -> dict:
-    """Extra request fields the client uses to drive on-board interaction."""
+def decision_meta(result: dict, *, holding: str | None = None) -> dict:
+    """Extra request fields the client uses to drive on-board interaction.
+    `holding` is the label of a "Pass until…" hold that is still armed behind
+    this question (docs/board-ui.md "Hold Pass"): the client says so and
+    offers to stop, which it cannot work out from the stream on its own."""
     kind = decision_kind(result)
     meta: dict = {"kind": kind, "multi": kind in ("attackers", "blockers")}
+    if holding:
+        meta["holding"] = holding
     for key in ("context", "required", "can_cancel", "combat_phase", "note", "done_text", "can_take_back"):
         if result.get(key) is not None:
             meta[key] = result[key]

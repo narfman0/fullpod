@@ -708,6 +708,15 @@ def test_pass_until_stack_resolves_and_the_unchanged_stack_rule():
     )
 
 
+def test_decision_meta_says_when_a_hold_is_still_armed_behind_the_question():
+    """A hold survives a forced decision, so the request it is asked behind
+    carries its label — the client cannot read "armed" off the stream once
+    held passes stop being the last decision event."""
+    blocks = {**_priority("Declare Blockers", "AI-1"), "combat_phase": "declare_blockers"}
+    assert "holding" not in decision_meta(blocks)
+    assert decision_meta(blocks, holding="holding for your turn")["holding"] == "holding for your turn"
+
+
 def test_unassigned_blocks_diffs_requested_pairs_against_combat():
     from fullpod_server.bridge_protocol import unassigned_blocks
 
