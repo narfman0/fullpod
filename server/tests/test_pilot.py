@@ -137,6 +137,30 @@ def test_question_and_legality():
         "not_playable": {"reason": "can't pay: discard a creature card"},
     }
     assert _card_line(unlit) == "Survival of the Fittest [p9, can't activate now: can't pay: discard a creature card]"
+    # The commander is a card in the seat line, reason included — it is the one
+    # every Commander player asks about, and the tax is inside the cost.
+    waiting = render_situation(
+        {
+            **PRIORITY,
+            "board": [
+                {
+                    **PRIORITY["board"][0],
+                    "commanders": [
+                        {
+                            "name": "Marwyn, the Nurturer",
+                            "mana_cost": "{2}{G}",
+                            "id": "p7",
+                            "zone": "command",
+                            "not_playable": {"reason": "needs {2}{G}, you can make nothing"},
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    assert (
+        "commander Marwyn, the Nurturer {2}{G} [p7, can't activate now: needs {2}{G}, you can make nothing]" in waiting
+    )
 
 
 async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):

@@ -1123,9 +1123,12 @@ same component, so both show it; it is a reading in the red tone under
 the rules and never a control — nothing to click, and a card with a
 reason is a card the window does not offer. When the object has several
 abilities (or a split card two halves) the `ability` it belongs to is
-named after it in the muted tone. The pilots get the same text in the
-card's flags ("Survival of the Fittest [p9, can't activate now: can't
-pay: discard a creature card]").
+named after it in the muted tone. A commander waiting in the command zone
+carries it too, on its `commanders` entry, with the tax already inside
+the cost the line names. The pilots get the same text in the card's flags
+("Survival of the Fittest [p9, can't activate now: can't pay: discard a
+creature card]"), the commander included — the seat line renders it as a
+card now rather than dumping the record.
 
 ## Convoke and delve: the engine's "Special" answer (2026-09-18)
 
