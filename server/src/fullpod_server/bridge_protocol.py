@@ -138,18 +138,19 @@ def has_special_action(result: dict) -> bool:
 
 
 # The zones a seat's board shows (`Views.playerInfo`), plus the command zone a
-# commander carries its own `zone` for. A card the board shows nowhere is
-# `HIDDEN`: the seat can't see it, which for a card search means the library
-# (its own, or another seat's — Bribery) or another seat's hand. The engine
-# knows the exact zone (`game.getState().getZone`) and doesn't send it; this
-# is what the result already on the wire can say, and it is enough to tell a
-# library search from a graveyard search or a hand discard.
+# commander carries its own `zone` for and the stack the same result lists. A
+# card the board shows nowhere is `HIDDEN`: the seat can't see it, which for a
+# card search means the library (its own, or another seat's — Bribery) or
+# another seat's hand. The engine knows the exact zone
+# (`game.getState().getZone`) and doesn't send it; this is what the result
+# already on the wire can say, and it is enough to tell a library search from a
+# graveyard search or a hand discard.
 _BOARD_ZONES = ("hand", "battlefield", "graveyard", "exile")
 HIDDEN = "hidden"
 
 
 def _zone_index(result: dict) -> dict[str, str]:
-    """Where the board can see each card it shows, by engine short id."""
+    """Where the result can see each card it shows, by engine short id."""
     index: dict[str, str] = {}
     for player in result.get("board") or []:
         if not isinstance(player, dict):
@@ -163,13 +164,23 @@ def _zone_index(result: dict) -> dict[str, str]:
             # the zone, else the zone the card went to); older records are names.
             if isinstance(card, dict) and card.get("id"):
                 index.setdefault(str(card["id"]), str(card.get("zone") or "command"))
+    for item in result.get("stack") or []:
+        # A spell is a card target too (`Views.targetInfo` types every
+        # non-permanent `CardView` as a card), so countering one would read as
+        # a search of a zone nobody can see. The stack is in the same result:
+        # a spell target says `stack`, and only a card no zone claims is
+        # `HIDDEN`. An ability on the stack carries its own id, not its
+        # source's, so nothing on the battlefield is relabelled.
+        if isinstance(item, dict) and item.get("id"):
+            index.setdefault(str(item["id"]), "stack")
     return index
 
 
 def search_zone(result: dict) -> str | None:
     """The one zone a card search picks from, when every choice is a card and
     they all sit in the same zone: "library" searches read as `HIDDEN`, a
-    graveyard search as "graveyard", a hand discard as "hand". None when the
+    graveyard search as "graveyard", a hand discard as "hand", a counterspell's
+    target as "stack". None when the
     decision isn't a card search, or its cards come from several zones (an
     "in a graveyard or in exile" target) — the client only draws the rest of a
     zone it can name (docs/board-ui.md "The rest of your deck, dimmed")."""

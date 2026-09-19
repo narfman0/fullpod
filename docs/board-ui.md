@@ -469,8 +469,10 @@ legal.
 the seat's own board in the engine result (hand, battlefield, graveyard,
 exile, and the zone a commander carries) and stamps every card target's
 ref with the zone it is in: `ref.zone`, plus `search_zone` on the request
-when every choice is a card and they all share one zone. A card the board
-shows nowhere is **`hidden`** — a library search, which is the one search
+when every choice is a card and they all share one zone. The stack in the
+same result is indexed too, because a spell is a card target — countering
+one says `stack`, not "a zone nobody can see". A card no zone claims is
+**`hidden`** — a library search, which is the one search
 worth drawing the rest around; a graveyard search and a hand discard are
 zones the board already shows whole. The engine knows the exact zone
 (`game.getState().getZone`) and doesn't send it; `hidden` is what the
@@ -487,6 +489,16 @@ copy of yours, and tokens never were), minus the spells on the stack (the
 tutor being resolved is one of them), minus the cards the prompt is
 offering. Duplicates are a multiset, so a two-of with one copy offered
 still shows one dimmed.
+
+The count is of physical cards, and a board card doesn't always wear the
+name its deck line does. A copy (Clone, Phantasmal Image) is named after
+what it copies and carries the card itself in `original_card`, so the
+Clone on your battlefield is the Clone subtracted — not the card it is
+pretending to be. A transformed double-faced card is named after its back
+face (Ormendahl, which a precon ships), with the front — the name the
+deck lists — in `original_card`, so the back face falls back to the
+front. Engine: `Views.permanentInfo` sends `original_card` from
+`CardView.alternateName`.
 
 It refuses rather than guesses, because a wrong count is worse than no
 list: `null` — nothing is drawn — when an offered card isn't a copy the
