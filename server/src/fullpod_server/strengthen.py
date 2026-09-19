@@ -236,7 +236,8 @@ def build_prompt(
     what the player asked for."""
     rules = rules_for(bracket)
     lines = [_card_line(dc.name, dc.count, index.get(dc.name)) for dc in deck.mainboard]
-    identity = "".join(sorted(_identity(deck, index))) or "colourless"
+    colors = _identity(deck, index)
+    identity = "unknown" if colors is None else "".join(sorted(colors)) or "colourless"
     user = (
         f"# Deck: {deck.name}\n"
         f"Commander: {' & '.join(deck.commander_names) or 'none'}\n"
@@ -265,23 +266,27 @@ def _key(name: str) -> str:
     return fold_name(name).casefold()
 
 
-def _identity(deck: Deck, index: CardIndex) -> set[str]:
+def _identity(deck: Deck, index: CardIndex) -> set[str] | None:
+    """The commanders' colour identity — empty for a colourless commander
+    (Kozilek, Karn), which still rules out every coloured card. `None` only
+    when there is nothing to judge by: no commander, or none the index knows."""
+    known = [card for card in (index.get(name) for name in deck.commander_names) if card]
+    if not known:
+        return None
     identity: set[str] = set()
-    for name in deck.commander_names:
-        card = index.get(name)
-        if card:
-            identity.update(card["color_identity"])
+    for card in known:
+        identity.update(card["color_identity"])
     return identity
 
 
-def _refused(card: dict | None, *, in_deck: bool, identity: set[str], bracket: int, engine) -> str | None:
+def _refused(card: dict | None, *, in_deck: bool, identity: set[str] | None, bracket: int, engine) -> str | None:
     """Why this card can't be suggested, or None. The model is never trusted
     for any of it."""
     if card is None:
         return "no card by that name"
     if card.get("commander_legal") != "legal":
         return "not legal in Commander"
-    if identity and not set(card["color_identity"]).issubset(identity):
+    if identity is not None and not set(card["color_identity"]).issubset(identity):
         return "outside the commander's colour identity"
     if in_deck:
         return "already in the deck"

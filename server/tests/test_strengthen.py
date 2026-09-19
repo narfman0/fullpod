@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 
 from fullpod_server import llm, strengthen
 from fullpod_server.auth import UserStore
+from fullpod_server.brackets import estimate_bracket
 from fullpod_server.card_data import CardIndex
 from fullpod_server.decks import Deck, DeckCard
 from fullpod_server.storage import open_store
@@ -70,6 +71,7 @@ def _cards():
         # (tests/data/mage-root), so it must never be suggested.
         _card("Unimplemented Card", "Sorcery", ["B"], 70, cost="{2}{B}"),
         _card("Swamp", "Basic Land — Swamp", ["B"], 9999, cost=""),
+        _card("Kozilek, Butcher of Truth", "Legendary Creature — Eldrazi", [], 40, cost="{10}"),
     ]
     for i in range(60):
         cards.append(_card(f"Filler {i}", "Creature — Beast", [["B", "G"][i % 2]], 100 + i))
@@ -122,6 +124,33 @@ def test_every_in_is_validated_before_it_is_shown(index, engine_cards):
     # A game changer is fine once the target bracket allows it.
     at_three, _ = strengthen.check_swaps(REPORT, _deck(), index, bracket=3)
     assert ("Filler 3", "Demonic Tutor") in [(s["out"], s["in"]) for s in at_three]
+
+
+def test_a_colourless_commander_still_rules_out_coloured_cards(index, engine_cards):
+    """An empty colour identity is not "no identity": under Kozilek a blue card
+    is as far outside the deck as it would be under mono-green. The check is
+    skipped only when there is no commander the index knows."""
+    kozilek = Deck(
+        name="Kozilek stompy",
+        deck_id="d2",
+        commanders=[DeckCard("Kozilek, Butcher of Truth", 1)],
+        mainboard=[DeckCard(f"Filler {i}", 1) for i in range(20)],
+    )
+    data = {
+        "swaps": [
+            {"out": "Filler 1", "in": "Rhystic Study", "why": "Blue, and Kozilek has no colours."},
+            {"out": "Filler 2", "in": "Sol Ring", "why": "Colourless: anyone can run it."},
+        ]
+    }
+    swaps, dropped = strengthen.check_swaps(data, kozilek, index, bracket=3)
+    assert [(s["out"], s["in"]) for s in swaps] == [("Filler 2", "Sol Ring")]
+    assert dropped == ["Skipped Filler 1 → Rhystic Study: outside the commander's colour identity."]
+    assert (
+        "Colour identity: colourless"
+        in strengthen.build_prompt(
+            kozilek, index, bracket=3, goal="", estimate=estimate_bracket(strengthen.entries_of(kozilek), index.get)
+        )[1]
+    )
 
 
 def test_swaps_are_capped(index, engine_cards):
@@ -241,3 +270,20 @@ def test_strengthen_route_gates_and_caches(app_env):
         # Editing the deck invalidates: the key is the list.
         c.post("/api/decks", json={"deck_id": deck_id, "paste": "1 Sol Ring\n\n1 Meren of Clan Nel Toth"})
         assert c.get(f"/api/decks/{deck_id}/strengthen").status_code == 404
+
+
+def test_the_budget_gate_holds_before_the_call(app_env, monkeypatch):
+    """A paid plan is not a balance: an account that cannot cover the pass is
+    refused with what it would have cost, and nothing is asked of the model."""
+    monkeypatch.setenv("FULLPOD_MONTHLY_CREDIT_USD", "0")  # no allowance: only what the owner grants
+    monkeypatch.setenv("FULLPOD_SIGNUP_CREDIT_USD", "0")
+    fake = app_env
+    with TestClient(make_app()) as c:
+        sign_in(c)  # the owner exists, and is not the one asking
+        skint = UserStore().upsert_by_email("skint@example.com")["user_id"]
+        UserStore().set_plan(skint, "pro")
+        sign_in(c, "skint@example.com")
+        deck_id = c.post("/api/decks", json={"paste": "1 Sol Ring\n\n1 Meren of Clan Nel Toth"}).json()["deck_id"]
+        r = c.post(f"/api/decks/{deck_id}/strengthen", json={})
+        assert r.status_code == 402 and "$0.30" in r.json()["detail"]
+        assert fake.calls == []
