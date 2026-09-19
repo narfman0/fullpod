@@ -3,7 +3,7 @@
 `mage.player.seat.SeatHost` from our own XMage fork (engine/mage,
 github.com/narfman0/mage:fullpod, pinned by engine/mage.pin). The product
 talks to it over a loopback socket in newline-delimited JSON: create_game,
-next_decision, choose_action, state, rollback, concede, set, end_game.
+next_decision, choose_action, state, rollback, concede, set, end_game, ping.
 Decisions arrive as the JSON described in docs/engine.md, which
 bridge_protocol.py translates for the client.
 """
@@ -142,6 +142,11 @@ class SeatEngine:
         self._drain: asyncio.Task | None = None
         self.started_at: float | None = None
         self.restarts = 0
+        # What the JVM says it still holds, as of the last `ping` (the ops loop
+        # asks; docs/app-health.md "Orphans"). None = it has not answered.
+        self.games_on_engine: int | None = None
+        self.pinged_at: float | None = None
+        self._ops: SeatClient | None = None
 
     @property
     def running(self) -> bool:
@@ -168,6 +173,7 @@ class SeatEngine:
             "heap": {"seat": HEAP_SEAT},
             "pool": None,
             "pin": engine_pin(),
+            "games": self.games_on_engine,
         }
 
     async def start(self) -> None:
@@ -224,12 +230,41 @@ class SeatEngine:
             self._log.write(line)
             self._log.flush()
 
+    async def ping(self) -> int | None:
+        """How many games the JVM still holds. The engine's own count, over one
+        connection kept for the purpose, so it can be compared with what the app
+        thinks is running — a game the app let go of and the engine still has is
+        an orphan (`health.health`). None when it isn't running or didn't answer.
+        """
+        if not self.running:
+            await self._drop_ops()
+            return None
+        try:
+            if self._ops is None:
+                self._ops = await self.connect()
+            r = await self._ops.call("ping", {}, timeout=10)
+            self.games_on_engine = int(r.get("games") or 0)
+            self.pinged_at = time.time()
+        except Exception:
+            # A dead socket (a restart brings a new port) is not worth a line in
+            # the log every 5 s: drop it and let the next tick reconnect.
+            await self._drop_ops()
+        return self.games_on_engine
+
+    async def _drop_ops(self) -> None:
+        self.games_on_engine = None
+        client, self._ops = self._ops, None
+        if client is not None:
+            with contextlib.suppress(Exception):
+                await client.close()
+
     async def connect(self) -> SeatClient:
         client = SeatClient(self.host, self.port)
         await client.connect()
         return client
 
     async def stop(self) -> None:
+        await self._drop_ops()
         if self._drain is not None:
             self._drain.cancel()
         if self._proc is not None and self._proc.returncode is None:

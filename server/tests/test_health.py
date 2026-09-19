@@ -69,8 +69,21 @@ def test_metrics_from_fixture_streams(tmp_path):
         ],
         now - 3600,
     )
-    ok = {"type": "tool_call", "tool": "choose_action", "result": json.dumps({"action_pending": True})}
-    bad = {"type": "tool_call", "tool": "choose_action", "result": json.dumps({"error": "index out of range"})}
+    # `decision_ms` (what the engine waited for) and `llm_ms` (the round trip
+    # inside it) are what `pilot.PilotLog` writes; a log from before them is
+    # still read, with the gap between lines as the round trip.
+    ok = {
+        "type": "tool_call",
+        "tool": "choose_action",
+        "result": json.dumps({"action_pending": True}),
+        "decision_ms": 1500,
+    }
+    bad = {
+        "type": "tool_call",
+        "tool": "choose_action",
+        "result": json.dumps({"error": "index out of range"}),
+        "decision_ms": 2500,
+    }
     _pilot_log(
         a,
         "AI1-x",
@@ -130,7 +143,8 @@ def test_metrics_from_fixture_streams(tmp_path):
     assert week["started"] == 1 and week["finished"] == 0
     haiku = m["by_model"]["claude-haiku-4-5"]
     assert haiku["actions"] == 4 and haiku["invalid"] == 1 and haiku["invalid_rate"] == 0.25
-    assert haiku["latency_median_ms"] == 1000.0  # one second between fixture rows
+    assert haiku["latency_median_ms"] == 1000.0  # one second between fixture rows (no llm_ms on them)
+    assert haiku["decision_median_ms"] == 1500.0 and today["decision_median_ms"] == 1500.0
     by_id = {g["game_id"]: g for g in m["anomalies"]}
     assert set(by_id) == {b.name, d.name}  # A is clean; C is an ordinary abort
     assert by_id[b.name]["reasons"] == ["interrupted", "1 LLM error", "slow start (45s)", "1 error"]
@@ -140,6 +154,7 @@ def test_metrics_from_fixture_streams(tmp_path):
     # The digest renders without blowing up on either shape.
     text = h.digest_text(m, {"today_usd": 0.06, "month_usd": 0.36, "daily_budget_usd": 5.0})
     assert "invalid-action rate 25.0%" in text and b.name in text and "budget $5.00/day" in text
+    assert "median decision 1.5s" in text
     assert "2 resumed (1 diverged)" in text
 
 
@@ -178,6 +193,103 @@ async def test_game_row_and_stuck_detection(tmp_path, monkeypatch):
     assert row2["waiting_on"] == ["You"] and not row2["stuck"]
     await reg.abort(game.game_id)
     await reg2.abort(game2.game_id)
+
+
+class _StubEngine:
+    """What `SeatEngine` looks like to health once the ops loop has pinged it."""
+
+    running = True
+    starting = False
+
+    def __init__(self, games: int | None = 3):
+        self.games_on_engine = games
+
+    def info(self) -> dict:
+        return {"running": True, "pid": 1, "restarts": 0, "games": self.games_on_engine}
+
+
+async def test_games_alive_on_the_engine_against_the_games_the_app_knows(tmp_path):
+    """A game the app has let go of and the engine still holds is an orphan:
+    nobody is playing it and nothing will free it (docs/app-health.md)."""
+    reg = GameRegistry(data_dir=tmp_path, driver_factory=lambda s, r, **kw: _Quiet(s, r))
+    game = reg.create(owner="u1")
+    await asyncio.sleep(0.01)
+    try:
+        hv = h.health(reg, engine_info=_StubEngine(3).info(), engine_state="ready", ledger_rows=[])
+        assert hv["engine"]["games"] == 3 and hv["engine"]["games_known"] == 1 and hv["engine"]["orphans"] == 2
+
+        # (the server-error alert rides on a ring buffer the whole suite fills,
+        # so this asks about the orphan alert, not the whole banner)
+        def orphan_alert(view: dict) -> dict | None:
+            return next((a for a in h.alerts(view, {}) if a["key"] == "orphans"), None)
+
+        assert orphan_alert(hv) == {
+            "key": "orphans",
+            "level": "warn",
+            "text": "2 games left on the engine that the app has let go of",
+        }
+        # The engine holding exactly what the app knows about is the ordinary case.
+        even = h.health(reg, engine_info=_StubEngine(1).info(), engine_state="ready", ledger_rows=[])
+        assert even["engine"]["orphans"] == 0 and orphan_alert(even) is None
+        # No answer from the engine is no comparison, not zero orphans.
+        quiet = h.health(reg, engine_info=_StubEngine(None).info(), engine_state="ready", ledger_rows=[])
+        assert quiet["engine"]["orphans"] is None and orphan_alert(quiet) is None
+        # And the digest carries whatever is alerting right now.
+        text = h.digest_text({"days": [], "by_model": {}, "anomalies": []}, {}, h.alerts(hv, {}))
+        assert "Alerts right now:" in text and "2 games left on the engine" in text
+    finally:
+        await reg.abort(game.game_id)
+
+
+def test_status_carries_the_engines_own_game_count(tmp_path, monkeypatch):
+    """`/api/status` is where the Health heading and `client.py status` read
+    what is live on a box, so the engine's own count sits next to the app's."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app(driver_factory=lambda s, r, **kw: _Quiet(s, r))
+    with TestClient(app) as client:
+        assert client.get("/api/status").json()["games_on_engine"] is None  # no engine in tests
+        app.state.registry.xmage_server = _StubEngine(2)
+        assert client.get("/api/status").json()["games_on_engine"] == 2
+
+
+async def test_engine_ping_counts_games_and_reconnects_after_a_dead_socket(tmp_path):
+    """The count comes from the host's own `ping`, over one connection the ops
+    loop keeps; a socket that dies with a restart is dropped, not logged at."""
+    from types import SimpleNamespace
+
+    from fullpod_server.seat_engine import SeatEngine
+
+    engine = SeatEngine(data_dir=tmp_path)
+    engine._proc = SimpleNamespace(returncode=None, pid=1)  # type: ignore[assignment]
+    engine.port = 1
+
+    class _FakeClient:
+        def __init__(self, answers):
+            self.answers = list(answers)
+            self.closed = False
+
+        async def call(self, cmd, args=None, timeout=0):
+            answer = self.answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        async def close(self):
+            self.closed = True
+
+    clients = [_FakeClient([{"games": 2}, ConnectionError("seat host connection closed")]), _FakeClient([{"games": 0}])]
+    opened: list[_FakeClient] = []
+
+    async def connect():
+        opened.append(clients[len(opened)])
+        return opened[-1]
+
+    engine.connect = connect  # type: ignore[method-assign]
+    assert await engine.ping() == 2 and engine.info()["games"] == 2 and engine.pinged_at
+    assert await engine.ping() is None and opened[0].closed and engine.info()["games"] is None
+    assert await engine.ping() == 0 and len(opened) == 2  # the next tick reconnects
+    engine._proc = None  # type: ignore[assignment]
+    assert await engine.ping() is None  # nothing running: nothing to compare
 
 
 def test_ops_loop_flags_stuck_game_once(tmp_path, monkeypatch):

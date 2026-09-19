@@ -6,14 +6,21 @@ windows are passed without a call (cost discipline is not a retrofit:
 AGENTS.md), an invalid answer is reprompted once with the legal list, then
 the safe default is taken (pass / no blocks / the first required target).
 The gameplan sits in the cached system prefix; each decision is one message
-to the `pilot` tier of whichever `llm.Provider` is configured.
+to the `pilot` tier of whichever `llm.Provider` is configured. Every seat
+writes its own `<user>_llm.jsonl` next to the game's record — the log
+`health.pilot_stats` rolls up (docs/app-health.md).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import logging
+import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fullpod_server.bridge_protocol import (
@@ -74,6 +81,26 @@ TOOL = Tool(
         "required": ["option"],
     },
 )
+
+
+class PilotLog:
+    """One seat's decision log, `<game_dir>/<user>_llm.jsonl`, appended as the
+    game is played and read back by `health.pilot_stats` (docs/app-health.md).
+
+    A line per model call (`llm_response` / `llm_error`) and a line per
+    answered question (`tool_call`), which carries both clocks: `llm_ms`, the
+    model round trip, and `decision_ms` — the question from reaching the seat
+    to the engine taking its answer, which is what the engine waited for, a
+    routine answer with no model call included. Best effort: a log that can't
+    be written must never stop a game.
+    """
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def write(self, **row: Any) -> None:
+        with contextlib.suppress(OSError), self.path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"ts": datetime.now(UTC).isoformat(), **row}) + "\n")
 
 
 @dataclass
@@ -381,11 +408,16 @@ class LLMPilot:
         # question's key -> yes/no. The pilot's own map, not the engine's — a
         # seat nobody sits in keeps its policy where its other policy is.
         self.remembered: dict[str, str] = {}
+        self.log = PilotLog(game.game_dir / f"{seat.user}_llm.jsonl")
+        self._llm_ms: float | None = None  # model time inside the decision being answered; None = no call
 
     async def run(self) -> None:
         from fullpod_server.xmage_game import HumanSeat
 
         h = HumanSeat(seat=self.seat.seat, user=self.seat.user, dck=self.seat.dck, label=self.seat.label)
+        self.log.write(
+            type="game_start", seat=self.seat.seat, model=self.provider.model("pilot"), label=self.seat.label
+        )
         result = await self.game.next_decision(h)
         while True:
             if is_game_over(result):
@@ -393,6 +425,11 @@ class LLMPilot:
             if not result.get("action_pending"):
                 result = await self.game.next_decision(h)
                 continue
+            # The seat's own clock starts where the engine's question reaches
+            # it and stops when the engine has the answer: what the engine
+            # waited for, model call or not (docs/app-health.md).
+            asked = time.monotonic()
+            self._llm_ms = None
             option = routine(result, self.seat.user, self.remembered)
             question, ids = render_question(result)
             if option is None:
@@ -418,6 +455,15 @@ class LLMPilot:
                 fallback = safe_default(ids, result)
                 if fallback != option:
                     await self.game.answer(h, action_args_for(fallback))
+            self.log.write(
+                type="tool_call",
+                tool="choose_action",
+                option=option,
+                kind=decision_kind(result),
+                result={"error": answered.get("error")} if not answered.get("success") else {"ok": True},
+                decision_ms=round((time.monotonic() - asked) * 1000),
+                llm_ms=None if self._llm_ms is None else round(self._llm_ms),
+            )
             self._remember(result, option)
             result = await self.game.next_decision(h)
 
@@ -467,17 +513,23 @@ class LLMPilot:
 
     async def _call(self, prompt: str) -> str | None:
         """The model's option id, or None on any failure (counted, reported, bounded)."""
+        started = time.monotonic()
         try:
             option = await self._call_model(prompt)
             self.stats.consecutive_errors = 0
+            ms = (time.monotonic() - started) * 1000
+            self._llm_ms = (self._llm_ms or 0.0) + ms
+            self.log.write(type="llm_response", llm_ms=round(ms), option=option)
             return option
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            self._llm_ms = (self._llm_ms or 0.0) + (time.monotonic() - started) * 1000
             self.stats.llm_errors += 1
             self.seat.llm_errors = self.stats.llm_errors
             self.stats.consecutive_errors += 1
             msg = f"{type(exc).__name__}: {str(exc)[:200]}"
+            self.log.write(type="llm_error", message=msg)
             log_event(
                 logger,
                 "pilot.llm_error",

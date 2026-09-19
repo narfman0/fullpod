@@ -113,6 +113,12 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
             {eng.heap?.seat ? ` · heap ${eng.heap.seat}` : ""}
             {eng.pin ? ` · engine ${eng.pin.slice(0, 10)}` : ""}
           </div>
+          {eng.games != null && (
+            <div className={`recent-meta ${eng.orphans ? "health-bad" : "muted"}`} title="Games the JVM still holds against the games the app knows about; more on the engine means games nobody is playing were left there.">
+              {eng.games} game(s) on the engine · {eng.games_known ?? 0} known
+              {eng.orphans ? ` · ${eng.orphans} orphaned` : ""}
+            </div>
+          )}
         </div>
         <div className={`health-card ${health.disk.low ? "bad" : "good"}`}>
           <div className="health-k">Disk</div>
@@ -169,7 +175,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
         <div className="table-scroll">
           <table className="admin-table">
             <thead>
-              <tr><th>day</th><th>started</th><th>finished</th><th>aborted</th><th>interrupted</th><th>stuck</th><th>resumed</th><th>TTFD med / p90</th><th>LLM err</th><th>invalid</th><th>latency</th><th>cache</th><th>$ / game</th></tr>
+              <tr><th>day</th><th>started</th><th>finished</th><th>aborted</th><th>interrupted</th><th>stuck</th><th>resumed</th><th>TTFD med / p90</th><th>LLM err</th><th>invalid</th><th title="The model round trip">latency</th><th title="What the engine waited for per decision, a routine answer with no model call included">decision</th><th>cache</th><th>$ / game</th></tr>
             </thead>
             <tbody>
               {metrics.days.map((d) => (
@@ -185,6 +191,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
                   <td className={d.llm_errors ? "health-bad" : ""}>{d.llm_calls ? `${d.llm_errors} / ${d.llm_calls}` : "—"}</td>
                   <td>{d.invalid_rate == null ? "—" : `${(d.invalid_rate * 100).toFixed(1)}%`}</td>
                   <td>{d.latency_median_ms == null ? "—" : `${(d.latency_median_ms / 1000).toFixed(1)}s`}</td>
+                  <td>{d.decision_median_ms == null ? "—" : `${(d.decision_median_ms / 1000).toFixed(1)}s`}</td>
                   <td>{d.cache_hit_rate == null ? "—" : `${Math.round(d.cache_hit_rate * 100)}%`}</td>
                   <td>{d.usd_per_game == null ? "—" : `$${d.usd_per_game.toFixed(2)}`}</td>
                 </tr>
@@ -199,7 +206,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
             <li key={model} className="recent-game admin-row">
               <span><code>{model}</code></span>
               <span className="recent-meta muted">
-                {m.calls} calls · invalid-action rate {m.invalid_rate == null ? "—" : `${(m.invalid_rate * 100).toFixed(1)}%`} ({m.invalid}/{m.actions}) · median latency {m.latency_median_ms == null ? "—" : `${(m.latency_median_ms / 1000).toFixed(1)}s`}
+                {m.calls} calls · invalid-action rate {m.invalid_rate == null ? "—" : `${(m.invalid_rate * 100).toFixed(1)}%`} ({m.invalid}/{m.actions}) · median latency {m.latency_median_ms == null ? "—" : `${(m.latency_median_ms / 1000).toFixed(1)}s`} · median decision {m.decision_median_ms == null ? "—" : `${(m.decision_median_ms / 1000).toFixed(1)}s`}
               </span>
             </li>
           ))}

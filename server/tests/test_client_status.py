@@ -31,6 +31,7 @@ def test_reading_and_its_line():
         "features": {"llm": True, "open_signin": False, "maintenance": True},
         "engine": "ready",
         "games_running": 2,
+        "games_on_engine": 3,
         "version": {
             "sha": "abc1234def5678",
             "engine_pin": "9876543210fedcba",
@@ -42,6 +43,7 @@ def test_reading_and_its_line():
         "host": "fullpod-dev.fly.dev",
         "engine": "ready",
         "games_running": 2,
+        "games_on_engine": 3,  # one the app has let go of: the Health panel alerts, the line doesn't
         "sha": "abc1234def5678",
         "engine_pin": "9876543210fedcba",
         "card_data": "2026-09-15",

@@ -654,6 +654,10 @@ def status_view(base_url: str, status: dict) -> dict:
         "host": host_of(base_url),
         "engine": status.get("engine") or "?",
         "games_running": status.get("games_running") or 0,
+        # What the engine itself says it holds (docs/app-health.md "Orphans");
+        # None when the box couldn't ask it. The line keeps to the app's count;
+        # a script comparing the two reads this.
+        "games_on_engine": status.get("games_on_engine"),
         "sha": version.get("sha") or "?",
         "engine_pin": version.get("engine_pin") or "?",
         "card_data": card_data_age(version.get("data") or {}),

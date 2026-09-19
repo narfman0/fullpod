@@ -29,7 +29,10 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
   keyed as the engine keys one, `board-ui.md` "Remembered answers"),
   one reprompt on an illegal answer, then the safe default; errors and a
   reached budget put the seat on autopilot, loudly. Its reasons stream as
-  `ai.thought`; usage goes to the ledger per call.
+  `ai.thought`; usage goes to the ledger per call, and the seat's own
+  `<user>_llm.jsonl` in the game dir records each call and each answered
+  question with both clocks — the model round trip and what the engine
+  waited for (`app-health.md` "The pilot log").
 - **XMage AI (free)** — a `ComputerPlayer7` seat in the engine with the
   chosen deck: no gameplan, pilot or ledger entry. API:
   `opponents[].cpu: true`, and it is the default for any seat that doesn't
