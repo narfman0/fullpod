@@ -87,7 +87,7 @@ class Services:
         left the product. Every route that reads a deck id goes through here,
         so a golden deck is playable, clonable and readable exactly where a
         generated one is (docs/golden-decks.md)."""
-        return self.golden.get(deck_id, self.cards.get) or self.ai_decks.get(deck_id)
+        return self.golden.get(deck_id, self.cards.get) or self.ai_decks.get(deck_id, self.cards.get)
 
     def maintenance(self) -> bool:
         return self.flags.enabled("maintenance")

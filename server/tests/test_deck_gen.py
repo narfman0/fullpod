@@ -5,9 +5,10 @@ import random
 
 import pytest
 
-from fullpod_server.brackets import allowed_in_bracket, estimate_bracket, is_tutor
+from fullpod_server.brackets import RULES_VERSION, allowed_in_bracket, estimate_bracket, is_stale, is_tutor
 from fullpod_server.card_data import CardIndex
 from fullpod_server.deck_gen import (
+    AI_COLLECTION,
     LAND_TARGET,
     NONLAND_TARGET,
     AIDeckStore,
@@ -137,6 +138,61 @@ def test_estimate_bracket_rules(index):
     assert estimate_bracket(base + [(1, "Armageddon")], index.get)["bracket"] == 4
     assert estimate_bracket(base + [(1, "Time Warp")], index.get)["bracket"] == 3
     assert estimate_bracket(base + [(1, "Time Warp"), (1, "Time Warp")], index.get)["bracket"] == 4
+
+
+def test_an_estimate_carries_the_rules_that_made_it(index):
+    base = [(1, "Sol Ring"), (1, "Meren of Clan Nel Toth")]
+    assert estimate_bracket(base, index.get)["version"] == RULES_VERSION
+    assert not is_stale(estimate_bracket(base, index.get))
+    assert is_stale({"bracket": 1, "version": RULES_VERSION - 1}) and is_stale(None) and is_stale({})
+
+
+def _stored(tmp_path, estimate):
+    """A registry record with this stored estimate, and the store it lives in."""
+    from fullpod_server.storage import SqliteStore
+
+    store = AIDeckStore(SqliteStore(tmp_path / "db.sqlite3"))
+    record = {
+        "deck_id": "gen1",
+        "name": "Old News",
+        "commander": "Meren of Clan Nel Toth",
+        "bracket": 1,
+        "created": 0.0,
+        "cards": [{"name": "Meren of Clan Nel Toth", "count": 1}, {"name": "Demonic Tutor", "count": 1}],
+    }
+    store.save({**record, "estimate": estimate} if estimate is not None else record)
+    return store
+
+
+def test_a_stale_bracket_estimate_recomputes_on_load(index, tmp_path):
+    """The estimate is stored with the deck and shown ever after, so a rules
+    change has to reach the decks already in the registry: reading one whose
+    estimate predates `RULES_VERSION` re-estimates it and writes it back."""
+    old = {"version": RULES_VERSION - 1, "bracket": 1, "label": "Exhibition", "reasons": ["old rules"]}
+    store = _stored(tmp_path, old)
+    fresh = store.get("gen1", index.get)
+    # Demonic Tutor is a game changer: bracket 3 under today's rules.
+    assert (fresh["estimate"]["bracket"], fresh["estimate"]["version"]) == (3, RULES_VERSION)
+    assert store.store.get(AI_COLLECTION, "gen1")["estimate"]["bracket"] == 3
+    assert store.list(index.get)[0]["estimate"]["bracket"] == 3
+    # A record from before estimates existed gets one the same way.
+    assert AIDeckStore(store.store).get("gen1", index.get)["estimate"]["bracket"] == 3
+    none_yet = _stored(tmp_path / "b", None)
+    assert none_yet.get("gen1", index.get)["estimate"]["bracket"] == 3
+
+
+def test_a_current_estimate_is_left_alone(index, tmp_path):
+    """No lookup, no card data, or an estimate already this version: the
+    stored reading stands — a box with an empty index must not overwrite
+    every estimate with "nothing found"."""
+    current = {"version": RULES_VERSION, "bracket": 1, "label": "Exhibition", "reasons": ["as stored"]}
+    store = _stored(tmp_path, current)
+    assert store.get("gen1", index.get)["estimate"] == current
+    assert store.list(index.get)[0]["estimate"] == current
+    stale = _stored(tmp_path / "b", {"version": RULES_VERSION - 1, "bracket": 1, "reasons": []})
+    assert stale.get("gen1")["estimate"]["bracket"] == 1  # no lookup at all
+    assert stale.get("gen1", lambda name: None)["estimate"]["bracket"] == 1  # no card data on this box
+    assert stale.store.get(AI_COLLECTION, "gen1")["estimate"]["version"] == RULES_VERSION - 1
 
 
 def test_allowed_in_bracket(index):

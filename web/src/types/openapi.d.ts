@@ -2076,6 +2076,8 @@ export interface components {
             reasons: string[];
             /** Tutors */
             tutors: string[];
+            /** Version */
+            version?: number;
         } & {
             [key: string]: unknown;
         };

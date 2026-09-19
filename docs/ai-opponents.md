@@ -83,7 +83,9 @@ fills.
 
 Known limits: bracket 5 is "bracket 4 with more game changers" (real cEDH
 needs combo knowledge); bracket 3 drafts skew "stapley" (top-200 EDHREC
-down-weighting is open); estimates are only recomputed by hand.
+down-weighting is open). A stored bracket estimate is no longer one of
+them: it carries the rules' version and a deck is re-estimated on load when
+the rules have moved on (`docs/decks.md` "Bracket estimate").
 
 ## Precons
 

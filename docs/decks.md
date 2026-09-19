@@ -194,8 +194,19 @@ lists, and tutor detection. Shown in the deckbuilder header ("bracket 3
 (Upgraded) · 2 GC", hover for reasons) and on the lobby deck cards.
 
 Not detected: two-card infinite combos — that needs Commander Spellbook
-data. The estimate is computed on save/load; if the rules change, bump a
-version so stored estimates recompute.
+data.
+
+Every estimate carries the version of the rules that made it
+(`brackets.RULES_VERSION`). Your own decks are estimated on save/load, so
+they read by today's rules either way; a generated opponent's estimate is
+written once into its registry record and shown ever after (the lobby row),
+which is why reading such a deck (`AIDeckStore.get`/`list`) re-estimates it
+and writes the new reading back whenever the stored version is older than
+the rules'. Bump the constant when a list, a threshold or a signal changes
+and the registry catches up on its own, one write per deck, instead of
+waiting for someone to notice. A lookup that resolves none of the deck's
+cards is a box with no card index rather than a deck of unknown cards: the
+stored estimate stands.
 
 ## Deckbuilder UI
 

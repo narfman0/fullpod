@@ -246,7 +246,7 @@ async def list_ai_decks(svc: Svc) -> S.AIDecks:
     """Every opponent deck a seat can be given: the curated golden decks from
     the repo first (`golden: true`), then what was generated while generation
     was a panel (docs/golden-decks.md)."""
-    return {"decks": [*svc.golden.list(svc.cards.get), *svc.ai_decks.list()]}
+    return {"decks": [*svc.golden.list(svc.cards.get), *svc.ai_decks.list(svc.cards.get)]}
 
 
 @router.get("/ai-decks/{deck_id}")
