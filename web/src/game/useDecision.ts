@@ -46,6 +46,17 @@ export interface DecisionControls {
   /** Pass this priority window and every one after it, as long as the stack
    *  keeps shrinking and nothing new joins it. */
   passAll: () => void;
+  /** attackers at a pod (docs/board-ui.md "Attacking at a pod"): the defenders
+   *  the engine offers, more than one of which means each attacker names its
+   *  target; who each selected-then-assigned creature attacks; and the seat
+   *  heads / planeswalkers that are tappable to assign the selection. */
+  defenders: NonNullable<DecisionRequest["defenders"]>;
+  assigned: Map<string, string>;
+  /** Assign the current selection (or "everything") to this defender's id. */
+  assignDefender: (id: string) => void;
+  /** "Everything" pressed with a defender still to pick. */
+  allPending: boolean;
+  attackEverything: () => void;
   /** Names the pending prompt may mention as plain text: NamedText links exactly these. */
   knownNames: Set<string>;
   /** Option -> the live permanent to open (granted abilities, counters), if it is on the board. */
@@ -86,15 +97,23 @@ export function useDecision({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pendingBlocker, setPendingBlocker] = useState<string | null>(null);
   const [blocks, setBlocks] = useState<Map<string, string>>(new Map());
+  // A pod's attack: attacker id -> defender id once a seat is tapped for the
+  // selection; "Everything" waits for its seat the same way.
+  const [assigned, setAssigned] = useState<Map<string, string>>(new Map());
+  const [allPending, setAllPending] = useState(false);
   useEffect(() => {
     setSelected(new Set());
     setPendingBlocker(null);
     setBlocks(new Map());
+    setAssigned(new Map());
+    setAllPending(false);
   }, [pending?.request_id]);
   const clearSelection = useCallback(() => {
     setSelected(new Set());
     setBlocks(new Map());
     setPendingBlocker(null);
+    setAssigned(new Map());
+    setAllPending(false);
     setManaSelected((prev) => (prev.length ? [] : prev));
   }, []);
   // A mana payment is one decision to the person and several to the engine
@@ -147,6 +166,9 @@ export function useDecision({
   // never lit, and never count as "something to play".
   const manaIds = useMemo(() => new Set([...refMap].filter(([, o]) => o.ref?.kind === "mana").map(([id]) => id)), [refMap]);
   const playable = refMap.size - manaIds.size;
+  const defenders = useMemo(() => (kind === "attackers" ? pending?.defenders ?? [] : []), [pending, kind]);
+  // More than one defender: the person names one per attacker; with one the engine assigns it.
+  const chooseDefender = defenders.length > 1;
   const playerTargets = useMemo(() => {
     const m = new Map<string, DecisionOption>();
     if (pending && kind === "target")
@@ -154,8 +176,15 @@ export function useDecision({
         const shown = o.ref?.player ? display[o.ref.player] ?? o.ref.player : undefined;
         if (shown && visible.players.has(shown)) m.set(shown, o);
       }
+    // A pod's attack with creatures selected (or "Everything" waiting): the
+    // seat heads are where the selection is sent.
+    if (pending && chooseDefender && (selected.size > 0 || allPending))
+      for (const d of defenders) {
+        const shown = d.kind === "player" ? display[d.name] ?? d.name : undefined;
+        if (shown && visible.players.has(shown)) m.set(shown, { id: d.id, label: d.name, ref: { player: d.name, kind: "defender" } });
+      }
     return m;
-  }, [pending, kind, visible, display]);
+  }, [pending, kind, visible, display, chooseDefender, defenders, selected, allPending]);
   const incoming = useMemo(
     () => new Set((pending?.incoming_attackers ?? []).map((a) => a.id).filter((x): x is string => !!x)),
     [pending],
@@ -214,6 +243,41 @@ export function useDecision({
     },
     [pending, sendDecision],
   );
+  // Which defenders an attacker may attack: its own subset when the engine gave one, else all.
+  const mayAttack = useCallback(
+    (attacker: string, defender: string) => {
+      const sub = refMap.get(attacker)?.ref?.defenders;
+      return !sub || sub.includes(defender);
+    },
+    [refMap],
+  );
+  const assignDefender = useCallback(
+    (id: string) => {
+      if (kind !== "attackers" || !pending) return;
+      if (allPending) {
+        answer(`atk:all>${id}`);
+        return;
+      }
+      if (!selected.size) return;
+      setAssigned((prev) => {
+        const next = new Map(prev);
+        for (const a of selected) if (mayAttack(a, id)) next.set(a, id);
+        return next;
+      });
+      setSelected((prev) => new Set([...prev].filter((a) => !mayAttack(a, id))));
+    },
+    [kind, pending, allPending, selected, answer, mayAttack],
+  );
+  const attackEverything = useCallback(() => {
+    if (!chooseDefender) {
+      answer("atk:all");
+      return;
+    }
+    // Every attacker lit as the selection, the seat tap to come.
+    setAssigned(new Map());
+    setSelected(new Set([...refMap.keys()].filter((id) => !manaIds.has(id))));
+    setAllPending(true);
+  }, [chooseDefender, answer, refMap, manaIds]);
 
   // Trigger order ("Pick triggered ability"): the engine offers one option
   // per still-unordered trigger, all with ref.kind "ability" — the only
@@ -340,7 +404,22 @@ export function useDecision({
           return;
         }
         case "attackers": {
+          if (chooseDefender && !refMap.has(id) && defenders.some((d) => d.id === id)) {
+            // A planeswalker or battle: assign the selection to it.
+            assignDefender(id);
+            return;
+          }
           if (!refMap.has(id)) return;
+          if (assigned.has(id)) {
+            // Tapping an assigned attacker takes it back out of the declaration.
+            setAssigned((prev) => {
+              const next = new Map(prev);
+              next.delete(id);
+              return next;
+            });
+            return;
+          }
+          setAllPending(false);
           setSelected((prev) => {
             const next = new Set(prev);
             if (next.has(id)) next.delete(id);
@@ -372,7 +451,7 @@ export function useDecision({
         }
       }
     },
-    [pending, kind, refMap, answer, blocks, incoming, pendingBlocker],
+    [pending, kind, refMap, answer, blocks, incoming, pendingBlocker, chooseDefender, defenders, assignDefender, assigned],
   );
 
   const marks = useMemo<CardMarks>(() => {
@@ -386,6 +465,12 @@ export function useDecision({
     }
     const attacking = new Set<string>(pending?.already_attacking ?? []);
     if (kind === "blockers") for (const id of incoming) attacking.add(id);
+    if (kind === "attackers") {
+      // Assigned attackers read as declared; a planeswalker or battle defender
+      // is tappable while creatures are selected.
+      for (const id of assigned.keys()) attacking.add(id);
+      if (chooseDefender && (selected.size > 0 || allPending)) for (const d of defenders) if (d.kind !== "player") actionable.add(d.id);
+    }
     // A several-targets prompt past its first pick: the engine's chosenTargets
     // stay marked while it asks for the next (a chosen card it re-offers is
     // tappable — that tap removes it, the engine's own rule).
@@ -398,7 +483,7 @@ export function useDecision({
       highlight,
       mana: manaIds,
     };
-  }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, pending, selected, blocks, highlight, manaSelected]);
+  }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, pending, selected, blocks, highlight, manaSelected, assigned, chooseDefender, allPending, defenders]);
 
   return {
     kind,
@@ -418,6 +503,11 @@ export function useDecision({
     canPassAll,
     passingAll,
     passAll,
+    defenders,
+    assigned,
+    assignDefender,
+    allPending,
+    attackEverything,
     knownNames,
     cardForOption,
     answer,

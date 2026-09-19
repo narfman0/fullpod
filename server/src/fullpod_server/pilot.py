@@ -46,8 +46,10 @@ shown (for example `idx:2`, `no`, `atk:p3,p5`, `blk:p7:p2`, `amt:3`, `pile:1`).
 
 - Priority windows: `idx:N` plays that card or ability; `no` passes. Play lands before spells. \
   Passing in your main phase with a castable spell means you chose not to cast it.
-- Attackers: `atk:all` or `atk:p1,p2`; `no` for no attack. Attack into an empty board; \
-  don't attack into a bigger untapped blocker without a reason.
+- Attackers: `atk:all` or `atk:p1,p2`; `no` for no attack. With several opponents the \
+  question lists who can be attacked: name a defender per attacker, `atk:p1>P2,p3>P3` (or \
+  `atk:all>P2`), by the defender's id. Attack into an empty board; don't attack into a \
+  bigger untapped blocker without a reason.
 - Blockers: `blk:blocker:attacker[,blocker:attacker]`; `no` for no blocks. Chump only when \
   the damage would matter.
 - Yes/no questions: `yes` or `no` with the labels shown. Mulligans are decided for you.
@@ -205,7 +207,14 @@ def render_question(result: dict) -> tuple[str, list[str]]:
     if kind == "amount":
         lines.append(f"(an amount between {result.get('min')} and {result.get('max')}: answer amt:N)")
     if kind == "attackers":
-        lines.append("(declare attackers: atk:all, atk:id,id, or no)")
+        defenders = [d for d in (result.get("defenders") or []) if isinstance(d, dict)]
+        if len(defenders) > 1:
+            who = ", ".join(f"{d.get('name')} [{d.get('id')}]" for d in defenders)
+            lines.append(
+                f"(declare attackers with a defender each: atk:id>defender,id>defender or atk:all>defender; defenders: {who}; or no)"
+            )
+        else:
+            lines.append("(declare attackers: atk:all, atk:id,id, or no)")
     if kind == "blockers":
         lines.append("(declare blockers: blk:blocker:attacker,... using ids from the attackers above, or no)")
     if result.get("note"):
@@ -245,8 +254,20 @@ def legal(option: str, ids: list[str], result: dict) -> bool:
     choices = result.get("choices") or []
     if option.startswith("atk:") and decision_kind(result) == "attackers":
         attackers = {str(c.get("id")) for c in choices if c.get("choice_type") == "attacker"}
+        defenders = {str(d.get("id")) for d in result.get("defenders") or [] if isinstance(d, dict)}
         picked = [x for x in option[4:].split(",") if x]
-        return bool(picked) and all(x in attackers for x in picked)
+        if not picked:
+            return False
+        for entry in picked:
+            attacker, sep, defender = entry.partition(">")
+            if attacker == "all":
+                if len(picked) != 1 or not any(c.get("choice_type") == "special" for c in choices):
+                    return False
+            elif attacker not in attackers:
+                return False
+            if sep and defender not in defenders:
+                return False
+        return True
     if option.startswith("blk:") and decision_kind(result) == "blockers":
         # Blockers and attackers must be listed; whether a pair is legal is the
         # engine's call (an illegal one becomes the engine's own next question).

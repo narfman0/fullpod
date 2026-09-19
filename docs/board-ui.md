@@ -417,6 +417,36 @@ point the button and the ordinary trigger buttons are back. Each answer is
 a normal `decision.taken` through `sendDecision`, so the log, replay and
 undo see nothing different from the player clicking each one themselves.
 
+## Attacking at a pod: who each attacker attacks (2026-09-18)
+
+With two or more opponents the engine asks, after every attacker, which
+player, planeswalker or battle it attacks (`HumanPlayer.selectDefender`;
+`engine.md` "batch combat"). Before `pin/2026-09-18q` that question
+broke the seat's batch — "Combat declaration interrupted" in the log,
+the question as a stray target prompt, then the attackers window again
+with nothing to pick and "No attacks" meaning done: three prompts for
+one creature, 2N+1 for N. Now the attackers window lists the
+`defenders` and the declaration names one per attacker.
+
+**The control.** Tap creatures as before; with more than one defender
+the bar then says "Now tap who they attack", the opponents' seat heads
+become targets (and a planeswalker or battle lights on the board), and a
+tap sends the selection there: those creatures show the ⚔ badge and the
+bar counts "2 at Pat, 1 at Sam". Select more, tap another seat. Tapping
+a declared creature takes it back out. "Everything" lights every
+attacker and waits for the one seat tap (`atk:all>P2`). "Attack" sends
+`atk:p1>P2,p3>P3` and is held while a selection has no seat yet. With
+one defender nothing changes: the engine assigns it. An attacker the
+engine restricts (goaded, "can't attack you") carries its own subset
+on its option, and a tap on a seat it may not attack leaves it selected.
+The engine's re-ask once everything is attacking comes flagged
+`confirm`: the bar reads "Everything is attacking." with one "Done"
+button (the `no` the engine takes as its ok). The log line names the
+seats: "Attack Pat with p1, p3, Sam with p2". Pilots see the defenders
+in the question and answer the same ids; a bare `atk:p1` still works
+for anyone — the engine's own defender question arrives as a target
+prompt and the declaration carries on after it.
+
 ## Pass all: clearing a stack of several items in one tap (2026-09-18)
 
 Playtester feedback: a priority window with several triggers on the stack

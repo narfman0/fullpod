@@ -166,6 +166,15 @@ async def table_allows_undo(game: XMageGame, h: HumanSeat, turns: int) -> bool:
     return True
 
 
+def defender_names(result: dict) -> dict[str, str]:
+    """The attackers window's defenders, id -> name, for the log label of an `atk:p1>P2`."""
+    return {
+        str(d["id"]): str(d.get("name", d["id"]))
+        for d in (result.get("defenders") or [])
+        if isinstance(d, dict) and d.get("id")
+    }
+
+
 async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
     """Drive one human seat until the game ends; returns the final result."""
     result = await game.next_decision(h)
@@ -203,12 +212,13 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 result = await game.next_decision(h)
                 continue
             game.pass_until_by_seat.pop(h.seat, None)
+        defenders = defender_names(result)
         choice = await game.router.ask(
             h.seat,
             summarize_decision(result),
             options_for(result),
             meta=decision_meta(result),
-            labeler=lambda c: (
+            labeler=lambda c, defenders=defenders: (
                 "Undo (to the start of this turn)"
                 if c == "__undo__:0"
                 else "Undo (to the start of last turn)"
@@ -217,7 +227,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 if c == CONCEDE
                 else f"Pass — {PASS_UNTIL_REASON.get(c.removeprefix('__pass_until__:'), 'holding')}"
                 if c.startswith("__pass_until__:")
-                else label_for_choice(c)
+                else label_for_choice(c, defenders)
             ),
         )
         if choice == CONCEDE:

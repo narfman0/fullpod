@@ -217,6 +217,56 @@ def test_attackers_meta_and_special_all_dedup():
     assert meta["context"] == "T4 COMBAT (You)"
 
 
+def test_pod_attackers_carry_defenders_and_name_them_in_answers():
+    # A pod: the engine lists who can be attacked; an attacker restricted to
+    # some of them (goaded) carries its subset; the label names the defender.
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "combat_phase": "declare_attackers",
+        "context": "T4 COMBAT (You)",
+        "defenders": [
+            {"id": "p241", "name": "AI1-x", "kind": "player"},
+            {"id": "p242", "name": "AI2-x", "kind": "player"},
+            {"id": "p77", "name": "Jace", "kind": "planeswalker", "controller": "AI2-x"},
+        ],
+        "choices": [
+            {"index": 0, "id": "p1", "name": "Grizzly Bears", "choice_type": "attacker"},
+            {"index": 1, "id": "p2", "name": "Goaded Ogre", "choice_type": "attacker", "defenders": ["p242", "p77"]},
+            {"index": 2, "id": "all", "name": "All attack", "choice_type": "special"},
+        ],
+    }
+    meta = decision_meta(result)
+    assert meta["defenders"] == result["defenders"]
+    assert "confirm" not in meta
+    opts = options_for(result)
+    assert opts[1].ref == {"card": "p1", "kind": "attacker", "name": "Grizzly Bears"}
+    assert opts[2].ref == {"card": "p2", "kind": "attacker", "name": "Goaded Ogre", "defenders": ["p242", "p77"]}
+    assert action_args_for("atk:p1>p241,p2>p242") == {"attackers": "p1>p241,p2>p242"}
+    assert action_args_for("atk:all>p241") == {"attackers": "all>p241"}
+    names = {"p241": "AI1-x", "p242": "AI2-x", "p77": "Jace"}
+    assert label_for_choice("atk:p1>p241,p2>p242,p3>p241", names) == "Attack AI1-x with p1, p3, AI2-x with p2"
+    assert label_for_choice("atk:all>p77", names) == "Attack Jace with everything"
+    assert label_for_choice("atk:p1,p2") == "Attack with p1, p2"
+
+
+def test_attackers_confirm_reask_is_one_done_button():
+    # Everything is attacking and the engine re-asks: no "Everything", and
+    # the "no" that keeps the declaration reads Done.
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "combat_phase": "declare_attackers",
+        "confirm": True,
+        "already_attacking": [{"id": "p9", "name": "Bear"}],
+        "defenders": [{"id": "p241", "name": "AI1-x", "kind": "player"}],
+        "choices": [],
+    }
+    opts = options_for(result)
+    assert [(o.id, o.label) for o in opts] == [("no", "Done")]
+    assert decision_meta(result)["confirm"] is True
+
+
 def test_blockers_meta_lists_incoming_attackers():
     result = {
         "action_type": "GAME_SELECT",

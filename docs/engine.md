@@ -136,6 +136,25 @@ against the engine's own re-asks — one id per loop, the attacker on the
 engine's target question, then the confirm — and abandoned with a message
 if a trigger interrupts or a pair turns out illegal (the engine's own
 "select attacker to block" then reaches the seat with the legal list).
+**At a pod each attacker names its defender** (`pin/2026-09-18q`/`r`,
+2026-09-18): with two or more opponents `HumanPlayer.selectDefender` asks
+"Select a player, planeswalker, or battle to attack" after every
+attacker (once for "All attack"), which used to clear the batch as an
+interruption and reach the person as a stray target prompt — 2N+1
+prompts for N attackers. The attackers window carries `defenders`
+(`{id, name, kind: player|planeswalker|battle, controller?}`, players
+first, by name), an attacker restricted to some of them (goaded, "can't
+attack you") carries its own `defenders` subset, and the empty re-ask
+once everything is attacking is flagged `confirm`. `attackers=p1>P2,p3>P3`
+or `all>P2` names one per attacker (a defender's short id or name): a
+DEFENDER step in the batch answers the engine's question, is skipped
+when the engine never asks (one legal defender), and a defender question
+with no step behind it — a bare `p1` — is the person's; the batch waits,
+since the engine returns to the attackers window after it. Sources of a
+prompt (`source.id`) resolve by the name beside the log ref: three hex
+digits are 4096 buckets and a pod is ~400 objects, so a ref alone named
+the wrong card. `PodAttackTest` plays a four-seat game through both
+shapes; the `pod-attacks` golden replays them on every build.
 
 ## The record
 

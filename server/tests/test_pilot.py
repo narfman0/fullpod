@@ -95,6 +95,18 @@ def test_question_and_legality():
     }
     _, ids = render_question(attack)
     assert legal("atk:all", ids, attack) and legal("atk:p5", ids, attack) and not legal("atk:p9", ids, attack)
+    # A pod: the question names the defenders, and an answer names one per attacker.
+    pod = {
+        **attack,
+        "defenders": [
+            {"id": "p241", "name": "AI2-x", "kind": "player"},
+            {"id": "p242", "name": "You-x", "kind": "player"},
+        ],
+    }
+    question, ids = render_question(pod)
+    assert "AI2-x [p241]" in question and "atk:id>defender" in question
+    assert legal("atk:p5>p241", ids, pod) and legal("atk:all>p242", ids, pod) and legal("atk:p5", ids, pod)
+    assert not legal("atk:p5>p9", ids, pod) and not legal("atk:all>p241,p5>p241", ids, pod)
     block = {
         "action_type": "GAME_SELECT",
         "response_type": "select",

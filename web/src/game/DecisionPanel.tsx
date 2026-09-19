@@ -144,7 +144,22 @@ function PassUntilMenu({ board, stackItems, onPick, onCancel }: { board: BoardPl
 
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
 export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void }) {
-  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana } = d;
+  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything } = d;
+  // A pod's attack (docs/board-ui.md "Attacking at a pod"): with more than one
+  // defender each attacker names its target — the selection is sent to a
+  // seat head (or a planeswalker) with a tap, and the declaration is the
+  // assignments. With one defender the engine assigns it and the selection
+  // goes as it always did. The engine's empty re-ask once everything is
+  // attacking is a confirm: one "Done" button.
+  const chooseDefender = kind === "attackers" && defenders.length > 1;
+  const confirmAttack = kind === "attackers" && !!pending.confirm;
+  const defenderName = (id: string) => defenders.find((x) => x.id === id)?.name ?? id;
+  const attackAnswer = () =>
+    chooseDefender
+      ? `atk:${[...assigned].map(([a, def]) => `${a}>${def}`).join(",")}`
+      : `atk:${[...selected].join(",")}`;
+  const attackCount = chooseDefender ? assigned.size : selected.size;
+  const attackTargets = chooseDefender ? [...new Set(assigned.values())].map(defenderName) : [];
   // The held-Pass menu, closed again with the window it was opened on.
   const [passMenu, setPassMenu] = useState(false);
   useEffect(() => setPassMenu(false), [pending.request_id]);
@@ -165,7 +180,14 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
               {manaIds.size > 0 && <span className="muted"> Tap a land first to choose what pays.</span>}
             </span>
           ))}
-        {kind === "attackers" && <span>Tap creatures to attack{selected.size ? ` · ${selected.size} chosen` : ""}.</span>}
+        {kind === "attackers" && confirmAttack && <span>Everything is attacking.</span>}
+        {kind === "attackers" && !confirmAttack && !chooseDefender && <span>Tap creatures to attack{selected.size ? ` · ${selected.size} chosen` : ""}.</span>}
+        {kind === "attackers" && !confirmAttack && chooseDefender && (
+          <span>
+            {allPending ? "Everything attacks — now tap who." : selected.size ? `Now tap who ${selected.size === 1 ? "it attacks" : "they attack"}.` : "Tap creatures to attack, then the seat they attack."}
+            {assigned.size > 0 && <span className="muted"> · {assigned.size} at {attackTargets.join(", ")}</span>}
+          </span>
+        )}
         {kind === "blockers" && (
           <span>
             {pendingBlocker ? "Now tap the attacker it blocks." : "Tap a blocker, then the attacker."}
@@ -216,11 +238,11 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
         {looseOptions.map((o) => (
           <OptionButton key={o.id} o={o} card={cardForOption(o)} ctx={mentionCtx} onAnswer={answer} />
         ))}
-        {kind === "attackers" && (
+        {kind === "attackers" && !confirmAttack && (
           <>
-            {allOption && <button onClick={() => answer("atk:all")}>Everything</button>}
-            <button className="primary" disabled={!selected.size} onClick={() => answer(`atk:${[...selected].join(",")}`)}>
-              Attack{selected.size ? ` with ${selected.size}` : ""}
+            {allOption && !allPending && <button onClick={attackEverything}>Everything</button>}
+            <button className="primary" disabled={!attackCount || (chooseDefender && selected.size > 0)} onClick={() => answer(attackAnswer())}>
+              Attack{attackCount ? ` with ${attackCount}` : ""}
             </button>
           </>
         )}
@@ -255,7 +277,7 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           <PassButton label={passOption.label.replace(" / decline", "")} onPass={() => answer("no")} onMenu={() => setPassMenu(true)} />
         )}
         {passOption && !canPassUntil && (
-          <button className={pending.chosen?.length && pending.done_text ? "primary" : undefined} onClick={() => answer("no")}>
+          <button className={(pending.chosen?.length && pending.done_text) || confirmAttack ? "primary" : undefined} onClick={() => answer("no")}>
             {
               // A several-targets prompt with picks made: the engine's own button
               // ("Done") keeps them; before any pick, and on a mana prompt, "no" backs out.
