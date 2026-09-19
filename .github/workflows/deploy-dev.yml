@@ -62,6 +62,17 @@ jobs:
             *) echo "::error::engine pin ${pin:0:12} is not an ancestor of fullpod ($status)"; exit 1 ;;
           esac
 
+      # The client is the box reader from here on (`client.py status`,
+      # AGENTS.md: maintenance is CLI tools, not improvised curl), so install
+      # it before the box is asked anything — the smoke steps below use the
+      # same install.
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - run: uv sync --frozen --python 3.12
+        working-directory: server
+
       # A promotion replaces the machine, so the box parks every live game on
       # its way down and each board picks itself back up (docs/game-runtime.md
       # "A promotion parks live games"). Every game except one recorded on
@@ -69,19 +80,23 @@ jobs:
       # so those games end. Look before deploying — and when the pin moves and
       # someone is playing, wait for the box to go quiet rather than ending
       # their game. Re-run with `over_live_games` to say "do it anyway".
+      # `status` needs no sign-in (/api/status is public): exit 3 is "the box
+      # didn't answer", exit 1 from `--wait-quiet` is "still playing".
       - name: Live games on the box
         env:
           OVER_LIVE: ${{ inputs.over_live_games }}
           WAIT_S: 900
+        working-directory: server
         run: |
-          pin=$(cat engine/mage.pin)
+          pin=$(cat ../engine/mage.pin)
           box=https://fullpod-dev.fly.dev
-          state=$(curl -sf --max-time 10 "$box/api/status") || {
+          status() { uv run --no-sync python -m fullpod_server.client --base "$box" status "$@"; }
+          state=$(status --json) || {
             echo "::notice::the box didn't answer /api/status — deploying without knowing what is live on it"
             exit 0
           }
           running=$(jq -r .games_running <<<"$state")
-          on_box=$(jq -r .version.engine_pin <<<"$state")
+          on_box=$(jq -r .engine_pin <<<"$state")
           echo "$running game(s) running; engine on the box ${on_box:0:12}, this deploy ${pin:0:12}"
           if [ "$running" = 0 ]; then exit 0; fi
           if [ "$on_box" = "$pin" ]; then
@@ -89,20 +104,15 @@ jobs:
             exit 0
           fi
           echo "::warning::$running live game(s) and the engine pin moves — a resume across pins is refused, so those games end. Waiting up to $((WAIT_S / 60)) min for the box to go quiet."
-          deadline=$((SECONDS + WAIT_S))
-          while [ $SECONDS -lt $deadline ]; do
-            sleep 30
-            running=$(curl -sf --max-time 10 "$box/api/status" | jq -r .games_running) || continue
-            if [ "$running" = 0 ]; then
-              echo "the box is quiet; deploying"
-              exit 0
-            fi
-          done
-          if [ "$OVER_LIVE" = "true" ]; then
-            echo "::warning::still $running live game(s) — deploying anyway (over_live_games)"
+          if status --wait-quiet "$WAIT_S"; then
+            echo "the box is quiet; deploying"
             exit 0
           fi
-          echo "::error::still $running live game(s) after $((WAIT_S / 60)) min, and this promotion moves the engine pin, which ends them. Promote when the box is quiet, or re-run this workflow with over_live_games."
+          if [ "$OVER_LIVE" = "true" ]; then
+            echo "::warning::still live game(s) — deploying anyway (over_live_games)"
+            exit 0
+          fi
+          echo "::error::live game(s) still running after $((WAIT_S / 60)) min, and this promotion moves the engine pin, which ends them. Promote when the box is quiet, or re-run this workflow with over_live_games."
           exit 1
 
       - uses: superfly/flyctl-actions/setup-flyctl@1.6  # the one moving dependency; keep it pinned
@@ -119,12 +129,6 @@ jobs:
       # can break without anything going red (docs/deploy-fly.md §9). Free:
       # no LLM seat. The game is aborted afterwards; private, and owned by
       # the CI account, it shows in nobody else's History.
-      - uses: astral-sh/setup-uv@v10.1.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: server/uv.lock
-      - run: uv sync --frozen --python 3.12
-        working-directory: server
       - name: Smoke game against the box
         env:
           FULLPOD_TOKEN: ${{ secrets.FULLPOD_SMOKE_TOKEN }}
@@ -141,5 +145,8 @@ jobs:
         working-directory: server
         run: uv run --no-sync python -m fullpod_server.client --base https://fullpod-dev.fly.dev pod --turns 3 --timeout 480 --private
 
+      # The same reader as the live-games step, one line: engine, games, build,
+      # engine pin, card-data snapshot, flags.
       - name: What is on the box
-        run: curl -sf https://fullpod-dev.fly.dev/api/status | python3 -c 'import sys,json; v=json.load(sys.stdin)["version"]; print("sha", v["sha"], "engine", v["engine_pin"])'
+        working-directory: server
+        run: uv run --no-sync python -m fullpod_server.client --base https://fullpod-dev.fly.dev status

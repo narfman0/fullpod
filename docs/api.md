@@ -287,6 +287,8 @@ CLI: `python -m fullpod_server.client [--base URL] [--cookie C | --email E]
 smoke [--turns N] [--table] [--spawn]` · `play [--game ID] [--config JSON]
 [--policy pass|lands|first|random] [--turns N] [--leave] [--events out.jsonl]`
 · `events GAME [--since N]` · `reports list|show|take|done|close|note`
-(the report queue; `app-health.md` "Working it"). Without
-`--cookie`/`--email` it mints the owner cookie locally. `make smoke` = `smoke --turns 3 --spawn`
+(the report queue; `app-health.md` "Working it") · `status [--json]
+[--wait-quiet SECONDS]` (what is live on a box; same record). Without
+`--cookie`/`--email` it mints the owner cookie locally — except `status`,
+which reads a public route and signs in with nothing. `make smoke` = `smoke --turns 3 --spawn`
 (`SMOKE_BASE=http://host` to target a running server).

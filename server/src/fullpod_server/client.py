@@ -18,13 +18,15 @@ Sign-in: `token=` (a personal access token, `POST /api/auth/tokens` or the
 account sheet — the way for scripts and CI against a remote box), `cookie=`
 (a session cookie you already have), `email=` with the `open_signin` flag on (`POST /api/auth/request` sets the cookie), or
 `local_owner_cookie()` on the box that runs the server (mints the owner's
-cookie from `$FULLPOD_HOME/secret` — the dev / smoke path).
+cookie from `$FULLPOD_HOME/secret` — the dev / smoke path). `status` reads a
+public route and needs none of it.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import calendar
 import contextlib
 import json
 import os
@@ -518,9 +520,14 @@ def take_note(todo: str) -> str:
     return TAKE_NOTE.format(title=todo_title(todo), todo=todo)
 
 
+def host_of(base_url: str) -> str:
+    """`https://fullpod-dev.fly.dev/` -> `fullpod-dev.fly.dev`: what a person
+    calls the box, in the one place both the notes and `status` read it."""
+    return base_url.split("//", 1)[-1].split("/", 1)[0]
+
+
 def done_note(sha: str, what: str, base_url: str) -> str:
-    host = base_url.split("//", 1)[-1].split("/", 1)[0]
-    return DONE_NOTE.format(sha=sha, what=what.rstrip("."), host=host)
+    return DONE_NOTE.format(sha=sha, what=what.rstrip("."), host=host_of(base_url))
 
 
 def deployed(status: dict, external_ref: str, repo: str | os.PathLike[str] | None = None) -> bool:
@@ -600,6 +607,94 @@ async def reports_cmd(fp: FullPod, args: argparse.Namespace) -> int:
         out = await fp.note_report(args.id, args.text)
     latest = out.get("latest_note") or {}
     print(f"{out['id']}  {out['state']}  {latest.get('text', '')}")
+    return 0
+
+
+# ---- status: what is live on a box (docs/deploy-fly.md §10) ----
+
+# Subcommands that read a public route and so never mint a sign-in.
+PUBLIC_CMDS = ("status",)
+STATUS_LINE = "{host}: engine {engine}, {games} game(s) running, build {sha}, engine pin {pin}, card data {cards}"
+QUIET_LINE = "{host}: quiet after {waited:.0f}s — no games running"
+BUSY_LINE = "{host}: still {games} game(s) running after {waited:.0f}s"
+NO_ANSWER = "{host}: no answer from /api/status ({why})"
+# Over this many days the card data is a stale snapshot, not a date (the same
+# reading as the Health panel's heading; docs/derived-data.md "Staleness").
+STALE_CARD_DATA_DAYS = 30
+QUIET_POLL_S = 30.0
+
+
+def card_data_age(data: dict, now: float | None = None) -> str:
+    """The card index's Scryfall snapshot date, flagged once it is over 30 days
+    old: the data image is published by a workflow that never touches a deploy,
+    so a quietly failed week shows here and nowhere else."""
+    cards = (data or {}).get("cards") or {}
+    date = str(cards.get("source_modified") or cards.get("built_at") or "")[:10]
+    if not date:
+        return "no manifest"
+    try:
+        stamped = calendar.timegm(time.strptime(date, "%Y-%m-%d"))
+    except ValueError:
+        return date
+    days = int(((now if now is not None else time.time()) - stamped) // 86400)
+    return f"{date} (stale: {days} days old)" if days > STALE_CARD_DATA_DAYS else date
+
+
+def status_view(base_url: str, status: dict) -> dict:
+    """The fixed shape this reader answers in — flat, so a caller asks for
+    `engine_pin`, not for wherever `/api/status` keeps it today."""
+    version = status.get("version") or {}
+    return {
+        "host": host_of(base_url),
+        "engine": status.get("engine") or "?",
+        "games_running": status.get("games_running") or 0,
+        "sha": version.get("sha") or "?",
+        "engine_pin": version.get("engine_pin") or "?",
+        "card_data": card_data_age(version.get("data") or {}),
+        "features": sorted(k for k, v in (status.get("features") or {}).items() if v),
+    }
+
+
+def status_row(view: dict) -> str:
+    """One box, one line; the flags trail it so the fixed part stays fixed."""
+    line = STATUS_LINE.format(
+        host=view["host"],
+        engine=view["engine"],
+        games=view["games_running"],
+        sha=view["sha"][:12],
+        pin=view["engine_pin"][:12],
+        cards=view["card_data"],
+    )
+    return f"{line}, flags {','.join(view['features']) or '-'}"
+
+
+async def status_cmd(fp: FullPod, args: argparse.Namespace) -> int:
+    """`status [--json] [--wait-quiet S]`. Exit 0 = read (and, with
+    `--wait-quiet`, the box is quiet), 1 = games are still running at the
+    deadline, 3 = the box did not answer — a caller decides what that means
+    (a deploy goes ahead; `docs/deploy-fly.md` §10)."""
+    try:
+        view = status_view(fp.base_url, await fp.status())
+    except (httpx.HTTPError, FullPodError) as exc:
+        print(NO_ANSWER.format(host=host_of(fp.base_url), why=str(exc)[:120]), file=sys.stderr)
+        return 3
+    print(json.dumps(view, separators=(",", ":")) if args.json else status_row(view))
+    if args.wait_quiet is None:
+        return 0
+    # Waiting for the box to go quiet: a poll that doesn't answer is a blip on
+    # a box that is busy, not an answer — keep asking until the deadline.
+    started = time.monotonic()
+    deadline = started + args.wait_quiet
+    running = view["games_running"]
+    while running and time.monotonic() < deadline:
+        await asyncio.sleep(min(QUIET_POLL_S, max(0.0, deadline - time.monotonic())))
+        with contextlib.suppress(httpx.HTTPError, FullPodError):
+            running = status_view(fp.base_url, await fp.status())["games_running"]
+    waited = time.monotonic() - started
+    if running:
+        print(BUSY_LINE.format(host=view["host"], games=running, waited=waited), file=sys.stderr)
+        return 1
+    print(QUIET_LINE.format(host=view["host"], waited=waited))
     return 0
 
 
@@ -760,6 +855,14 @@ def main(argv: list[str] | None = None) -> int:
     rn = rps.add_parser("note", help="a free note when the templates don't fit")
     rn.add_argument("id")
     rn.add_argument("text")
+    st = sub.add_parser("status", help="what is live on a box: engine, games, build, pin, card data (no sign-in)")
+    st.add_argument("--json", action="store_true", help="the same reading as one JSON object instead")
+    st.add_argument(
+        "--wait-quiet",
+        type=float,
+        metavar="SECONDS",
+        help="poll until no game is running; exit 1 if any still is at the deadline",
+    )
     cr = sub.add_parser("credits", help="balances and grants, owner-only (docs/credits.md)")
     crs = cr.add_subparsers(dest="verb", required=True)
     cl = crs.add_parser("list", help="every account: user_id  name  plan  balance  charged/mo")
@@ -777,7 +880,9 @@ def main(argv: list[str] | None = None) -> int:
     cookie = args.cookie
     email = args.email
     token = args.token or os.environ.get("FULLPOD_TOKEN") or None
-    if cookie is None and email is None and token is None:
+    # `/api/status` is public, so `status` needs no secret and mints none: CI
+    # and a stranger's terminal read a box the same way.
+    if cookie is None and email is None and token is None and args.cmd not in PUBLIC_CMDS:
         cookie = local_owner_cookie()
 
     async def run() -> int:
@@ -837,6 +942,8 @@ def main(argv: list[str] | None = None) -> int:
             print("smoke: OK", file=sys.stderr)
             return 0
         async with FullPod(args.base, cookie=cookie, email=email, token=token) as fp:
+            if args.cmd == "status":
+                return await status_cmd(fp, args)
             if args.cmd == "reports":
                 return await reports_cmd(fp, args)
             if args.cmd == "credits":
