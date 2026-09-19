@@ -46,16 +46,16 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/cards/search?q=&limit=` | `{cards: [Card]}` |
 | `GET /api/cards/by-name/{name}` | one Card |
 | `GET /api/cards/{oracle_id}/printings` | `{printings}` (Scryfall, cached) |
-| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` to import, `{precon_id, name?}` to clone a bundled precon, or `{deck_id?, name, commanders, mainboard}`; responses carry `validation` |
+| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` to import, `{precon_id, name?}` or `{ai_deck_id, name?}` to clone a bundled precon or a generated deck, or `{deck_id?, name, commanders, mainboard}`; responses carry `validation` |
 | `POST /api/decks/parse` | `{text}` → `{mainboard, commanders, unknown}` without saving |
-| `GET /api/precons` | bundled decks `[{precon_id, name, …}]` |
+| `GET /api/precons` · `GET /api/precons/{id}` | bundled decks `[{precon_id, name, …}]`; one of them in the deck shape (mainboard, commanders, `validation`, `strategy`) for the read-only view |
 | `GET /api/ai-decks` · `GET /api/ai-decks/{id}` · `POST /api/ai-decks {bracket, commander?}` · `DELETE` | generated opponent decks (Opus, cached) |
 
 ## Games
 
 | route | body → response |
 |---|---|
-| `POST /api/games` | `{seat?: {deck_id}\|{precon_id}\|{}, opponents: [{precon_id}\|{ai_deck_id}\|{bracket: 1-5}\|{}, cpu?: bool] (1–3), player_name?, visibility?: public\|private}` → `{game_id, ai_decks: [name]}`. `{}` = a random precon. `cpu` defaults true (XMage's own AI, free); `cpu: false` seats an LLM pilot. `visibility` defaults to `public` for a solo game (`multiplayer-pods.md` "Visibility"). Waits for the engine to warm (up to 150 s) before answering. |
+| `POST /api/games` | `{seat?: {deck_id}\|{precon_id}\|{ai_deck_id}\|{}, opponents: [{precon_id}\|{ai_deck_id}\|{bracket: 1-5}\|{}, cpu?: bool] (1–3), player_name?, visibility?: public\|private}` → `{game_id, ai_decks: [name]}`. `{}` = a random precon. `cpu` defaults true (XMage's own AI, free); `cpu: false` seats an LLM pilot. `visibility` defaults to `public` for a solo game (`multiplayer-pods.md` "Visibility"). Waits for the engine to warm (up to 150 s) before answering. |
 | `GET /api/games?limit=&all=` | your games — created or sat at — as history rows (`GameSummary`: seats, turns, finished/aborted/live, result, winner, usd, duration, visibility). `all=1`, owner only, lists every game on the box; anyone else's `all=` is ignored |
 | `GET /api/games/{id}` | `{game_id, live, status: running\|finished\|aborted\|interrupted, format, seats: [{seat, label, deck, human}], human_seats, my_seat, visibility, can_host, turn, last_seq, waiting_on, result, winner}` — live from memory, else from disk. A private game you are not at is `404` (here, on `/events`, `/board`, the socket) |
 | `POST /api/games/{id}/visibility` | host (seat "You", the creator, or the owner): `{visibility: public\|private}` → `{game_id, visibility}`; live or from History; a playing table follows; `403` for anyone else who can see the game |

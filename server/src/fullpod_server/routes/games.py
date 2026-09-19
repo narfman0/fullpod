@@ -443,6 +443,14 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
             raise HTTPException(404, "precon not found")
         deck_dck = "\n".join(precon["cards"]) + "\n"
         deck_name = precon["name"]
+    elif seat.ai_deck_id:
+        # You pilot a generated deck yourself — the deck view's "Play"
+        # (docs/decks.md "Opening a deck read-only").
+        record = svc.ai_decks.get(seat.ai_deck_id)
+        if record is None:
+            raise HTTPException(404, f"AI deck not found: {seat.ai_deck_id}")
+        deck_dck = "\n".join(as_engine_deck(record)["cards"]) + "\n"
+        deck_name = record["name"]
 
     rng = random.Random()
     ai_decks = [

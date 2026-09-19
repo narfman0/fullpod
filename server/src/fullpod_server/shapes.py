@@ -221,6 +221,15 @@ class Deck(TypedDict):
     token_art: dict[str, TokenArtChoice]
 
 
+class PreconDeck(Deck):
+    """`GET /api/precons/{id}`: a bundled precon in the deck shape, so the
+    deckbuilder can open it read-only (`docs/decks.md` "Precons"). The parse is
+    the clone path's; `deck_id` is the `precon_id` (nothing is stored) and
+    `strategy` is the line the box came with."""
+
+    strategy: str
+
+
 class ParsedDeck(TypedDict):
     mainboard: list[DeckCard]
     commanders: list[DeckCard]

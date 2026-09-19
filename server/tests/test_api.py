@@ -332,6 +332,69 @@ def test_clone_a_precon_into_your_decks(client):
     assert client.post("/api/decks", json={"precon_id": "no-such-precon"}).status_code == 404
 
 
+def test_get_a_precon_as_a_deck_for_the_read_only_view(client):
+    """`GET /api/precons/{id}` is what the deckbuilder opens a precon with: the
+    clone's parse, validated, nothing stored — the id is the precon's own."""
+    r = client.get("/api/precons/chaos-incarnate")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["deck_id"] == "chaos-incarnate" and body["card_count"] == 100
+    assert body["commanders"][0]["name"] == "Kardur, Doomscourge"
+    assert body["strategy"] and body["validation"]["card_count"] == 100
+    assert body["user_id"] is None
+    # Looking at a precon saves nothing: it is yours only once you clone it.
+    assert client.get("/api/decks").json()["decks"] == []
+    assert client.get("/api/precons/no-such-precon").status_code == 404
+
+
+def _ai_deck(client, deck_id="gen1"):
+    """A registry record the way `deck_gen.generate_ai_deck` writes one: the
+    commander is in `cards` and in `commander`, and the `.dck` is what a seat plays."""
+    record = {
+        "deck_id": deck_id,
+        "name": "Dauthi Delight",
+        "commander": "Dauthi Voidwalker",
+        "bracket": 3,
+        "archetype": "aggro",
+        "colors": "B",
+        "created": 0.0,
+        "cards": [
+            {"name": "Dauthi Voidwalker", "count": 1},
+            {"name": "Sol Ring", "count": 1},
+            {"name": "Lightning Bolt", "count": 2},
+        ],
+        "dck": (
+            "NAME:Dauthi Delight\n1 [PLST:1] Sol Ring\n2 [PLST:1] Lightning Bolt\nSB: 1 [mh2:86] Dauthi Voidwalker\n"
+        ),
+    }
+    return client.app.state.services.ai_decks.save(record)
+
+
+def test_clone_a_generated_deck_into_your_decks(client):
+    """The deck view's Clone on a generated deck (`POST /api/decks {ai_deck_id}`):
+    the record's own lines become your deck, the commander apart."""
+    _ai_deck(client)
+    r = client.post("/api/decks", json={"ai_deck_id": "gen1", "name": "Dauthi Delight (copy)"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["name"] == "Dauthi Delight (copy)" and body["card_count"] == 4
+    assert [c["name"] for c in body["commanders"]] == ["Dauthi Voidwalker"]
+    assert [(c["name"], c["count"]) for c in body["mainboard"]] == [("Sol Ring", 1), ("Lightning Bolt", 2)]
+    assert any(d["deck_id"] == body["deck_id"] for d in client.get("/api/decks").json()["decks"])
+    assert client.post("/api/decks", json={"ai_deck_id": "no-such-deck"}).status_code == 404
+
+
+def test_play_a_generated_deck_yourself(client):
+    """The deck view's Play seats the generated deck as yours (`{seat: {ai_deck_id}}`);
+    playing *against* it is the wizard's Opponents step, as it always was."""
+    _ai_deck(client)
+    assert client.post("/api/games", json={"seat": {"ai_deck_id": "gen1"}}).status_code == 200
+    assert client.post("/api/games", json={"seat": {"ai_deck_id": "nope"}}).status_code == 404
+    # A seat is one deck: a generated id and a precon id together is a bad request.
+    bad = client.post("/api/games", json={"seat": {"ai_deck_id": "gen1", "precon_id": "chaos-incarnate"}})
+    assert bad.status_code == 422
+
+
 def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     with TestClient(make_app()) as client:

@@ -195,15 +195,17 @@ class DeckCardIn(Body):
 
 
 class DeckSave(Body):
-    """`POST /api/decks`, three shapes: `paste` imports a list (with `name`;
-    `deck_id` re-imports in place), `precon_id` clones a bundled precon into
-    your decks (with `name`), otherwise the structured deck from the builder
-    (`name`, `commanders`, `mainboard`; `deck_id` to update)."""
+    """`POST /api/decks`, four shapes: `paste` imports a list (with `name`;
+    `deck_id` re-imports in place), `precon_id` clones a bundled precon and
+    `ai_deck_id` a generated one into your decks (with `name`), otherwise the
+    structured deck from the builder (`name`, `commanders`, `mainboard`;
+    `deck_id` to update)."""
 
     deck_id: str | None = None
     name: str | None = None
     paste: str | None = None
     precon_id: str | None = None
+    ai_deck_id: str | None = None
     # A bare name still works (clients from before commanders carried a printing).
     commanders: list[DeckCardIn | str] = Field(default_factory=list)
     mainboard: list[DeckCardIn] = Field(default_factory=list)
@@ -217,14 +219,18 @@ DEFAULT_CPU = True
 
 
 class SeatIn(Body):
-    """Your seat: one of your decks, a bundled precon, or `{}` for a random precon."""
+    """Your seat: one of your decks, a bundled precon, a generated deck (the
+    deck view's "Play"), or `{}` for a random precon."""
 
     deck_id: str | None = None
     precon_id: str | None = None
+    ai_deck_id: str | None = None
 
     @model_validator(mode="after")
     def _one_of(self):
-        assert not (self.deck_id and self.precon_id), "a seat is a deck or a precon, not both"
+        assert sum(1 for v in (self.deck_id, self.precon_id, self.ai_deck_id) if v) <= 1, (
+            "a seat is a deck, a precon or a generated deck, not several"
+        )
         return self
 
 
