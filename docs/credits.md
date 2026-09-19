@@ -1,0 +1,147 @@
+# Credits: pay as you go — design (as built, 2026-09-19)
+
+What an account can cost us is bounded by what has been put into it. A
+credit is a promise we can always keep, so the box's own daily cap still
+comes first: no balance lets anyone spend past it. Code: `credits.py`, the
+seam in `usage.py`, the gate in `deps.py` (`check_budget` / `check_credit`),
+the driver's reserve/settle in `xmage_game.py`, the CLI in `client.py`, the
+player view in `routes/auth.py` and the owner's in `routes/admin.py`.
+
+## Two ledgers
+
+The usage ledger (`docs/cost-and-usage.md`) is what the calls cost **us**.
+The credits ledger is what we charged **whom**: append-only rows
+`{ts, user_id, delta_usd, reason, ref, by}` in the `credits` log, where
+`reason` is one of `grant`, `purchase`, `charge`, `refund`, `adjust` and
+`ref` says what it was for (a `game_id`, a payment id, the owner's note).
+The balance is the sum of the rows, cached on the user record (`credits`)
+after every post and recomputable at any time (`CreditLedger.recompute`) —
+the rows are the truth, the cache is a convenience.
+
+Everything is USD, because the usage ledger already is. A friendlier unit
+("40 credits") would be a second exchange rate to keep honest; if the owner
+wants one it is a rendering, not a second number.
+
+## Charging
+
+Every LLM spend already has a payer: AI seats are charged to the human who
+started the game. So charging is the seam, not a feature — `UsageLedger.record`
+posts a matching `charge` for every usage row that lands with a real
+account, at cost times `FULLPOD_CREDIT_MARKUP` (default 1.0, so a margin is
+a config change). A row with no account behind it (a gameplan warmed at
+boot, an unpriced model) charges nothing. The owner is charged like anyone
+else — their balance is real — but is never refused.
+
+## Reserve, then settle
+
+A game is open-ended: nobody knows what it will cost when it starts. So the
+account's balance holds what a typical one costs for as long as it runs:
+
+- `credits().reserve(user, "game", game_id)` when the driver starts a game
+  with LLM seats; the hold is `ESTIMATE_USD["game"]`.
+- The game's own charges eat into its hold as they land, so a balance is
+  never counted against twice: what is still held is
+  `max(0, estimate − charged)`.
+- `credits().settle(game_id)` in the driver's cleanup releases the rest.
+  Settling twice is a no-op — a game that ended holds nothing.
+
+`check_budget(svc, ident, kind)` asks whether the balance minus everything
+this account's running work holds covers one more of `kind`, and 402s
+before anything starts with what it would have cost. A one-call action (a
+review) is charged the moment it happens, so its estimate is only the
+affordability test — there is nothing open-ended to hold.
+
+The measured estimates (`ESTIMATE_USD`):
+
+| kind | USD | what it is |
+|---|---|---|
+| `game` | 0.06 | a Haiku 1v1 (`docs/phase0-metrics.md`) |
+| `review` | 0.10 | one after-action report (`docs/game-review.md`) |
+| `strengthen` | 0.30 | reserved for `todo/deck-strengthen.md`, not built |
+
+**A running game is never stranded.** Exhausting a balance mid-game does
+not stop it: the reservation is what keeps the overrun small, and the game
+plays to the end. Only two things stop the spending — the box's own daily
+cap (`ledger().over_budget()`, everyone's ceiling) and an overrun past
+`FULLPOD_CREDIT_OVERRUN_MULTIPLE` (default 3) times this game's estimate on
+an empty balance, which puts that seat's pilot on autopilot (safe defaults)
+with an `error` event saying so, exactly as the budget stop already did.
+
+Free-plan accounts have no balance and no LLM, as before: `require_llm`
+refuses them first.
+
+## Granting
+
+Grants are the allowance. Two are standing, posted lazily and keyed by
+their `ref` so they land exactly once — there is nothing scheduled
+(`CreditLedger.ensure_grants`, called wherever a balance is read or spent):
+
+- **signup** (`FULLPOD_SIGNUP_CREDIT_USD`, default 0 — off until the owner
+  wants it), ref `signup`.
+- **monthly**, for pro accounts (`FULLPOD_MONTHLY_CREDIT_USD`, default 20),
+  ref `monthly:<YYYY-MM>`. This is how a pro account gets its $20: the
+  per-user monthly cap is now the safety net over the balance, not the
+  allowance.
+
+The rest is the owner's, and it is a CLI first (AGENTS.md: server
+maintenance is CLI tools). `python -m fullpod_server.client --base <box>
+credits …`, one line per item, the note text a template in `client.py`
+tested in `tests/test_client_credits.py`:
+
+- `list [--json]` — every account: `user_id  name  plan  balance  charged/mo`.
+- `show <user> [--limit N]` — that account's balance, then its ledger newest
+  first: `when  reason  ±amount  ref  by`.
+- `grant <user> <usd> [--reason grant|purchase|refund|adjust] [--note …]` —
+  posts the row (a negative amount takes credit back) and prints
+  `<user>: <reason> +$5.00 — balance $5.00`. The note is the row's `ref`.
+
+The Admin page's People table shows the same balance with a `+` button that
+prompts for the amount and the note — the same `POST /api/admin/credits/{user_id}`
+the CLI posts.
+
+## What a player sees
+
+`/api/me` carries `credits: {balance_usd, reserved_usd, month_charged_usd,
+estimates_usd}`. The lobby pill shows the balance ("$3.40 left") for
+everyone but the owner, amber under one game's cost and red at zero; the
+owner keeps the box-wide spend pill. Every LLM action states its cost
+before it runs — "Start game · ~$0.06", "Review this game · ~$0.10" — from
+`estimates_usd`, so the number has one source. The account sheet has a
+Credit section: the balance, what running games hold, this month's charges,
+and the ledger (`GET /api/me/credits`). A 402 says "Not enough credit" and
+what the action would have cost.
+
+## Bounding us
+
+The global daily cap stays and stays first. `GET /api/usage` and the daily
+digest (`docs/app-health.md`) carry `credit_liability_usd` — the sum of the
+balances still in credit, what we owe people — next to what we spent, so
+the owner watches both move. An overdrawn account is not a liability: only
+positive balances count.
+
+## Payments: the seam, not the feature
+
+A `purchase` row whose `ref` is the provider's payment id is the whole
+integration surface. A webhook handler that posts one is the follow-up,
+after a prod host exists ("no prod deploy yet", AGENTS.md) and the owner
+picks a provider. There is no provider SDK, no checkout and no price list
+here: the account sheet's "Buy credits" button says there is no checkout yet
+and to ask the host, which is enough to walk the flow end to end.
+
+## Not covered
+
+Refund policy, tax and invoices; per-feature prices that differ from cost
+(that is the markup knob); rate limits — a balance bounds total spend, not
+burst, and a follow-up only if draining $20 in an hour turns out to matter.
+
+## Tests
+
+`tests/test_credits.py`: the balance is the sum of its rows and the cache
+follows; liability counts only accounts in credit; a usage row charges the
+account it belongs to and an anonymous one charges nobody; reserve/settle
+around a game (the hold shrinks as charges land, an overrun never makes it
+negative, a finished game releases it, settling twice is a no-op); the hard
+multiple; the standing grants landing exactly once; and over HTTP, the 402
+before a spend with nothing posted, the owner's grant, and the balance
+reaching `/api/me`. `tests/test_client_credits.py` covers the CLI's
+templates and its three verbs.

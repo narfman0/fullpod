@@ -23,6 +23,8 @@ plan is the artifact linked from `../AGENTS.md`.
   (hover / hold / right-click), keyboard shortcuts, history and replay,
   known UI gaps.
 - `cost-and-usage.md` — cost levers, usage ledger, budgets, compute.
+- `credits.md` — pay as you go: the balance, charging at the usage
+  seam, reserve/settle around a game, grants, the payment seam.
 - `app-health.md` — structured log, owner health/metrics/alerts, engine
   watchdog, stuck detection, daily digest, problem reports: capture with
   the step and provenance, the report queue and lifecycle, the reporter
