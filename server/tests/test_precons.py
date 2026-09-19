@@ -87,6 +87,41 @@ def test_every_bundled_precon_is_a_complete_commander_deck():
     assert [n for n, k in names.items() if k > 1] == []
 
 
+# The three sets that ship two new legends per deck: the face commander on the
+# box and a second one in the mainboard, so seating the wrong one is invisible
+# in a 100-card list (and was the old fallback's failure mode — it took the
+# lowest collector number, and here the backup is often numbered lower:
+# Kianne DSC:2 against Zimone DSC:8). The face commander of every published
+# deck of these sets, held-back ones included, so a deck that lands on a later
+# engine pin is checked the day it arrives (`docs/decks.md` "Precons").
+FACE_COMMANDERS = {
+    "Death Toll": "Winter, Cynical Opportunist",
+    "Endless Punishment": "Valgavoth, Harrower of Souls",
+    "Jump Scare!": "Zimone, Mystery Unraveler",
+    "Miracle Worker": "Aminatou, Veil Piercer",
+    "Fae Dominion": "Tegwyll, Duke of Splendor",
+    "Virtue and Valor": "Ellivere of the Wild Court",
+    "Eldrazi Unbound": "Zhulodok, Void Gorger",
+    "Enduring Enchantments": "Anikthea, Hand of Erebos",
+    "Planeswalker Party": "Commodore Guff",
+    "Sliver Swarm": "Sliver Gravemother",
+}
+
+
+def test_the_display_commander_sets_seat_the_face_commander():
+    """DSC, WOC and CMM: the commander a table gets is the one on the box."""
+    seen = set()
+    for path in sorted(PRECON_DIR.glob("*.json")):
+        data = json.loads(path.read_text())
+        if data.get("set") not in ("DSC", "WOC", "CMM"):
+            continue
+        assert data["name"] in FACE_COMMANDERS, f"{path.name}: a deck of these sets with no face commander on record"
+        assert _sb_commanders(data["cards"]) == [FACE_COMMANDERS[data["name"]]], path.name
+        seen.add(data["name"])
+    # The rest are held back for want of an engine card, not missing.
+    assert seen == set(FACE_COMMANDERS) - {"Death Toll", "Miracle Worker"}
+
+
 def test_the_registry_lists_with_commanders_and_colours():
     rows = PreconStore().list()
     assert all(r["commander"] and r["card_count"] == 100 for r in rows)
