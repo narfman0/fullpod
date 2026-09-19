@@ -195,6 +195,13 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             continue
         if result.get("board"):
             await emit_board(game, h, board_data(result))
+        # A "Pass until…" hold ends the moment its window is here — before
+        # the silent pass below can eat that window when it is empty, which
+        # left the hold armed through the seat's own main phase (2026-09-19).
+        hold = game.pass_until_by_seat.get(h.seat)
+        if hold is not None and hold.reached(result):
+            game.pass_until_by_seat.pop(h.seat, None)
+            hold = None
         if is_empty_priority_window(result) or should_auto_pass(result, h.user, game.stops_for(h.seat)):
             await game.answer(h, {"choice": "no"})
             result = await game.next_decision(h)
@@ -203,9 +210,8 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
         # asked at, each an explicit logged pass (this is what the player
         # asked for, unlike the silent skip above), until the chosen window
         # or anything that isn't plain priority with an unchanged stack.
-        hold = game.pass_until_by_seat.get(h.seat)
         if hold is not None:
-            if hold.covers(result) and not hold.reached(result):
+            if hold.covers(result):
                 await game.stream.append(
                     "decision.taken", {"choice": "no", "label": f"Pass — {hold.label}"}, seat=h.seat
                 )

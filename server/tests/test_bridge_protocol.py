@@ -667,6 +667,10 @@ def test_pass_until_prev_end_step_wants_that_seat_and_that_step():
     assert not hold.reached(_priority("End Turn", "AI-1"))  # the wrong seat's end step
     assert not hold.reached(_priority("Postcombat Main", "AI-2"))
     assert hold.reached(_priority("End Turn", "AI-2"))
+    # Their end step went by empty (passed before the hold saw it): the hold
+    # is over when my own turn comes, not armed through my main phase.
+    assert hold.reached(_priority("Precombat Main", me))
+    assert not hold.reached(_priority("Precombat Main", "AI-1"))
     # No previous seat to name (should never happen at a real table): no hold.
     assert make_pass_until("prev_end_step", _priority("Upkeep", "AI-1"), me, None) is None
     assert make_pass_until("bogus", _priority("Upkeep", "AI-1"), me, None) is None

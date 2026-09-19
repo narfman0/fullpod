@@ -438,12 +438,21 @@ class PassUntil:
     kind: str  # one of PASS_UNTIL_KINDS
     stop_active: str | None = None
     armed_stack: frozenset[str] = frozenset()
+    # The seat's own engine username: a turn-shaped hold is over the moment
+    # its turn comes round, whatever window it was aimed at.
+    human_user: str | None = None
 
     def reached(self, result: dict) -> bool:
-        """The chosen window is here: hand it back, whatever it is."""
+        """The chosen window is here: hand it back, whatever it is. A hold
+        aimed at the previous seat's end step is also over once the seat's
+        own turn arrives — that end step went by empty (nothing castable, so
+        the driver passed it before the hold saw it), and holding on would
+        pass the seat's own main phase."""
         if self.kind == "stack_resolves":
             return not result.get("stack")
         ctx = parse_context(result.get("context"))
+        if self.kind == "prev_end_step" and self.human_user and ctx["active"] == self.human_user:
+            return True
         if ctx["active"] != self.stop_active:
             return False
         return ctx["step"] == "End Turn" if self.kind == "prev_end_step" else True
@@ -467,7 +476,7 @@ def make_pass_until(kind: str, result: dict, human_user: str, prev_user: str | N
     if reason is None or (kind == "prev_end_step" and not prev_user):
         return None
     stop_active = human_user if kind == "my_turn" else prev_user if kind == "prev_end_step" else None
-    return PassUntil(reason, kind, stop_active=stop_active, armed_stack=_stack_keys(result))
+    return PassUntil(reason, kind, stop_active=stop_active, armed_stack=_stack_keys(result), human_user=human_user)
 
 
 def options_for(result: dict) -> list[DecisionOption]:

@@ -130,8 +130,12 @@ note on the AI tab. The owner flips plans on the Admin page
   Turn on either turn too (`pin/2026-09-18u`, 2026-09-19: before it, no
   seat had ever seen either — every golden was without them — and the
   End Turn stop below, and "pass until X's end step", had nothing to act
-  on); upkeep, draw and end of combat stay the engine's to pass, so no
-  stop here can reach them. Two windows are stops on a condition
+  on); upkeep, draw and end of combat stay the engine's to pass under
+  the default stops. **Full control turns every step on in the engine
+  as well** (`pin/2026-09-19a`, `SeatPlayer.setFullControl`): upkeep,
+  draw and end of combat reach the seat then, so "asks at every window"
+  is true end to end — the way to act in your upkeep (a Top before the
+  draw) or at end of combat. Two windows are stops on a condition
   (2026-09-18, the engine-vs-product pass; Arena stops wherever you hold
   an instant-speed play, XMage's client wherever its checkboxes say):
   - *Beginning of combat*, either turn, when the seat has a non-mana
