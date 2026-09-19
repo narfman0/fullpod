@@ -48,7 +48,11 @@ does — priority stops, holding priority, the combat loops, the response
 window — is inherited; its `UserData` is the engine's default view with
 `passPriorityCast` / `passPriorityActivation` turned on, XMage's own
 client default (`pin/2026-09-18e`; `game-runtime.md` "Your own cast is
-not a stop"), off again under full control. One override: how mana is
+not a stop"), off again under full control, and Begin Combat and End
+Turn added to the phase stops on both turns (`pin/2026-09-18u`: the
+engine passes an empty-stack window at any step not in that set before
+the seat sees it, and the defaults are the mains and the combat steps;
+`StopStepsTest` lists what reaches the seat). One override: how mana is
 paid. `playManaHandling`
 hands what is still owed and the seat's untapped sources to **`AutoPay`**
 (pin 2026-09-17m; the rule is an owner decision, 2026-09-17: the engine

@@ -20,14 +20,14 @@
  "turns": 12,
  "policy": "scripted",
  "ended": "stopped after turn 12",
- "decisions": 106,
- "record_decisions": 106,
- "events": 190,
+ "decisions": 154,
+ "record_decisions": 154,
+ "events": 238,
  "reached_turn": 13,
  "casts": 8,
  "activations": 0,
  "attacks": 0,
  "blocks": 0,
- "recorded_on": "fadb129856f430fe91e1a613b1c3f2728b6dbe0b",
+ "recorded_on": "2cb0cd3514e6551f0f3aa5a338c453bf0641d812",
  "note": "plays from closed zones: Think Twice's flashback from the graveyard, Bonecrusher Giant from exile after Stomp - each a cast from there, lit in its zone (five of eight seeds reach both)"
 }

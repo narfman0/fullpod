@@ -91,6 +91,7 @@ object). What both have is the rules **hints**
 | `hasLeft` | `out` (left, or lost — read from the game's player) (`pin/2026-09-18i`) | same |
 | `hasPriority`, `timerActive`, `priorityTime*`, `bufferTimeLeft` | derived / none | different by design |
 | `passedTurn` … `passedAllTurns` (which F-key skip each player holds) | your own hold is the action bar's label; nobody else's shows | different by design: holds are server-side (`board-ui.md` Hold Pass) |
+| `UserSkipPrioritySteps` (the client's "Phases" checkboxes: which empty-stack windows `HumanPlayer.priority` asks at; default the mains and the combat steps) | the seat's defaults plus Begin Combat and End Turn on either turn (`pin/2026-09-18u`); the server's smart stops decide over what arrives | different by design: one fixed set, no per-person checkboxes. Upkeep, draw and end of combat never reach the seat |
 | `sideboard`, `helperCards`, `wins`, `winsNeeded`, `userData`, `statesSavedSize` | — | n/a: no sideboarding, single games, no Swing undo bookmark |
 | `controlled`, `isHuman` | `is_you`; seat kinds come from the table | same |
 

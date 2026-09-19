@@ -16,14 +16,14 @@
  "turns": 10,
  "policy": "scripted",
  "ended": "stopped after turn 10",
- "decisions": 83,
- "record_decisions": 83,
- "events": 147,
+ "decisions": 123,
+ "record_decisions": 123,
+ "events": 187,
  "reached_turn": 11,
  "casts": 4,
  "activations": 0,
  "attacks": 0,
  "blocks": 0,
- "recorded_on": "fadb129856f430fe91e1a613b1c3f2728b6dbe0b",
+ "recorded_on": "2cb0cd3514e6551f0f3aa5a338c453bf0641d812",
  "note": "two precons head to head; a library search the script answers wrongly and then declines"
 }

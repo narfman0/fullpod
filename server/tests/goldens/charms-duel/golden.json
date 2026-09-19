@@ -21,14 +21,14 @@
  "turns": 8,
  "policy": "scripted",
  "ended": "stopped after turn 8",
- "decisions": 75,
- "record_decisions": 75,
- "events": 136,
+ "decisions": 107,
+ "record_decisions": 107,
+ "events": 168,
  "reached_turn": 9,
  "casts": 4,
  "activations": 0,
  "attacks": 0,
  "blocks": 0,
- "recorded_on": "fadb129856f430fe91e1a613b1c3f2728b6dbe0b",
+ "recorded_on": "2cb0cd3514e6551f0f3aa5a338c453bf0641d812",
  "note": "modes and X, in the person's view (mana sources offered at priority): Blaze announces X (bounded by the mana available) for the lands it has and targets the opponent, Boros Charm asks for a mode then a target"
 }

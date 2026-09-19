@@ -121,10 +121,19 @@ note on the AI tab. The owner flips plans on the Admin page
   (nothing castable) are auto-passed server-side
   (`is_empty_priority_window`) while still refreshing the board. A held
   Pass arms a temporary per-seat override past those stops to a chosen
-  window ("Pass until…", `board-ui.md` "Hold Pass"). Two windows are
-  stops on a condition (2026-09-18, the engine-vs-product pass — the
-  narrowest of the three clients: XMage's stops everywhere unless a key
-  skips, Arena stops wherever you hold an instant-speed play):
+  window ("Pass until…", `board-ui.md` "Hold Pass"). **The engine passes
+  first.** `HumanPlayer.priority` answers an empty-stack window itself
+  unless the step is one of the user's phase stops
+  (`UserSkipPrioritySteps`, XMage's "Phases" checkboxes: the two mains
+  and the combat steps by default), so the server only ever sees the
+  windows the seat lets through. The seat asks at Begin Combat and End
+  Turn on either turn too (`pin/2026-09-18u`, 2026-09-19: before it, no
+  seat had ever seen either — every golden was without them — and the
+  End Turn stop below, and "pass until X's end step", had nothing to act
+  on); upkeep, draw and end of combat stay the engine's to pass, so no
+  stop here can reach them. Two windows are stops on a condition
+  (2026-09-18, the engine-vs-product pass; Arena stops wherever you hold
+  an instant-speed play, XMage's client wherever its checkboxes say):
   - *Beginning of combat*, either turn, when the seat has a non-mana
     play. The engine lists only what is legal now, so at that step a
     play is instant-speed by construction: the tapper's window — tap

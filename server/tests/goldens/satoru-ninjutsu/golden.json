@@ -21,14 +21,14 @@
  "turns": 12,
  "policy": "scripted",
  "ended": "game over",
- "decisions": 70,
- "record_decisions": 72,
- "events": 135,
+ "decisions": 96,
+ "record_decisions": 98,
+ "events": 161,
  "reached_turn": 7,
  "casts": 2,
  "activations": 1,
  "attacks": 2,
  "blocks": 0,
- "recorded_on": "fadb129856f430fe91e1a613b1c3f2728b6dbe0b",
+ "recorded_on": "2cb0cd3514e6551f0f3aa5a338c453bf0641d812",
  "note": "Satoru Umezawa grants ninjutsu to the hand: an Ornithopter attacks unblocked, Blightsteel Colossus ninjutsus in for it (offered as an activation with the ninjutsu text), Satoru's look-at-three trigger resolves, and the opponent (a wall of Mountains with an uncastable commander) dies to infect on turn 7"
 }
