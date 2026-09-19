@@ -198,9 +198,13 @@ creature token), and resolves the oldest print as the system default —
 The signature drops XMage's ` Token` suffix ("Beast Token" → `beast|3/3`):
 Scryfall names the same print "Beast", and 673 of the fork's 782 token
 classes carry the suffix — until 2026-09-18 the rule kept it, so 79 tokens
-matched and every other one rendered as the text tile. The board sends a
-token's *current* power/toughness, so a pumped token asks for the wrong
-signature (`todo/token-art-base-power-toughness.md`).
+matched and every other one rendered as the text tile. The lookup asks
+with the token's *printed* power/toughness — the board sends those beside the current pair as
+`base_power`/`base_toughness` (the token as created, `PermanentView`'s
+`original`; `pin/2026-09-19b`), so a Beast under an anthem still resolves
+the 3/3 print instead of the 4/4 one's art or the text tile. An older
+replay and a non-creature token (Clue, Treasure) carry neither, and the
+current pair stands in.
 
 Two overrides layer on top, deck winning: your account's standing pick
 (`UserStore.token_art`, `POST /api/me/token-art` — a "how I like my tokens to

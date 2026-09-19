@@ -99,7 +99,7 @@ object). What both have is the rules **hints**
 
 | Field | Ours | Verdict |
 |---|---|---|
-| `name`/`displayName`, `manaCostStr`, `cardTypes`, `power`/`toughness`, `loyalty`, `counters`, `isToken`, `tapped`, `summoningSickness`, `attachments`/`attachedTo`, `nameOwner`, `isCopy`, `morphed`/`manifested`, `alternateName`, `original` (→ `modified`) | `cardInfo` / `permanentInfo` | same |
+| `name`/`displayName`, `manaCostStr`, `cardTypes`, `power`/`toughness`, `loyalty`, `counters`, `isToken`, `tapped`, `summoningSickness`, `attachments`/`attachedTo`, `nameOwner`, `isCopy`, `morphed`/`manifested`, `alternateName`, `original` (→ `modified`, and on a creature token `base_power`/`base_toughness`: the printed pair token art is keyed by, `pin/2026-09-19b`) | `cardInfo` / `permanentInfo` | same |
 | `rules` (current text **plus hints** after a `<br/><hintstart/>` line, some wrapped in `<font color=…>` or prefixed `ICON_RESTRICT`/`ICON_REQUIRE`) | `rules` (the printed markup) and `hints: [{text, kind}]` apart (`Fmt.splitRules`, `pin/2026-09-18h`); `modified` compares the rules alone | same (`board-ui.md` "Hints") |
 | `damage` (marked on a creature) | `damage` (`pin/2026-09-18k`, `board-ui.md` "Permanent state") | same |
 | `phasedIn` | `phased_out` | same |
