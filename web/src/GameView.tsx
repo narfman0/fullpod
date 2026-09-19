@@ -55,7 +55,7 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
  *  `useDecision` (the pending decision as board controls), `useBoardMotion`
  *  (animation), `DecisionPanel` (how a decision is answered). */
 export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void>; onConcede?: () => Promise<void> }) {
-  const { events, connection, gone, sendChat, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
+  const { events, connection, gone, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -239,11 +239,15 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   const chatOn = tableRules?.chat !== false;
   const chatMessages = useMemo(() => events.filter((e) => e.type === "chat.message"), [events]);
   const chatShown = chatOn && chatOpen;
+  // Unread is what was said while the panel was closed and you were here: the
+  // record's head when we connected (`arrivedSeq`) counts as read, so opening
+  // a chatty table late — or reloading into one — is not a badge of history.
   const [chatSeen, setChatSeen] = useState(-1);
   const lastChatSeq = chatMessages.length ? chatMessages[chatMessages.length - 1].seq : -1;
   useEffect(() => {
     if (chatShown) setChatSeen(lastChatSeq);
-  }, [chatShown, lastChatSeq]);
+    else if (arrivedSeq !== null) setChatSeen((seen) => Math.max(seen, arrivedSeq));
+  }, [chatShown, lastChatSeq, arrivedSeq]);
   const unread = chatShown ? 0 : chatMessages.filter((m) => m.seq > chatSeen).length;
   const ctx = prettyContext(pending?.context, rawBoard?.find((p) => p.is_you)?.name).replace(
     /(\S.*?)'s turn/,
@@ -476,6 +480,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             seat={seat}
             canSend={!spectator}
             finished={finished}
+            refused={chatRefused}
             onSend={sendChat}
             onClose={() => updateSettings({ chatOpen: false })}
             seatLabel={seatLabel}

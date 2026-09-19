@@ -99,9 +99,13 @@ export interface StackItem {
 /** Where a held Pass keeps passing to (server: bridge_protocol.PASS_UNTIL_KINDS). */
 export type PassUntilKind = "my_turn" | "prev_end_step" | "stack_resolves";
 
+/** A chat line the server refused (the rate limit, mostly): why, and the text
+ *  it refused, so the composer hands it back instead of losing it. */
+export type ChatRefusal = { message: string; text: string };
+
 export type ServerMessage =
   | { type: "event"; event: GameEvent }
-  | { type: "error"; message: string }
-  | { type: "seat"; seat: string | null; human_seats: string[]; idle_seat_s?: number }
+  | { type: "error"; message: string; kind?: string }
+  | { type: "seat"; seat: string | null; human_seats: string[]; idle_seat_s?: number; last_seq?: number }
   | { type: "stops"; full_control: boolean; applied: boolean }
   | { type: "pong" };

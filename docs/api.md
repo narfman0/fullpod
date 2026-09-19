@@ -143,17 +143,23 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
 
 **Server → client**, one JSON object per message:
 
-- `{"type": "seat", "seat": "You" | "P2" | null, "human_seats": [...], "idle_seat_s": 300}` —
+- `{"type": "seat", "seat": "You" | "P2" | null, "human_seats": [...], "idle_seat_s": 300, "last_seq": 41}` —
   first message; your seat (`null` = spectator). Key everything off it.
+  `last_seq` is where the record stood as you connected (`-1` for an empty
+  stream): everything up to it was already said before you arrived, which is
+  how the chat's unread count knows what is new.
 - `{"type": "event", "event": Event}` — every event from `since` on, then
   live. `Event = {seq, ts, type, data, seat?}`. Another human seat's
   `board.state` arrives with hands stripped; their `decision.requested`
   arrives as `decision.waiting {seat, kind, request_id}`.
 - `{"type": "stops", "full_control": bool, "applied": bool}` — reply to
   a stops message.
-- `{"type": "error", "message"}` — a rejected client message (decision
-  already answered / not yours, undo with nothing pending, a chat message
-  from a spectator or at a table with chat off, unknown type).
+- `{"type": "error", "kind", "message"}` — a rejected client message
+  (decision already answered / not yours, undo with nothing pending, a chat
+  message from a spectator or at a table with chat off, unknown type).
+  `kind` is the message it refuses (`"chat"`, `"undo"`, …), so the client
+  shows the refusal where that message was written — a refused chat line
+  goes back to the composer, the rest to the decision panel.
 - `{"type": "pong"}`.
 
 **Client → server**:

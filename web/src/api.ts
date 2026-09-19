@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -345,6 +345,14 @@ export function useGameSocket(gameId: string | null) {
   const [idleSeatS, setIdleSeatS] = useState<number>(300);
   const socketRef = useRef<WebSocket | null>(null);
   const lastSeqRef = useRef<number>(-1);
+  // Chat (docs/game-runtime.md "Player chat"): the line we last sent, and the
+  // server's refusal of one. A refused line goes back to the composer rather
+  // than vanishing — the rate limit is easy to hit and the text is the player's.
+  const lastChatRef = useRef<string>("");
+  const [chatRefused, setChatRefused] = useState<ChatRefusal | null>(null);
+  // Where the record stood when we first connected: everything up to it was
+  // already said before this browser arrived (the hello says so).
+  const [arrivedSeq, setArrivedSeq] = useState<number | null>(null);
   const finishedRef = useRef(false);
   const [gone, setGone] = useState<string | null>(null);
   // What the last thing we sent came back as, if it was refused: the socket's
@@ -400,12 +408,20 @@ export function useGameSocket(gameId: string | null) {
           setMySeat(msg.seat);
           setHumanSeats(msg.human_seats);
           if (typeof msg.idle_seat_s === "number" && msg.idle_seat_s > 0) setIdleSeatS(msg.idle_seat_s);
+          // Only the first connect: a reconnect's hello stands past what was
+          // said while we were away, which is exactly what is unread.
+          const head = msg.last_seq;
+          if (typeof head === "number") setArrivedSeq((s) => (s === null ? head : s));
           return;
         }
         if (msg.type === "error") {
-          // A refusal (no hold armed, undo without a pending decision): say so
-          // where the player acted instead of dropping it on the floor.
-          setSendError(msg.message);
+          // A refusal names the message it refuses (`kind`), so it is shown
+          // where that message was written: a chat line goes back to the
+          // composer with its reason, and the rest (no hold armed, undo
+          // without a pending decision) to the decision panel — never on the
+          // floor.
+          if (msg.kind === "chat") setChatRefused({ message: msg.message, text: lastChatRef.current });
+          else setSendError(msg.message);
           return;
         }
         if (msg.type === "event") {
@@ -527,13 +543,20 @@ export function useGameSocket(gameId: string | null) {
 
   /** Say something to the table (docs/game-runtime.md "Player chat"): the
    *  server appends it to the stream, so it comes back as a `chat.message`
-   *  event like everything else. Seated humans only; the server is the rule. */
+   *  event like everything else. Seated humans only; the server is the rule —
+   *  and when it says no, `chatRefused` carries the line back to the composer. */
   const sendChat = useCallback((text: string) => {
     const s = socketRef.current;
-    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "chat", text }));
+    if (!s || s.readyState !== WebSocket.OPEN) {
+      setChatRefused({ message: "Not connected right now — your message wasn't sent.", text });
+      return;
+    }
+    lastChatRef.current = text;
+    setChatRefused(null);
+    s.send(JSON.stringify({ type: "chat", text }));
   }, []);
 
-  return { events, connection, gone, sendChat, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS };
+  return { events, connection, gone, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS };
 }
 
 // ---- tables (pods) ----
