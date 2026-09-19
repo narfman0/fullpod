@@ -1320,7 +1320,8 @@ export function HandDock({
   };
   // The card held clear of an overlapping fan by a touch scrub or the arrow
   // keys (a mouse has :hover for this, in CSS). A position in the fan, not a
-  // card id: it drops the moment the hand changes under it.
+  // card id: it drops the moment the slots change under it — a drawn card,
+  // and a pile expanded or folded back.
   const [lifted, setLifted] = useState<number | null>(null);
   // …also as a ref, because the pointer handlers below read it between
   // renders (two taps inside one frame must not both see the old lift).
@@ -1330,8 +1331,8 @@ export function HandDock({
     setLifted(i);
   };
   const [open, setOpen] = useState(false);
-  const handKey = hand.map((c, i) => c.id ?? `${c.name}-${i}`).join(",");
-  useEffect(() => lift(null), [handKey]);
+  const slotKey = slots.map((s) => s.key).join(",");
+  useEffect(() => lift(null), [slotKey]);
 
   // Where the fan's cards are right now, read off the rendered row: whether
   // it overlaps at all, and which card a finger is on, both come from the
@@ -1442,6 +1443,7 @@ export function HandDock({
       {hand.length ? (
         <div
           className="hand-row"
+          style={{ "--n": slots.length, "--gaps": Math.max(1, slots.length - 1) } as CSSProperties}
           ref={row}
           tabIndex={0}
           role="group"
