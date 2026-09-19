@@ -100,6 +100,10 @@ h1 { color: var(--accent); }
 .sheet-hints .hint-restrict, .sheet-hints .hint-bad { color: var(--bad); }
 .sheet-hints .hint-require, .sheet-hints .hint-good { color: var(--good); }
 .sheet-hints .hint-room_current { color: var(--ink); font-weight: 600; }
+/* Why an unlit card is unlit (docs/board-ui.md "Why a card is unlit"): a
+   reading under the rules, beside the engine's own hints — never a control. */
+.sheet-unlit { margin-top: 6px; font-size: 0.8rem; color: var(--bad); }
+.sheet-unlit .unlit-ability { color: var(--muted); }
 .sheet-close { margin-top: 10px; align-self: stretch; }
 /* Token art picker (docs/decks.md "Token art"): oldest-print default, overridable
    per-deck or per-account. */

@@ -166,6 +166,57 @@ digits are 4096 buckets and a pod is ~400 objects, so a ref alone named
 the wrong card. `PodAttackTest` plays a four-seat game through both
 shapes; the `pod-attacks` golden replays them on every build.
 
+## Why an unlit card is unlit (2026-09-19)
+
+The engine leaves an object out of `canPlayObjects` and never says why:
+`ActivatedAbilityImpl.canActivate` answers with an `ActivationStatus`
+(yes/no plus the permitting object), so XMage's own client can't say
+either (`engine-ui-surface.md`). The owner's case, game `614abc8c5690`
+T10: Survival of the Fittest, `{G}` up, no creature card in hand —
+right, and unexplainable.
+
+`Unlit` derives the reason from the same checks `canActivate` and
+`getPlayable` make, in the order the engine makes them, and hangs it on
+the card as **`not_playable: {reason, ability?}`** — on a hand card, and
+on a battlefield permanent with at least one non-mana activated ability,
+whenever `canPlayObjects` leaves it out. One reason per object, the first
+check that fails:
+
+| check | reason |
+|---|---|
+| a land whose drop is spent (`landsPlayed >= landsPerTurn`) | `land already played this turn` |
+| sorcery speed and this is not a moment for it (`SpellAbility.spellCanBeActivatedNow`; `TimingRule.SORCERY` plus the `ACTIVATE_AS_INSTANT` asThough for an ability) | `sorcery speed` |
+| a `{T}` cost the source can't pay (`TapSourceCost.canPay`) | `tapped` / `summoning sick` |
+| a non-mana cost that can't be paid (`Costs.canPay`, per cost) — the Survival answer | `can't pay: discard a creature card` (the cost's own text, the engine's wording) |
+| the mana (`getManaAvailable` against `canPayMinimumManaCost`, cost reduction and `adjustX` applied — the seat exposes the engine's own affordability check as `SeatPlayer.canAffordMana`) | `needs {1}{G}, you can make {G}` |
+| everything above passes: a condition, a per-turn limit, a target it has none for, an effect that forbids it | `no activations left this turn`, else `an effect or a condition stops it` |
+
+An object with several ways to be played — a permanent with two
+abilities, a split card's halves — is asked about each and reports the
+one that got *furthest*, with `ability` naming it: what is closest to
+playable is what a person can act on. It is a reading and never a
+control: the window offers none of these, and a `RuntimeException`
+anywhere in the ladder is logged and dropped rather than failing a
+render.
+
+Cost: the ladder runs on `createSimulationForPlayableCalc()` (a playable
+calculation must not touch the running game), for this seat's own unlit
+objects only, once per `render`, and only at a `SELECT` priority window —
+never a combat declaration, never the `state` poll. On the `precon-pod`
+golden (four 99-card seats, 401 decisions of which 340 are priority
+windows) the seat replay goes from 3.8–4.0 s to 4.4–4.5 s: about **1.5 ms
+per priority window**. `UnlitReasonTest` is the ladder on the cards
+themselves through the engine — Survival with and without a creature in
+hand, a tapped `{T}` source, a creature cast this turn, a sorcery at
+Begin Combat, and two mana lines. The goldens treat `not_playable` like
+`rules` and `hints`: derived engine wording, not compared.
+
+What the seat does **not** derive: which condition an ability wants
+(`AbilityImpl`'s `condition` has no accessor, so a failed condition is
+the generic line) and the alternative costs `canPlay` also tries (a
+flashback cost is not what "needs …" names). The engine's own rules hints
+(`hints`) render beside the reason, not folded into it.
+
 ## The record
 
 Every game writes `server_game_events.jsonl` in its game dir through the
