@@ -10,6 +10,20 @@ from fullpod_server.auth import SESSION_COOKIE, UserStore, make_cookie
 from fullpod_server.llm import Completion, Provider, Usage
 
 
+def recv_until(ws, event_type: str, limit: int = 50) -> dict:
+    """Receive events on a game websocket until one of event_type arrives; return its event dict."""
+    import json
+
+    for _ in range(limit):
+        msg = json.loads(ws.receive_text())
+        if msg["type"] == "seat":
+            continue  # the hello that names the caller's seat
+        assert msg["type"] == "event", msg
+        if msg["event"]["type"] == event_type:
+            return msg["event"]
+    raise AssertionError(f"never saw {event_type}")
+
+
 def make_app(**kw):
     kw.setdefault("engine", False)
     kw.setdefault("driver_factory", scripted_driver)

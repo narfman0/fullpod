@@ -3,20 +3,8 @@
 import json
 
 import pytest
-from helpers import make_app, sign_in
+from helpers import make_app, recv_until, sign_in
 from starlette.testclient import TestClient
-
-
-def _recv_until(ws, event_type: str, limit: int = 50) -> dict:
-    """Receive events until one of event_type arrives; return its event dict."""
-    for _ in range(limit):
-        msg = json.loads(ws.receive_text())
-        if msg["type"] == "seat":
-            continue  # the hello that names the caller's seat
-        assert msg["type"] == "event", msg
-        if msg["event"]["type"] == event_type:
-            return msg["event"]
-    raise AssertionError(f"never saw {event_type}")
 
 
 def test_demo_game_end_to_end(tmp_path, monkeypatch):
@@ -27,22 +15,22 @@ def test_demo_game_end_to_end(tmp_path, monkeypatch):
         game_id = client.post("/api/games", json={}).json()["game_id"]
 
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            created = _recv_until(ws, "game.created")
+            created = recv_until(ws, "game.created")
             assert created["data"]["players"] == ["You", "Haiku Rival"]
 
-            req = _recv_until(ws, "decision.requested")
+            req = recv_until(ws, "decision.requested")
             assert req["seat"] == "You"
             options = {o["id"] for o in req["data"]["options"]}
             assert options == {"yes", "no"}
             ws.send_text(json.dumps({"type": "decision", "request_id": req["data"]["request_id"], "choice": "yes"}))
 
-            taken = _recv_until(ws, "decision.taken")
+            taken = recv_until(ws, "decision.taken")
             assert taken["data"]["choice"] == "yes"
 
-            req2 = _recv_until(ws, "decision.requested")
+            req2 = recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "decision", "request_id": req2["data"]["request_id"], "choice": "p1"}))
 
-            finished = _recv_until(ws, "game.finished")
+            finished = recv_until(ws, "game.finished")
             assert "Demo complete" in finished["data"]["result"]
 
 
@@ -54,7 +42,7 @@ def test_reconnect_catches_up_from_since(tmp_path, monkeypatch):
         game_id = client.post("/api/games", json={}).json()["game_id"]
 
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            req = _recv_until(ws, "decision.requested")
+            req = recv_until(ws, "decision.requested")
             last_seq = req["seq"]
 
         # Reconnect with since=last_seq: first event replayed is the request itself.
@@ -66,7 +54,7 @@ def test_reconnect_catches_up_from_since(tmp_path, monkeypatch):
             ws.send_text(
                 json.dumps({"type": "decision", "request_id": msg["event"]["data"]["request_id"], "choice": "no"})
             )
-            taken = _recv_until(ws, "decision.taken")
+            taken = recv_until(ws, "decision.taken")
             assert taken["data"]["label"] == "Mulligan"
 
 
@@ -91,10 +79,10 @@ def test_double_answer_rejected(tmp_path, monkeypatch):
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            req = _recv_until(ws, "decision.requested")
+            req = recv_until(ws, "decision.requested")
             rid = req["data"]["request_id"]
             ws.send_text(json.dumps({"type": "decision", "request_id": rid, "choice": "yes"}))
-            _recv_until(ws, "decision.taken")
+            recv_until(ws, "decision.taken")
             ws.send_text(json.dumps({"type": "decision", "request_id": rid, "choice": "no"}))
             for _ in range(20):
                 msg = json.loads(ws.receive_text())
@@ -111,9 +99,9 @@ def test_abort_stops_game_and_emits_finished(tmp_path, monkeypatch):
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            _recv_until(ws, "decision.requested")  # demo is now blocked on the human
+            recv_until(ws, "decision.requested")  # demo is now blocked on the human
             assert client.delete(f"/api/games/{game_id}").json() == {"aborted": game_id}
-            finished = _recv_until(ws, "game.finished")
+            finished = recv_until(ws, "game.finished")
             assert finished["data"]["aborted"] is True
         # Gone from the registry: a second abort is a 404, and the driver task is done.
         assert client.delete(f"/api/games/{game_id}").status_code == 404
@@ -127,7 +115,7 @@ def test_stops_message_is_acknowledged_and_demo_ignores_it(tmp_path, monkeypatch
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            _recv_until(ws, "decision.requested")
+            recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "stops", "full_control": True}))
             for _ in range(20):
                 msg = json.loads(ws.receive_text())
@@ -160,7 +148,7 @@ def test_dropped_seat_is_auto_answered_after_grace(tmp_path, monkeypatch):
         game = app.state.registry.get(game_id)
         game.human_seats = ["You", "P2"]  # a table: others are waiting on this seat
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            req = _recv_until(ws, "decision.requested")
+            req = recv_until(ws, "decision.requested")
             assert game.connections.get("You") == 1
         # The socket closed with a decision pending: the server notices…
         for _ in range(100):
@@ -180,7 +168,7 @@ def test_dropped_seat_is_auto_answered_after_grace(tmp_path, monkeypatch):
         )
         # Reconnecting cancels the watcher.
         with client.websocket_connect(f"/ws/games/{game_id}?since=0") as ws:
-            _recv_until(ws, "decision.taken", limit=200)
+            recv_until(ws, "decision.taken", limit=200)
             for _ in range(100):
                 if "You" not in game.absent:
                     break
@@ -196,9 +184,9 @@ def test_undo_message_answers_pending_with_marker(tmp_path, monkeypatch):
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            req = _recv_until(ws, "decision.requested")
+            req = recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "undo", "turns": 0}))
-            taken = _recv_until(ws, "decision.taken")
+            taken = recv_until(ws, "decision.taken")
             assert taken["data"]["request_id"] == req["data"]["request_id"] and taken["data"]["choice"] == "__undo__:0"
             # nothing pending now → the next undo is refused
             ws.send_text(json.dumps({"type": "undo", "turns": 0}))
@@ -226,7 +214,7 @@ def test_stop_holding_drops_the_hold_and_says_so(tmp_path, monkeypatch):
         game_id = client.post("/api/games", json={}).json()["game_id"]
         game = app.state.registry.get(game_id)
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            _recv_until(ws, "decision.requested")
+            recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "pass_until", "until": None}))
             for _ in range(50):
                 msg = json.loads(ws.receive_text())
@@ -266,7 +254,7 @@ def test_abandoned_table_is_aborted(tmp_path, monkeypatch):
         game = app.state.registry.get(game_id)
         game.human_seats = ["You", "P2"]  # a table: the second seat never connects
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            _recv_until(ws, "decision.requested")
+            recv_until(ws, "decision.requested")
         for _ in range(200):
             if app.state.registry.get(game_id) is None:
                 break
@@ -293,14 +281,14 @@ def test_abandoned_solo_game_that_cant_be_parked_waits(tmp_path, monkeypatch):
         game_id = client.post("/api/games", json={}).json()["game_id"]
         game = app.state.registry.get(game_id)
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            req = _recv_until(ws, "decision.requested")
+            req = recv_until(ws, "decision.requested")
         time.sleep(0.8)
         assert app.state.registry.get(game_id) is game and game.running
         assert not any(e.type in ("game.finished", "game.parked") for e in game.stream.snapshot())
         assert game.router.pending_for("You") == [req["data"]["request_id"]]
         # Rejoining picks the same seat and the same question back up.
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            assert _recv_until(ws, "decision.requested")["data"]["request_id"] == req["data"]["request_id"]
+            assert recv_until(ws, "decision.requested")["data"]["request_id"] == req["data"]["request_id"]
         client.delete(f"/api/games/{game_id}")
 
 
@@ -315,7 +303,7 @@ def test_solo_game_pauses_instead_of_auto_passing(tmp_path, monkeypatch):
         game_id = client.post("/api/games", json={}).json()["game_id"]
         game = app.state.registry.get(game_id)
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            req = _recv_until(ws, "decision.requested")
+            req = recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "ping"}))
             for _ in range(20):
                 if json.loads(ws.receive_text()).get("type") == "pong":
@@ -339,7 +327,7 @@ def test_concede_needs_an_engine_and_a_seat(tmp_path, monkeypatch):
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            _recv_until(ws, "decision.requested")
+            recv_until(ws, "decision.requested")
             assert client.post(f"/api/games/{game_id}/concede").status_code == 409
         assert client.post("/api/games/nope/concede").status_code == 404
         client.delete(f"/api/games/{game_id}")
@@ -364,9 +352,9 @@ def test_concede_tells_the_engine_and_releases_the_pending_question(tmp_path, mo
 
         game.driver = Driver()
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            req = _recv_until(ws, "decision.requested")
+            req = recv_until(ws, "decision.requested")
             assert client.post(f"/api/games/{game_id}/concede").json() == {"game_id": game_id, "seat": "You"}
-            taken = _recv_until(ws, "decision.taken")
+            taken = recv_until(ws, "decision.taken")
             assert taken["data"]["request_id"] == req["data"]["request_id"]
             assert taken["data"]["choice"] == "__concede__"
         assert conceded == ["You"]
@@ -400,15 +388,15 @@ def test_chat_reaches_every_socket_and_spectators_only_read(tmp_path, monkeypatc
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as host:
-            _recv_until(host, "decision.requested")
+            recv_until(host, "decision.requested")
             sign_in(client, "dave@example.com")  # a public game: anyone signed in may watch
             with client.websocket_connect(f"/ws/games/{game_id}") as watcher:
                 assert json.loads(watcher.receive_text())["seat"] is None
                 host.send_text(json.dumps({"type": "chat", "text": "  good luck all  "}))
-                said = _recv_until(host, "chat.message")
+                said = recv_until(host, "chat.message")
                 assert said["seat"] == "You"
                 assert said["data"] == {"text": "good luck all", "name": "You"}
-                assert _recv_until(watcher, "chat.message")["seq"] == said["seq"]
+                assert recv_until(watcher, "chat.message")["seq"] == said["seq"]
 
                 watcher.send_text(json.dumps({"type": "chat", "text": "deal me in"}))
                 assert "Spectators" in _recv_error(watcher)
@@ -425,7 +413,7 @@ def test_chat_off_at_this_table_refuses_even_a_seated_human(tmp_path, monkeypatc
         sign_in(client)
         game_id = client.post("/api/games", json={"rules": {"chat": False}}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            _recv_until(ws, "decision.requested")
+            recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "chat", "text": "hello?"}))
             assert "off at this table" in _recv_error(ws)
         assert _chat_events(app, game_id) == []
@@ -441,14 +429,14 @@ def test_chat_is_trimmed_bounded_and_rate_limited(tmp_path, monkeypatch):
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            _recv_until(ws, "decision.requested")
+            recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "chat", "text": "   "}))
             assert "characters" in _recv_error(ws)
             ws.send_text(json.dumps({"type": "chat", "text": "x" * (CHAT_MAX_CHARS + 1)}))
             assert "characters" in _recv_error(ws)
             for i in range(CHAT_BURST):
                 ws.send_text(json.dumps({"type": "chat", "text": f"line {i}"}))
-                assert _recv_until(ws, "chat.message")["data"]["text"] == f"line {i}"
+                assert recv_until(ws, "chat.message")["data"]["text"] == f"line {i}"
             ws.send_text(json.dumps({"type": "chat", "text": "one too many"}))
             # The refusal names the message it refuses, so the client can hand
             # the line back to the composer instead of losing it.
@@ -466,11 +454,11 @@ def test_chat_is_refused_once_the_game_is_over(tmp_path, monkeypatch):
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            req = _recv_until(ws, "decision.requested")
+            req = recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "decision", "request_id": req["data"]["request_id"], "choice": "yes"}))
-            req2 = _recv_until(ws, "decision.requested")
+            req2 = recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "decision", "request_id": req2["data"]["request_id"], "choice": "p1"}))
-            _recv_until(ws, "game.finished")
+            recv_until(ws, "game.finished")
             ws.send_text(json.dumps({"type": "chat", "text": "gg"}))
             assert "over" in _recv_error(ws)
         assert _chat_events(app, game_id) == []
@@ -485,9 +473,9 @@ def test_chat_survives_a_since_resume_and_the_events_read(tmp_path, monkeypatch)
         sign_in(client)
         game_id = client.post("/api/games", json={}).json()["game_id"]
         with client.websocket_connect(f"/ws/games/{game_id}") as ws:
-            _recv_until(ws, "decision.requested")
+            recv_until(ws, "decision.requested")
             ws.send_text(json.dumps({"type": "chat", "text": "back in a sec"}))
-            seq = _recv_until(ws, "chat.message")["seq"]
+            seq = recv_until(ws, "chat.message")["seq"]
         with client.websocket_connect(f"/ws/games/{game_id}?since={seq}") as ws:
             hello = json.loads(ws.receive_text())
             # The hello says where the record stood, so the client can tell what

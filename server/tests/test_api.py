@@ -5,7 +5,7 @@ import time
 from functools import partial
 
 import pytest
-from helpers import make_app, sign_in
+from helpers import make_app, recv_until, sign_in
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -728,7 +728,8 @@ def test_shutdown_parks_the_games_it_can_and_says_so_first(tmp_path, monkeypatch
     parks live games"): on the way down every live game hears why on its own
     stream, then the resumable one is parked (no game.finished, the board
     picks it up again) and the one that could never be resumed ends with the
-    reason."""
+    reason. A game that already finished is still in the registry and is left
+    exactly as it ended — nothing is appended after its game.finished."""
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
     monkeypatch.setattr("fullpod_server.seat_engine.engine_pin", lambda: "abc")
@@ -740,7 +741,23 @@ def test_shutdown_parks_the_games_it_can_and_says_so_first(tmp_path, monkeypatch
         # The scripted driver's game.created carries no seed, so this one can
         # never be resumed — the shutdown ends it instead of lying about it.
         unseeded = client.post("/api/games", json={}).json()["game_id"]
+        # A third game played to the end: the registry keeps it (only abort
+        # and pause drop a game), so the shutdown walks over it too.
+        over_id = client.post("/api/games", json={}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{over_id}") as ws:
+            for choice in ("yes", "p1"):
+                req = recv_until(ws, "decision.requested")
+                ws.send_text(
+                    json.dumps({"type": "decision", "request_id": req["data"]["request_id"], "choice": choice})
+                )
+            recv_until(ws, "game.finished")
+        for _ in range(200):
+            if not app.state.registry.games[over_id].running:
+                break
+            time.sleep(0.02)
+        assert not app.state.registry.games[over_id].running
         assert {g.game_id for g in app.state.registry.running()} == {"park2", unseeded}
+        finished_before = _stream(tmp_path / over_id)
     # Leaving the block runs the lifespan's shutdown_all.
     parked = _stream(tmp_path / "park2")
     said = next(
@@ -757,6 +774,10 @@ def test_shutdown_parks_the_games_it_can_and_says_so_first(tmp_path, monkeypatch
     over = next(e for e in ended[said:] if e["type"] == "game.finished")
     assert over["data"]["aborted"] and "couldn't be parked" in over["data"]["result"]
     assert not any(e["type"] == "game.parked" for e in ended)
+    # The game that was already over hears nothing: no second ending, no
+    # "picks up where it left off" after its own game.finished.
+    assert _stream(tmp_path / over_id) == finished_before
+    assert finished_before[-1]["type"] == "game.finished"
 
 
 def test_pause_parks_a_resumable_game_and_leaves_one_that_is_not(tmp_path, monkeypatch):
