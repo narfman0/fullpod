@@ -2,6 +2,22 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-19 — 3d6ce90f
+
+Multiple quality-of-life improvements to multiplayer attack choices and timing controls, plus a new undo button for untapping mana during payment.
+
+**Fixes**
+- Attacking at a pod (two or more opponents) is now much faster: pick all your defenders in a single window instead of three prompts per creature
+- The seat ring around the board and turn order menu now reflect the actual turn order, not alphabetical
+- "Pass until X's end step" no longer accidentally skips into your own main phase when an end step is empty
+- Cards playable from your graveyard or exile (flashback, an adventure's creature after Stomp) now light up in their zone and cast with their real cost, instead of a bare "activate" button
+
+**Changes**
+- New "↶ Take back" button lets you undo mana taps at the current priority window and get the same prompt again
+- Smart stops now pause at strategic moments: before combat if you have instant-speed interaction, and after declaring blocks so you can cast tricks
+- Full control (F) now stops at every window including upkeep, draw, and end of combat, so timing-sensitive plays like Sensei's Divining Top before your draw are always reachable
+- Game log now tracks which seats were attacked and who took back mana
+
 ## 2026-09-18 — de47416f
 
 A sweep of what the engine knows and the board didn't show: casting no longer stops on your own spell, convoke and delve can be paid, multi-target prompts show what you picked, and the board carries hints, damage, the monarch, emblems, revealed cards and more.
