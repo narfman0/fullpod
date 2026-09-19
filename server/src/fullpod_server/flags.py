@@ -60,10 +60,10 @@ FLAGS: tuple[Flag, ...] = (
     ),
     Flag(
         "llm_owner_only",
-        "LLM features for the owner only",
+        "LLM features for the owner and testers only",
         "LLM opponents, deck generation and reviews are switched off for every other account (they see "
-        "the controls locked, as on the free plan); the owner keeps them. For trying a model or a prompt "
-        "before anyone else pays for it.",
+        "the controls locked, as on the free plan); the owner and the accounts marked tester in People "
+        "below keep them. For trying a model or a prompt before anyone else pays for it.",
     ),
 )
 _BY_KEY = {f.key: f for f in FLAGS}

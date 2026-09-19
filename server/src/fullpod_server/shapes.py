@@ -354,7 +354,7 @@ class Budget(TypedDict):
 class Me(TypedDict):
     user_id: str
     name: str
-    role: Literal["owner", "friend"]
+    role: Literal["owner", "friend", "tester"]
     email: str
     budget: Budget | None
     plan: Literal["free", "pro", "owner"]
@@ -436,6 +436,11 @@ class Emails(TypedDict):
 class PlanSet(TypedDict):
     user_id: str
     plan: str
+
+
+class RoleSet(TypedDict):
+    user_id: str
+    role: str
 
 
 class PendingLink(TypedDict):

@@ -21,7 +21,7 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 | `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
 | `POST /api/auth/logout` | clears the cookie |
 | `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
-| `GET /api/me` | `{user_id, name, role: owner\|friend, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, has_password, history_visibility, report_emails, token_art, mats}` |
+| `GET /api/me` | `{user_id, name, role: owner\|friend\|tester, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, has_password, history_visibility, report_emails, token_art, mats}` |
 | `POST /api/me` | `{name}` → `{name}` |
 | `POST /api/me/history-visibility` | `{visibility: public\|private}` → `{history_visibility}` — whether your history is listed to others (`share-replays.md`) |
 | `POST /api/me/report-emails` | `{enabled}` → `{report_emails}` — whether closing one of your problem reports emails you what was done (`app-health.md` "Reporter loop"); on by default |
@@ -129,7 +129,8 @@ closes once the table is `playing` or `done`.
 
 `/api/admin/flags` (GET, `POST /{key} {enabled}` for a boolean flag, `{value}` for a choice), `/api/admin/allowlist`
 (GET, POST `{email}`, DELETE `/{email}`), `POST /api/admin/users/{id}/plan
-{plan}`, `/api/admin/users`, `/api/admin/pending-links`,
+{plan}`, `POST /api/admin/users/{id}/role {role}` (friend or tester —
+`soft-launch-auth.md`), `/api/admin/users`, `/api/admin/pending-links`,
 `/api/admin/requests`, and the health family — `/api/admin/health`,
 `/api/admin/metrics?days=`, `/api/admin/alerts`, `/api/admin/reports`,
 `/api/admin/reports/{id}` (`app-health.md`; the two-segment

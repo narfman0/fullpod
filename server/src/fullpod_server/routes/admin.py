@@ -1,4 +1,4 @@
-"""Owner-only: feature flags, the allowlist, users and plans, pending links,
+"""Owner-only: feature flags, the allowlist, users, plans and roles, pending links,
 health / metrics / alerts, and the admin view of problem reports
 (docs/soft-launch-auth.md, docs/app-health.md)."""
 
@@ -14,7 +14,7 @@ from fullpod_server.auth import PasteSender
 from fullpod_server.deps import Owner, Svc
 from fullpod_server.features import llm_enabled
 from fullpod_server.health import alerts, metrics
-from fullpod_server.models import EmailIn, FlagSet, PlanIn
+from fullpod_server.models import EmailIn, FlagSet, PlanIn, RoleIn
 from fullpod_server.usage import ledger
 
 router = APIRouter(prefix="/api/admin")
@@ -63,6 +63,18 @@ async def admin_set_plan(user_id: str, body: PlanIn, _: Owner, svc: Svc) -> S.Pl
     if user is None:
         raise HTTPException(404, "unknown user")
     return {"user_id": user_id, "plan": user["plan"]}
+
+
+@router.post("/users/{user_id}/role")
+async def admin_set_role(user_id: str, body: RoleIn, _: Owner, svc: Svc) -> S.RoleSet:
+    """friend or tester (a tester keeps LLM features under `llm_owner_only`); the owner's row is refused."""
+    try:
+        user = svc.users.set_role(user_id, body.role.lower())
+    except AssertionError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if user is None:
+        raise HTTPException(404, "unknown user, or the owner")
+    return {"user_id": user_id, "role": user["role"]}
 
 
 @router.get("/pending-links")

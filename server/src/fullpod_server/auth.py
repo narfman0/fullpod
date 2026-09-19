@@ -46,19 +46,25 @@ def owner_email() -> str:
 
 
 PLANS = ("free", "pro")
+ROLES = ("friend", "tester")  # what the owner can make an account; "owner" is FULLPOD_OWNER_EMAIL's alone
 
 
 @dataclass(frozen=True)
 class Identity:
     user_id: str
     name: str
-    role: str  # owner | friend
+    role: str  # owner | friend | tester
     email: str = ""
     plan: str = "pro"  # free = XMage AI only; pro = LLM opponents + generation (within budgets)
 
     @property
     def is_owner(self) -> bool:
         return self.role == "owner"
+
+    @property
+    def is_tester(self) -> bool:
+        """On the owner's side of the `llm_owner_only` switch: keeps LLM features while everyone else is locked out."""
+        return self.role in ("owner", "tester")
 
     @property
     def llm_plan(self) -> bool:
@@ -170,6 +176,16 @@ class UserStore:
         if user is None:
             return None
         user["plan"] = plan
+        self.store.put(USERS, user_id, user)
+        return user
+
+    def set_role(self, user_id: str, role: str) -> dict | None:
+        """friend <-> tester; the owner's row is never changed (it is FULLPOD_OWNER_EMAIL's)."""
+        assert role in ROLES, f"role must be one of {ROLES}"
+        user = self.get(user_id)
+        if user is None or user.get("role") == "owner":
+            return None
+        user["role"] = role
         self.store.put(USERS, user_id, user)
         return user
 

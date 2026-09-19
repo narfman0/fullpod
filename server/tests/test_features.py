@@ -43,3 +43,16 @@ def test_owner_only_flag_holds_llm_features_back_from_everyone_else(monkeypatch,
         assert c.get("/api/me").json()["llm_allowed"] is False
         r = c.post("/api/games", json={"opponents": [{"cpu": False}]})
         assert r.status_code == 403 and "everyone but the host" in r.json()["detail"]
+        # A tester is on the owner's side of the switch (plan still applies: pro here).
+        sign_in(c)
+        set_role = lambda user, role: c.post(f"/api/admin/users/{user}/role", json={"role": role})  # noqa: E731
+        assert set_role(pro, "tester").json() == {"user_id": pro, "role": "tester"}
+        assert set_role(pro, "boss").status_code == 400
+        assert set_role("owner", "friend").status_code == 404  # the owner's row is fixed
+        sign_in(c, "pro@example.com")
+        me = c.get("/api/me").json()
+        assert me["role"] == "tester" and me["llm_allowed"] is True
+        sign_in(c)
+        assert set_role(pro, "friend").json()["role"] == "friend"
+        sign_in(c, "pro@example.com")
+        assert c.get("/api/me").json()["llm_allowed"] is False

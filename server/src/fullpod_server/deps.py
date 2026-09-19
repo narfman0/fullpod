@@ -78,8 +78,8 @@ Owner = Annotated[Identity, Depends(owner_only)]
 
 
 def _owner_only_now(ident: Identity) -> bool:
-    """The `llm_owner_only` flag: LLM features held back from everyone but the owner."""
-    return not ident.is_owner and FlagStore().enabled("llm_owner_only")
+    """The `llm_owner_only` flag: LLM features held back from everyone but the owner and the testers."""
+    return not ident.is_tester and FlagStore().enabled("llm_owner_only")
 
 
 def llm_allowed(ident: Identity) -> bool:
