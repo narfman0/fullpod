@@ -25,6 +25,7 @@ from fullpod_server.bridge_protocol import (
     options_for,
     should_auto_pass,
 )
+from fullpod_server.credits import credits
 from fullpod_server.llm import Provider, Tool
 from fullpod_server.oplog import log_event
 from fullpod_server.usage import ledger
@@ -381,11 +382,16 @@ class LLMPilot:
 
     async def decide(self, result: dict, question: str, ids: list[str]) -> str:
         """One model call, one reprompt on an illegal answer, then the safe default."""
-        if self.stats.gave_up or ledger().over_budget():
+        # A running game is never stranded: it plays to the end even past the
+        # balance. Only the box's own cap, or an overrun far past this game's
+        # reservation on an empty balance, stops the spending (docs/credits.md).
+        broke = credits().on_autopilot(self.game.owner, self.game.game_dir.name)
+        if self.stats.gave_up or ledger().over_budget() or broke:
             if not self.stats.gave_up:
                 self.stats.gave_up = self.seat.gave_up = True
+                why = "out of credit" if broke else "budget reached"
                 await self.game.stream.append(
-                    "error", {"message": f"{self.seat.label}: budget reached — on autopilot (safe defaults)"}
+                    "error", {"message": f"{self.seat.label}: {why} — on autopilot (safe defaults)"}
                 )
             return safe_default(ids, result)
         prompt = render_situation(result, self.game.display) + "\n\n" + question

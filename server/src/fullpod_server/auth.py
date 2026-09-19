@@ -179,6 +179,16 @@ class UserStore:
         self.store.put(USERS, user_id, user)
         return user
 
+    def set_credits(self, user_id: str, balance_usd: float) -> dict | None:
+        """The cached credit balance (docs/credits.md): the credits ledger is
+        the truth, this is the sum it recomputed after its last row."""
+        user = self.get(user_id)
+        if user is None:
+            return None
+        user["credits"] = round(float(balance_usd), 6)
+        self.store.put(USERS, user_id, user)
+        return user
+
     def set_role(self, user_id: str, role: str) -> dict | None:
         """friend <-> tester; the owner's row is never changed (it is FULLPOD_OWNER_EMAIL's)."""
         assert role in ROLES, f"role must be one of {ROLES}"
