@@ -175,6 +175,9 @@ class BracketEstimate(TypedDict):
     extra_turns: list[str]
     tutors: list[str]
     reasons: list[str]
+    # The rules that produced it (`brackets.RULES_VERSION`); absent only on an
+    # estimate stored before estimates carried one.
+    version: NotRequired[int]
 
 
 class DeckValidation(TypedDict):

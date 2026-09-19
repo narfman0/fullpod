@@ -51,6 +51,7 @@ from fullpod_server import llm
 from fullpod_server.brackets import (
     allowed_in_bracket,
     estimate_bracket,
+    is_stale,
     is_tutor,
     rules_for,
 )
@@ -410,12 +411,29 @@ class AIDeckStore:
         self.store.put(AI_COLLECTION, deck["deck_id"], deck)
         return deck
 
-    def get(self, deck_id: str) -> dict | None:
-        return self.store.get(AI_COLLECTION, deck_id)
+    def get(self, deck_id: str, lookup=None) -> dict | None:
+        record = self.store.get(AI_COLLECTION, deck_id)
+        return self._reestimated(record, lookup) if record else None
 
-    def list(self) -> list[dict]:
+    def _reestimated(self, record: dict, lookup) -> dict:
+        """The record, its bracket estimate recomputed and written back when
+        the stored one predates today's rules (`brackets.RULES_VERSION`). The
+        estimate is written once, at generation, and shown ever after (the
+        lobby row), so without this a rules change would only reach the decks
+        someone happened to regenerate. A lookup that resolves none of the
+        deck's cards is a box with no card index, not a deck of unknown
+        cards: it leaves the stored estimate alone."""
+        if lookup is None or not is_stale(record.get("estimate")):
+            return record
+        entries = [(int(c.get("count") or 1), c["name"]) for c in record.get("cards") or []]
+        if not any(lookup(name) for _, name in entries):
+            return record
+        return self.save({**record, "estimate": estimate_bracket(entries, lookup)})
+
+    def list(self, lookup=None) -> list[dict]:
         out = []
         for d in self.store.list(AI_COLLECTION):
+            d = self._reestimated(d, lookup)
             # A record written before the estimate existed has none: leave the
             # key out rather than send a null the client's row shape refuses.
             out.append(

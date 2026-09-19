@@ -8,6 +8,10 @@ Signals we can measure from a decklist + oracle data:
   - Tutors: "search your library" in oracle text (information only; the
     official framework doesn't count tutors, it counts what they find).
 Two-card infinite combos are NOT detected (would need Commander Spellbook data).
+
+An estimate is stored with the deck it was made for (`deck_gen.AIDeckStore`),
+so it carries `RULES_VERSION`: a record made by older rules is re-estimated
+the next time it is read, rather than waiting to be noticed by hand.
 """
 
 from __future__ import annotations
@@ -41,6 +45,10 @@ EXTRA_TURNS = frozenset(
     }
 )
 # fmt: on
+
+# Bump when a list, a threshold or a signal below changes — every stored
+# estimate carrying an older version recomputes on the next load.
+RULES_VERSION = 1
 
 _TUTOR = re.compile(r"search your library for (?!a basic land)(?!up to \w+ basic land)", re.IGNORECASE)
 
@@ -101,6 +109,7 @@ def estimate_bracket(entries: list[tuple[int, str]], lookup: Callable[[str], dic
         bracket = 1 if len(tutors) <= 1 else 2
         reasons.append("no game changers, land denial or extra turns")
     return {
+        "version": RULES_VERSION,
         "bracket": bracket,
         "label": BRACKET_RULES[bracket]["label"],
         "game_changers": game_changers,
@@ -109,6 +118,11 @@ def estimate_bracket(entries: list[tuple[int, str]], lookup: Callable[[str], dic
         "tutors": tutors,
         "reasons": reasons,
     }
+
+
+def is_stale(estimate: dict | None) -> bool:
+    """Whether a stored estimate was made by rules older than today's."""
+    return (estimate or {}).get("version") != RULES_VERSION
 
 
 def rules_for(bracket: int) -> dict:
