@@ -21,11 +21,14 @@ import { SettingsSheet } from "./Settings";
 import { updateSettings, useMotionEnabled, useSettings } from "./settings";
 import type { Card, GameEvent, TableRules } from "./types";
 
-function logLine(e: GameEvent, label: (seat?: string) => string): string | null {
+function logLine(e: GameEvent, label: (seat?: string) => string, seat: string | null): string | null {
   switch (e.type) {
     case "seat.joined":
       return `${label(e.seat)}: ${String(e.data.deck ?? "")}`;
     case "engine.message":
+      // The loop banner's line is addressed to one seat (server: seat_loop.say_loop):
+      // at a table the other people's logs leave it out.
+      if (e.data.loop && e.seat !== seat) return null;
       return String(e.data.text ?? "");
     case "decision.taken": {
       const why = e.data.rationale ? ` — ${String(e.data.rationale)}` : "";
@@ -73,8 +76,10 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // Table focus: null = the whole ring; {player} = that board up close.
   const [focus, setFocus] = useState<Focus>(null);
 
-  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames } =
+  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
+  // The loop banner, dismissed by its own event seq so the next firing shows again.
+  const [loopSeen, setLoopSeen] = useState(-1);
   const matFor = useMemo(() => matLookup(mats, showMats), [mats, showMats]);
   const {
     cards,
@@ -428,6 +433,21 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             back, the engine booting, the record replaying — instead of an
             unexplained "reconnecting…". */}
         {!finished && connection !== "open" && recovering && <div className="picking-up muted">{recovering}</div>}
+        {/* The server noticed the same action four times over with nothing
+            between (docs/game-runtime.md "Decisions in play"). It says so and
+            does nothing else — no shortcut, no offer to stop; the point of the
+            first cut is to learn whether it fires on real games. */}
+        {loopNotice && loopNotice.seq > loopSeen && (
+          <div className="loop-banner">
+            <span>
+              Looks like you've gone infinite — <LogText text={loopNotice.label} ctx={mentionCtx} names={[loopNotice.label]} />{" "}
+              {loopNotice.repeats} times with nothing between.
+            </span>
+            <button className="x" title="Dismiss" aria-label="Dismiss" onClick={() => setLoopSeen(loopNotice.seq)}>
+              ×
+            </button>
+          </div>
+        )}
       </section>
 
       <div className="action-area">
@@ -469,7 +489,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
           </h2>
           <ol ref={logRef}>
             {events.map((e) => {
-              const line = logLine(e, seatLabel);
+              const line = logLine(e, seatLabel, seat);
               if (!line) return null;
               const control = e.type === "engine.message" && /\bgain(?:s|ed)? control\b/i.test(line);
               return (
