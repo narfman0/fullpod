@@ -411,6 +411,42 @@ note on the AI tab. The owner flips plans on the Admin page
 - Engine "Card not found" at seating fails the game in ~2 s with the card
   named (`decks.md`).
 
+## A stalled engine socket (2026-09-19)
+
+Checked because a bridge-era report (`f4c67e2c56`) had a human seat never
+restored after a stall — the bridge logged "Ping failed" and never
+reconnected, while the spectator's own connection did. **Nothing
+reconnects a seat here, and nothing has to:** the seats are objects
+inside the one SeatHost JVM ("Always-hot engine"), and the product's only
+engine connection is one loopback socket per game, shared by every seat
+of that game (`SeatClient`). There is no per-seat connection to stall by
+itself, so the state that report describes — one seat disconnected while
+another is live — cannot arise. What the seat engine can do instead:
+
+- **A long-poll that comes back empty** is the ordinary stall: the seat's
+  `next_decision` waits `DECISION_WAIT_MS` (60 s) and the loop simply asks
+  again, for as long as the game lives.
+- **A game that goes quiet** for `FULLPOD_STUCK_S` while nobody is being
+  asked gets one `error` on its stream from the ops loop
+  (`_flag_stuck_games`), so the board and the health page say so.
+- **The JVM exits**: the ops watchdog sees `server.exited`, aborts the
+  games with "The game engine crashed — it is being restarted; start a new
+  game", and restarts it.
+- **The socket dies under a live game**: every seat waiting on it is
+  failed at once (`_read_loop` fails the pending futures with
+  `ConnectionError`) and a call made *after* that fails immediately too,
+  rather than waiting out its own 75 s timeout (`SeatClient._gone`, the
+  one fix this check produced). The driver lets that out, `_run_driver`
+  puts it on the stream as an `error` the board shows, and the watchdog
+  above restarts the engine — the game ends loudly instead of sitting
+  there. Pinned by `test_seat_game.py`
+  "a_dead_engine_socket_fails_the_waiting_seat_and_the_next_call_at_once"
+  and "…surfaces_on_the_stream_as_an_error".
+
+The player's own connection — the browser's socket, the one they would
+call "reconnecting" — is "Connection honesty" below: it heartbeats,
+reconnects, and picks a parked game back up.
+
 ## A promotion parks live games (2026-09-19)
 
 A promotion replaces the one machine (`docs/deploy-fly.md`): Fly sends SIGINT

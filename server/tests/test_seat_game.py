@@ -4,10 +4,13 @@ stands in for the SeatHost JVM."""
 import asyncio
 import json
 
+import pytest
+
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
+from fullpod_server.game import _run_driver
 from fullpod_server.seat_engine import SeatClient
-from fullpod_server.seat_loop import human_loop
+from fullpod_server.seat_loop import human_loop, human_loops
 from fullpod_server.seats import AISeat
 from fullpod_server.xmage_game import HumanSeat, XMageGame
 
@@ -113,6 +116,55 @@ async def test_client_matches_responses_by_id_out_of_order():
     await client.close()
     server.close()
     await server.wait_closed()
+
+
+async def test_a_dead_engine_socket_fails_the_waiting_seat_and_the_next_call_at_once():
+    """A stall on the engine socket (docs/game-runtime.md "A stalled engine
+    socket"): there is no per-seat connection to reconnect — the seats live
+    inside the one JVM — so what the seat's loop must not do is hang. The
+    long-poll it is waiting on fails the moment the socket goes, and a call
+    made afterwards fails without waiting out its own timeout."""
+
+    async def serve(reader, writer):
+        await reader.readline()  # take the question and drop the connection
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    client = SeatClient("127.0.0.1", port)
+    await client.connect()
+    with pytest.raises(ConnectionError):
+        await client.call("next_decision", {"timeout_ms": 60_000}, timeout=60)
+    with pytest.raises(ConnectionError):
+        await asyncio.wait_for(client.call("state"), timeout=1)
+    await client.close()
+    server.close()
+    await server.wait_closed()
+
+
+async def test_a_dead_engine_socket_surfaces_on_the_stream_as_an_error(tmp_path):
+    """And the seat's person hears about it: the loop lets the error out, the
+    driver wrapper puts it on the stream (the board shows it), and the ops
+    watchdog restarts the engine — the game ends, it does not sit silent."""
+
+    class DeadClient:
+        async def call(self, cmd, args=None, timeout=None):
+            raise ConnectionError("seat host connection closed")
+
+    game, stream = _game(tmp_path, DeadClient())
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+
+    class Driver:
+        async def run(self):
+            await human_loops(game)
+
+    with pytest.raises(ConnectionError):
+        await _run_driver(Driver(), stream)
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    assert [e["data"]["message"] for e in events if e["type"] == "error"] == [
+        "ConnectionError: seat host connection closed"
+    ]
 
 
 async def test_concede_mid_question_drops_it_and_asks_the_engine_what_happened(tmp_path):
