@@ -76,7 +76,12 @@ class GoldenDeckStore:
         self.golden_dir = golden_dir
 
     def _files(self) -> list[Path]:
-        return sorted(self.golden_dir.glob("*.json")) if self.golden_dir.is_dir() else []
+        """Only slug-named files are records: an unreviewed draft the CLI left
+        beside one (`<slug>.candidate.json`) is a file in the directory, never
+        a deck a seat can be given. `check` still reads everything and says so."""
+        if not self.golden_dir.is_dir():
+            return []
+        return sorted(p for p in self.golden_dir.glob("*.json") if slug_ok(p.stem))
 
     def list(self, lookup=None) -> list[dict]:
         """Registry rows (`shapes.AIDeckSummary` + `golden`), by bracket then name."""
@@ -162,6 +167,12 @@ def check(golden_dir: Path = GOLDEN_DIR, index=None, engine: frozenset[str] | No
 
     out = out or sys.stdout
     files = sorted(golden_dir.glob("*.json")) if golden_dir.is_dir() else []
+    # A draft the CLI parked beside a committed deck is named, not validated:
+    # it is someone's work in progress, not a record that has drifted.
+    drafts = [p for p in files if ".candidate" in p.stem]
+    for path in drafts:
+        print(f"  {path.name}: an unreviewed draft, not a golden deck — diff it, then move it over", file=out)
+    files = [p for p in files if p not in drafts]
     bad = 0
     for path in files:
         why = problems(json.loads(path.read_text()), index, engine)

@@ -287,3 +287,88 @@ def test_the_cli_insists_on_the_provenance_of_a_list_it_did_not_draft(tmp_path, 
         deck_gen.main(["--from", str(tmp_path / "x.json"), "--bracket", "2"])
     with pytest.raises(SystemExit):
         deck_gen.main(["--commander", "Meren of Clan Nel Toth"])  # no bracket
+
+
+def test_a_moxfield_txt_export_becomes_a_candidate(tmp_path, index):
+    """The documented hand workflow (docs/golden-decks.md "Moxfield"): export
+    the deck as .txt, point `--from` at it. The printings in the export survive
+    into the `.dck` lines the engine is given, and the commander lands on SB:."""
+    source = tmp_path / "grinders.txt"
+    source.write_text(
+        "Commander\n1 Meren of Clan Nel Toth (TST) 50\n\n"
+        "Deck\n1 Sol Ring (TST) 1\n49 Swamp (TST) 9\n49 Forest (TST) 10\n"
+    )
+    from fullpod_server.storage import SqliteStore
+
+    slug, rec = deck_gen.golden_candidate(
+        index,
+        2,
+        source=source,
+        archetype="aristocrats",
+        notes="Grindy.",
+        provenance="Moxfield export, 2026-09-19",
+        plan_generate=lambda s, u: PLAN,
+        plan_store=SqliteStore(tmp_path / "plans.sqlite3"),
+    )
+    assert slug == "grinders"
+    assert sorted(rec["cards"]) == sorted(CARDS)
+    assert problems(rec, index, None) == []
+
+
+async def test_a_seat_that_carries_a_plan_never_generates_one(tmp_path, index, monkeypatch):
+    """The driver side of the same promise, on a fresh game and on a resume:
+    a deck that arrives with a plan is played with that plan, and no model is
+    called to make another (`xmage_game._prepare_gameplan`)."""
+    from fullpod_server import xmage_game as xg
+    from fullpod_server.decisions import DecisionRouter
+    from fullpod_server.events import EventStream
+    from fullpod_server.seats import AISeat
+
+    generated: list[str] = []
+    monkeypatch.setattr(xg, "get_or_generate", lambda name, *a, **k: generated.append(name))
+    game_dir = tmp_path / "g-abc123"
+    game_dir.mkdir()
+    stream = EventStream(jsonl_path=game_dir / "events.jsonl")
+    game = xg.XMageGame(stream, DecisionRouter(stream=stream), game_dir, card_index=index)
+    dck = game_dir / "ai1.dck"
+    dck.write_text("\n".join(CARDS) + "\n")
+    seat = AISeat(
+        seat="AI-1",
+        user="AI1-x",
+        deck={"name": "Graveyard Grinders", "cards": list(CARDS), "gameplan": PLAN, "gameplan_hash": "h-golden"},
+        dck=dck,
+        label="Meren of Clan Nel Toth",
+    )
+    await game._prepare_gameplan(seat)
+
+    assert generated == []
+    events = [e for e in stream.snapshot() if e.type in ("ai.gameplan", "error")]
+    assert [e.type for e in events] == ["ai.gameplan"]
+    assert events[0].data["hash"] == "h-golden" and events[0].data["cached"] is True
+    assert events[0].data["plan"] == PLAN
+    assert PLAN in seat.prompt_path.read_text()
+
+
+def test_a_draft_whose_name_is_taken_lands_beside_the_committed_deck(tmp_path, monkeypatch, index):
+    """A draft is paid for once — Opus, and the plan cache doesn't hold it — so
+    a name collision never throws it away: it is written next to the committed
+    deck for the author to diff, and the registry does not serve it. A name
+    given up front still settles the file before anything is drafted."""
+    monkeypatch.setattr(deck_gen, "CardIndex", lambda *a, **k: index)
+    monkeypatch.setattr(index, "build", lambda *a, **k: None)
+    monkeypatch.setattr(deck_gen.llm, "require", lambda *a, **k: None)
+    monkeypatch.setattr(deck_gen, "golden_candidate", lambda *a, **k: ("graveyard-grinders", record()))
+    out = tmp_path / "golden"
+    args = ["--commander", "Meren of Clan Nel Toth", "--bracket", "2", "--dir", str(out)]
+
+    assert deck_gen.main(args) == 0 and (out / "graveyard-grinders.json").exists()
+    assert deck_gen.main(args) == 0 and (out / "graveyard-grinders.candidate.json").exists()
+    assert deck_gen.main(args) == 0 and (out / "graveyard-grinders.candidate-2.json").exists()
+    with pytest.raises(SystemExit, match="reviewed change"):
+        deck_gen.main([*args, "--name", "Graveyard Grinders"])
+    # The drafts beside it are files, not decks: one record is served, and
+    # `--check` names the rest as work in progress rather than as drift.
+    assert [r["deck_id"] for r in GoldenDeckStore(out).list(index.get)] == ["graveyard-grinders"]
+    report = io.StringIO()
+    assert check(out, index, None, report) == 0
+    assert report.getvalue().count("an unreviewed draft") == 2

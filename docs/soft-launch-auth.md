@@ -94,7 +94,7 @@ Senders (Resend whenever `RESEND_API_KEY` is set, else paste):
   `FULLPOD_USER_DAILY_BUDGET_USD` (default 2.00) and
   `FULLPOD_USER_MONTHLY_BUDGET_USD` (default 20.00); `_check_budget()`
   checks the user's caps before the global cap; 80% → warning pill, 100% →
-  `402` on `POST /api/games` (LLM seats) and `POST /api/ai-decks`. CPU-only
+  `402` on `POST /api/games` (LLM seats). CPU-only
   games are free and always allowed. The owner has no cap by default.
 - Kill switch: the `maintenance` feature flag → lobby loads read-only with a
   banner; game creation returns `503`.

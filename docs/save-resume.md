@@ -304,7 +304,10 @@ until the record runs out.
 **Server.** `GameRegistry.resume(id)` loads the existing stream
 (`EventStream.load`, seqs continue), rotates the engine log aside as the
 record, rotates old state logs, rebuilds seats from `game.created` +
-`seat.joined` + the `.dck` files, and starts `XMageGame` in resume mode:
+`seat.joined` + the `.dck` files, carries each AI seat's gameplan back from
+its `ai.gameplan` event (so a resumed pilot plays the plan it was playing,
+and a golden deck's reviewed plan is not regenerated — `golden-decks.md`),
+and starts `XMageGame` in resume mode:
 same seed, `game.resumed` (new usernames → same labels) instead of
 `game.created`, `hold_for_replay` on every bridge before joining,
 `replayFrom` on the table, engine events and boards with seq ≤ the hold

@@ -329,17 +329,7 @@ export interface paths {
          */
         get: operations["list_ai_decks_api_ai_decks_get"];
         put?: never;
-        /**
-         * Create Ai Deck
-         * @description Draft one deck at the requested bracket, on the box, for the owner only.
-         *     Deck generation is not a player-facing feature (owner decision,
-         *     2026-09-16): the way a deck reaches a game is the golden registry, and the
-         *     way one gets there is `python -m fullpod_server.deck_gen` on a machine
-         *     where its output can be reviewed and committed. This route is what is
-         *     left — the same draft against the box's own card index, for the owner
-         *     working locally, never a route a player's click can reach.
-         */
-        post: operations["create_ai_deck_api_ai_decks_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -880,7 +870,12 @@ export interface paths {
          * Resume Game
          * @description Continue a paused game (docs/save-resume.md). Refused, with the
          *     reason, unless the resume model says resumable. Other games may be
-         *     running: each seeded game has its own generator on the engine.
+         *     running: each seeded game has its own generator on the engine. A board
+         *     that picks itself up after a promotion (docs/game-runtime.md "A promotion
+         *     parks live games") asks while the new box's engine is still booting, so
+         *     this holds the request for the engine exactly as a game start does — and
+         *     asks again on the far side of the wait, so the second seat of a table
+         *     resuming through the same boot gets the rejoin 409.
          */
         post: operations["resume_game_api_games__game_id__resume_post"];
         delete?: never;
@@ -1821,21 +1816,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * AIDeckCreate
-         * @description `POST /api/ai-decks`, owner only: one draft on the box. Authoring a
-         *     deck for the registry is `python -m fullpod_server.deck_gen`
-         *     (docs/golden-decks.md).
-         */
-        AIDeckCreate: {
-            /**
-             * Bracket
-             * @default 2
-             */
-            bracket?: number;
-            /** Commander */
-            commander?: string | null;
-        };
         /**
          * AIDeckRecord
          * @description The full registry record (`deck_gen.generate_ai_deck`, or a golden deck's
@@ -4881,39 +4861,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AIDecks"];
-                };
-            };
-        };
-    };
-    create_ai_deck_api_ai_decks_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["AIDeckCreate"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AIDeckRecord"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

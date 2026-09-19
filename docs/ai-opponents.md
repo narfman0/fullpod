@@ -55,7 +55,7 @@ pre-warms all precons; generated decks get theirs at creation.
 
 ## Generated decks by bracket
 
-`deck_gen.py` + `GET/POST/DELETE /api/ai-decks`:
+`deck_gen.py` + `GET/DELETE /api/ai-decks`:
 
 1. Commander: given, or a random popular legend.
 2. Candidate pool: colour identity, bracket rules, XMage-implemented cards
@@ -71,7 +71,7 @@ pre-warms all precons; generated decks get theirs at creation.
    model, estimate, cards, `.dck`, gameplan hash).
 
 Generation left the product on 2026-09-16 (`golden-decks.md`): the panel
-and the on-the-fly draft are gone, `POST /api/ai-decks` is owner-only, and
+the on-the-fly draft and `POST /api/ai-decks` are gone, and
 `deck_gen` is the authoring CLI that writes a candidate into
 `server/data/golden` for review. An AI seat's `{bracket}` serves a golden
 deck first and then one of these, and an empty bracket is an error rather

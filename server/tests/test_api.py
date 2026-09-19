@@ -448,15 +448,17 @@ def test_golden_decks_are_served_where_generated_decks_are(client, tmp_path):
     assert r.status_code == 409 and "server/data/golden" in r.json()["detail"]
 
 
-def test_drafting_a_deck_is_the_owner_s_cli_not_a_player_route(client, monkeypatch):
+def test_no_route_drafts_a_deck(client, monkeypatch):
     """Deck generation is not a player-facing feature (owner decision,
-    2026-09-16): `POST /api/ai-decks` is owner-only, and nothing else in the
-    product drafts a deck."""
+    2026-09-16): nothing served can draft one, for a player or for the owner.
+    A deck reaches the pool by being committed to `server/data/golden`, and the
+    thing that writes one is the CLI (docs/golden-decks.md)."""
     from helpers import sign_in
 
     sign_in(client, "friend@example.com")
-    r = client.post("/api/ai-decks", json={"bracket": 2})
-    assert r.status_code == 403 and r.json()["detail"] == "owner only"
+    assert client.post("/api/ai-decks", json={"bracket": 2}).status_code == 405
+    sign_in(client)  # the owner too: gating a draft would not make it reviewed
+    assert client.post("/api/ai-decks", json={"bracket": 2}).status_code == 405
 
 
 def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):
@@ -545,7 +547,9 @@ def test_status_and_llm_off_gating(client, monkeypatch):
     assert client.get("/healthz").status_code == 200  # engine intentionally off → healthy
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     assert client.get("/api/status").json()["features"]["llm"] is False
-    r = client.post("/api/ai-decks", json={"bracket": 2})
+    # Asking for an LLM seat outright says why it can't have one.
+    code = client.post("/api/tables", json={"name": "Off"}).json()["code"]
+    r = client.post(f"/api/tables/{code}/ai", json={"cpu": False})
     assert r.status_code == 503 and "disabled" in r.json()["detail"]
     # An empty bracket is an error, never a deck drafted on the spot: deck
     # generation is not a player-facing feature (docs/golden-decks.md).
@@ -645,8 +649,12 @@ def test_concurrent_games_are_not_marked_overlapped(tmp_path, monkeypatch):
 # ---- resume (docs/save-resume.md): the model gates it, the registry rebuilds it ----
 
 
-def _paused_game(tmp_path, game_id="paused1", *, seed=77, cpu=False, pin="abc", decisions=3, guests=None):
-    """A parked game's directory. `guests`: {"P2": person_id, ...} adds table seats."""
+def _paused_game(
+    tmp_path, game_id="paused1", *, seed=77, cpu=False, pin="abc", decisions=3, guests=None, gameplan=None
+):
+    """A parked game's directory. `guests`: {"P2": person_id, ...} adds table
+    seats; `gameplan`: (deck_id, plan, hash) makes AI-1 a registry deck that had
+    a plan on the stream when the game was parked."""
     d = tmp_path / game_id
     d.mkdir()
     guests = guests or {}
@@ -665,9 +673,26 @@ def _paused_game(tmp_path, game_id="paused1", *, seed=77, cpu=False, pin="abc", 
     events = [
         {"seq": 0, "ts": 1.0, "type": "game.created", "data": created},
         {"seq": 1, "ts": 1.1, "type": "seat.joined", "seat": "You", "data": {"deck": "My Deck"}},
-        {"seq": 2, "ts": 1.2, "type": "seat.joined", "seat": "AI-1", "data": {"deck": "Their Deck", "cpu": cpu}},
+        {
+            "seq": 2,
+            "ts": 1.2,
+            "type": "seat.joined",
+            "seat": "AI-1",
+            "data": {"deck": "Their Deck", "cpu": cpu, **({"ai_deck_id": gameplan[0]} if gameplan else {})},
+        },
         {"seq": 3, "ts": 2.0, "type": "engine.message", "data": {"text": "— Turn 1 (Jon) —"}},
     ]
+    if gameplan:
+        _, plan, plan_hash = gameplan
+        events.append(
+            {
+                "seq": 4,
+                "ts": 1.3,
+                "type": "ai.gameplan",
+                "seat": "AI-1",
+                "data": {"deck": "Their Deck", "hash": plan_hash, "cached": True, "plan": plan},
+            }
+        )
     (d / "My-Deck.dck").write_text("1 Island\n")
     (d / "ai1-Their-Deck.dck").write_text("1 Swamp\n")
     for g in guests:
@@ -736,6 +761,28 @@ def test_resume_rebuilds_the_game_on_its_own_stream(tmp_path, monkeypatch):
         r = client.post("/api/games/ok2/resume")
         assert r.status_code == 200, r.text
         assert {g.game_id for g in app.state.registry.running()} == {"ok1", "ok2"}
+
+
+def test_a_resumed_ai_seat_keeps_the_plan_it_was_playing(tmp_path, monkeypatch):
+    """A golden opponent's gameplan is reviewed by a person against its exact
+    list and never generated (docs/golden-decks.md). A park/resume must not be
+    the hole in that: the plan on the stream comes back with the seat, so the
+    pilot plays the same one and nothing calls a model to make another."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    plan = "## Deck identity\nGrind the graveyard."
+    _paused_game(tmp_path, "gold1", gameplan=("graveyard-grinders", plan, "h-golden"))
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        assert client.post("/api/games/gold1/resume").status_code == 200
+        spec = app.state.registry.get("gold1").driver.kw["ai_decks"][0]
+        assert spec["ai_deck_id"] == "graveyard-grinders"
+        assert spec["gameplan"] == plan and spec["gameplan_hash"] == "h-golden"
+        # A seat that never had one asks for one as before.
+        _paused_game(tmp_path, "gen1")
+        assert client.post("/api/games/gen1/resume").status_code == 200
+        assert "gameplan" not in app.state.registry.get("gen1").driver.kw["ai_decks"][0]
 
 
 def test_resume_rebuilds_every_human_seat_of_a_table(tmp_path, monkeypatch):

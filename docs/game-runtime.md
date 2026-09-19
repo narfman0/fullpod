@@ -153,8 +153,7 @@ and why: `rearch.md`.
   key (`ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`; env, or `.env` at the
   repo root on a dev box; set it to "" to force off — `llm-providers.md`).
   Without one every opponent is coerced to the
-  CPU pilot, `POST /api/ai-decks` and on-the-fly bracket generation return
-  503, no budget checks, no "(CPU)" suffix, and no
+  CPU pilot, no budget checks, no "(CPU)" suffix, and no
   key is needed to boot or play. The client hides the pilot
   toggle, ✦ hints, the usage pill and the generator; a "Warming up the
   engine…" pill polls `/api/status`.

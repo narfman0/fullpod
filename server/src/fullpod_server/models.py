@@ -182,15 +182,6 @@ class SkipSeat(Body):
 # ---- decks ----
 
 
-class AIDeckCreate(Body):
-    """`POST /api/ai-decks`, owner only: one draft on the box. Authoring a
-    deck for the registry is `python -m fullpod_server.deck_gen`
-    (docs/golden-decks.md)."""
-
-    bracket: int = 2
-    commander: str | None = None
-
-
 class DeckParse(Body):
     text: str = ""
 
