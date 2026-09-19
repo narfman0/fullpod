@@ -5,6 +5,7 @@
 import { useCallback, useMemo } from "react";
 import { latestBoard } from "../Board";
 import { seatMats } from "../mats";
+import { TURN_LINE } from "./rounds";
 import type { DecisionOption, DecisionRequest, GameEvent, RevealedPile, StackItem } from "../types";
 
 // Setup progress derived from engine.message before the first board arrives.
@@ -125,6 +126,20 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     }
     return false;
   }, [events, seat, pending]);
+  // The loop detector's banner (docs/game-runtime.md "Decisions in play"):
+  // the newest `loop.detected` for this seat, for the rest of the turn it
+  // fired in — the server fires once per repeated action per turn, and a turn
+  // line is the end of the premise. Informational; nothing acts on it.
+  const loopNotice = useMemo<{ seq: number; label: string; repeats: number } | null>(() => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.type === "engine.message" && TURN_LINE.test(String(e.data.text ?? ""))) return null;
+      if (e.type === "loop.detected" && e.seat === seat)
+        return { seq: e.seq, label: String(e.data.key_label ?? ""), repeats: Number(e.data.repeats ?? 0) };
+    }
+    return null;
+  }, [events, seat]);
+
   // The newest board.state for this seat, with what the engine sent along
   // with it: zone moves since the previous board (motion), the stack and
   // combat (every decision the engine asks carries a board, so these are
@@ -186,5 +201,5 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     [optionNamesByRequest],
   );
 
-  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames };
+  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames };
 }

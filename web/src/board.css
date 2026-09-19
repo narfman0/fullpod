@@ -162,6 +162,10 @@
    (docs/game-runtime.md "A promotion parks live games"): one quiet line
    saying what it is waiting for, where the game is. */
 .picking-up { text-align: center; font-size: 0.85rem; padding: 6px; }
+/* The loop detector's banner (docs/game-runtime.md "Decisions in play"): one
+   line over the table saying the same action keeps coming round. It is a
+   notice, not a control — the × only dismisses it. */
+.loop-banner { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 0.85rem; padding: 4px 10px; border: 1px solid var(--accent); border-radius: 8px; color: var(--accent-ink); background: rgba(210, 178, 94, 0.12); }
 
 .rail { grid-area: log; border-left: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
 .log { flex: 1 1 60%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
