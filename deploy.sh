@@ -58,7 +58,9 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "working tree is dirty; the build context is what's on disk, not HEAD:"
   git status --short | head -20
   if [ "$yes" != 1 ]; then
-    read -r -p "Deploy anyway? [y/N] " r
+    # --cold releases nothing, so the question is only about what gets built.
+    [ "$cold" = 1 ] && q="Build anyway?" || q="Deploy anyway?"
+    read -r -p "$q [y/N] " r
     [[ "$r" =~ ^[Yy]$ ]] || exit 1
   fi
 fi
