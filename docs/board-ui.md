@@ -78,9 +78,23 @@ board out from under itself). On touch, a
 hold on the head (`useLongPress`, the card convention) peeks and the
 pointer coming up, anywhere, closes it: the tile it started on is gone
 by then. The head has no right-click peek: its pointerup would close it
-at once on most desktops. Shift+digit, as asked, was not used: a
-two-hand chord, `key: "!"` rather than `"1"`, and a ring has at most
-three seats to point at.
+at once on most desktops.
+
+**Shift+[1–9] peeks by seat number** (2026-09-19, the rest of report
+`94e936c39e`, which asked for digits). It sits beside the arrows rather
+than instead of them: an arrow points at where a tile *is*, which is the
+quicker gesture at a three-seat ring, and a digit names *which* seat,
+which is the only one that still works when the ring grows past what
+three arrows can point at. `Shift+N` is the Nth opponent tile, left to
+right — `Board.ringOrder`, the same order the ring lays its tiles out in
+and the same the arrows read, so a seat's number never disagrees with its
+position. Read off `code` (`seatForDigit`), because the shifted key is
+`"!"` and not `"1"`, which also keeps it clear of the bare digits that
+answer a button panel and of the hand fan's own arrows. It is a held
+reveal only: a two-key chord is never an accidental tap, so releasing
+always comes back to the table (the arrows keep their tap-to-focus), and
+a seat already up close is left alone — a momentary reveal has nothing
+to add to it, and its release must not close what a tap opened.
 
 **Ring tiles are one size** (2026-09-17, owner: "make opponents board
 state consistent size"). The ring's grid rows stretch their tiles to the
@@ -518,6 +532,39 @@ unreachable; the choice could not be made. `.decision-options` and
 `.action-buttons` now cap at 45/40dvh and scroll on their own
 (`overscroll-behavior: contain`, so the swipe never bounces the page);
 the prompt text and the hand dock stay where they are.
+
+## Several activations on one card: the tap-menu (2026-09-19)
+
+A card's tap answers with the option that names it — which only works
+while a card carries one option. A permanent with two activated
+abilities, or a card castable two ways, carries several, and the board
+had no way to say which: `refMap` kept one option per card id, so the
+last one quietly won the card, and the others were in no button either
+(`looseOptions` drops an option whose card is a control). Legal choices
+with nowhere to press them, against the rule that anything the client
+can't map stays a button.
+
+Now the card itself is the picker. `useDecision` keeps `cardOptions`
+(card id → every option that names it) beside `refMap` (its first, which
+is what glows); on a `priority` or `target` window a tap of a card with
+more than one **opens a small menu on the card** instead of answering —
+`CardMenu`, placed beside the card by the reader's own `place()`, so it
+hangs off whichever face is on screen (in hand, on the battlefield, in a
+zone viewer, on a focused board) and closes itself when that face leaves
+the page. Exactly one tap meaning at a time holds: while the menu is
+open it is the control — a pick answers, a press outside, Esc, Cancel or
+another tap of the card closes it, and the card wears the menu's ring
+(`.bcard.menu-open`, `CardMarks.menu`) so it is clear whose menu it is.
+Touch taps the items; the keyboard gets the first item focused, Tab walks
+them, and `1`–`9` answer the menu exactly as they answer a button panel
+(`panelOptions` points at the menu while it is open). Unplaced it sits
+hidden in the corner rather than parked off-screen, because a label's
+mana glyphs are lazy images and off-screen they would never load.
+
+A `mana` prompt keeps its pair of buttons (Crystal Vein's "tap" and "tap
+and sacrifice"): there a tap of a source is a *selection* towards Pay,
+not an answer, so a menu would have nothing to answer with ("Paying with
+several sources").
 
 ## The rest of your deck, dimmed (2026-09-19)
 
@@ -1416,7 +1463,8 @@ on phones) and `?` open the cheat sheet.
 |---|---|
 | Space | pass priority · no attacks / no blocks · declare the picked attackers or blocks · pay with the picked mana sources · No to a plain Yes / No |
 | Esc | cancel a target / mana prompt · clear picked attackers / blocks / mana sources (sheets take Esc first) |
-| 1–9 | the Nth button of a button-panel question (choice, confirm, amount, pile, ability picker) |
+| 1–9 | the Nth button of a button-panel question (choice, confirm, amount, pile, ability picker), or the Nth item of an open card menu |
+| Shift+1–9 | hold: peek at the Nth opponent tile's board, left to right; released: back to the table ("Peek" above) |
 | ← → (hand dock tabbed to) | move the lift along the fan · Enter plays the lifted card |
 | ← ↑ → ↓ | hold: peek at that seat's board (left / far / right opponent — one opponent is wherever you point, the far seat only exists with three — ↓ yours), released: back to the table · tap: focus it like tapping the tile; the same arrow again, or Esc with nothing of the decision to back out of, is "← Table" |
 | U / Z | undo to the start of this turn |
@@ -1425,13 +1473,15 @@ on phones) and `?` open the cheat sheet.
 | Replay: Space, ← / → | play / pause, step |
 
 Guards: nothing fires while a text field or a sheet has focus (sheets
-own Esc), the hand dock keeps `←` / `→` and `Enter` for its own fan when
+own Esc), Esc closes an open card menu before it means anything else,
+the hand dock keeps `←` / `→` and `Enter` for its own fan when
 it was tabbed to (it stops them at the React root, below the window
 listener; a click on a card focuses the row too, and there the arrows
 stay the seat peek's; Space, Esc and `1`–`9` still belong to the
 decision), modifier combos are left to the browser, and Space and the
 arrows ignore a held key (`repeat`) — an arrow's hold is tracked from
-its first keydown to its keyup (a window blur mid-hold counts as the
+its first keydown to its keyup — by `code`, so a Shift let go before the
+digit still ends on the right key (a window blur mid-hold counts as the
 release, or the peek would stick) — and Space any decision younger than 300 ms
 (`SPACE_GRACE_MS`) — a double tap on the previous prompt must not pass
 the next one. Not mapped, on purpose: Arena's Enter / Shift+Enter

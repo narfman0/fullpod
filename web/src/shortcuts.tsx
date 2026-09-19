@@ -16,7 +16,7 @@ export type ShortcutAction =
   | { type: "toggle-full-control" }
   | { type: "undo" }
   | { type: "toggle-help" }
-  /** That seat's board up close; `peek` while the arrow is held (the hook turns its release into a plain focus or a return to the table). */
+  /** That seat's board up close; `peek` while the key is held (the hook turns its release into a plain focus, for an arrow, or a return to the table). */
   | { type: "focus"; player: string; peek?: "key" }
   | { type: "unfocus" };
 
@@ -31,10 +31,13 @@ export interface ShortcutState {
   manaSelection: string[];
   blocks: [string, string][];
   pendingBlocker: string | null;
-  /** The options a button panel shows, in order (`1`–`9`). Empty for on-board kinds. */
+  /** The options `1`–`9` answer with, in the order they are shown: a button
+   *  panel's, or an open card tap-menu's. Empty for on-board kinds with no menu. */
   panelOptions: DecisionOption[];
+  /** A card's tap-menu is open: Esc closes it before it means anything else. */
+  menuOpen: boolean;
   undoAvailable: boolean;
-  /** The opponents in ring order (left, far, right), and you. */
+  /** The opponents in ring order (left, far, right — `Board.ringOrder`), and you. */
   ring: string[];
   you: string | null;
   /** The seat focused up close, if any. */
@@ -45,6 +48,14 @@ export interface ShortcutState {
 export const SPACE_GRACE_MS = 300;
 /** An arrow released within this is a tap (the seat stays focused); held longer, a peek that closes on release. */
 export const PEEK_TAP_MS = 250;
+
+/** The seat Shift+[1-9] peeks at: the Nth opponent tile, left to right in the
+ *  ring (`Board.ringOrder`) — the numbering a table has anyway ("seat 2"),
+ *  and the one key that names a seat with more than three at the table. */
+export function seatForDigit(code: string, ring: string[]): string | null {
+  const m = /^Digit([1-9])$/.exec(code);
+  return m ? ring[Number(m[1]) - 1] ?? null : null;
+}
 
 /** The seat an arrow points at: the ring's positions on a wide screen
  *  (docs/board-ui.md), so the key literally points at the tile. One
@@ -66,8 +77,18 @@ export function seatForArrow(key: string, ring: string[], you: string | null): s
 /** Kinds where Space means "pass / decline / nothing to add". */
 const SPACE_PASSES: ReadonlySet<string> = new Set(["priority", "attackers", "blockers", "confirm", "mana"]);
 
-export function shortcutFor(e: Pick<KeyboardEvent, "key" | "repeat" | "ctrlKey" | "metaKey" | "altKey">, s: ShortcutState): ShortcutAction | null {
+export function shortcutFor(e: Pick<KeyboardEvent, "key" | "code" | "repeat" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">, s: ShortcutState): ShortcutAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  // Shift+[1-9]: peek at that opponent's board while it is held. Read off
+  // `code`, because the shifted key is "!" and not "1", and kept clear of the
+  // bare digits (the panel's buttons) and of the hand fan's arrows.
+  if (e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+    if (e.repeat) return null;
+    const player = seatForDigit(e.code, s.ring);
+    // A seat already up close is left as it is: a momentary reveal has
+    // nothing to add, and its release must not close what a tap opened.
+    return player && s.focus !== player ? { type: "focus", player, peek: "key" } : null;
+  }
   const key = e.key;
   if (key === "?") return { type: "toggle-help" };
   if (key === "f" || key === "F") return { type: "toggle-full-control" };
@@ -95,6 +116,8 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "repeat" | "ctrlKey" 
     return pass ? { type: "answer", id: "no" } : null;
   }
   if (key === "Escape") {
+    // An open card menu is the top thing to back out of.
+    if (s.menuOpen) return { type: "clear-selection" };
     if (s.kind === "mana" && s.manaSelection.length) return { type: "clear-selection" };
     if ((s.kind === "target" || s.kind === "mana") && pass) return { type: "answer", id: "no" };
     if (s.kind === "attackers" && s.selection.length) return { type: "clear-selection" };
@@ -118,9 +141,11 @@ export function keyboardBusy(target: EventTarget | null): boolean {
 }
 
 export function useShortcuts(enabled: boolean, state: () => ShortcutState, run: (a: ShortcutAction) => void) {
-  // The arrow being held for a peek. A ref, not effect-local: `state` and
-  // `run` change with the board, and a board can arrive mid-hold.
-  const held = useRef<{ key: string; player: string; at: number } | null>(null);
+  // The key being held for a peek, by `code` — Shift+1 comes up as "!" or "1"
+  // depending on when Shift was let go, and `code` is the same either way. A
+  // ref, not effect-local: `state` and `run` change with the board, and a
+  // board can arrive mid-hold.
+  const held = useRef<{ code: string; player: string; at: number; tapFocuses: boolean } | null>(null);
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
@@ -128,7 +153,9 @@ export function useShortcuts(enabled: boolean, state: () => ShortcutState, run: 
       const action = shortcutFor(e, state());
       if (!action) return;
       e.preventDefault();
-      if (action.type === "focus" && action.peek) held.current = { key: e.key, player: action.player, at: performance.now() };
+      // An arrow tapped rather than held focuses the seat, like tapping its
+      // tile; a two-key chord is never a tap, so Shift+digit always comes back.
+      if (action.type === "focus" && action.peek) held.current = { code: e.code, player: action.player, at: performance.now(), tapFocuses: !e.shiftKey };
       else if (action.type === "unfocus") held.current = null;
       run(action);
     };
@@ -136,9 +163,9 @@ export function useShortcuts(enabled: boolean, state: () => ShortcutState, run: 
     // tile; a hold was a peek and the release is "← Table".
     const onKeyUp = (e: KeyboardEvent) => {
       const h = held.current;
-      if (!h || e.key !== h.key) return;
+      if (!h || e.code !== h.code) return;
       held.current = null;
-      run(performance.now() - h.at < PEEK_TAP_MS ? { type: "focus", player: h.player } : { type: "unfocus" });
+      run(h.tapFocuses && performance.now() - h.at < PEEK_TAP_MS ? { type: "focus", player: h.player } : { type: "unfocus" });
     };
     // Alt-tab mid-hold: the keyup never comes, so the peek must not stick.
     const onBlur = () => {
@@ -160,7 +187,8 @@ export function useShortcuts(enabled: boolean, state: () => ShortcutState, run: 
 const ROWS: [string, string][] = [
   ["Space", "Pass priority · no attacks / no blocks · declare the attackers or blocks you picked · pay with the mana sources you picked · No to a plain yes/no"],
   ["Esc", "Cancel a target or mana prompt · clear picked attackers / blocks / mana sources"],
-  ["1 – 9", "The Nth button when a question is shown as buttons"],
+  ["1 – 9", "The Nth button when a question is shown as buttons, or in a card's tap-menu"],
+  ["Shift + 1 – 9", "Hold to peek at that opponent's board — 1 is the leftmost seat tile — and release to come back"],
   ["← ↑ → ↓", "Hold to peek at that seat's board — the left, far or right opponent, ↓ your own — and release to come back. A tap opens it like tapping the tile; the same arrow again, or Esc, is ← Table"],
   ["U / Z", "Undo to the start of this turn"],
   ["F", "Full control ↔ smart stops"],

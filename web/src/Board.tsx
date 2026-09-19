@@ -45,9 +45,11 @@ export interface CardMarks {
   highlight: Set<string>;
   /** ids you may tap for floating mana ahead of a cast — offered, never the point of the decision, so no glow */
   mana: Set<string>;
+  /** the card whose tap-menu is open (docs/board-ui.md "Several activations on one card") */
+  menu: string | null;
 }
 
-export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(), attacking: new Set(), blocks: new Map(), highlight: new Set(), mana: new Set() };
+export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(), attacking: new Set(), blocks: new Map(), highlight: new Set(), mana: new Set(), menu: null };
 
 export interface Handlers {
   onTap: (card: BoardCard) => void;
@@ -107,6 +109,7 @@ export function BoardCardView({
     marks.attacking.has(id) ? "attacking" : "",
     marks.blocks.has(id) ? "blocking" : "",
     marks.highlight.has(id) ? "highlight" : "",
+    marks.menu === id ? "menu-open" : "",
     card.summoning_sick ? "sick" : "",
     card.phased_out ? "phased" : "",
     lifted ? "lifted" : "",
@@ -176,7 +179,7 @@ function markSignature(card: BoardCard, marks: CardMarks): string {
   const id = card.id ?? "";
   const actionable = marks.actionable.has(id);
   const manaSource = !actionable && marks.mana.has(id);
-  return [actionable, manaSource, marks.selected.has(id), marks.attacking.has(id), marks.blocks.has(id), marks.highlight.has(id)]
+  return [actionable, manaSource, marks.selected.has(id), marks.attacking.has(id), marks.blocks.has(id), marks.highlight.has(id), marks.menu === id]
     .map((b) => (b ? "1" : "0"))
     .join("");
 }
@@ -1076,6 +1079,17 @@ export function latestBoard(events: GameEvent[], seat?: string | null): BoardPla
   return any;
 }
 
+/** The opponents in ring order, clockwise from you in turn order: the seat
+ *  that plays next on the left, the one that plays before you on the right
+ *  (`turn_order` from the engine, pin/2026-09-18p; an older record's board is
+ *  already in that order, or alphabetical, and keeps its array order). The
+ *  ring lays its tiles out in this order and the keyboard points at them by
+ *  it (`shortcuts.tsx`), so both read it from here. */
+export function ringOrder(board: BoardPlayer[] | null): BoardPlayer[] {
+  const others = board?.filter((p) => !p.is_you) ?? [];
+  return others.every((p) => typeof p.turn_order === "number") ? [...others].sort((a, b) => a.turn_order! - b.turn_order!) : others;
+}
+
 /**
  * The table: opponents in a ring across the top, your battlefield below,
  * (your hand is docked separately by GameView). Tap a seat to focus it.
@@ -1119,14 +1133,7 @@ export function Table({
     const art = mat.art && name ? artCrop(images({ name }, p.name)) : undefined;
     return { style: matVars(mat, art), className: art ? "has-art" : "" };
   };
-  // The ring in turn order, clockwise from you: the seat that plays next on
-  // the left, the one that plays before you on the right (`turn_order` from
-  // the engine, pin/2026-09-18p; an older record's board is already in that
-  // order, or alphabetical, and keeps its array order).
-  const opponents = useMemo(() => {
-    const others = board?.filter((p) => !p.is_you) ?? [];
-    return others.every((p) => typeof p.turn_order === "number") ? [...others].sort((a, b) => a.turn_order! - b.turn_order!) : others;
-  }, [board]);
+  const opponents = useMemo(() => ringOrder(board), [board]);
   const taken = useMemo(() => commanderDamageTaken(board ?? []), [board]);
   // Which closed zone is expanded, by seat name (the board is replaced on
   // every update, so hold the name and re-look-up rather than the player).

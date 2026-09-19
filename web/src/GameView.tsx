@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { setGameVisibility, skipSeat, useGameSocket } from "./api";
-import { type Focus, HandDock, Table } from "./Board";
+import { type Focus, HandDock, ringOrder, Table } from "./Board";
+import { CardMenu } from "./game/CardMenu";
 import { CardPeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
 import { ChatIcon, ChatPanel } from "./Chat";
@@ -201,13 +202,16 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       manaSelection: manaSelected,
       blocks: [...blocks],
       pendingBlocker,
-      panelOptions: onBoard ? [] : (pending?.options ?? []),
+      // 1-9 answer the button panel, or — while a card's tap-menu is open —
+      // the menu, which is the only control on the board just then.
+      panelOptions: d.cardMenu ? d.cardMenuOptions : onBoard ? [] : (pending?.options ?? []),
+      menuOpen: d.cardMenu !== null,
       undoAvailable,
-      ring: (board ?? []).filter((p) => !p.is_you).map((p) => p.name),
+      ring: ringOrder(board).map((p) => p.name),
       you: youName ?? null,
       focus: focus?.player ?? null,
     }),
-    [pending, kind, selected, manaSelected, blocks, pendingBlocker, onBoard, undoAvailable, board, youName, focus],
+    [pending, kind, selected, manaSelected, blocks, pendingBlocker, onBoard, undoAvailable, board, youName, focus, d.cardMenu, d.cardMenuOptions],
   );
   const runKey = useCallback(
     (a: ShortcutAction) => {
@@ -539,6 +543,20 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         )}
       </aside>
 
+      {/* A card that offers several things to do: the menu hangs off it
+          (docs/board-ui.md "Several activations on one card"). */}
+      {d.cardMenu && !sheet && (
+        <CardMenu
+          card={d.cardMenu}
+          name={byId.get(d.cardMenu)?.name}
+          options={d.cardMenuOptions}
+          onPick={(id) => {
+            d.closeCardMenu();
+            answer(id);
+          }}
+          onClose={d.closeCardMenu}
+        />
+      )}
       {peek && !sheet && (
         <CardPeek peek={peek} info={cards.get(peek.card.name)} lookups={lookups} board={board} tokenArt={peek.card.token ? tokenArtFor(peek.card) : undefined} onGone={closePeek} />
       )}
