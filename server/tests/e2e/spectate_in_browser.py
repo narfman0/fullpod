@@ -20,7 +20,8 @@ signed-out page opens the share link. Asserts:
 
 Screenshots at each step land in the directory. Prints
 SPECTATE-IN-BROWSER OK / FAILED. Not collected by pytest (a browser, the
-engine, ~60 s); `todo/playwright-in-ci-seat-engine.md` is the CI question.
+engine, ~60 s) and still by hand: `browser-checks.yml` runs only the Skip
+check (docs/deploy-fly.md §12).
 """
 
 from __future__ import annotations

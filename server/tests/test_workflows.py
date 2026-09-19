@@ -31,7 +31,8 @@ def _load(path: Path) -> dict:
 
 
 def _runs(job: dict) -> list[str]:
-    return [step["run"] for step in job["steps"] if "run" in step]
+    """A job that `uses:` a reusable workflow has no steps of its own."""
+    return [step["run"] for step in job.get("steps", []) if "run" in step]
 
 
 def _make_targets() -> set[str]:
@@ -78,14 +79,29 @@ def test_browser_checks_only_name_things_that_exist():
 
 
 def test_browser_checks_name_every_card_data_artifact():
-    """Both checks spawn a server with a FULLPOD_HOME of their own, so a
+    """The browser check spawns a server with a FULLPOD_HOME of its own, so a
     card-data path left to the home would be a card index rebuilt from a bulk
     that isn't there. The image's ENV block names the same set."""
     env = _load(BROWSER)["jobs"]["browser"]["env"]
-    for var in ("FULLPOD_CARDS_BULK", "FULLPOD_FLAVOR_NAMES", "FULLPOD_CARD_DB", "FULLPOD_XMAGE_CARDS"):
+    for var in (
+        "FULLPOD_CARDS_BULK",
+        "FULLPOD_FLAVOR_NAMES",
+        "FULLPOD_TOKEN_ART",
+        "FULLPOD_CARD_DB",
+        "FULLPOD_XMAGE_CARDS",
+    ):
         assert env[var].startswith("${{ github.workspace }}/")
-    # A runner has no SSH key and never pushes (docs/engine-fork.md).
-    assert env["FULLPOD_ENGINE_REMOTE"].startswith("https://")
+
+
+def test_every_job_that_builds_the_engine_clones_it_over_https():
+    """A runner has no SSH key, and setup-engine.sh defaults to the SSH remote
+    a dev box pushes back from (docs/engine-fork.md "Building")."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in _load(path)["jobs"].items():
+            if not any("make engine" in run or "setup-engine" in run for run in _runs(job)):
+                continue
+            remote = job.get("env", {}).get("FULLPOD_ENGINE_REMOTE", "")
+            assert remote.startswith("https://"), f"{path.name}:{name}"
 
 
 @pytest.mark.skipif(any(shutil.which(t) is None for t in ("git", "bash", "javac")), reason="needs git, bash and a JDK")
