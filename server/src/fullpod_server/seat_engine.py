@@ -146,6 +146,11 @@ class SeatEngine:
         # asks; docs/app-health.md "Orphans"). None = it has not answered.
         self.games_on_engine: int | None = None
         self.pinged_at: float | None = None
+        # Games the engine holds that the app has let go of: the two counts
+        # read together and the difference confirmed over two ticks
+        # (`note_orphans`). None = there is nothing to compare.
+        self.orphans: int | None = None
+        self._orphans_seen: int | None = None
         self._ops: SeatClient | None = None
 
     @property
@@ -174,6 +179,7 @@ class SeatEngine:
             "pool": None,
             "pin": engine_pin(),
             "games": self.games_on_engine,
+            "orphans": self.orphans,
         }
 
     async def start(self) -> None:
@@ -250,6 +256,20 @@ class SeatEngine:
             # the log every 5 s: drop it and let the next tick reconnect.
             await self._drop_ops()
         return self.games_on_engine
+
+    def note_orphans(self, games_known: int) -> None:
+        """Pair what `ping` just answered with what the app holds at that same
+        moment, and keep only a difference that was already there a tick ago.
+
+        Both halves matter. A game leaves the registry before `shutdown()`
+        reaches `end_game`, so counts read seconds apart show a ghost orphan
+        after every Leave, abort or pause; and a tick is long enough for that
+        shutdown to finish, so a difference still standing on the next tick is
+        a game nobody is coming back for (docs/app-health.md "Orphans").
+        """
+        seen = None if self.games_on_engine is None else max(0, self.games_on_engine - games_known)
+        self.orphans = None if seen is None else min(seen, self._orphans_seen or 0)
+        self._orphans_seen = seen
 
     async def _drop_ops(self) -> None:
         self.games_on_engine = None
