@@ -117,7 +117,11 @@ async def admin_grant_credit(user_id: str, body: CreditGrant, ident: Owner, svc:
         raise HTTPException(404, "unknown user")
     if not body.usd:
         raise HTTPException(400, "usd must not be zero")
-    reason = body.reason if body.reason in ("grant", "purchase", "refund", "adjust") else "grant"
+    reason = body.reason or "grant"
+    if reason not in ("grant", "purchase", "refund", "adjust"):
+        # An append-only ledger cannot correct a row later, so a reason we do
+        # not recognise is a refusal, never a quiet rewrite to "grant".
+        raise HTTPException(400, "reason must be one of grant, purchase, refund, adjust")
     await asyncio.to_thread(
         credits().grant, user_id, body.usd, reason=reason, ref=body.note or None, by=ident.email or ident.user_id
     )
