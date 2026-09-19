@@ -85,7 +85,9 @@ pills (`app-health.md`), this is release notes for whoever is playing.
   seen"), so the off-by-one doesn't matter in practice.
 - Nothing enforces that a promotion actually ran `changelog draft` first;
   a promotion with no new entry just means the pip doesn't fire.
-- The gathering step (closed report-queue items, notable commits since
-  the last promotion) is manual today. `todo/report-queue-cli-and-skill.md`
-  landing gives it a `reports list --state closed` source instead of
-  "whatever the owner names."
+- The gathering step — which commits and which fixed reports are worth a
+  line — is judgment, not code. The `promote` skill
+  (`.agents/skills/promote`, `deploy-fly.md` §7) says where to look:
+  `git log origin/deploy/dev..origin/main` and `client.py reports list`
+  for the reports this batch fixes. Nothing checks that the lines handed
+  to `draft` are the right ones.
