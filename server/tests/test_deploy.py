@@ -72,7 +72,15 @@ def _deploy(repo: Path, *args: str) -> list[str]:
         "GIT_CONFIG_GLOBAL": str(repo.parent / "gitconfig"),
         "GIT_CONFIG_SYSTEM": "/dev/null",
     }
-    subprocess.run([str(repo / "deploy.sh"), *args], check=True, env=env, capture_output=True)
+    # No stdin: an unexpected prompt (a dirty tree, a preflight that grows one)
+    # fails the run then and there instead of hanging the suite on `read`.
+    subprocess.run(
+        [str(repo / "deploy.sh"), *args],
+        check=True,
+        env=env,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+    )
     return recorded.read_text().splitlines()
 
 
