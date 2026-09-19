@@ -19,7 +19,7 @@ from fullpod_server.services import Services
 router = APIRouter(prefix="/api")
 
 
-def own_deck(svc: Services, deck_id: str, ident: Identity) -> S.Deck:
+def own_deck(svc: Services, deck_id: str, ident: Identity) -> Deck:
     deck = svc.decks.get(deck_id)
     if deck is None or (deck.user_id or OWNER_ID) != ident.user_id:
         raise HTTPException(404, "deck not found")
@@ -107,8 +107,9 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
     name?}` clones a bundled precon and `{ai_deck_id, name?}` a generated deck
     into your decks; otherwise a structured `{name, commanders, mainboard,
     deck_id?}` from the builder."""
-    if body.deck_id:
-        own_deck(svc, body.deck_id, ident)  # can't overwrite someone else's
+    # The stored deck, when this save targets one: you can't overwrite someone
+    # else's, and what these shapes don't carry is kept below.
+    before = own_deck(svc, body.deck_id, ident) if body.deck_id else None
     if body.paste is not None:
         # A paste that is just a Moxfield deck link is fetched instead of
         # parsed, and the deck keeps the link so Sync can re-read it.
@@ -143,6 +144,13 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
             mainboard=[DeckCard.from_dict(c.model_dump()) for c in body.mainboard],
             deck_id=body.deck_id or Deck(name="x").deck_id,
         )
+    if before is not None:
+        # A save replaces the whole document, and none of the four shapes carries
+        # the Moxfield link or the token-art overrides — so editing a linked deck
+        # in the builder would quietly unlink it. Keep both unless this save
+        # brought its own (a paste that is a Moxfield link sets `source`).
+        deck.source = deck.source or before.source
+        deck.token_art = deck.token_art or before.token_art
     deck.user_id = ident.user_id
     svc.decks.save(deck)
     return {**deck.to_dict(), "validation": validate(deck, svc.cards)}

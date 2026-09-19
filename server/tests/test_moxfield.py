@@ -311,3 +311,62 @@ def test_sync_is_rate_limited_per_account(client, monkeypatch):
         "deck_id"
     ]
     assert client.post(f"/api/decks/{deck_id}/moxfield/sync").status_code == 429  # the import was the first
+
+
+def test_editing_a_linked_deck_in_the_builder_keeps_the_link(client, monkeypatch):
+    """The import opens the builder, and Play from there saves the structured
+    deck back over the same id. That save must not unlink the deck (nor drop
+    its token art): the next visit still offers Sync, not "Link Moxfield"."""
+    monkeypatch.setattr(
+        moxfield, "fetch_deck", fake_fetch(moxfield_json([("Island", 30, "neo", "300"), ("Sol Ring", 1, "cmm", "391")]))
+    )
+    deck = client.post("/api/decks", json={"paste": "https://moxfield.com/decks/y-k2M1abFEmeATCYD04W1A"}).json()
+    client.post(
+        f"/api/decks/{deck['deck_id']}/token-art",
+        json={"signature": "1/1 c Spirit", "choice": {"set": "NEO", "collector_number": "1", "image": "img/spirit"}},
+    )
+
+    body = client.post(
+        "/api/decks",
+        json={
+            "deck_id": deck["deck_id"],
+            "name": deck["name"],
+            "commanders": deck["commanders"],
+            "mainboard": [c for c in deck["mainboard"] if c["name"] != "Sol Ring"],
+        },
+    ).json()
+    assert body["source"] == {"moxfield": "y-k2M1abFEmeATCYD04W1A"}
+    assert "1/1 c Spirit" in body["token_art"]
+    stored = client.get(f"/api/decks/{deck['deck_id']}").json()
+    assert stored["source"] == {"moxfield": "y-k2M1abFEmeATCYD04W1A"} and stored["card_count"] == 31
+    # and unlinking still wins over what was stored
+    client.post(f"/api/decks/{deck['deck_id']}/moxfield", json={"url": ""})
+    resaved = client.post(
+        "/api/decks",
+        json={"deck_id": deck["deck_id"], "name": deck["name"], "commanders": [], "mainboard": deck["mainboard"]},
+    ).json()
+    assert resaved["source"] == {}
+
+
+async def test_fetch_deck_names_the_status_it_was_turned_away_with():
+    """401 and 403 read the same to a player, but the line shouldn't claim a
+    status Moxfield didn't answer with."""
+    with pytest.raises(moxfield.MoxfieldError, match=r"\(401\)"):
+        await moxfield.fetch_deck("abc", client=_client(lambda req: httpx.Response(401, text="nope")))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        [{"name": "not a deck"}],  # a list, not a deck document
+        {"name": "d", "visibility": "public", "boards": "mainboard"},
+        {"name": "d", "visibility": "public", "boards": {"mainboard": {"cards": {"c0": {"quantity": 1}}}}},
+    ],
+)
+async def test_a_200_that_isnt_a_deck_is_a_sentence_too(body):
+    """Their API is not ours and can change shape under us: a body we can't
+    read is the same failure as a 403 — a line to show, and the stored list
+    untouched. Never a traceback, never half a list."""
+    with pytest.raises(moxfield.MoxfieldError, match="wasn't a deck"):
+        data = await moxfield.fetch_deck("abc", client=_client(lambda req: httpx.Response(200, json=body)))
+        moxfield.deck_paste(data)

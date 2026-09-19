@@ -42,6 +42,11 @@ RATE_LIMIT = 20
 RATE_WINDOW = 60.0
 
 
+# A 200 whose body isn't the deck we know how to read: still a sentence, never
+# a traceback and never a half-read list.
+NOT_A_DECK = "Moxfield's answer wasn't a deck — the deck is unchanged."
+
+
 class MoxfieldError(Exception):
     """A sync that couldn't happen, with the line to show the player and the
     status to answer with. The caller keeps the old list."""
@@ -115,14 +120,18 @@ async def fetch_deck(deck_public_id: str, *, client: httpx.AsyncClient | None = 
         # The Cloudflare case: nothing we can do from here, and nothing to fix
         # in the deck either. Say so rather than showing an empty list.
         logger.warning("moxfield %s for %s", resp.status_code, deck_public_id)
-        raise MoxfieldError("Moxfield turned the request away (403) — the deck is unchanged; try again later.")
+        raise MoxfieldError(
+            f"Moxfield turned the request away ({resp.status_code}) — the deck is unchanged; try again later."
+        )
     if resp.status_code != 200:
         logger.warning("moxfield %s for %s", resp.status_code, deck_public_id)
         raise MoxfieldError(f"Moxfield answered {resp.status_code} — the deck is unchanged.")
     try:
         data = resp.json()
     except ValueError as exc:
-        raise MoxfieldError("Moxfield's answer wasn't a deck — the deck is unchanged.") from exc
+        raise MoxfieldError(NOT_A_DECK) from exc
+    if not isinstance(data, dict):
+        raise MoxfieldError(NOT_A_DECK)
     if (data.get("visibility") or "public") != "public":
         raise MoxfieldError("That Moxfield deck isn't public.", status=403)
     return data
@@ -131,15 +140,24 @@ async def fetch_deck(deck_public_id: str, *, client: httpx.AsyncClient | None = 
 # ---- the paste ----
 
 
-def _board_lines(board: dict) -> list[str]:
+def _board_lines(board: object) -> list[str]:
     """One `N Name (SET) NUM` line per entry, by name — the printing kept so a
-    chosen art survives the round trip (`decks.parse_decklist` reads it)."""
+    chosen art survives the round trip (`decks.parse_decklist` reads it). An
+    entry that isn't shaped like a card stops the whole read (`NOT_A_DECK`):
+    a deck we half understand is worse than one we didn't sync."""
+    cards = board.get("cards") if isinstance(board, dict) else None
+    entries = []
+    for entry in cards.values() if isinstance(cards, dict) else []:
+        card = entry.get("card") if isinstance(entry, dict) else None
+        name = card.get("name") if isinstance(card, dict) else None
+        if not isinstance(name, str) or not name:
+            raise MoxfieldError(NOT_A_DECK)
+        entries.append((name, entry, card))
     lines = []
-    for entry in sorted((board or {}).get("cards", {}).values(), key=lambda v: v["card"]["name"]):
-        card = entry["card"]
-        line = f"{entry.get('quantity', 1)} {card['name']}"
+    for name, entry, card in sorted(entries, key=lambda t: t[0]):
+        line = f"{entry.get('quantity', 1)} {name}"
         if card.get("set") and card.get("cn"):
-            line += f" ({card['set'].upper()}) {card['cn']}"
+            line += f" ({str(card['set']).upper()}) {card['cn']}"
         lines.append(line)
     return lines
 
@@ -147,12 +165,16 @@ def _board_lines(board: dict) -> list[str]:
 def deck_paste(data: dict) -> tuple[str, str]:
     """`(name, paste)` for one Moxfield deck: mainboard, blank line,
     commander(s) — the layout `decks.parse_decklist` already reads."""
-    boards = data.get("boards") or {}
+    boards = data.get("boards")
+    if not isinstance(boards, dict):
+        raise MoxfieldError(NOT_A_DECK)
     lines = _board_lines(boards.get("mainboard"))
     commanders = _board_lines(boards.get("commanders"))
     if commanders:
         lines += ["", *commanders]
-    return (data.get("name") or "Moxfield deck"), "\n".join(lines) + "\n"
+    name = data.get("name")
+    title = name if isinstance(name, str) and name else "Moxfield deck"
+    return title, "\n".join(lines) + "\n"
 
 
 # ---- what changed ----
