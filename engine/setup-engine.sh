@@ -15,8 +15,9 @@ ROOT="$(dirname "$HERE")"
 MAGE="$HERE/mage"
 # SSH, like the product repo: every engine change is pushed back from this
 # clone, and an HTTPS remote stalls on a credential prompt (owner decision,
-# 2026-09-18). CI and the image build read the fork over HTTPS with a token.
-UPSTREAM="git@github.com:narfman0/mage.git"
+# 2026-09-18). CI and the image build read the fork over HTTPS instead — they
+# have no SSH key and never push from there, so they set FULLPOD_ENGINE_REMOTE.
+UPSTREAM="${FULLPOD_ENGINE_REMOTE:-git@github.com:narfman0/mage.git}"
 PIN="$(cat "$HERE/mage.pin")"
 M2="${FULLPOD_SEAT_M2:-$HOME/.m2-fullpod-engine/repository}"
 export PATH="$ROOT/tools/maven/bin:$HOME/.local/bin:$PATH"
