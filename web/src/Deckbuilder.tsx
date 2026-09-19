@@ -86,6 +86,9 @@ export function Deckbuilder({
   // Printing picker: which deck line is open, and its printings.
   const [picking, setPicking] = useState<{ name: string; printings: Printing[] | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  // A load or a clone that came back an error (a deck deleted in another
+  // tab, the server down): the view says so instead of loading forever.
+  const [loadError, setLoadError] = useState("");
   // Narrow screens show one panel at a time (CSS ignores this on desktop).
   const [tab, setTab] = useState<"search" | "deck">("search");
   // Deck panel: card images (default) or the compact list; remembered per browser.
@@ -112,6 +115,8 @@ export function Deckbuilder({
 
   // Load what's open: your deck to edit, a precon or a generated deck to look at.
   useEffect(() => {
+    setLoadError("");
+    const failed = (e: unknown) => setLoadError(String(e));
     const show = async (d: { name: string; mainboard: DeckCard[]; commanders: DeckCard[] }) => {
       setName(d.name);
       setMain(d.mainboard);
@@ -128,25 +133,29 @@ export function Deckbuilder({
       return show(d);
     };
     if (source.kind === "deck") {
-      if (source.deck_id) void getDeck(source.deck_id).then(fromDeck);
+      if (source.deck_id) void getDeck(source.deck_id).then(fromDeck).catch(failed);
     } else if (source.kind === "precon") {
       // The precon parsed and validated like a deck (`GET /api/precons/{id}`).
-      void getPrecon(source.precon_id).then((p) => {
-        setNote(p.strategy);
-        return fromDeck(p);
-      });
+      void getPrecon(source.precon_id)
+        .then((p) => {
+          setNote(p.strategy);
+          return fromDeck(p);
+        })
+        .catch(failed);
     } else {
-      void getAIDeck(source.deck_id).then((r) => {
-        setNote(r.archetype);
-        setBracket(r.estimate ?? null);
-        // The commander is one of `cards` too (`deck_gen.entries_to_deck`);
-        // the panel wants it in the command zone, not twice.
-        return show({
-          name: r.name,
-          mainboard: r.cards.filter((c) => c.name !== r.commander),
-          commanders: [{ name: r.commander, count: 1 }],
-        });
-      });
+      void getAIDeck(source.deck_id)
+        .then((r) => {
+          setNote(r.archetype);
+          setBracket(r.estimate ?? null);
+          // The commander is one of `cards` too (`deck_gen.entries_to_deck`);
+          // the panel wants it in the command zone, not twice.
+          return show({
+            name: r.name,
+            mainboard: r.cards.filter((c) => c.name !== r.commander),
+            commanders: [{ name: r.commander, count: 1 }],
+          });
+        })
+        .catch(failed);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source.kind, source.kind === "precon" ? source.precon_id : source.deck_id]);
@@ -279,11 +288,14 @@ export function Deckbuilder({
   const clone = async () => {
     if (source.kind === "deck") return;
     setBusy(true);
+    setLoadError("");
     try {
       const saved = await saveDeck(
         source.kind === "precon" ? { precon_id: source.precon_id, name: `${name} (copy)` } : { ai_deck_id: source.deck_id, name: `${name} (copy)` },
       );
       onClone(saved.deck_id);
+    } catch (e) {
+      setLoadError(String(e));
     } finally {
       setBusy(false);
     }
@@ -315,6 +327,7 @@ export function Deckbuilder({
         {warnings.length > 0 && (
           <span className="deck-warnings" title={warnings.join("\n")}>⚠ {warnings.length === 1 ? warnings[0] : `${warnings.length} issues`}</span>
         )}
+        {loadError && <span className="db-error" title={loadError}>⚠ Couldn't load this deck — it may have been deleted.</span>}
         {readOnly ? (
           <>
             <button className="db-save" disabled={busy} title="Copy this list into your decks and edit it" onClick={clone}>
@@ -456,7 +469,8 @@ export function Deckbuilder({
             </div>
           ))}
           {total === 0 && !readOnly && <p className="muted">Search on the left and add cards to build your deck — or ✎ Edit as text and paste a list.</p>}
-          {total === 0 && readOnly && <p className="muted">Loading the list…</p>}
+          {total === 0 && readOnly && !loadError && <p className="muted">Loading the list…</p>}
+          {total === 0 && loadError && <p className="db-error">{loadError}</p>}
         </section>
       </div>
 
