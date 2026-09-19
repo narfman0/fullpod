@@ -142,6 +142,43 @@ def test_a_name_without_its_diacritics_resolves_to_the_index_spelling(index):
     assert index.get("Lorien Concealed") is None
 
 
+def test_the_marks_xmage_drops_fold_away_too(tmp_path):
+    """Scryfall prints a spaced ellipsis and a modifier-letter colon where the
+    engine writes "..." and nothing at all. Found by the coverage check
+    (`preprocess.py coverage`): without this the engine card list and the card
+    index disagree about three real cards, and a deck holding one is refused
+    as unimplemented."""
+    from fullpod_server.card_data import fold_name
+
+    cards = [
+        {
+            "oracle_id": "o-power",
+            "name": "With Great Power . . .",
+            "layout": "normal",
+            "type_line": "Enchantment",
+            "color_identity": ["W"],
+            "legalities": {"commander": "legal"},
+        },
+        {
+            "oracle_id": "o-rato",
+            "name": "Ratonhnhaké\ua789ton",
+            "layout": "normal",
+            "type_line": "Legendary Creature — Human Assassin",
+            "color_identity": ["G"],
+            "legalities": {"commander": "legal"},
+        },
+    ]
+    bulk = tmp_path / "bulk.jsonl"
+    bulk.write_text("\n".join(json.dumps(c) for c in cards) + "\n")
+    idx = CardIndex(db_path=tmp_path / "cards.sqlite3", bulk=bulk, flavor_names=tmp_path / "nope.json")
+    idx.build()
+    assert fold_name("With Great Power . . .") == "With Great Power..."
+    assert fold_name("Ratonhnhaké\ua789ton") == "Ratonhnhaketon"
+    # the engine's spelling, which is what a board event and the card list carry
+    assert idx.get("With Great Power...")["name"] == "With Great Power . . ."
+    assert idx.get("Ratonhnhaketon")["name"] == "Ratonhnhaké\ua789ton"
+
+
 def test_get_is_case_insensitive(index):
     card = index.get("sol ring")
     assert card["name"] == "Sol Ring"
