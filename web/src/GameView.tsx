@@ -3,6 +3,7 @@ import { setGameVisibility, skipSeat, useGameSocket } from "./api";
 import { type Focus, HandDock, Table } from "./Board";
 import { CardPeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
+import { ChatIcon, ChatPanel } from "./Chat";
 import { ActionBar, ButtonPanel, prettyContext } from "./game/DecisionPanel";
 import { useBoardMotion } from "./game/useBoardMotion";
 import { useCardReader } from "./game/useCardReader";
@@ -30,6 +31,8 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
       const why = e.data.rationale ? ` — ${String(e.data.rationale)}` : "";
       return `${label(e.seat)} → ${String(e.data.label ?? e.data.choice)}${why}`;
     }
+    case "chat.message":
+      return `${String(e.data.name ?? label(e.seat))}: ${String(e.data.text ?? "")}`;
     case "seat.out":
       return `${label(e.seat)} is out of the game`;
     case "undo.requested":
@@ -52,14 +55,14 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
  *  `useDecision` (the pending decision as board controls), `useBoardMotion`
  *  (animation), `DecisionPanel` (how a decision is answered). */
 export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void>; onConcede?: () => Promise<void> }) {
-  const { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
+  const { events, connection, gone, sendChat, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
   // Stops: smart = Arena-style (mains, blocks, EOT, non-empty stack); full = every window.
   // Preferences live in the settings store (one sheet for all of them);
   // full control is also sent to the server, which asks at every window.
-  const { fullControl, cardScale, handScale, boardScale, ringScale, logOpen, tap, showMats } = useSettings();
+  const { fullControl, cardScale, handScale, boardScale, ringScale, logOpen, chatOpen, tap, showMats } = useSettings();
   const motionOn = useMotionEnabled();
   const [showSettings, setShowSettings] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
@@ -227,7 +230,21 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
 
   const round = useMemo(() => roundAt(events), [events]);
   // The table's rules as recorded on game.created (docs/game-runtime.md "Table rules"); "" for the rulebook.
-  const rules = useMemo(() => rulesLabel(events.find((e) => e.type === "game.created")?.data.rules as Partial<TableRules> | undefined), [events]);
+  const tableRules = useMemo(() => events.find((e) => e.type === "game.created")?.data.rules as Partial<TableRules> | undefined, [events]);
+  const rules = useMemo(() => rulesLabel(tableRules), [tableRules]);
+  // Player chat (docs/game-runtime.md "Player chat"): on unless the host
+  // turned it off — a record from before the setting simply has no chat on
+  // its stream. The lines are events, so they are also in the log; the panel
+  // is where the conversation is read and written.
+  const chatOn = tableRules?.chat !== false;
+  const chatMessages = useMemo(() => events.filter((e) => e.type === "chat.message"), [events]);
+  const chatShown = chatOn && chatOpen;
+  const [chatSeen, setChatSeen] = useState(-1);
+  const lastChatSeq = chatMessages.length ? chatMessages[chatMessages.length - 1].seq : -1;
+  useEffect(() => {
+    if (chatShown) setChatSeen(lastChatSeq);
+  }, [chatShown, lastChatSeq]);
+  const unread = chatShown ? 0 : chatMessages.filter((m) => m.seq > chatSeen).length;
   const ctx = prettyContext(pending?.context, rawBoard?.find((p) => p.is_you)?.name).replace(
     /(\S.*?)'s turn/,
     (m, who) => `${labels.display[who] ?? who}'s turn`,
@@ -247,7 +264,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   return (
     <div
       ref={rootRef}
-      className={`game ${logOpen ? "" : "log-hidden"}`}
+      className={`game ${logOpen ? "" : "log-hidden"}${!logOpen && !chatShown ? " rail-hidden" : ""}`}
       data-motion={motionOn ? "on" : "off"}
       data-tap={tap}
       style={{ "--base-scale": cardScale, "--hand-scale": handScale, "--board-scale": boardScale, "--ring-scale": ringScale } as React.CSSProperties}
@@ -341,10 +358,22 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         >
           {connection === "open" ? "● live" : connection === "reconnecting" ? "↻ reconnecting…" : connection === "gone" ? "○ offline" : "connecting…"}
         </span>
-        {!logOpen && (
-          <button className="link log-open" title="Open the game log" aria-label="Open the game log" onClick={() => updateSettings({ logOpen: true })}>
-            <LogIcon />
-          </button>
+        {/* The rail's two icons keep the right end of the header, where a
+            phone's scrolling header always shows them. */}
+        {(!logOpen || (chatOn && !chatOpen)) && (
+          <span className="rail-open">
+            {!logOpen && (
+              <button className="link log-open" title="Open the game log" aria-label="Open the game log" onClick={() => updateSettings({ logOpen: true })}>
+                <LogIcon />
+              </button>
+            )}
+            {chatOn && !chatOpen && (
+              <button className="link chat-open" title="Open the table's chat" aria-label="Open the table's chat" onClick={() => updateSettings({ chatOpen: true })}>
+                <ChatIcon />
+                {unread > 0 && <span className="unread">{unread}</span>}
+              </button>
+            )}
+          </span>
         )}
       </header>
 
@@ -420,26 +449,39 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
 
       {!status && <HandDock you={board?.find((p) => p.is_you) ?? null} images={imageFor} marks={marks} handlers={handlers} lookups={lookups} />}
 
-      <section className="log">
-        <h2>
-          <span>Game log</span>
-          <button className="x log-close" title="Close the log" aria-label="Close the log" onClick={() => updateSettings({ logOpen: false })}>
-            ×
-          </button>
-        </h2>
-        <ol ref={logRef}>
-          {events.map((e) => {
-            const line = logLine(e, seatLabel);
-            if (!line) return null;
-            const control = e.type === "engine.message" && /\bgain(?:s|ed)? control\b/i.test(line);
-            return (
-              <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")}${control ? " ev-control" : ""}`}>
-                <LogText text={line} ctx={mentionCtx} names={logNames(e)} />
-              </li>
-            );
-          })}
-        </ol>
-      </section>
+      <aside className="rail">
+        <section className="log">
+          <h2>
+            <span>Game log</span>
+            <button className="x log-close" title="Close the log" aria-label="Close the log" onClick={() => updateSettings({ logOpen: false })}>
+              ×
+            </button>
+          </h2>
+          <ol ref={logRef}>
+            {events.map((e) => {
+              const line = logLine(e, seatLabel);
+              if (!line) return null;
+              const control = e.type === "engine.message" && /\bgain(?:s|ed)? control\b/i.test(line);
+              return (
+                <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")}${control ? " ev-control" : ""}`}>
+                  <LogText text={line} ctx={mentionCtx} names={logNames(e)} />
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+        {chatShown && (
+          <ChatPanel
+            messages={chatMessages}
+            seat={seat}
+            canSend={!spectator}
+            finished={finished}
+            onSend={sendChat}
+            onClose={() => updateSettings({ chatOpen: false })}
+            seatLabel={seatLabel}
+          />
+        )}
+      </aside>
 
       {peek && !sheet && (
         <CardPeek peek={peek} info={cards.get(peek.card.name)} lookups={lookups} board={board} tokenArt={peek.card.token ? tokenArtFor(peek.card) : undefined} onGone={closePeek} />

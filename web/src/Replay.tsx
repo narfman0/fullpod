@@ -435,6 +435,9 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
           if (e.type === "engine.message") line = String(e.data.text ?? "");
           if (e.type === "decision.requested") line = `${seatLabel(e.seat)} asked: ${String(e.data.message ?? "").replace(/^\[[^\]]*\]\s*/, "").slice(0, 90)}`;
           if (e.type === "decision.taken") line = `${seatLabel(e.seat)} → ${String(e.data.label ?? e.data.choice)}`;
+          // What the table said, where it was said (docs/game-runtime.md
+          // "Player chat"): a replay is a record, and the chat is part of it.
+          if (e.type === "chat.message") line = `${String(e.data.name ?? seatLabel(e.seat))}: ${String(e.data.text ?? "")}`;
           if (e.type === "game.finished") line = String(e.data.result ?? "Game over");
           return line ? (
             <li key={e.seq} className={`ev ev-${e.type.replace(/\./g, "-")} ${e.seq > (at?.seq ?? 0) ? "ev-after" : ""}`}>

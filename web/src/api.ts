@@ -525,7 +525,15 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "take_back" }));
   }, []);
 
-  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS };
+  /** Say something to the table (docs/game-runtime.md "Player chat"): the
+   *  server appends it to the stream, so it comes back as a `chat.message`
+   *  event like everything else. Seated humans only; the server is the rule. */
+  const sendChat = useCallback((text: string) => {
+    const s = socketRef.current;
+    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "chat", text }));
+  }, []);
+
+  return { events, connection, gone, sendChat, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS };
 }
 
 // ---- tables (pods) ----

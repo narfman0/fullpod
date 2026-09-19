@@ -29,6 +29,8 @@ export interface Settings {
   showMats: boolean;
   /** The game log is open (beside the table; under it on a phone). */
   logOpen: boolean;
+  /** The table's chat is open (under the log; a drawer on a phone). */
+  chatOpen: boolean;
   /** Where the stack panel was dragged to (viewport px, its top-left), or
    *  null for its home spot at the top-right of the table. */
   stackPos: { x: number; y: number } | null;
@@ -51,8 +53,10 @@ function defaults(): Settings {
     tap: "90",
     fullControl: false,
     showMats: true,
-    // The log starts open where there is room for it beside the table.
+    // The log and the chat start open where there is room for them beside
+    // the table; on a phone both are drawers you pull up.
     logOpen: wide,
+    chatOpen: wide,
     stackPos: null,
   };
 }
@@ -69,6 +73,7 @@ function load(): Settings {
       // `showLog` (until 2026-09-17) only ever mattered on a phone, where the
       // log started closed; the desktop always showed it. Keep that.
       if (typeof s.logOpen !== "boolean") s.logOpen = base.logOpen;
+      if (typeof s.chatOpen !== "boolean") s.chatOpen = base.chatOpen;
       if (typeof s.showMats !== "boolean") s.showMats = true;
       if (!["system", "on", "off"].includes(s.motion)) s.motion = "system";
       if (!TAP_SETTINGS.includes(s.tap)) s.tap = base.tap;

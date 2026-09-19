@@ -152,7 +152,8 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
 - `{"type": "stops", "full_control": bool, "applied": bool}` — reply to
   a stops message.
 - `{"type": "error", "message"}` — a rejected client message (decision
-  already answered / not yours, undo with nothing pending, unknown type).
+  already answered / not yours, undo with nothing pending, a chat message
+  from a spectator or at a table with chat off, unknown type).
 - `{"type": "pong"}`.
 
 **Client → server**:
@@ -172,6 +173,10 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
   `can_take_back`); the same marker mechanism, the window is asked again.
 - `{"type": "stops", "full_control": bool}` — ask at every priority
   window (true) or only at the smart stops.
+- `{"type": "chat", "text"}` — say something to the table
+  (`game-runtime.md` "Player chat"): appended as a `chat.message` event.
+  Seated humans only, while the table's `chat` rule is on and the game is
+  not over; trimmed, 1–500 characters, at most 5 per seat per 10 s.
 - `{"type": "ping"}`.
 
 Reconnect with `?since=<last seq + 1>`: the subscription is registered
@@ -189,6 +194,7 @@ under the append lock, so nothing falls between the backlog and live.
 | `board.state` | `board: [{name, life, hand_size, library_size, is_you, is_active, hand?, battlefield?, graveyard?, commanders?, …}]`, `game_seq` | the human seat it is for |
 | `decision.requested` | `request_id`, `message`, `options: [{id, label, detail?, ref?: {card?, player?, kind, can_block?}}]`, `kind: priority\|attackers\|blockers\|target\|mana\|confirm\|amount\|pile\|choice`, `multi?`, `context?`, `required?`, `can_cancel?`, `combat_phase?`, `note?`, `incoming_attackers?`, `already_attacking?`, `stack?`, `holding?` (a "Pass until…" hold still armed behind this question, `board-ui.md` "Hold Pass") | the seat asked |
 | `decision.taken` | `request_id`, `choice`, `label` — no `request_id` for a pass the driver made under a "Pass until…" hold (label `Pass — holding for …`, `board-ui.md` "Hold Pass") | the seat (AI seats use `engine-<seq>` ids) |
+| `chat.message` | `text`, `name` (the seat's label when it spoke) — a person talking to the table (`game-runtime.md` "Player chat"); readable by everyone who may read the game, writable only by a seated human | the sender's seat |
 | `error` | `message`, `stuck?` | sometimes |
 | `game.finished` | `result`, `winner?`, `life_totals?`, `aborted?`, `source?` | |
 

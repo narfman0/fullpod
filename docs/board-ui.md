@@ -749,6 +749,21 @@ as the card scale) and closed on a phone, where the log is a drawer
 under the board; the old `showLog` key is dropped on load. The settings
 row, the phone-only "Show log" header button and the `L` key are gone.
 
+**The table's chat** (2026-09-19, `Chat.tsx`; the feature is
+`game-runtime.md` "Player chat"): the log's sibling, not the log. Both
+sit in one rail beside the table (`.rail`, the grid column the log used
+to own on its own; with both closed the column goes), the log above and
+the chat below it, each with its own × and its own icon at the right end
+of the header. Chat lines land in the game log too — they are events —
+but the conversation is read and written in one place: the messages,
+mine marked, and a composer under them that Enter sends. The composer
+shows for a seated human only, with a one-line note that the chat is
+part of the game's record and anyone who can watch can read it; a
+spectator sees the panel without it, and a game whose rules turned chat
+off has no panel at all. Open/closed is `chatOpen` in `settings.ts`
+beside `logOpen` — open where there is room beside the table, a drawer
+on a phone, where the header's icon carries the unread count.
+
 **Rounds** (2026-09-17, owner: "instead of Tn ... remove that label
 entirely, and put rounds up top"): the action bar's context line used to
 start with the engine's turn number ("T7 · Precombat main · your turn"),

@@ -2,11 +2,16 @@
 
 /* ---------- Game ---------- */
 .game { display: grid; grid-template: "header header" auto "table log" 1fr "action log" auto "hand log" auto / minmax(0, 1fr) 360px; height: 100vh; height: 100dvh; overflow: hidden; }
-/* The log closes from its × and opens from the icon at the header's right end
-   (same spot on a phone and a desktop); closed, its column goes too. */
-.game.log-hidden { grid-template: "header" auto "table" 1fr "action" auto "hand" auto / minmax(0, 1fr); }
+/* The log and the chat share one rail beside the table; each closes from its
+   × and opens from an icon at the header's right end (same spot on a phone and
+   a desktop). With both closed the rail's column goes too. */
+.game.rail-hidden { grid-template: "header" auto "table" 1fr "action" auto "hand" auto / minmax(0, 1fr); }
+.game.rail-hidden .rail { display: none; }
 .game.log-hidden .log { display: none; }
-.log-open { display: inline-flex; align-items: center; padding: 2px 6px; color: var(--muted); position: sticky; right: 0; background: var(--bg); }  /* stays in view when a phone's header scrolls */
+/* The log's and the chat's open icons ride together at the right end of the
+   header and stay in view when a phone's header scrolls. */
+.rail-open { position: sticky; right: 0; display: inline-flex; align-items: center; gap: 4px; background: var(--bg); }
+.log-open { display: inline-flex; align-items: center; padding: 2px 6px; color: var(--muted); }
 .log-open:hover { color: var(--accent-ink); }
 .round { font-size: 0.78rem; color: var(--accent-ink); border: 1px solid var(--line); border-radius: 99px; padding: 1px 9px; white-space: nowrap; align-self: center; }
 /* Grid children default to min-width:auto; a scrollable hand row must not widen the page. */
@@ -146,13 +151,33 @@
 .decision-options { display: flex; flex-wrap: wrap; gap: 8px; max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin: -2px; }
 .finished { color: var(--accent-ink); display: flex; gap: 10px; align-items: center; }
 
-.log { grid-area: log; border-left: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; }
+.rail { grid-area: log; border-left: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+.log { flex: 1 1 60%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .log h2 { display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); padding: 6px 8px 0 14px; margin: 0; }
 .log-close { min-height: 0; padding: 0 8px; font-size: 1.1rem; line-height: 1.3; }
 .log ol { flex: 1; overflow-y: auto; list-style: none; padding: 8px 14px; margin: 0; display: flex; flex-direction: column; gap: 3px; }
 .log li { font-size: 0.84rem; padding: 2px 4px; border-radius: 4px; }
 .ev-decision-taken { color: var(--muted); }
 .ev-error { color: var(--bad); }
+.ev-chat-message { color: var(--accent-ink); }
+
+/* The table's chat (docs/game-runtime.md "Player chat"): the log's sibling in
+   the rail, with the composer under it for whoever is seated. */
+.chat { flex: 1 1 40%; min-height: 120px; border-top: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; }
+.chat h2 { display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); padding: 6px 8px 0 14px; margin: 0; }
+.chat-close { min-height: 0; padding: 0 8px; font-size: 1.1rem; line-height: 1.3; }
+.chat ol { flex: 1; overflow-y: auto; list-style: none; padding: 8px 14px; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.chat li { font-size: 0.86rem; padding: 2px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+.chat li.mine { background: rgba(210, 178, 94, 0.12); }
+.chat .who { color: var(--muted); }
+.chat li.mine .who { color: var(--accent-ink); }
+.chat-compose { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.chat-compose input { flex: 1 1 8ch; min-width: 0; padding: 5px 8px; }
+.chat-note { flex: 1 1 100%; font-size: 0.72rem; margin: 0; }
+/* The unread count on the header's chat icon while the panel is closed. */
+.chat-open { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; color: var(--muted); }
+.chat-open:hover { color: var(--accent-ink); }
+.chat-open .unread { font-size: 0.72rem; color: var(--accent-ink); }
 /* Phone chrome: a narrow screen, or a short one (a landscape phone). */
 @media (max-width: 760px), (max-height: 520px) {
   /* Game: log collapses to a drawer under the board. */
@@ -163,7 +188,9 @@
   .game header .conn { flex: none; }
   .keys-hint { display: none; }
   .table { padding: 12px; gap: 10px; }
-  .log { border-left: none; border-top: 1px solid var(--line); max-height: 32vh; max-height: 32dvh; }
+  .rail { border-left: none; border-top: 1px solid var(--line); max-height: 40vh; max-height: 40dvh; }
+  .log { max-height: 32vh; max-height: 32dvh; }
+  .chat { max-height: 32vh; max-height: 32dvh; }
   .card-normal { width: 80px; height: 112px; }
   .card-small { width: 58px; height: 81px; }
   .decision { padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); margin: auto -12px -12px; border-radius: 10px 10px 0 0; }

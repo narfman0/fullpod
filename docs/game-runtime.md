@@ -27,17 +27,19 @@ a generated deck you pilot yourself, from a deck view's Play (2026-09-19).
 
 ## Table rules (2026-09-17)
 
-Two rules a table sets, the same control (`TableRules.tsx`) in the
+Three rules a table sets, the same control (`TableRules.tsx`) in the
 wizard's Opponents step next to "who can watch" and on the pod table
 (the host sets them while the table is open, `POST
 /api/tables/{code}/rules`; guests see the choice read-only). They travel
 `GameCreate.rules` / the table record → `registry.create(rules=)` →
-`XMageGame.rules` → the seat host's `create_game` (`free_mulligans`,
-`starting_player`) → `GameHost.Config` (engine `pin/2026-09-17q`), and
-are recorded on `game.created.rules`, so every viewer and the replay
-know; the game header shows what differs from the rulebook ("1 free
-mulligan · roll-off"). `models.TableRules` validates; unknown values fall
-back to the engine's own.
+`Game.rules` and `XMageGame.rules` → the seat host's `create_game`
+(`free_mulligans`, `starting_player`) → `GameHost.Config` (engine
+`pin/2026-09-17q`), and are recorded on `game.created.rules`, so every
+viewer and the replay know; the game header shows what differs from the
+rulebook ("1 free mulligan · roll-off · no chat"). `models.TableRules`
+validates; unknown values fall back to the engine's own. `chat` is the
+one rule the engine never sees ("Player chat" below): the server reads it
+off `Game.rules` when a message arrives.
 
 - **Mulligans** — London, as XMage's `GAME_DEFAULT` always was (draw
   seven, bottom one per mulligan taken), with the table's free count:
@@ -60,6 +62,10 @@ back to the engine's own.
   `GameOptions.StartingPlayer` in the engine, decided in `GameImpl.init`
   after the game's generator is bound, so a seeded game rolls the same
   dice on replay.
+- **Chat** — the table's text channel, on by default ("Player chat"
+  below). Only the pod table offers the toggle: a solo game against AI
+  has nobody to turn it off for, so the wizard leaves it on and shows no
+  control.
 
 `POST /api/games {seat, opponents[], player_name, visibility}` (`models.GameCreate`;
 the flat pre-wizard aliases were dropped 2026-09-17, nothing sent them). The driver seats
@@ -67,6 +73,49 @@ the flat pre-wizard aliases were dropped 2026-09-17, nothing sent them). The dri
 parallel) and pilots; seat ids are `AI-1..3`; every seat is in the
 engine's `create_game` call; `game.created.format` says "Commander (N
 players)". Multi-human tables are in `multiplayer-pods.md`.
+
+## Player chat (2026-09-19)
+
+Owner: "the lobby should make this configurable (so it can be disabled)
+but enabled by default. spectators should see the chat but not be able to
+participate." The people at a table talk to each other over the game
+websocket; the engine's own `[System]` lines are a different thing
+entirely (`engine.message`, "The engine's own messages reach the board").
+
+- **It is an event, not a side channel.** `{"type": "chat", "text"}` on
+  the game socket appends `chat.message {text, name}` with the sender's
+  seat under the same append lock as everything else, so `?since=`
+  resume, `GET /api/games/{id}/events`, the game log, the replay and a
+  share link carry it with no further code. Nothing edits or deletes a
+  message: the stream is append-only and the record is the record.
+- **Who may send** (`routes/game_socket.py`, each refusal the socket's
+  `{"type": "error"}`): a seated human, and nobody else. A spectator
+  reads and never writes; a seat that is out of the game (`seat.out`)
+  still talks — it is still at the table; a table whose host set
+  `chat: false` refuses even a seated human, so a hand-rolled client
+  cannot get around the choice; a finished game refuses everyone, because
+  a finished game is a record, not a room. AI and CPU seats never send
+  one (model policy: no spend on flavour).
+- **Limits**, table manners rather than configuration, so they are
+  constants in the socket module: a message is trimmed, 1 to
+  `CHAT_MAX_CHARS` (500) characters, and a seat may send `CHAT_BURST` (5)
+  in `CHAT_WINDOW_S` (10 s). The window is per seat rather than per
+  socket (`Game.chat_allowed`), so a second tab is not a second voice.
+- **Who may read** is exactly who may read the game (`may_see`): chat is
+  public to the room by definition — no hand-stripping applies — so a
+  private game's chat reaches the people who can read the game and nobody
+  else, and a watcher whose access the host revoked loses it with their
+  socket (`multiplayer-pods.md` "Visibility").
+- **Checked in real browsers**: `server/tests/e2e/chat_in_browser.py`
+  (needs the built engine and `web/dist`) plays a two-seat table and opens
+  three Playwright pages — host, friend, spectator-by-code: the host's
+  line lands in every panel and in the game log, and the spectator has no
+  composer.
+- **The panel** (`Chat.tsx`, in the rail beside the game log;
+  `board-ui.md` "The table's chat") shows the conversation with a
+  composer for a seated human, and the same conversation without one for
+  a spectator. A game whose rules say `chat: false` shows no panel at
+  all. The lines are also in the game log, because they are events.
 
 ## Always-hot engine
 

@@ -127,7 +127,7 @@ export function PodTable({
       {table.status === "open" && (
         <>
           <h2 className="decks-title">Rules{!table.you_are_host && <span className="muted"> · the host's choice</span>}</h2>
-          <TableRulesPicker rules={table.rules} disabled={busy !== null} onChange={table.you_are_host ? (r) => act("rules", () => tables.setRules(code, r)) : undefined} />
+          <TableRulesPicker rules={table.rules} chat disabled={busy !== null} onChange={table.you_are_host ? (r) => act("rules", () => tables.setRules(code, r)) : undefined} />
         </>
       )}
 

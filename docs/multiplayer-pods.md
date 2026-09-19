@@ -203,7 +203,9 @@ or four humans, never a second human on `fullpod-dev`. What landed:
   `may_see` admits them, and the game websocket already gives a
   seat-less viewer the hand-stripped view. The table page does this for
   anyone who opens the link late instead of bouncing them — on a public
-  table; a private one refuses ("Visibility" below).
+  table; a private one refuses ("Visibility" below). A spectator reads the
+  table's chat and never writes to it (`game-runtime.md` "Player chat");
+  going private takes the chat away with the socket, like everything else.
 - **Invite by email.** The host's table page has an invite field → `POST
   /api/tables/{code}/invite {email}` adds the address to the allowlist and
   sends a magic link carrying `next: "#t/CODE"`, so the friend lands on
