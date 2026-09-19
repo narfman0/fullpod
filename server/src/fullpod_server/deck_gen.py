@@ -37,6 +37,7 @@ registry grows into a library of opponents per bracket.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import random
 import re
@@ -623,6 +624,19 @@ def _refuse_overwrite(directory: Path, slug: str | None, force: bool) -> Path | 
     return path
 
 
+def _beside(directory: Path, slug: str) -> Path:
+    """Somewhere free to put a draft whose name is already taken. A draft is
+    paid for — Opus once, and the plan cache doesn't hold it — so it is never
+    thrown away to say the file exists; it lands next to the committed deck as
+    `<slug>.candidate.json` for the author to diff. The stem is not a slug, so
+    the registry never serves it (`golden_decks.GoldenDeckStore`)."""
+    for n in itertools.count(1):
+        path = directory / (f"{slug}.candidate.json" if n == 1 else f"{slug}.candidate-{n}.json")
+        if not path.exists():
+            return path
+    raise AssertionError("unreachable")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python -m fullpod_server.deck_gen",
@@ -667,10 +681,19 @@ def main(argv: list[str] | None = None) -> int:
         provenance=args.provenance,
     )
     slug = args.slug or slug
-    path = _refuse_overwrite(args.dir, slug, args.force)
+    committed = args.dir / f"{slug}.json"
+    path = committed
+    if committed.exists() and not args.force:
+        # Adopting a list again costs nothing (the source file is still there),
+        # so `--from` onto a committed deck is still the refusal. A draft is not
+        # free and Opus tends to reuse a deck's name, so it is written beside it.
+        _refuse_overwrite(args.dir, slug if args.source else None, args.force)
+        path = _beside(args.dir, slug)
     args.dir.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {path}")
+    if path != committed:
+        print(f"  {committed.name} is committed; this draft is beside it — diff the two, then move it over.")
     for why in golden_problems(record, index, engine):
         print(f"  needs work: {why}")
     print("  review the gameplan and the notes, then commit it; `goldens record` gives it a golden game.")

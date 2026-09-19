@@ -215,7 +215,7 @@ Data:
 
 Security (needed before any public URL):
 - Auth from the soft-launch task; without it a public URL lets anyone spend
-  the API budget. Rate-limit `POST /api/ai-decks` and `POST /api/games`.
+  the API budget. Rate-limit `POST /api/games`.
 - Bind XMage to loopback; no other ports in `fly.toml` `[[services]]`.
 - Websockets go through `[http_service]` as normal (Fly proxies WS);
   concurrency `type = "connections"`, `hard_limit` ≈ 100.

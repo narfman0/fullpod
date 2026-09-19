@@ -385,21 +385,29 @@ class GameRegistry:
                 stale.rename(stale.with_name(f"{stale.stem}.{n}.jsonl"))
         hold_seq, total = _record_span(record)
         human_deck = _dck_for(game_dir, (joined.get("You") or {}).get("deck"))
+        # The plan each AI seat is playing is on the stream (`ai.gameplan`, the
+        # whole text), so it comes back with the seat: a golden deck's reviewed
+        # plan is never regenerated behind the game's back (docs/golden-decks.md
+        # — the repo is the source of truth, and nothing is generated for one),
+        # and no seat's plan silently changes halfway through a game.
+        plans = {e.seat: e.data for e in events if e.type == "ai.gameplan"}
         ai_decks = []
         for seat in created.get("players") or []:
             if not seat.startswith("AI-"):
                 continue
             j = joined.get(seat) or {}
             dck = _dck_for(game_dir, j.get("deck"), prefix=f"ai{seat[3:]}-")
-            ai_decks.append(
-                {
-                    "name": j.get("deck") or seat,
-                    "strategy": j.get("strategy", ""),
-                    "ai_deck_id": j.get("ai_deck_id"),
-                    "cards": dck.read_text().splitlines() if dck else [],
-                    "cpu": bool(j.get("cpu")),
-                }
-            )
+            spec = {
+                "name": j.get("deck") or seat,
+                "strategy": j.get("strategy", ""),
+                "ai_deck_id": j.get("ai_deck_id"),
+                "cards": dck.read_text().splitlines() if dck else [],
+                "cpu": bool(j.get("cpu")),
+            }
+            if plan := (plans.get(seat) or {}).get("plan"):
+                spec["gameplan"] = plan
+                spec["gameplan_hash"] = (plans.get(seat) or {}).get("hash", "")
+            ai_decks.append(spec)
         owner = created.get("owner")
         seat_people = created.get("seat_people") or {}
         seat_labels = created.get("seat_labels") or {}
@@ -436,7 +444,14 @@ class GameRegistry:
         )
         if self.driver_factory is not None:
             driver = self.driver_factory(
-                stream, router, owner=owner, game_dir=game_dir, host_person=host_person, guests=guests, **resume_kw
+                stream,
+                router,
+                owner=owner,
+                game_dir=game_dir,
+                host_person=host_person,
+                guests=guests,
+                ai_decks=ai_decks,
+                **resume_kw,
             )  # type: ignore[operator]
         else:
             cls, engine_kw = self._driver_class()

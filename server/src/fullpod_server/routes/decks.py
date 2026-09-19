@@ -12,10 +12,9 @@ from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.brackets import estimate_bracket
 from fullpod_server.card_data import CardIndex
-from fullpod_server.deck_gen import generate_ai_deck
 from fullpod_server.decks import Deck, DeckCard, canonicalize, parse_decklist, validate
-from fullpod_server.deps import Ident, Owner, Svc, check_budget, require_llm
-from fullpod_server.models import AIDeckCreate, DeckParse, DeckSave, MoxfieldLink, StrengthenRequest, TokenArtSet
+from fullpod_server.deps import Ident, Svc, check_budget, require_llm
+from fullpod_server.models import DeckParse, DeckSave, MoxfieldLink, StrengthenRequest, TokenArtSet
 from fullpod_server.services import Services
 from fullpod_server.strengthen import (
     Busy,
@@ -258,32 +257,11 @@ async def get_ai_deck(deck_id: str, svc: Svc) -> S.AIDeckRecord:
     return record
 
 
-@router.post("/ai-decks")
-async def create_ai_deck(ident: Owner, svc: Svc, body: AIDeckCreate | None = None) -> S.AIDeckRecord:
-    """Draft one deck at the requested bracket, on the box, for the owner only.
-    Deck generation is not a player-facing feature (owner decision,
-    2026-09-16): the way a deck reaches a game is the golden registry, and the
-    way one gets there is `python -m fullpod_server.deck_gen` on a machine
-    where its output can be reviewed and committed. This route is what is
-    left — the same draft against the box's own card index, for the owner
-    working locally, never a route a player's click can reach."""
-    body = body or AIDeckCreate()
-    if body.bracket not in range(1, 6):
-        raise HTTPException(400, "bracket must be 1-5")
-    commander = body.commander or None
-    if commander and svc.cards.get(commander) is None:
-        raise HTTPException(404, f"unknown commander: {commander}")
-    require_llm(ident)
-    check_budget(svc, ident)
-    try:
-        record = await asyncio.to_thread(
-            generate_ai_deck, svc.cards, body.bracket, commander=commander, store=svc.ai_decks
-        )
-    except AssertionError as exc:
-        raise HTTPException(422, f"generation failed: {exc}") from exc
-    record["created_by"] = ident.user_id
-    svc.ai_decks.save(record)
-    return record
+# There is no route that drafts a deck. Deck generation is not a player-facing
+# feature (owner decision, 2026-09-16) and owner-only gating would not make a
+# draft reviewed: the only way into the served pool is a golden deck committed
+# to the repo, written by `python -m fullpod_server.deck_gen` on a machine where
+# its output is read first (docs/golden-decks.md).
 
 
 @router.delete("/ai-decks/{deck_id}")

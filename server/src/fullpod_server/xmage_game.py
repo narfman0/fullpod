@@ -474,9 +474,11 @@ class XMageGame:
         deck = seat.deck
         try:
             if deck.get("gameplan"):
-                # A golden deck carries the plan a person reviewed against its
-                # exact list (docs/golden-decks.md): the repo is the source of
-                # truth, so nothing is generated or cached for it here.
+                # The plan came with the seat: a golden deck's, reviewed by a
+                # person against its exact list (docs/golden-decks.md — the repo
+                # is the source of truth), or, on a resume, the one this seat was
+                # already playing, read back off the stream. Nothing is generated
+                # or cached either way.
                 plan = {"plan": deck["gameplan"], "hash": deck.get("gameplan_hash", ""), "cached": True}
             else:
                 entries = entries_from_dck(deck["cards"])

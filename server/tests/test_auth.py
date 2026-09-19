@@ -280,10 +280,9 @@ def test_free_plan_gets_xmage_ai_only(client, monkeypatch):
     _login(client, "friend@example.com")
     me = client.get("/api/me").json()
     assert me["plan"] == "free" and me["llm_allowed"] is False
-    # LLM seats and generation are refused for the free plan; CPU games work.
+    # LLM seats are refused for the free plan; CPU games work.
     r = client.post("/api/games", json={"opponents": [{"cpu": False}]})
     assert r.status_code == 403 and "paid plan" in r.json()["detail"]
-    assert client.post("/api/ai-decks", json={"bracket": 2}).status_code == 403
     t = client.post("/api/tables", json={"name": "F"}).json()
     assert client.post(f"/api/tables/{t['code']}/ai", json={"cpu": False}).status_code == 403
     assert (
