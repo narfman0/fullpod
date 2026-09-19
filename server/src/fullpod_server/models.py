@@ -194,12 +194,20 @@ class DeckCardIn(Body):
     image_small: str | None = None
 
 
+class MoxfieldLink(Body):
+    """`POST /api/decks/{id}/moxfield`: the Moxfield deck this list is
+    maintained on, as its URL or bare public id. An empty `url` unlinks."""
+
+    url: str = ""
+
+
 class DeckSave(Body):
     """`POST /api/decks`, four shapes: `paste` imports a list (with `name`;
     `deck_id` re-imports in place), `precon_id` clones a bundled precon and
     `ai_deck_id` a generated one into your decks (with `name`), otherwise the
     structured deck from the builder (`name`, `commanders`, `mainboard`;
-    `deck_id` to update)."""
+    `deck_id` to update). A `paste` that is just a Moxfield deck URL is
+    fetched from Moxfield and the deck keeps the link (`docs/decks.md`)."""
 
     deck_id: str | None = None
     name: str | None = None

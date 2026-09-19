@@ -85,6 +85,9 @@ class Deck:
     # rather than riding on DeckCard (`docs/decks.md "Token art"`). Wins over the
     # player's own standing default (`auth.UserStore.set_token_art`).
     token_art: dict[str, dict] = field(default_factory=dict)
+    # Where this list is maintained, when it isn't here: `{"moxfield":
+    # public_id}`, the link a sync re-reads (`docs/decks.md "Moxfield sync"`).
+    source: dict[str, str] = field(default_factory=dict)
 
     @property
     def commander_names(self) -> list[str]:
@@ -102,6 +105,7 @@ class Deck:
             "card_count": self.card_count(),
             "user_id": self.user_id,
             "token_art": self.token_art,
+            "source": self.source,
         }
 
     @staticmethod
@@ -113,6 +117,7 @@ class Deck:
             mainboard=[DeckCard.from_dict(c) for c in data.get("mainboard", [])],
             user_id=data.get("user_id"),
             token_art=dict(data.get("token_art") or {}),
+            source=dict(data.get("source") or {}),
         )
 
 
@@ -371,6 +376,8 @@ class DeckStore:
                 # Names only, whichever shape the record has (bare names
                 # until commanders carried a printing).
                 "commanders": [c if isinstance(c, str) else c["name"] for c in data.get("commanders", [])],
+                # The Moxfield link, so a lobby row can show it and offer Sync.
+                "source": dict(data.get("source") or {}),
             }
             if index is not None:
                 stamp = float(data.get("updated") or 0)
