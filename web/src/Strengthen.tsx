@@ -112,7 +112,9 @@ export function StrengthenSheet({
               {report.goal && <p className="muted">You asked for: {report.goal}</p>}
               {report.swaps.length > 0 && (
                 <>
-                  <h3>Swaps · bracket {report.target_bracket}</h3>
+                  {/* The bracket the swaps were filtered at — the one that was asked
+                      for, not the model's own reading of the deck. */}
+                  <h3>Swaps · bracket {report.bracket}</h3>
                   <ol className="review-turns strengthen-swaps">
                     {report.swaps.map((s, i) => (
                       <li key={i}>

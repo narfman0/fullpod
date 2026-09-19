@@ -22,6 +22,13 @@ function withArtFrom(d: DeckCard, prev: DeckCard | undefined): DeckCard {
   return { ...d, set_code: prev.set_code, collector_number: prev.collector_number, image: prev.image, image_small: prev.image_small };
 }
 
+/** The list itself — counts and names, printings and deck name aside. Two lists
+ * with the same signature are the same deck to the server, which keys the
+ * strengthen report by exactly this (docs/deck-strengthen.md). */
+function listSignature(mainboard: DeckCard[], commanders: DeckCard[]): string {
+  return [...mainboard, ...commanders].map((c) => `${c.count} ${c.name}`).sort().join("|");
+}
+
 const PIP: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -83,6 +90,9 @@ export function Deckbuilder({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Card[]>([]);
   const [savedId, setSavedId] = useState<string | null>(source.kind === "deck" ? source.deck_id : null);
+  // The list as it was last loaded or saved. Strengthen reads the *stored*
+  // deck, so its report is about this, not about unsaved edits.
+  const [savedList, setSavedList] = useState<string | null>(null);
   const [bracket, setBracket] = useState<BracketEstimate | null>(null);
   // What the deck is for, in its own words: a precon's strategy line, a
   // generated deck's archetype. Shown under the name in the view.
@@ -134,6 +144,7 @@ export function Deckbuilder({
     };
     const fromDeck = (d: Deck) => {
       setSavedId(d.deck_id);
+      setSavedList(listSignature(d.mainboard, d.commanders));
       setBracket(d.validation?.bracket ?? null);
       setWarnings(d.validation?.warnings ?? []);
       setUnsupported(new Set(d.validation?.unsupported ?? []));
@@ -289,6 +300,8 @@ export function Deckbuilder({
     return counts;
   }, [main, cardInfo]);
 
+  // Edited since the last save: the stored list is no longer the open one.
+  const unsaved = savedList !== null && savedList !== listSignature(main, commanders);
   const [warnings, setWarnings] = useState<string[]>([]);
   // Cards the game engine can't load yet (validation); badged on tiles/lines.
   const [unsupported, setUnsupported] = useState<Set<string>>(new Set());
@@ -299,6 +312,7 @@ export function Deckbuilder({
     try {
       const saved = await saveDeck({ deck_id: savedId ?? undefined, name, mainboard: main, commanders });
       setSavedId(saved.deck_id);
+      setSavedList(listSignature(main, commanders));
       setBracket(saved.validation?.bracket ?? null);
       setWarnings(saved.validation?.warnings ?? []);
       setUnsupported(new Set(saved.validation?.unsupported ?? []));
@@ -369,8 +383,14 @@ export function Deckbuilder({
           <>
             <button
               className="db-strengthen"
-              disabled={busy || !savedId}
-              title={savedId ? "An AI read of this list: a few swaps you apply yourself" : "Save the deck first"}
+              disabled={busy || !savedId || unsaved}
+              title={
+                !savedId
+                  ? "Save the deck first"
+                  : unsaved
+                    ? "Save your changes first — the read is of the deck as it is stored"
+                    : "An AI read of this list: a few swaps you apply yourself"
+              }
               onClick={() => setStrengthening(true)}
             >
               ✦ Strengthen

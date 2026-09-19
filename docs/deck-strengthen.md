@@ -33,7 +33,9 @@ One forced tool call (`strengthen_deck`), so the shape is fixed:
 - **assessment** — three to five sentences to the owner: what the deck is
   trying to do, what it does well, where it is weakest.
 - **swaps** — at most `MAX_SWAPS` (10), best first. A report that rewrites
-  half the deck is the generator wearing a hat.
+  half the deck is the generator wearing a hat. The sheet labels them with the
+  bracket they were filtered at (the one asked for), never the model's own
+  `target_bracket`.
 - **keep** — cards carrying the deck, filtered to names the deck actually
   has.
 - **warnings** — the model's own notes, plus one line per suggestion the
@@ -59,7 +61,7 @@ mainboard card of this deck; `in` must pass all of:
 |---|---|
 | resolves to a real card | the card index (`card_data.CardIndex.get`, folded and case-insensitive) |
 | legal in Commander | the index's `commander_legal` |
-| inside the commander's colour identity | the commander's `color_identity` |
+| inside the commander's colour identity | the commander's `color_identity` — an **empty** identity is colourless, not "no identity": under Kozilek every coloured card is out, the same card `decks.validate` would flag. The check is skipped only when no commander resolves in the index, because then there is nothing to judge by |
 | not already in the deck | the deck's own list, commanders included |
 | implemented in the engine | `xmage_cards.is_implemented` — a deck with an unimplemented card won't load |
 | at or under the target bracket | `brackets.allowed_in_bracket` — no game changer below 3, no mass land denial or extra-turn chain below 4 |
@@ -122,8 +124,11 @@ charged to you.
 - **Decks tab**: a `Strengthen` action on each of your deck cards (LLM
   features on). It opens the deck in the builder with the sheet up — Apply
   edits the open deck, so that is where the report belongs.
-- **Deckbuilder**: `✦ Strengthen` in the header of your own deck (a deck
-  that has been saved once — the report is keyed by the stored list).
+- **Deckbuilder**: `✦ Strengthen` in the header of your own deck, off until
+  the open list *is* the stored one — the report is keyed by the stored list,
+  so a never-saved deck ("Save the deck first") and a deck with unsaved edits
+  ("Save your changes first") both wait for Save. Applying a swap is itself an
+  edit, so the button goes quiet behind the open sheet; the sheet stays.
 - **The sheet** (`StrengthenSheet`): the cached report, or an offer that says
   what it is, takes the goal, and quotes the price from `estimates_usd`; then
   "Reading the deck… about a minute". Each swap is a row — the card out, the
@@ -138,12 +143,15 @@ charged to you.
 `tests/test_strengthen.py`: eight proposed swaps, one survives, and each
 drop names its reason (wrong colours, above the bracket, invented card,
 already in the deck, `out` not in the deck, not in the engine); a game
-changer is fine once the target bracket allows it; swaps are capped; the
+changer is fine once the target bracket allows it; a colourless commander
+still rules out a coloured card; swaps are capped; the
 pass calls the `draft` tier with the tool, leaves the deck untouched, caches,
 and a second call is free while another goal, another bracket or one changed
 card is another report; a cached gameplan reaches the prompt; one pass per
 deck at a time; and over HTTP the 404 for someone else's deck, the plan gate
-before any call, the estimator's bracket by default, the cache, the ledger
+and the budget gate before any call (a pro account with no balance is a 402
+quoting the $0.30, and the model is never asked), the estimator's bracket by
+default, the cache, the ledger
 row, a bad bracket, and a deck edit invalidating the report; and `latest_for` returning the
 newest report about the list as it stands and nothing once a card changes.
 
