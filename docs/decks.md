@@ -160,11 +160,11 @@ file, because `WillOfThePlaneswalkersEffect` is a stub until planes are
 refactored; the four Doctor Who and five SOC decks on shelved or
 unfinished cards; Exit from Exile, Turtle Power!, Blame Game, Revenant
 Recon, Tricky Terrain; and the Marvel decks, 11–18 cards each). Pin
-`096ba16` (2026-09-19) unlocked the four decks whose commander was the
+`6273b0a` (2026-09-19) unlocked the four decks whose commander was the
 only gap — Family Matters, Death Toll, Miracle Worker and Dance of the
 Elements (`engine-fork.md` "What could go upstream").
 The gate is proven against the engine itself (last run 2026-09-19, pin
-`096ba16`): every committed `.dck` through `DckDeckImporter` on a built
+`6273b0a`): every committed `.dck` through `DckDeckImporter` on a built
 fork, 100 cards and no "can't find card" — which is how the ten
 shelved/unfinished decks were found, and the derivation fixed
 ("Engine-supported cards").

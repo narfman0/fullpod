@@ -2,7 +2,7 @@
 
 `make precons` (`docs/decks.md` "Precons") holds back 23 published Commander
 precons because the engine lacks a card; the leverage is uneven. As of pin
-`096ba16` (2026-09-19), by what one card or one set unlocks:
+`6273b0a` (2026-09-19), by what one card or one set unlocks:
 
 - **The five MOC decks** (Call for Backup, Cavalry Charge, Divine
   Convocation, Growing Threat, Tinker Time) are one card each, and the five
@@ -35,9 +35,3 @@ on `fullpod` while its PR is open. Each card lands with the engine's usual
 card test. After a pin bump: `make precons CHECK=--check`, then `make
 precons`, then a strategy line for each new file (the sync prints which),
 then the engine importer pass the docs describe.
-
-Done (pin `096ba16`, 2026-09-19): Ichor Elixir, and the four commanders
-that were each the only gap in their deck — Zinnia, Valley's Voice; Winter,
-Cynical Opportunist; Aminatou, Veil Piercer; Ashling, the Limitless. Ichor
-Elixir turned out not to unlock the MOC decks on its own: each of those
-five also wants its own Path card, above.

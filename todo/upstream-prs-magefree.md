@@ -23,4 +23,4 @@ XMage's PR form; a merged one comes off `fullpod` at the next refresh.
 - `upstream/aminatou-veil-piercer` — [DSC] Implement Aminatou, Veil Piercer
   (+ a `game.applyEffects()` on drawing a card, so an ability granted to
   cards in hand survives the draw; the one an upstream reviewer will
-  question).
+  question). Two commits, the second trimming the first: squash on opening.
