@@ -33,6 +33,8 @@ export type MatChoice = S["MatChoice"];
 export type MatPrefs = S["MatPrefs"];
 export type AdminUser = S["AdminUser"];
 export type ServerVersion = S["ServerVersion"];
+/** How much of what the engine implements the card index resolves (`preprocess.py coverage`). */
+export type CardCoverage = S["CardCoverage"];
 export type ServerStatus = S["ServerStatus"];
 /** One promotion, player-facing (`docs/changelog.md`). */
 export type ChangelogEntry = S["ChangelogEntry"];

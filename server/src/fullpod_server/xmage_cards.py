@@ -27,6 +27,16 @@ _UNFINISHED = re.compile(r"List<String>\s+unfinished\s*=\s*Arrays\.asList\((.*?)
 _UNFINISHED_APPLIED = re.compile(r"cards\.removeIf\([^;]*unfinished\.contains")
 # Cache format marker: bump when the derivation changes so stale caches rebuild.
 _HEADER = "# fullpod xmage-cards v4 (comments and per-set unfinished lists skipped)"
+# The set's own type, out of its `super(..., SetType.X)` constructor call.
+_SET_TYPE = re.compile(r"SetType\.([A-Z_]+)")
+# Set types whose cards Scryfall's `default_cards` bulk doesn't carry the way
+# the card index keeps it, so a name from one of them resolving nowhere is
+# expected rather than a gap (`preprocess.py coverage`): XMage's own unofficial
+# sets (the fan-made Star Wars set, the Arena tutorial cards — Scryfall has
+# never heard of them) and Arena-only sets (Alchemy rebalances, the new-player
+# decks — Scryfall has them, the index drops `games` without paper or mtgo;
+# `card_data._keep_printing`).
+OFF_SCRYFALL_SET_TYPES = frozenset({"CUSTOM_SET", "MAGIC_ARENA"})
 
 
 def _sets_dir() -> Path:
@@ -47,6 +57,30 @@ def hidden_cards() -> frozenset[str]:
         return frozenset()
     m = re.search(r"MUTATE_CARD_NAMES\s*=\s*new HashSet<>\(Arrays\.asList\((.*?)\)\);", text, re.DOTALL)
     return frozenset(re.findall(r'"([^"]+)"', m.group(1))) if m else frozenset()
+
+
+def _live(java: str) -> str:
+    """The file without its comments — a commented-out `SetCardInfo` line is a
+    card someone started and shelved, and a mention of `SetType.SUPPLEMENTAL`
+    in a comment is not the set's type (Unfinity has both)."""
+    return "\n".join(line for line in _BLOCK_COMMENT.sub("", java).splitlines() if not _LINE_COMMENT.match(line))
+
+
+def off_scryfall_cards() -> frozenset[str] | None:
+    """Folded names the engine implements *only* in sets Scryfall's bulk
+    doesn't carry the same way (`OFF_SCRYFALL_SET_TYPES`), or None when the
+    engine sources aren't present. A name a real set also implements is not in
+    here: it must resolve like any other."""
+    sets_dir = _sets_dir()
+    if not sets_dir.is_dir():
+        return None
+    off: set[str] = set()
+    on: set[str] = set()
+    for path in sets_dir.glob("*.java"):
+        java = path.read_text(errors="replace")
+        m = _SET_TYPE.search(_live(java))
+        (off if m and m.group(1) in OFF_SCRYFALL_SET_TYPES else on).update(set_cards(java))
+    return frozenset(fold_name(n) for n in off - on)
 
 
 def _read_cache(cache: Path, *, require_header: bool = False) -> frozenset[str] | None:
@@ -89,7 +123,7 @@ def set_cards(java: str) -> set[str]:
     `//cards.add(new SetCardInfo("Psychic Paper", ...` — and 250 of those
     used to count as implemented), minus the set's `unfinished` list when the
     file applies one. A name another set implements stays in through that set."""
-    live = "\n".join(line for line in _BLOCK_COMMENT.sub("", java).splitlines() if not _LINE_COMMENT.match(line))
+    live = _live(java)
     names = {n.replace('\\"', '"') for n in _SET_CARD.findall(live)}
     if (m := _UNFINISHED.search(live)) and _UNFINISHED_APPLIED.search(live):
         names -= {n.replace('\\"', '"') for n in re.findall(r'"((?:[^"\\]|\\.)+)"', m.group(1))}

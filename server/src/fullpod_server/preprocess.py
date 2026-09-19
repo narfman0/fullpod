@@ -4,6 +4,7 @@
     python -m fullpod_server.preprocess bulk --force       # a fresh default_cards
     python -m fullpod_server.preprocess engine-cards --force
     python -m fullpod_server.preprocess card-index --bulk /tmp/default-cards.jsonl
+    python -m fullpod_server.preprocess coverage --strict     # just the check
 
 One upstream, Scryfall's `default_cards` bulk (`bulk`: two CDN requests, the
 only Scryfall API calls anywhere in the product — `scryfall.py`), and four
@@ -20,6 +21,11 @@ from `xmage_cards.py` and silently dropped six real cards (`Henzie "Toolbox"
 Torre` among them) because the grep couldn't handle Java's escaped quotes —
 a deployed box then refused legal decks. Call the function, don't re-derive.
 
+A run with no arguments ends in the one check that spans two artifacts:
+`coverage` proves every card the engine implements resolves in the card index,
+because the two are refreshed independently and nothing else would notice a
+new engine reaching past the card data snapshot.
+
 Each artifact writes `<stem>.meta.json` beside itself: where it came from, when,
 and how many rows. `/api/status.version.data` reports it, so "is this stale,
 and which snapshot produced it?" is answerable from outside.
@@ -34,11 +40,11 @@ import time
 from pathlib import Path
 
 from fullpod_server import scryfall
-from fullpod_server.card_data import CARDS_BULK, DB_PATH, FLAVOR_NAMES_JSON, SCHEMA_VERSION, CardIndex
+from fullpod_server.card_data import CARDS_BULK, DB_PATH, FLAVOR_NAMES_JSON, SCHEMA_VERSION, CardIndex, fold_name
 from fullpod_server.paths import mage_root
 from fullpod_server.token_art import TOKEN_ART_JSON, build_token_art, token_prints_from_bulk
 from fullpod_server.xmage_cards import CACHE as XMAGE_CARDS_CACHE
-from fullpod_server.xmage_cards import implemented_cards
+from fullpod_server.xmage_cards import implemented_cards, off_scryfall_cards
 
 
 def _iso(ts: float) -> str:
@@ -117,6 +123,8 @@ def provenance(seeded: dict[str, Path] | None = None) -> dict:
             out[key] = None
             continue
         out[key] = {k: doc.get(k) for k in ("source", "source_modified", "rows", "built_at")}
+        if doc.get("coverage"):  # only the engine card list has one (`coverage()`)
+            out[key]["coverage"] = doc["coverage"]
     return out
 
 
@@ -274,17 +282,118 @@ def token_art(output: Path = TOKEN_ART_JSON, *, bulk: Path = CARDS_BULK, force: 
     return 0
 
 
+# ---- coverage: the engine list and the card index describe the same world ----
+
+# The two meet only here. They are refreshed independently — the engine pin
+# moves with every engine change, the card data with the weekly oracle image —
+# and Scryfall is always ahead of XMage, so the failure that matters is the
+# other direction: an engine that implements a set the snapshot predates has
+# names that resolve nowhere, and import, validate and the board would each
+# find out separately, at runtime, in front of a player. Checked once, here,
+# where both artifacts exist: the image build fails and names the cards.
+COVERAGE_GENERATOR = "coverage v1"
+# How many missing names to print before summarising; a whole missing set is
+# hundreds of lines and the first few already say which set it is.
+COVERAGE_NAMES_SHOWN = 40
+
+
+def _listed_cards(cards: Path) -> list[str]:
+    """The names in the engine card list artifact, header and comments aside."""
+    return [n for n in cards.read_text().splitlines() if n and not n.startswith("#")]
+
+
+def coverage(
+    cards: Path = XMAGE_CARDS_CACHE,
+    *,
+    db: Path = DB_PATH,
+    flavor: Path = FLAVOR_NAMES_JSON,
+    strict: bool = False,
+) -> int:
+    """Every name the engine implements resolves in the card index, except the
+    ones from sets Scryfall's bulk doesn't carry the same way — XMage's own
+    unofficial sets and the Arena-only ones (`xmage_cards.off_scryfall_cards`).
+    The counts land in the engine list's manifest, so `/api/status.version.data`
+    and the Admin Health heading show the two artifacts moving together.
+    `strict` makes an unclassifiable run (no engine sources, so no way to tell
+    an unofficial set from a real gap) a failure: the image build passes it."""
+    if not cards.exists() or not db.exists():
+        print(f"coverage: nothing to check — need both {cards} and {db}", file=sys.stderr)
+        return 1
+    names = _listed_cards(cards)
+    index = CardIndex(db_path=db, flavor_names=flavor)
+    unresolved = [n for n in names if index.get(n) is None]
+    off = off_scryfall_cards()
+    if off is None:
+        print(
+            f"coverage: no engine sources at {mage_root()} — cannot tell XMage's own sets from a real gap",
+            file=sys.stderr,
+        )
+        if strict:
+            return 1
+        off = frozenset()
+    missing = [n for n in unresolved if fold_name(n) not in off]
+    resolved = len(names) - len(unresolved)
+    _stamp_coverage(cards, implemented=len(names), resolved=resolved, off_scryfall=len(unresolved) - len(missing))
+    print(
+        f"coverage: {resolved}/{len(names)} implemented cards resolve in the card index"
+        f" ({len(unresolved) - len(missing)} in XMage's own or Arena-only sets, {len(missing)} missing)"
+    )
+    if not missing:
+        return 0
+    print(
+        f"coverage: {len(missing)} cards the engine implements resolve nowhere in the card index — the engine pin is "
+        "ahead of the card data snapshot, or a name is spelled differently (docs/derived-data.md):",
+        file=sys.stderr,
+    )
+    for name in sorted(missing)[:COVERAGE_NAMES_SHOWN]:
+        print(f"  {name}", file=sys.stderr)
+    if len(missing) > COVERAGE_NAMES_SHOWN:
+        print(f"  … and {len(missing) - COVERAGE_NAMES_SHOWN} more", file=sys.stderr)
+    return 1
+
+
+def _stamp_coverage(cards: Path, *, implemented: int, resolved: int, off_scryfall: int) -> None:
+    """Into the engine card list's own manifest, beside its `rows`: the check
+    is about that list, and `provenance()` already reads the file."""
+    meta = cards.with_suffix(".meta.json")
+    try:
+        doc = json.loads(meta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {"artifact": cards.name}
+    doc["coverage"] = {
+        "implemented": implemented,
+        "resolved": resolved,
+        "off_scryfall": off_scryfall,
+        "checked_at": _iso(time.time()),
+        "generator": COVERAGE_GENERATOR,
+    }
+    meta.write_text(json.dumps(doc, indent=1) + "\n")
+
+
 ARTIFACTS = ("bulk", "flavor-names", "engine-cards", "card-index", "token-art")
+# Not an artifact: a check over two of them, run last so `make data` proves
+# what it just built.
+CHECKS = ("coverage",)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("artifacts", nargs="*", choices=[*ARTIFACTS, []], help=f"default: all ({', '.join(ARTIFACTS)})")
+    ap.add_argument(
+        "artifacts",
+        nargs="*",
+        choices=[*ARTIFACTS, *CHECKS, []],
+        help=f"default: all ({', '.join((*ARTIFACTS, *CHECKS))})",
+    )
     ap.add_argument("--force", action="store_true", help="rebuild even when the artifact looks current")
     ap.add_argument("--out", type=Path, help="write this artifact here instead of its default path")
     ap.add_argument("--bulk", type=Path, help="the default_cards JSONL to derive from (default: where `bulk` puts it)")
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="coverage: fail when the engine sources needed to classify XMage's own sets aren't there",
+    )
     args = ap.parse_args(argv)
-    wanted = args.artifacts or list(ARTIFACTS)
+    wanted = args.artifacts or [*ARTIFACTS, *CHECKS]
     if args.out and len(wanted) != 1:
         ap.error("--out applies to a single artifact")
     source = args.bulk or CARDS_BULK
@@ -301,6 +410,8 @@ def main(argv: list[str] | None = None) -> int:
             rc |= card_index(args.out or DB_PATH, bulk=source, force=args.force)
         elif name == "token-art":
             rc |= token_art(args.out or TOKEN_ART_JSON, bulk=source, force=args.force)
+        elif name == "coverage":
+            rc |= coverage(args.out or XMAGE_CARDS_CACHE, strict=args.strict)
     return rc
 
 

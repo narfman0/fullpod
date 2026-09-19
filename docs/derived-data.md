@@ -1,4 +1,5 @@
-# Derived data — design (as built, 2026-09-15; one upstream and a data image, 2026-09-18)
+# Derived data — design (as built, 2026-09-15; one upstream and a data image,
+2026-09-18; coverage proved at build time, 2026-09-19)
 
 Everything the product knows about cards is derived from something else. This
 records what is derived, by what, and the one rule that matters: **each
@@ -137,6 +138,46 @@ the newest plain Commander-precon printing where Scryfall picked a
 crossover. When someone dislikes a default, the rule is the place to tune —
 it is code, tested (`tests/test_card_data.py`), and the change shows up in
 the picker's order too.
+
+## Coverage: the engine list and the card index agree
+
+Two artifacts are derived from different upstreams on different clocks —
+`xmage-cards.txt` from the engine checkout at `engine/mage.pin`, which moves
+with every engine change, and `cards.sqlite3` from a bulk the oracle workflow
+republishes weekly. Scryfall is always ahead of XMage, so the direction that
+breaks is the other one: an engine that implements a set this snapshot
+predates ships names that resolve nowhere, and import, validate and the board
+each find that out separately, at runtime, in front of a player.
+
+`python -m fullpod_server.preprocess coverage` is the proof, run where the two
+meet: the last step of `make data`, and its own layer in the app image. Every
+name in the engine card list goes through `CardIndex.get` — the same lookup
+the product uses, so flavor names, face names and folded spellings all count —
+and anything that resolves nowhere fails the build, naming the cards.
+
+The allowlist is two of XMage's own set types, not a list of names
+(`xmage_cards.OFF_SCRYFALL_SET_TYPES`): `CUSTOM_SET`, the unofficial sets it
+ships (a fan-made Star Wars set, the Arena tutorial cards — Scryfall has never
+heard of them), and `MAGIC_ARENA`, the Alchemy rebalances and new-player decks
+(Scryfall has those; the index drops printings that are neither paper nor
+MTGO — `_keep_printing`). A name a real set also implements is never excused.
+At the 2026-09-18 pin and snapshot that is 387 of 32,059 names. Classifying
+them reads the engine's set files, which is why the image bind-mounts the
+engine stage again for this step and passes `--strict`: a run that cannot tell
+an unofficial set from a real gap would quietly stop being a gate.
+
+The first run found three cards, in real sets, that XMage implements and the
+index could not resolve: `With Great Power . . .`, `Set Phasers to . . .` and
+`Ratonhnhaké꞉ton` — Scryfall's spaced ellipsis and modifier-letter colon,
+which the engine writes as `...` and drops entirely. `fold_name` folds both
+now, the way it already folds diacritics; until it did, a deck holding one of
+those three was refused as a card the engine doesn't have.
+
+The counts ride on the engine card list's own manifest (`coverage`:
+implemented, resolved, off_scryfall, checked_at), so `/api/status.version.data`
+carries them and the Admin Health "Now" heading shows `cards 31,672/32,059`
+next to the commit, the engine pin and the card data's snapshot date — the pin
+and the snapshot moving together, on one line.
 
 ## Why one derivation per artifact is the rule
 
