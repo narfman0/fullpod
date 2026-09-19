@@ -13,6 +13,7 @@ from fastapi import Depends, HTTPException, Request, Response
 from starlette.websockets import WebSocket
 
 from fullpod_server.auth import SESSION_COOKIE, Identity, read_cookie, user_budgets
+from fullpod_server.credits import credits, estimate_usd
 from fullpod_server.features import llm_enabled
 from fullpod_server.flags import FlagStore
 from fullpod_server.oplog import log_event
@@ -113,8 +114,13 @@ def require_not_maintenance(svc: Services) -> None:
         raise HTTPException(503, "Full Pod is in maintenance mode — back soon")
 
 
-def check_budget(svc: Services, ident: Identity | None = None) -> None:
-    """Refuse LLM spend past the global or the account's budget (402)."""
+def check_budget(svc: Services, ident: Identity | None = None, kind: str = "game") -> None:
+    """Refuse LLM spend the box or the account cannot afford (402), before it
+    starts and never mid-game. In order: the box's own daily cap (our money,
+    always first), then this account's balance minus what its running work
+    already holds (docs/credits.md), then the per-user caps as the safety net
+    over the balance. `kind` is what is about to be paid for — a game, a
+    review — and prices the check."""
     require_not_maintenance(svc)
     if not llm_enabled():
         return  # nothing can spend
@@ -127,6 +133,7 @@ def check_budget(svc: Services, ident: Identity | None = None) -> None:
             "running games finish, new games and generation wait until tomorrow.",
         )
     if ident is not None and not ident.is_owner:
+        check_credit(svc, ident, kind)
         daily, monthly = user_budgets()
         mine = ledger().user_summary(ident.user_id)
         if daily is not None and mine["today_usd"] >= daily:
@@ -141,6 +148,25 @@ def check_budget(svc: Services, ident: Identity | None = None) -> None:
                 402,
                 f"Your monthly budget is used up (${mine['month_usd']:.2f} of ${monthly:.2f}); free XMage-AI games still work.",
             )
+
+
+def check_credit(svc: Services, ident: Identity, kind: str = "game") -> None:
+    """The balance gate (docs/credits.md): the standing grants are posted
+    first, then what is left after the reservations on this account's running
+    work must cover one more `kind`."""
+    user = svc.users.get(ident.user_id)
+    if user is not None:
+        credits().ensure_grants(user)
+    need = estimate_usd(kind)
+    have = credits().available_usd(ident.user_id)
+    if have >= need:
+        return
+    log_event(logger, "budget.refused", logging.WARNING, scope="credit", user=ident.user_id, kind=kind)
+    raise HTTPException(
+        402,
+        f"Not enough credit: this costs about ${need:.2f} and you have ${max(have, 0):.2f} left. "
+        "Ask the host to top you up; free XMage-AI games still work.",
+    )
 
 
 # ---- response helpers ----

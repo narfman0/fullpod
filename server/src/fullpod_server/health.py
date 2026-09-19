@@ -371,6 +371,9 @@ def digest_text(m: dict, usage: dict) -> str:
         f"Spend: today ${usage.get('today_usd', 0):.2f}, month ${usage.get('month_usd', 0):.2f}"
         + (f", budget ${usage['daily_budget_usd']:.2f}/day" if usage.get("daily_budget_usd") else "")
     )
+    # What we owe people, next to what we spent (docs/credits.md): credit
+    # granted and not yet used is a promise we have to be able to keep.
+    lines.append(f"Credit outstanding: ${usage.get('credit_liability_usd', 0):.2f}")
     if m["anomalies"]:
         lines.append("")
         lines.append("Games with anomalies:")

@@ -2,7 +2,9 @@
 drafts) is appended to ~/.fullpod/usage.jsonl with its USD estimate, so
 spend is visible and a daily budget can refuse new games/generation before
 the bill runs away. Per-user attribution uses the player display name until
-accounts exist.
+accounts exist. A row that lands with a real account is also the seam where
+that account is charged (`credits.py`, docs/credits.md): what a call cost us
+here, what we charged for it there.
 
 Prices: a call is priced by its provider when it reports a charge
 (`Completion.usd`: OpenRouter does); otherwise by the Anthropic first-party
@@ -21,6 +23,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from fullpod_server.credits import CreditLedger
+from fullpod_server.credits import credits as credit_ledger
 from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
 
@@ -66,9 +70,18 @@ def estimate_usd(
 
 
 class UsageLedger:
-    def __init__(self, store: DocumentStore | None = None, daily_budget_usd: float | None = DAILY_BUDGET_USD):
+    def __init__(
+        self,
+        store: DocumentStore | None = None,
+        daily_budget_usd: float | None = DAILY_BUDGET_USD,
+        credits: CreditLedger | None = None,
+    ):
         self.store = store or default_store()
         self.daily_budget_usd = daily_budget_usd
+        # What a call costs us is this ledger; what we charge the account it
+        # belongs to is the credits ledger (docs/credits.md). Recording is the
+        # seam between them: one usage row in, one `charge` row out.
+        self.credits = credits or CreditLedger(self.store)
         self._lock = threading.Lock()
 
     def import_legacy_file(self, path: Path = LEDGER_PATH) -> int:
@@ -118,6 +131,7 @@ class UsageLedger:
         }
         with self._lock:
             self.store.append(USAGE_LOG, row)
+        self.credits.charge_for_usage(row)
         return row
 
     def record_completion(self, kind: str, completion: Completion, **attrs) -> dict:
@@ -175,6 +189,9 @@ class UsageLedger:
             "by_kind": {k: round(v, 4) for k, v in sorted(by_kind.items())},
             "by_user": {k: round(v, 4) for k, v in sorted(by_user.items())},
             "by_provider": {k: round(v, 4) for k, v in sorted(by_provider.items())},
+            # What we owe people: the sum of the balances still in credit
+            # (docs/credits.md). Our liability, next to our spend.
+            "credit_liability_usd": self.credits.liability_usd(),
             "daily_budget_usd": self.daily_budget_usd,
             "over_budget": self.daily_budget_usd is not None and today >= self.daily_budget_usd,
             "budget_warning": self.daily_budget_usd is not None and today >= 0.8 * self.daily_budget_usd,
@@ -206,5 +223,5 @@ def ledger() -> UsageLedger:
     """Process-wide ledger (generators record into it without plumbing)."""
     global _LEDGER
     if _LEDGER is None:
-        _LEDGER = UsageLedger()
+        _LEDGER = UsageLedger(credits=credit_ledger())
     return _LEDGER

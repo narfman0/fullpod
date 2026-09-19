@@ -1,0 +1,263 @@
+"""Pay as you go (docs/credits.md): a per-account balance in USD that every
+LLM spend draws down, so what an account can cost us is bounded by what has
+been put into it.
+
+Two ledgers, kept apart. The usage ledger (`usage.py`) is what the calls cost
+*us*; this one is what we charged *whom* — append-only rows
+`{ts, user_id, delta_usd, reason, ref, by}` whose sum is the balance (cached
+on the user record, recomputable from the rows at any time). Charging happens
+at the seam: every usage row that lands with a real account posts a matching
+`charge` at cost (`FULLPOD_CREDIT_MARKUP`, 1.0 — a margin is a config change,
+not a feature).
+
+Games are open-ended, so spend is *reserved then settled*: a game reserves
+what a typical one costs when it starts (`ESTIMATE_USD`), its actual charges
+eat into that reservation as they land, and the rest is released when the
+game ends. A running game that exhausts a balance still plays to the end —
+never strand a game — and only an overrun past `OVERRUN_MULTIPLE` puts its
+pilots on autopilot.
+
+Grants are the allowance: a signup grant and a monthly grant for pro
+accounts, both posted lazily and keyed by their `ref` so they land exactly
+once (`ensure_grants`), plus whatever the owner grants by hand
+(`client.py credits grant`, the Admin page). A payment provider, when there
+is one, posts a `purchase` row with its payment id as the `ref` — that row is
+the whole integration surface.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from fullpod_server.auth import OWNER_ID, UserStore
+from fullpod_server.storage import DocumentStore, default_store
+
+CREDITS_LOG = "credits"
+REASONS = ("grant", "purchase", "charge", "refund", "adjust")
+
+
+def _f(var: str, default: str) -> float:
+    return float(os.environ.get(var, default).strip() or default)
+
+
+def markup() -> float:
+    """What we charge per dollar of API spend. 1.0 = at cost."""
+    return _f("FULLPOD_CREDIT_MARKUP", "1")
+
+
+def signup_credit_usd() -> float:
+    """What a new account is granted on its first sign-in (0 = nothing)."""
+    return _f("FULLPOD_SIGNUP_CREDIT_USD", "0")
+
+
+def monthly_credit_usd() -> float:
+    """What a pro account is granted each calendar month — the allowance the
+    per-user monthly cap used to be."""
+    return _f("FULLPOD_MONTHLY_CREDIT_USD", "20")
+
+
+def overrun_multiple() -> float:
+    """How far past its reservation a game may run on an empty balance before
+    its pilots fall back to autopilot."""
+    return _f("FULLPOD_CREDIT_OVERRUN_MULTIPLE", "3")
+
+
+# What one LLM action is expected to cost, measured (docs/cost-and-usage.md):
+# reserved before an open-ended one starts, and quoted to the player before
+# they ask for it. `strengthen` is here for `todo/deck-strengthen.md`, which
+# has not landed — the number is the one that task's file names.
+ESTIMATE_USD = {"game": 0.06, "review": 0.10, "strengthen": 0.30}
+
+
+def estimate_usd(kind: str) -> float:
+    """What `kind` is expected to cost; an unnamed kind is priced as a game."""
+    return ESTIMATE_USD.get(kind, ESTIMATE_USD["game"])
+
+
+@dataclass
+class Reservation:
+    """One open-ended action's hold on a balance. Its charges land against it
+    as they happen, so what it still holds shrinks as the real cost arrives."""
+
+    ref: str
+    user_id: str
+    kind: str
+    estimate_usd: float
+    ts: float = field(default_factory=time.time)
+    charged_usd: float = 0.0
+
+    @property
+    def outstanding_usd(self) -> float:
+        return max(0.0, self.estimate_usd - self.charged_usd)
+
+    @property
+    def overrun(self) -> bool:
+        return self.charged_usd > self.estimate_usd * overrun_multiple()
+
+
+class CreditLedger:
+    def __init__(self, store: DocumentStore | None = None, users: UserStore | None = None):
+        self.store = store or default_store()
+        self.users = users or UserStore(self.store)
+        self._lock = threading.Lock()
+        self._reservations: dict[str, Reservation] = {}
+
+    # ---- the ledger ----
+
+    def post(self, user_id: str, delta_usd: float, reason: str, *, ref: str | None = None, by: str = "system") -> dict:
+        """Append one row and refresh the cached balance. Positive is money in
+        (grant, purchase, refund), negative is money out (charge)."""
+        assert reason in REASONS, f"reason must be one of {REASONS}"
+        row = {
+            "ts": time.time(),
+            "user_id": user_id,
+            "delta_usd": round(float(delta_usd), 6),
+            "reason": reason,
+            "ref": ref,
+            "by": by,
+        }
+        with self._lock:
+            self.store.append(CREDITS_LOG, row)
+            self.users.set_credits(user_id, self.recompute(user_id))
+        return row
+
+    def rows(self, user_id: str | None = None) -> list[dict]:
+        rows = self.store.rows(CREDITS_LOG)
+        return [r for r in rows if r.get("user_id") == user_id] if user_id else rows
+
+    def recompute(self, user_id: str) -> float:
+        """The balance from the rows themselves — the cache is a convenience."""
+        return round(sum(float(r.get("delta_usd") or 0) for r in self.rows(user_id)), 6)
+
+    def balance_usd(self, user_id: str) -> float:
+        user = self.users.get(user_id)
+        if user is None or "credits" not in user:
+            return self.recompute(user_id)
+        return float(user.get("credits") or 0.0)
+
+    def month_charged_usd(self, user_id: str, now: float | None = None) -> float:
+        month = datetime.fromtimestamp(now or time.time(), UTC).date()
+        total = 0.0
+        for r in self.rows(user_id):
+            if r.get("reason") != "charge":
+                continue
+            d = datetime.fromtimestamp(r["ts"], UTC).date()
+            if (d.year, d.month) == (month.year, month.month):
+                total -= float(r.get("delta_usd") or 0)
+        return round(total, 6)
+
+    def liability_usd(self) -> float:
+        """What we owe everyone: the sum of the balances still in credit."""
+        balances: dict[str, float] = {}
+        for r in self.rows():
+            balances[r["user_id"]] = balances.get(r["user_id"], 0.0) + float(r.get("delta_usd") or 0)
+        return round(sum(b for b in balances.values() if b > 0), 4)
+
+    # ---- reserve, charge, settle ----
+
+    def reserve(self, user_id: str, kind: str, ref: str) -> Reservation:
+        """Hold what `kind` typically costs against `user_id` until `settle`.
+        Reserving the same ref twice keeps the first hold (a resumed game is
+        the same game)."""
+        with self._lock:
+            held = self._reservations.get(ref)
+            if held is None:
+                held = self._reservations[ref] = Reservation(ref, user_id, kind, estimate_usd(kind))
+            return held
+
+    def settle(self, ref: str) -> Reservation | None:
+        """Release a reservation; None when there is nothing to release, so
+        settling twice (a game that ends and then cleans up) is a no-op."""
+        with self._lock:
+            return self._reservations.pop(ref, None)
+
+    def reservation(self, ref: str) -> Reservation | None:
+        return self._reservations.get(ref)
+
+    def reserved_usd(self, user_id: str) -> float:
+        return round(sum(r.outstanding_usd for r in self._reservations.values() if r.user_id == user_id), 6)
+
+    def available_usd(self, user_id: str) -> float:
+        return round(self.balance_usd(user_id) - self.reserved_usd(user_id), 6)
+
+    def charge(self, user_id: str, usd: float, *, ref: str | None = None) -> dict:
+        """Draw `usd` of API spend (times the markup) out of a balance, and
+        count it against the reservation the work is running under."""
+        amount = round(float(usd) * markup(), 6)
+        if ref is not None:
+            held = self._reservations.get(ref)
+            if held is not None:
+                held.charged_usd = round(held.charged_usd + amount, 6)
+        return self.post(user_id, -amount, "charge", ref=ref)
+
+    def charge_for_usage(self, row: dict) -> dict | None:
+        """The seam: one usage row in, one `charge` out. Rows with no account
+        behind them (a gameplan warmed at boot, an anonymous call) and free
+        rows charge nothing."""
+        user_id = row.get("user") or ""
+        usd = float(row.get("usd") or 0)
+        if usd <= 0 or not user_id or self.users.get(user_id) is None:
+            return None
+        return self.charge(user_id, usd, ref=row.get("game_id") or None)
+
+    def on_autopilot(self, user_id: str | None, ref: str) -> bool:
+        """Has this game overrun its reservation far enough, on an empty
+        balance, that its pilots should stop spending? The owner never is."""
+        if not user_id or user_id == OWNER_ID:
+            return False
+        held = self._reservations.get(ref)
+        return bool(held and held.overrun and self.balance_usd(user_id) <= 0)
+
+    # ---- grants ----
+
+    def grant(self, user_id: str, usd: float, *, reason: str = "grant", ref: str | None = None, by: str) -> dict:
+        assert usd != 0, "a grant of nothing is not a grant"
+        return self.post(user_id, usd, reason, ref=ref, by=by)
+
+    def has_ref(self, user_id: str, ref: str) -> bool:
+        return any(r.get("ref") == ref for r in self.rows(user_id))
+
+    def ensure_grants(self, user: dict, now: float | None = None) -> list[dict]:
+        """The standing grants, posted lazily and exactly once each: the
+        signup credit, and this calendar month's credit for a pro account.
+        Called wherever a balance is read or spent, so there is nothing to
+        schedule."""
+        user_id = user["user_id"]
+        posted = []
+        signup = signup_credit_usd()
+        if signup > 0 and not self.has_ref(user_id, "signup"):
+            posted.append(self.grant(user_id, signup, ref="signup", by="system"))
+        monthly = monthly_credit_usd()
+        plan = user.get("plan") or ("pro" if user.get("role") == "owner" else "free")
+        if monthly > 0 and plan == "pro":
+            month = datetime.fromtimestamp(now or time.time(), UTC).strftime("%Y-%m")
+            if not self.has_ref(user_id, f"monthly:{month}"):
+                posted.append(self.grant(user_id, monthly, ref=f"monthly:{month}", by="system"))
+        return posted
+
+    # ---- views ----
+
+    def view(self, user_id: str) -> dict:
+        """What `/api/me` carries: the balance, what is held, this month's
+        charges, and what each LLM action costs."""
+        return {
+            "balance_usd": round(self.balance_usd(user_id), 4),
+            "reserved_usd": round(self.reserved_usd(user_id), 4),
+            "month_charged_usd": round(self.month_charged_usd(user_id), 4),
+            "estimates_usd": dict(ESTIMATE_USD),
+        }
+
+
+_CREDITS: CreditLedger | None = None
+
+
+def credits() -> CreditLedger:
+    """Process-wide ledger: one set of open reservations for the app."""
+    global _CREDITS
+    if _CREDITS is None:
+        _CREDITS = CreditLedger()
+    return _CREDITS

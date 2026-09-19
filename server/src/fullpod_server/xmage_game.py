@@ -22,6 +22,7 @@ from pathlib import Path
 
 from fullpod_server import llm
 from fullpod_server.bridge_protocol import PassUntil
+from fullpod_server.credits import credits
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.engine_record import drain_engine_events, emit_finished_from_host, tail_engine_events, watch_replay
 from fullpod_server.events import EventStream
@@ -204,6 +205,12 @@ class XMageGame:
         specs_preview = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
         if any(not (d and d.get("cpu")) for d in specs_preview):
             llm.require()  # LLM seats need a provider; the assertion names the switch
+            # Pay as you go (docs/credits.md): a game is open-ended, so what a
+            # typical one costs is held against the account that started it
+            # until the game ends. Its own charges eat into the hold as they
+            # land; `_cleanup` releases whatever is left.
+            if self.owner:
+                credits().reserve(self.owner, "game", self.game_dir.name)
         rng = random.Random()
         try:
             await self._run(rng)
@@ -590,6 +597,7 @@ class XMageGame:
         return bool(r.get("ok", True))
 
     async def _cleanup(self) -> None:
+        credits().settle(self.game_dir.name)  # a game that ended holds nothing (no-op the second time)
         for t in self._pilots:
             t.cancel()
         for t in self._pilots:
