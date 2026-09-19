@@ -140,8 +140,8 @@ spelling, which is why the fallback lives in `get` and not in the parser.
 The registry is every published Commander precon whose cards the engine
 has: 139 of MTGJSON's 166 (2026-09-17). `python -m
 fullpod_server.precon_sync` (`make precons`) is the only way a file gets
-there — a local authoring CLI in the same standing as `deck_gen`
-(`todo/golden-decks-authoring-pipeline.md`): it reads MTGJSON's
+there — a local authoring CLI in the same standing as `deck_gen`, which
+writes the golden decks beside them (`golden-decks.md`): it reads MTGJSON's
 `DeckList.json` (type "Commander Deck"; Collector's/Display editions,
 the two Commander Anthologies and MTGO's 2009 theme decks skipped —
 they repeat other lists) and each deck file, cached under

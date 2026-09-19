@@ -269,7 +269,9 @@ class Deleted(TypedDict):
 
 
 class AIDeckSummary(TypedDict):
-    """A registry row (`deck_gen.AIDeckStore.list`)."""
+    """A registry row: a golden deck (`golden_decks.GoldenDeckStore.list`,
+    `golden: true`) or one generated before generation left the product
+    (`deck_gen.AIDeckStore.list`)."""
 
     __pydantic_config__ = _OPEN  # type: ignore[misc]
     deck_id: str
@@ -280,6 +282,9 @@ class AIDeckSummary(TypedDict):
     colors: str
     created: float
     estimate: NotRequired[BracketEstimate]
+    golden: NotRequired[bool]
+    notes: NotRequired[str]
+    provenance: NotRequired[str]
 
 
 class AIDecks(TypedDict):
@@ -287,12 +292,14 @@ class AIDecks(TypedDict):
 
 
 class AIDeckRecord(AIDeckSummary):
-    """The full registry record (`deck_gen.generate_ai_deck`): the list plus the deck itself."""
+    """The full registry record (`deck_gen.generate_ai_deck`, or a golden deck's
+    file): the list plus the deck itself."""
 
     cards: list[DeckCard]
     dck: str
     model: NotRequired[str]
     gameplan_hash: NotRequired[str]
+    gameplan: NotRequired[str]
     created_by: NotRequired[str]
 
 

@@ -37,6 +37,12 @@ _LINE = re.compile(
 )
 
 
+def slugify(name: str) -> str:
+    """A deck name as a registry file stem ("Everyone's Invited!" ->
+    "everyones-invited"): one rule for the precon and the golden registries."""
+    return re.sub(r"[^a-z0-9]+", "-", re.sub(r"['\u2019]", "", name.lower())).strip("-")
+
+
 @dataclass
 class DeckCard:
     name: str

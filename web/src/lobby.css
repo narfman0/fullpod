@@ -216,7 +216,6 @@
 .replay .board { flex: 1 1 auto; overflow-y: auto; padding: 8px 12px; }
 .replay-controls select { width: auto; }
 .opp-pilot button:disabled { opacity: 0.45; cursor: not-allowed; }
-.plan-note { font-size: 0.85rem; }
 .pod-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 6px 0 14px; }
 .pod-qr img { background: #fff; border-radius: 8px; padding: 6px; width: 160px; height: 160px; }
 /* The resume model in History: paused games say whether they can continue and why not. */

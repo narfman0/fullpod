@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getChangelog, getSpectate, getStatus, getUsage, linkMoxfield, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, syncMoxfield, tables } from "./api";
+import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, linkMoxfield, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, syncMoxfield, tables } from "./api";
 import { AccountSheet } from "./Account";
 import type { DeckSource } from "./Deckbuilder";
 import { COLORS, Pips } from "./DeckList";
@@ -185,7 +185,6 @@ export function Lobby({
   const [joinCode, setJoinCode] = useState("");
   const [tableError, setTableError] = useState<string | null>(null);
   const llm = features.llm;
-  const llmLocked = !!features.llmLocked;
   const [preconFilter, setPreconFilter] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState("");
@@ -194,10 +193,6 @@ export function Lobby({
   // Moxfield sync: which deck is in flight, and the last result per deck.
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncResults, setSyncResults] = useState<Record<string, { diff?: DeckDiff; error?: string }>>({});
-  const [genBracket, setGenBracket] = useState(2);
-  const [genCommander, setGenCommander] = useState("");
-  const [generating, setGenerating] = useState(false);
-  const [genError, setGenError] = useState<string | null>(null);
 
   const setTab = (t: Tab) => {
     setTabState(t);
@@ -348,19 +343,6 @@ export function Lobby({
       await refresh();
     } catch (e) {
       setSyncResults((r) => ({ ...r, [deckId]: { error: reason(e) } }));
-    }
-  };
-
-  const generate = async () => {
-    setGenerating(true);
-    setGenError(null);
-    try {
-      await generateAIDeck(genBracket, genCommander.trim() || undefined);
-      await refresh();
-    } catch (e) {
-      setGenError(String(e));
-    } finally {
-      setGenerating(false);
     }
   };
 
@@ -566,30 +548,11 @@ export function Lobby({
             {decks.length === 0 && <p className="muted">No decks yet — create or paste one to get started.</p>}
           </div>
 
-          <h2 className="decks-title">Generated decks</h2>
-          <p className="muted opp-current">{llm ? "Drafted by Opus at a chosen bracket, kept forever. Tap one to read it, clone it or play it." : "Drafted earlier by bracket; XMage's AI pilots them. Tap one to read it, clone it or play it."}</p>
-          {llmLocked && <p className="muted plan-note">🔒 LLM opponents and deck generation are part of the paid plan — ask the host to upgrade your account.</p>}
-          {llm && (
-          <div className="gen-box">
-            <span className="muted">Generate a new AI deck:</span>
-            <select value={genBracket} onChange={(e) => setGenBracket(Number(e.target.value))} disabled={generating}>
-              {[1, 2, 3, 4, 5].map((b) => (
-                <option key={b} value={b}>Bracket {b} · {BRACKETS[b]}</option>
-              ))}
-            </select>
-            <input
-              placeholder="Commander (optional — random if blank)"
-              value={genCommander}
-              onChange={(e) => setGenCommander(e.target.value)}
-              disabled={generating}
-            />
-            <button className="primary" disabled={generating} onClick={generate}>
-              {generating ? "Generating… (1–2 min)" : "Generate"}
-            </button>
-            {generating && <span className="spinner spinner-sm" />}
-            {genError && <span className="gen-error">{genError}</span>}
-          </div>
-          )}
+          {/* Opponent decks come from the registry in the repo (docs/golden-decks.md):
+              curated golden decks, and the ones drafted while generation was a panel
+              here. Nothing is generated from the product any more. */}
+          <h2 className="decks-title">Opponent decks</h2>
+          <p className="muted opp-current">Curated decks by bracket, each with a gameplan its pilot follows. Tap one to read it, clone it or play it.</p>
 
           {byBracket.length > 0 && (
             <div className="ai-decks">
@@ -607,7 +570,10 @@ export function Lobby({
                           {d.estimate && d.estimate.bracket !== d.bracket ? ` · est. bracket ${d.estimate.bracket}` : ""}
                         </div>
                       </div>
-                      <button className="x" title="Delete this AI deck" onClick={async () => { await deleteAIDeck(d.deck_id); await refresh(); }}>×</button>
+                      {/* A golden deck lives in the repo: it goes away in a commit, not a click. */}
+                      {!d.golden && (
+                        <button className="x" title="Delete this AI deck" onClick={async () => { await deleteAIDeck(d.deck_id); await refresh(); }}>×</button>
+                      )}
                     </div>
                   ))}
                 </div>

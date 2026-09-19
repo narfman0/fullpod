@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web types server dev test lint fmt check smoke goldens engine data precons image image-run deploy deploy-prod
+.PHONY: setup web types server dev test lint fmt check smoke goldens golden engine data precons image image-run deploy deploy-prod
 
 engine:           ## clone our XMage fork @ engine/mage.pin and build the seat host
 	engine/setup-engine.sh
@@ -61,6 +61,17 @@ smoke:
 CHECK ?=
 precons:
 	cd server && uv run python -m fullpod_server.precon_sync $(CHECK)
+
+# The golden deck registry (docs/golden-decks.md): the curated opponents in
+# server/data/golden. `make golden` re-validates every committed deck against
+# the card data and the engine's card list — every card implemented, the
+# bracket it claims, its game-changer budget, the gameplan reviewed against
+# the list it ships with. Needs the derived data (make data); the half that
+# doesn't is in `make check` (tests/test_golden_decks.py), which is what CI
+# runs. Writing a new candidate is the same module without --check:
+#   uv run python -m fullpod_server.deck_gen --commander "X" --bracket 3
+golden:
+	cd server && uv run python -m fullpod_server.deck_gen --check
 
 # Pre-generate AI gameplans for all precons (one Haiku call per deck, cached
 # in ~/.fullpod/gameplans; a game generates its own on a cache miss anyway).

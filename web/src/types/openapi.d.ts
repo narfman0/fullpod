@@ -321,12 +321,23 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Ai Decks */
+        /**
+         * List Ai Decks
+         * @description Every opponent deck a seat can be given: the curated golden decks from
+         *     the repo first (`golden: true`), then what was generated while generation
+         *     was a panel (docs/golden-decks.md).
+         */
         get: operations["list_ai_decks_api_ai_decks_get"];
         put?: never;
         /**
          * Create Ai Deck
-         * @description Generate one deck at the requested bracket (~45s: draft + gameplan).
+         * @description Draft one deck at the requested bracket, on the box, for the owner only.
+         *     Deck generation is not a player-facing feature (owner decision,
+         *     2026-09-16): the way a deck reaches a game is the golden registry, and the
+         *     way one gets there is `python -m fullpod_server.deck_gen` on a machine
+         *     where its output can be reviewed and committed. This route is what is
+         *     left — the same draft against the box's own card index, for the owner
+         *     working locally, never a route a player's click can reach.
          */
         post: operations["create_ai_deck_api_ai_decks_post"];
         delete?: never;
@@ -1810,7 +1821,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** AIDeckCreate */
+        /**
+         * AIDeckCreate
+         * @description `POST /api/ai-decks`, owner only: one draft on the box. Authoring a
+         *     deck for the registry is `python -m fullpod_server.deck_gen`
+         *     (docs/golden-decks.md).
+         */
         AIDeckCreate: {
             /**
              * Bracket
@@ -1822,7 +1838,8 @@ export interface components {
         };
         /**
          * AIDeckRecord
-         * @description The full registry record (`deck_gen.generate_ai_deck`): the list plus the deck itself.
+         * @description The full registry record (`deck_gen.generate_ai_deck`, or a golden deck's
+         *     file): the list plus the deck itself.
          */
         AIDeckRecord: {
             /** Archetype */
@@ -1844,18 +1861,28 @@ export interface components {
             /** Deck Id */
             deck_id: string;
             estimate?: components["schemas"]["BracketEstimate"];
+            /** Gameplan */
+            gameplan?: string;
             /** Gameplan Hash */
             gameplan_hash?: string;
+            /** Golden */
+            golden?: boolean;
             /** Model */
             model?: string;
             /** Name */
             name: string;
+            /** Notes */
+            notes?: string;
+            /** Provenance */
+            provenance?: string;
         } & {
             [key: string]: unknown;
         };
         /**
          * AIDeckSummary
-         * @description A registry row (`deck_gen.AIDeckStore.list`).
+         * @description A registry row: a golden deck (`golden_decks.GoldenDeckStore.list`,
+         *     `golden: true`) or one generated before generation left the product
+         *     (`deck_gen.AIDeckStore.list`).
          */
         AIDeckSummary: {
             /** Archetype */
@@ -1871,8 +1898,14 @@ export interface components {
             /** Deck Id */
             deck_id: string;
             estimate?: components["schemas"]["BracketEstimate"];
+            /** Golden */
+            golden?: boolean;
             /** Name */
             name: string;
+            /** Notes */
+            notes?: string;
+            /** Provenance */
+            provenance?: string;
         } & {
             [key: string]: unknown;
         };
@@ -3189,9 +3222,10 @@ export interface components {
         };
         /**
          * OpponentIn
-         * @description An AI seat: a precon, a registry deck, a random registry deck of a
-         *     bracket, or `{}` for a random precon; `cpu` = XMage's own AI pilots it
-         *     (the default, free), `cpu: false` seats an LLM pilot.
+         * @description An AI seat: a precon, a registry deck by id, a random registry deck of a
+         *     bracket (a golden deck first — nothing is generated at request time,
+         *     docs/golden-decks.md), or `{}` for a random precon; `cpu` = XMage's own AI
+         *     pilots it (the default, free), `cpu: false` seats an LLM pilot.
          */
         OpponentIn: {
             /** Ai Deck Id */
@@ -3798,8 +3832,8 @@ export interface components {
         };
         /**
          * SeatIn
-         * @description Your seat: one of your decks, a bundled precon, a generated deck (the
-         *     deck view's "Play"), or `{}` for a random precon.
+         * @description Your seat: one of your decks, a bundled precon, a registry deck — golden
+         *     or generated — (the deck view's "Play"), or `{}` for a random precon.
          */
         SeatIn: {
             /** Ai Deck Id */

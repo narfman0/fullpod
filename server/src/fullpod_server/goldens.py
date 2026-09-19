@@ -74,6 +74,7 @@ from fullpod_server.seat_engine import (
 
 GOLDENS_DIR = repo_root() / "server" / "tests" / "goldens"
 PRECONS_DIR = repo_root() / "server" / "data" / "precons"
+GOLDEN_DECKS_DIR = repo_root() / "server" / "data" / "golden"
 META = "golden.json"
 RECORD = "record.jsonl"
 DECISIONS = "decisions.jsonl"
@@ -468,19 +469,26 @@ async def _settle(client: SeatClient, game_id: str, seats: list[str], timeout: f
 
 
 def resolve_deck(spec: str) -> tuple[str, str]:
-    """A `--deck` argument to (stem, .dck text): a precon slug from
-    server/data/precons, a deck JSON ({cards: [...]}) or a .dck file."""
+    """A `--deck` argument to (stem, .dck text): a golden deck slug from
+    server/data/golden, a precon slug from server/data/precons, a deck JSON
+    ({cards: [...]}) or a .dck file. A golden deck's own golden game — its
+    proof that it still runs on the next engine — is recorded by slug
+    (docs/golden-decks.md)."""
     path = Path(spec)
     if path.suffix == ".dck" and path.exists():
         return path.stem, path.read_text()
     if path.suffix == ".json" and path.exists():
         deck = json.loads(path.read_text())
         return path.stem, "\n".join(deck["cards"]) + "\n"
-    precon = PRECONS_DIR / f"{spec}.json"
-    if precon.exists():
-        deck = json.loads(precon.read_text())
-        return precon.stem, "\n".join(deck["cards"]) + "\n"
-    raise SystemExit(f"no deck {spec!r}: give a precon slug (server/data/precons), a deck .json or a .dck file")
+    for registry in (GOLDEN_DECKS_DIR, PRECONS_DIR):
+        candidate = registry / f"{spec}.json"
+        if candidate.exists():
+            deck = json.loads(candidate.read_text())
+            return candidate.stem, "\n".join(deck["cards"]) + "\n"
+    raise SystemExit(
+        f"no deck {spec!r}: give a golden deck or precon slug (server/data/golden, server/data/precons), "
+        "a deck .json or a .dck file"
+    )
 
 
 async def record(
@@ -859,7 +867,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     rec = sub.add_parser("record", help="play a scripted game and write it as a golden")
     rec.add_argument("name")
-    rec.add_argument("--deck", action="append", required=True, help="precon slug, deck .json or .dck; one per seat")
+    rec.add_argument(
+        "--deck",
+        action="append",
+        required=True,
+        help="golden deck or precon slug, deck .json or .dck; one per seat",
+    )
     rec.add_argument("--seed", type=int, default=1)
     rec.add_argument("--turns", type=int, default=8, help="stop at the end of this turn")
     rec.add_argument("--format", default="commander", choices=["commander", "duel"])

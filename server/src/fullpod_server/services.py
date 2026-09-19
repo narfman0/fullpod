@@ -21,6 +21,7 @@ from fullpod_server.decks import DeckStore
 from fullpod_server.features import features
 from fullpod_server.flags import FlagStore
 from fullpod_server.game import GameRegistry
+from fullpod_server.golden_decks import GoldenDeckStore
 from fullpod_server.health import health as health_view
 from fullpod_server.precons import PreconStore
 from fullpod_server.social import FollowStore
@@ -50,6 +51,7 @@ class Services:
     cards: CardIndex
     decks: DeckStore
     ai_decks: AIDeckStore
+    golden: GoldenDeckStore
     precons: PreconStore
     changelog: ChangelogStore
     token_art: TokenArtIndex
@@ -78,6 +80,14 @@ class Services:
     @property
     def data_dir(self) -> Path:
         return self.registry.data_dir
+
+    def ai_deck(self, deck_id: str) -> dict | None:
+        """One opponent deck from the registries by id: the golden decks in
+        the repo first (by slug), then the decks generated before generation
+        left the product. Every route that reads a deck id goes through here,
+        so a golden deck is playable, clonable and readable exactly where a
+        generated one is (docs/golden-decks.md)."""
+        return self.golden.get(deck_id, self.cards.get) or self.ai_decks.get(deck_id)
 
     def maintenance(self) -> bool:
         return self.flags.enabled("maintenance")

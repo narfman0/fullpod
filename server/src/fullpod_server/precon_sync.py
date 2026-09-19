@@ -28,6 +28,7 @@ from collections import Counter
 from pathlib import Path
 
 from fullpod_server.card_data import CardIndex, fold_name
+from fullpod_server.decks import slugify
 from fullpod_server.paths import under
 from fullpod_server.precons import PRECON_DIR, _card_names, _count, _sb_commanders
 from fullpod_server.xmage_cards import implemented_cards, is_implemented
@@ -90,10 +91,6 @@ def deck_lines(deck: dict) -> list[str]:
         if c.get("side") in (None, "a"):
             lines.append(f"SB: 1 [{c['setCode']}:{c['number']}] {engine_name(c)}")
     return lines
-
-
-def slugify(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", re.sub(r"['’]", "", name.lower())).strip("-")
 
 
 def problems(cards: list[str], index: CardIndex, engine: frozenset[str] | None) -> list[str]:

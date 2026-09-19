@@ -396,6 +396,69 @@ def test_play_a_generated_deck_yourself(client):
     assert bad.status_code == 422
 
 
+def _golden_deck(client, tmp_path, slug="dauthi-dash", bracket=3):
+    """A committed golden deck, as `deck_gen` writes one and a person reviews
+    it (docs/golden-decks.md): the list, and the plan keyed to that list."""
+    from fullpod_server.gameplan import SECTIONS, decklist_hash, entries_from_dck
+
+    cards = ["1 [PLST:1] Sol Ring", "98 [PLST:1] Lightning Bolt", "SB: 1 [mh2:86] Dauthi Voidwalker"]
+    d = tmp_path / "golden"
+    d.mkdir(exist_ok=True)
+    (d / f"{slug}.json").write_text(
+        json.dumps(
+            {
+                "name": "Dauthi Dash",
+                "bracket": bracket,
+                "archetype": "aggro",
+                "notes": "Fast, low interaction.",
+                "provenance": "hand-built for the test",
+                "cards": cards,
+                "gameplan": "\n".join(f"## {s}\ntext" for s in SECTIONS),
+                "gameplan_hash": decklist_hash(entries_from_dck(cards)),
+            }
+        )
+    )
+    client.app.state.services.golden.golden_dir = d
+    return slug
+
+
+def test_golden_decks_are_served_where_generated_decks_are(client, tmp_path):
+    """The registry in the repo is how a deck reaches a game: a golden deck
+    lists, reads, clones and seats exactly where a generated one does, and its
+    hand-reviewed plan comes with it."""
+    _ai_deck(client)
+    slug = _golden_deck(client, tmp_path)
+    rows = client.get("/api/ai-decks").json()["decks"]
+    assert [r["deck_id"] for r in rows] == [slug, "gen1"]  # golden first
+    assert rows[0]["golden"] is True and rows[0]["commander"] == "Dauthi Voidwalker"
+    assert "golden" not in rows[1]
+
+    rec = client.get(f"/api/ai-decks/{slug}").json()
+    assert rec["gameplan"].startswith("## Deck identity") and sum(c["count"] for c in rec["cards"]) == 100
+
+    clone = client.post("/api/decks", json={"ai_deck_id": slug, "name": "Dauthi Dash (copy)"}).json()
+    assert [c["name"] for c in clone["commanders"]] == ["Dauthi Voidwalker"]
+
+    # A bracket seats the golden deck; nothing is drafted on the spot.
+    assert client.post("/api/games", json={"opponents": [{"bracket": 3, "cpu": True}]}).status_code == 200
+    assert client.post("/api/games", json={"opponents": [{"ai_deck_id": slug, "cpu": True}]}).status_code == 200
+
+    # The repo owns it: there is nothing to delete over HTTP.
+    r = client.delete(f"/api/ai-decks/{slug}")
+    assert r.status_code == 409 and "server/data/golden" in r.json()["detail"]
+
+
+def test_drafting_a_deck_is_the_owner_s_cli_not_a_player_route(client, monkeypatch):
+    """Deck generation is not a player-facing feature (owner decision,
+    2026-09-16): `POST /api/ai-decks` is owner-only, and nothing else in the
+    product drafts a deck."""
+    from helpers import sign_in
+
+    sign_in(client, "friend@example.com")
+    r = client.post("/api/ai-decks", json={"bracket": 2})
+    assert r.status_code == 403 and r.json()["detail"] == "owner only"
+
+
 def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     with TestClient(make_app()) as client:
@@ -484,9 +547,10 @@ def test_status_and_llm_off_gating(client, monkeypatch):
     assert client.get("/api/status").json()["features"]["llm"] is False
     r = client.post("/api/ai-decks", json={"bracket": 2})
     assert r.status_code == 503 and "disabled" in r.json()["detail"]
-    # A bracket with no generated deck cannot be generated on the fly either.
+    # An empty bracket is an error, never a deck drafted on the spot: deck
+    # generation is not a player-facing feature (docs/golden-decks.md).
     r = client.post("/api/games", json={"opponents": [{"bracket": 5}]})
-    assert r.status_code == 503
+    assert r.status_code == 409 and "golden registry" in r.json()["detail"]
 
 
 def test_changelog_is_public_and_served_from_the_store(client, tmp_path):

@@ -63,10 +63,22 @@ def entries_from_dck(lines: list[str]) -> list[tuple[int, str]]:
     return entries
 
 
+def _canonical(entries: list[tuple[int, str]]) -> str:
+    return "\n".join(f"{n} {name.lower()}" for n, name in sorted(entries, key=lambda e: e[1].lower()))
+
+
 def deck_hash(entries: list[tuple[int, str]]) -> str:
-    """Stable id for a decklist: order-independent, version-scoped."""
-    canon = "\n".join(f"{n} {name.lower()}" for n, name in sorted(entries, key=lambda e: e[1].lower()))
-    return hashlib.sha256(f"v{GAMEPLAN_VERSION}\n{canon}".encode()).hexdigest()[:16]
+    """Stable id for a decklist: order-independent, version-scoped — the cache
+    key, so a new prompt or structure regenerates every plan."""
+    return hashlib.sha256(f"v{GAMEPLAN_VERSION}\n{_canonical(entries)}".encode()).hexdigest()[:16]
+
+
+def decklist_hash(entries: list[tuple[int, str]]) -> str:
+    """The list alone, no plan version: what a hand-reviewed plan is keyed to
+    (`golden_decks`). A golden deck's plan was read against these exact cards;
+    a later prompt version doesn't make a person's review stale, an edited
+    list does."""
+    return hashlib.sha256(_canonical(entries).encode()).hexdigest()[:16]
 
 
 def _card_line(name: str, count: int, card: dict | None) -> str:

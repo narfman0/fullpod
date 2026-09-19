@@ -248,14 +248,13 @@ def test_table_qr_svg(client):
     [
         ({"kind": "precon", "precon_id": "no-such-precon"}, 404),
         ({"kind": "ai_deck", "ai_deck_id": "no-such-deck"}, 404),
-        ({"kind": "bracket", "bracket": 5}, 503),  # nothing cached at 5, generation off
+        ({"kind": "bracket", "bracket": 5}, 409),  # no golden or generated deck at 5, and nothing generates
     ],
 )
 def test_table_start_resolves_ai_decks_like_game_creation(client, monkeypatch, spec, status):
     """One resolver for both paths: a table start must fail the same way `POST
     /api/games` does for a missing precon / AI deck / empty bracket — never
     quietly seat a random precon instead."""
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "")  # no generation on an empty bracket
     direct = client.post("/api/games", json={"opponents": [{**spec, "cpu": True}]})
     assert direct.status_code == status, direct.text
     t = client.post("/api/tables", json={"name": "Host"}).json()

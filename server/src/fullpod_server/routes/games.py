@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fullpod_server import reports as rp
 from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
-from fullpod_server.deck_gen import as_engine_deck, generate_ai_deck
+from fullpod_server.deck_gen import as_engine_deck
 from fullpod_server.decks import commander_error, to_dck, validate
 from fullpod_server.deps import (
     Ident,
@@ -160,11 +160,13 @@ def load_events(svc: Services, game_id: str, since: int = 0) -> list[dict]:
 
 
 async def resolve_ai_deck(svc: Services, spec: dict | None, *, rng: random.Random, cpu: bool) -> dict | None:
-    """An AI seat's engine deck from its spec: a precon, a registry deck, a
-    random registry deck of a bracket (generated when that bracket is empty),
-    or None — a random precon, picked by the driver. Both game-creation paths
-    (`POST /api/games` and a table start) go through here so a missing id or
-    an empty bracket is an error on both, never a silent random precon."""
+    """An AI seat's engine deck from its spec: a precon, a registry deck by id,
+    a random registry deck of a bracket, or None — a random precon, picked by
+    the driver. Both game-creation paths (`POST /api/games` and a table start)
+    go through here so a missing id or an empty bracket is an error on both,
+    never a silent random precon. Nothing here generates: a bracket serves a
+    golden deck first, then one generated earlier, and an empty bracket is an
+    error the lobby can act on (docs/golden-decks.md)."""
     spec = spec or {}
     deck: dict | None = None
     if spec.get("precon_id"):
@@ -172,19 +174,21 @@ async def resolve_ai_deck(svc: Services, spec: dict | None, *, rng: random.Rando
         if deck is None:
             raise HTTPException(404, f"precon not found: {spec['precon_id']}")
     elif spec.get("ai_deck_id"):
-        rec = svc.ai_decks.get(spec["ai_deck_id"])
+        rec = svc.ai_deck(spec["ai_deck_id"])
         if rec is None:
             raise HTTPException(404, f"AI deck not found: {spec['ai_deck_id']}")
         deck = as_engine_deck(rec)
     elif spec.get("bracket"):
         bracket = int(spec["bracket"])
-        rec = svc.ai_decks.random_for_bracket(bracket, rng)
+        rec = svc.golden.random_for_bracket(bracket, rng, svc.cards.get) or svc.ai_decks.random_for_bracket(
+            bracket, rng
+        )
         if rec is None:
-            if not llm_enabled():
-                raise HTTPException(
-                    503, f"no generated deck at bracket {bracket} and generation is disabled (no LLM provider key)"
-                )
-            rec = await asyncio.to_thread(generate_ai_deck, svc.cards, bracket, store=svc.ai_decks)
+            raise HTTPException(
+                409,
+                f"No opponent deck at bracket {bracket}: the golden registry has none yet. "
+                "Pick a precon or another bracket.",
+            )
         deck = as_engine_deck(rec)
     if cpu:
         # XMage's built-in AI pilots this seat: no LLM, no gameplan, no pilot process.
@@ -467,7 +471,7 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
     elif seat.ai_deck_id:
         # You pilot a generated deck yourself — the deck view's "Play"
         # (docs/decks.md "Opening a deck read-only").
-        record = svc.ai_decks.get(seat.ai_deck_id)
+        record = svc.ai_deck(seat.ai_deck_id)
         if record is None:
             raise HTTPException(404, f"AI deck not found: {seat.ai_deck_id}")
         deck_dck = "\n".join(as_engine_deck(record)["cards"]) + "\n"

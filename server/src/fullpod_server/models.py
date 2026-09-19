@@ -183,6 +183,10 @@ class SkipSeat(Body):
 
 
 class AIDeckCreate(Body):
+    """`POST /api/ai-decks`, owner only: one draft on the box. Authoring a
+    deck for the registry is `python -m fullpod_server.deck_gen`
+    (docs/golden-decks.md)."""
+
     bracket: int = 2
     commander: str | None = None
 
@@ -246,8 +250,8 @@ DEFAULT_CPU = True
 
 
 class SeatIn(Body):
-    """Your seat: one of your decks, a bundled precon, a generated deck (the
-    deck view's "Play"), or `{}` for a random precon."""
+    """Your seat: one of your decks, a bundled precon, a registry deck — golden
+    or generated — (the deck view's "Play"), or `{}` for a random precon."""
 
     deck_id: str | None = None
     precon_id: str | None = None
@@ -262,9 +266,10 @@ class SeatIn(Body):
 
 
 class OpponentIn(Body):
-    """An AI seat: a precon, a registry deck, a random registry deck of a
-    bracket, or `{}` for a random precon; `cpu` = XMage's own AI pilots it
-    (the default, free), `cpu: false` seats an LLM pilot."""
+    """An AI seat: a precon, a registry deck by id, a random registry deck of a
+    bracket (a golden deck first — nothing is generated at request time,
+    docs/golden-decks.md), or `{}` for a random precon; `cpu` = XMage's own AI
+    pilots it (the default, free), `cpu: false` seats an LLM pilot."""
 
     precon_id: str | None = None
     ai_deck_id: str | None = None

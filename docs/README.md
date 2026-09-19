@@ -13,6 +13,9 @@ plan is the artifact linked from `../AGENTS.md`.
   checkout, the one-derivation-per-artifact rule, staleness and provenance.
 - `ai-opponents.md` — pilots (LLM vs XMage CPU), gameplans, generated
   decks by bracket, precons, naming, pilot error visibility.
+- `golden-decks.md` — the curated opponent registry in the repo: what a
+  golden deck is, the authoring CLI that writes candidates, what CI holds
+  every committed file to, how one reaches a game, Moxfield as an export.
 - `llm-providers.md` — the one seam every model call goes through:
   tiers, provider selection by key, Anthropic and OpenRouter, the ledger.
 - `game-runtime.md` — game creation, always-hot engine and timings,
