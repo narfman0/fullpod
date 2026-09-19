@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, parseDeckText, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
 import { ManaText } from "./ManaText";
+import { StrengthenSheet } from "./Strengthen";
 import type { SeatChoice } from "./NewGame";
 import type { BracketEstimate, Card, Deck, DeckCard, Printing } from "./types";
 
@@ -60,9 +61,12 @@ export function Deckbuilder({
   onClose,
   onPlay,
   onClone,
+  openStrengthen = false,
 }: {
   source: DeckSource;
   onClose: () => void;
+  /** Opened from Strengthen in the Decks tab: the sheet is up on arrival. */
+  openStrengthen?: boolean;
   /** Play this deck: the wizard opens with it in your seat. */
   onPlay: (seat: SeatChoice) => void;
   /** A precon or generated deck cloned into your decks: reopen as the copy, editable. */
@@ -111,6 +115,10 @@ export function Deckbuilder({
   const [bulk, setBulk] = useState<null | { text: string; busy: boolean; unknown: string[] }>(null);
   // Tapped card tile: a sheet with count / art / remove / commander controls.
   const [focusCard, setFocusCard] = useState<string | null>(null);
+  // "Make this deck stronger" (docs/deck-strengthen.md): the sheet, and the
+  // swaps applied from it so far (by the card that went out).
+  const [strengthening, setStrengthening] = useState(openStrengthen);
+  const [swapped, setSwapped] = useState<Set<string>>(new Set());
   const debounced = useDebounced(query, 250);
 
   // Load what's open: your deck to edit, a precon or a generated deck to look at.
@@ -204,6 +212,26 @@ export function Deckbuilder({
 
   const changeCount = (nm: string, delta: number) =>
     setMain((prev) => prev.flatMap((d) => (d.name === nm ? (d.count + delta <= 0 ? [] : [{ ...d, count: d.count + delta }]) : [d])));
+  /** One swap from the strengthen report: `out` loses a copy, `in` gains one.
+   *  It edits what is open, like any other edit — nothing is saved until you
+   *  press Save, and the estimate re-reads the list when you do. */
+  const applySwap = async (out: string, into: string) => {
+    setMain((prev) => {
+      const without = prev.flatMap((d) => (d.name === out ? (d.count <= 1 ? [] : [{ ...d, count: d.count - 1 }]) : [d]));
+      return without.some((d) => d.name === into)
+        ? without.map((d) => (d.name === into ? { ...d, count: d.count + 1 } : d))
+        : [...without, { name: into, count: 1 }];
+    });
+    setSwapped((s) => new Set(s).add(out));
+    if (!cardInfo.has(into)) {
+      const found = await infoByDeckName([into]);
+      setCardInfo((m) => {
+        const next = new Map(m);
+        for (const [n, c] of found) next.set(n, c);
+        return next;
+      });
+    }
+  };
   const setCommander = (c: Card) => {
     learn(c);
     // A legendary already in the deck with chosen art keeps it as commander.
@@ -339,6 +367,14 @@ export function Deckbuilder({
           </>
         ) : (
           <>
+            <button
+              className="db-strengthen"
+              disabled={busy || !savedId}
+              title={savedId ? "An AI read of this list: a few swaps you apply yourself" : "Save the deck first"}
+              onClick={() => setStrengthening(true)}
+            >
+              ✦ Strengthen
+            </button>
             <button className="db-save" disabled={busy} onClick={persist}>{busy ? "Saving…" : "Save"}</button>
             <button className="primary db-play" disabled={busy || total === 0} onClick={async () => onPlay({ kind: "deck", deck_id: await persist(), name })}>
               Save &amp; Play
@@ -591,6 +627,15 @@ export function Deckbuilder({
             </div>
           </div>
         </div>
+      )}
+      {strengthening && savedId && (
+        <StrengthenSheet
+          deckId={savedId}
+          bracket={bracket?.bracket}
+          applied={swapped}
+          onApply={(out, into) => void applySwap(out, into)}
+          onClose={() => setStrengthening(false)}
+        />
       )}
     </div>
   );

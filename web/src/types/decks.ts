@@ -20,6 +20,10 @@ export type DeckDiff = S["DeckDiff"];
 export type ParsedDeck = S["ParsedDeck"];
 /** The `POST /api/decks` body: a pasted list, or the builder's structured deck. */
 export type DeckSave = S["DeckSave"];
+/** An LLM pass over one of your decks (`docs/deck-strengthen.md`): advice —
+ *  an assessment and validated swaps you apply one at a time — never a deck. */
+export type Strengthen = S["Strengthen"];
+export type StrengthenSwap = S["StrengthenSwap"];
 export type AIDeckSummary = S["AIDeckSummary"];
 export type AIDeckRecord = S["AIDeckRecord"];
 export type Precon = S["Precon"];

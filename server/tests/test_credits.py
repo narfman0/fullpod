@@ -169,7 +169,7 @@ def test_standing_grants_land_once_under_two_callers(led, monkeypatch):
 
 def test_estimates_price_each_kind():
     assert estimate_usd("game") == 0.06 and estimate_usd("review") == 0.10
-    assert estimate_usd("strengthen") == 0.30  # todo/deck-strengthen.md, not landed yet
+    assert estimate_usd("strengthen") == 0.30  # docs/deck-strengthen.md
     assert estimate_usd("something-new") == estimate_usd("game")
 
 

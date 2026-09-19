@@ -296,6 +296,36 @@ class AIDeckRecord(AIDeckSummary):
     created_by: NotRequired[str]
 
 
+# One proposed change: this card out, that card in, and why. Declared the
+# functional way because `in` is a Python keyword and the field is `in`.
+StrengthenSwap = TypedDict("StrengthenSwap", {"out": str, "in": str, "why": str})
+
+
+class Strengthen(TypedDict):
+    """An LLM pass over one of your decks (docs/deck-strengthen.md): advice,
+    never a generated deck. Every `in` was validated against the card index,
+    the colour identity, the deck and the engine before it got here; what was
+    dropped says so in `warnings`."""
+
+    version: int
+    deck_id: str
+    deck_name: str
+    key: str  # the cache key: this list, at this bracket, for this goal
+    by: str | None  # the account that paid for it
+    bracket: int
+    goal: str
+    model: str
+    created: float
+    seconds: float
+    usd: float | None
+    assessment: str
+    target_bracket: int
+    swaps: list[StrengthenSwap]
+    keep: list[str]
+    warnings: list[str]
+    cached: bool
+
+
 # ---- status, usage, account ----
 
 

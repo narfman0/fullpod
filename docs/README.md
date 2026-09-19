@@ -45,6 +45,9 @@ plan is the artifact linked from `../AGENTS.md`.
 - `game-review.md` — the after-action report: the rubric, the transcript
   (the reviewed seat's hand, never another's), the `review` tier, cache
   and cost, the Review sheet and "Show me".
+- `deck-strengthen.md` — the LLM pass over a deck you own: advice, never a
+  generated deck; the report shape, the validation every suggestion passes,
+  the cache by (list, bracket, goal), and the Apply-one-swap sheet.
 - `spectate.md` — the Spectate tab (public games live and recent), the
   one viewer that scrubs the past and plays live at the edge, the
   per-seat rule every read of a running game applies.

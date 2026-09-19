@@ -1,4 +1,5 @@
-"""Your decks (docs/decks.md) and the generated AI decks (docs/ai-opponents.md)."""
+"""Your decks (docs/decks.md), the generated AI decks (docs/ai-opponents.md),
+and the strengthen pass over one of your own (docs/deck-strengthen.md)."""
 
 from __future__ import annotations
 
@@ -9,12 +10,23 @@ from fastapi import APIRouter, HTTPException
 from fullpod_server import moxfield
 from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
+from fullpod_server.brackets import estimate_bracket
 from fullpod_server.card_data import CardIndex
 from fullpod_server.deck_gen import generate_ai_deck
 from fullpod_server.decks import Deck, DeckCard, canonicalize, parse_decklist, validate
 from fullpod_server.deps import Ident, Svc, check_budget, require_llm
-from fullpod_server.models import AIDeckCreate, DeckParse, DeckSave, MoxfieldLink, TokenArtSet
+from fullpod_server.models import AIDeckCreate, DeckParse, DeckSave, MoxfieldLink, StrengthenRequest, TokenArtSet
 from fullpod_server.services import Services
+from fullpod_server.strengthen import (
+    Busy,
+    cached_strengthen,
+    clean_goal,
+    entries_of,
+    latest_for,
+    only_one,
+    request_hash,
+    strengthen_deck,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -268,3 +280,49 @@ async def create_ai_deck(ident: Ident, svc: Svc, body: AIDeckCreate | None = Non
 @router.delete("/ai-decks/{deck_id}")
 async def delete_ai_deck(deck_id: str, svc: Svc) -> S.Deleted:
     return {"deleted": svc.ai_decks.delete(deck_id)}
+
+
+# ---- make this deck stronger (docs/deck-strengthen.md) ----
+
+
+def _strengthen_args(svc: Services, deck: Deck, bracket: int | None, goal: str) -> tuple[int, str, str]:
+    """(bracket, goal, cache key) for one pass: the bracket asked for, else the
+    estimator's reading of this list — never higher unasked."""
+    if bracket is None:
+        bracket = estimate_bracket(entries_of(deck), svc.cards.get)["bracket"]
+    if bracket not in range(1, 6):
+        raise HTTPException(400, "bracket must be 1-5")
+    goal = clean_goal(goal)
+    return bracket, goal, request_hash(entries_of(deck), bracket, goal)
+
+
+@router.get("/decks/{deck_id}/strengthen")
+async def get_strengthen(deck_id: str, ident: Ident, svc: Svc) -> S.Strengthen:
+    """The newest report about this deck as it now stands — whatever bracket or
+    goal it was asked with — or 404. Never generates, never spends; a deck
+    edited since its report is a miss, because old advice is worse than none."""
+    deck = own_deck(svc, deck_id, ident)
+    data = await asyncio.to_thread(latest_for, deck_id, entries_of(deck))
+    if data is None:
+        raise HTTPException(404, "no report yet")
+    return data
+
+
+@router.post("/decks/{deck_id}/strengthen")
+async def post_strengthen(deck_id: str, body: StrengthenRequest, ident: Ident, svc: Svc) -> S.Strengthen:
+    """The cached report, or one generated now: one `draft`-tier call charged
+    to the caller. Advice only — the deck is never edited here; the player
+    applies swaps in the builder and saves. `409` while a pass for this deck
+    runs, `403` for a free plan, `402` without the credit (docs/credits.md)."""
+    deck = own_deck(svc, deck_id, ident)
+    bracket, goal, key = _strengthen_args(svc, deck, body.bracket, body.goal)
+    if await asyncio.to_thread(cached_strengthen, deck_id, key) is None:
+        require_llm(ident)
+        check_budget(svc, ident, "strengthen")
+    try:
+        with only_one(deck_id):
+            return await asyncio.to_thread(
+                strengthen_deck, deck, svc.cards, bracket=bracket, goal=goal, user=ident.user_id
+            )
+    except Busy as exc:
+        raise HTTPException(409, "this deck is already being looked at — give it a moment") from exc

@@ -140,7 +140,9 @@ export function Lobby({
   playerName: string;
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
-  onEdit: (deckId: string) => void;
+  /** Open one of your decks in the builder; `strengthen` opens it with the
+   *  strengthen sheet up (docs/deck-strengthen.md — the swaps apply there). */
+  onEdit: (deckId: string, opts?: { strengthen?: boolean }) => void;
   /** Open a deck that isn't yours in the builder's read-only view (precon, generated deck). */
   onView: (source: DeckSource) => void;
   onNew: () => void;
@@ -544,6 +546,11 @@ export function Lobby({
                 <div className="deck-card-actions">
                   <button className="primary" onClick={() => onNewGame({ seat: { kind: "deck", deck_id: d.deck_id, name: d.name } })}>Play</button>
                   <button onClick={() => onEdit(d.deck_id)}>Edit</button>
+                  {llm && (
+                    <button title="An AI read of this list: a few swaps you apply yourself" onClick={() => onEdit(d.deck_id, { strengthen: true })}>
+                      ✦ Strengthen
+                    </button>
+                  )}
                   {d.source?.moxfield ? (
                     <button disabled={!!syncing} title="Re-read this list from Moxfield" onClick={() => syncOne(d.deck_id)}>
                       {syncing === d.deck_id ? "Syncing…" : "Sync"}

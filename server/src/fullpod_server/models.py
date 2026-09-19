@@ -203,6 +203,16 @@ class DeckCardIn(Body):
     image_small: str | None = None
 
 
+class StrengthenRequest(Body):
+    """`POST /api/decks/{id}/strengthen` (docs/deck-strengthen.md): the bracket
+    to keep the deck in (default: the estimator's reading of it — never higher
+    unasked) and what the player wants out of the pass, in their own words
+    ("more interaction", "faster")."""
+
+    bracket: int | None = None
+    goal: str = ""
+
+
 class MoxfieldLink(Body):
     """`POST /api/decks/{id}/moxfield`: the Moxfield deck this list is
     maintained on, as its URL or bare public id. An empty `url` unlinks."""
