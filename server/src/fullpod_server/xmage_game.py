@@ -158,8 +158,9 @@ class XMageGame:
     owner: str | None = None  # account the game (and its spend) belongs to
     host_person: str | None = None  # person id of the "You" seat (websocket → seat mapping)
     visibility: str = "public"  # public | private, recorded on game.created (docs/multiplayer-pods.md)
-    # The table's rules (models.TableRules): free mulligans, who goes first.
-    # Passed to the engine at create_game and recorded on game.created.
+    # The table's rules (models.TableRules): free mulligans, who goes first,
+    # whether the table's people may chat. The first two are passed to the
+    # engine at create_game; all of them are recorded on game.created.
     rules: dict = field(default_factory=dict)
     # Extra human seats at a table: [{person, name, dck, deck_name, mats?}] (docs/multiplayer-pods.md).
     guests: list[dict] = field(default_factory=list)
@@ -403,6 +404,8 @@ class XMageGame:
                 "rules": {
                     "free_mulligans": int(self.rules.get("free_mulligans") or 0),
                     "starting_player": str(self.rules.get("starting_player") or "host"),
+                    # The engine never sees this one: chat is between the people.
+                    "chat": bool(self.rules.get("chat", True)),
                 },
             },
         )

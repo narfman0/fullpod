@@ -3441,6 +3441,8 @@ export interface components {
          * @description The table's rules (`models.TableRules`).
          */
         RulesView: {
+            /** Chat */
+            chat: boolean;
             /** Free Mulligans */
             free_mulligans: number;
             /**
@@ -3593,9 +3595,17 @@ export interface components {
          *     mulligan's free count — 0 as the rule is written, 1 the common multiplayer
          *     table rule — and who goes first: the host chooses (the engine's way),
          *     a coin toss picks who chooses, a d20 roll-off (highest first, ties
-         *     re-roll, every roll a log line), or a random seat with no prompt.
+         *     re-roll, every roll a log line), or a random seat with no prompt. `chat`
+         *     is the table's text channel between its people (docs/game-runtime.md
+         *     "Player chat"): on unless the host turns it off, and no business of the
+         *     engine's.
          */
         TableRules: {
+            /**
+             * Chat
+             * @default true
+             */
+            chat?: boolean;
             /**
              * Free Mulligans
              * @default 0
