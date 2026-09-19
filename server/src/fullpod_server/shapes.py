@@ -904,6 +904,7 @@ class RulesView(TypedDict):
 
     free_mulligans: int
     starting_player: Literal["host", "toss", "roll", "random"]
+    chat: bool
 
 
 class TableView(TypedDict):

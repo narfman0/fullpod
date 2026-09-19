@@ -259,10 +259,14 @@ class TableRules(Body):
     mulligan's free count — 0 as the rule is written, 1 the common multiplayer
     table rule — and who goes first: the host chooses (the engine's way),
     a coin toss picks who chooses, a d20 roll-off (highest first, ties
-    re-roll, every roll a log line), or a random seat with no prompt."""
+    re-roll, every roll a log line), or a random seat with no prompt. `chat`
+    is the table's text channel between its people (docs/game-runtime.md
+    "Player chat"): on unless the host turns it off, and no business of the
+    engine's."""
 
     free_mulligans: int = Field(default=0, ge=0, le=1)
     starting_player: Literal["host", "toss", "roll", "random"] = "host"
+    chat: bool = True
 
     @field_validator("starting_player", mode="before")
     @classmethod

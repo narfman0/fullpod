@@ -17,6 +17,21 @@ from fullpod_server.seat_loop import TAKE_BACK
 
 router = APIRouter()
 
+# Player chat (docs/game-runtime.md "Player chat"): what one message may be,
+# and how often a seat may send one. Table manners, not configuration — the
+# numbers are here rather than in the environment.
+CHAT_MAX_CHARS = 500
+CHAT_BURST = 5
+CHAT_WINDOW_S = 10.0
+
+
+def seat_label(game, seat: str) -> str:
+    """The name this seat plays under, as `game.created` recorded it."""
+    for e in game.stream.snapshot():
+        if e.type == "game.created":
+            return e.data.get("seat_labels", {}).get(seat) or seat
+    return seat
+
 
 @router.websocket("/ws/games/{game_id}")
 async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
@@ -122,6 +137,26 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                     await ws.send_text(
                         json.dumps({"type": "error", "message": "Pass until… needs a pending priority window"})
                     )
+            elif kind == "chat":
+                # A line of table talk (docs/game-runtime.md "Player chat"):
+                # an event like any other, so the log, `?since=` and the
+                # replay carry it. Spectators read it; they never write it.
+                text = str(msg.get("text") or "").strip()
+                if seat is None:
+                    why = "Spectators can read the chat, not write to it"
+                elif not game.rules.get("chat", True):
+                    why = "Chat is off at this table"
+                elif any(e.type == "game.finished" for e in game.stream.snapshot()):
+                    why = "This game is over — its chat is a record now"
+                elif not text or len(text) > CHAT_MAX_CHARS:
+                    why = f"A chat message is 1 to {CHAT_MAX_CHARS} characters"
+                elif not game.chat_allowed(seat, CHAT_BURST, CHAT_WINDOW_S):
+                    why = "Slow down a moment — too many messages"
+                else:
+                    why = None
+                    await game.stream.append("chat.message", {"text": text, "name": seat_label(game, seat)}, seat=seat)
+                if why is not None:
+                    await ws.send_text(json.dumps({"type": "error", "message": why}))
             elif kind == "stops":
                 applied = seat is not None and game.set_full_control(bool(msg.get("full_control")), seat=seat)
                 await ws.send_text(
@@ -136,8 +171,4 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
         with contextlib.suppress(BaseException):
             await pump
         if seat is not None:
-            label = next(
-                (e.data.get("seat_labels", {}).get(seat) for e in game.stream.snapshot() if e.type == "game.created"),
-                None,
-            )
-            game.seat_disconnected(seat, svc.disconnect_grace_s, label)
+            game.seat_disconnected(seat, svc.disconnect_grace_s, seat_label(game, seat))

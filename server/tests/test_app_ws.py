@@ -371,3 +371,121 @@ def test_concede_tells_the_engine_and_releases_the_pending_question(tmp_path, mo
             assert taken["data"]["choice"] == "__concede__"
         assert conceded == ["You"]
         client.delete(f"/api/games/{game_id}")
+
+
+def _recv_error(ws, limit: int = 30) -> str:
+    """Receive until the socket refuses something; return the message."""
+    for _ in range(limit):
+        msg = json.loads(ws.receive_text())
+        if msg["type"] == "error":
+            return str(msg["message"])
+    raise AssertionError("no error came back")
+
+
+def _chat_events(app, game_id: str) -> list:
+    return [e for e in app.state.registry.get(game_id).stream.snapshot() if e.type == "chat.message"]
+
+
+def test_chat_reaches_every_socket_and_spectators_only_read(tmp_path, monkeypatch):
+    """A seated human's line is an event on the stream: the sender's seat, the
+    seat's name, and every socket on the game sees it — a spectator included.
+    The spectator's own line is refused and appends nothing."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as host:
+            _recv_until(host, "decision.requested")
+            sign_in(client, "dave@example.com")  # a public game: anyone signed in may watch
+            with client.websocket_connect(f"/ws/games/{game_id}") as watcher:
+                assert json.loads(watcher.receive_text())["seat"] is None
+                host.send_text(json.dumps({"type": "chat", "text": "  good luck all  "}))
+                said = _recv_until(host, "chat.message")
+                assert said["seat"] == "You"
+                assert said["data"] == {"text": "good luck all", "name": "You"}
+                assert _recv_until(watcher, "chat.message")["seq"] == said["seq"]
+
+                watcher.send_text(json.dumps({"type": "chat", "text": "deal me in"}))
+                assert "Spectators" in _recv_error(watcher)
+        assert [e.data["text"] for e in _chat_events(app, game_id)] == ["good luck all"]
+        client.delete(f"/api/games/{game_id}")
+
+
+def test_chat_off_at_this_table_refuses_even_a_seated_human(tmp_path, monkeypatch):
+    """The composer is hidden when the host turned chat off; a hand-rolled
+    client must not get around the choice."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={"rules": {"chat": False}}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "chat", "text": "hello?"}))
+            assert "off at this table" in _recv_error(ws)
+        assert _chat_events(app, game_id) == []
+        client.delete(f"/api/games/{game_id}")
+
+
+def test_chat_is_trimmed_bounded_and_rate_limited(tmp_path, monkeypatch):
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    from fullpod_server.routes.game_socket import CHAT_BURST, CHAT_MAX_CHARS
+
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "chat", "text": "   "}))
+            assert "characters" in _recv_error(ws)
+            ws.send_text(json.dumps({"type": "chat", "text": "x" * (CHAT_MAX_CHARS + 1)}))
+            assert "characters" in _recv_error(ws)
+            for i in range(CHAT_BURST):
+                ws.send_text(json.dumps({"type": "chat", "text": f"line {i}"}))
+                assert _recv_until(ws, "chat.message")["data"]["text"] == f"line {i}"
+            ws.send_text(json.dumps({"type": "chat", "text": "one too many"}))
+            assert "Slow down" in _recv_error(ws)
+        assert len(_chat_events(app, game_id)) == CHAT_BURST
+        client.delete(f"/api/games/{game_id}")
+
+
+def test_chat_is_refused_once_the_game_is_over(tmp_path, monkeypatch):
+    """A finished game is a record, not a room."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            req = _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "decision", "request_id": req["data"]["request_id"], "choice": "yes"}))
+            req2 = _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "decision", "request_id": req2["data"]["request_id"], "choice": "p1"}))
+            _recv_until(ws, "game.finished")
+            ws.send_text(json.dumps({"type": "chat", "text": "gg"}))
+            assert "over" in _recv_error(ws)
+        assert _chat_events(app, game_id) == []
+
+
+def test_chat_survives_a_since_resume_and_the_events_read(tmp_path, monkeypatch):
+    """Chat is on the stream, so the reconnect and the REST read carry it
+    like anything else."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "chat", "text": "back in a sec"}))
+            seq = _recv_until(ws, "chat.message")["seq"]
+        with client.websocket_connect(f"/ws/games/{game_id}?since={seq}") as ws:
+            assert json.loads(ws.receive_text())["type"] == "seat"
+            msg = json.loads(ws.receive_text())
+            assert msg["event"]["seq"] == seq and msg["event"]["type"] == "chat.message"
+        events = client.get(f"/api/games/{game_id}/events").json()["events"]
+        said = [e for e in events if e["type"] == "chat.message"]
+        assert [e["data"]["text"] for e in said] == ["back in a sec"] and said[0]["seat"] == "You"
+        client.delete(f"/api/games/{game_id}")

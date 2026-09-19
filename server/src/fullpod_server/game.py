@@ -80,6 +80,13 @@ class Game:
     # after the start (docs/multiplayer-pods.md). They get the hand-less view.
     spectators: set[str] = field(default_factory=set)
     visibility: str = "public"
+    # The table's rules (models.TableRules), as the game was created or
+    # resumed with: the socket reads `chat` off this, the engine the rest.
+    rules: dict = field(default_factory=dict)
+    # When each seat last spoke, newest last (docs/game-runtime.md "Player
+    # chat"): the rate limit's window, per seat rather than per socket so a
+    # second tab is not a second voice.
+    chat_said: dict[str, list[float]] = field(default_factory=dict)
 
     async def set_visibility(self, visibility: str, by: str | None = None) -> str:
         """Public or private, changed by the host mid-game; recorded on the
@@ -91,6 +98,17 @@ class Game:
                 self.spectators.clear()
             await self.stream.append("game.visibility", {"visibility": visibility, "by": by})
         return self.visibility
+
+    def chat_allowed(self, seat: str, burst: int, window: float) -> bool:
+        """True (and remembers the message) when this seat may say one more
+        thing: at most `burst` in the last `window` seconds."""
+        now = time.time()
+        said = [t for t in self.chat_said.get(seat, []) if now - t < window]
+        self.chat_said[seat] = said
+        if len(said) >= burst:
+            return False
+        said.append(now)
+        return True
 
     def skip(self, seat: str) -> list[str]:
         """Answer a seat's pending decisions with the safe default — what the
@@ -262,6 +280,7 @@ class GameRegistry:
         router = DecisionRouter(stream=stream)
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
         game.visibility = normalize_visibility(visibility)
+        game.rules = dict(rules or {})
         game.seat_people_map = {
             "You": host_person,
             **{f"P{i}": g.get("person") for i, g in enumerate(guests or [], start=2)},
@@ -399,6 +418,7 @@ class GameRegistry:
         router = DecisionRouter(stream=stream)
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
         game.visibility = record_visibility(events)
+        game.rules = dict(created.get("rules") or {})
         game.seat_people_map = {"You": host_person, **{f"P{i}": g["person"] for i, g in enumerate(guests, start=2)}}
         game.human_seats = list(game.seat_people_map)
         game.abandon_after = self.abandon_after if guests else self.abandon_after_solo
