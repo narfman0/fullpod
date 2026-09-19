@@ -336,6 +336,10 @@ export function useGameSocket(gameId: string | null) {
   const lastSeqRef = useRef<number>(-1);
   const finishedRef = useRef(false);
   const [gone, setGone] = useState<string | null>(null);
+  // What the last thing we sent came back as, if it was refused: the socket's
+  // own `{"type": "error"}` and our "not connected" both land here, and the
+  // decision panel shows it. Cleared by the next answer that goes out.
+  const [sendError, setSendError] = useState<string | null>(null);
 
   useEffect(() => {
     if (gameId === null) return;
@@ -385,6 +389,12 @@ export function useGameSocket(gameId: string | null) {
           setMySeat(msg.seat);
           setHumanSeats(msg.human_seats);
           if (typeof msg.idle_seat_s === "number" && msg.idle_seat_s > 0) setIdleSeatS(msg.idle_seat_s);
+          return;
+        }
+        if (msg.type === "error") {
+          // A refusal (no hold armed, undo without a pending decision): say so
+          // where the player acted instead of dropping it on the floor.
+          setSendError(msg.message);
           return;
         }
         if (msg.type === "event") {
@@ -461,7 +471,6 @@ export function useGameSocket(gameId: string | null) {
   // A decision sent while the socket is reconnecting used to throw
   // ("still in CONNECTING state") and vanish — a cast that never happened
   // (a report on 2026-09-16). Say so instead; the decision stays pending.
-  const [sendError, setSendError] = useState<string | null>(null);
   const sendDecision = useCallback((requestId: string, choice: string): boolean => {
     const s = socketRef.current;
     if (!s || s.readyState !== WebSocket.OPEN) {

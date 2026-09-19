@@ -70,7 +70,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // Table focus: null = the whole ring; {player} = that board up close.
   const [focus, setFocus] = useState<Focus>(null);
 
-  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, askingUndo, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames } =
+  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
   const matFor = useMemo(() => matLookup(mats, showMats), [mats, showMats]);
   const {
@@ -392,8 +392,8 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       </section>
 
       <div className="action-area">
-        {pending && onBoard && <ActionBar d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} stackItems={stackItems} board={board} onPassUntil={sendPassUntil} onStopHolding={sendStopHolding} onTakeBack={sendTakeBack} />}
-        {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} board={board} onStopHolding={sendStopHolding} />}
+        {pending && onBoard && <ActionBar d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} stackItems={stackItems} board={board} onPassUntil={sendPassUntil} onStopHolding={sendStopHolding} holdStopped={holdStopped} onTakeBack={sendTakeBack} />}
+        {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} board={board} onStopHolding={sendStopHolding} holdStopped={holdStopped} />}
         {!pending && !status && !finished && (
           <div className="waiting-bar muted">
             {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : askingUndo ? "Asking the table to allow the undo…" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
