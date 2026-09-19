@@ -39,10 +39,16 @@ export function CardMenu({
   }, [card, onClose]);
   useLayoutEffect(replace, [replace, options]);
   useEffect(() => {
-    // A press anywhere else is "never mind" (the card's own tap toggles it
-    // shut); scrolling or a resize moves the card, so the menu follows.
+    // A press anywhere else is "never mind"; scrolling or a resize moves the
+    // card, so the menu follows. The card's own face is not "anywhere else":
+    // a tap is pointerdown then pointerup, and closing on the press would let
+    // the tap that follows reopen the menu it just shut — so the face is left
+    // to `onTap`, whose toggle is what makes a second tap close it.
     const outside = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
+      const target = e.target instanceof Element ? e.target : null;
+      if (ref.current?.contains(target)) return;
+      if (target?.closest(`[data-id="${CSS.escape(card)}"]`)) return;
+      onClose();
     };
     window.addEventListener("pointerdown", outside);
     window.addEventListener("scroll", replace, true);
@@ -52,7 +58,7 @@ export function CardMenu({
       window.removeEventListener("scroll", replace, true);
       window.removeEventListener("resize", replace);
     };
-  }, [onClose, replace]);
+  }, [card, onClose, replace]);
   return (
     // Before it is placed it sits at the corner, hidden rather than parked
     // off-screen: a label's mana glyphs are lazy images, and off-screen they
