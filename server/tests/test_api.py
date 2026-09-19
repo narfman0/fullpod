@@ -1,6 +1,7 @@
 """API tests for card search + deck CRUD over the HTTP layer."""
 
 import json
+import threading
 import time
 from functools import partial
 
@@ -705,6 +706,48 @@ def test_resume_rebuilds_every_human_seat_of_a_table(tmp_path, monkeypatch):
             {"person": "someone-else", "name": "Guest P3", "dck": "1 Plains of P3\n", "deck_name": "P3's Deck"},
         ]
         assert kw["resume_from"] == d / "server_game_events.1.jsonl"
+
+
+def test_resume_waits_for_a_warming_engine_and_503s_for_a_dead_one(tmp_path, monkeypatch):
+    """A board that picks itself up after a promotion (docs/game-runtime.md "A
+    promotion parks live games") polls while the new box's engine boots: the
+    resume holds for it like a game start, and only a box whose engine is
+    genuinely down answers — with the reason, never a 500."""
+
+    class FakeServer:
+        running = True
+        starting = True
+        pool = None
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    _paused_game(tmp_path, "warm1")
+    _paused_game(tmp_path, "warm2")
+    app = make_app(engine=True)  # "has an engine" — no lifespan, so a fake stands in for the JVM
+    client = TestClient(app)
+    sign_in(client)
+    registry = app.state.registry
+
+    def booted():
+        time.sleep(0.5)
+        FakeServer.starting = False
+
+    try:
+        registry.xmage_server = FakeServer()
+        assert client.get("/api/status").json()["engine"] == "warming"
+        threading.Thread(target=booted).start()
+        t0 = time.time()
+        r = client.post("/api/games/warm1/resume")
+        assert r.status_code == 200, r.text
+        assert time.time() - t0 >= 0.4  # it waited for the boot instead of bouncing
+
+        # No engine at all: the reason, not the registry's assertion as a 500.
+        registry.xmage_server = None
+        assert client.get("/api/status").json()["engine"] == "down"
+        r = client.post("/api/games/warm2/resume")
+        assert r.status_code == 503 and "engine is down" in r.json()["detail"]
+    finally:
+        registry.xmage_server = None
 
 
 def test_resume_refuses_a_table_whose_guest_deck_is_gone(tmp_path, monkeypatch):
