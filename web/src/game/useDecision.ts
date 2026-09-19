@@ -16,8 +16,16 @@ export interface DecisionControls {
   kind: DecisionKind;
   /** The board is the control (tap cards / players); false = a button panel. */
   onBoard: boolean;
-  /** Options whose card is visible on the board, by card id. */
+  /** Options whose card is visible on the board, by card id (the first, when
+   *  a card carries several — the rest are in `cardOptions`). */
   refMap: Map<string, DecisionOption>;
+  /** Every option a visible card carries, by card id: more than one means the
+   *  tap opens the card's menu (docs/board-ui.md "Several activations on one card"). */
+  cardOptions: Map<string, DecisionOption[]>;
+  /** The card whose tap-menu is open, if any, and what it offers. */
+  cardMenu: string | null;
+  cardMenuOptions: DecisionOption[];
+  closeCardMenu: () => void;
   /** Cards offered only as mana sources (tappable, never lit). */
   manaIds: Set<string>;
   /** How many on-board options are something to play (not mana). */
@@ -111,12 +119,16 @@ export function useDecision({
   // selection; "Everything" waits for its seat the same way.
   const [assigned, setAssigned] = useState<Map<string, string>>(new Map());
   const [allPending, setAllPending] = useState(false);
+  // The card whose tap-menu is open (its id), when the pending decision
+  // offers several things to do with it.
+  const [cardMenu, setCardMenu] = useState<string | null>(null);
   useEffect(() => {
     setSelected(new Set());
     setPendingBlocker(null);
     setBlocks(new Map());
     setAssigned(new Map());
     setAllPending(false);
+    setCardMenu(null);
   }, [pending?.request_id]);
   const clearSelection = useCallback(() => {
     setSelected(new Set());
@@ -124,6 +136,7 @@ export function useDecision({
     setPendingBlocker(null);
     setAssigned(new Map());
     setAllPending(false);
+    setCardMenu(null);
     setManaSelected((prev) => (prev.length ? [] : prev));
   }, []);
   // A mana payment is one decision to the person and several to the engine
@@ -161,20 +174,29 @@ export function useDecision({
     }
     return { ids, players };
   }, [board]);
-  const refMap = useMemo(() => {
-    const m = new Map<string, DecisionOption>();
-    if (pending) for (const o of pending.options) if (o.ref?.card && visible.ids.has(o.ref.card)) m.set(o.ref.card, o);
-    // A mana prompt lists one choice per ability, so a source with two
-    // (Crystal Vein: tap, or tap and sacrifice) is two options on one card. A
-    // tap can't say which, so such a source stays a pair of buttons, each
-    // labelled with its ability.
-    if (pending?.kind === "mana") {
-      const seen = new Map<string, number>();
-      for (const o of pending.options) if (o.ref?.card) seen.set(o.ref.card, (seen.get(o.ref.card) ?? 0) + 1);
-      for (const [id, n] of seen) if (n > 1) m.delete(id);
-    }
+  // Every option a visible card carries. A card with more than one — a
+  // creature with two activated abilities, a card castable two ways — is a
+  // tap-menu rather than a single control (docs/board-ui.md "Several
+  // activations on one card"): before that the last option quietly won the
+  // card and the others were reachable nowhere.
+  const cardOptions = useMemo(() => {
+    const m = new Map<string, DecisionOption[]>();
+    if (pending) for (const o of pending.options) if (o.ref?.card && visible.ids.has(o.ref.card)) m.set(o.ref.card, [...(m.get(o.ref.card) ?? []), o]);
     return m;
   }, [pending, visible]);
+  const refMap = useMemo(() => {
+    const m = new Map<string, DecisionOption>();
+    for (const [id, opts] of cardOptions) m.set(id, opts[0]);
+    // A mana prompt lists one choice per ability, so a source with two
+    // (Crystal Vein: tap, or tap and sacrifice) is two options on one card.
+    // Picking a source is a selection there, not an answer, so the menu has
+    // nothing to answer with: such a source stays a pair of buttons, each
+    // labelled with its ability.
+    if (pending?.kind === "mana") for (const [id, opts] of cardOptions) if (opts.length > 1) m.delete(id);
+    return m;
+  }, [pending?.kind, cardOptions]);
+  // An open menu lives only as long as its card still offers several options.
+  const openMenu = cardMenu !== null && (cardOptions.get(cardMenu)?.length ?? 0) > 1 ? cardMenu : null;
   // Mana sources (ref kind "mana") are offered at every priority window so you
   // can float mana before casting and decide what pays; they are tappable but
   // never lit, and never count as "something to play".
@@ -419,6 +441,13 @@ export function useDecision({
       switch (kind) {
         case "priority":
         case "target": {
+          // Several activations on one card: the tap opens the card's menu
+          // (tapping it again closes it) instead of answering with one of
+          // them — one tap meaning at a time, and the menu says which.
+          if ((cardOptions.get(id)?.length ?? 0) > 1) {
+            setCardMenu((cur) => (cur === id ? null : id));
+            return;
+          }
           const opt = refMap.get(id);
           if (opt) answer(opt.id);
           return;
@@ -476,7 +505,7 @@ export function useDecision({
         }
       }
     },
-    [pending, kind, refMap, answer, blocks, incoming, pendingBlocker, chooseDefender, defenders, assignDefender, assigned],
+    [pending, kind, refMap, cardOptions, answer, blocks, incoming, pendingBlocker, chooseDefender, defenders, assignDefender, assigned],
   );
 
   const marks = useMemo<CardMarks>(() => {
@@ -507,13 +536,20 @@ export function useDecision({
       blocks,
       highlight,
       mana: manaIds,
+      menu: openMenu,
     };
-  }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, pending, selected, blocks, highlight, manaSelected, assigned, chooseDefender, allPending, defenders]);
+  }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, pending, selected, blocks, highlight, manaSelected, assigned, chooseDefender, allPending, defenders, openMenu]);
+
+  const closeCardMenu = useCallback(() => setCardMenu(null), []);
 
   return {
     kind,
     onBoard,
     refMap,
+    cardOptions,
+    cardMenu: openMenu,
+    cardMenuOptions: openMenu ? cardOptions.get(openMenu) ?? [] : [],
+    closeCardMenu,
     manaIds,
     playable,
     playerTargets,

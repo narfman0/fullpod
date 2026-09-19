@@ -122,8 +122,9 @@ export function withPeek<T extends { onPointerLeave: () => void }>(press: T, pee
 }
 
 /** Place the box beside its anchor: right, else left, else above, else below;
- *  always inside the viewport. */
-function place(anchor: DOMRect, w: number, h: number): { left: number; top: number } {
+ *  always inside the viewport. Shared with the card's tap-menu, which hangs
+ *  off a card the same way. */
+export function place(anchor: DOMRect, w: number, h: number): { left: number; top: number } {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const clampY = (y: number) => Math.max(MARGIN, Math.min(y, vh - MARGIN - h));
