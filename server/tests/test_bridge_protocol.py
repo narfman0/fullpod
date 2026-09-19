@@ -17,6 +17,7 @@ from fullpod_server.bridge_protocol import (
     mana_prompt_parts,
     options_for,
     parse_context,
+    picked_name,
     should_auto_pass,
     summarize_decision,
 )
@@ -1027,6 +1028,34 @@ def test_an_opponents_answer_between_two_repeats_resets_it():
     assert watch.saw("You", *_kiki(6)) == LoopHit("You", "Kiki-Jiki, Mirror Breaker", 4)
 
 
+def test_any_seats_answer_resets_it_pilots_included():
+    """The reset is `LoopWatch.answered`, and every answer the engine is given
+    goes through it (`XMageGame.answer`) — an AI opponent's pass counts. Live,
+    a person at a table of pilots is the case the watch exists for, and the
+    pilots' answers are the only thing that breaks a run of theirs."""
+    watch = LoopWatch()
+    for i in range(3):
+        assert watch.saw("You", *_kiki(i)) is None
+    watch.answered("P2")  # a pilot passed priority: nothing was "with nothing between"
+    for i in range(3, 6):
+        assert watch.saw("You", *_kiki(i)) is None
+    assert watch.saw("You", *_kiki(6)) == LoopHit("You", "Kiki-Jiki, Mirror Breaker", 4)
+
+
+def test_yes_is_not_a_loop():
+    """Paying an opponent's tax four times in a turn is ordinary play, and
+    there is no card behind a bare `yes` to name in a banner."""
+    watch = LoopWatch()
+    ask = {
+        "action_type": "GAME_ASK",
+        "response_type": "boolean",
+        "context": "T7 Precombat Main (You-1a) YOUR_MAIN",
+        "message": "Pay {1} for Rhystic Study?",
+    }
+    assert picked_name(ask, {"choice": "yes"}) is None
+    assert not [h for _ in range(4) if (h := watch.saw("You", ask, {"choice": "yes"}))]
+
+
 def test_a_turn_boundary_resets_it():
     watch = LoopWatch()
     for i in range(3):
@@ -1039,7 +1068,15 @@ def test_a_turn_boundary_resets_it():
 def test_the_goldens_never_look_like_a_loop():
     """The regression that matters: nine recorded games, 1,691 seat decisions,
     2- and 4-seat tables, no combo in any of them. A new golden that trips the
-    detector is a false positive to fix, not a golden to re-record."""
+    detector is a false positive to fix, not a golden to re-record.
+
+    Replaying every seat's recorded row is the regime that ships and then
+    some: live, every seat's answer resets the others (`XMageGame.answer`
+    feeds `answered`, the pilots' answers included), and only a human seat's
+    answers the engine *accepted* are counted — a strict subset of the rows
+    below, which include the retries after a rejection. Fewer counted rows
+    with the same resets can only mean fewer hits, so a zero here is a zero
+    live."""
     seen = 0
     for golden in goldens.golden_dirs():
         if not goldens.has_decisions(golden):

@@ -192,8 +192,14 @@ def build_transcript(events: list[dict], seat: str, *, gameplan: str | None = No
             if m:
                 turn = int(m.group(1))
                 lines.append(f"\n## {text.strip('— ').strip()}")
+            elif d.get("loop"):
+                continue  # the loop banner's prose; the loop.detected line below is the count
             elif text:
                 lines.append(f"- {_trim(text, 240)}")
+        elif t == "loop.detected":
+            if s != seat:
+                continue  # another seat's loop names a card in their hand
+            lines.append(f"- Loop detector: {d.get('key_label')} {d.get('repeats')} times with nothing between")
         elif t == "board.state" and (s or "You") == seat and board_done_for_turn != turn and d.get("board"):
             board_done_for_turn = turn
             lines.append(_board_line(d["board"], display))

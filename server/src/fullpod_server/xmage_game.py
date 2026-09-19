@@ -587,6 +587,10 @@ class XMageGame:
 
     async def answer(self, h: HumanSeat, args: dict) -> dict:
         assert self.client is not None
+        # Every seat's answer, human or pilot, passes here: the one place the
+        # loop watch can learn that somebody else acted and the other seats'
+        # runs are no longer "with nothing between" (bridge_protocol.LoopWatch).
+        self.loop_watch.answered(h.seat)
         return await self.client.call("choose_action", {"game_id": self.game_dir.name, "seat": h.user, **args})  # type: ignore[attr-defined]
 
     async def concede(self, seat: str) -> bool:

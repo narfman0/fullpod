@@ -81,3 +81,55 @@ async def test_nothing_is_said_before_the_fourth_repeat(tmp_path):
     for i in range(3):
         await say_loop(game, game.human_seats[0], _activation(i), {"choice": "0"})
     assert stream.snapshot(0) == []
+
+
+class _Engine:
+    """Just enough seat host for `XMageGame.answer`: it takes every answer."""
+
+    async def call(self, method: str, args: dict, timeout: float | None = None) -> dict:
+        return {"success": True}
+
+
+async def test_a_pilots_answer_resets_the_person(tmp_path):
+    """The reset seam is `XMageGame.answer`, which every seat's answer goes
+    through — so an AI opponent's pass breaks a person's run exactly as another
+    person's answer does. Live this is the only thing that can: a pilot's
+    answers never reach `say_loop`."""
+    game, stream = _game(tmp_path)
+    game.client = _Engine()
+    h = game.human_seats[0]
+    pilot = HumanSeat(seat="P2", user="P2-1", dck=tmp_path / "p2.dck", label="Haiku")
+    for i in range(3):
+        await say_loop(game, h, _activation(i), {"choice": "0"})
+    await game.answer(pilot, {"choice": "no"})
+    for i in range(3, 6):
+        await say_loop(game, h, _activation(i), {"choice": "0"})
+    assert stream.snapshot(0) == [], "three, an opponent, three: no run of four"
+    await say_loop(game, h, _activation(6), {"choice": "0"})
+    assert [e.type for e in stream.snapshot(0)] == ["loop.detected", "engine.message"]
+
+
+def test_the_opponents_reads_never_carry_it(tmp_path):
+    """The banner and its count name a card in the looping seat's hand, so
+    `games.redact` drops both for everyone else — the client's log filter is
+    not what keeps them private (docs/game-runtime.md "Decisions in play")."""
+    from fullpod_server.routes.games import redact
+
+    humans = [HUMAN_SEAT, "P2"]
+    count = {
+        "type": "loop.detected",
+        "seat": HUMAN_SEAT,
+        "data": {"key_label": "Kiki-Jiki, Mirror Breaker", "repeats": 4},
+    }
+    banner = {
+        "type": "engine.message",
+        "seat": HUMAN_SEAT,
+        "data": {"text": "Looks like you've gone infinite — …", "loop": True},
+    }
+    for e in (count, banner):
+        assert redact(e, HUMAN_SEAT, humans) == e, "the seat looping sees its own"
+        assert redact(e, "P2", humans) is None, "the other human is not told"
+        assert redact(e, None, humans) is None, "nor is a spectator"
+    # An ordinary seat-scoped message still passes, as it always has.
+    plain = {"type": "engine.message", "seat": HUMAN_SEAT, "data": {"text": "Engine rejected that: no mana"}}
+    assert redact(plain, "P2", humans) == plain
