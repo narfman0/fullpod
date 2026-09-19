@@ -76,6 +76,10 @@ export interface DecisionRequest {
   /** Top of stack first (server: bridge_protocol._stack_item). Bare strings
    *  are what older games recorded — render those name-only. */
   stack?: (string | StackItem)[];
+  /** A "Pass until…" hold still armed behind this question ("holding for your
+   *  turn"): it survives a forced decision, so the panel says so and offers
+   *  Stop (server: bridge_protocol.decision_meta; docs/board-ui.md "Hold Pass"). */
+  holding?: string;
 }
 
 /** One object on the stack (spell or ability), as the priority event records it. */

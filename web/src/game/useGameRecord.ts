@@ -76,10 +76,11 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     }
     return null;
   }, [events, seat]);
-  // A "Pass until…" hold in progress (docs/board-ui.md "Hold Pass"): the
-  // driver passes for this seat and logs each pass as "Pass — holding for …";
-  // the hold is over once a question is asked again. What to say instead of
-  // "waiting", so the run of passes doesn't read as a frozen game.
+  // A "Pass until…" hold passing right now (docs/board-ui.md "Hold Pass"): the
+  // driver passes for this seat and logs each pass as "Pass — holding for …".
+  // What to say instead of "waiting", so the run of passes doesn't read as a
+  // frozen game. A hold that survives a question keeps going behind it — that
+  // is the request's own `holding`, shown by the panel, not this.
   // Our undo request is out to the table (docs/game-runtime.md "Undo"): from
   // the undo.requested until the table's answer or our next question.
   const askingUndo = useMemo<boolean>(() => {
@@ -97,6 +98,9 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
       const e = events[i];
       if (e.seat !== seat) continue;
       if (e.type === "decision.requested") return null;
+      // The player's own "Stop holding" (server: Game.stop_pass_until): the
+      // last decision event is still a held pass, so the run ends on this.
+      if (e.type === "engine.message" && e.data.hold_ended) return null;
       if (e.type === "decision.taken") {
         const m = /^Pass — (holding for .*)$/.exec(String(e.data.label ?? ""));
         return m ? m[1] : null;
