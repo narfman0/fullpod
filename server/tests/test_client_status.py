@@ -5,6 +5,8 @@ uvicorn like test_client.py."""
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import calendar
 import json
 import time
@@ -97,3 +99,23 @@ def test_a_box_that_does_not_answer(capsys):
     code (3), not a crash."""
     rc, out, err = run("http://127.0.0.1:1", capsys)
     assert rc == 3 and out == "" and "no answer from /api/status" in err
+
+
+def test_a_200_that_is_not_json_is_not_an_answer(capsys):
+    """A proxy or maintenance page answering 200 with HTML is not the app
+    answering: the same exit code 3, not a traceback."""
+
+    async def go() -> int:
+        fp = c.FullPod(base_url="http://box.invalid")
+        fp._http = httpx.AsyncClient(
+            base_url=fp.base_url,
+            transport=httpx.MockTransport(lambda req: httpx.Response(200, html="<h1>maintenance</h1>")),
+        )
+        try:
+            return await c.status_cmd(fp, argparse.Namespace(json=False, wait_quiet=None))
+        finally:
+            await fp._http.aclose()
+
+    rc = asyncio.run(go())
+    out, err = capsys.readouterr()
+    assert rc == 3 and out == "" and "no answer from /api/status" in err and "not JSON" in err
