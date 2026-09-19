@@ -325,9 +325,42 @@
 
 .hand-dock { grid-area: hand; border-top: 1px solid var(--line); background: var(--surface); padding: 6px 16px calc(8px + env(safe-area-inset-bottom)); }
 .hand-dock .zone-label { margin: 0 0 4px; }
-.hand-row { display: flex; gap: 8px; overflow-x: auto; overflow-y: visible; padding: 8px 2px 4px; scrollbar-width: thin; }
-.hand-row .bcard { flex: none; }
-.hand-row .bcard.selected { translate: 0 -4px; }
+/* The label is the escape hatch: it opens the hand in the zone sheet. Still a
+   label to look at — no button chrome, just the hover the other zones have. */
+.hand-label { display: block; padding: 0; border: none; border-radius: 0; background: none; font-family: inherit; font-weight: inherit; min-height: 0; text-align: left; }
+.hand-label:hover:not(:disabled) { color: var(--ink); }
+.hand-label:disabled { cursor: default; }
+
+/* A big hand fans (docs/board-ui.md "A big hand fans"): one calc, no JS
+   layout pass. A flex item's percentage margin resolves against the flex
+   container's content box, so the whole formula is the neighbour's left
+   margin — the full 8 px while n cards fit, then negative, each card sliding
+   under the next but never past a 24 px sliver (the name's first word and the
+   mana cost stay readable on the covered edge). n and n−1 come in as --n /
+   --gaps from the render; nothing else is measured. Past the sliver the row
+   overflows and scrolls again, which is what it always did. (`100cqi` on a
+   container round the row was the first try: Firefox resolves it against the
+   viewport for a declaration that lays the container's own contents out, and
+   the fan was ~20 px too wide at every width.) */
+.hand-row {
+  --hand-cw: calc(68px * var(--card-scale, 1));
+  --hand-ch: calc(95px * var(--card-scale, 1));
+  --hand-sliver: 24px;
+  display: flex; gap: 0; overflow-x: auto; overflow-y: visible; padding: 8px 2px 4px; scrollbar-width: thin;
+}
+/* `gap` can't go negative, so the fan is the neighbour's left margin. */
+.hand-row .bcard + .bcard {
+  margin-left: clamp(calc(var(--hand-sliver) - var(--hand-cw)), calc((100% - var(--n, 1) * var(--hand-cw)) / var(--gaps, 1)), 8px);
+}
+.hand-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.hand-row .bcard { flex: none; --cw: var(--hand-cw); --ch: var(--hand-ch); }
+/* A card the decision speaks about sits above the one covering it, so the
+   ring on its covered edge is never clipped away by a neighbour. */
+.hand-row .bcard.actionable, .hand-row .bcard.mana-source, .hand-row .bcard.highlight, .hand-row .bcard.attacking { z-index: 1; }
+.hand-row .bcard.selected { translate: 0 -4px; z-index: 2; }
+/* The one card read whole: hovered, scrubbed to on a touchscreen, or walked
+   to with the arrows. Its neighbours don't move. */
+.hand-row .bcard:hover, .hand-row .bcard.lifted { translate: 0 -4px; z-index: 3; }
 @media (max-width: 760px), (max-height: 520px) {
   .table { padding: 10px; gap: 10px; }
   .ring { gap: 8px; }
@@ -420,10 +453,10 @@
   .ring .seat { --mini-w: calc(30px * var(--card-scale, 1)); --mini-h: calc(42px * var(--card-scale, 1)); }
   .bcard { --cw: calc(80px * var(--card-scale, 1)); --ch: calc(112px * var(--card-scale, 1)); }
   .bcard-small { --cw: calc(58px * var(--card-scale, 1)); --ch: calc(81px * var(--card-scale, 1)); }
-  .hand-row .bcard { --cw: calc(64px * var(--card-scale, 1)); --ch: calc(89px * var(--card-scale, 1)); }
+  .hand-row { --hand-cw: calc(64px * var(--card-scale, 1)); --hand-ch: calc(89px * var(--card-scale, 1)); }
 }
 @media (max-height: 520px) and (min-width: 560px) {
-  .hand-row .bcard { --cw: calc(56px * var(--card-scale, 1)); --ch: calc(78px * var(--card-scale, 1)); }
+  .hand-row { --hand-cw: calc(56px * var(--card-scale, 1)); --hand-ch: calc(78px * var(--card-scale, 1)); }
 }
 .bcard-mini { --cw: var(--mini-w); --ch: var(--mini-h); }  /* after the breakpoints' .bcard rules */
 

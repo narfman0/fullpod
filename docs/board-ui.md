@@ -38,10 +38,10 @@ its own screen. A Login screen, account bar and the owner Admin page
 
 ## Table layout
 
-Your hand is a docked, horizontally scrolling row at the bottom with the
-action bar above it. Opponents are compact seat tiles in a ring across the
-top (1 = centre, 2 = side by side, 3 = left/top/right with the far seat
-raised), **in turn order clockwise from you** (2026-09-18, engine
+Your hand is a docked row at the bottom, fanned to fit its width ("A big
+hand fans" below), with the action bar above it. Opponents are compact
+seat tiles in a ring across the top (1 = centre, 2 = side by side, 3 =
+left/top/right with the far seat raised), **in turn order clockwise from you** (2026-09-18, engine
 `pin/2026-09-18p`): the seat that plays next is on your left, the one
 that plays right before you on your right, from the board's
 `turn_order` (0 = you). The engine's turn cycle runs opposite to seating
@@ -114,12 +114,75 @@ trims the header, action bar (buttons beside the text, not a row of
 their own) and hand dock (no "Your hand" label) further: 390 px tall has
 none to spare. Checked at 844 × 390 (1 and 3 opponents) and 568 × 320.
 
+**A big hand fans** (2026-09-19). Seven cards fit the dock; twelve spilled
+off the right edge and the only way to see the rest was a thin scrollbar
+or a drag — and the cards out of view were exactly the ones you forgot
+you had. On a landscape phone the row overflowed at five. Now the cards
+overlap to fit, the way a paper player fans a big hand: while `n` cards
+fit at the old 8 px spacing nothing changes, and past that each card
+slides under the next, never past a **24 px sliver** — enough to read
+the mana cost and the first word of the name on the covered edge. Every
+card is on screen; nothing scrolls.
+
+It is one CSS declaration, no JS layout pass: a flex item's percentage
+margin resolves against the flex container's content box, so the whole
+formula is the neighbour's `margin-left`
+(`clamp(24px − cw, (100% − n·cw) / (n − 1), 8px)`; `gap` can't go
+negative). `n` and `n − 1` come in as `--n` / `--gaps` from the render,
+and the hand's face size is `--hand-cw` on the row (it was on the card),
+so one number decides both the card and the fan. A container query round
+the row was the first attempt and is not usable: Firefox resolves
+`100cqi` against the viewport for a declaration that lays the container's
+own contents out, which made the fan ~20 px too wide at every width.
+
+**The lifted card.** Hover, keyboard focus, `selected`, or a touch scrub
+raises one card 4 px and gives it `z-index` so it reads whole; the
+neighbours don't move. A card the decision speaks about (actionable,
+mana source, highlighted, attacking) also sits above the card covering
+it, so its glow ring isn't clipped away on the covered edge.
+
+**On touch** there is no hover and a phone never peeks, so the tap
+meaning is decided per *hand state*, never per card:
+
+- *Hand fits (no overlap)* — exactly as before: tap acts, hold reads.
+- *Hand overlapped* — a **scrub** lifts. Touch the fan and slide; whichever
+  card is under the finger raises, and on release it stays raised. The
+  whole strip is the target, not the 24 px sliver, and the row no longer
+  scrolls, so the drag is free (`useLongPress` gives up on both tap and
+  hold past 10 px of movement, so a scrub answers nothing and reads
+  nothing). A tap on a covered card is a zero-length scrub: it lifts it.
+  A tap on the *lifted* card acts, a hold on it reads, and a tap anywhere
+  else in the dock drops it — a covered card can't be cast blind. A
+  mouse is exempt (`pointerType`), because hover already lifted the card
+  under the pointer.
+- *Floor* — at the 24 px sliver, 568 px holds ~22 cards; past that the row
+  overflows and scrolls again, the old behaviour as the fallback rather
+  than the default.
+
+`HandDock` reads the fan off the DOM (`getBoundingClientRect` of the
+row's children) when a gesture starts rather than recomputing the CSS,
+so `board.css` stays the only thing that decides the layout, and mirrors
+the lift in a ref as well as state because two taps inside one frame must
+not both see the old lift. **Keyboard**: with the dock focused, `←` / `→`
+move the lift along the fan and `Enter` acts; the dock stops those keys
+reaching the window, so they don't also peek at a seat ("Keyboard"
+below). Motion needs nothing: `captureRects` measures the rendered box,
+so a card flying hand → stack already starts from its overlapped
+position. Checked headless at 1280 with 7 / 12 / 20 cards, 844 × 390 and
+568 × 320 with 5 / 12 / 22 / 28, and `--hand-scale` at 0.5 and 2.
+
+**The label opens the hand** as a sheet: "Your hand · 12 ⤢" is a button
+that opens `ZoneViewer` on the hand, like the graveyard and exile piles
+("Closed zones"), for when you want every card at full size over the
+board. The short-screen rule still hides the label, so that escape hatch
+is desktop and portrait only; the fan is the answer there.
+
 Every row of cards (`.card-row`: battlefield rows, ring minis, the zone
 sheet) centres its cards, the way cards sit in the middle of a table,
 and centres them vertically so a turned card keeps its centre; a wrapped
 row's last line centres on its own. The hand is the one row that doesn't:
-it scrolls, and a centred scrolling row would put its first card out of
-reach.
+it fans from the left, and centring it would move every card whenever one
+was played.
 
 **Card scale**: the settings sheet's overall slider (0.75–3; default 2 on
 a screen at least 761 px wide *and* 521 px tall, else 1 — a landscape
@@ -642,8 +705,10 @@ text-only mode has to stay usable.
 
 Tapping opens `ZoneViewer`, a sheet over the board with every card at hand
 size, reusing `CardRow` — so tap-to-answer and hold-to-read (`CardSheet`)
-work exactly as they do on the battlefield. Answering a decision from inside
-the viewer closes it; holding to read does not, so the sheet stacks and you
+work exactly as they do on the battlefield. Your own hand opens the same
+viewer from the dock's label ("A big hand fans"); it is the one zone in
+there that is not sorted by name, so its subtitle drops that clause.
+Answering a decision from inside the viewer closes it; holding to read does not, so the sheet stacks and you
 come back to the list. Escape and the backdrop close it.
 
 The state lives in `Table`, keyed by **seat name** rather than the player
@@ -1139,6 +1204,7 @@ on phones) and `?` open the cheat sheet.
 | Space | pass priority · no attacks / no blocks · declare the picked attackers or blocks · pay with the picked mana sources · No to a plain Yes / No |
 | Esc | cancel a target / mana prompt · clear picked attackers / blocks / mana sources (sheets take Esc first) |
 | 1–9 | the Nth button of a button-panel question (choice, confirm, amount, pile, ability picker) |
+| ← → (hand dock focused) | move the lift along the fan · Enter plays the lifted card |
 | ← ↑ → ↓ | hold: peek at that seat's board (left / far / right opponent — one opponent is wherever you point, the far seat only exists with three — ↓ yours), released: back to the table · tap: focus it like tapping the tile; the same arrow again, or Esc with nothing of the decision to back out of, is "← Table" |
 | U / Z | undo to the start of this turn |
 | F | full control ↔ smart stops |
@@ -1146,7 +1212,10 @@ on phones) and `?` open the cheat sheet.
 | Replay: Space, ← / → | play / pause, step |
 
 Guards: nothing fires while a text field or a sheet has focus (sheets
-own Esc), modifier combos are left to the browser, and Space and the
+own Esc), the hand dock keeps `←` / `→` and `Enter` for its own fan when
+it has focus (it stops them at the React root, below the window listener;
+Space, Esc and `1`–`9` still belong to the decision), modifier combos are
+left to the browser, and Space and the
 arrows ignore a held key (`repeat`) — an arrow's hold is tracked from
 its first keydown to its keyup (a window blur mid-hold counts as the
 release, or the peek would stick) — and Space any decision younger than 300 ms
