@@ -10,9 +10,10 @@ upstream, row count and build time; a seeded card index whose schema
 predates the running code now logs an error naming the fix.
 
 - ~~Nothing consumes the provenance.~~ `/api/status.version.data` and the
-  Health heading read the manifests (2026-09-16). Still worth a CI check
-  that fails when the alias file is older than the newest set in the
-  oracle bulk.
+  Health heading read the manifests (2026-09-16). ~~Still worth a check that
+  fails when the card data is older than the engine.~~ The build now proves
+  the engine card list resolves in the card index and reports the count
+  (2026-09-19; `docs/derived-data.md` "Coverage").
 - **The lazy artifacts are still unmodelled**: gameplans (decklist hash),
   AI decks (kept forever), the engine H2 DB (image build); printings were
   one until 2026-09-18 and are seeded now. They don't belong in the build step, but they have no

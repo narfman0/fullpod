@@ -17,9 +17,11 @@ setup:            ## deps for server + web (engine build is separate, see README
 # API calls in the product), then the engine's implemented-card list (from the
 # checkout), flavor-name aliases, the card index with every English printing,
 # and token art (every token print, by signature) — the last three all out of
-# the bulk. Idempotent; add FORCE=--force to rebuild regardless (`bulk` then
-# re-downloads too). The images run the same module.
-data:             ## build the derived data artifacts into ~/.fullpod
+# the bulk. Then the one check that spans two of them: every card the engine
+# implements resolves in the card index (the image build runs it too, and
+# fails on a miss). Idempotent; add FORCE=--force to rebuild regardless
+# (`bulk` then re-downloads too). The images run the same module.
+data:             ## build the derived data artifacts into ~/.fullpod, then check their coverage
 	cd server && uv run python -m fullpod_server.preprocess $(FORCE)
 
 web:              ## build the React client into web/dist (served by the server)

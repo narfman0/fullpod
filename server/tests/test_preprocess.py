@@ -14,6 +14,7 @@ import subprocess
 import pytest
 
 from fullpod_server import preprocess
+from fullpod_server.card_data import CardIndex
 from fullpod_server.xmage_cards import implemented_cards
 
 # One set file, with the three shapes that broke the shell derivation: a plain
@@ -264,3 +265,147 @@ def test_provenance_reads_each_manifest_or_none(tmp_path):
     )
     assert out["cards"]["source_modified"]  # the bulk's own age, not the build's
     assert out["engine_cards"] is None  # no manifest: built by hand, or before manifests existed
+
+
+# ---- coverage: the engine list and the card index describe the same world ----
+
+# Three sets, the way XMage declares them: a real one, its own unofficial set
+# (the fan-made Star Wars set is one), and an Arena-only set. Sol Ring is in
+# both the real set and the Arena one — a name a real set implements has to
+# resolve like any other.
+COVERAGE_SETS = {
+    "RealSet.java": """package mage.sets;
+    public final class RealSet extends ExpansionSet {
+        private RealSet() {
+            super("Real Set", "RLS", ExpansionSet.buildDate(2026, 1, 1), SetType.EXPANSION);
+            cards.add(new SetCardInfo("Sol Ring", 1, Rarity.UNCOMMON, mage.cards.s.SolRing.class));
+            cards.add(new SetCardInfo("Lorien Revealed", 2, Rarity.COMMON, mage.cards.l.LorienRevealed.class));
+        }
+    }
+    """,
+    "UnofficialSet.java": """package mage.sets;
+    public final class UnofficialSet extends ExpansionSet {
+        private UnofficialSet() {
+            super("Star Wars", "SWS", ExpansionSet.buildDate(2016, 12, 12), SetType.CUSTOM_SET);
+            cards.add(new SetCardInfo("Boba Fett", 1, Rarity.RARE, mage.cards.b.BobaFett.class));
+        }
+    }
+    """,
+    "ArenaSet.java": """package mage.sets;
+    public final class ArenaSet extends ExpansionSet {
+        private ArenaSet() {
+            super("Alchemy: Innistrad", "YMID", ExpansionSet.buildDate(2021, 12, 9), SetType.MAGIC_ARENA);
+            cards.add(new SetCardInfo("Tin Street Cadet", 1, Rarity.RARE, mage.cards.t.TinStreetCadet.class));
+            cards.add(new SetCardInfo("Sol Ring", 2, Rarity.UNCOMMON, mage.cards.s.SolRing.class));
+        }
+    }
+    """,
+}
+
+# What the card index carries: Scryfall has neither the unofficial set's cards
+# nor (in a form the index keeps) the Arena-only ones.
+COVERAGE_CARDS = [
+    {
+        "oracle_id": "o-sol-ring",
+        "name": "Sol Ring",
+        "layout": "normal",
+        "type_line": "Artifact",
+        "color_identity": [],
+        "legalities": {"commander": "legal"},
+    },
+    {
+        "oracle_id": "o-lorien",
+        "name": "Lórien Revealed",
+        "layout": "normal",
+        "type_line": "Sorcery",
+        "color_identity": ["U"],
+        "legalities": {"commander": "legal"},
+    },
+]
+
+
+def _coverage_tree(tmp_path, *, listed, sets=COVERAGE_SETS, cards=COVERAGE_CARDS):
+    """An engine checkout, a card index and an engine card list artifact."""
+    sets_dir = tmp_path / "Mage.Sets" / "src" / "mage" / "sets"
+    sets_dir.mkdir(parents=True)
+    for name, java in sets.items():
+        (sets_dir / name).write_text(java)
+    bulk = tmp_path / "bulk.jsonl"
+    bulk.write_text("\n".join(json.dumps(c) for c in cards) + "\n")
+    db = tmp_path / "cards.sqlite3"
+    CardIndex(db_path=db, bulk=bulk, flavor_names=tmp_path / "nope.json").build()
+    listing = tmp_path / "xmage-cards.txt"
+    listing.write_text("# fullpod xmage-cards\n" + "\n".join(listed) + "\n")
+    return listing, db
+
+
+def test_off_scryfall_cards_are_xmages_own_and_arena_only_sets(tmp_path, monkeypatch):
+    from fullpod_server.xmage_cards import off_scryfall_cards
+
+    _coverage_tree(tmp_path, listed=[])
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    assert off_scryfall_cards() == frozenset({"Boba Fett", "Tin Street Cadet"})  # Sol Ring is in a real set too
+
+
+def test_a_settype_in_a_comment_is_not_the_sets_type(tmp_path, monkeypatch):
+    """Unfinity says `SetType.SUPPLEMENTAL` in the constructor and mentions
+    `SetType.SUPPLEMENTAL` again in a comment; a set could as easily mention
+    CUSTOM_SET and have its cards wrongly excused."""
+    from fullpod_server.xmage_cards import off_scryfall_cards
+
+    sets = dict(COVERAGE_SETS)
+    sets["RealSet.java"] = sets["RealSet.java"].replace(
+        "private RealSet() {", "// not a SetType.CUSTOM_SET, whatever this comment says\n        private RealSet() {"
+    )
+    _coverage_tree(tmp_path, listed=[], sets=sets)
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    assert "Sol Ring" not in off_scryfall_cards()
+
+
+def test_coverage_passes_when_every_name_resolves_or_is_xmages_own(tmp_path, monkeypatch, capsys):
+    listing, db = _coverage_tree(tmp_path, listed=["Sol Ring", "Lorien Revealed", "Boba Fett", "Tin Street Cadet"])
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    assert preprocess.coverage(listing, db=db, flavor=tmp_path / "nope.json", strict=True) == 0
+    assert "2/4" in capsys.readouterr().out
+    # the counts ride on the engine list's manifest, so /api/status can say so
+    meta = json.loads((tmp_path / "xmage-cards.meta.json").read_text())
+    assert meta["coverage"]["implemented"] == 4 and meta["coverage"]["resolved"] == 2
+    assert meta["coverage"]["off_scryfall"] == 2
+    assert preprocess.provenance({"engine_cards": listing})["engine_cards"]["coverage"]["resolved"] == 2
+
+
+def test_coverage_fails_and_names_a_card_the_card_index_has_never_heard_of(tmp_path, monkeypatch, capsys):
+    """The failure this check exists for: an engine that implements a set the
+    card data snapshot predates. Every name in it resolves nowhere, and import,
+    validate and the board would each find out in front of a player."""
+    sets = dict(COVERAGE_SETS)
+    sets["NewSet.java"] = """package mage.sets;
+    public final class NewSet extends ExpansionSet {
+        private NewSet() {
+            super("Next Set", "NXT", ExpansionSet.buildDate(2026, 11, 1), SetType.EXPANSION);
+            cards.add(new SetCardInfo("Unreleased Wonder", 1, Rarity.MYTHIC, mage.cards.u.UnreleasedWonder.class));
+        }
+    }
+    """
+    listing, db = _coverage_tree(tmp_path, listed=["Sol Ring", "Unreleased Wonder", "Boba Fett"], sets=sets)
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    assert preprocess.coverage(listing, db=db, flavor=tmp_path / "nope.json", strict=True) == 1
+    err = capsys.readouterr().err
+    assert "Unreleased Wonder" in err and "Boba Fett" not in err
+
+
+def test_coverage_without_engine_sources_cannot_classify_and_strict_says_so(tmp_path, monkeypatch):
+    """`make data` on a box with no engine still counts; the image build passes
+    --strict, because a run that cannot tell an unofficial set from a real gap
+    would quietly stop being a gate."""
+    listing, db = _coverage_tree(tmp_path, listed=["Sol Ring", "Boba Fett"])
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path / "nothing"))
+    assert preprocess.coverage(listing, db=db, flavor=tmp_path / "nope.json", strict=True) == 1
+    # without --strict the unclassifiable names are reported as missing, not excused
+    assert preprocess.coverage(listing, db=db, flavor=tmp_path / "nope.json") == 1
+    assert json.loads((tmp_path / "xmage-cards.meta.json").read_text())["coverage"]["resolved"] == 1
+
+
+def test_coverage_needs_both_artifacts(tmp_path):
+    listing, db = _coverage_tree(tmp_path, listed=["Sol Ring"])
+    assert preprocess.coverage(listing, db=tmp_path / "missing.sqlite3") == 1

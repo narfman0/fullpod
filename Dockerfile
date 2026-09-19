@@ -112,6 +112,20 @@ RUN --mount=type=bind,from=oracle,source=/oracle,target=/oracle \
     server/.venv/bin/python -m fullpod_server.preprocess card-index --force \
       --bulk /oracle/default-cards.jsonl --out /opt/fullpod/seed/cards.sqlite3 \
  && rm -rf /tmp/seedhome
+# The one check that spans two artifacts, and the only place they meet: every
+# card the engine implements resolves in the card index. The pin and the card
+# data move independently, so an engine that implements a set this snapshot
+# predates would otherwise reach a player as names that resolve nowhere. The
+# engine sources come back for it — classifying XMage's own unofficial and
+# Arena-only sets needs them, and --strict refuses to pass without them. The
+# counts go into the engine list's manifest and out on /api/status.
+RUN --mount=type=bind,from=engine,source=/opt/fullpod/engine/mage,target=/mnt/mage \
+    FULLPOD_HOME=/tmp/seedhome FULLPOD_MAGE_ROOT=/mnt/mage \
+    FULLPOD_XMAGE_CARDS=/opt/fullpod/seed/xmage-cards.txt \
+    FULLPOD_CARD_DB=/opt/fullpod/seed/cards.sqlite3 \
+    FULLPOD_FLAVOR_NAMES=/opt/fullpod/seed/flavor-names.json \
+    server/.venv/bin/python -m fullpod_server.preprocess coverage --strict \
+ && rm -rf /tmp/seedhome
 # LAST: the client bundle changes on nearly every deploy, and nothing above
 # reads it. Keeping it here is what makes a TypeScript-only build a web
 # rebuild plus this one small COPY.

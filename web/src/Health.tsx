@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { admin, reports as reportApi } from "./api";
-import type { HealthView, MetricsView, ProblemReport } from "./types";
+import type { CardCoverage, HealthView, MetricsView, ProblemReport } from "./types";
 
 /** Owner-only, at the top of Admin: is the box healthy, what is running, is
  * anything stuck, and which recent games went wrong (docs/app-health.md).
@@ -15,6 +15,19 @@ function cardDataAge(cards: { source_modified: string | null; built_at: string |
   if (!date) return "?";
   const days = Math.floor((Date.now() - new Date(date).getTime()) / 86400000);
   return days > 30 ? `${date} (stale: ${days} days old)` : date;
+}
+
+/** How far the engine card list and the card index are apart: cards XMage
+ *  implements that the index can resolve, of all it implements. The image
+ *  build fails on any miss outside XMage's own unofficial and Arena-only sets
+ *  (`preprocess.py coverage`), so this is the pair moving together — next to
+ *  the pin and the snapshot date that produced it (docs/derived-data.md). */
+function coverageTitle(c: CardCoverage): string {
+  return (
+    `${c.resolved.toLocaleString()} of the ${c.implemented.toLocaleString()} cards the engine implements resolve in the card index; ` +
+    `${c.off_scryfall.toLocaleString()} more are in XMage's own or Arena-only sets, which Scryfall's bulk doesn't carry. ` +
+    `Checked ${c.checked_at.slice(0, 10)}.`
+  );
 }
 
 export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
@@ -59,6 +72,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
 
   if (!health) return <p className="muted">{error ?? "Loading health…"}</p>;
   const eng = health.engine;
+  const coverage = health.version?.data?.engine_cards?.coverage;
   const gb = (n: number | null) => (n === null ? "—" : `${(n / (1 << 30)).toFixed(1)} GB`);
 
   return (
@@ -78,6 +92,12 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
           <span className="muted health-version" title="What is deployed: commit (-dirty = built from an unclean tree) · engine pin">
             {" "}· build <code>{health.version.sha.slice(0, 12)}</code> · engine <code>{health.version.engine_pin.slice(0, 12)}</code>
             {health.version.data?.cards ? ` · card data ${cardDataAge(health.version.data.cards)}` : " · cards: no manifest"}
+            {coverage && (
+              <span title={coverageTitle(coverage)}>
+                {" · cards "}
+                {coverage.resolved.toLocaleString()}/{coverage.implemented.toLocaleString()}
+              </span>
+            )}
           </span>
         )}
       </h2>

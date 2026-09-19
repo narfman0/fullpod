@@ -271,11 +271,25 @@ class Features(TypedDict):
     llmLocked: NotRequired[bool]
 
 
+class CardCoverage(TypedDict):
+    """`preprocess.coverage()`: how much of what the engine implements the card
+    index can actually resolve. Only the engine card list's manifest has one."""
+
+    implemented: int
+    resolved: int
+    # Implemented in XMage's own unofficial sets or Arena-only ones, which
+    # Scryfall's bulk doesn't carry the same way — expected, not a gap.
+    off_scryfall: int
+    checked_at: str
+    generator: str
+
+
 class DataManifest(TypedDict):
     source: str | None
     source_modified: str | None
     rows: int | None
     built_at: str | None
+    coverage: NotRequired[CardCoverage]
 
 
 class ServerVersion(TypedDict):

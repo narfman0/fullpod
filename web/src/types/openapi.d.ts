@@ -1954,6 +1954,23 @@ export interface components {
             /** Type Line */
             type_line: string;
         };
+        /**
+         * CardCoverage
+         * @description `preprocess.coverage()`: how much of what the engine implements the card
+         *     index can actually resolve. Only the engine card list's manifest has one.
+         */
+        CardCoverage: {
+            /** Checked At */
+            checked_at: string;
+            /** Generator */
+            generator: string;
+            /** Implemented */
+            implemented: number;
+            /** Off Scryfall */
+            off_scryfall: number;
+            /** Resolved */
+            resolved: number;
+        };
         /** CardSearch */
         CardSearch: {
             /** Cards */
@@ -1991,6 +2008,7 @@ export interface components {
         DataManifest: {
             /** Built At */
             built_at: string | null;
+            coverage?: components["schemas"]["CardCoverage"];
             /** Rows */
             rows: number | null;
             /** Source */
