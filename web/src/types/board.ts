@@ -23,6 +23,12 @@ export interface BoardCard {
   playable?: boolean;
   power?: string;
   toughness?: string;
+  /** On a creature token: the power/toughness it was created with, which
+   *  token art is keyed by — `power`/`toughness` above are the current
+   *  values, so an anthem would ask for another print's art (engine ≥
+   *  pin/2026-09-19b). */
+  base_power?: string;
+  base_toughness?: string;
   loyalty?: number;
   counters?: Record<string, number>;
   summoning_sick?: boolean;
