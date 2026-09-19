@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from fullpod_server import llm
-from fullpod_server.bridge_protocol import PassUntil
+from fullpod_server.bridge_protocol import LoopWatch, PassUntil
 from fullpod_server.credits import credits
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.engine_record import drain_engine_events, emit_finished_from_host, tail_engine_events, watch_replay
@@ -174,6 +174,10 @@ class XMageGame:
     # A "Pass until…" hold a seat armed from the held Pass button; the seat's
     # loop clears it at the chosen window or the first real decision.
     pass_until_by_seat: dict[str, PassUntil] = field(default_factory=dict)
+    # The loop detector (docs/game-runtime.md "Decisions in play"): one per
+    # table, fed every human seat's answer, so an opponent's answer resets the
+    # others. Informational — it posts a banner and nothing else.
+    loop_watch: LoopWatch = field(default_factory=LoopWatch)
     client: object | None = None  # SeatClient, opened per game
     engine_game: bool = False  # create_game has returned: `set` and friends may be sent
     _pilots: list[asyncio.Task] = field(default_factory=list)

@@ -37,7 +37,7 @@ Decision kinds (`decision_meta`): what interaction the client should offer.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fullpod_server.decisions import DecisionOption
 
@@ -467,6 +467,116 @@ def is_empty_priority_window(result: dict) -> bool:
         and bool(choices)
         and all(isinstance(c, dict) and c.get("action") == "mana" for c in choices)
     )
+
+
+# The loop detector (docs/game-runtime.md "Decisions in play"): a seat taking
+# the same action over and over with nothing between it. Four distinct repeats
+# is the threshold — over the nine goldens' 1,691 recorded decisions this key
+# fires nothing at K=3 and above; a synthetic combo trips it on its fourth
+# iteration.
+LOOP_REPEATS = 4
+
+
+def _menu_names(result: dict) -> tuple[str, ...]:
+    """The names on the menu, sorted — what the question offered, without the
+    engine object ids that make a loop's every iteration look different."""
+    return tuple(
+        sorted(
+            str(c.get("name") or c.get("description") or c.get("text") or "")
+            for c in (result.get("choices") or [])
+            if isinstance(c, dict)
+        )
+    )
+
+
+def picked_name(result: dict, args: dict) -> str | None:
+    """The name of what an answer picked, or None when there is no name behind
+    it. A loop mints a fresh permanent every pass (Kiki-Jiki and a Conscripts;
+    any token loop), so the engine id in the answer is different every
+    iteration and the raw answer never repeats: the card's name is what does.
+
+    None for a pass (`{"choice": "no"}` — a loop iteration always contains a
+    real action, and counting passes is what makes a full-control turn of ten
+    passed windows look like a loop), and for the answers with no card behind
+    them at all — a batch of attackers or blockers, an amount, a list answered
+    by its text."""
+    if "choice" not in args:
+        return None
+    choice = str(args["choice"])
+    if choice == "no":
+        return None
+    if choice == "yes":
+        return "yes"
+    # `action_args_for` sends a choice's index (`idx:N`); the goldens' recorder
+    # and pilots send its engine short id. Either names the same menu entry.
+    for c in result.get("choices") or []:
+        if isinstance(c, dict) and choice in (str(c.get("index")), str(c.get("id"))):
+            return str(c.get("name") or c.get("description") or c.get("text") or choice)
+    return None
+
+
+def loop_key(result: dict, args: dict) -> tuple | None:
+    """A seat's action, normalised so a loop's iterations key alike: what was
+    asked, what was on the menu, and the name of what was picked — no engine
+    object ids anywhere. None for an answer that isn't counted (see
+    `picked_name`). The turn is deliberately out of the key: a loop lives
+    inside one turn, and `LoopWatch` resets at the boundary."""
+    name = picked_name(result, args)
+    if name is None:
+        return None
+    return (str(result.get("action_type") or ""), str(result.get("message") or ""), _menu_names(result), name)
+
+
+@dataclass(frozen=True)
+class LoopHit:
+    """One firing: the seat looping, what it keeps picking, how many times."""
+
+    seat: str
+    label: str
+    repeats: int
+
+
+@dataclass
+class LoopWatch:
+    """Counts each seat's repeated actions and says when one has gone round
+    `repeats` times with nothing between. One per table, not per seat: an
+    opponent answering anything ends the loop's premise, so the watch has to
+    see every seat's answers to reset the others. It is fed the human seats'
+    answers only (`seat_loop.human_loop`, after the auto-passes, before
+    `game.answer`) — an AI opponent's priority passes go out through
+    `pilot.py` and never reach it, which is what lets a person's loop fire at
+    all while the pod passes around it.
+
+    Informational: nothing acts on a hit. The banner has to be seen firing on
+    real games before anything is built on top of it."""
+
+    repeats: int = LOOP_REPEATS
+    _turn: int | None = None
+    _counts: dict[str, dict[tuple, int]] = field(default_factory=dict)
+    _fired: dict[str, set[tuple]] = field(default_factory=dict)
+
+    def saw(self, seat: str, result: dict, args: dict) -> LoopHit | None:
+        """Record one seat's answer to one question; the hit on the repeat that
+        crosses the threshold, once per key per turn, else None."""
+        turn = parse_context(result.get("context"))["turn"]
+        if turn is not None and turn != self._turn:
+            # A new turn: whatever was repeating belongs to the turn it was in.
+            self._turn = turn
+            self._counts.clear()
+            self._fired.clear()
+        for other, counts in self._counts.items():
+            if other != seat:
+                counts.clear()  # an opponent answered: nothing was "with nothing between"
+        key = loop_key(result, args)
+        if key is None:
+            return None
+        counts = self._counts.setdefault(seat, {})
+        counts[key] = seen = counts.get(key, 0) + 1
+        fired = self._fired.setdefault(seat, set())
+        if seen < self.repeats or key in fired:
+            return None
+        fired.add(key)
+        return LoopHit(seat, key[3], seen)
 
 
 # "Pass until…" (docs/board-ui.md "Hold Pass"): a hold the player arms from
