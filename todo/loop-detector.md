@@ -30,8 +30,10 @@ and engine changes are one at a time.)
 never the question: hashing the board and stack out of the payload the
 driver already holds is 6–10 µs per decision, against the 11.4 µs
 `seat_loop.emit_board` already spends serialising the same board into
-`board_sig` on every decision, and against the 0.1–0.4 s the decision
-itself costs in engine time (`docs/game-runtime.md`). The problem is
+`board_sig` on every decision, and against the round trip every decision
+that reaches a person makes through the browser (no per-decision engine
+cost is on the record; for scale, the dev box takes 0.1–0.4 s to produce
+a game's *first* decision, `docs/game-runtime.md`). The problem is
 that an exact state hash **never repeats during a loop that is going
 somewhere**: the life total, the token count or the graveyard moves each
 pass, which is exactly what makes the loop a win. On a synthetic
@@ -73,6 +75,18 @@ Fire at **K = 4** distinct repeats.
 Measured over the nine goldens (`server/tests/goldens/*/decisions.jsonl`:
 1,691 seat decisions, 97 turns, 2- and 4-seat games, no combo in any of
 them) and a synthetic 30-iteration loop shaped like the protocol.
+
+How they were taken, since the scripts were session scratch and are not
+in the repo: each false-positive row is a replay of the recorded
+`decisions.jsonl` through one candidate key function outside the server
+— key each line's result and answer, skip the passes, apply the reset
+rules above, count firings at each K. The synthetic loop is 30 passes of
+a cast/copy cycle shaped like the protocol, minting a fresh object id and
+moving one life total and one token count every pass. The per-decision
+costs are `timeit` over a single recorded decision payload, with
+`json.dumps` of the same board as the `board_sig` baseline. The one
+measurement that has to keep holding is the goldens' zero, and it is
+specified below as a test rather than left as a number.
 
 Decisions a game costs:
 
