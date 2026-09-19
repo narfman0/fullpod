@@ -9,7 +9,7 @@ links remain the account-creation and reset path.
 
 ## Identity model
 
-- `users`: `{user_id, email, name, role: owner|friend, created, last_seen}`
+- `users`: `{user_id, email, name, role: owner|friend|tester, created, last_seen}`
   stored at `$FULLPOD_HOME/users/<user_id>.json` (same pattern as decks).
 - `sessions`: cookie `fp_session = <user_id>.<expiry>.<hmac>` signed with
   `FULLPOD_SECRET` (required when auth is on; generated + persisted to
@@ -165,9 +165,17 @@ wants to flip while the server runs is a flag. Registered today:
   "Selection").
 - **`llm_owner_only`** (default off; 2026-09-18) — LLM opponents, deck
   generation and reviews are locked for every account but the owner's
-  (`/api/me.llm_allowed` false, 403 on the routes with the reason). For
-  trying a model or a prompt before anyone else pays for it; the
-  providers stay configured and warm underneath.
+  and the testers' (`/api/me.llm_allowed` false, 403 on the routes with
+  the reason). For trying a model or a prompt before anyone else pays
+  for it; the providers stay configured and warm underneath.
+
+  A **tester** (2026-09-19) is a role the owner gives an account from
+  the People table on the Admin page (the role cell toggles friend ↔
+  tester; `POST /api/admin/users/{id}/role {role}`): someone helping
+  test — reviewing their games, playing LLM pods — while the switch
+  holds everyone else out. It is only that: the plan (free/pro) and the
+  per-account budgets still apply, so a tester is normally also pro. The
+  owner's row can't be re-roled (it is `FULLPOD_OWNER_EMAIL`'s).
 
 Why keep the allowlist at all: it is the invitation mechanism when
 `open_signin` is off (the real soft-launch flow), and the list of who has

@@ -138,7 +138,26 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
               <tr key={u.user_id}>
                 <td>{u.name || <span className="muted">—</span>}</td>
                 <td>{u.email || <span className="muted">—</span>}</td>
-                <td>{u.role}</td>
+                <td>
+                  {u.role === "owner" ? (
+                    "owner"
+                  ) : (
+                    <button
+                      className="link"
+                      title={
+                        u.role === "tester"
+                          ? "Tester: keeps LLM features while they are switched to owner-only above (their plan still applies). Tap to make a friend again."
+                          : "Friend: locked out while LLM features are owner-only. Tap to make a tester."
+                      }
+                      onClick={async () => {
+                        await admin.setRole(u.user_id, u.role === "tester" ? "friend" : "tester");
+                        await refresh();
+                      }}
+                    >
+                      {u.role === "tester" ? "tester ✓" : "friend"}
+                    </button>
+                  )}
+                </td>
                 <td>
                   {u.role === "owner" ? (
                     "owner"

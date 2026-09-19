@@ -84,6 +84,10 @@ class PlanIn(Body):
     plan: str = ""
 
 
+class RoleIn(Body):
+    role: str = ""
+
+
 # ---- reports (docs/app-health.md) ----
 
 

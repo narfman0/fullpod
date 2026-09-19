@@ -63,9 +63,10 @@ Who may *use* LLM features is the other half of the decoupling, and a
 separate gate: `deps.llm_allowed` / `require_llm` — the server switch,
 the account's plan, and the **`llm_owner_only` flag**, which holds LLM
 opponents, generation and reviews back from every account but the
-owner's (they see the controls locked, as on the free plan; `POST`s
-return 403 with the reason). Both providers can be configured and
-warmed while only the owner spends against them.
+owner's and the testers' (`soft-launch-auth.md`; the rest see the
+controls locked, as on the free plan; `POST`s return 403 with the
+reason). Both providers can be configured and warmed while only the
+owner and a few testers spend against them.
 
 Callers that generate (`gameplan.get_or_generate`,
 `deck_gen.generate_ai_deck`) take a `generate(system, user) -> str`

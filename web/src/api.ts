@@ -124,6 +124,9 @@ export const admin = {
   setPlan: async (userId: string, plan: string): Promise<void> => {
     await post(`/api/admin/users/${q(userId)}/plan`, { plan });
   },
+  setRole: async (userId: string, role: string): Promise<void> => {
+    await post(`/api/admin/users/${q(userId)}/role`, { role });
+  },
   // Health (docs/app-health.md)
   health: async (): Promise<HealthView> => get("/api/admin/health"),
   metrics: async (days = 14): Promise<MetricsView> => get(`/api/admin/metrics?days=${days}`),
