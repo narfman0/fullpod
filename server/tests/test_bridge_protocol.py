@@ -826,4 +826,90 @@ def test_hidden_zone_choice_carries_its_card_name():
         "required": True,
         "choices": [{"index": 0, "id": "c12", "name": "Cultivate", "target_type": "card"}],
     }
-    assert options_for(result)[0].ref == {"card": "c12", "kind": "card", "name": "Cultivate"}
+    assert options_for(result)[0].ref == {"card": "c12", "kind": "card", "name": "Cultivate", "zone": "hidden"}
+
+
+def _search(choices: list[dict], board: list[dict]) -> dict:
+    return {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "required": True,
+        "board": board,
+        "choices": choices,
+    }
+
+
+def test_library_search_says_the_cards_are_in_no_zone_the_board_shows():
+    # Worldly Tutor: the legal creatures are in the library, so they are on no
+    # board — `hidden`, which is what lets the client draw the rest of the deck
+    # around them (docs/board-ui.md "The rest of your deck, dimmed").
+    result = _search(
+        [
+            {"index": 0, "id": "c12", "name": "Llanowar Elves", "target_type": "card"},
+            {"index": 1, "id": "c13", "name": "Eternal Witness", "target_type": "card"},
+        ],
+        [
+            {
+                "name": "You",
+                "is_you": True,
+                "hand": [{"id": "h1", "name": "Forest"}],
+                "graveyard": [{"id": "g1", "name": "Worldly Tutor"}],
+            },
+            {"name": "AI-1", "battlefield": [{"id": "p9", "name": "Grizzly Bears"}]},
+        ],
+    )
+    assert [o.ref["zone"] for o in options_for(result)[:2]] == ["hidden", "hidden"]
+    assert decision_meta(result)["search_zone"] == "hidden"
+
+
+def test_graveyard_search_says_graveyard():
+    # Eternal Witness: the cards are in a graveyard, a zone the board already
+    # shows in full — nothing to draw around them.
+    result = _search(
+        [{"index": 0, "id": "g1", "name": "Cultivate", "target_type": "card"}],
+        [{"name": "You", "is_you": True, "graveyard": [{"id": "g1", "name": "Cultivate"}]}],
+    )
+    assert options_for(result)[0].ref["zone"] == "graveyard"
+    assert decision_meta(result)["search_zone"] == "graveyard"
+
+
+def test_hand_discard_says_hand():
+    result = _search(
+        [{"index": 0, "id": "h1", "name": "Forest", "target_type": "card"}],
+        [{"name": "You", "is_you": True, "hand": [{"id": "h1", "name": "Forest"}, {"id": "h2", "name": "Island"}]}],
+    )
+    assert options_for(result)[0].ref["zone"] == "hand"
+    assert decision_meta(result)["search_zone"] == "hand"
+
+
+def test_search_zone_is_silent_when_the_cards_are_in_several_zones():
+    # "target card in a graveyard or in exile": no one zone to name, so the
+    # client is told nothing rather than something wrong.
+    result = _search(
+        [
+            {"index": 0, "id": "g1", "name": "Cultivate", "target_type": "card"},
+            {"index": 1, "id": "x1", "name": "Krosan Grip", "target_type": "card"},
+        ],
+        [
+            {
+                "name": "You",
+                "is_you": True,
+                "graveyard": [{"id": "g1", "name": "Cultivate"}],
+                "exile": [{"id": "x1", "name": "Krosan Grip"}],
+            }
+        ],
+    )
+    assert "search_zone" not in decision_meta(result)
+
+
+def test_permanent_and_player_targets_carry_no_zone():
+    # A permanent is on the battlefield by definition; a player has no zone.
+    result = _search(
+        [
+            {"index": 0, "id": "p4", "name": "Dragon", "target_type": "permanent"},
+            {"index": 1, "id": "pl2", "name": "AI-1", "target_type": "player"},
+        ],
+        [{"name": "You", "is_you": True, "battlefield": [{"id": "p4", "name": "Dragon"}]}],
+    )
+    assert all("zone" not in (o.ref or {}) for o in options_for(result))
+    assert "search_zone" not in decision_meta(result)

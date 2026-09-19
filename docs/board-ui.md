@@ -452,6 +452,51 @@ unreachable; the choice could not be made. `.decision-options` and
 (`overscroll-behavior: contain`, so the swipe never bounces the page);
 the prompt text and the hand dock stay where they are.
 
+## The rest of your deck, dimmed (2026-09-19)
+
+The other half of the tutor feedback (Matt, 2026-09-18: "showing all of
+the contents of your library when you are tutoring… while also still
+allowing you to see the contents"). A typed search offers exactly the
+legal cards (`docs/engine.md` "A typed library search only offers what's
+legal"), which is right — and leaves the player unable to see what else
+is down there. The panel now draws the rest of the deck under the legal
+options: dimmed chips, not controls. A press reads the card (the card
+sheet every option opens, "Decision options link to cards"); nothing
+there answers the question, because the engine already said what is
+legal.
+
+**Which zone a card is picked from.** `bridge_protocol._zone_index` walks
+the seat's own board in the engine result (hand, battlefield, graveyard,
+exile, and the zone a commander carries) and stamps every card target's
+ref with the zone it is in: `ref.zone`, plus `search_zone` on the request
+when every choice is a card and they all share one zone. A card the board
+shows nowhere is **`hidden`** — a library search, which is the one search
+worth drawing the rest around; a graveyard search and a hand discard are
+zones the board already shows whole. The engine knows the exact zone
+(`game.getState().getZone`) and doesn't send it; `hidden` is what the
+result already on the wire can say, and it is enough to tell the three
+apart. A search of someone else's library or revealed hand also reads as
+`hidden` — the inference below is what catches those.
+
+**The rest is inferred, not fetched.** Nothing hands the client "what's
+still in your library". `game/restOfDeck.ts` works it out: the deck's
+mainboard (already fetched for chosen printings, `useCardReader`), minus
+every card of yours the board shows, wherever it is (your own zones, and
+your cards under someone else's control — a permanent you stole is not a
+copy of yours, and tokens never were), minus the spells on the stack (the
+tutor being resolved is one of them), minus the cards the prompt is
+offering. Duplicates are a multiset, so a two-of with one copy offered
+still shows one dimmed.
+
+It refuses rather than guesses, because a wrong count is worse than no
+list: `null` — nothing is drawn — when an offered card isn't a copy the
+deck can still account for (which is exactly what a search of someone
+else's library or hand looks like), or when a face-down card of yours
+makes every count below it a guess. It is a pure function of plain data
+for that reason: it is the one thing here that could be quietly wrong,
+and it can be read, and tested, on its own the day the client has a test
+runner (`todo/web-test-runner.md`).
+
 ## The stack (2026-09-15)
 
 `bridge_protocol.decision_meta` passes structured stack items through

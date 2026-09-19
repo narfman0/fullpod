@@ -14,6 +14,10 @@ export interface OptionRef {
   name?: string;
   player?: string; // player name (targets)
   kind: string; // cast | land | activate | attacker | blocker | target | permanent | card | tap_source | mana_source
+  /** Card targets only: the zone this card is being picked from — hand,
+   *  battlefield, graveyard, exile, command, or "hidden" for a card the board
+   *  shows nowhere, which is a library search (server: `bridge_protocol._zone_index`). */
+  zone?: string;
   /** attacker, at a pod: the defenders this creature may attack when it is
    *  not all of them (goaded, "can't attack you") — ids from `defenders`. */
   defenders?: string[];
@@ -55,6 +59,12 @@ export interface DecisionRequest {
    *  that keeps them ("Done") — the `no` option (server: DecisionRenderer.chosenSoFar). */
   chosen?: string[];
   done_text?: string;
+  /** target: the one zone a card search picks from, when all its cards share
+   *  one — "hidden" is a library search, and the panel draws the rest of your
+   *  deck around the legal cards (docs/board-ui.md "The rest of your deck,
+   *  dimmed"). Absent when the decision isn't a card search or the cards come
+   *  from several zones. */
+  search_zone?: string;
   /** choice: a long list (a creature type) gets a filter box; the engine's sub-message. */
   searchable?: boolean;
   sub_message?: string;
