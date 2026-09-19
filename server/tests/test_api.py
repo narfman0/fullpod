@@ -719,6 +719,46 @@ def test_resume_refuses_a_table_whose_guest_deck_is_gone(tmp_path, monkeypatch):
         assert r.status_code == 500 and "guest deck for seat P2 is missing" in r.json()["detail"]
 
 
+def _stream(game_dir):
+    return [json.loads(line) for line in (game_dir / "events.jsonl").read_text().splitlines()]
+
+
+def test_shutdown_parks_the_games_it_can_and_says_so_first(tmp_path, monkeypatch):
+    """A promotion replaces the machine (docs/game-runtime.md "A promotion
+    parks live games"): on the way down every live game hears why on its own
+    stream, then the resumable one is parked (no game.finished, the board
+    picks it up again) and the one that could never be resumed ends with the
+    reason."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.seat_engine.engine_pin", lambda: "abc")
+    _paused_game(tmp_path, "park2", decisions=2)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        assert client.post("/api/games/park2/resume").status_code == 200
+        # The scripted driver's game.created carries no seed, so this one can
+        # never be resumed — the shutdown ends it instead of lying about it.
+        unseeded = client.post("/api/games", json={}).json()["game_id"]
+        assert {g.game_id for g in app.state.registry.running()} == {"park2", unseeded}
+    # Leaving the block runs the lifespan's shutdown_all.
+    parked = _stream(tmp_path / "park2")
+    said = next(
+        i for i, e in enumerate(parked) if e["type"] == "engine.message" and "Server update" in e["data"]["text"]
+    )
+    assert "picks up where it left off" in parked[said]["data"]["text"]
+    assert parked[said + 1]["type"] == "game.parked" and parked[said + 1]["data"]["reason"] == "Server restarting"
+    assert not any(e["type"] == "game.finished" for e in parked)
+    ended = _stream(tmp_path / unseeded)
+    said = next(
+        i for i, e in enumerate(ended) if e["type"] == "engine.message" and "Server update" in e["data"]["text"]
+    )
+    assert "ends here" in ended[said]["data"]["text"] and "seeded" in ended[said]["data"]["text"]
+    over = next(e for e in ended[said:] if e["type"] == "game.finished")
+    assert over["data"]["aborted"] and "couldn't be parked" in over["data"]["result"]
+    assert not any(e["type"] == "game.parked" for e in ended)
+
+
 def test_pause_parks_a_resumable_game_and_leaves_one_that_is_not(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     monkeypatch.setattr("fullpod_server.game.engine_pin", lambda: "abc", raising=False)

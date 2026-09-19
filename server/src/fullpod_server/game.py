@@ -28,6 +28,14 @@ logger = logging.getLogger(__name__)
 # Private: only the people at it (creator, seated humans) and the owner.
 VISIBILITIES = ("public", "private")
 
+# What a shutdown says on every live stream before it parks the games
+# (docs/game-runtime.md "A promotion parks live games"). One line, in the game
+# log, because the sockets are usually gone by the time it is written: the
+# board reads it out of the record when it reconnects.
+SHUTDOWN_REASON = "Server restarting"
+SHUTDOWN_PARKED = "Server update in progress — the game picks up where it left off."
+SHUTDOWN_ENDED = "Server update in progress — this game ends here:"
+
 
 def normalize_visibility(value: object, default: str = "public") -> str:
     v = str(value or "").strip().lower()
@@ -529,11 +537,36 @@ class GameRegistry:
         return n
 
     async def shutdown_all(self, timeout: float = 20.0) -> None:
-        """Bounded: a wedged driver must not hold the process past the host's kill grace."""
+        """The process is going away — a promotion replaces the machine
+        (docs/deploy-fly.md), or a dev restart. Park what can be picked up
+        again instead of ending it: every game hears why on its stream first,
+        then `pause` parks it (no game.finished, so the board resumes itself
+        and History offers Resume) or, when its provenance could never be
+        resumed, ends it with the same reason. Games are parked together, not
+        one after another, so a table's worth of them fits in the bound.
+        Bounded: a wedged driver must not hold the process past the host's
+        kill grace (Fly's kill_timeout is 60 s)."""
+
+        async def _park(game_id: str) -> None:
+            game = self.games.get(game_id)
+            if game is None:
+                return
+            state = self._resume_state(game_id)
+            # The line goes on the stream before the game stops, so it is in
+            # the record every board reads when it reconnects — a promotion
+            # closes the sockets long before any of this reaches a browser.
+            await game.stream.append(
+                "engine.message",
+                {"text": SHUTDOWN_PARKED if state["resumable"] else f"{SHUTDOWN_ENDED} {state['why']}"},
+            )
+            await self.pause(
+                game_id,
+                reason=SHUTDOWN_REASON,
+                abort_reason=f"Server restarted — this game couldn't be parked: {state['why']}",
+            )
 
         async def _all() -> None:
-            for game_id in list(self.games):
-                await self.abort(game_id, reason="Server shut down (dev restart) — start a new game")
+            await asyncio.gather(*(_park(game_id) for game_id in list(self.games)))
 
         try:
             await asyncio.wait_for(_all(), timeout)
