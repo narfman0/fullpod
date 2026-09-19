@@ -7,6 +7,7 @@ import { type CardMarks, NO_MARKS } from "../Board";
 import { keywordsIn } from "../keywords";
 import type { BoardCard, BoardPlayer, Card, DecisionKind, DecisionOption, DecisionRequest, StackItem } from "../types";
 import { parseCost, parseProduced, type Tally, tally } from "./manaPay";
+import { type DeckLine, type RestCard, restOfDeck } from "./restOfDeck";
 
 // Kinds where the board itself is the control; everything else is buttons.
 const ON_BOARD = new Set(["priority", "attackers", "blockers", "target", "mana"]);
@@ -27,6 +28,10 @@ export interface DecisionControls {
   allOption?: DecisionOption;
   /** Options with no card on the board to tap (players are handled separately). */
   looseOptions: DecisionOption[];
+  /** A library search (the server's `search_zone: "hidden"`): the rest of your
+   *  deck around the legal options — read-only, and null whenever it can't be
+   *  worked out (docs/board-ui.md "The rest of your deck, dimmed"). */
+  rest: RestCard[] | null;
   notTargetable: { card: BoardCard; reason: string }[];
   /** True when the pending decision is "which of your triggers goes on the
    *  stack next" with more than one still to order — the "Auto-order" button
@@ -80,6 +85,8 @@ export function useDecision({
   display,
   cards,
   byId,
+  deckCards,
+  stackItems,
   highlight,
   sendDecision,
 }: {
@@ -89,6 +96,9 @@ export function useDecision({
   display: Record<string, string>;
   cards: Map<string, Card>;
   byId: Map<string, BoardCard>;
+  /** This seat's decklist (useCardReader), for the rest of a library search. */
+  deckCards: DeckLine[];
+  stackItems: StackItem[];
   /** Board ids glowing for a hovered log mention (useCardReader). */
   highlight: Set<string>;
   sendDecision: (requestId: string, choice: string) => unknown;
@@ -202,6 +212,17 @@ export function useDecision({
       o.id !== "atk:all" &&
       !(o.ref?.card && refMap.has(o.ref.card)) &&
       !(o.ref?.player && playerTargets.has(o.ref.player)),
+  );
+
+  // A search of a zone the board can't see — a library (docs/board-ui.md "The
+  // rest of your deck, dimmed"): what the prompt does not offer, inferred from
+  // the decklist. Only a search: every other decision shows nothing extra.
+  const rest = useMemo(
+    () =>
+      pending?.search_zone === "hidden"
+        ? restOfDeck({ mainboard: deckCards, board, stack: stackItems, options: pending.options })
+        : null,
+    [pending, board, stackItems, deckCards],
   );
 
   // "Why can't I target that?" — for creature-target prompts, name the
@@ -500,6 +521,7 @@ export function useDecision({
     passOption,
     allOption,
     looseOptions,
+    rest,
     notTargetable,
     canAutoOrder,
     autoOrdering,

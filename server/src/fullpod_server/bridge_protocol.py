@@ -137,7 +137,53 @@ def has_special_action(result: dict) -> bool:
     )
 
 
-def _choice_ref(choice: dict) -> dict | None:
+# The zones a seat's board shows (`Views.playerInfo`), plus the command zone a
+# commander carries its own `zone` for. A card the board shows nowhere is
+# `HIDDEN`: the seat can't see it, which for a card search means the library
+# (its own, or another seat's — Bribery) or another seat's hand. The engine
+# knows the exact zone (`game.getState().getZone`) and doesn't send it; this
+# is what the result already on the wire can say, and it is enough to tell a
+# library search from a graveyard search or a hand discard.
+_BOARD_ZONES = ("hand", "battlefield", "graveyard", "exile")
+HIDDEN = "hidden"
+
+
+def _zone_index(result: dict) -> dict[str, str]:
+    """Where the board can see each card it shows, by engine short id."""
+    index: dict[str, str] = {}
+    for player in result.get("board") or []:
+        if not isinstance(player, dict):
+            continue
+        for zone in _BOARD_ZONES:
+            for card in player.get(zone) or []:
+                if isinstance(card, dict) and card.get("id"):
+                    index.setdefault(str(card["id"]), zone)
+        for card in player.get("commanders") or []:
+            # A commander says where it is itself ("command" while it sits in
+            # the zone, else the zone the card went to); older records are names.
+            if isinstance(card, dict) and card.get("id"):
+                index.setdefault(str(card["id"]), str(card.get("zone") or "command"))
+    return index
+
+
+def search_zone(result: dict) -> str | None:
+    """The one zone a card search picks from, when every choice is a card and
+    they all sit in the same zone: "library" searches read as `HIDDEN`, a
+    graveyard search as "graveyard", a hand discard as "hand". None when the
+    decision isn't a card search, or its cards come from several zones (an
+    "in a graveyard or in exile" target) — the client only draws the rest of a
+    zone it can name (docs/board-ui.md "The rest of your deck, dimmed")."""
+    if result.get("action_type") != "GAME_TARGET":
+        return None
+    choices = [c for c in (result.get("choices") or []) if isinstance(c, dict)]
+    if not choices or any(c.get("target_type") != "card" or not c.get("id") for c in choices):
+        return None
+    zones = _zone_index(result)
+    found = {zones.get(str(c["id"]), HIDDEN) for c in choices}
+    return found.pop() if len(found) == 1 else None
+
+
+def _choice_ref(choice: dict, zones: dict[str, str] | None = None) -> dict | None:
     """Board reference for a choice, if it points at a card/permanent/player."""
     kind = choice.get("action") or choice.get("choice_type") or choice.get("target_type")
     if choice.get("target_type") == "player":
@@ -169,6 +215,12 @@ def _choice_ref(choice: dict) -> dict | None:
     name = choice.get("name")
     if name:
         ref["name"] = str(name)
+    if choice.get("target_type") == "card":
+        # Which zone a card target is being picked from, so the client can tell
+        # a library search (nothing visible: `HIDDEN`) from a graveyard search
+        # or a hand discard, which are zones it already shows in full. A
+        # permanent is on the battlefield by definition and carries none.
+        ref["zone"] = (zones or {}).get(str(obj_id), HIDDEN)
     return ref
 
 
@@ -274,6 +326,9 @@ def decision_meta(result: dict, *, holding: str | None = None) -> dict:
         meta["already_attacking"] = [a.get("id") for a in result["already_attacking"] if isinstance(a, dict)]
     if result.get("stack"):
         meta["stack"] = [_stack_item(item) for item in result["stack"] if isinstance(item, dict)]
+    zone = search_zone(result)
+    if zone:
+        meta["search_zone"] = zone
     return meta
 
 
@@ -544,6 +599,7 @@ def options_for(result: dict) -> list[DecisionOption]:
         options.append(DecisionOption("atk:all", "Attack with everything"))
 
     choices = list(result.get("choices") or [])
+    zones = _zone_index(result)
     if any(isinstance(c, dict) and c.get("sort") is not None for c in choices):
         # The engine's own order for a list question (sortData); ties keep the list order.
         choices.sort(key=lambda c: (c.get("sort") is None, c.get("sort") or 0))
@@ -552,7 +608,10 @@ def options_for(result: dict) -> list[DecisionOption]:
             continue  # already offered as atk:all
         options.append(
             DecisionOption(
-                f"idx:{choice['index']}", _choice_label(choice), detail=_choice_detail(choice), ref=_choice_ref(choice)
+                f"idx:{choice['index']}",
+                _choice_label(choice),
+                detail=_choice_detail(choice),
+                ref=_choice_ref(choice, zones),
             )
         )
 

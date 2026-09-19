@@ -7,6 +7,7 @@ import { NamedText, NameLink, type MentionContext } from "../LogText";
 import { ManaText } from "../ManaText";
 import type { BoardCard, BoardPlayer, DecisionOption, DecisionRequest, PassUntilKind, StackItem } from "../types";
 import { useLongPress } from "../useLongPress";
+import type { RestCard } from "./restOfDeck";
 import type { DecisionControls } from "./useDecision";
 
 /** A decision button: one control, one action. Press to answer; read the card
@@ -29,6 +30,40 @@ export function OptionButton({ o, card, ctx, onAnswer }: { o: DecisionOption; ca
   return (
     <button title={o.detail} {...withPeek(press, target && ctx.peek?.(target))} onClick={(e) => e.detail === 0 && onAnswer(o.id)}>
       <ManaText text={o.label} />
+    </button>
+  );
+}
+
+/** The rest of your deck around a library search (docs/board-ui.md "The rest
+ *  of your deck, dimmed"). The legal cards are the buttons above; these are
+ *  the ones the engine did not offer, so they are not controls — a press
+ *  reads the card (the same card sheet every option opens) and answers
+ *  nothing. Inferred, never fetched, and absent when the inference couldn't
+ *  be trusted (`restOfDeck`). */
+function RestOfDeck({ rest, ctx }: { rest: RestCard[]; ctx: MentionContext }) {
+  const total = rest.reduce((n, c) => n + c.count, 0);
+  return (
+    <div className="rest-of-deck">
+      <span className="muted">
+        The rest of your deck — {total} card{total === 1 ? "" : "s"}, none of them legal here. Tap one to read it.
+      </span>
+      {rest.map((c) => (
+        <RestOfDeckCard key={c.name} name={c.name} count={c.count} ctx={ctx} />
+      ))}
+    </div>
+  );
+}
+
+function RestOfDeckCard({ name, count, ctx }: { name: string; count: number; ctx: MentionContext }) {
+  const card = { name };
+  const read = () => {
+    void ctx.ensure(name);
+    ctx.open(card);
+  };
+  return (
+    <button className="rest-card" type="button" title={`${name} — read only`} onClick={read} {...ctx.peek?.(card)}>
+      {name}
+      {count > 1 && <span className="muted"> ×{count}</span>}
     </button>
   );
 }
@@ -168,7 +203,7 @@ function HoldingNote({ holding, stopped, onStop }: { holding: string; stopped?: 
 
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
 export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil, onStopHolding, holdStopped, onTakeBack }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void; onStopHolding?: () => void; holdStopped?: boolean; onTakeBack?: () => void }) {
-  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything } = d;
+  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything } = d;
   // A pod's attack (docs/board-ui.md "Attacking at a pod"): with more than one
   // defender each attacker names its target — the selection is sent to a
   // seat head (or a planeswalker) with a tap, and the declaration is the
@@ -322,6 +357,7 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           </button>
         )}
       </div>
+      {rest && rest.length > 0 && <RestOfDeck rest={rest} ctx={mentionCtx} />}
     </div>
   );
 }
@@ -336,7 +372,7 @@ function sourceCard(pending: DecisionRequest, board: BoardPlayer[] | null): Boar
 
 /** Every other kind: the message and one button per option (plus the amount widgets). */
 export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board, onStopHolding, holdStopped }: PanelProps & { board?: BoardPlayer[] | null; onStopHolding?: () => void; holdStopped?: boolean }) {
-  const { kind, knownNames, cardForOption, answer } = d;
+  const { kind, knownNames, cardForOption, answer, rest } = d;
   // A searchable list (a creature type, ~300 items): a filter box over the
   // buttons, cleared with each new decision (docs/board-ui.md "List questions").
   const [filter, setFilter] = useState("");
@@ -375,6 +411,7 @@ export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board, onS
         ))}
         {pending.searchable && needle && shown.every((o) => o.id === "no") && <span className="muted">Nothing matches "{filter}".</span>}
       </div>
+      {rest && rest.length > 0 && <RestOfDeck rest={rest} ctx={mentionCtx} />}
       {sendError && <div className="decision-error">{sendError}</div>}
     </div>
   );

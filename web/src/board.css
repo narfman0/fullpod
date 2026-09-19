@@ -149,6 +149,14 @@
    would be clipped and the cards past the fold unreachable. The message stays
    put; overscroll-behavior keeps the list from bouncing the page. */
 .decision-options { display: flex; flex-wrap: wrap; gap: 8px; max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin: -2px; }
+/* A library search: the legal cards are the buttons, the rest of the deck sits
+   under them dimmed — chips to read, not controls (docs/board-ui.md "The rest
+   of your deck, dimmed"). Its own scroll, so a 60-card deck never pushes the
+   answer off the screen. */
+.rest-of-deck { flex: 1 1 100%; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); max-height: 22dvh; overflow-y: auto; overscroll-behavior: contain; }
+.rest-of-deck > .muted { flex: 1 1 100%; font-size: 0.76rem; }
+.rest-card { background: none; border: 1px dashed var(--line); color: var(--muted); font-size: 0.78rem; padding: 2px 7px; opacity: 0.8; }
+.rest-card:hover { opacity: 1; }
 .finished { color: var(--accent-ink); display: flex; gap: 10px; align-items: center; }
 /* The board picking a parked game back up after a promotion
    (docs/game-runtime.md "A promotion parks live games"): one quiet line

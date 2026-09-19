@@ -78,6 +78,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   const matFor = useMemo(() => matLookup(mats, showMats), [mats, showMats]);
   const {
     cards,
+    deckCards,
     imageFor,
     byId,
     lookups,
@@ -98,7 +99,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
     stackItems,
     deckId,
   });
-  const d = useDecision({ pending, board, display: labels.display, cards, byId, highlight, sendDecision });
+  const d = useDecision({ pending, board, display: labels.display, cards, byId, deckCards, stackItems, highlight, sendDecision });
   const { kind, onBoard, answer, marks, playerTargets } = d;
 
   // A clock that ticks only while someone (me included) has been waiting a while.
