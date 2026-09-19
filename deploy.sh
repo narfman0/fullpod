@@ -8,6 +8,11 @@
 #   3. fly status, then poll https://<app>.fly.dev/healthz until 200
 #      (cold wake ≈ 5 s, engine ready ≈ 30 s; grace is 180 s)
 # Flags: -y skips the dirty-tree prompt, --logs tails `fly logs` afterwards.
+#   --cold builds the image from zero (--no-cache) and stops there
+#   (--build-only): nothing is deployed, no machine is touched. Every real
+#   deploy reuses the builder's layer cache, so only a cold build proves the
+#   image still builds at all — the monthly one runs here
+#   (.github/workflows/cold-build.yml, docs/deploy-fly.md §11).
 #   Card data is not a flag: the image does `FROM ghcr.io/narfman0/fullpod-oracle:latest`
 #   and picks up whatever the oracle workflow last published (docs/derived-data.md).
 set -euo pipefail
@@ -15,22 +20,23 @@ cd "$(dirname "$0")"
 
 usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-target=""; yes=0; logs=0
+target=""; yes=0; logs=0; cold=0
 for a in "$@"; do
   case "$a" in
     dev|prod) target=$a ;;
     -y|--yes) yes=1 ;;
     --logs) logs=1 ;;
+    --cold) cold=1 ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $a" >&2; usage 1 ;;
   esac
 done
-[ -n "$target" ] || { echo "usage: ./deploy.sh dev|prod [-y] [--logs]" >&2; exit 1; }
+[ -n "$target" ] || { echo "usage: ./deploy.sh dev|prod [-y] [--logs] [--cold]" >&2; exit 1; }
 
 case "$target" in
   dev)  cfg=fly.dev.toml ;;
   prod) cfg=fly.toml
-        if [ "$yes" != 1 ]; then
+        if [ "$yes" != 1 ] && [ "$cold" != 1 ]; then
           read -r -p "Deploying PROD (fullpod). TODO.md says 'no prod deploy yet'. Continue? [y/N] " r
           [[ "$r" =~ ^[Yy]$ ]] || exit 1
         fi ;;
@@ -66,6 +72,15 @@ build_args=()
 # "what is on the box?" — a by-hand deploy of a dirty tree says so.
 sha="$(git rev-parse HEAD)"; [ -n "$(git status --porcelain)" ] && sha="$sha-dirty"
 build_args+=(--build-arg "GIT_SHA=$sha")
+# --cold: build from zero and stop. The builder's layer cache is shared with
+# every deploy (the first promotion reused 31 layers), so a green deploy says
+# nothing about whether the image still builds — rot in the engine clone/patch
+# stage would only surface when the cache is evicted. Nothing is released and
+# no machine is touched; a failure is the whole point of the run.
+if [ "$cold" = 1 ]; then
+  echo "==> cold build only: --no-cache --build-only, nothing is deployed"
+  exec "$fly" deploy -c "$cfg" --remote-only --build-only --no-cache "${build_args[@]}"
+fi
 "$fly" deploy -c "$cfg" --remote-only --ha=false "${build_args[@]}"
 
 # 3. wait for healthy

@@ -74,8 +74,9 @@ plan is the artifact linked from `../AGENTS.md`.
   engine, a game notation (FPN) as a rendering, and the keyframe split
   that shrinks replays.
 - `deploy-fly.md`, `hosting-options.md` — hosting design, the measured
-  `fullpod-dev` numbers, promotion from `deploy/dev`, the version stamp
-  and the post-deploy smoke game; prod deploy is deferred (see `AGENTS.md`).
+  `fullpod-dev` numbers, promotion from `deploy/dev`, the version stamp,
+  the post-deploy smoke game and the monthly cold build; prod deploy is
+  deferred (see `AGENTS.md`).
 - `roadmap.md` — dependency graph and owner-blocked items.
 - `multi-agent.md` — several agents on one repo: a worktree per task,
   land on `main` yourself, one `todo/` file per task, the owner assigns;

@@ -330,9 +330,14 @@ class DataManifest(TypedDict):
 
 
 class ServerVersion(TypedDict):
-    """What is deployed: the commit, the engine pin, each seeded artifact's manifest (None = no manifest)."""
+    """What is deployed: the commit, the engine pin, each seeded artifact's manifest (None = no manifest).
+
+    `dirty` is a by-hand deploy of uncommitted work: the box is not `sha`, it
+    is `sha` plus whatever was on someone's disk (docs/deploy-fly.md §8).
+    """
 
     sha: str
+    dirty: bool
     engine_pin: str
     data: dict[str, DataManifest | None]
 

@@ -3801,12 +3801,17 @@ export interface components {
         /**
          * ServerVersion
          * @description What is deployed: the commit, the engine pin, each seeded artifact's manifest (None = no manifest).
+         *
+         *     `dirty` is a by-hand deploy of uncommitted work: the box is not `sha`, it
+         *     is `sha` plus whatever was on someone's disk (docs/deploy-fly.md §8).
          */
         ServerVersion: {
             /** Data */
             data: {
                 [key: string]: components["schemas"]["DataManifest"] | null;
             };
+            /** Dirty */
+            dirty: boolean;
             /** Engine Pin */
             engine_pin: string;
             /** Sha */

@@ -1,0 +1,42 @@
+# The monthly cold build: prove the image still builds from zero, on a quiet
+# day, deploying nothing. Fly builds on a Depot builder whose layer cache is
+# shared with every deploy — the first promotion reused 31 layers and did ~4 s
+# of real work — so a green promotion says nothing about the stages nobody
+# rebuilt. The one that rots is the engine: the Dockerfile clones our fork at
+# engine/mage.pin and builds it, and a pin that was force-pushed away, a fork
+# that moved, an upstream dependency that vanished would only surface when the
+# cache is evicted, which is to say during a deploy someone is waiting on.
+# Here it surfaces as a red badge and a mail on the 1st of the month instead
+# (docs/deploy-fly.md §11).
+#
+# Nothing is released and no machine is touched: ./deploy.sh dev --cold is
+# `fly deploy --build-only --no-cache`, the same script a deploy uses, so the
+# build this proves is the build a promotion runs. A failure is the signal —
+# read it before the next promotion, because that promotion will hit the same
+# thing the moment the cache misses.
+name: Cold build
+
+on:
+  schedule:
+    - cron: "17 4 1 * *"  # the 1st of the month, 04:17 UTC — no promotion is waiting on the builder then
+  workflow_dispatch:
+
+# The builder is one machine: never race a promotion for it, and never cancel
+# one that is already building.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60  # a cold image is the XMage maven build: ~15–25 min locally, slower on a shared builder
+    steps:
+      - uses: actions/checkout@v7
+      - uses: superfly/flyctl-actions/setup-flyctl@1.6  # pinned, like deploy-dev.yml
+      - name: Build the image from zero (no deploy)
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: ./deploy.sh dev --cold
+      - name: Say what was proved
+        run: echo "Cold build of fullpod-dev's image from ${GITHUB_SHA:0:12} (engine pin $(cut -c1-12 engine/mage.pin)) succeeded; nothing was deployed." >> "$GITHUB_STEP_SUMMARY"

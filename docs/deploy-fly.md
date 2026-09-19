@@ -386,12 +386,22 @@ lifts, the same workflow shape applies but explicit only — a `v*` tag or a
 the working tree wasn't clean — a by-hand deploy of uncommitted work says
 so forever); the Dockerfile's last layer sets `FULLPOD_GIT_SHA` from it, so
 the stamp never invalidates a cached layer above. `GET /api/status`
-returns `version: {sha, engine_pin}` ("dev" for a checkout), and the Admin
-Health panel's "Now" heading shows both. This is what the feedback queue's
+returns `version: {sha, dirty, engine_pin}` ("dev" for a checkout), and the
+Admin Health panel's "Now" heading shows them. This is what the feedback queue's
 consumer needs to tell whether its fix is deployed, and what makes a
 promotion checkable from outside: `curl -s https://fullpod-dev.fly.dev/api/status | jq .version`.
 `version.data` adds each seeded artifact's manifest (`derived-data.md`
 Staleness), so "how old is the card index on the box" is the same call.
+
+The dirty half of the stamp is a **field, not a suffix** (`services.py`
+`version_stamp`, 2026-09-19): the server lifts `-dirty` off into
+`version.dirty` and leaves `sha` a commit. Both halves were otherwise lost
+where they mattered — the Health heading shortens the sha to 12 characters,
+which cut the suffix off exactly where the warning was meant to be read,
+and `client.py`'s `deployed` asks git whether a fix is an ancestor of the
+box's commit, which no ref ending in `-dirty` can answer. Now the heading
+reads `build a1b2c3d4e5f6 dirty` with the word in the bad colour, and a box
+that is no commit at all cannot look like one.
 
 The first stamped deploy answered `engine_pin: "unknown"`: the final image
 copied the slim engine checkout (no `.git`) but never the pin file,
@@ -415,10 +425,10 @@ failing smoke fails the job but the deploy has already happened — the
 signal is "don't trust this box", not a rollback. `setup-flyctl` is pinned
 (`@1.6`), the last moving action in the repo.
 
-Still open from the drift list: a monthly cache-busting build (`fly deploy
---build-only --no-cache` on a cron). Card data refreshes on its own schedule
-now (the oracle workflow, weekly — `docs/derived-data.md`), and its age is on
-`/api/status` and the Admin Health heading (§8).
+Card data refreshes on its own schedule (the oracle workflow, weekly —
+`docs/derived-data.md`), and its age is on `/api/status` and the Admin
+Health heading (§8). The cold build that closes the rest of that drift list
+is §11.
 
 ## 10. A promotion parks live games (2026-09-19)
 
@@ -460,3 +470,29 @@ When the pin moves, the outgoing box still writes "picks up where it left
 off" on those streams — it knows only its own pin — and the board gets the
 real `engine_changed` reason when it asks; the stream line is stale, not a
 bug (`docs/game-runtime.md`).
+
+## 11. A monthly cold build (2026-09-19)
+
+Fly builds on a Depot builder whose layer cache is shared with every deploy:
+the first promotion reused 31 layers and did ~4 s of real work. That is the
+reason a promotion takes minutes instead of half an hour, and it is also why
+a green promotion proves nothing about the stages nobody rebuilt — above all
+the engine, where the Dockerfile clones our fork at `engine/mage.pin` and
+builds it. A pin force-pushed away, a fork that moved, a Maven dependency
+that vanished: none of that goes red until the cache is evicted, which is to
+say during a deploy someone is waiting on.
+
+So the image is built from zero once a month, on a quiet day, deploying
+nothing: `.github/workflows/cold-build.yml` (the 1st at 04:17 UTC, or by
+hand) runs `./deploy.sh dev --cold`, which is `fly deploy --remote-only
+--build-only --no-cache`. `--build-only` means no release and no machine is
+touched; the run shares the `deploy-dev` concurrency group so it never races
+a promotion for the builder. The flag lives in `deploy.sh` rather than in
+the workflow for the same reason the promotion has no steps of its own: the
+build this proves has to be the build a promotion runs, or it proves the
+wrong thing.
+
+A failure is the whole point of the run — a red badge and a mail, a month
+before the same failure would have met a promotion. Nothing rolls back and
+nothing is stale afterwards: `latest` on the box is whatever the last
+promotion released, untouched.

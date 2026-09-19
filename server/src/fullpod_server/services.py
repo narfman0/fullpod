@@ -29,6 +29,21 @@ from fullpod_server.token_art import TokenArtIndex
 from fullpod_server.usage import ledger
 
 
+def version_stamp(raw: str) -> dict:
+    """Split the image's build stamp into what `/api/status.version` reports.
+
+    `deploy.sh` stamps `GIT_SHA=<commit>`, with `-dirty` appended when the
+    build context was an unclean tree (docs/deploy-fly.md §8). The suffix is
+    lifted off into `dirty` here so `sha` stays a commit: the Health heading
+    can shorten it without hiding the warning, and a consumer that asks git
+    about it (`client.py reports`, whose `deployed` walks ancestry) gets a
+    ref git knows. No stamp at all — a checkout, `make server` — is "dev".
+    """
+    stamp = (raw or "").strip() or "dev"
+    dirty = stamp.endswith("-dirty")
+    return {"sha": stamp[: -len("-dirty")] if dirty else stamp, "dirty": dirty}
+
+
 @dataclass
 class Services:
     registry: GameRegistry
@@ -86,8 +101,9 @@ class Services:
             "games_running": running,
             # Deploy drift (docs/deploy-fly.md §8): the commit this build came
             # from (stamped by deploy.sh; "dev" when running from a checkout),
-            # the engine pin and each seeded artifact's manifest.
-            "version": {"sha": self.git_sha, "engine_pin": self.engine_pin(), "data": self.data_provenance},
+            # whether that tree was clean, the engine pin and each seeded
+            # artifact's manifest.
+            "version": {**version_stamp(self.git_sha), "engine_pin": self.engine_pin(), "data": self.data_provenance},
         }
 
     async def await_engine(self, timeout: float = 150.0) -> None:
