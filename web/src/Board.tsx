@@ -1310,7 +1310,16 @@ export function HandDock({
   const scrubbing = useRef(false);
   const scrubRects = useRef<DOMRect[]>([]);
   const tapActs = useRef(true);
+  // Whether the arrows belong to the fan turns on how the row got focus.
+  // Clicking a card focuses the row (nothing prevents it) and
+  // `:focus-visible` doesn't match a mouse, so a fan that took the arrows on
+  // any focus would quietly end the seat peek at the first click of the game
+  // with no outline to say why. Only a row tabbed to walks its lift; a
+  // pointer already lifts the card it is on.
+  const pointerHere = useRef(false);
+  const tabbedTo = useRef(false);
   const onPointerDown = (e: React.PointerEvent) => {
+    pointerHere.current = true;
     tapActs.current = true;
     if (e.pointerType === "mouse") return;
     const rects = fanRects();
@@ -1326,16 +1335,18 @@ export function HandDock({
   };
   const endScrub = () => {
     scrubbing.current = false;
+    pointerHere.current = false;
   };
 
   // The arrows peek at seats everywhere else on the table ("Keyboard"); with
-  // the dock focused they move the lift along the fan and the window
+  // the dock tabbed to they move the lift along the fan and the window
   // listener must not also see them (`stopPropagation`: React delegates at
   // the root, below the window). Space, Esc and 1–9 still belong to the
   // decision.
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!hand.length) return;
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (!tabbedTo.current) return; // a click focused the row: the arrows are still the seat peek's
       const step = e.key === "ArrowRight" ? 1 : -1;
       const i = liftedNow.current;
       lift(i === null ? (step > 0 ? 0 : hand.length - 1) : Math.min(hand.length - 1, Math.max(0, i + step)));
@@ -1382,6 +1393,7 @@ export function HandDock({
           onPointerUp={endScrub}
           onPointerCancel={endScrub}
           onPointerLeave={endScrub}
+          onFocus={() => (tabbedTo.current = !pointerHere.current)}
           onKeyDown={onKeyDown}
         >
           {hand.map((c, i) => (
