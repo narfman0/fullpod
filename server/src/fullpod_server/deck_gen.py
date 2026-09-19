@@ -1,4 +1,20 @@
-"""AI deck generation by bracket, persisted in a registry.
+"""AI deck generation by bracket: the local authoring CLI, and the registry
+it used to fill.
+
+Generation is not a player-facing feature (owner decision, 2026-09-16): a
+deck reaches a game through a registry, and the way a new one gets there is a
+person running this module and committing what it wrote
+(`docs/golden-decks.md`) —
+
+    uv run python -m fullpod_server.deck_gen --commander "Meren of Clan Nel Toth" --bracket 3
+    uv run python -m fullpod_server.deck_gen --from list.txt --bracket 3 --provenance "…"
+    uv run python -m fullpod_server.deck_gen --check     # re-validate what is committed
+
+— which writes a candidate into `server/data/golden/<slug>.json` for review,
+in the same standing as `precon_sync` writes `server/data/precons`. The
+generated registry (`AIDeckStore`, the decks drafted before that decision)
+is still served and still playable; `generate_ai_deck` is reachable on the
+box only by the owner.
 
 Pipeline (one frontier-model call for the draft, one for the gameplan; ~1-2 min):
   1. commander: given, or a random popular legendary creature (EDHREC rank);
@@ -20,6 +36,7 @@ registry grows into a library of opponents per bracket.
 
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import re
@@ -37,8 +54,11 @@ from fullpod_server.brackets import (
     rules_for,
 )
 from fullpod_server.card_data import CardIndex
-from fullpod_server.decks import Deck, DeckCard, to_dck, validate
-from fullpod_server.gameplan import entries_from_dck, get_or_generate
+from fullpod_server.decks import Deck, DeckCard, canonicalize, parse_decklist, slugify, to_dck, validate
+from fullpod_server.gameplan import decklist_hash, entries_from_dck, get_or_generate
+from fullpod_server.golden_decks import GOLDEN_DIR
+from fullpod_server.golden_decks import check as check_golden
+from fullpod_server.golden_decks import problems as golden_problems
 from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
 from fullpod_server.xmage_cards import implemented_cards, is_implemented
@@ -395,10 +415,13 @@ class AIDeckStore:
     def list(self) -> list[dict]:
         out = []
         for d in self.store.list(AI_COLLECTION):
+            # A record written before the estimate existed has none: leave the
+            # key out rather than send a null the client's row shape refuses.
             out.append(
                 {
                     k: d.get(k)
                     for k in ("deck_id", "name", "commander", "bracket", "archetype", "colors", "created", "estimate")
+                    if k != "estimate" or d.get(k) is not None
                 }
             )
         return sorted(out, key=lambda d: d.get("created") or 0, reverse=True)
@@ -436,8 +459,40 @@ def generate_ai_deck(
 ) -> dict:
     """Generate, validate, plan, and persist one AI deck. Returns the registry record.
     `engine_cards=False` skips the XMage-implemented filter (tests / demo mode)."""
-    rng = rng or random.Random()
     store = store or AIDeckStore()
+    drafted = draft_deck(index, bracket, commander=commander, rng=rng, generate=generate, engine_cards=engine_cards)
+    plan = _plan_for(drafted, index, plan_generate, plan_store)
+    record = {
+        "deck_id": uuid.uuid4().hex[:12],
+        "name": drafted["name"],
+        "commander": drafted["commander"],
+        "bracket": bracket,
+        "archetype": drafted["archetype"],
+        "colors": drafted["colors"],
+        "created": time.time(),
+        "model": llm.model_for("draft"),
+        "estimate": drafted["estimate"],
+        "cards": [{"name": n, "count": c} for c, n in drafted["entries"]],
+        "dck": drafted["dck"],
+        "gameplan_hash": plan["hash"],
+        "info": drafted["info"],
+    }
+    return store.save(record)
+
+
+def draft_deck(
+    index: CardIndex,
+    bracket: int,
+    *,
+    commander: str | None = None,
+    rng: random.Random | None = None,
+    generate: Callable[[str, str], str] = _default_generate,
+    engine_cards: bool = True,
+) -> dict:
+    """One drafted, assembled and validated deck — everything but the gameplan
+    and where it is kept. Shared by the registry (`generate_ai_deck`) and the
+    golden-deck authoring CLI (`main`), so both draft the same way."""
+    rng = rng or random.Random()
     implemented = implemented_cards() if engine_cards else None
     cmd = pick_commander(index, rng, commander, implemented)
     identity = set(cmd["color_identity"])
@@ -451,37 +506,176 @@ def generate_ai_deck(
     deck = entries_to_deck(draft["name"], cmd["name"], entries)
     check = validate(deck, index)
     assert check["ok"] and check["card_count"] == 100, f"assembled deck invalid: {check}"
-    estimate = estimate_bracket(entries, index.get)
-
-    dck = to_dck(deck, index)
-    plan_kwargs: dict = {"generate": plan_generate} if plan_generate else {}
-    if plan_store is not None:
-        plan_kwargs["store"] = plan_store
-    plan = get_or_generate(deck.name, entries_from_dck(dck.splitlines()), index.get, **plan_kwargs)
-
-    record = {
-        "deck_id": uuid.uuid4().hex[:12],
+    return {
         "name": deck.name,
         "commander": cmd["name"],
-        "bracket": bracket,
         "archetype": draft.get("archetype", ""),
         "colors": "".join(sorted(identity)),
-        "created": time.time(),
-        "model": llm.model_for("draft"),
-        "estimate": estimate,
-        "cards": [{"name": n, "count": c} for c, n in entries],
-        "dck": dck,
-        "gameplan_hash": plan["hash"],
+        "entries": entries,
+        "dck": to_dck(deck, index),
+        "estimate": estimate_bracket(entries, index.get),
         "info": info,
     }
-    return store.save(record)
+
+
+def _plan_for(
+    drafted: dict,
+    index: CardIndex,
+    plan_generate: Callable[[str, str], str] | None,
+    plan_store: DocumentStore | None,
+) -> dict:
+    kwargs: dict = {"generate": plan_generate} if plan_generate else {}
+    if plan_store is not None:
+        kwargs["store"] = plan_store
+    return get_or_generate(drafted["name"], entries_from_dck(drafted["dck"].splitlines()), index.get, **kwargs)
 
 
 def as_engine_deck(record: dict) -> dict:
-    """Shape the XMage driver expects for an AI seat: {name, strategy, cards(dck lines)}."""
-    return {
+    """Shape the XMage driver expects for an AI seat: {name, strategy, cards(dck lines)}.
+    A golden deck's hand-reviewed gameplan travels with it, so the driver plays
+    the plan in the repo instead of generating one (`golden_decks`)."""
+    deck = {
         "name": record["name"],
         "strategy": record.get("archetype", ""),
         "cards": [ln for ln in record["dck"].splitlines() if ln and not ln.startswith("NAME:")],
         "ai_deck_id": record["deck_id"],
     }
+    if record.get("gameplan"):
+        deck["gameplan"] = record["gameplan"]
+        deck["gameplan_hash"] = record.get("gameplan_hash", "")
+    return deck
+
+
+# ---- the authoring CLI (docs/golden-decks.md) ------------------------------
+
+
+def decklist_lines(path: Path, index: CardIndex) -> tuple[str, list[str]]:
+    """(name, .dck lines) from a file an author brings: a registry `.json`
+    ({name, cards}), an XMage `.dck`, or a plain decklist export — the shape
+    Moxfield's "Export → .txt" writes, printings and all (`decks.parse_decklist`).
+    There is no Moxfield sync to build (docs/golden-decks.md "Moxfield")."""
+    if path.suffix == ".json":
+        data = json.loads(path.read_text())
+        return data.get("name") or path.stem, list(data["cards"])
+    text = path.read_text()
+    if path.suffix == ".dck":
+        name = next((ln[5:].strip() for ln in text.splitlines() if ln.startswith("NAME:")), path.stem)
+        return name, [ln for ln in text.splitlines() if ln.strip() and not ln.startswith(("NAME:", "LAYOUT"))]
+    deck = parse_decklist(text, name=path.stem)
+    canonicalize(deck, index)
+    dck = to_dck(deck, index)
+    return deck.name, [ln for ln in dck.splitlines() if ln and not ln.startswith("NAME:")]
+
+
+def golden_candidate(
+    index: CardIndex,
+    bracket: int,
+    *,
+    commander: str | None = None,
+    source: Path | None = None,
+    name: str | None = None,
+    archetype: str = "",
+    notes: str = "",
+    provenance: str = "",
+    rng: random.Random | None = None,
+    generate: Callable[[str, str], str] = _default_generate,
+    plan_generate: Callable[[str, str], str] | None = None,
+    plan_store: DocumentStore | None = None,
+    engine_cards: bool = True,
+) -> tuple[str, dict]:
+    """(slug, candidate record) for `server/data/golden/`: a drafted deck, or
+    the list in `source`, with a gameplan generated as the first draft of the
+    one a person reviews before committing. Nothing is written here and
+    nothing reaches a game — review is the whole point of the pipeline."""
+    if source is not None:
+        deck_name, cards = decklist_lines(source, index)
+        drafted = {"name": name or deck_name, "archetype": archetype, "dck": "\n".join(cards) + "\n"}
+        entries = entries_from_dck(cards)
+    else:
+        drafted = draft_deck(index, bracket, commander=commander, rng=rng, generate=generate, engine_cards=engine_cards)
+        drafted["name"] = name or drafted["name"]
+        drafted["archetype"] = archetype or drafted["archetype"]
+        cards = [ln for ln in drafted["dck"].splitlines() if ln and not ln.startswith("NAME:")]
+        entries = drafted["entries"]
+        provenance = provenance or f"deck_gen draft, {llm.model_for('draft')}, {time.strftime('%Y-%m-%d')}"
+    plan = _plan_for(drafted, index, plan_generate, plan_store)
+    record = {
+        "name": drafted["name"],
+        "bracket": bracket,
+        "archetype": drafted["archetype"],
+        "notes": notes,
+        "provenance": provenance,
+        "cards": cards,
+        "gameplan": plan["plan"],
+        "gameplan_hash": decklist_hash(entries),
+    }
+    return slugify(record["name"]), record
+
+
+def _refuse_overwrite(directory: Path, slug: str | None, force: bool) -> Path | None:
+    """The candidate's path, or a refusal: a committed golden deck is reviewed,
+    and re-drafting one over the top of it is a change someone chose to make."""
+    if slug is None:
+        return None
+    path = directory / f"{slug}.json"
+    if path.exists() and not force:
+        raise SystemExit(f"{path} already exists: re-drafting a committed deck is a reviewed change (--force)")
+    return path
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="python -m fullpod_server.deck_gen",
+        description="Write a golden deck candidate into server/data/golden for review.",
+    )
+    ap.add_argument("--bracket", type=int, choices=range(1, 6), help="the target bracket")
+    ap.add_argument("--commander", help="draft around this commander (default: a random popular legend)")
+    ap.add_argument(
+        "--from", dest="source", type=Path, help="a decklist to adopt instead of drafting (.txt/.dck/.json)"
+    )
+    ap.add_argument("--name", help="the deck's name (default: the draft's, or the file's)")
+    ap.add_argument("--archetype", default="", help="one line: what the deck does")
+    ap.add_argument("--notes", default="", help="playstyle notes: aggression, interaction, politics, speed")
+    ap.add_argument("--provenance", default="", help="where the list came from (required with --from)")
+    ap.add_argument("--slug", help="the file stem (default: the name, slugified)")
+    ap.add_argument("--dir", type=Path, default=GOLDEN_DIR, help="the registry directory")
+    ap.add_argument("--force", action="store_true", help="overwrite a committed deck (a reviewed change)")
+    ap.add_argument("--check", action="store_true", help="only re-validate the committed golden decks")
+    args = ap.parse_args(argv)
+
+    index = CardIndex()
+    index.build()
+    engine = implemented_cards()
+    if args.check:
+        return 1 if check_golden(args.dir, index, engine) else 0
+    if not args.bracket:
+        ap.error("--bracket is required")
+    if args.source and not args.provenance:
+        ap.error("--provenance is required with --from: a committed list says where it came from")
+    llm.require()
+    # A name or a slug given up front settles the file before anything is
+    # drafted: no one should pay for an Opus draft to be told the file exists.
+    _refuse_overwrite(args.dir, args.slug or (slugify(args.name) if args.name else None), args.force)
+    slug, record = golden_candidate(
+        index,
+        args.bracket,
+        commander=args.commander,
+        source=args.source,
+        name=args.name,
+        archetype=args.archetype,
+        notes=args.notes,
+        provenance=args.provenance,
+    )
+    slug = args.slug or slug
+    path = _refuse_overwrite(args.dir, slug, args.force)
+    args.dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    print(f"wrote {path}")
+    for why in golden_problems(record, index, engine):
+        print(f"  needs work: {why}")
+    print("  review the gameplan and the notes, then commit it; `goldens record` gives it a golden game.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

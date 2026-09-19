@@ -21,7 +21,7 @@ task in `todo/` (rules below). Nothing here restates what `docs/` records.
 - **Deck generation is not a player-facing feature** (owner decision,
   2026-09-16): decks reach a game only via the registry; `deck_gen` is a
   local authoring CLI whose output is reviewed and committed
-  (`todo/golden-decks-authoring-pipeline.md`).
+  (`docs/golden-decks.md`).
 - **Triage is a separate consumer of the report queue** (owner decision,
   2026-09-16): the app never triages, diagnoses, branches or deploys;
   the seam is the queue API (`docs/app-health.md`).

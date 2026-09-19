@@ -351,6 +351,10 @@ export async function listPrecons(): Promise<Precon[]> {
   return (await get<{ precons: Precon[] }>("/api/precons")).precons;
 }
 
+/** Every opponent deck a seat can be given: the curated golden decks from the
+ *  repo (`golden: true`) first, then what was generated while generation was a
+ *  panel here (docs/golden-decks.md). New decks come from the authoring CLI and
+ *  a commit, never from the product. */
 export async function listAIDecks(): Promise<AIDeckSummary[]> {
   return (await get<{ decks: AIDeckSummary[] }>("/api/ai-decks")).decks;
 }
@@ -364,11 +368,6 @@ export async function getPrecon(preconId: string): Promise<PreconDeck> {
 /** One generated deck's full record (its card list, archetype, bracket estimate). */
 export async function getAIDeck(deckId: string): Promise<AIDeckRecord> {
   return get(`/api/ai-decks/${q(deckId)}`);
-}
-
-/** Generate one AI deck at a bracket (~45s: draft + gameplan). Persisted server-side. */
-export async function generateAIDeck(bracket: number, commander?: string): Promise<AIDeckSummary> {
-  return post("/api/ai-decks", { bracket, commander: commander || undefined });
 }
 
 export async function deleteAIDeck(deckId: string): Promise<void> {

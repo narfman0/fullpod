@@ -1,9 +1,5 @@
 # AI opponents: small follow-ups (`docs/ai-opponents.md`)
 
-- Take generated decks off the user path entirely
-  (`golden-decks-authoring-pipeline.md`) — this replaces the old "make
-  generation a job with progress" item, which engineered around the
-  timeout instead of removing the request.
 - Bracket 3 "feel": down-weight the top-200 EDHREC staples in the draft
   pool for more synergy, less staple soup (golden decks reduce the urgency).
 - Bracket 5 is "bracket 4 + more game changers"; real cEDH needs combo

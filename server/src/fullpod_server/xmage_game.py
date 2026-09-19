@@ -473,8 +473,14 @@ class XMageGame:
         """Generate/load this seat's gameplan into a system-prompt file; loud but non-fatal."""
         deck = seat.deck
         try:
-            entries = entries_from_dck(deck["cards"])
-            plan = await asyncio.to_thread(get_or_generate, deck["name"], entries, self.card_index.get)
+            if deck.get("gameplan"):
+                # A golden deck carries the plan a person reviewed against its
+                # exact list (docs/golden-decks.md): the repo is the source of
+                # truth, so nothing is generated or cached for it here.
+                plan = {"plan": deck["gameplan"], "hash": deck.get("gameplan_hash", ""), "cached": True}
+            else:
+                entries = entries_from_dck(deck["cards"])
+                plan = await asyncio.to_thread(get_or_generate, deck["name"], entries, self.card_index.get)
             seat.prompt_path = self.game_dir / f"{seat.seat}-system-prompt.md"
             seat.prompt_path.write_text(compose_system_prompt(PILOT_RULES, deck["name"], plan["plan"]))
             await self.stream.append(

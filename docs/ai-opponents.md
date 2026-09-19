@@ -41,7 +41,8 @@ Without an LLM provider key every opponent is coerced to the CPU pilot
 ## Gameplans
 
 `gameplan.py`: one call per decklist (the `gameplan` tier: Sonnet; cached in the gameplans
-store by decklist hash, scoped by `GAMEPLAN_VERSION`, currently 3)
+store by decklist hash, scoped by `GAMEPLAN_VERSION`, currently 3; a golden
+deck instead carries the plan a person reviewed, and generates nothing)
 produces a ~900-word plan with fixed sections: identity, win conditions,
 key pieces, mulligan guide, sequencing by turn, tutor targets,
 interaction, don'ts. Accuracy rules: cite only listed cards, never claim a
@@ -69,9 +70,14 @@ pre-warms all precons; generated decks get theirs at creation.
    (`AIDeckStore`; record = name, commander, bracket, archetype, colours,
    model, estimate, cards, `.dck`, gameplan hash).
 
-`POST /api/games {ai_bracket}` reuses a random deck of that bracket or
-generates one when the bracket is empty. Generation is synchronous
-(~2 min with Opus) — acceptable on LAN, see TODO for the remote job.
+Generation left the product on 2026-09-16 (`golden-decks.md`): the panel
+and the on-the-fly draft are gone, `POST /api/ai-decks` is owner-only, and
+`deck_gen` is the authoring CLI that writes a candidate into
+`server/data/golden` for review. An AI seat's `{bracket}` serves a golden
+deck first and then one of these, and an empty bracket is an error rather
+than a two-minute draft. The decks generated before the decision are still
+listed, still playable, and still the fallback until the golden registry
+fills.
 
 Known limits: bracket 5 is "bracket 4 with more game changers" (real cEDH
 needs combo knowledge); bracket 3 drafts skew "stapley" (top-200 EDHREC

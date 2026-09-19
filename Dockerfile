@@ -89,7 +89,8 @@ COPY server/pyproject.toml server/uv.lock server/README.md /opt/fullpod/server/
 RUN --mount=type=cache,target=/root/.cache/uv \
     cd server && UV_LINK_MODE=copy uv sync --frozen --no-dev --extra postgres --no-install-project -q
 COPY server/src /opt/fullpod/server/src
-# The bundled precons (server/data/precons) ship with the package.
+# The bundled registries — precons and golden decks (server/data) — ship
+# with the package; both are committed files, never build outputs.
 COPY server/data /opt/fullpod/server/data
 RUN --mount=type=cache,target=/root/.cache/uv \
     cd server && UV_LINK_MODE=copy uv sync --frozen --no-dev --extra postgres -q

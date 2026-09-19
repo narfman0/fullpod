@@ -26,6 +26,7 @@ from fullpod_server.deps import identity_or_none
 from fullpod_server.flags import FlagStore
 from fullpod_server.game import GameRegistry
 from fullpod_server.gameplan import import_legacy_plans
+from fullpod_server.golden_decks import GoldenDeckStore
 from fullpod_server.ops import ops_loop
 from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
@@ -123,6 +124,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         cards=cards,
         decks=DeckStore(),
         ai_decks=AIDeckStore(),
+        golden=GoldenDeckStore(),
         precons=PreconStore(),
         changelog=ChangelogStore(),
         token_art=TokenArtIndex(),
