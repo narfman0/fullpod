@@ -49,8 +49,8 @@ jobs:
     timeout-minutes: 45  # the engine build is ~4 min of it; the rest is the data image and two games
     env:
       # The card data lives in the workspace, and every artifact is named
-      # explicitly rather than left to FULLPOD_HOME: both checks spawn a
-      # server with a FULLPOD_HOME of their own (a throwaway user store), and
+      # explicitly rather than left to FULLPOD_HOME: the browser check spawns
+      # a server with a FULLPOD_HOME of its own (a throwaway user store), and
       # a relocated home must not mean a card index rebuilt from nothing.
       # Same set the image ENVs (Dockerfile), same reason.
       FULLPOD_HOME: ${{ github.workspace }}/.fullpod

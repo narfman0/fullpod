@@ -547,7 +547,7 @@ Three things it does not reimplement:
 - **The client is `make web`**, the real bundle: the browser check drives the
   real app, not a fixture page.
 
-Both checks spawn a server with a `FULLPOD_HOME` of their own, so the job
+The browser check spawns a server with a `FULLPOD_HOME` of its own, so the job
 names every card-data artifact explicitly (`FULLPOD_CARD_DB`,
 `FULLPOD_XMAGE_CARDS`, …) rather than leaving them to the home — the same set
 the image's `ENV` block names, for the same reason. No API key is set:

@@ -20,7 +20,8 @@ Playwright Firefox pages: the owner's (the host) and the friend's. Asserts:
 
 Screenshots of both pages at each step land in the directory. Prints
 SKIP-IN-BROWSER OK / FAILED. Not collected by pytest (a browser, the engine,
-~40 s); `todo/playwright-in-ci-seat-engine.md` is the CI question.
+~40 s); `.github/workflows/browser-checks.yml` runs it on a runner
+(docs/deploy-fly.md §12).
 """
 
 from __future__ import annotations
