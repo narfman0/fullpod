@@ -131,7 +131,7 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
       <div className="table-scroll">
         <table className="admin-table">
           <thead>
-            <tr><th>name</th><th>email</th><th>role</th><th>plan</th><th>today</th><th>month</th><th>all time</th><th>last seen</th></tr>
+            <tr><th>name</th><th>email</th><th>role</th><th>plan</th><th>credit</th><th>today</th><th>month</th><th>all time</th><th>last seen</th></tr>
           </thead>
           <tbody>
             {users.map((u) => (
@@ -173,6 +173,24 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
                       {u.plan === "pro" ? "pro ✓" : "free"}
                     </button>
                   )}
+                </td>
+                <td className="admin-credit">
+                  <span>${u.credits_usd.toFixed(2)}</span>
+                  <button
+                    className="link"
+                    title="Grant credit (docs/credits.md). The same thing `client.py credits grant` posts."
+                    onClick={async () => {
+                      const raw = window.prompt(`Grant how much credit to ${u.name || u.user_id}? (USD; a negative amount takes it back)`, "5");
+                      if (raw === null) return;
+                      const usd = Number(raw);
+                      if (!usd) return;
+                      const note = window.prompt("What for? (stored on the row)", "owner grant") ?? "";
+                      await admin.grant(u.user_id, usd, usd > 0 ? "grant" : "adjust", note);
+                      await refresh();
+                    }}
+                  >
+                    +
+                  </button>
                 </td>
                 <td>${u.today_usd.toFixed(2)}</td>
                 <td>${u.month_usd.toFixed(2)}</td>

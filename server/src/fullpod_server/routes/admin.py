@@ -11,10 +11,11 @@ from fastapi import APIRouter, HTTPException
 from fullpod_server import reports as rp
 from fullpod_server import shapes as S
 from fullpod_server.auth import PasteSender
+from fullpod_server.credits import credits
 from fullpod_server.deps import Owner, Svc
 from fullpod_server.features import llm_enabled
 from fullpod_server.health import alerts, metrics
-from fullpod_server.models import EmailIn, FlagSet, PlanIn, RoleIn
+from fullpod_server.models import CreditGrant, EmailIn, FlagSet, PlanIn, RoleIn
 from fullpod_server.usage import ledger
 
 router = APIRouter(prefix="/api/admin")
@@ -77,6 +78,53 @@ async def admin_set_role(user_id: str, body: RoleIn, _: Owner, svc: Svc) -> S.Ro
     return {"user_id": user_id, "role": user["role"]}
 
 
+# ---- credits (docs/credits.md): the owner grants, the CLI and the Admin page speak this ----
+
+
+def _account(user: dict) -> dict:
+    return {
+        "user_id": user["user_id"],
+        "name": user.get("name") or "",
+        "email": user.get("email") or "",
+        "plan": user.get("plan") or ("pro" if user.get("role") == "owner" else "free"),
+        "balance_usd": round(credits().balance_usd(user["user_id"]), 4),
+        "month_charged_usd": round(credits().month_charged_usd(user["user_id"]), 4),
+    }
+
+
+@router.get("/credits")
+async def admin_credits(_: Owner, svc: Svc) -> S.CreditAccounts:
+    """Every account's balance — what we owe, one line each."""
+    return {"accounts": [_account(u) for u in await asyncio.to_thread(svc.users.list)]}
+
+
+@router.get("/credits/{user_id}")
+async def admin_credit_account(user_id: str, _: Owner, svc: Svc) -> S.CreditAccountView:
+    """One account's balance and its whole ledger, newest first."""
+    user = svc.users.get(user_id)
+    if user is None:
+        raise HTTPException(404, "unknown user")
+    entries = await asyncio.to_thread(credits().rows, user_id)
+    return {"account": _account(user), "entries": list(reversed(entries))}
+
+
+@router.post("/credits/{user_id}")
+async def admin_grant_credit(user_id: str, body: CreditGrant, ident: Owner, svc: Svc) -> S.CreditAccountView:
+    """Grant credit (or, with a negative amount, take it back as an
+    `adjust`). The row records who posted it and why."""
+    user = svc.users.get(user_id)
+    if user is None:
+        raise HTTPException(404, "unknown user")
+    if not body.usd:
+        raise HTTPException(400, "usd must not be zero")
+    reason = body.reason if body.reason in ("grant", "purchase", "refund", "adjust") else "grant"
+    await asyncio.to_thread(
+        credits().grant, user_id, body.usd, reason=reason, ref=body.note or None, by=ident.email or ident.user_id
+    )
+    entries = await asyncio.to_thread(credits().rows, user_id)
+    return {"account": _account(user), "entries": list(reversed(entries))}
+
+
 @router.get("/pending-links")
 async def admin_pending(_: Owner, svc: Svc) -> S.PendingLinks:
     sender = svc.links.sender
@@ -91,6 +139,7 @@ async def admin_users(_: Owner, svc: Svc) -> S.AdminUsers:
             **{k: v for k, v in u.items() if k != "password"},
             "plan": u.get("plan") or ("pro" if u.get("role") == "owner" else "free"),
             "total_usd": spend.get(u["user_id"], 0.0),
+            "credits_usd": credits().balance_usd(u["user_id"]),
             **ledger().user_summary(u["user_id"]),
         }
         for u in svc.users.list()
