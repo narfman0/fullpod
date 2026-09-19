@@ -499,14 +499,18 @@ def picked_name(result: dict, args: dict) -> str | None:
     real action, and counting passes is what makes a full-control turn of ten
     passed windows look like a loop), and for the answers with no card behind
     them at all — a batch of attackers or blockers, an amount, a list answered
-    by its text."""
+    by its text.
+
+    A bare `yes` is one of those: nothing is named behind it, and the
+    questions answered `yes` over and over in an ordinary turn are the taxes
+    and the optional triggers (paying {1} for an opponent's Rhystic Study four
+    times is not a loop). A real loop's iteration contains a named action —
+    the activation or the cast — and that is what fires."""
     if "choice" not in args:
         return None
     choice = str(args["choice"])
-    if choice == "no":
+    if choice in ("no", "yes"):
         return None
-    if choice == "yes":
-        return "yes"
     # `action_args_for` sends a choice's index (`idx:N`); the goldens' recorder
     # and pilots send its engine short id. Either names the same menu entry.
     for c in result.get("choices") or []:
@@ -541,11 +545,14 @@ class LoopWatch:
     """Counts each seat's repeated actions and says when one has gone round
     `repeats` times with nothing between. One per table, not per seat: an
     opponent answering anything ends the loop's premise, so the watch has to
-    see every seat's answers to reset the others. It is fed the human seats'
-    answers only (`seat_loop.human_loop`, after the auto-passes, before
-    `game.answer`) — an AI opponent's priority passes go out through
-    `pilot.py` and never reach it, which is what lets a person's loop fire at
-    all while the pod passes around it.
+    see every seat's answers to reset the others.
+
+    Every answer the engine is given feeds `answered` (`XMageGame.answer`),
+    the AI seats' included — a person at a table of pilots is the case the
+    watch exists for, and there the pilots' answers are the only thing that
+    would reset a person's run. Only a human seat's answers are *counted*
+    (`seat_loop.say_loop`, after the engine accepted one): a banner nobody
+    reads is not worth a false positive.
 
     Informational: nothing acts on a hit. The banner has to be seen firing on
     real games before anything is built on top of it."""
@@ -555,8 +562,17 @@ class LoopWatch:
     _counts: dict[str, dict[tuple, int]] = field(default_factory=dict)
     _fired: dict[str, set[tuple]] = field(default_factory=dict)
 
+    def answered(self, seat: str) -> None:
+        """One seat answered something — anything, a pass included. Every other
+        seat's run is broken: nothing they were repeating was "with nothing
+        between" any more. Fed by `XMageGame.answer`, so an AI seat's answers
+        reset a person's count exactly as another person's do."""
+        for other, counts in self._counts.items():
+            if other != seat:
+                counts.clear()
+
     def saw(self, seat: str, result: dict, args: dict) -> LoopHit | None:
-        """Record one seat's answer to one question; the hit on the repeat that
+        """Count one seat's answer to one question; the hit on the repeat that
         crosses the threshold, once per key per turn, else None."""
         turn = parse_context(result.get("context"))["turn"]
         if turn is not None and turn != self._turn:
@@ -564,9 +580,7 @@ class LoopWatch:
             self._turn = turn
             self._counts.clear()
             self._fired.clear()
-        for other, counts in self._counts.items():
-            if other != seat:
-                counts.clear()  # an opponent answered: nothing was "with nothing between"
+        self.answered(seat)
         key = loop_key(result, args)
         if key is None:
             return None

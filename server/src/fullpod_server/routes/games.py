@@ -87,20 +87,25 @@ def may_see(game, ident: Identity | None) -> bool:
     return may_touch(game, ident) or (ident is not None and ident.user_id in game.spectators)
 
 
-def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict:
+def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None:
     """Per-seat privacy on a live game's stream, for a viewer at `seat` (None
     = a spectator): your own board (with your hand) and your own decisions
     pass; another human's board keeps the table (public) but loses hands and
     the is_you flag, and their decision.requested becomes a
     `decision.waiting {seat, kind, request_id}` marker — the options would
-    name their hand. The socket and the REST reads (`/events`, `/board`)
-    apply the same rule, so scrubbing a live game back never shows a
-    spectator more than watching it did. A finished game's record is read
-    whole, as the replay always has (docs/share-replays.md)."""
+    name their hand. None for an event nobody else may see at all: the loop
+    detector's banner and its `loop.detected` name the card that seat keeps
+    picking, which is as often as not a card in their hand
+    (`game-runtime.md` "Decisions in play"). The socket and the REST reads
+    (`/events`, `/board`) apply the same rule, so scrubbing a live game back
+    never shows a spectator more than watching it did. A finished game's
+    record is read whole, as the replay always has (docs/share-replays.md)."""
     ev_seat = event.get("seat")
     if ev_seat is None or ev_seat == seat or ev_seat not in human_seats:
         return event
     data = event.get("data") or {}
+    if event.get("type") == "loop.detected" or (event.get("type") == "engine.message" and data.get("loop")):
+        return None
     if event.get("type") == "board.state" and "board" in data:
         board = [{**p, "hand": [], "is_you": False} for p in (data.get("board") or [])]
         return {**event, "data": {**data, "board": board}}
@@ -228,7 +233,7 @@ async def _events_for(svc: Services, game_id: str, ident: Identity | None, since
         events = [e.to_dict() for e in game.stream.snapshot(max(0, since))]
         if game.running:
             seat, humans = my_seat(game, ident), list(game.human_seats)
-            events = [redact(e, seat, humans) for e in events]
+            events = [r for e in events if (r := redact(e, seat, humans)) is not None]
         return events
     history_visible(svc, game_id, ident)
     return await asyncio.to_thread(load_events, svc, game_id, max(0, since))

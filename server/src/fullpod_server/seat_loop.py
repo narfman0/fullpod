@@ -169,12 +169,16 @@ async def table_allows_undo(game: XMageGame, h: HumanSeat, turns: int) -> bool:
 
 async def say_loop(game: XMageGame, h: HumanSeat, result: dict, args: dict) -> None:
     """Tell a seat it is going in circles (docs/game-runtime.md "Decisions in
-    play"). The table's `LoopWatch` sees every human seat's answer, after the
-    auto-passes and before the engine gets it; the fourth repeat of the same
-    normalised action, within one turn and with no other seat answering in
-    between, posts `loop.detected` for the record and one `engine.message` for
-    the person. It never blocks, never changes an answer and never reaches the
-    opponents: the first cut is here to learn whether it fires on real games."""
+    play"). The table's `LoopWatch` counts every human seat's answer the engine
+    took — after the auto-passes, after `game.answer` said yes, so a cast the
+    engine rejected and the person picked again is a rejection and not a loop;
+    every seat's answers, the pilots' included, reset the others through
+    `XMageGame.answer`. The fourth repeat of the same normalised action, within
+    one turn and with no other seat answering in between, posts `loop.detected`
+    for the record and one `engine.message` for the person. It never blocks,
+    never changes an answer and never reaches the opponents (`games.redact`
+    drops both from their reads): the first cut is here to learn whether it
+    fires on real games."""
     hit = game.loop_watch.saw(h.seat, result, args)
     if hit is None:
         return
@@ -316,7 +320,6 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             result = await game.next_decision(h)
             continue
         args = action_args_for(choice)
-        await say_loop(game, h, result, args)
         answered = await game.answer(h, args)
         if not answered.get("success"):
             note = f"Engine rejected that: {answered.get('error')}"
@@ -327,6 +330,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 await game.stream.append("error", {"message": note}, seat=h.seat)
             result = await game.next_decision(h)
             continue
+        await say_loop(game, h, result, args)
         result = await game.next_decision(h)
         if choice.startswith("blk:"):
             lost = unassigned_blocks(choice, result)

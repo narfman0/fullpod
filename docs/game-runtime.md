@@ -242,21 +242,38 @@ note on the AI tab. The owner flips plans on the Admin page
   into the answer, so the raw question-and-answer key the goldens' recorder
   uses never fires on one, and an exact state hash never repeats either — the
   life total or the token count moves each pass, which is what makes the loop
-  a win. Passes are not counted (a full-control turn is ten passed windows in
-  one seat's turn, which is not a loop). The table's `LoopWatch` is fed every
-  human seat's answer after the auto-passes and before the engine gets it
-  (`seat_loop.say_loop`); it resets at a turn boundary and whenever another
-  seat answers anything — that ends "with nothing between". The fourth repeat
+  a win. Passes are not counted, and neither is a bare `yes` (a full-control
+  turn is ten passed windows in one seat's turn, and paying an opponent's
+  Rhystic Study four times is a tax, not a loop — a real iteration contains a
+  named action). What is counted is a human seat's answer the engine
+  **accepted**, after the auto-passes and after `game.answer` said yes
+  (`seat_loop.say_loop`): a cast the engine rejects and the person picks again
+  is a rejection, and the goldens' only near-misses are exactly that. What
+  **resets** is any seat's answer at all, the AI seats' included — every
+  answer the engine is given goes through `XMageGame.answer`, which feeds
+  `LoopWatch.answered`. That asymmetry is the whole of the watch being one per
+  table: a person looping at a table of pilots is the case it exists for, and
+  the pilots' answers are the only thing that can end "with nothing between"
+  there. It also resets at a turn boundary. The fourth repeat
   posts `loop.detected {key_label, repeats}` for the record and one
   `engine.message` for the person ("Looks like you've gone infinite — Kiki-Jiki,
   Mirror Breaker 4 times with nothing between."), once per key per turn; the
   client draws it over the table until the turn ends or it is dismissed.
+  Both are seat-scoped and `games.redact` drops both from every other seat's
+  socket and REST read — `key_label` is the name of a card that is as often as
+  not in the looping seat's hand, so the privacy is server-side and not the
+  client's log filter.
   Four is where the false positives stop: over the nine goldens' 1,691
   recorded decisions (2- and 4-seat games, no combo in any of them) this key
   fires nothing at three repeats and above, and `test_bridge_protocol.py`
   holds that zero — a new golden that trips it is a false positive to fix,
-  not a golden to re-record. **It acts on nothing**: no shortcut, no repeat
-  ×N, no concede offered to anyone, and the opponents are not told. That is
+  not a golden to re-record. That replay counts every seat's recorded row,
+  which is more than ships (the rejected retries included), so its zero bounds
+  the live one; with the resets taken away it is 6, all of them one scripted
+  seat re-picking a rejected cast, which is why the reset is fed from every
+  seat and the count only from what the engine took. **It acts on nothing**:
+  no shortcut, no repeat ×N, no concede offered to anyone, and the opponents
+  are not told. That is
   deliberate — the expensive half is what to do once it fires, and it stays
   unbuilt until the banner has shown the detector firing on real games.
   **The engine's own loop detector is a different thing.**
