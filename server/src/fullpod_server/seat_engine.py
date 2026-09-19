@@ -241,7 +241,13 @@ class SeatEngine:
 
 class SeatClient:
     """One connection to the seat host: requests carry an id, responses are
-    matched by it, so several seats' blocking next_decision calls share a socket."""
+    matched by it, so several seats' blocking next_decision calls share a socket.
+
+    There is nothing to reconnect: the seats are objects inside the one JVM, so
+    a lost connection is a lost engine, not a lost seat. What matters is that
+    every seat waiting on it finds out at once — the game driver turns that into
+    an `error` on the stream (`game._run_driver`) while the ops watchdog
+    restarts the JVM (docs/game-runtime.md "A stalled engine socket")."""
 
     def __init__(self, host: str, port: int):
         self.host = host
@@ -251,6 +257,9 @@ class SeatClient:
         self._pending: dict[int, asyncio.Future] = {}
         self._next_id = 0
         self._reader_task: asyncio.Task | None = None
+        # Set when the socket is gone, so a call made after it never waits out
+        # its own timeout (a seat's next_decision would sit there 75 s).
+        self._gone = False
 
     async def connect(self) -> None:
         self._reader, self._writer = await asyncio.open_connection(self.host, self.port)
@@ -272,6 +281,7 @@ class SeatClient:
                 if fut is not None and not fut.done():
                     fut.set_result(msg)
         finally:
+            self._gone = True
             for fut in self._pending.values():
                 if not fut.done():
                     fut.set_exception(ConnectionError("seat host connection closed"))
@@ -280,6 +290,8 @@ class SeatClient:
     async def call(self, cmd: str, args: dict | None = None, timeout: float = 120.0) -> dict:
         """Send one request; returns the host's response (`ok` false carries `error`)."""
         assert self._writer is not None, "not connected"
+        if self._gone:
+            raise ConnectionError("seat host connection closed")
         self._next_id += 1
         rid = self._next_id
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
@@ -293,6 +305,7 @@ class SeatClient:
             self._pending.pop(rid, None)
 
     async def close(self) -> None:
+        self._gone = True
         if self._reader_task is not None:
             self._reader_task.cancel()
         if self._writer is not None:
