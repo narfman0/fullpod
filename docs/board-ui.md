@@ -124,37 +124,29 @@ slides under the next, never past a **24 px sliver** — enough to read
 the mana cost and the first word of the name on the covered edge. Every
 card is on screen; nothing scrolls.
 
-It is CSS, no JS layout pass, and nothing counts the cards: the row is a
-grid and its columns do the distributing. `grid-auto-flow: column` with
-`grid-auto-columns: minmax(24px, calc(cw + 8px))` gives every slot one
-column; while they fit, each track is the whole card plus its 8 px gap
-and nothing changes, and past that the tracks shrink together, evenly,
-to the 24 px floor — each slot keeps its own card width and spills over
-its track, under the next one. The last slot's spill is the row's
-trailing `padding-right` (`cw − 24px`), the one thing reserved in
-advance; its price is that the fan starts about one card sooner than the
-space alone would need (at 1280 eight cards now sit 6 px apart instead
-of 8). The hand's face size is `--hand-cw` on the row (it was on the
-card), so one number decides the card, the track and the reservation.
+It is one CSS declaration, no JS layout pass: a flex item's percentage
+margin resolves against the flex container's content box, so the whole
+formula is the neighbour's `margin-left`
+(`clamp(24px − cw, (100% − n·cw) / (n − 1), 8px)`; `gap` can't go
+negative). `n` and `n − 1` come in as `--n` / `--gaps` from the render —
+counted in *slots*, so a pile is one of them and so is the "−" that
+folds one back — and the hand's face size is `--hand-cw` on the row (it
+was on the card), so one number decides both the card and the fan. A
+container query round the row was the first attempt and is not usable:
+Firefox resolves `100cqi` against the viewport for a declaration that
+lays the container's own contents out, which made the fan ~20 px too
+wide at every width.
 
-The first build did that arithmetic itself —
-`margin-left: clamp(24px − cw, (100% − n·cw) / (n − 1), 8px)` on each
-card, with `n` from the render as `--n` — and it is not usable, because
-**Firefox does not re-resolve a percentage margin on a flex item that
-survives a render**: cards already in the row kept the spacing of the
-*old* count while freshly rendered ones took the new one, so the fan
-froze partway. It was never only a piles problem — drawing a card
-changes `n` too, and the shipped fan was quietly laying a hand of 11 out
-with the spacing for 12 — but expanding a pile changes `n` by six at
-once, which is what made it visible. Writing `--n` on each card instead
-of the row, putting the whole `clamp` in the card's own inline style,
-`contain: inline-size`, and `100cqi` in place of `100%` all left it
-stale; only tearing the row's frames down (`display: none` and back)
-fixed it. The grid needs no count, so there is nothing to go stale.
-(A container query round the row was the first attempt of all: Firefox
-resolves `100cqi` against the viewport for a declaration that lays the
-container's own contents out, which made the fan ~20 px too wide at
-every width.)
+The re-spacing is animated, because `.bcard` transitions `margin` over
+0.12s: change `n` — draw a card, expand a pile by six — and the fan
+slides to its new spacing rather than jumping. Worth knowing when you
+screenshot it: a shot taken inside that window catches the cards that
+survived the render still at the *old* spacing while the fresh ones are
+already at the new, which looks exactly like a layout that failed to
+re-resolve. It isn't one — in headless Firefox a row rewritten from 6
+slots to 13 lands pixel-identically on a fresh render of 13 — and
+`display: none` and back appears to "fix" it only because that is what
+cancels a running transition.
 
 **The lifted card.** Hover, keyboard focus, `selected`, or a touch scrub
 raises one card 4 px and gives it `z-index` so it reads whole; the
@@ -205,20 +197,23 @@ a tap still means exactly one thing, decided per hand state:
 A hold reads the card behind any of them, lifted or not, as before.
 
 **Expand in place**, inside a fan already at its floor, means the row
-grows by the pile's members plus one "−" slot and the grid
-re-distributes: the fan tightens, and at the 24 px floor it scrolls —
-exactly what a hand of that many loose cards does. Piling only ever
-*lowers* the slot count, so expanding can at worst put the row back
+grows by the pile's members plus one "−" slot and `--n` follows: the fan
+tightens (sliding, over the 0.12s above), and at the 24 px floor it
+scrolls — exactly what a hand of that many loose cards does. Piling only
+ever *lowers* the slot count, so expanding can at worst put the row back
 where an unpiled hand would have been, plus the "−". That "−" takes a
-whole slot rather than the small chip a battlefield row uses: every
-column is one card wide, and a chip would sit adrift in the middle of
-its own. Expansion is local `useState` in `HandDock`, keyed as
+whole card rather than the small chip a battlefield row uses: the fan's
+formula assumes every slot is one card wide, and a chip would open a gap
+in the middle of it. Expansion is local `useState` in `HandDock`, keyed as
 `CardRow` keys it — a pile's key changes the moment its members stop
 matching, so there is nothing worth persisting past that.
 
 The lift is an index into **slots**, not cards, so `←` / `→` walk a pile
 as one thing and `Enter` is the lifted slot's own meaning (act, expand
-or collapse — whatever its tap would have done). The count pip sits
+or collapse — whatever its tap would have done). Being a position and
+not an identity, it drops whenever the slot list changes under it — a
+card drawn, a pile expanded or folded back — rather than pointing at
+whatever moved into that position. The count pip sits
 bottom-left, which is the corner a fan leaves uncovered, so `×7` reads
 without lifting anything; it is a size smaller in the dock than on the
 battlefield so it fits the sliver. **Motion**: a pile carries no
@@ -253,7 +248,11 @@ with 7 / 8 / 12 / 13 / 20 cards, 844 × 390 and 568 × 320 with 5 / 12 /
 22 / 28, and `--hand-scale` at 0.5 and 3; and with twelve cards of which
 seven are Forests — piled, expanded, live and idle — at 1280, 844 × 390
 and 568 × 320, checking that a tap on a covered card sends nothing and a
-tap on a live pile in a hand that fits sends one card.
+tap on a live pile in a hand that fits sends one card. The fan's own
+spacing was measured off the pixels at 1280 / 620 / 568 with 6 / 7 / 8 /
+13 / 20 / 28 slots, one of them the "−": the pitch is even across the
+whole row, holds at the 24 px floor, and a row rewritten from 6 slots to
+13 settles pixel-identically on a fresh 13.
 
 **The label opens the hand** as a sheet: "Your hand · 12 ⤢" is a button
 that opens `ZoneViewer` on the hand, like the graveyard and exile piles
