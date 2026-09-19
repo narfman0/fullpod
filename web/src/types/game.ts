@@ -15,8 +15,9 @@ export interface OptionRef {
   player?: string; // player name (targets)
   kind: string; // cast | land | activate | attacker | blocker | target | permanent | card | tap_source | mana_source
   /** Card targets only: the zone this card is being picked from — hand,
-   *  battlefield, graveyard, exile, command, or "hidden" for a card the board
-   *  shows nowhere, which is a library search (server: `bridge_protocol._zone_index`). */
+   *  battlefield, graveyard, exile, command, stack (a spell being countered or
+   *  copied), or "hidden" for a card the result shows nowhere, which is a
+   *  library search (server: `bridge_protocol._zone_index`). */
   zone?: string;
   /** attacker, at a pod: the defenders this creature may attack when it is
    *  not all of them (goaded, "can't attack you") — ids from `defenders`. */

@@ -57,8 +57,25 @@ export function restOfDeck({
   // your cards under someone else's control (`owner` names you). Each card
   // once — a commander on the battlefield is listed both as a permanent and
   // in the command zone. Tokens were never in the deck; a card the mainboard
-  // doesn't list (your commander, a copy, a card stolen from an opponent) is
-  // simply not one of the copies being counted.
+  // doesn't list (your commander, a card stolen from an opponent) is simply
+  // not one of the copies being counted.
+  // A board card doesn't always wear the name its deck line does, and the
+  // count is of physical cards: a copy (Clone, Phantasmal Image) is named
+  // after what it copies, with the card itself in `original_card`; a
+  // transformed double-faced card is named after its back face (Ormendahl,
+  // in a precon), with the front — the deck's line — in `original_card`.
+  // Engine: `Views.permanentInfo` sends `name` as the display name and
+  // `original_card` as `CardView.alternateName`, which is the copied-from
+  // card for a copy and the other face for a transformable permanent. An
+  // untransformed double-face is the common case and its `name` is already
+  // the deck's line, so the other face is only tried when the name isn't a
+  // copy this deck can still account for.
+  const physicalName = (c: BoardCard): string => {
+    if (c.copy) return c.original_card ?? c.name;
+    if (c.original_card && !rest.has(c.name)) return c.original_card;
+    return c.name;
+  };
+
   const seen = new Set<string>();
   for (const p of board ?? []) {
     const commanders = (p.commanders ?? []).filter((c): c is CommanderCard => typeof c !== "string");
@@ -71,7 +88,7 @@ export function restOfDeck({
         if (seen.has(c.id)) continue;
         seen.add(c.id);
       }
-      take(c.name);
+      take(physicalName(c));
     }
   }
   // Spells on the stack are out of the library too — the tutor being resolved

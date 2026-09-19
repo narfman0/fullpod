@@ -913,3 +913,19 @@ def test_permanent_and_player_targets_carry_no_zone():
     )
     assert all("zone" not in (o.ref or {}) for o in options_for(result))
     assert "search_zone" not in decision_meta(result)
+
+
+def test_a_spell_being_countered_says_stack_not_hidden():
+    # Counterspell: the engine types a spell on the stack as a card target, so
+    # without the stack in the index it would read as a search of a zone
+    # nobody can see. The stack is in the same result.
+    result = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "required": True,
+        "board": [{"name": "You", "is_you": True, "hand": [{"id": "h1", "name": "Counterspell"}]}],
+        "stack": [{"id": "s1", "name": "Cultivate", "owner": "AI-1"}],
+        "choices": [{"index": 0, "id": "s1", "name": "Cultivate", "target_type": "card"}],
+    }
+    assert options_for(result)[0].ref["zone"] == "stack"
+    assert decision_meta(result)["search_zone"] == "stack"
