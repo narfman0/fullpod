@@ -379,7 +379,11 @@ aborts, so a game survives a deploy at the cost of a minute.
   before any of this is written, which is exactly why it is on the stream:
   the board reads it out of the record when it reconnects. The games are
   parked together rather than one after another, so a table's worth of them
-  fits in the 20 s bound (Fly's `kill_timeout` is 60 s).
+  fits in the 20 s bound (Fly's `kill_timeout` is 60 s). Only *live* games
+  hear it: the registry also holds every game that finished or crashed since
+  the box booted (only `abort` and `pause` drop one), and a closed record is
+  left exactly as it ended — a line after its `game.finished` would be a lie
+  Replay would then print.
 - **The board picks itself up.** A socket the server won't hold — close 4004,
   or a second bare drop in a row — makes the client ask
   `GET /api/games/{id}` what became of the game (`api.ts` `gameStanding`).
@@ -402,6 +406,10 @@ Known limits, all of them the resume model's (`docs/save-resume.md`):
   recorded pin with the box's and refuses across pins (`engine_changed`),
   because a replay under changed card behaviour can diverge; relaxing that is
   its own decision, not this one. Those boards get the reason and the lobby.
+  The stream line is the optimistic one in this case — the outgoing process
+  compares against its own pin and cannot know the incoming box's, so the
+  record says "picks up where it left off" on a game the new box refuses.
+  The board shows the real reason, which comes from the resume model.
 - **Free practice is never resumable** (`cpu_seat`): XMage's AI moves are not
   query events, so they are not recorded and cannot be replayed. A promotion
   ends those games where it parks the others.

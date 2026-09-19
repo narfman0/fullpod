@@ -539,9 +539,10 @@ class GameRegistry:
     async def shutdown_all(self, timeout: float = 20.0) -> None:
         """The process is going away — a promotion replaces the machine
         (docs/deploy-fly.md), or a dev restart. Park what can be picked up
-        again instead of ending it: every game hears why on its stream first,
-        then `pause` parks it (no game.finished, so the board resumes itself
-        and History offers Resume) or, when its provenance could never be
+        again instead of ending it: every live game hears why on its stream
+        first (one that is already over is left exactly as it ended), then
+        `pause` parks it (no game.finished, so the board resumes itself and
+        History offers Resume) or, when its provenance could never be
         resumed, ends it with the same reason. Games are parked together, not
         one after another, so a table's worth of them fits in the bound.
         Bounded: a wedged driver must not hold the process past the host's
@@ -550,6 +551,15 @@ class GameRegistry:
         async def _park(game_id: str) -> None:
             game = self.games.get(game_id)
             if game is None:
+                return
+            if not game.running:
+                # A game that already finished or crashed is still in the
+                # registry (only abort/pause drop one) and has nothing to
+                # park: its record is closed, so a line about picking it up
+                # again would be a lie appended after its game.finished.
+                # Let go of its watchers and leave the stream alone.
+                await game.shutdown()
+                self.games.pop(game_id, None)
                 return
             state = self._resume_state(game_id)
             # The line goes on the stream before the game stops, so it is in

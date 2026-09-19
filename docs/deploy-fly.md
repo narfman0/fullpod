@@ -440,8 +440,9 @@ preflight and before `deploy.sh`:
 GET https://fullpod-dev.fly.dev/api/status → games_running, version.engine_pin
 ```
 
-- Nobody playing, or the pin is unchanged: deploy (a warning line says how
-  many games will be parked and resumed).
+- Nobody playing, or the pin is unchanged: deploy (a `::notice::` line says
+  how many games will be parked and resumed; `::warning::` is only for the
+  pin-moves case below).
 - Games running **and** the pin moves: say so, then poll every 30 s for up to
   15 minutes for the box to go quiet, and deploy the moment it is. Still
   playing at the deadline: the job fails with what is live on the box. The
@@ -455,3 +456,7 @@ Free-practice games against XMage's CPU are never resumable (`cpu_seat`:
 their moves aren't recorded), so a promotion ends those whatever the pin
 does; a replay that diverges parks the game read-only with the reason. Both
 are the resume model's limits (`docs/save-resume.md`), not the deploy's.
+When the pin moves, the outgoing box still writes "picks up where it left
+off" on those streams — it knows only its own pin — and the board gets the
+real `engine_changed` reason when it asks; the stream line is stale, not a
+bug (`docs/game-runtime.md`).
