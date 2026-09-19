@@ -22,7 +22,7 @@ better deck", stop and re-read the decision.
 - Decks, the card index (oracle text, colour identity, `game_changer`,
   `edhrec_rank`, legalities), validation and the bracket estimator
   (`docs/decks.md`, `decks.py`, `brackets.py`); Moxfield sync
-  (`todo/moxfield-deck-sync.md`) for where most decks come from.
+  (`docs/decks.md` "Moxfield sync") for where most decks come from.
 - The drafting prompts in `deck_gen.py` already encode what a coherent
   deck looks like per bracket (curve, ramp/draw/removal counts, GC budget,
   archetype) — the same knowledge, pointed at critique instead of
