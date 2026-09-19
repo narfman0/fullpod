@@ -138,8 +138,12 @@ own contents out, which made the fan ~20 px too wide at every width.
 **The lifted card.** Hover, keyboard focus, `selected`, or a touch scrub
 raises one card 4 px and gives it `z-index` so it reads whole; the
 neighbours don't move. A card the decision speaks about (actionable,
-mana source, highlighted, attacking) also sits above the card covering
-it, so its glow ring isn't clipped away on the covered edge.
+mana source, highlighted, attacking) also sits above an *inert* neighbour,
+so a card with nothing to say never clips its glow ring. Two actionable
+cards side by side (every land in a main phase) share that `z-index` and
+DOM order decides: the left one's right edge stays covered, three edges
+of the ring showing, which reads well enough not to spend a per-card
+`z-index` on.
 
 **On touch** there is no hover and a phone never peeks, so the tap
 meaning is decided per *hand state*, never per card:
@@ -159,16 +163,30 @@ meaning is decided per *hand state*, never per card:
   overflows and scrolls again, the old behaviour as the fallback rather
   than the default.
 
+Known limit: the scrub has only been driven with synthetic pointer events.
+The cards keep `touch-action: pan-x pan-y`, so a real browser is free to
+claim a sideways drag as a pan and send `pointercancel` — there is nothing
+to pan in the fitting case, but if one does, the scrub degrades to "a tap
+lifts". Pinning `.hand-row .bcard { touch-action: pan-y }` would settle it
+at the cost of the floor's sideways scroll, which is the one thing down
+there that *is* a pan; worth a minute on a phone against `fullpod-dev`
+before spending that.
+
 `HandDock` reads the fan off the DOM (`getBoundingClientRect` of the
 row's children) when a gesture starts rather than recomputing the CSS,
 so `board.css` stays the only thing that decides the layout, and mirrors
 the lift in a ref as well as state because two taps inside one frame must
-not both see the old lift. **Keyboard**: with the dock focused, `←` / `→`
-move the lift along the fan and `Enter` acts; the dock stops those keys
-reaching the window, so they don't also peek at a seat ("Keyboard"
-below). Motion needs nothing: `captureRects` measures the rendered box,
-so a card flying hand → stack already starts from its overlapped
-position. Checked headless at 1280 with 7 / 12 / 20 cards, 844 × 390 and
+not both see the old lift. **Keyboard**: with the dock *tabbed to*,
+`←` / `→` move the lift along the fan and `Enter` acts; the dock stops
+those keys reaching the window, so they don't also peek at a seat
+("Keyboard" below). Tabbed to, because clicking a card focuses the row
+as well, and a fan that answered the arrows on any focus would end the
+seat peek at the first click of the game — silently, since
+`:focus-visible` doesn't match a mouse. So the row remembers whether a
+pointer was down when focus arrived and only a tabbed-to row takes the
+arrows; a mouse lifts the card it hovers anyway. Motion needs nothing:
+`captureRects` measures the rendered box, so a card flying hand → stack
+already starts from its overlapped position. Checked headless at 1280 with 7 / 12 / 20 cards, 844 × 390 and
 568 × 320 with 5 / 12 / 22 / 28, and `--hand-scale` at 0.5 and 2.
 
 **The label opens the hand** as a sheet: "Your hand · 12 ⤢" is a button
@@ -1204,7 +1222,7 @@ on phones) and `?` open the cheat sheet.
 | Space | pass priority · no attacks / no blocks · declare the picked attackers or blocks · pay with the picked mana sources · No to a plain Yes / No |
 | Esc | cancel a target / mana prompt · clear picked attackers / blocks / mana sources (sheets take Esc first) |
 | 1–9 | the Nth button of a button-panel question (choice, confirm, amount, pile, ability picker) |
-| ← → (hand dock focused) | move the lift along the fan · Enter plays the lifted card |
+| ← → (hand dock tabbed to) | move the lift along the fan · Enter plays the lifted card |
 | ← ↑ → ↓ | hold: peek at that seat's board (left / far / right opponent — one opponent is wherever you point, the far seat only exists with three — ↓ yours), released: back to the table · tap: focus it like tapping the tile; the same arrow again, or Esc with nothing of the decision to back out of, is "← Table" |
 | U / Z | undo to the start of this turn |
 | F | full control ↔ smart stops |
@@ -1213,9 +1231,10 @@ on phones) and `?` open the cheat sheet.
 
 Guards: nothing fires while a text field or a sheet has focus (sheets
 own Esc), the hand dock keeps `←` / `→` and `Enter` for its own fan when
-it has focus (it stops them at the React root, below the window listener;
-Space, Esc and `1`–`9` still belong to the decision), modifier combos are
-left to the browser, and Space and the
+it was tabbed to (it stops them at the React root, below the window
+listener; a click on a card focuses the row too, and there the arrows
+stay the seat peek's; Space, Esc and `1`–`9` still belong to the
+decision), modifier combos are left to the browser, and Space and the
 arrows ignore a held key (`repeat`) — an arrow's hold is tracked from
 its first keydown to its keyup (a window blur mid-hold counts as the
 release, or the peek would stick) — and Space any decision younger than 300 ms

@@ -354,8 +354,11 @@
 }
 .hand-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .hand-row .bcard { flex: none; --cw: var(--hand-cw); --ch: var(--hand-ch); }
-/* A card the decision speaks about sits above the one covering it, so the
-   ring on its covered edge is never clipped away by a neighbour. */
+/* A card the decision speaks about sits above an inert neighbour, so its
+   ring isn't clipped away by a card that has nothing to say. Two adjacent
+   actionable cards share this z-index and DOM order still wins, so the left
+   one's right edge stays covered — three edges of the ring read fine, and
+   per-card z-indexes to fix the fourth aren't worth the render. */
 .hand-row .bcard.actionable, .hand-row .bcard.mana-source, .hand-row .bcard.highlight, .hand-row .bcard.attacking { z-index: 1; }
 .hand-row .bcard.selected { translate: 0 -4px; z-index: 2; }
 /* The one card read whole: hovered, scrubbed to on a touchscreen, or walked
