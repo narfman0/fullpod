@@ -5,6 +5,9 @@ one."""
 
 from __future__ import annotations
 
+import threading
+import time
+
 import pytest
 from helpers import make_app, sign_in
 from starlette.testclient import TestClient
@@ -138,7 +141,30 @@ def test_standing_grants_land_exactly_once(led, monkeypatch):
     assert len(led.ensure_grants(led.users.get(uid))) == 1  # this month's pro grant
     assert led.ensure_grants(led.users.get(uid)) == []
     assert led.balance_usd(uid) == pytest.approx(21.0)
-    assert sorted(r["ref"] for r in led.rows(uid))[0] == "monthly:" + __import__("time").strftime("%Y-%m")
+    assert sorted(r["ref"] for r in led.rows(uid))[0] == "monthly:" + time.strftime("%Y-%m", time.gmtime())
+
+
+def test_standing_grants_land_once_under_two_callers(led, monkeypatch):
+    """Two requests at the first touch of a month (/api/me and /api/me/credits
+    fire independently) must grant it once, not twice."""
+    uid = _uid(led)
+    monkeypatch.setenv("FULLPOD_SIGNUP_CREDIT_USD", "1")
+    monkeypatch.setenv("FULLPOD_MONTHLY_CREDIT_USD", "20")
+    led.users.set_plan(uid, "pro")
+    user = led.users.get(uid)
+    start = threading.Barrier(4)
+
+    def call() -> None:
+        start.wait()
+        led.ensure_grants(user)
+
+    threads = [threading.Thread(target=call) for _ in range(4)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert sorted(r["ref"] for r in led.rows(uid)) == ["monthly:" + time.strftime("%Y-%m", time.gmtime()), "signup"]
+    assert led.balance_usd(uid) == pytest.approx(21.0)
 
 
 def test_estimates_price_each_kind():
@@ -206,6 +232,8 @@ def test_402_lands_before_a_spend_and_the_owner_grants(client):
     assert view["entries"][0]["reason"] == "grant" and view["entries"][0]["ref"] == "trying it"
     assert view["entries"][0]["by"] == UserStore().ensure_owner()["email"]  # who posted it
     assert c.post(f"/api/admin/credits/{friend}", json={"usd": 0}).status_code == 400
+    # a reason we do not know is refused, not filed as a "grant"
+    assert c.post(f"/api/admin/credits/{friend}", json={"usd": 1, "reason": "charge"}).status_code == 400
     assert c.post("/api/admin/credits/nobody", json={"usd": 1}).status_code == 404
     users = {u["user_id"]: u for u in c.get("/api/admin/users").json()["users"]}
     assert users[friend]["credits_usd"] == 5.0

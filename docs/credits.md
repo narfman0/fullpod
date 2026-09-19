@@ -119,6 +119,13 @@ balances still in credit, what we owe people — next to what we spent, so
 the owner watches both move. An overdrawn account is not a liability: only
 positive balances count.
 
+Because the standing grants are lazy, the number lags by whatever has been
+promised but not yet claimed: a pro account that has not signed in this
+month has no `monthly:<YYYY-MM>` row yet, so it shows $0 in `credits list`
+and the People table and counts nothing here until its next visit posts the
+row. Reading a balance never posts one — only the account's own request
+does — so the liability is what has been granted, not what will be.
+
 ## Payments: the seam, not the feature
 
 A `purchase` row whose `ref` is the provider's payment id is the whole

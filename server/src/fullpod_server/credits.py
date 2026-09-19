@@ -111,6 +111,12 @@ class CreditLedger:
     def post(self, user_id: str, delta_usd: float, reason: str, *, ref: str | None = None, by: str = "system") -> dict:
         """Append one row and refresh the cached balance. Positive is money in
         (grant, purchase, refund), negative is money out (charge)."""
+        with self._lock:
+            return self._post(user_id, delta_usd, reason, ref=ref, by=by)
+
+    def _post(self, user_id: str, delta_usd: float, reason: str, *, ref: str | None = None, by: str = "system") -> dict:
+        """`post` with `_lock` already held, so a caller that must decide
+        *whether* to post (`ensure_grants`) can hold the lock across both."""
         assert reason in REASONS, f"reason must be one of {REASONS}"
         row = {
             "ts": time.time(),
@@ -120,9 +126,8 @@ class CreditLedger:
             "ref": ref,
             "by": by,
         }
-        with self._lock:
-            self.store.append(CREDITS_LOG, row)
-            self.users.set_credits(user_id, self.recompute(user_id))
+        self.store.append(CREDITS_LOG, row)
+        self.users.set_credits(user_id, self.recompute(user_id))
         return row
 
     def rows(self, user_id: str | None = None) -> list[dict]:
@@ -225,18 +230,22 @@ class CreditLedger:
         """The standing grants, posted lazily and exactly once each: the
         signup credit, and this calendar month's credit for a pro account.
         Called wherever a balance is read or spent, so there is nothing to
-        schedule."""
+        schedule — and from several requests at once, so the check and the
+        append happen under one lock."""
         user_id = user["user_id"]
         posted = []
         signup = signup_credit_usd()
-        if signup > 0 and not self.has_ref(user_id, "signup"):
-            posted.append(self.grant(user_id, signup, ref="signup", by="system"))
         monthly = monthly_credit_usd()
         plan = user.get("plan") or ("pro" if user.get("role") == "owner" else "free")
-        if monthly > 0 and plan == "pro":
-            month = datetime.fromtimestamp(now or time.time(), UTC).strftime("%Y-%m")
-            if not self.has_ref(user_id, f"monthly:{month}"):
-                posted.append(self.grant(user_id, monthly, ref=f"monthly:{month}", by="system"))
+        month = datetime.fromtimestamp(now or time.time(), UTC).strftime("%Y-%m")
+        # One lock over "is it there?" and the append: two requests arriving
+        # together at the first touch of a month must not both see it missing
+        # and both grant it.
+        with self._lock:
+            if signup > 0 and not self.has_ref(user_id, "signup"):
+                posted.append(self._post(user_id, signup, "grant", ref="signup", by="system"))
+            if monthly > 0 and plan == "pro" and not self.has_ref(user_id, f"monthly:{month}"):
+                posted.append(self._post(user_id, monthly, "grant", ref=f"monthly:{month}", by="system"))
         return posted
 
     # ---- views ----
