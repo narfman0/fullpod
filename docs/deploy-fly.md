@@ -419,3 +419,39 @@ Still open from the drift list: a monthly cache-busting build (`fly deploy
 --build-only --no-cache` on a cron). Card data refreshes on its own schedule
 now (the oracle workflow, weekly — `docs/derived-data.md`), and its age is on
 `/api/status` and the Admin Health heading (§8).
+
+## 10. A promotion parks live games (2026-09-19)
+
+A deploy replaces the machine, so until now it ended every game on it. The
+shutdown now parks what it can (`docs/game-runtime.md` "A promotion parks
+live games"): each board hears "Server update in progress — the game picks
+up where it left off", the game is paused rather than aborted, and when the
+new box is up the board posts its own `resume` and follows the replay. The
+cost of a promotion to someone mid-game is a minute of "waiting for the
+server to come back", not a lost game.
+
+The one case that is still a lost game is an **engine pin move**: a resume
+compares the recorded pin against the box's and refuses across pins
+(`engine_changed`), because a replay under changed card behaviour can
+diverge. So `deploy-dev.yml` looks before it leaps — after the pin-is-on-the-fork
+preflight and before `deploy.sh`:
+
+```
+GET https://fullpod-dev.fly.dev/api/status → games_running, version.engine_pin
+```
+
+- Nobody playing, or the pin is unchanged: deploy (a warning line says how
+  many games will be parked and resumed).
+- Games running **and** the pin moves: say so, then poll every 30 s for up to
+  15 minutes for the box to go quiet, and deploy the moment it is. Still
+  playing at the deadline: the job fails with what is live on the box. The
+  answer to "do it anyway" is a `workflow_dispatch` re-run with
+  `over_live_games` — a promotion from a branch push never ends someone's
+  game silently.
+- The box doesn't answer (asleep, or coming up): a notice, and the deploy
+  goes ahead. Not knowing is not a reason to block a promotion.
+
+Free-practice games against XMage's CPU are never resumable (`cpu_seat`:
+their moves aren't recorded), so a promotion ends those whatever the pin
+does; a replay that diverges parks the game read-only with the reason. Both
+are the resume model's limits (`docs/save-resume.md`), not the deploy's.
