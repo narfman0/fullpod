@@ -188,6 +188,8 @@
 .admin-table { border-collapse: collapse; font-size: 0.85rem; min-width: 560px; }
 .admin-table th, .admin-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .admin-table th { color: var(--muted); font-weight: 500; text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.06em; }
+.admin-credit { white-space: nowrap; }
+.admin-credit button { margin-left: 6px; }
 .account-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
 /* Tables (pods) */
 .pod-code { font-family: ui-monospace, monospace; letter-spacing: 0.12em; color: var(--accent-ink); }
@@ -243,3 +245,10 @@
 .live-edge { color: var(--good); border: 1px solid var(--good); }
 .live-behind { color: var(--accent-ink); border: 1px solid var(--accent); background: transparent; }
 .replay[data-live="edge"] .scrub { accent-color: var(--good); }
+/* Credit on the account sheet (docs/credits.md): the balance, then the ledger. */
+.credit-balance { font-size: 1.1rem; font-weight: 600; margin: 4px 0 10px; }
+.credit-ledger { list-style: none; padding: 0; margin: 8px 0 0; font-size: 0.85rem; }
+.credit-ledger li { display: flex; gap: 10px; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.credit-ledger li span:nth-child(2) { flex: 1; }
+.credit-in { color: var(--good); }
+.credit-out { color: var(--muted); }

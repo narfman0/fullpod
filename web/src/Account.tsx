@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { myReviews, people, reports, tokens } from "./api";
+import { myCredits, myReviews, people, reports, tokens } from "./api";
 import { MatSettings } from "./MatPicker";
 import { ReviewSheet } from "./Review";
-import type { AccessToken, Me, MyReview, ProblemReport, ReportState, Visibility } from "./types";
+import type { AccessToken, CreditEntry, Credits, Me, MyReview, ProblemReport, ReportState, Visibility } from "./types";
 
 /**
  * The account sheet, from the lobby's account bar: your problem reports with
@@ -10,9 +10,10 @@ import type { AccessToken, Me, MyReview, ProblemReport, ReportState, Visibility 
  * personal access tokens for scripts and CI (docs/soft-launch-auth.md;
  * tokens show once, there is nothing to copy later), and whether your
  * history is listed to other people (docs/share-replays.md), your
- * playmats (`MatPicker.tsx`, docs/board-ui.md "Playmats"), and the game
- * reviews you paid for (docs/game-review.md) — yours to reopen even after
- * the game's logs are gone.
+ * playmats (`MatPicker.tsx`, docs/board-ui.md "Playmats"), your credit
+ * balance and its ledger (docs/credits.md), and the game reviews you paid
+ * for (docs/game-review.md) — yours to reopen even after the game's logs
+ * are gone.
  */
 
 /** What each state means to the person who filed the report. */
@@ -29,6 +30,8 @@ export function AccountSheet({ me, onClose, onReplay }: { me: Me | null; onClose
   const [history, setHistory] = useState<Visibility>(me?.history_visibility ?? "public");
   const [emails, setEmails] = useState<boolean>(me?.report_emails ?? true);
   const [toks, setToks] = useState<AccessToken[] | null>(null);
+  const [credit, setCredit] = useState<{ credits: Credits; entries: CreditEntry[] } | null>(null);
+  const [buying, setBuying] = useState(false);
   const [fresh, setFresh] = useState<{ id: string; token: string } | null>(null);
   const [label, setLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +44,7 @@ export function AccountSheet({ me, onClose, onReplay }: { me: Me | null; onClose
     reports.mine().then(setMine).catch((e) => setError(String(e)));
     tokens.list().then(setToks).catch((e) => setError(String(e)));
     myReviews().then(setPaid).catch(() => setPaid([]));
+    myCredits().then(setCredit).catch(() => setCredit(null));
   };
   useEffect(refresh, []);
 
@@ -92,6 +96,41 @@ export function AccountSheet({ me, onClose, onReplay }: { me: Me | null; onClose
         </div>
 
         <MatSettings initial={me?.mats} onError={(e) => setError(String(e))} />
+
+        {credit && (
+          <>
+            <h3>Credit</h3>
+            <p className="muted">
+              AI opponents and reviews draw on your balance — about ${(credit.credits.estimates_usd.game ?? 0).toFixed(2)} a game,
+              ${(credit.credits.estimates_usd.review ?? 0).toFixed(2)} a review. Games you have running hold what they are
+              expected to cost until they end; free XMage-AI games cost nothing.
+            </p>
+            <p className="credit-balance">
+              ${Math.max(credit.credits.balance_usd, 0).toFixed(2)} left
+              {credit.credits.reserved_usd > 0 ? <span className="muted"> · ${credit.credits.reserved_usd.toFixed(2)} held by running games</span> : null}
+              <span className="muted"> · ${credit.credits.month_charged_usd.toFixed(2)} charged this month</span>
+            </p>
+            <div className="sheet-actions">
+              <button onClick={() => setBuying(true)}>Buy credits</button>
+            </div>
+            {buying && <p className="muted">Not yet — there is no checkout here. Ask the host to top you up.</p>}
+            {credit.entries.length === 0 ? (
+              <p className="muted">Nothing on your ledger yet.</p>
+            ) : (
+              <ul className="credit-ledger">
+                {credit.entries.slice(0, 30).map((e, i) => (
+                  <li key={i}>
+                    <span className="muted">{new Date(e.ts * 1000).toLocaleDateString()}</span>
+                    <span>{e.reason}{e.ref ? ` · ${e.ref}` : ""}</span>
+                    <span className={e.delta_usd < 0 ? "credit-out" : "credit-in"}>
+                      {e.delta_usd < 0 ? "-" : "+"}${Math.abs(e.delta_usd).toFixed(4)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
 
         <h3>Your reviews</h3>
         <p className="muted">What you paid for stays here: a review opens even after its game's logs are deleted.</p>

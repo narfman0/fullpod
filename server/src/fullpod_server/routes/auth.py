@@ -11,6 +11,7 @@ from fastapi.responses import RedirectResponse
 
 from fullpod_server import shapes as S
 from fullpod_server.auth import PASSWORD_MIN, SESSION_COOKIE, SESSION_DAYS, check_password, make_cookie, user_budgets
+from fullpod_server.credits import credits
 from fullpod_server.deps import Ident, Svc, identity_or_none, llm_allowed, public_url, set_cookie
 from fullpod_server.features import llm_enabled
 from fullpod_server.mats import normalize_prefs
@@ -45,12 +46,15 @@ async def me(request: Request, svc: Svc) -> S.Me:
         if llm_enabled()
         else {"today_usd": 0.0, "month_usd": 0.0}
     )
+    if llm_enabled() and user:
+        await asyncio.to_thread(credits().ensure_grants, user)  # the standing grants, posted once (docs/credits.md)
     return {
         "user_id": ident.user_id,
         "name": ident.name,
         "role": ident.role,
         "email": ident.email,
         "budget": None if ident.is_owner else {"daily_usd": daily, "monthly_usd": monthly, **spend},
+        "credits": await asyncio.to_thread(credits().view, ident.user_id) if llm_enabled() else None,
         "plan": "owner" if ident.is_owner else ident.plan,
         "llm_allowed": llm_allowed(ident),
         "has_password": bool(user.get("password")),
@@ -59,6 +63,17 @@ async def me(request: Request, svc: Svc) -> S.Me:
         "token_art": user.get("token_art") or {},
         "mats": normalize_prefs(user.get("mats")),
     }
+
+
+@router.get("/api/me/credits")
+async def my_credits(ident: Ident, svc: Svc) -> S.MyCredits:
+    """Your balance and your own credits ledger, newest first (docs/credits.md):
+    every grant, purchase and charge against this account."""
+    user = svc.users.get(ident.user_id)
+    if user:
+        await asyncio.to_thread(credits().ensure_grants, user)
+    entries = await asyncio.to_thread(credits().rows, ident.user_id)
+    return {"credits": credits().view(ident.user_id), "entries": list(reversed(entries))[:200]}
 
 
 @router.post("/api/me/report-emails")

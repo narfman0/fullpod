@@ -373,6 +373,7 @@ class UsageSummary(TypedDict):
     by_kind: dict[str, float]
     by_user: dict[str, float]
     by_provider: dict[str, float]
+    credit_liability_usd: float
     daily_budget_usd: float | None
     over_budget: bool
     budget_warning: bool
@@ -390,6 +391,7 @@ class UsagePartial(TypedDict, total=False):
     by_kind: dict[str, float]
     by_user: dict[str, float]
     by_provider: dict[str, float]
+    credit_liability_usd: float
     daily_budget_usd: float | None
     over_budget: bool
     budget_warning: bool
@@ -402,12 +404,67 @@ class Budget(TypedDict):
     month_usd: float
 
 
+class Credits(TypedDict):
+    """A player's balance (docs/credits.md): what is left, what this account's
+    running games hold, what it has been charged this month, and what each
+    LLM action is expected to cost."""
+
+    balance_usd: float
+    reserved_usd: float
+    month_charged_usd: float
+    estimates_usd: dict[str, float]
+
+
+class CreditEntry(TypedDict):
+    """One row of the credits ledger: money in (grant, purchase, refund) or
+    out (charge), what it was for, and who posted it."""
+
+    ts: float
+    user_id: str
+    delta_usd: float
+    reason: Literal["grant", "purchase", "charge", "refund", "adjust"]
+    ref: str | None
+    by: str
+
+
+class MyCredits(TypedDict):
+    """`GET /api/me/credits`: the balance and this account's own ledger."""
+
+    credits: Credits
+    entries: list[CreditEntry]
+
+
+class CreditAccount(TypedDict):
+    """One account's balance, for the owner's list."""
+
+    user_id: str
+    name: str
+    email: str
+    plan: str
+    balance_usd: float
+    month_charged_usd: float
+
+
+class CreditAccounts(TypedDict):
+    accounts: list[CreditAccount]
+
+
+class CreditAccountView(TypedDict):
+    """One account's balance with its ledger (the owner's `credits show`)."""
+
+    account: CreditAccount
+    entries: list[CreditEntry]
+
+
 class Me(TypedDict):
     user_id: str
     name: str
     role: Literal["owner", "friend", "tester"]
     email: str
     budget: Budget | None
+    credits: Credits | None
+    """The balance LLM features draw down (docs/credits.md); None when the
+    server has no LLM provider and nothing can spend."""
     plan: Literal["free", "pro", "owner"]
     llm_allowed: bool
     has_password: bool
@@ -519,6 +576,8 @@ class AdminUser(TypedDict):
     total_usd: float
     today_usd: float
     month_usd: float
+    credits_usd: float
+    """This account's credit balance (docs/credits.md)."""
 
 
 class AdminUsers(TypedDict):

@@ -84,11 +84,15 @@ function PreconPicker({ precons, onPick }: { precons: Precon[]; onPick: (p: Prec
 export function NewGame({
   features = { llm: true },
   initial,
+  costUsd,
   onStart,
   onClose,
 }: {
   features?: Features;
   initial?: Partial<GameSetup>;
+  /** What a game with LLM opponents costs the account (docs/credits.md); the
+   *  start button says so before it spends anything. */
+  costUsd?: number;
   onStart: (setup: GameSetup) => Promise<void>;
   onClose: () => void;
 }) {
@@ -283,7 +287,13 @@ export function NewGame({
               <span className="muted wizard-summary">{summary}</span>
               {error && <span className="gen-error">{error}</span>}
               <button className="primary" disabled={starting || step < 3} onClick={start}>
-                {starting ? (warming ? "Warming up the engine… your game starts automatically" : "Starting…") : "Start game"}
+                {starting
+                  ? warming
+                    ? "Warming up the engine… your game starts automatically"
+                    : "Starting…"
+                  : costUsd !== undefined && opponents.some((o) => !o.cpu)
+                    ? `Start game · ~$${costUsd.toFixed(2)}`
+                    : "Start game"}
               </button>
             </>
           )}
