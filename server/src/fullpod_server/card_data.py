@@ -52,11 +52,22 @@ def _flavor_aliases(path: Path = FLAVOR_NAMES_JSON) -> dict[str, dict]:
     return json.loads(path.read_text()).get("aliases") or {}
 
 
+# Two marks Scryfall prints that XMage's own card names don't, found by the
+# coverage check (`preprocess.py coverage`): the spaced ellipsis ("With Great
+# Power . . ." and "Set Phasers to . . ." are "..." in the engine) and the
+# modifier-letter colon of "Ratonhnhaké꞉ton", which the engine drops with the
+# accent. Neither survives NFKD, so they are folded by hand — without this a
+# deck holding one of those three cards is refused as unimplemented.
+_FOLD_LITERALS = ((" . . .", "..."), ("\ua789", ""))
+
+
 def fold_name(name: str) -> str:
     """The name without diacritics: `Lórien Revealed` → `Lorien Revealed`.
     XMage names every card this way and most decklist sites export this way;
     Scryfall (the index) keeps the marks. Matching across the two happens on
     the folded form, in `CardIndex.get` and `xmage_cards.is_implemented`."""
+    for mark, plain in _FOLD_LITERALS:
+        name = name.replace(mark, plain)
     return "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
 
 
