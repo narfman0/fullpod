@@ -66,7 +66,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 |---|---|
 | `FULLPOD_LOG_FORMAT` | `json` — one JSON line per record on stdout; `text` for a terminal |
 | `FULLPOD_DIGEST_HOUR` | 8 — UTC hour after which the daily digest goes out (empty disables) |
-| `FULLPOD_GIT_SHA` | set by the image build (`deploy.sh` → `--build-arg GIT_SHA`); `/api/status.version.sha`, "dev" from a checkout |
+| `FULLPOD_GIT_SHA` | set by the image build (`deploy.sh` → `--build-arg GIT_SHA`); `/api/status.version.sha`, "dev" from a checkout. A `-dirty` suffix (built from an unclean tree) is reported as `version.dirty` |
 | `FULLPOD_REPORT_KEEP_DAYS` | 90 — closed problem reports (fixed / not a bug / duplicate) are deleted this many days after their last change (0 = keep) |
 | `FULLPOD_REPORT_WEBHOOK` | unset — POST `{report_id, state, game_id}` here on every report state change (a consumer that wants events instead of polling) |
 | `FULLPOD_SENTRY_DSN` | unset — unhandled exceptions to Sentry when `sentry-sdk` is installed |
