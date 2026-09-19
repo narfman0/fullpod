@@ -23,6 +23,11 @@ on:
   push:
     branches: [deploy/dev]
   workflow_dispatch:
+    inputs:
+      over_live_games:
+        description: "Deploy even though live games would end (only asked for when the engine pin moves)"
+        type: boolean
+        default: false
 
 # Two promotions queue instead of racing Fly's remote builder; never cancel a
 # deploy that is already updating machines.
@@ -56,6 +61,49 @@ jobs:
             identical|behind) echo "engine pin ${pin:0:12} is on fullpod ($status)" ;;
             *) echo "::error::engine pin ${pin:0:12} is not an ancestor of fullpod ($status)"; exit 1 ;;
           esac
+
+      # A promotion replaces the machine, so the box parks every live game on
+      # its way down and each board picks itself back up (docs/game-runtime.md
+      # "A promotion parks live games"). Every game except one recorded on
+      # another engine pin: a resume across pins is refused (`engine_changed`),
+      # so those games end. Look before deploying — and when the pin moves and
+      # someone is playing, wait for the box to go quiet rather than ending
+      # their game. Re-run with `over_live_games` to say "do it anyway".
+      - name: Live games on the box
+        env:
+          OVER_LIVE: ${{ inputs.over_live_games }}
+          WAIT_S: 900
+        run: |
+          pin=$(cat engine/mage.pin)
+          box=https://fullpod-dev.fly.dev
+          state=$(curl -sf --max-time 10 "$box/api/status") || {
+            echo "::notice::the box didn't answer /api/status — deploying without knowing what is live on it"
+            exit 0
+          }
+          running=$(jq -r .games_running <<<"$state")
+          on_box=$(jq -r .version.engine_pin <<<"$state")
+          echo "$running game(s) running; engine on the box ${on_box:0:12}, this deploy ${pin:0:12}"
+          if [ "$running" = 0 ]; then exit 0; fi
+          if [ "$on_box" = "$pin" ]; then
+            echo "::notice::$running live game(s): the shutdown parks them and the boards resume themselves"
+            exit 0
+          fi
+          echo "::warning::$running live game(s) and the engine pin moves — a resume across pins is refused, so those games end. Waiting up to $((WAIT_S / 60)) min for the box to go quiet."
+          deadline=$((SECONDS + WAIT_S))
+          while [ $SECONDS -lt $deadline ]; do
+            sleep 30
+            running=$(curl -sf --max-time 10 "$box/api/status" | jq -r .games_running) || continue
+            if [ "$running" = 0 ]; then
+              echo "the box is quiet; deploying"
+              exit 0
+            fi
+          done
+          if [ "$OVER_LIVE" = "true" ]; then
+            echo "::warning::still $running live game(s) — deploying anyway (over_live_games)"
+            exit 0
+          fi
+          echo "::error::still $running live game(s) after $((WAIT_S / 60)) min, and this promotion moves the engine pin, which ends them. Promote when the box is quiet, or re-run this workflow with over_live_games."
+          exit 1
 
       - uses: superfly/flyctl-actions/setup-flyctl@1.6  # the one moving dependency; keep it pinned
 

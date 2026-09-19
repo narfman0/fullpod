@@ -285,8 +285,8 @@ note on the AI tab. The owner flips plans on the Admin page
   header); `DELETE /api/games/{id}` aborts: cancels the driver, which ends the
   game on the engine (`end_game`) and cancels the pilots — the headless
   client's `--leave` and the owner's tools, not a button any more (below).
-  App shutdown aborts all games; a dev restart refuses while
-  `games_running > 0`.
+  App shutdown parks what it can instead of aborting it ("A promotion parks
+  live games" below).
 - **Leaving and conceding** (owner decision, 2026-09-17). They were one
   button that aborted the game; now they are two things. **Leave** is
   just going back to the lobby: the socket closes, the seat stays yours,
@@ -362,6 +362,52 @@ note on the AI tab. The owner flips plans on the Admin page
   another server's on the same box (`multi-agent.md`).
 - Engine "Card not found" at seating fails the game in ~2 s with the card
   named (`decks.md`).
+
+## A promotion parks live games (2026-09-19)
+
+A promotion replaces the one machine (`docs/deploy-fly.md`): Fly sends SIGINT
+and the lifespan calls `registry.shutdown_all()`. It **parks** rather than
+aborts, so a game survives a deploy at the cost of a minute.
+
+- **The line comes before the park.** Each live game gets one
+  `engine.message` on its own stream — "Server update in progress — the game
+  picks up where it left off." or, when its provenance says it could never be
+  resumed, "…this game ends here:" with the reason — and only then
+  `pause(reason="Server restarting")`, which parks a resumable game (no
+  `game.finished`) and ends the rest with the same reason
+  (`docs/save-resume.md` phase 4). The sockets are usually closed by the host
+  before any of this is written, which is exactly why it is on the stream:
+  the board reads it out of the record when it reconnects. The games are
+  parked together rather than one after another, so a table's worth of them
+  fits in the 20 s bound (Fly's `kill_timeout` is 60 s).
+- **The board picks itself up.** A socket the server won't hold — close 4004,
+  or a second bare drop in a row — makes the client ask
+  `GET /api/games/{id}` what became of the game (`api.ts` `gameStanding`).
+  Paused and resumable: it posts `resume` itself and reconnects, and the
+  replay's own progress lines ("Replaying decisions… n/N") take over the
+  waiting bar. Already running: another seat resumed it first and this is a
+  rejoin — the route's 409 needs no reading, because the standing already
+  said "running". Not resumable, or gone: the existing "The server no longer
+  has this game — Back to lobby" board, with the reason the resume model
+  gives. It keeps asking through the box's restart and the engine's boot
+  (~45–90 s there) instead of giving up, and says which of those it is
+  waiting for (`recovering`, under the table).
+- **The promotion looks first.** `deploy-dev.yml` reads
+  `/api/status.games_running` and `version.engine_pin` before deploying
+  (`docs/deploy-fly.md` §10).
+
+Known limits, all of them the resume model's (`docs/save-resume.md`):
+
+- **An engine promotion still ends live games.** A resume compares the
+  recorded pin with the box's and refuses across pins (`engine_changed`),
+  because a replay under changed card behaviour can diverge; relaxing that is
+  its own decision, not this one. Those boards get the reason and the lobby.
+- **Free practice is never resumable** (`cpu_seat`): XMage's AI moves are not
+  query events, so they are not recorded and cannot be replayed. A promotion
+  ends those games where it parks the others.
+- **A replay that diverges parks the game read-only**, as it does anywhere
+  else: `game.resume_failed`, reason `diverged`, and the engine's
+  `replay_status.json` names the seq and the two log lines.
 
 ## Connection honesty (client)
 
