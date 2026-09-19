@@ -55,7 +55,7 @@ function logLine(e: GameEvent, label: (seat?: string) => string): string | null 
  *  `useDecision` (the pending decision as board controls), `useBoardMotion`
  *  (animation), `DecisionPanel` (how a decision is answered). */
 export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void>; onConcede?: () => Promise<void> }) {
-  const { events, connection, gone, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
+  const { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -354,7 +354,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             connection === "open"
               ? "Connected to the game"
               : connection === "reconnecting"
-                ? "Connection dropped (backgrounded phone or flaky wifi) — retrying; the game waits for you"
+                ? (recovering ?? "Connection dropped (backgrounded phone or flaky wifi) — retrying; the game waits for you")
                 : connection === "gone"
                   ? (gone ?? "This game is over")
                   : "Connecting…"
@@ -422,6 +422,11 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             {gone ?? "This game is no longer available."} <button onClick={onExit}>Back to lobby</button>
           </div>
         )}
+        {/* A promotion parked the game and the board is picking it back up
+            (docs/game-runtime.md): say what it is waiting for — the box coming
+            back, the engine booting, the record replaying — instead of an
+            unexplained "reconnecting…". */}
+        {!finished && connection !== "open" && recovering && <div className="picking-up muted">{recovering}</div>}
       </section>
 
       <div className="action-area">
