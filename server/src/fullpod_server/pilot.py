@@ -117,6 +117,12 @@ def _card_line(c: dict, with_rules: bool = False) -> str:
     hints = c.get("hints")
     if isinstance(hints, list) and hints:
         flags.extend(str(h.get("text")) for h in hints if isinstance(h, dict) and h.get("text"))
+    # Why an unlit card is unlit (the seat's `Unlit`): never an option anyway,
+    # but a model that keeps reaching for a card it can't play reads the reason
+    # instead of guessing.
+    unlit = c.get("not_playable")
+    if isinstance(unlit, dict) and unlit.get("reason"):
+        flags.append(f"can't activate now: {unlit['reason']}")
     line = " ".join(bits) + (f" [{', '.join(flags)}]" if flags else "")
     rules = c.get("rules")
     if with_rules and isinstance(rules, list) and rules and not c.get("is_land"):

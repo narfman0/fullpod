@@ -42,8 +42,9 @@ The "why is this unlit" question has no engine answer in either client:
 object). What both have is the rules **hints**
 (`CardUtil.getCardRulesWithAdditionalInfo`: "Creatures on the battlefield:
 0", "Cards in your graveyard: 3", restriction lines) — on our board since
-`pin/2026-09-18h` (`board-ui.md` "Hints"). Deriving the rest is
-`todo/unlit-card-reasons.md`.
+`pin/2026-09-18h` (`board-ui.md` "Hints"). The rest is derived by the
+seat and carried as `not_playable` on the card (`engine.md` "Why an
+unlit card is unlit", `pin/2026-09-19c`).
 
 ## Question options (`PlayerQueryEvent.getOptions()`)
 
@@ -150,6 +151,7 @@ tap that XMage's own client doesn't ask for (`pin/2026-09-18e`). The
 board information the engine computed and the seat left on the floor —
 hints, marked damage, monarch, emblems, the revealed top card — landed
 the same day as pins `h` through `m`, each a `Views` change plus a
-client badge. What is left is `remembered-answers` and the Survival question
-itself (`unlit-card-reasons`), the one item with no engine data behind
-it.
+client badge. What is left is `remembered-answers`. The Survival question itself — the
+one item with no engine data behind it — is answered by deriving the
+reason in the seat (`engine.md` "Why an unlit card is unlit",
+`pin/2026-09-19c`).

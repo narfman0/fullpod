@@ -130,6 +130,13 @@ def test_question_and_legality():
         "hints": [{"text": "Can't attack (Pacifism)", "kind": "restrict"}],
     }
     assert _card_line(hinted) == "Pacified Bear 2/2 [p8, Can't attack (Pacifism)]"
+    # And why an unlit card is unlit (the seat's `Unlit`, docs/engine.md).
+    unlit = {
+        "name": "Survival of the Fittest",
+        "id": "p9",
+        "not_playable": {"reason": "can't pay: discard a creature card"},
+    }
+    assert _card_line(unlit) == "Survival of the Fittest [p9, can't activate now: can't pay: discard a creature card]"
 
 
 async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):

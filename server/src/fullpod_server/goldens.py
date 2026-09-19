@@ -87,7 +87,11 @@ LOG_REF = re.compile(r"\s*\[[0-9a-f]{3}\]")
 # not the seat) that would fail every golden on an oracle wording change —
 # and the engine's hints beside it, which are its wording too.
 DECISION_NOISE = frozenset({"id", "ok", "recent_chat", "engine_stack"})
-CARD_TEXT = frozenset({"rules", "hints"})
+# Text the seat derives for a card rather than reads off the engine: its
+# rules and hints, and why an unlit card is unlit (`not_playable`, engine
+# `Unlit`). None of it is a choice the seat makes, all of it is reworded as
+# the engine's wording changes, and the engine harness is what tests it.
+CARD_TEXT = frozenset({"rules", "hints", "not_playable"})
 # Run-specific values inside events and decisions: a permanent's `uid` is the
 # same UUID-derived ref as in the log lines.
 VOLATILE_KEYS = frozenset({"uid"})

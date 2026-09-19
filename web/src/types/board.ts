@@ -21,6 +21,14 @@ export interface BoardCard {
    *  restrict, require, good, bad, room_current, room_next (seat: Fmt.splitRules). */
   hints?: { text: string; kind?: string }[];
   playable?: boolean;
+  /** Why this one is not playable right now, derived by the seat at a
+   *  priority window from the checks the engine itself makes (engine ≥
+   *  pin/2026-09-19c, seat `Unlit`): one reason, the first that fails —
+   *  "sorcery speed", "tapped", "can't pay: discard a creature card",
+   *  "needs {1}{G}, you can make {G}". `ability` names which of the
+   *  object's abilities it is about when there are several. A reading, never
+   *  a control. */
+  not_playable?: { reason: string; ability?: string };
   power?: string;
   toughness?: string;
   /** On a creature token: the power/toughness it was created with, which

@@ -109,6 +109,12 @@ export function CardDetail({ card, info, lookups, board, tokenArt }: DetailProps
           ))}
           {rules.length === 0 && <p className="muted">No rules text.</p>}
         </div>
+        {card.not_playable && (
+          <p className="sheet-unlit">
+            Can't activate now: <ManaText text={card.not_playable.reason} />
+            {card.not_playable.ability && <span className="unlit-ability"> ({card.not_playable.ability})</span>}
+          </p>
+        )}
         {card.hints && card.hints.length > 0 && (
           <div className="sheet-hints">
             {card.hints.map((h, i) => (

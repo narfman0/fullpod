@@ -1109,7 +1109,23 @@ get them in the card's flags ("Pacified Bear 2/2 [p8, Can't attack
 (Pacifism)]") — the count the model would otherwise work out, and the
 restriction it can't see in printed text. The goldens treat `hints` like
 `rules`: engine wording, not compared. This is the engine's own partial
-answer to "why won't it light" (`todo/unlit-card-reasons.md`).
+answer to "why won't it light"; the derived reason ("Why a card is
+unlit") renders right beside it.
+
+## Why a card is unlit (2026-09-19)
+
+A card that isn't lit says why, under its rules: "Can't activate now:
+can't pay: discard a creature card". The seat derives the line at every
+priority window and hangs it on the card as `not_playable: {reason,
+ability?}` (`docs/engine.md` "Why an unlit card is unlit" — the engine
+states no reason of its own). The card sheet and the hover peek are the
+same component, so both show it; it is a reading in the red tone under
+the rules and never a control — nothing to click, and a card with a
+reason is a card the window does not offer. When the object has several
+abilities (or a split card two halves) the `ability` it belongs to is
+named after it in the muted tone. The pilots get the same text in the
+card's flags ("Survival of the Fittest [p9, can't activate now: can't
+pay: discard a creature card]").
 
 ## Convoke and delve: the engine's "Special" answer (2026-09-18)
 
