@@ -14,6 +14,9 @@ export interface OptionRef {
   name?: string;
   player?: string; // player name (targets)
   kind: string; // cast | land | activate | attacker | blocker | target | permanent | card | tap_source | mana_source
+  /** attacker, at a pod: the defenders this creature may attack when it is
+   *  not all of them (goaded, "can't attack you") — ids from `defenders`. */
+  defenders?: string[];
 }
 
 export interface DecisionOption {
@@ -39,6 +42,12 @@ export interface DecisionRequest {
   note?: string;
   incoming_attackers?: { id?: string; name?: string }[];
   already_attacking?: string[];
+  /** attackers, at a pod: who can be attacked — players (engine usernames),
+   *  planeswalkers and battles (board ids) — answered as `atk:p1>P2`
+   *  (docs/board-ui.md "Attacking at a pod"). */
+  defenders?: { id: string; name: string; kind: string; controller?: string }[];
+  /** attackers: everything is attacking and the engine re-asks only to confirm — the `no` option is "Done". */
+  confirm?: boolean;
   /** target, a several-targets prompt past its first pick: the ids chosen so
    *  far (marked selected on the board), and the engine's label for the button
    *  that keeps them ("Done") — the `no` option (server: DecisionRenderer.chosenSoFar). */

@@ -348,8 +348,15 @@ def scripted_answer(result: dict, prefer: tuple[str, ...] = ()) -> dict:
             return {"choice": str(preferred["index"])}
     if action == "GAME_SELECT":
         if combat == "declare_attackers":
+            if result.get("confirm"):
+                return {"choice": "no"}  # everything is attacking: Done
             if any(c.get("choice_type") == "attacker" for c in choices):
-                return {"attackers": "all"}
+                # At a pod, everything at a preferred seat (`--prefer P3`) when
+                # one is named; else bare, and the engine's own defender
+                # question is answered like any target.
+                defenders = [d for d in (result.get("defenders") or []) if isinstance(d, dict)]
+                at = next((d for d in defenders if d.get("name") in prefer), None) if len(defenders) > 1 else None
+                return {"attackers": f"all>{at['id']}" if at else "all"}
             return {"choice": "no"}
         if combat == "declare_blockers":
             incoming = [a for a in (result.get("incoming_attackers") or []) if isinstance(a, dict)]

@@ -189,7 +189,10 @@ Option ids: `yes`/`no` (confirm — the labels are the engine's own when it
 set them, e.g. "Food" / "Treasure"; `no` also means pass / decline / no
 attacks / no blocks / keep the hand), `idx:N` (a choice from the engine's
 list; ref kind `mana` = tap that permanent for floating mana before
-casting), `atk:all` / `atk:p1,p2`, `blk:…`, `amt:N`, `__undo__:N`.
+casting), `atk:all` / `atk:p1,p2` — at a pod `atk:p1>P2,p3>P3` /
+`atk:all>P2`, each attacker with its defender from the request's
+`defenders` (`board-ui.md` "Attacking at a pod") — `blk:…`, `amt:N`,
+`__undo__:N`.
 
 ## Transcript: host a table, seat a CPU, play to turn 3
 

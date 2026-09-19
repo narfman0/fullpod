@@ -368,7 +368,10 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             targetablePlayers={new Set(playerTargets.keys())}
             onTargetPlayer={(name) => {
               const opt = playerTargets.get(name);
-              if (opt) answer(opt.id);
+              if (!opt) return;
+              // A pod's attack: the seat tapped is who the selection attacks.
+              if (opt.ref?.kind === "defender") d.assignDefender(opt.id);
+              else answer(opt.id);
             }}
             focus={focus}
             setFocus={setFocus}

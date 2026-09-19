@@ -11,6 +11,10 @@ Option id encoding (round-tripped through the client untouched):
   yes / no     -> {"choice": ...}   boolean answers, decline, pass
   atk:all      -> {"attackers": "all"}
   atk:p1,p2    -> {"attackers": "p1,p2"}      batch attack (client-composed)
+  atk:p1>P2,p3>P3, atk:all>P2                  … each attacker's defender (a pod:
+                                             the engine asks who each attacks;
+                                             `defenders` lists them) — the seat
+                                             answers the engine's questions
   blk:p5:p1,.. -> {"blockers": "p5:p1,.."}    batch block, blocker:attacker
   amt:N        -> {"amount": N}
   amts:a,b,c   -> {"amounts": [a, b, c]}   one per item of a multi_amount
@@ -132,6 +136,14 @@ def _choice_ref(choice: dict) -> dict | None:
     kind = choice.get("action") or choice.get("choice_type") or choice.get("target_type")
     if choice.get("target_type") == "player":
         return {"player": str(choice.get("name")), "kind": "target"}
+    if kind == "attacker" and isinstance(choice.get("defenders"), list):
+        # An attacker that may attack only some of the defenders (goaded, "can't attack you").
+        return {
+            "card": str(choice.get("id")),
+            "kind": "attacker",
+            "name": str(choice.get("name")),
+            "defenders": [str(x) for x in choice["defenders"]],
+        }
     if "description" in choice and (choice.get("card") or choice.get("id")):
         # A list question's item with a card behind it (the engine's hintData:
         # a replacement effect's source, a dungeon room's card): open it like
@@ -228,6 +240,21 @@ def decision_meta(result: dict) -> dict:
         ]
         meta["total_min"] = int(result.get("total_min") or 0)
         meta["total_max"] = int(result.get("total_max") or 0)
+    if kind == "attackers":
+        # A pod: who can be attacked — players, planeswalkers, battles — with
+        # ids the client sends back as `atk:p1>P2` (docs/board-ui.md "Attacking
+        # at a pod"); an attacker restricted to some of them (goaded) carries
+        # its own subset on the option (`defenders` on the choice). The empty
+        # re-ask once everything is attacking is the engine's confirm.
+        defenders = [
+            {k: str(d[k]) for k in ("id", "name", "kind", "controller") if d.get(k)}
+            for d in (result.get("defenders") or [])
+            if isinstance(d, dict) and d.get("id")
+        ]
+        if defenders:
+            meta["defenders"] = defenders
+        if result.get("confirm"):
+            meta["confirm"] = True
     if result.get("incoming_attackers"):
         meta["incoming_attackers"] = [
             {"id": a.get("id"), "name": a.get("name")} for a in result["incoming_attackers"] if isinstance(a, dict)
@@ -493,7 +520,7 @@ def options_for(result: dict) -> list[DecisionOption]:
         return options
 
     combat_phase = result.get("combat_phase")
-    if combat_phase == "declare_attackers":
+    if combat_phase == "declare_attackers" and not result.get("confirm"):
         options.append(DecisionOption("atk:all", "Attack with everything"))
 
     choices = list(result.get("choices") or [])
@@ -520,6 +547,10 @@ def options_for(result: dict) -> list[DecisionOption]:
             "declare_attackers": "No attacks",
             "declare_blockers": "No blocks",
         }.get(str(combat_phase), "Pass / decline")
+        if combat_phase == "declare_attackers" and result.get("confirm"):
+            # Everything is attacking and the engine re-asks to confirm: "no"
+            # keeps the declaration (HumanPlayer.selectAttackers's ok button).
+            pass_label = "Done"
         # An ability picker's "no" backs out of the activation (fork: a null
         # ability) — say so, rather than "Pass" on a question that can't pass.
         if result.get("action_type") == "GAME_CHOOSE_ABILITY":
@@ -533,11 +564,21 @@ def options_for(result: dict) -> list[DecisionOption]:
     return options
 
 
-def label_for_choice(option_id: str) -> str | None:
-    """Log label for client-composed combat answers."""
+def label_for_choice(option_id: str, names: dict[str, str] | None = None) -> str | None:
+    """Log label for client-composed combat answers; `names` (id -> name, the
+    defenders) names who is attacked."""
     if option_id.startswith("atk:"):
         ids = option_id.removeprefix("atk:")
-        return "Attack with everything" if ids == "all" else f"Attack with {ids.replace(',', ', ')}"
+        if ">" not in ids:
+            return "Attack with everything" if ids == "all" else f"Attack with {ids.replace(',', ', ')}"
+        # atk:p1>P2,p3>P3 — grouped by defender: "Attack P2 with p1, P3 with p3".
+        by_defender: dict[str, list[str]] = {}
+        for entry in ids.split(","):
+            attacker, _, defender = entry.partition(">")
+            by_defender.setdefault((names or {}).get(defender, defender), []).append(
+                "everything" if attacker == "all" else attacker
+            )
+        return "Attack " + ", ".join(f"{d} with {', '.join(a)}" for d, a in by_defender.items())
     if option_id.startswith("blk:"):
         pairs = option_id.removeprefix("blk:").split(",")
         return "Block: " + ", ".join(p.replace(":", " blocks ") for p in pairs)
