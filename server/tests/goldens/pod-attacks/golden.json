@@ -27,14 +27,14 @@
  "turns": 16,
  "policy": "scripted",
  "ended": "stopped after turn 16",
- "decisions": 332,
- "record_decisions": 347,
- "events": 508,
+ "decisions": 460,
+ "record_decisions": 475,
+ "events": 636,
  "reached_turn": 17,
  "casts": 15,
  "activations": 0,
  "attacks": 6,
  "blocks": 4,
- "recorded_on": "fadb129856f430fe91e1a613b1c3f2728b6dbe0b",
+ "recorded_on": "2cb0cd3514e6551f0f3aa5a338c453bf0641d812",
  "note": "a four-seat pod of bears: attacks name their defender (all>P3 from the seats that prefer P3; P3's own bare all gets the engine's defender question), blocks"
 }

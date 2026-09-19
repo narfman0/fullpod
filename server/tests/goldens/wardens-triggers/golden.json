@@ -20,14 +20,14 @@
  "turns": 8,
  "policy": "scripted",
  "ended": "stopped after turn 8",
- "decisions": 105,
- "record_decisions": 107,
- "events": 192,
+ "decisions": 137,
+ "record_decisions": 139,
+ "events": 224,
  "reached_turn": 9,
  "casts": 5,
  "activations": 0,
  "attacks": 2,
  "blocks": 0,
- "recorded_on": "fadb129856f430fe91e1a613b1c3f2728b6dbe0b",
+ "recorded_on": "2cb0cd3514e6551f0f3aa5a338c453bf0641d812",
  "note": "triggers: Soul Wardens and Soul's Attendants see bears enter; the seat orders the triggers (pick triggered ability), answers the may-gain questions, and the stack shows the rest"
 }
