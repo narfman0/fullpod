@@ -192,6 +192,13 @@ class DeckValidation(TypedDict):
     bracket: BracketEstimate
 
 
+class DeckSource(TypedDict):
+    """Where a deck's list is maintained when it isn't here: the Moxfield deck
+    it syncs from (`docs/decks.md` "Moxfield sync"). Empty = not linked."""
+
+    moxfield: NotRequired[str]
+
+
 class DeckSummary(TypedDict):
     """A lobby row (`decks.DeckStore.list`); colours and bracket when a card index was at hand."""
 
@@ -199,6 +206,7 @@ class DeckSummary(TypedDict):
     name: str
     card_count: int
     commanders: list[str]
+    source: DeckSource
     colors: NotRequired[str]
     bracket: NotRequired[int]
 
@@ -219,6 +227,26 @@ class Deck(TypedDict):
     user_id: str | None
     validation: DeckValidation
     token_art: dict[str, TokenArtChoice]
+    source: DeckSource
+
+
+class DeckDiffCard(TypedDict):
+    name: str
+    count: int
+
+
+class DeckDiff(TypedDict):
+    """What a sync changed: cards in and out, copies counted (`moxfield.diff`)."""
+
+    added: list[DeckDiffCard]
+    removed: list[DeckDiffCard]
+
+
+class DeckSync(Deck):
+    """`POST /api/decks/{id}/moxfield/sync`: the deck as it now stands, plus
+    the diff — what the sync reports instead of "synced"."""
+
+    diff: DeckDiff
 
 
 class PreconDeck(Deck):

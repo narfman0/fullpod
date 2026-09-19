@@ -6,13 +6,14 @@ import asyncio
 
 from fastapi import APIRouter, HTTPException
 
+from fullpod_server import moxfield
 from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.card_data import CardIndex
 from fullpod_server.deck_gen import generate_ai_deck
 from fullpod_server.decks import Deck, DeckCard, canonicalize, parse_decklist, validate
 from fullpod_server.deps import Ident, Svc, check_budget, require_llm
-from fullpod_server.models import AIDeckCreate, DeckParse, DeckSave, TokenArtSet
+from fullpod_server.models import AIDeckCreate, DeckParse, DeckSave, MoxfieldLink, TokenArtSet
 from fullpod_server.services import Services
 
 router = APIRouter(prefix="/api")
@@ -39,6 +40,25 @@ def _fill_printing_images(deck: Deck, cards: CardIndex) -> None:
         hit = images.get(((c.set_code or "").upper(), c.collector_number or ""))
         if hit and not c.image:
             c.image, c.image_small = hit
+
+
+async def moxfield_deck(svc: Services, public_id: str, ident: Identity, name: str | None = None) -> Deck:
+    """One public Moxfield deck as a Deck, ready to save: their list rendered
+    as the paste `parse_decklist` reads, then the same canonicalize/art pass
+    any import gets (`docs/decks.md` "Moxfield sync"). Rate-limited per
+    account; a Moxfield that won't answer is an `HTTPException`, so the
+    caller never saves half a list."""
+    try:
+        moxfield.check_rate(ident.user_id)
+        data = await moxfield.fetch_deck(public_id)
+        title, paste = moxfield.deck_paste(data)
+    except moxfield.MoxfieldError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    deck = parse_decklist(paste, name=name or title)
+    await asyncio.to_thread(canonicalize, deck, svc.cards)
+    await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
+    deck.source = {"moxfield": public_id}
+    return deck
 
 
 def precon_deck(svc: Services, precon_id: str, name: str | None = None) -> tuple[dict, Deck]:
@@ -90,11 +110,17 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
     if body.deck_id:
         own_deck(svc, body.deck_id, ident)  # can't overwrite someone else's
     if body.paste is not None:
-        deck = parse_decklist(body.paste, name=body.name or "Imported deck")
+        # A paste that is just a Moxfield deck link is fetched instead of
+        # parsed, and the deck keeps the link so Sync can re-read it.
+        mox = moxfield.public_id(body.paste)
+        if mox:
+            deck = await moxfield_deck(svc, mox, ident, body.name)
+        else:
+            deck = parse_decklist(body.paste, name=body.name or "Imported deck")
+            await asyncio.to_thread(canonicalize, deck, svc.cards)
+            await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
         if body.deck_id:
             deck.deck_id = body.deck_id  # re-import updates in place
-        await asyncio.to_thread(canonicalize, deck, svc.cards)
-        await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
     elif body.precon_id:
         # Clone: the precon's list as your own deck, to adapt (docs/decks.md).
         _, deck = await asyncio.to_thread(precon_deck, svc, body.precon_id, body.name)
@@ -136,6 +162,47 @@ async def set_deck_token_art(deck_id: str, body: TokenArtSet, ident: Ident, svc:
     choice = body.choice.model_dump() if body.choice else None
     deck = await asyncio.to_thread(svc.decks.set_token_art, deck_id, body.signature, choice)
     return {"token_art": (deck or Deck(name="")).token_art}
+
+
+# ---- Moxfield (docs/decks.md "Moxfield sync") ----
+
+
+@router.post("/decks/{deck_id}/moxfield")
+async def link_moxfield(deck_id: str, body: MoxfieldLink, ident: Ident, svc: Svc) -> S.Deck:
+    """Link this deck to the Moxfield deck it is maintained on (its URL or
+    bare public id), or unlink it with an empty `url`. Nothing is fetched
+    here — Sync does that."""
+    deck = own_deck(svc, deck_id, ident)
+    if body.url.strip():
+        public_id = moxfield.public_id(body.url)
+        if not public_id:
+            raise HTTPException(400, "That isn't a Moxfield deck link (moxfield.com/decks/…).")
+        deck.source = {"moxfield": public_id}
+    else:
+        deck.source = {}
+    svc.decks.save(deck)
+    return {**deck.to_dict(), "validation": validate(deck, svc.cards)}
+
+
+@router.post("/decks/{deck_id}/moxfield/sync")
+async def sync_moxfield(deck_id: str, ident: Ident, svc: Svc) -> S.DeckSync:
+    """Re-read a linked deck from Moxfield and save it over the same
+    `deck_id`, reporting the cards in and out. A Moxfield that won't answer
+    leaves the stored list exactly as it was."""
+    before = own_deck(svc, deck_id, ident)
+    public_id = before.source.get("moxfield")
+    if not public_id:
+        raise HTTPException(400, "This deck isn't linked to Moxfield.")
+    deck = await moxfield_deck(svc, public_id, ident, before.name)
+    deck.deck_id = before.deck_id
+    deck.user_id = ident.user_id
+    deck.token_art = before.token_art
+    svc.decks.save(deck)
+    return {
+        **deck.to_dict(),
+        "validation": validate(deck, svc.cards),
+        "diff": moxfield.diff(before, deck),
+    }
 
 
 # ---- precons as decks (the read-only view; the list is in routes/cards.py) ----
