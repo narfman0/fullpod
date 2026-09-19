@@ -595,8 +595,23 @@ window is asked as usual):
   decision event, so `decision.requested` carries `holding: <label>`
   whenever the driver asks with a hold armed (`decision_meta` is the seam).
 
+Because stopping answers nothing, that request still says `holding`
+afterwards — so the note is not rendered from it alone: a `hold_ended`
+message for the seat later than the request (`useGameRecord.holdStopped`)
+turns it into `Hold stopped`, with no link, rather than leaving a Stop
+standing for a hold that is already gone. The same reading covers the gap
+after the question is answered, where the seat's last decision event is
+that answer and not a held pass: the bar takes the label off the request
+(`useGameRecord.holding`) and goes on saying `Passing — holding for your
+turn… Stop` until the next held pass or the `hold_ended`. And a refusal
+from the socket (`Nothing to stop: no hold is armed`) is shown where the
+player acted, next to the question, like a decision that couldn't be sent.
+
 **Known limits.** "Pass until my turn" from your own turn is a no-op (the
-next window is already yours). A hold asks every forced decision on the
+next window is already yours). `pass_until_by_seat` lives in memory, so a
+server restart drops an armed hold while a resumed stream still reads as
+holding — Stop then comes back "Nothing to stop", which the panel now
+says instead of swallowing. A hold asks every forced decision on the
 way — blocks when an opponent attacks, a target their spell makes you pick
 — so an attack every turn still means a question every turn; what it no
 longer costs is the stops after it. The previous-seat label on the menu is taken from the board's seat

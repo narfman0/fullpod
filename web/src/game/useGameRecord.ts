@@ -97,16 +97,33 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     for (let i = events.length - 1; i >= 0; i--) {
       const e = events[i];
       if (e.seat !== seat) continue;
-      if (e.type === "decision.requested") return null;
       // The player's own "Stop holding" (server: Game.stop_pass_until): the
       // last decision event is still a held pass, so the run ends on this.
       if (e.type === "engine.message" && e.data.hold_ended) return null;
+      // A question asked with the hold armed carries its label (`decision_meta`):
+      // answering blocks doesn't drop the hold, so the bar keeps saying so —
+      // and keeps offering Stop — in the gap before the next held pass.
+      if (e.type === "decision.requested") return (e.data.holding as string | undefined) ?? null;
       if (e.type === "decision.taken") {
         const m = /^Pass — (holding for .*)$/.exec(String(e.data.label ?? ""));
-        return m ? m[1] : null;
+        if (m) return m[1];
       }
     }
     return null;
+  }, [events, seat, pending]);
+  // Stopped while this very question was on screen: `stop_pass_until` answers
+  // nothing, so the request keeps the `holding` it was asked with and only the
+  // `hold_ended` message after it says the hold is gone. Without this the panel
+  // would go on offering Stop to a hold that is already stopped.
+  const holdStopped = useMemo<boolean>(() => {
+    if (!pending?.holding) return false;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.seat !== seat) continue;
+      if (e.type === "engine.message" && e.data.hold_ended) return true;
+      if (e.type === "decision.requested" && String(e.data.request_id) === pending.request_id) return false;
+    }
+    return false;
   }, [events, seat, pending]);
   // The newest board.state for this seat, with what the engine sent along
   // with it: zone moves since the previous board (motion), the stack and
@@ -169,5 +186,5 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     [optionNamesByRequest],
   );
 
-  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, askingUndo, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames };
+  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames };
 }
