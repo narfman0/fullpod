@@ -6,8 +6,13 @@ import type { AIDeckSummary, DeckSummary, Features, GameCreate, Precon, TableRul
 
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
-/** Your seat. */
-export type SeatChoice = { kind: "deck"; deck_id: string; name: string } | { kind: "precon"; precon_id: string; name: string } | { kind: "random" };
+/** Your seat: one of your decks, a bundled precon, a generated deck (the deck
+ *  view's "Play"), or a random precon. */
+export type SeatChoice =
+  | { kind: "deck"; deck_id: string; name: string }
+  | { kind: "precon"; precon_id: string; name: string }
+  | { kind: "ai_deck"; deck_id: string; name: string }
+  | { kind: "random" };
 /** One AI opponent seat. `cpu` = XMage's built-in AI pilots it (free, no LLM). */
 export type OpponentChoice = (
   | { kind: "random" }
@@ -27,7 +32,14 @@ export interface GameSetup {
 }
 
 export function setupToConfig(s: GameSetup): GameCreate {
-  const seat = s.seat.kind === "deck" ? { deck_id: s.seat.deck_id } : s.seat.kind === "precon" ? { precon_id: s.seat.precon_id } : {};
+  const seat =
+    s.seat.kind === "deck"
+      ? { deck_id: s.seat.deck_id }
+      : s.seat.kind === "precon"
+        ? { precon_id: s.seat.precon_id }
+        : s.seat.kind === "ai_deck"
+          ? { ai_deck_id: s.seat.deck_id }
+          : {};
   const opponents = s.opponents.map((o) => ({
     ...(o.kind === "bracket" ? { bracket: o.bracket } : o.kind === "ai_deck" ? { ai_deck_id: o.deck_id } : o.kind === "precon" ? { precon_id: o.precon_id } : {}),
     cpu: !!o.cpu,

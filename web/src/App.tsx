@@ -7,7 +7,7 @@ import { Replay } from "./Replay";
 import { ReportHost } from "./report";
 import type { Features, Me } from "./types";
 import { NewGame, setupToConfig, type GameSetup } from "./NewGame";
-import { Deckbuilder } from "./Deckbuilder";
+import { Deckbuilder, type DeckSource } from "./Deckbuilder";
 import { GameView } from "./GameView";
 import { Lobby } from "./Lobby";
 
@@ -18,7 +18,7 @@ type View =
   | { screen: "replay"; gameId: string; at?: number; pov?: string }
   | { screen: "spectate"; gameId: string }
   | { screen: "share"; gameId: string }
-  | { screen: "deckbuilder"; deckId: string | null }
+  | { screen: "deckbuilder"; source: DeckSource }
   | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
 
 type Wizard = null | { initial?: Partial<GameSetup> };
@@ -210,15 +210,20 @@ export default function App() {
   }
 
   if (view.screen === "deckbuilder") {
+    // Keyed by what is open: cloning a precon reopens the screen as the copy,
+    // and a fresh mount is what loads the new deck.
+    const src = view.source;
     return (
       <Deckbuilder
-        deckId={view.deckId}
+        key={src.kind === "precon" ? `precon:${src.precon_id}` : `${src.kind}:${src.deck_id ?? "new"}`}
+        source={src}
         onClose={() => setView({ screen: "lobby" })}
-        onPlay={(deckId) => {
+        onPlay={(seat) => {
           // The wizard only renders on the lobby screen, so leave the deckbuilder too.
-          setWizard({ initial: { seat: { kind: "deck", deck_id: deckId, name: "your deck" } } });
+          setWizard({ initial: { seat } });
           setView({ screen: "lobby" });
         }}
+        onClone={(deckId) => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: deckId } })}
       />
     );
   }
@@ -242,8 +247,9 @@ export default function App() {
         playerName={playerName}
         setPlayerName={savePlayerName}
         onNewGame={(initial) => setWizard({ initial })}
-        onEdit={(deckId) => setView({ screen: "deckbuilder", deckId })}
-        onNew={() => setView({ screen: "deckbuilder", deckId: null })}
+        onEdit={(deckId) => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: deckId } })}
+        onView={(source) => setView({ screen: "deckbuilder", source })}
+        onNew={() => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: null } })}
       />
       {wizard && <NewGame features={effective} initial={wizard.initial} onStart={startGame} onClose={() => setWizard(null)} />}
       <ReportHost />

@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { getCardByName, getDeck, getPrintings, parseDeckText, saveDeck, searchCards } from "./api";
+import { getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, parseDeckText, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
 import { ManaText } from "./ManaText";
+import type { SeatChoice } from "./NewGame";
 import type { BracketEstimate, Card, Deck, DeckCard, Printing } from "./types";
+
+/** What the builder has open. `deck` is one of your decks — the editor, a null
+ *  id being a brand-new one; a precon or a generated deck opens read-only: you
+ *  look at the list, then Clone it into your decks or Play it
+ *  (`docs/decks.md` "Opening a deck read-only"). */
+export type DeckSource =
+  | { kind: "deck"; deck_id: string | null }
+  | { kind: "precon"; precon_id: string }
+  | { kind: "ai_deck"; deck_id: string };
 
 /** A chosen printing carried over from a previous line of the same name (a bulk
  *  edit that didn't re-specify one, a legendary promoted to commander). */
@@ -46,14 +56,21 @@ function groupByType(cards: Map<string, Card>, main: DeckCard[]) {
 }
 
 export function Deckbuilder({
-  deckId,
+  source,
   onClose,
   onPlay,
+  onClone,
 }: {
-  deckId: string | null;
+  source: DeckSource;
   onClose: () => void;
-  onPlay: (deckId: string) => void;
+  /** Play this deck: the wizard opens with it in your seat. */
+  onPlay: (seat: SeatChoice) => void;
+  /** A precon or generated deck cloned into your decks: reopen as the copy, editable. */
+  onClone: (deckId: string) => void;
 }) {
+  // A deck that isn't yours is a view, not an editor: no search panel, no bulk
+  // edit, no control that changes the list, no Save.
+  const readOnly = source.kind !== "deck";
   const [name, setName] = useState("New deck");
   const [main, setMain] = useState<DeckCard[]>([]);
   // Commanders are deck lines too (count 1), so a commander carries a chosen printing.
@@ -61,8 +78,11 @@ export function Deckbuilder({
   const [cardInfo, setCardInfo] = useState<Map<string, Card>>(new Map());
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Card[]>([]);
-  const [savedId, setSavedId] = useState<string | null>(deckId);
+  const [savedId, setSavedId] = useState<string | null>(source.kind === "deck" ? source.deck_id : null);
   const [bracket, setBracket] = useState<BracketEstimate | null>(null);
+  // What the deck is for, in its own words: a precon's strategy line, a
+  // generated deck's archetype. Shown under the name in the view.
+  const [note, setNote] = useState("");
   // Printing picker: which deck line is open, and its printings.
   const [picking, setPicking] = useState<{ name: string; printings: Printing[] | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,22 +110,46 @@ export function Deckbuilder({
   const [focusCard, setFocusCard] = useState<string | null>(null);
   const debounced = useDebounced(query, 250);
 
-  // Load an existing deck for editing.
+  // Load what's open: your deck to edit, a precon or a generated deck to look at.
   useEffect(() => {
-    if (!deckId) return;
-    getDeck(deckId).then(async (d: Deck) => {
+    const show = async (d: { name: string; mainboard: DeckCard[]; commanders: DeckCard[] }) => {
       setName(d.name);
       setMain(d.mainboard);
       setCommanders(d.commanders);
+      const names = [...d.mainboard, ...d.commanders].map((c) => c.name);
+      setCardInfo(new Map(await infoByDeckName(names)));
+    };
+    const fromDeck = (d: Deck) => {
       setSavedId(d.deck_id);
       setBracket(d.validation?.bracket ?? null);
       setWarnings(d.validation?.warnings ?? []);
       setUnsupported(new Set(d.validation?.unsupported ?? []));
       setUnknownNames(new Set(d.validation?.unresolved ?? []));
-      const names = [...d.mainboard, ...d.commanders].map((c) => c.name);
-      setCardInfo(new Map(await infoByDeckName(names)));
-    });
-  }, [deckId]);
+      return show(d);
+    };
+    if (source.kind === "deck") {
+      if (source.deck_id) void getDeck(source.deck_id).then(fromDeck);
+    } else if (source.kind === "precon") {
+      // The precon parsed and validated like a deck (`GET /api/precons/{id}`).
+      void getPrecon(source.precon_id).then((p) => {
+        setNote(p.strategy);
+        return fromDeck(p);
+      });
+    } else {
+      void getAIDeck(source.deck_id).then((r) => {
+        setNote(r.archetype);
+        setBracket(r.estimate ?? null);
+        // The commander is one of `cards` too (`deck_gen.entries_to_deck`);
+        // the panel wants it in the command zone, not twice.
+        return show({
+          name: r.name,
+          mainboard: r.cards.filter((c) => c.name !== r.commander),
+          commanders: [{ name: r.commander, count: 1 }],
+        });
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source.kind, source.kind === "precon" ? source.precon_id : source.deck_id]);
 
   useEffect(() => {
     let live = true;
@@ -228,11 +272,32 @@ export function Deckbuilder({
     }
   };
 
+  // The view's two buttons. Clone copies the list into your decks and reopens
+  // here as that copy — "clone from there" means you are looking at your own
+  // deck the moment you press it. Play seats this deck as yours; playing
+  // *against* a deck is the wizard's Opponents step.
+  const clone = async () => {
+    if (source.kind === "deck") return;
+    setBusy(true);
+    try {
+      const saved = await saveDeck(
+        source.kind === "precon" ? { precon_id: source.precon_id, name: `${name} (copy)` } : { ai_deck_id: source.deck_id, name: `${name} (copy)` },
+      );
+      onClone(saved.deck_id);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const playThis = () => {
+    if (source.kind === "precon") onPlay({ kind: "precon", precon_id: source.precon_id, name });
+    else if (source.kind === "ai_deck") onPlay({ kind: "ai_deck", deck_id: source.deck_id, name });
+  };
+
   return (
-    <div className={`deckbuilder tab-${tab}`}>
+    <div className={`deckbuilder tab-${readOnly ? "deck" : tab}${readOnly ? " db-view" : ""}`}>
       <header className="db-header">
         <button className="link db-back" onClick={onClose}>← Decks</button>
-        <input className="deck-name" value={name} onChange={(e) => setName(e.target.value)} />
+        {readOnly ? <span className="deck-name">{name}</span> : <input className="deck-name" value={name} onChange={(e) => setName(e.target.value)} />}
         <span className="count-pill">
           {total} cards
           {bracket && (
@@ -241,6 +306,7 @@ export function Deckbuilder({
             </span>
           )}
         </span>
+        {readOnly && note && <span className="muted db-note" title={note}>{note}</span>}
         <div className="colors">
           {Object.entries(colorCounts).map(([c, n]) => (
             <span key={c} className="pip" style={{ background: PIP[c] ?? "#ccc" }}>{n}</span>
@@ -249,17 +315,31 @@ export function Deckbuilder({
         {warnings.length > 0 && (
           <span className="deck-warnings" title={warnings.join("\n")}>⚠ {warnings.length === 1 ? warnings[0] : `${warnings.length} issues`}</span>
         )}
-        <button className="db-save" disabled={busy} onClick={persist}>{busy ? "Saving…" : "Save"}</button>
-        <button className="primary db-play" disabled={busy || total === 0} onClick={async () => onPlay(await persist())}>
-          Save &amp; Play
-        </button>
-        <div className="db-tabs">
-          <button className={tab === "search" ? "on" : ""} onClick={() => setTab("search")}>Search</button>
-          <button className={tab === "deck" ? "on" : ""} onClick={() => setTab("deck")}>Deck ({total})</button>
-        </div>
+        {readOnly ? (
+          <>
+            <button className="db-save" disabled={busy} title="Copy this list into your decks and edit it" onClick={clone}>
+              {busy ? "Cloning…" : "Clone"}
+            </button>
+            <button className="primary db-play" disabled={busy || total === 0} title="New game with this deck in your seat" onClick={playThis}>
+              Play
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="db-save" disabled={busy} onClick={persist}>{busy ? "Saving…" : "Save"}</button>
+            <button className="primary db-play" disabled={busy || total === 0} onClick={async () => onPlay({ kind: "deck", deck_id: await persist(), name })}>
+              Save &amp; Play
+            </button>
+            <div className="db-tabs">
+              <button className={tab === "search" ? "on" : ""} onClick={() => setTab("search")}>Search</button>
+              <button className={tab === "deck" ? "on" : ""} onClick={() => setTab("deck")}>Deck ({total})</button>
+            </div>
+          </>
+        )}
       </header>
 
       <div className="db-body">
+        {!readOnly && (
         <section className="db-search">
           <input autoFocus={window.matchMedia("(min-width: 761px)").matches} placeholder="Search cards…" value={query} onChange={(e) => setQuery(e.target.value)} />
           <div className="search-results">
@@ -279,6 +359,7 @@ export function Deckbuilder({
             ))}
           </div>
         </section>
+        )}
 
         <section className="db-list">
           <div className="db-toolbar">
@@ -286,7 +367,7 @@ export function Deckbuilder({
               <button className={view === "cards" ? "on" : ""} onClick={() => switchView("cards")}>Cards</button>
               <button className={view === "list" ? "on" : ""} onClick={() => switchView("list")}>List</button>
             </div>
-            <button className="link" onClick={openBulk} title="Edit the whole list as text, Moxfield-style">✎ Edit as text</button>
+            {!readOnly && <button className="link" onClick={openBulk} title="Edit the whole list as text, Moxfield-style">✎ Edit as text</button>}
           </div>
           {curve.known > 0 && (
             <div className="curve" title="Nonland cards by mana value">
@@ -322,14 +403,18 @@ export function Deckbuilder({
                   <div key={dc.name} className="deck-line">
                     <span className="cmd-star">★</span>
                     <span className="line-name">{dc.name}</span>
-                    <button
-                      className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
-                      title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
-                      onClick={() => openPrintings(dc.name)}
-                    >
-                      {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
-                    </button>
-                    <button className="x" onClick={() => unsetCommander(dc.name)}>×</button>
+                    {!readOnly && (
+                      <>
+                        <button
+                          className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
+                          title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
+                          onClick={() => openPrintings(dc.name)}
+                        >
+                          {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
+                        </button>
+                        <button className="x" onClick={() => unsetCommander(dc.name)}>×</button>
+                      </>
+                    )}
                   </div>
                 ))
               )}
@@ -353,22 +438,25 @@ export function Deckbuilder({
               )}
               {view === "list" && cards.map((dc) => (
                 <div key={dc.name} className="deck-line">
-                  <button className="step" onClick={() => changeCount(dc.name, -1)}>−</button>
+                  {!readOnly && <button className="step" onClick={() => changeCount(dc.name, -1)}>−</button>}
                   <span className="line-count">{dc.count}</span>
-                  <button className="step" onClick={() => changeCount(dc.name, +1)}>+</button>
+                  {!readOnly && <button className="step" onClick={() => changeCount(dc.name, +1)}>+</button>}
                   <span className="line-name" title={cardInfo.get(dc.name)?.type_line}>{dc.name}{unsupported.has(dc.name) && <span className="line-bad" title="Not in the game engine yet"> ⚠</span>}{unknownNames.has(dc.name) && <span className="line-bad" title="No card by this name — check the spelling"> ⚠</span>}</span>
-                  <button
-                    className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
-                    title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
-                    onClick={() => openPrintings(dc.name)}
-                  >
-                    {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
-                  </button>
+                  {!readOnly && (
+                    <button
+                      className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
+                      title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
+                      onClick={() => openPrintings(dc.name)}
+                    >
+                      {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
           ))}
-          {total === 0 && <p className="muted">Search on the left and add cards to build your deck — or ✎ Edit as text and paste a list.</p>}
+          {total === 0 && !readOnly && <p className="muted">Search on the left and add cards to build your deck — or ✎ Edit as text and paste a list.</p>}
+          {total === 0 && readOnly && <p className="muted">Loading the list…</p>}
         </section>
       </div>
 
@@ -391,7 +479,9 @@ export function Deckbuilder({
                     <span className="sheet-cost"><ManaText text={info?.mana_cost ?? ""} /></span>
                   </div>
                   <div className="muted sheet-type">{info?.type_line ?? ""}</div>
-                  {dc && (
+                  {/* A view's card sheet is the card reader only: count, art and
+                      commander controls belong to a deck you own. */}
+                  {dc && !readOnly && (
                     <div className="tile-actions">
                       {line && (
                         <>
@@ -403,13 +493,16 @@ export function Deckbuilder({
                       <button onClick={() => { setFocusCard(null); openPrintings(dc.name); }}>{dc.set_code ? `Art: ${dc.set_code} ${dc.collector_number}` : "Choose art"}</button>
                     </div>
                   )}
-                  <div className="tile-actions">
-                    {info?.type_line.includes("Legendary") && !isCmd && (
-                      <button onClick={() => { setCommander(info); setFocusCard(null); }}>★ Make commander</button>
-                    )}
-                    {isCmd && <button onClick={() => { unsetCommander(focusCard); setFocusCard(null); }}>Remove as commander</button>}
-                    {line && <button className="x" onClick={() => { setMain((p) => p.filter((d) => d.name !== line.name)); setFocusCard(null); }}>Remove from deck</button>}
-                  </div>
+                  {readOnly && line && line.count > 1 && <div className="muted">×{line.count} in the deck</div>}
+                  {!readOnly && (
+                    <div className="tile-actions">
+                      {info?.type_line.includes("Legendary") && !isCmd && (
+                        <button onClick={() => { setCommander(info); setFocusCard(null); }}>★ Make commander</button>
+                      )}
+                      {isCmd && <button onClick={() => { unsetCommander(focusCard); setFocusCard(null); }}>Remove as commander</button>}
+                      {line && <button className="x" onClick={() => { setMain((p) => p.filter((d) => d.name !== line.name)); setFocusCard(null); }}>Remove from deck</button>}
+                    </div>
+                  )}
                   <div className="sheet-rules">
                     {(info?.oracle_text ?? "").split("\n").filter(Boolean).map((line, i) => (
                       <p key={i}><ManaText text={line} /></p>

@@ -10,19 +10,25 @@ That is what makes undo, replay and the log the same data. Code:
 
 ## Lobby
 
-Tabs (URL hash `#play|#decks|#ai|#history` wins, then `localStorage`
-`fullpod.lobbyTab`; back button follows the hash):
+Tabs (URL hash `#play|#decks|#history|#people|#spectate` wins, then
+`localStorage` `fullpod.lobbyTab`; back button follows the hash. `#ai` —
+the AI opponents tab Decks absorbed — lands on `#decks`, and so does a
+saved `ai`):
 
 - **Play** — your name (sent as `player_name`), the usage/budget pill,
   ▶ New game / Quick game / Free practice, and **Recent games** from
   `GET /api/games?limit=` (`history.py` summarises each `events.jsonl`:
   seats, decks, turns, result/winner, live/aborted/interrupted; cached per
   file mtime).
-- **Your decks** — deck grid (Play / Edit / Delete), + New deck, Paste a
-  decklist; cards show commander, count, colour pips, bracket estimate.
-- **AI opponents** — the generate box, generated decks grouped by bracket
-  (delete, "vs it"), and the precons list with filter ("Clone" / "vs it" /
-  "Play it"; Clone copies one into your decks to adapt).
+- **Decks** — every deck you can play, in one panel (2026-09-19, owner
+  ask): + New deck / Paste a decklist; **Your decks**, the grid (Play /
+  Edit / Delete) with commander, count, colour pips and bracket estimate;
+  then **Generated decks** grouped by bracket (the generate box, × to
+  delete) and **Precons** with its filter. A deck that isn't yours has one
+  gesture — tapping the row opens it read-only in the deckbuilder, where
+  Clone and Play are (`docs/decks.md` "Opening a deck read-only"). Playing
+  *against* a deck is the wizard's Opponents step, which lists both kinds,
+  so no row carries a "vs it".
 - **History** — every game with result, turns, duration, $ from the ledger
   by `game_id`, Delete (`DELETE /api/games/{id}/history`), Replay.
 

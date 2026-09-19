@@ -64,12 +64,16 @@ importer falls back to name resolution when it lacks that printing).
 `POST /api/decks/parse` parses without saving — used by the bulk text
 editor so unknown names are flagged rather than dropped.
 
-**Precons are playable and clonable.** `GET /api/precons` lists the
-bundled decks (`server/data/precons/*.json`, newest release first); a
-seat can play one as-is, and `POST /api/decks {precon_id, name?}` clones
-one into your decks (commander and printings kept) so it can be adapted.
-The lobby's precons list has a "Clone" button that clones and opens the
-deckbuilder. The registry itself: "Precons" below.
+**Precons are playable, readable and clonable.** `GET /api/precons` lists
+the bundled decks (`server/data/precons/*.json`, newest release first); a
+seat can play one as-is; `GET /api/precons/{id}` returns one in the deck
+shape — mainboard and commanders as `DeckCard`s, validation, and the
+`strategy` line off the box — for the read-only view ("Opening a deck
+read-only"), with the `precon_id` as its `deck_id` and nothing stored; and
+`POST /api/decks {precon_id, name?}` clones one into your decks (commander
+and printings kept) so it can be adapted. The GET and the clone share one
+parse (`routes/decks.precon_deck`), so what you look at is what you get.
+The registry itself: "Precons" below.
 
 ## Names without diacritics
 
@@ -184,6 +188,32 @@ version so stored estimates recompute.
   you run shows the default art (2026-09-17). Limit: an opponent's deck's
   chosen printings are not shown (the client only reads your deck).
 - **Unsupported cards** are badged "⚠ no engine" in both views.
+
+### Opening a deck read-only
+
+A deck that isn't yours opens in the same screen as a **view**
+(2026-09-19, owner ask): the lobby's Decks tab lists the precons and the
+generated decks under your own, and tapping a row opens it. `Deckbuilder`
+takes a `source` — `{kind:"deck", deck_id} | {kind:"precon", precon_id} |
+{kind:"ai_deck", deck_id}` — where the first is the editor and the other
+two render the name, the strategy or archetype line, the commander(s), the
+card panel (cards or list, the same tiles), the bracket estimate and the
+validation warnings, and nothing that changes the list: no search panel,
+no bulk edit, no −/+ or art controls, no Save. A precon is read with `GET
+/api/precons/{id}`, a generated deck with `GET /api/ai-decks/{id}` — whose
+commander is one of `cards` too, so the view lifts it out of the mainboard
+the way `deck_gen.entries_to_deck` does.
+
+The view carries the two things you can do with someone else's list:
+
+- **Clone** — `POST /api/decks {precon_id}` or `{ai_deck_id}`, named
+  "<name> (copy)" — and the screen reopens as that copy in edit mode:
+  cloning leaves you looking at your own deck, not back in the grid.
+- **Play** — the new-game wizard with this deck in your seat (`{seat:
+  {precon_id}}` or `{seat: {ai_deck_id}}`, the generated-deck seat being
+  new: `routes/games.py` plays the record's own `.dck`). Playing *against*
+  a deck stays the wizard's Opponents step, which already lists precons
+  and generated decks.
 
 ### Token art
 

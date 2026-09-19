@@ -10,9 +10,10 @@ its socket client), `xmage_game.py` (driver; `seat_loop.py` the human seats, `en
 `NewGame.tsx` is a sheet reachable from any lobby tab: Mode → Your deck
 → Opponents (1–3 AI seats; each random precon / bracket 1–5 / a specific
 precon / a generated deck; ✦ marks a bracket with no deck yet, which
-generates on start) → Start. Lobby "Play", "Quick game", AI-deck rows
-and precon "vs it / Play it" open the wizard pre-filled. Seats default to
-a random precon.
+generates on start) → Start. Lobby "Play" and "Quick game", a deck card's
+Play, and a deck view's **Play** open the wizard pre-filled; a precon or
+generated-deck row opens the deck itself, not the wizard (`docs/decks.md`
+"Opening a deck read-only"). Seats default to a random precon.
 
 Your deck is one **Decks** list (`DeckList.tsx`, 2026-09-17, owner
 ask): your decks first, then "Random precon" and the precons, one filter
@@ -20,8 +21,9 @@ over all of it, the current pick outlined. The pod table
 (`PodTable.tsx`) shows the same list for a seat's deck, so a seat picks
 the way a solo game does; before, it was buttons plus a precon typed by
 name into a datalist. There is no "no decks yet" apology — most people's
-first game is a precon and they are right there. `SeatChoice` and the
-`GameCreate` seat shape are unchanged; this is presentation.
+first game is a precon and they are right there. That change was
+presentation only; the seat shape has grown one kind since — `ai_deck_id`,
+a generated deck you pilot yourself, from a deck view's Play (2026-09-19).
 
 ## Table rules (2026-09-17)
 

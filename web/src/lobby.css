@@ -89,12 +89,10 @@
 .precon-list { max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
 .precon { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .precon.on { border-color: var(--accent); }
-.precon-actions { display: flex; gap: 6px; flex: none; }
-.precon-actions button.on { border-color: var(--accent); color: var(--accent-ink); }
 @media (max-width: 760px) {
   .precon { flex-wrap: wrap; }
-  .precon-actions { width: 100%; }
-  .precon-actions button { flex: 1; min-height: 36px; }
+  /* One panel on a phone: the precon list scrolls with the Decks tab, not inside it. */
+  .precon-list { max-height: none; }
 }
 /* ---------- New game wizard ---------- */
 .wizard { max-height: 92vh; max-height: 92dvh; }

@@ -34,7 +34,8 @@ random precons or one-off LLM drafts.
   one CPU game and one Haiku game each (plays lands, casts commander, does
   its thing, wins sometimes) → edit the gameplan → commit. Track each
   golden deck's record from History to spot duds.
-- **Product**: a "Golden" group at the top of the AI opponents tab;
+- **Product**: a "Golden" group above the other opponent decks on the
+  Decks tab;
   wizard **"Fill the table at bracket N"** picks distinct archetypes with
   colour variety (no duplicates at one table); random-by-bracket prefers
   golden over generated; "Match my bracket" default fills seats from your

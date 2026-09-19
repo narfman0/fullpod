@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, FeatureFlag, Card, Deck, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -287,6 +287,17 @@ export async function listPrecons(): Promise<Precon[]> {
 
 export async function listAIDecks(): Promise<AIDeckSummary[]> {
   return (await get<{ decks: AIDeckSummary[] }>("/api/ai-decks")).decks;
+}
+
+/** One bundled precon in the deck shape, for the deckbuilder's read-only view
+ *  (docs/decks.md "Opening a deck read-only"). */
+export async function getPrecon(preconId: string): Promise<PreconDeck> {
+  return get(`/api/precons/${q(preconId)}`);
+}
+
+/** One generated deck's full record (its card list, archetype, bracket estimate). */
+export async function getAIDeck(deckId: string): Promise<AIDeckRecord> {
+  return get(`/api/ai-decks/${deckId}`);
 }
 
 /** Generate one AI deck at a bracket (~45s: draft + gameplan). Persisted server-side. */
