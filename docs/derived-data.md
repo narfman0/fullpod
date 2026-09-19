@@ -1,5 +1,4 @@
-# Derived data — design (as built, 2026-09-15; one upstream and a data image,
-2026-09-18; coverage proved at build time, 2026-09-19)
+# Derived data — design (as built, 2026-09-15; one upstream and a data image, 2026-09-18; coverage proved at build time, 2026-09-19)
 
 Everything the product knows about cards is derived from something else. This
 records what is derived, by what, and the one rule that matters: **each
