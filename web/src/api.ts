@@ -297,7 +297,7 @@ export async function getPrecon(preconId: string): Promise<PreconDeck> {
 
 /** One generated deck's full record (its card list, archetype, bracket estimate). */
 export async function getAIDeck(deckId: string): Promise<AIDeckRecord> {
-  return get(`/api/ai-decks/${deckId}`);
+  return get(`/api/ai-decks/${q(deckId)}`);
 }
 
 /** Generate one AI deck at a bracket (~45s: draft + gameplan). Persisted server-side. */
