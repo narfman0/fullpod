@@ -142,8 +142,29 @@ function PassUntilMenu({ board, stackItems, onPick, onCancel }: { board: BoardPl
   );
 }
 
+/** A "Pass until…" hold that survived this question (`pending.holding`, the
+ *  server's `decision_meta`): blocks and targets are asked, and the driver
+ *  goes back to passing once they are answered — so this is where the player
+ *  can drop the hold first, the F3 to the hold's F9 (docs/board-ui.md "Hold
+ *  Pass"). */
+function HoldingNote({ holding, onStop }: { holding: string; onStop?: () => void }) {
+  return (
+    <span className="muted holding-note">
+      {" · "}Still {holding} after this
+      {onStop && (
+        <>
+          {" · "}
+          <button className="link" title="Drop the hold and be asked at every stop again" onClick={onStop}>
+            Stop
+          </button>
+        </>
+      )}
+    </span>
+  );
+}
+
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
-export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil, onTakeBack }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void; onTakeBack?: () => void }) {
+export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil, onStopHolding, onTakeBack }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void; onStopHolding?: () => void; onTakeBack?: () => void }) {
   const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything } = d;
   // A pod's attack (docs/board-ui.md "Attacking at a pod"): with more than one
   // defender each attacker names its target — the selection is sent to a
@@ -232,6 +253,7 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           </span>
         )}
         {pending.note && <span className="muted"> {pending.note}</span>}
+        {pending.holding && <HoldingNote holding={pending.holding} onStop={onStopHolding} />}
         {sendError && <span className="decision-error"> {sendError}</span>}
       </div>
       <div className="action-buttons">
@@ -310,7 +332,7 @@ function sourceCard(pending: DecisionRequest, board: BoardPlayer[] | null): Boar
 }
 
 /** Every other kind: the message and one button per option (plus the amount widgets). */
-export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board }: PanelProps & { board?: BoardPlayer[] | null }) {
+export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board, onStopHolding }: PanelProps & { board?: BoardPlayer[] | null; onStopHolding?: () => void }) {
   const { kind, knownNames, cardForOption, answer } = d;
   // A searchable list (a creature type, ~300 items): a filter box over the
   // buttons, cleared with each new decision (docs/board-ui.md "List questions").
@@ -330,6 +352,7 @@ export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board }: P
           </span>
         )}
         {pending.sub_message && <span className="muted"> {pending.sub_message}</span>}
+        {pending.holding && <HoldingNote holding={pending.holding} onStop={onStopHolding} />}
       </div>
       {kind === "multi_amount" && pending.items && <MultiAmount items={pending.items} totalMin={pending.total_min ?? 0} totalMax={pending.total_max ?? 0} onAnswer={answer} />}
       {kind === "amount" && pending.max !== undefined && pending.max - (pending.min ?? 0) > 2 && <Amount min={pending.min ?? 0} max={pending.max} onAnswer={answer} />}

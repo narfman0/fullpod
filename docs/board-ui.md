@@ -521,24 +521,35 @@ marker is itself a pass at that window, and it arms a per-seat hold
 (`XMageGame.pass_until_by_seat`) that overrides the fixed stops: every
 following window that `should_auto_pass` would have asked at — their
 Declare Attackers and End Turn stops, and every spell and ability they
-put on the stack — is answered "no" by the loop. Two things end it,
-whichever comes first:
+put on the stack — is answered "no" by the loop. Two things end it:
 
 - *reached*: the chosen window is here — the first window of your own turn
   (any step; the ordinary stops take over from there, so in practice you
   are asked at your precombat main), the previous seat's End Turn step,
   or an empty stack. That window is handed to the normal flow, not passed.
-- *not covered*: anything that isn't a plain priority window — a target,
-  a mana prompt, blocks, a may-ability, a trigger to order, a question.
-  The same "never eat a real decision" rule as Pass all, generalised
-  across steps and turns. The hold is dropped and that decision is asked
-  as usual; it is not re-armed.
+  There is no re-arming: the chosen window is where you wanted to be.
+- *stopped*: you say so (below). Nothing else does, and a hold is never
+  re-armed on its own.
+
+Anything that isn't a plain priority window — a target, a mana prompt,
+blocks, a may-ability, a trigger to order, a question — is asked as usual:
+the "never eat a real decision" rule of Pass all, generalised across steps
+and turns. **The hold survives it** (2026-09-19): once the question is
+answered the loop goes back to passing plain priority until the chosen
+window, which is XMage's model — F9 stays armed through blocks and targets
+and only your next turn, or F3, clears it. The first cut dropped the hold
+at such a question, so against an opponent who attacks every turn "Pass
+until my turn" reached blocks and then asked at the End Turn stop after
+them: not what the label promises. The one exception is "Pass until the
+stack resolves", whose premise *is* the stack it was armed against: a
+response or new trigger on it ends the hold as it always did.
 
 What the opponents cast on the way is the hold's own business. "Pass
 until the stack resolves" is about the stack it was armed against: a
 response or a new trigger joining it is a different question, so the
 hold stops there like Pass all does (the unchanged-stack rule,
-`_stack_keys`). "Pass until my turn" and "…'s end step" pass those
+`_stack_keys`; the same premise that ends that hold at a question).
+"Pass until my turn" and "…'s end step" pass those
 windows: on an opponent's turn nearly every window a player sees *is*
 one of their spells (the stops are silent with an empty stack), so the
 first cut, which applied the unchanged-stack rule to every kind, ended
@@ -560,18 +571,35 @@ client reads the run off the stream (`useGameRecord.holding`: the seat's
 last decision event is one of these passes and nothing has been asked
 since) and the waiting bar says `Passing — holding for your turn…` instead
 of "Waiting for the opponent…", so it doesn't look frozen; a reload shows
-the same. No engine change: XMage's own F9/F10/F11 pass-until flags exist
-but are unwired from the JSON API, and this is a variant of the Python
-loop, not new rules logic.
+the same. Stopping a hold is a player action, so it is on the stream too:
+an `engine.message` for the seat, `Stopped holding`, carrying `hold_ended`
+— which is what ends the client's run, since the last *decision* event is
+still a held pass. No engine change: XMage's own F9/F10/F11 pass-until
+flags exist but are unwired from the JSON API, and this is a variant of
+the Python loop, not new rules logic.
+
+**Stopping (the F3).** A hold that survives blocks needs a way out: after
+blocks the driver resumes passing at once, so a player who now wants a
+combat trick would have no window to ask for one. Two places say the hold
+is on and offer `Stop`, both sending `{"type": "pass_until", "until": null}`
+on the socket (`Game.stop_pass_until`: the hold is dropped, *nothing* is
+answered — a question the seat is sitting on stays theirs — and the next
+window is asked as usual):
+
+- the waiting bar while the hold is passing (`Passing — holding for your
+  turn… Stop`);
+- the question asked during a hold (`Still holding for your turn after
+  this · Stop`), in the action bar and the button panel alike — a
+  may-ability or a trigger to order is asked there. The client can't
+  derive "armed" from the stream once held passes stop being the last
+  decision event, so `decision.requested` carries `holding: <label>`
+  whenever the driver asks with a hold armed (`decision_meta` is the seam).
 
 **Known limits.** "Pass until my turn" from your own turn is a no-op (the
-next window is already yours). A forced decision on the way — blocks when
-an opponent attacks, a target an opponent's spell makes you pick — ends
-the hold, so with an attack every turn the hold reaches blocks and the
-End Turn stop after them is asked again; XMage keeps its skip armed
-through such prompts and offers F3 to cancel, which would need a "stop
-holding" control here (`todo/pass-until-survives-forced-decisions.md`).
-The previous-seat label on the menu is taken from the board's seat
+next window is already yours). A hold asks every forced decision on the
+way — blocks when an opponent attacks, a target their spell makes you pick
+— so an attack every turn still means a question every turn; what it no
+longer costs is the stops after it. The previous-seat label on the menu is taken from the board's seat
 order; the driver uses the table's own order (`prev_seat_user`) so a
 mismatch could only mislabel, never mis-stop.
 

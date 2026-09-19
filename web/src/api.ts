@@ -492,13 +492,20 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "pass_until", until }));
   }, []);
 
+  /** Stop holding: drop an armed "Pass until…" without answering anything —
+   *  the escape hatch for a hold that survives blocks (docs/board-ui.md "Hold Pass"). */
+  const sendStopHolding = useCallback(() => {
+    const s = socketRef.current;
+    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "pass_until", until: null }));
+  }, []);
+
   /** Take back the mana tapped at this priority window (XMage's UNDO; docs/game-runtime.md "Undo"). */
   const sendTakeBack = useCallback(() => {
     const s = socketRef.current;
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "take_back" }));
   }, []);
 
-  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendTakeBack, mySeat, humanSeats, idleSeatS };
+  return { events, connection, gone, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS };
 }
 
 // ---- tables (pods) ----
