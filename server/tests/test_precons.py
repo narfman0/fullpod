@@ -118,8 +118,7 @@ def test_the_display_commander_sets_seat_the_face_commander():
         assert data["name"] in FACE_COMMANDERS, f"{path.name}: a deck of these sets with no face commander on record"
         assert _sb_commanders(data["cards"]) == [FACE_COMMANDERS[data["name"]]], path.name
         seen.add(data["name"])
-    # The rest are held back for want of an engine card, not missing.
-    assert seen == set(FACE_COMMANDERS) - {"Death Toll", "Miracle Worker"}
+    assert seen == set(FACE_COMMANDERS)
 
 
 def test_the_registry_lists_with_commanders_and_colours():
