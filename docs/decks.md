@@ -138,7 +138,7 @@ spelling, which is why the fallback lives in `get` and not in the parser.
 ## Precons
 
 The registry is every published Commander precon whose cards the engine
-has: 139 of MTGJSON's 166 (2026-09-17). `python -m
+has: 143 of MTGJSON's 166 (2026-09-19). `python -m
 fullpod_server.precon_sync` (`make precons`) is the only way a file gets
 there — a local authoring CLI in the same standing as `deck_gen`, which
 writes the golden decks beside them (`golden-decks.md`): it reads MTGJSON's
@@ -154,21 +154,26 @@ engine's way (folded; split cards `A // B`, other multi-face cards by
 their front face). A list lands only when it is 100 cards, has a commander, and
 every card is in the index and implemented by the engine; the rest are
 printed as held back and arrive on their own once a later engine pin
-covers their cards (today: the five MOC decks on Ichor Elixir, the four
-Doctor Who and five SOC decks on shelved or unfinished cards, four whose
-commander is unimplemented — Family Matters, Death Toll, Miracle Worker,
-Dance of the Elements — Exit from Exile, Turtle Power!, Blame Game,
-Revenant Recon, Tricky Terrain, and the Marvel decks, 11–18 cards each).
-The gate was proven against the engine itself (2026-09-17): every
-committed `.dck` through `DckDeckImporter` on a built fork, 100 cards
-and no "can't find card" — which is how the ten shelved/unfinished
-decks were found, and the derivation fixed ("Engine-supported cards").
+covers their cards (today: the five MOC decks, each on its own
+"Path of the ..." card — implemented upstream but commented out of the set
+file, because `WillOfThePlaneswalkersEffect` is a stub until planes are
+refactored; the four Doctor Who and five SOC decks on shelved or
+unfinished cards; Exit from Exile, Turtle Power!, Blame Game, Revenant
+Recon, Tricky Terrain; and the Marvel decks, 11–18 cards each). Pin
+`096ba16` (2026-09-19) unlocked the four decks whose commander was the
+only gap — Family Matters, Death Toll, Miracle Worker and Dance of the
+Elements (`engine-fork.md` "What could go upstream").
+The gate is proven against the engine itself (last run 2026-09-19, pin
+`096ba16`): every committed `.dck` through `DckDeckImporter` on a built
+fork, 100 cards and no "can't find card" — which is how the ten
+shelved/unfinished decks were found, and the derivation fixed
+("Engine-supported cards").
 The face commander matters most in the three sets that print a second new
 legend per deck and leave it in the mainboard — DSC, WOC and CMM — where
 the hand fallback this replaced took the lower collector number and so
 seated the backup (Kianne DSC:2 over Zimone DSC:8): `tests/test_precons.py`
-pins the face commander of all ten published decks of those sets, the two
-still held back included, so a re-sync can't quietly swap one.
+pins the face commander of all ten published decks of those sets, so a
+re-sync can't quietly swap one.
 `--check` re-validates the committed files against the local index and
 engine list: run it on an engine pin bump, then the sync to pick up what
 the pin unlocked. Re-runs keep a file's slug (found by name — game

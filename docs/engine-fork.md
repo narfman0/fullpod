@@ -56,6 +56,27 @@ changed upstream except `GameImpl`, `PlayerImpl`, `GameState`,
 | `Mage.Player.Seat` | **fork-only for now** — a "headless game host" module might interest them as a test/bot harness; ask before writing a PR | our product's seam |
 | The DFC-face-as-playable fix | not an engine change — it lives in our renderer; upstream's own GUI relies on the face being marked playable | — |
 
+### Card implementations (2026-09-19)
+
+Four Commander precons were held back by one unimplemented commander each,
+and the March of the Machine Commander decks by Ichor Elixir
+(`decks.md` "Precons"). Pin `096ba16` carries them, each with its own card
+test in `Mage.Tests`:
+
+| card | what it needed |
+|---|---|
+| **Ichor Elixir** (MOC) | the engine could only ignore the lowest of several *numerical* rolls; a planar die has no lowest face, so `PlayerImpl.rollDiceInner` now asks the roller which planar results to ignore (AI keeps chaos over planar over blank) |
+| **Zinnia, Valley's Voice** (BLC) | offspring granted while casting: printed offspring's "when this creature enters" trigger is a sub-ability of the card and is gone once the card leaves the stack, so `OffspringAbility` grew a delayed-trigger path and `GainOffspringAbilityEffect` grants the keyword |
+| **Winter, Cynical Opportunist** (DSC) | Nethergoyf's "four or more card types among them" target shape, reused for the end-step ability |
+| **Aminatou, Veil Piercer** (DSC) | a zone change clears the abilities continuous effects granted to a card, so a drawn card reached the miracle watcher without its granted miracle; drawing now re-applies continuous effects before the drew-card event |
+| **Ashling, the Limitless** (ECC) | nothing of ours — upstream implemented her after our release tag, so the card, its test, `GainEvokeAbilityEffect` and the evoke delayed trigger are backported unchanged (plus one getter on `CreateTokenCopyTargetEffect`) |
+
+All but Ashling are also on upstream-ready branches of our fork —
+`upstream/ichor-elixir`, `upstream/zinnia-valleys-voice`,
+`upstream/winter-cynical-opportunist`, `upstream/aminatou-veil-piercer`,
+each one card and its test on top of `magefree/master`. Opening the PRs is
+the owner's (`todo/upstream-prs-magefree.md`).
+
 Order to open: the `LinkedHashMap` swaps → the response window with a
 Java 8 test → then ask about the seed. Every
 merged one is one fewer commit to rebase (`engine-refresh.md`).
