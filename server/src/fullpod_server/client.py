@@ -164,7 +164,13 @@ class FullPod:
         r = await self._http.request(method, path, **kw)
         if r.status_code >= 400:
             raise FullPodError(f"{method} {path} -> {r.status_code}: {r.text[:300]}")
-        return r.json()
+        try:
+            return r.json()
+        except ValueError as exc:
+            # A 200 that isn't JSON is a proxy or maintenance page, not an
+            # answer from the app — one error type, so callers that map
+            # FullPodError to an exit code (status_cmd) keep their contract.
+            raise FullPodError(f"{method} {path} -> {r.status_code}, not JSON: {r.text[:120]}") from exc
 
     async def sign_in(self, email: str) -> str:
         """Open sign-in (the `open_signin` flag): the response sets the session
