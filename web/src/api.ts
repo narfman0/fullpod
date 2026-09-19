@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, DeckSync, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, DeckSync, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -140,6 +140,10 @@ export const admin = {
   setRole: async (userId: string, role: string): Promise<void> => {
     await post(`/api/admin/users/${q(userId)}/role`, { role });
   },
+  // Credits (docs/credits.md): the same grants the CLI posts.
+  credits: async (): Promise<CreditAccount[]> => (await get<{ accounts: CreditAccount[] }>("/api/admin/credits")).accounts,
+  grant: async (userId: string, usd: number, reason = "grant", note = ""): Promise<{ account: CreditAccount; entries: CreditEntry[] }> =>
+    post(`/api/admin/credits/${q(userId)}`, { usd, reason, note }),
   // Health (docs/app-health.md)
   health: async (): Promise<HealthView> => get("/api/admin/health"),
   metrics: async (days = 14): Promise<MetricsView> => get(`/api/admin/metrics?days=${days}`),
@@ -313,6 +317,11 @@ export async function requestReview(gameId: string, seat?: string): Promise<Revi
 /** Every review you paid for, newest first — kept with the account whatever happens to the game's logs. */
 export async function myReviews(): Promise<MyReview[]> {
   return (await get<{ reviews: MyReview[] }>("/api/me/reviews")).reviews;
+}
+
+/** Your balance and your own credits ledger (docs/credits.md). */
+export async function myCredits(): Promise<{ credits: Credits; entries: CreditEntry[] }> {
+  return get("/api/me/credits");
 }
 
 /** The Spectate tab: public games running now, and the public ones that finished recently. */

@@ -59,6 +59,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Credits
+         * @description Every account's balance — what we owe, one line each.
+         */
+        get: operations["admin_credits_api_admin_credits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/credits/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Credit Account
+         * @description One account's balance and its whole ledger, newest first.
+         */
+        get: operations["admin_credit_account_api_admin_credits__user_id__get"];
+        put?: never;
+        /**
+         * Admin Grant Credit
+         * @description Grant credit (or, with a negative amount, take it back as an
+         *     `adjust`). The row records who posted it and why.
+         */
+        post: operations["admin_grant_credit_api_admin_credits__user_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/flags": {
         parameters: {
             query?: never;
@@ -821,7 +866,7 @@ export interface paths {
          * Post Review
          * @description Generate (or return the cached) review: one `review`-tier call, charged
          *     to the caller; 409 while the game runs, 403 for a watcher or a free plan,
-         *     402 past a budget.
+         *     402 without the credit to pay for it (docs/credits.md).
          */
         post: operations["post_review_api_games__game_id__review_post"];
         delete?: never;
@@ -886,6 +931,27 @@ export interface paths {
         put?: never;
         /** Rename Me */
         post: operations["rename_me_api_me_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Credits
+         * @description Your balance and your own credits ledger, newest first (docs/credits.md):
+         *     every grant, purchase and charge against this account.
+         */
+        get: operations["my_credits_api_me_credits_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1841,6 +1907,8 @@ export interface components {
         AdminUser: {
             /** Created */
             created: number;
+            /** Credits Usd */
+            credits_usd: number;
             /** Email */
             email: string;
             /** Last Seen */
@@ -2071,6 +2139,100 @@ export interface components {
             game_id: string;
             /** Seat */
             seat: string;
+        };
+        /**
+         * CreditAccount
+         * @description One account's balance, for the owner's list.
+         */
+        CreditAccount: {
+            /** Balance Usd */
+            balance_usd: number;
+            /** Email */
+            email: string;
+            /** Month Charged Usd */
+            month_charged_usd: number;
+            /** Name */
+            name: string;
+            /** Plan */
+            plan: string;
+            /** User Id */
+            user_id: string;
+        };
+        /**
+         * CreditAccountView
+         * @description One account's balance with its ledger (the owner's `credits show`).
+         */
+        CreditAccountView: {
+            account: components["schemas"]["CreditAccount"];
+            /** Entries */
+            entries: components["schemas"]["CreditEntry"][];
+        };
+        /** CreditAccounts */
+        CreditAccounts: {
+            /** Accounts */
+            accounts: components["schemas"]["CreditAccount"][];
+        };
+        /**
+         * CreditEntry
+         * @description One row of the credits ledger: money in (grant, purchase, refund) or
+         *     out (charge), what it was for, and who posted it.
+         */
+        CreditEntry: {
+            /** By */
+            by: string;
+            /** Delta Usd */
+            delta_usd: number;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "grant" | "purchase" | "charge" | "refund" | "adjust";
+            /** Ref */
+            ref: string | null;
+            /** Ts */
+            ts: number;
+            /** User Id */
+            user_id: string;
+        };
+        /**
+         * CreditGrant
+         * @description Put credit into (or take it out of) one account (docs/credits.md).
+         *     `usd` may be negative — that is the correction, and it says so.
+         */
+        CreditGrant: {
+            /**
+             * Note
+             * @default
+             */
+            note?: string;
+            /**
+             * Reason
+             * @default grant
+             */
+            reason?: string;
+            /**
+             * Usd
+             * @default 0
+             */
+            usd?: number;
+        };
+        /**
+         * Credits
+         * @description A player's balance (docs/credits.md): what is left, what this account's
+         *     running games hold, what it has been charged this month, and what each
+         *     LLM action is expected to cost.
+         */
+        Credits: {
+            /** Balance Usd */
+            balance_usd: number;
+            /** Estimates Usd */
+            estimates_usd: {
+                [key: string]: number;
+            };
+            /** Month Charged Usd */
+            month_charged_usd: number;
+            /** Reserved Usd */
+            reserved_usd: number;
         };
         /** DataManifest */
         DataManifest: {
@@ -2826,6 +2988,7 @@ export interface components {
         /** Me */
         Me: {
             budget: components["schemas"]["Budget"] | null;
+            credits: components["schemas"]["Credits"] | null;
             /** Email */
             email: string;
             /** Has Password */
@@ -2943,6 +3106,15 @@ export interface components {
              * @default
              */
             url?: string;
+        };
+        /**
+         * MyCredits
+         * @description `GET /api/me/credits`: the balance and this account's own ledger.
+         */
+        MyCredits: {
+            credits: components["schemas"]["Credits"];
+            /** Entries */
+            entries: components["schemas"]["CreditEntry"][];
         };
         /**
          * MyReview
@@ -3954,6 +4126,8 @@ export interface components {
             cache_warning?: boolean;
             /** Calls */
             calls?: number;
+            /** Credit Liability Usd */
+            credit_liability_usd?: number;
             /** Daily Budget Usd */
             daily_budget_usd?: number | null;
             /** Month Usd */
@@ -3987,6 +4161,8 @@ export interface components {
             cache_warning: boolean;
             /** Calls */
             calls: number;
+            /** Credit Liability Usd */
+            credit_liability_usd: number;
             /** Daily Budget Usd */
             daily_budget_usd: number | null;
             /** Month Usd */
@@ -4135,6 +4311,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Emails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_credits_api_admin_credits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditAccounts"];
+                };
+            };
+        };
+    };
+    admin_credit_account_api_admin_credits__user_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditAccountView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_grant_credit_api_admin_credits__user_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditGrant"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditAccountView"];
                 };
             };
             /** @description Validation Error */
@@ -5655,6 +5917,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_credits_api_me_credits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyCredits"];
                 };
             };
         };

@@ -28,6 +28,10 @@ export type ResumeState = S["ResumeState"];
 export type Features = S["Features"];
 export type FeatureFlag = S["FeatureFlag"];
 export type Me = S["Me"];
+/** The balance LLM features draw down, and what each one costs (docs/credits.md). */
+export type Credits = S["Credits"];
+export type CreditEntry = S["CreditEntry"];
+export type CreditAccount = S["CreditAccount"];
 /** A playmat choice, and an account's mat preferences (docs/board-ui.md "Playmats"). */
 export type MatChoice = S["MatChoice"];
 export type MatPrefs = S["MatPrefs"];

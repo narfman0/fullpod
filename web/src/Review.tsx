@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getReview, requestReview } from "./api";
+import { getMe, getReview, requestReview } from "./api";
 import { ManaText } from "./ManaText";
 import type { Review } from "./types";
 
@@ -11,6 +11,13 @@ export function ReviewSheet({ gameId, seat, initial, onClose, onJump }: { gameId
   const [review, setReview] = useState<Review | null | undefined>(initial); // undefined = loading
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What this costs, said before it runs (docs/credits.md); the server is the
+  // one source of the number.
+  const [costUsd, setCostUsd] = useState<number | null>(null);
+  useEffect(() => {
+    if (initial) return;
+    getMe().then((m) => setCostUsd(m ? (m.credits?.estimates_usd.review ?? null) : null)).catch(() => {});
+  }, [initial]);
   useEffect(() => {
     if (initial) return;
     setReview(undefined);
@@ -45,8 +52,10 @@ export function ReviewSheet({ gameId, seat, initial, onClose, onJump }: { gameId
           {review === undefined && !error && <p className="muted">Looking for a review…</p>}
           {review === null && !busy && (
             <div className="review-offer">
-              <p>An AI coach reads the whole game from your seat and writes what to do differently next time — a summary, the turns that mattered, and the habits it saw. One call, a few cents, kept with the game.</p>
-              <button className="primary" onClick={() => void ask()}>Review this game</button>
+              <p>An AI coach reads the whole game from your seat and writes what to do differently next time — a summary, the turns that mattered, and the habits it saw. One call, kept with the game.</p>
+              <button className="primary" onClick={() => void ask()}>
+                Review this game{costUsd !== null ? ` · ~$${costUsd.toFixed(2)}` : ""}
+              </button>
             </div>
           )}
           {busy && <p className="muted">Reading the game… this takes about half a minute.</p>}

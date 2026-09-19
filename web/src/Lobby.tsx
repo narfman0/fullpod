@@ -397,9 +397,12 @@ export function Lobby({
                 What's new
               </button>
             )}
-            {llm && me?.budget && (
-              <span className="usage-pill" title="Your share of today's / this month's API spend">
-                you: ${me.budget.today_usd.toFixed(2)}{me.budget.daily_usd !== null ? ` of $${me.budget.daily_usd.toFixed(2)}` : ""} today
+            {llm && me?.credits && (me?.role ?? "owner") !== "owner" && (
+              <span
+                className={`usage-pill ${me.credits.balance_usd <= 0 ? "over" : me.credits.balance_usd < (me.credits.estimates_usd.game ?? 0) ? "warn" : ""}`}
+                title={`Credit you can spend on AI opponents and reviews. Charged this month $${me.credits.month_charged_usd.toFixed(2)}${me.credits.reserved_usd > 0 ? ` · $${me.credits.reserved_usd.toFixed(2)} held by games you have running` : ""}. A game costs about $${(me.credits.estimates_usd.game ?? 0).toFixed(2)}.`}
+              >
+                ${Math.max(me.credits.balance_usd, 0).toFixed(2)} left
               </span>
             )}
             {llm && usage && (me?.role ?? "owner") === "owner" && (

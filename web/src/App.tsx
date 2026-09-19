@@ -251,7 +251,15 @@ export default function App() {
         onView={(source) => setView({ screen: "deckbuilder", source })}
         onNew={() => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: null } })}
       />
-      {wizard && <NewGame features={effective} initial={wizard.initial} onStart={startGame} onClose={() => setWizard(null)} />}
+      {wizard && (
+        <NewGame
+          features={effective}
+          initial={wizard.initial}
+          costUsd={me ? (me.credits?.estimates_usd.game ?? undefined) : undefined}
+          onStart={startGame}
+          onClose={() => setWizard(null)}
+        />
+      )}
       <ReportHost />
     </>
   );
