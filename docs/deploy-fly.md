@@ -319,7 +319,16 @@ Several agents commit to main, and main being green is CI's claim — deciding
 to ship is the owner's. Promotion is therefore an explicit act on a vetted
 SHA — with one step first: draft the changelog entry for what this
 promotion is about to ship (`docs/changelog.md`), review it, and commit it
-to main, so the entry the box serves matches what's actually running:
+to main, so the entry the box serves matches what's actually running.
+
+Gathering that entry's raw material is the **`promote` skill**
+(`.agents/skills/promote`): `git log origin/deploy/dev..origin/main` for
+the user-facing commits, `client.py reports list --state in_progress` for
+the reports this batch fixes (`fixed-on-main`, sha in the range), trimmed
+to the 30-line cap, then `changelog draft`. Like `next`, it directs and
+composes nothing: every call to a box is a CLI subcommand, the entry's
+prose comes from the model inside `draft`, and the push below is the
+owner's — an agent stops at a drafted entry to read.
 
 ```sh
 uv run python -m fullpod_server.changelog draft --fixes fixes.txt --notes notes.txt   # server/, review, then:
