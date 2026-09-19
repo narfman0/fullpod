@@ -337,9 +337,14 @@ what they drop, is `engine-ui-surface.md` (2026-09-18): every query kind,
 option key, view field and `PlayerAction`, with a verdict and the `todo/`
 for each gap worth closing.
 
+CI builds the engine at the pin too: `.github/workflows/browser-checks.yml`
+runs `make engine`, then the Skip browser check and `make smoke` against a
+server it spawns, on every change under `engine/` and nightly
+(`deploy-fly.md` §12). `ci.yml` still builds no engine.
+
 Known gaps, in `todo/seat-harness-coverage.md`: harness coverage for
 piles, amounts, modes and X costs; the one-open-decision gap in the record
-(`todo/record-pending-queries-on-game-end.md`); Playwright checks in CI.
+(`todo/record-pending-queries-on-game-end.md`).
 
 ## Golden games (2026-09-17)
 

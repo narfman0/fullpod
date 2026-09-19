@@ -504,3 +504,61 @@ A failure is the whole point of the run — a red badge and a mail, a month
 before the same failure would have met a promotion. Nothing rolls back and
 nothing is stale afterwards: `latest` on the box is whatever the last
 promotion released, untouched.
+
+## 12. Browser checks on a runner (2026-09-19)
+
+Two checks needed a real engine and a real browser, and CI had neither:
+`server/tests/e2e/skip_in_browser.py` (the host's Skip, two Playwright
+Firefox pages, eight assertions — `multiplayer-pods.md`) and `make smoke`,
+which until now ran only *after* a promotion (§9), so an engine pin bump was
+proven late — on the box, with someone waiting.
+
+`.github/workflows/browser-checks.yml` runs both on a runner, on the engine
+at `engine/mage.pin`. The question it settles is whether a runner can build
+the engine at all, and the numbers say yes, comfortably:
+
+| | |
+|---|---|
+| the fork's own CI, `mvn install -pl Mage.Player.Seat -am` + the harness | 2m20s + 2m22s (`seat.yml` on narfman0/mage, 2026-09-19) |
+| `engine/setup-engine.sh` here — clone at the pin, that build, the classpath, the card DB | 3m59s (`engine-pin.yml`, 2026-09-17) |
+| the whole job, engine and card data and two games | ~10 min |
+
+So it is a workflow, not a by-hand gate. What keeps it from costing anything
+on an ordinary push is the trigger: `engine/**`, `server/tests/e2e/**` and the
+workflow itself, plus 05:43 UTC nightly and `workflow_dispatch` — never every
+push. `ci.yml` stays the minute it is, and deliberately still builds no
+engine.
+
+Three things it does not reimplement:
+
+- **The engine build is `make engine`**, the script a fresh dev box runs, for
+  the reason the promotion has no steps of its own (§11): the build a check
+  proves has to be the build a dev box gets. A runner has no SSH key, so it
+  sets `FULLPOD_ENGINE_REMOTE` to the fork's HTTPS URL and the same script
+  clones the public fork over it (`engine-fork.md` "Building"). Maven's
+  third-party jars are cached keyed on the pin, as `engine-pin.yml` caches
+  them; `org/mage` is what the build produces and stays out.
+- **Card data comes off the data image**, never Scryfall: `docker cp` out of
+  `ghcr.io/narfman0/fullpod-oracle:latest` (126 MB) puts the bulk and the two
+  seeds in place, then `make data` derives the card index and the engine-card
+  list and checks that every implemented card resolves — what the app image
+  does, one derivation per artifact, and no shared runner IP meeting a 429
+  (`derived-data.md`).
+- **The client is `make web`**, the real bundle: the browser check drives the
+  real app, not a fixture page.
+
+Both checks spawn a server with a `FULLPOD_HOME` of their own, so the job
+names every card-data artifact explicitly (`FULLPOD_CARD_DB`,
+`FULLPOD_XMAGE_CARDS`, …) rather than leaving them to the home — the same set
+the image's `ENV` block names, for the same reason. No API key is set:
+every opponent is XMage's own AI, so the run is free. The browser check's
+screenshots and the spawned server's log upload as an artifact on failure and
+success alike; the run summary names the pin and the card-data snapshot.
+
+The limits are worth saying. This is one browser check, not a suite: the
+other two that need no API key (`chat_in_browser.py`,
+`spectate_in_browser.py`) and the two that need one (`resume.py`,
+`resume_survey.py`) are still by-hand. Nothing here touches Fly — a red run
+means "don't promote this pin", and the promotion's own smoke against the box
+(§9) stays where it is, because a game on a runner is not a game on a 1.5 GB
+heap in Virginia.

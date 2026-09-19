@@ -16,7 +16,7 @@ decides whether it is worth it.
 - **The choice**: vitest + jsdom + @testing-library/react is the default for
   a Vite app (vitest reuses `vite.config.ts`); the alternative is to keep
   asserting client behaviour only through the Playwright work
-  (`todo/playwright-in-ci-seat-engine.md`), which tests the real app but
+  (`.github/workflows/browser-checks.yml`), which tests the real app but
   needs a server and an engine.
 - **If vitest**: `npm run test` in `web/`, tests next to the component
   (`web/src/Deckbuilder.test.tsx`), `make check` runs it, CI runs it after

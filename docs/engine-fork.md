@@ -64,8 +64,8 @@ merged one is one fewer commit to rebase (`engine-refresh.md`).
 
 `make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH
 (`git@github.com:narfman0/mage.git`, like the product repo — the clone
-pushes back, and an HTTPS remote stalls on a credential prompt; CI and
-the image read the fork over HTTPS with a token), `--filter=blob:none`
+pushes back, and an HTTPS remote stalls on a credential prompt),
+`--filter=blob:none`
 (200 MB), `mvn install -pl Mage.Player.Seat -am`
 into the engine's own Maven repo (`~/.m2-fullpod-engine`, `FULLPOD_SEAT_M2`)
 so another XMage build on the box with the same `org.mage:*:1.4.61`
@@ -75,3 +75,9 @@ coordinates is never clobbered, the runtime classpath
 starts the JVM itself (`seat_engine.py`); reactor jars on the classpath
 are swapped for `target/classes`, so `Mage.Sets` is served from its
 classes directory, not a 62 MB jar.
+
+A runner has no SSH key and never pushes, so CI sets
+`FULLPOD_ENGINE_REMOTE=https://github.com/narfman0/mage.git` and the same
+script clones the public fork over HTTPS (`browser-checks.yml`,
+`engine-pin.yml`). The image's own clone is the HTTPS line in the
+`Dockerfile`, which has no script at all.
