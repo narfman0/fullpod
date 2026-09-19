@@ -327,12 +327,11 @@ the user-facing commits, `client.py reports list --state in_progress` for
 the reports this batch fixes (`fixed-on-main`, sha in the range), trimmed
 to the 30-line cap, then `changelog draft`. Like `next`, it directs and
 composes nothing: every call to a box is a CLI subcommand, the entry's
-prose comes from the model inside `draft`, and the push below is the
-owner's — an agent stops at a drafted entry to read.
+prose comes from the model inside `draft`, and the commit and push below
+are the owner's — an agent stops at a drafted entry to read.
 
 ```sh
-uv run python -m fullpod_server.changelog draft --fixes fixes.txt --notes notes.txt   # server/, review, then:
-git add CHANGELOG.md && git commit -m "changelog: <date>"
+git add CHANGELOG.md && git commit -m "changelog: <date> promotion (<sha>)"
 git push origin main:deploy/dev       # or: git push origin <sha>:deploy/dev
 ```
 
