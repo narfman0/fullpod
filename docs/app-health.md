@@ -260,6 +260,18 @@ tested in `tests/test_client_reports.py`:
   `--what` is required, so the reporter always reads why.
 - `note <id> "…"` — a free note.
 
+The same CLI answers "what is live on that box" — `status [--json]
+[--wait-quiet SECONDS]`, one line: engine state, games running, build sha,
+engine pin, the card index's snapshot date (flagged over 30 days old, as the
+Health heading flags it) and the public feature flags. `/api/status` is
+public, so `status` is the one verb that signs in with nothing, and `--json`
+answers in a flat shape (`engine_pin`, not `version.engine_pin`) so a caller
+doesn't track where the route keeps a field. Exit codes are the reading a
+script wants: 0 read it, 3 the box did not answer, and with `--wait-quiet`
+0 the box is quiet / 1 games are still running at the deadline. CD is its
+other consumer (`docs/deploy-fly.md` §10); templates and exit codes are
+tested in `tests/test_client_status.py`.
+
 Who runs it and when is the `next` skill (`.agents/skills/next`): the
 owner asks what's next, the skill lists `todo/` and `reports list` on
 each box, and a report becomes a `todo/` file only when the owner picks

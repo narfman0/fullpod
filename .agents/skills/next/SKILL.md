@@ -19,11 +19,17 @@ owner picks it.
 
 ## 2. The queues: new reports on each box
 
-One `reports list` per source, through the CLI (never `curl`):
+One `status` and one `reports list` per source, through the CLI (never
+`curl`):
 
 ```
+cd server && uv run python -m fullpod_server.client --base <base> status
 cd server && uv run python -m fullpod_server.client --base <base> --email "$FULLPOD_OWNER_EMAIL" reports list
 ```
+
+`status` needs no sign-in and prints one line — engine, games running,
+build, engine pin, card-data date, flags — so a box that is down, stale or
+busy is visible before its queue is read.
 
 | source | base | sign-in |
 |---|---|---|
@@ -38,7 +44,8 @@ window, pending decision, provenance, console).
 
 ## 3. Present
 
-One list, backlog first, then each source's reports under its name, then
+One list, backlog first, then each source's `status` line and its reports
+under its name, then
 anything already `in_progress` you found (`reports list --state
 in_progress`) so it isn't picked twice. Nothing else — no ranking, no
 diagnosis; one line each.

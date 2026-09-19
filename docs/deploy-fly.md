@@ -389,7 +389,9 @@ the stamp never invalidates a cached layer above. `GET /api/status`
 returns `version: {sha, dirty, engine_pin}` ("dev" for a checkout), and the
 Admin Health panel's "Now" heading shows them. This is what the feedback queue's
 consumer needs to tell whether its fix is deployed, and what makes a
-promotion checkable from outside: `curl -s https://fullpod-dev.fly.dev/api/status | jq .version`.
+promotion checkable from outside — one reader, no sign-in:
+`python -m fullpod_server.client --base https://fullpod-dev.fly.dev status`
+(`docs/app-health.md` "Working it").
 `version.data` adds each seeded artifact's manifest (`derived-data.md`
 Staleness), so "how old is the card index on the box" is the same call.
 
@@ -416,7 +418,8 @@ the server package and runs `client.py --base https://fullpod-dev.fly.dev
 smoke --turns 3` with `FULLPOD_SMOKE_TOKEN` — a personal access token
 stored as a repo secret; since 2026-09-17 it is the `ci@fullpod.local`
 friend account's, not the owner's, and the run passes `--private`
-(`multiplayer-pods.md` "Visibility") — then prints `/api/status.version`. The smoke
+(`multiplayer-pods.md` "Visibility") — then prints what is on the box
+(`client.py status`, §10). The smoke
 is a CPU game (no LLM seat, free) played to turn 3 over the websocket with
 the token, aborted afterwards; private, it shows in no History but the
 token's account's (`multiplayer-pods.md` "Visibility"). It covers what health can't: the
@@ -444,18 +447,23 @@ The one case that is still a lost game is an **engine pin move**: a resume
 compares the recorded pin against the box's and refuses across pins
 (`engine_changed`), because a replay under changed card behaviour can
 diverge. So `deploy-dev.yml` looks before it leaps — after the pin-is-on-the-fork
-preflight and before `deploy.sh`:
+preflight and before `deploy.sh`. It looks through the CLI, not a curl
+(AGENTS.md: maintenance is CLI tools), which is why the server package is
+installed before the box is asked anything rather than after the deploy:
 
 ```
-GET https://fullpod-dev.fly.dev/api/status → games_running, version.engine_pin
+uv run python -m fullpod_server.client --base https://fullpod-dev.fly.dev status --json
+   → games_running, engine_pin   (public: no sign-in, exit 3 = no answer)
 ```
 
 - Nobody playing, or the pin is unchanged: deploy (a `::notice::` line says
   how many games will be parked and resumed; `::warning::` is only for the
   pin-moves case below).
-- Games running **and** the pin moves: say so, then poll every 30 s for up to
-  15 minutes for the box to go quiet, and deploy the moment it is. Still
-  playing at the deadline: the job fails with what is live on the box. The
+- Games running **and** the pin moves: say so, then `status --wait-quiet 900`
+  — it polls every 30 s for up to 15 minutes for the box to go quiet (a poll
+  that doesn't answer is a blip, not an answer) and exits 0 the moment it is.
+  Still playing at the deadline it exits 1 and the job fails with what is
+  live on the box. The
   answer to "do it anyway" is a `workflow_dispatch` re-run with
   `over_live_games` — a promotion from a branch push never ends someone's
   game silently.
