@@ -2,6 +2,15 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-19 — 3d1f1d58
+
+Tester accounts: the host can keep AI features open for a few people while they are switched off for everyone else.
+
+**Changes**
+- Hosts can now mark accounts as testers from the Admin page (People table, role cell)
+- Testers retain access to LLM opponents, deck generation, and game reviews when AI features switch to owner-only for other players
+- Plan and budget limits still apply to all accounts
+
 ## 2026-09-19 — 3d6ce90f
 
 Multiple quality-of-life improvements to multiplayer attack choices and timing controls, plus a new undo button for untapping mana during payment.
