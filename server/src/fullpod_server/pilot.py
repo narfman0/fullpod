@@ -139,7 +139,17 @@ def render_situation(result: dict, label_of: dict[str, str] | None = None) -> st
         who = "You" if p.get("is_you") else names.get(str(p.get("name")), str(p.get("name")))
         head = f"{who}: {p.get('life')} life, {p.get('hand_size')} cards in hand, {p.get('library_size')} in library"
         if p.get("commanders"):
-            head += f"; commander {', '.join(map(str, p['commanders']))}"
+            # A commander is a card (an old record carries only the name): its
+            # cost, where it is now, and — while it waits in the zone — why it
+            # can't be cast, tax included. Dumping the dict was noise.
+            shown = []
+            for c in p["commanders"]:
+                if not isinstance(c, dict):
+                    shown.append(str(c))
+                    continue
+                where = c.get("zone")
+                shown.append(_card_line(c) + (f" in {where}" if where and where != "command" else ""))
+            head += f"; commander {', '.join(shown)}"
         pool = p.get("mana_pool")
         if isinstance(pool, dict) and pool:
             head += "; floating " + " ".join(f"{v}{k}" for k, v in pool.items())

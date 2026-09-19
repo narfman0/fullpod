@@ -1,5 +1,7 @@
 // A board as board.state carries it (the engine's shape; partial).
-/** A commander for the command zone: the card, where it is, what casting it costs now. */
+/** A commander for the command zone: the card, where it is, what casting it
+ *  costs now — and, from engine ≥ pin/2026-09-19d, `not_playable` (BoardCard)
+ *  while it waits there uncastable, the tax already inside the cost it names. */
 export interface CommanderCard extends BoardCard {
   /** "command" while it sits in the zone; else where the card is (battlefield, graveyard, exile, hand, library, stack). */
   zone?: string;

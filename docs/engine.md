@@ -177,19 +177,34 @@ right, and unexplainable.
 
 `Unlit` derives the reason from the same checks `canActivate` and
 `getPlayable` make, in the order the engine makes them, and hangs it on
-the card as **`not_playable: {reason, ability?}`** — on a hand card, and
-on a battlefield permanent with at least one non-mana activated ability,
-whenever `canPlayObjects` leaves it out. One reason per object, the first
-check that fails:
+the card as **`not_playable: {reason, ability?}`** — on a hand card, on a
+battlefield permanent with at least one non-mana activated ability, and
+on a commander still in the command zone (the card a Commander player
+asks about most, and the one whose answer the tax is about: the ladder's
+`costModification` folds `CommanderCostModification` into the cost the
+reason names, so a second cast reads `needs {2}{W}{U}{B}`) — whenever
+`canPlayObjects` leaves it out. One reason per object, the first check
+that fails:
 
 | check | reason |
 |---|---|
+| a land outside a main phase of your own turn (`isActivePlayer`/`canPlaySorcery`) | `sorcery speed` |
 | a land whose drop is spent (`landsPlayed >= landsPerTurn`) | `land already played this turn` |
 | sorcery speed and this is not a moment for it (`SpellAbility.spellCanBeActivatedNow`; `TimingRule.SORCERY` plus the `ACTIVATE_AS_INSTANT` asThough for an ability) | `sorcery speed` |
 | a `{T}` cost the source can't pay (`TapSourceCost.canPay`) | `tapped` / `summoning sick` |
 | a non-mana cost that can't be paid (`Costs.canPay`, per cost) — the Survival answer | `can't pay: discard a creature card` (the cost's own text, the engine's wording) |
 | the mana (`getManaAvailable` against `canPayMinimumManaCost`, cost reduction and `adjustX` applied — the seat exposes the engine's own affordability check as `SeatPlayer.canAffordMana`) | `needs {1}{G}, you can make {G}` |
 | everything above passes: a condition, a per-turn limit, a target it has none for, an effect that forbids it | `no activations left this turn`, else `an effect or a condition stops it` |
+
+The land rows come first, and in that order, because playing a land is a
+special action: `PlayLandAbility` leaves `ActivatedAbilityImpl`'s default
+`INSTANT` timing and makes the turn check inside its own `canActivate`,
+so the generic sorcery-speed row never fires for one — and the drop only
+resets on your own untap (`Turn.beginTurn`), so a spent drop is still
+spent on every opponent's turn and the moment has to be asked first. The
+same order carries a modal double-faced card's land half, whose wrong
+answer would otherwise outrank the front face's right one under the
+*furthest* rule below.
 
 An object with several ways to be played — a permanent with two
 abilities, a split card's halves — is asked about each and reports the
@@ -207,9 +222,10 @@ golden (four 99-card seats, 401 decisions of which 340 are priority
 windows) the seat replay goes from 3.8–4.0 s to 4.4–4.5 s: about **1.5 ms
 per priority window**. `UnlitReasonTest` is the ladder on the cards
 themselves through the engine — Survival with and without a creature in
-hand, a tapped `{T}` source, a creature cast this turn, a sorcery at
-Begin Combat, and two mana lines. The goldens treat `not_playable` like
-`rules` and `hints`: derived engine wording, not compared.
+hand, a tapped `{T}` source, a creature cast this turn, a sorcery and a
+land at Begin Combat, Marwyn waiting in the command zone, and two mana
+lines. The goldens treat `not_playable` like `rules` and `hints`: derived
+engine wording, not compared.
 
 What the seat does **not** derive: which condition an ability wants
 (`AbilityImpl`'s `condition` has no accessor, so a failed condition is
