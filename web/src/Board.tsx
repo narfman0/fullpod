@@ -243,7 +243,10 @@ function bucketPiles(cards: BoardCard[], marks: CardMarks): RowItem[] {
  *    state changes and the count drops.
  *  - no member carries a mark: the pile doesn't glow, and a tap only
  *    expands it in place into its members (`BoardCardView`s, one each,
- *    full fidelity) — nothing is sent anywhere. */
+ *    full fidelity) — nothing is sent anywhere.
+ *
+ *  In the hand's fan that meaning is the *lifted* slot's; a covered pile's
+ *  tap only lifts it first (`HandDock`). */
 function PileView({
   cards,
   owner,
@@ -254,6 +257,7 @@ function PileView({
   lookups,
   expanded,
   onToggle,
+  lifted,
 }: {
   cards: BoardCard[];
   owner?: string;
@@ -264,6 +268,8 @@ function PileView({
   lookups?: CardLookups;
   expanded: boolean;
   onToggle: () => void;
+  /** Held clear of an overlapping fan (the hand only), as for a single card. */
+  lifted?: boolean;
 }) {
   const rep = cards[0];
   const id = rep.id ?? "";
@@ -275,7 +281,7 @@ function PileView({
   return (
     <button
       type="button"
-      className={["bcard", `bcard-${size}`, "pile", rep.tapped ? "tapped" : "", actionable ? "actionable" : "", manaSource ? "mana-source" : ""].filter(Boolean).join(" ")}
+      className={["bcard", `bcard-${size}`, "pile", rep.tapped ? "tapped" : "", actionable ? "actionable" : "", manaSource ? "mana-source" : "", lifted ? "lifted" : ""].filter(Boolean).join(" ")}
       {...press}
       style={{ touchAction: "pan-x pan-y" }}
       title={`${cards.length} × ${rep.name}${expanded ? " (tap to collapse)" : live ? "" : " (tap to expand)"}`}
@@ -1252,8 +1258,22 @@ export function Table({
   );
 }
 
-/** Your hand: always docked at the bottom, fanned so every card fits
- *  (`docs/board-ui.md` "A big hand fans"). */
+/** What the fan lays out: one card, one counted pile of cards that render
+ *  identically, or the "−" that folds an expanded pile back. Every slot is
+ *  one card wide and takes one of the row's grid columns, so the lift is an
+ *  index into this list and `board.css` never has to know which kind a slot
+ *  is. */
+interface HandSlot {
+  key: string;
+  cards: BoardCard[];
+  /** Set on a "−" slot only: the key of the pile it folds back. */
+  collapse?: string;
+}
+
+/** Your hand: always docked at the bottom, fanned so every card fits, with
+ *  cards that render identically folded into counted piles — the one
+ *  treatment that shrinks the *count* rather than the card, so it composes
+ *  with the fan (`docs/board-ui.md` "A big hand fans"). */
 export function HandDock({
   you,
   images,
@@ -1269,6 +1289,35 @@ export function HandDock({
 }) {
   const hand = you?.hand ?? [];
   const row = useRef<HTMLDivElement>(null);
+  // Which piles are expanded, by their (state-derived) key — a browsing
+  // convenience local to the dock, exactly as `CardRow` keeps it: a pile's key
+  // changes the moment its members stop matching, so nothing outlives that.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const fold = (key: string, on: boolean) =>
+    setExpanded((s) => {
+      const next = new Set(s);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  // Five Forests are one slot with a count. Piling only ever *lowers* the
+  // slot count, so it can only loosen the fan; expanding one puts it back
+  // where an unpiled hand would have been, plus the "−" slot — and past the
+  // 24 px floor that is the row's own fallback, the scroll it always had.
+  const slots: HandSlot[] = [];
+  for (const item of bucketPiles(hand, marks)) {
+    if (item.cards.length > 1 && !expanded.has(item.key)) {
+      slots.push(item);
+      continue;
+    }
+    item.cards.forEach((c, i) => slots.push({ key: c.id ?? `${item.key}-${i}`, cards: [c] }));
+    if (item.cards.length > 1) slots.push({ key: `${item.key}-collapse`, cards: [], collapse: item.key });
+  }
+  /** A slot whose tap answers the decision — the same gate a single card uses. */
+  const isLive = (c: BoardCard | undefined) => {
+    const id = c?.id ?? "";
+    return !!c && (marks.actionable.has(id) || marks.mana.has(id));
+  };
   // The card held clear of an overlapping fan by a touch scrub or the arrow
   // keys (a mouse has :hover for this, in CSS). A position in the fan, not a
   // card id: it drops the moment the hand changes under it.
@@ -1344,29 +1393,39 @@ export function HandDock({
   // the root, below the window). Space, Esc and 1–9 still belong to the
   // decision.
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!hand.length) return;
+    if (!slots.length) return;
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (!tabbedTo.current) return; // a click focused the row: the arrows are still the seat peek's
       const step = e.key === "ArrowRight" ? 1 : -1;
       const i = liftedNow.current;
-      lift(i === null ? (step > 0 ? 0 : hand.length - 1) : Math.min(hand.length - 1, Math.max(0, i + step)));
+      lift(i === null ? (step > 0 ? 0 : slots.length - 1) : Math.min(slots.length - 1, Math.max(0, i + step)));
     } else if (e.key === "Enter" && liftedNow.current !== null) {
-      const card = hand[liftedNow.current];
-      const id = card?.id ?? "";
-      if (marks.actionable.has(id) || marks.mana.has(id)) handlers.onTap(card);
+      // Enter is the lifted slot's own meaning, the same one its tap carries.
+      const slot = slots[liftedNow.current];
+      if (!slot) return;
+      if (slot.collapse) fold(slot.collapse, false);
+      else if (isLive(slot.cards[0])) handlers.onTap(slot.cards[0]);
+      else if (slot.cards.length > 1) fold(slot.key, true);
     } else return;
     e.preventDefault();
     e.stopPropagation();
   };
 
-  // A covered card can be read (hold / right-click) but not answered with:
-  // only the lifted one's tap reaches the decision.
+  // Exactly one tap meaning at a time, in both hand states. The fan's rule is
+  // the outer one: on an overlapped fan the first tap only *lifts*, whatever
+  // the slot is, so a covered slot can be read (hold / right-click) but never
+  // answered with. The lifted slot's tap — and every tap in a fitting hand —
+  // then carries the slot's own single meaning: act for a card or a live pile,
+  // expand for an idle one, collapse for a "−". Never lift *or* expand.
   const handHandlers: Handlers = {
     onTap: (c) => {
       if (tapActs.current) handlers.onTap(c);
     },
     onHold: handlers.onHold,
     peek: handlers.peek,
+  };
+  const tapFold = (key: string, on: boolean) => {
+    if (tapActs.current) fold(key, on);
   };
 
   return (
@@ -1387,7 +1446,6 @@ export function HandDock({
           tabIndex={0}
           role="group"
           aria-label={`Your hand, ${hand.length} cards`}
-          style={{ "--n": hand.length, "--gaps": Math.max(1, hand.length - 1) } as CSSProperties}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endScrub}
@@ -1396,19 +1454,45 @@ export function HandDock({
           onFocus={() => (tabbedTo.current = !pointerHere.current)}
           onKeyDown={onKeyDown}
         >
-          {hand.map((c, i) => (
-            <BoardCardView
-              key={c.id ?? `${c.name}-${i}`}
-              card={c}
-              owner={you?.name}
-              images={images}
-              size="small"
-              marks={marks}
-              handlers={handHandlers}
-              lookups={lookups}
-              lifted={i === lifted}
-            />
-          ))}
+          {slots.map((slot, i) =>
+            slot.collapse ? (
+              <button
+                key={slot.key}
+                type="button"
+                className={`pile-collapse${i === lifted ? " lifted" : ""}`}
+                onClick={() => tapFold(slot.collapse!, false)}
+                title="Collapse back into a pile"
+              >
+                −
+              </button>
+            ) : slot.cards.length > 1 ? (
+              <PileView
+                key={slot.key}
+                cards={slot.cards}
+                owner={you?.name}
+                images={images}
+                size="small"
+                marks={marks}
+                handlers={handHandlers}
+                lookups={lookups}
+                expanded={false}
+                onToggle={() => tapFold(slot.key, true)}
+                lifted={i === lifted}
+              />
+            ) : (
+              <BoardCardView
+                key={slot.key}
+                card={slot.cards[0]}
+                owner={you?.name}
+                images={images}
+                size="small"
+                marks={marks}
+                handlers={handHandlers}
+                lookups={lookups}
+                lifted={i === lifted}
+              />
+            ),
+          )}
         </div>
       ) : (
         <div className="zone-empty">—</div>

@@ -347,29 +347,31 @@
 .hand-label:hover:not(:disabled) { color: var(--ink); }
 .hand-label:disabled { cursor: default; }
 
-/* A big hand fans (docs/board-ui.md "A big hand fans"): one calc, no JS
-   layout pass. A flex item's percentage margin resolves against the flex
-   container's content box, so the whole formula is the neighbour's left
-   margin — the full 8 px while n cards fit, then negative, each card sliding
-   under the next but never past a 24 px sliver (the name's first word and the
-   mana cost stay readable on the covered edge). n and n−1 come in as --n /
-   --gaps from the render; nothing else is measured. Past the sliver the row
-   overflows and scrolls again, which is what it always did. (`100cqi` on a
-   container round the row was the first try: Firefox resolves it against the
-   viewport for a declaration that lays the container's own contents out, and
-   the fan was ~20 px too wide at every width.) */
+/* A big hand fans (docs/board-ui.md "A big hand fans"): the grid distributes,
+   nothing counts. Every slot — a card, a counted pile, the "−" that folds one
+   back — sits in one auto column of `minmax(sliver, cw + 8px)`, so the tracks
+   take the full card plus its gap while they fit and then shrink together,
+   evenly, to a 24 px sliver (the name's first word and the mana cost stay
+   readable on the covered edge); the slot keeps its own card width and spills
+   over its track, under the next one. Past the sliver the row overflows and
+   scrolls again, which is what it always did. The trailing padding is the
+   room the last slot needs to spill into. */
 .hand-row {
   --hand-cw: calc(68px * var(--card-scale, 1));
   --hand-ch: calc(95px * var(--card-scale, 1));
   --hand-sliver: 24px;
-  display: flex; gap: 0; overflow-x: auto; overflow-y: visible; padding: 8px 2px 4px; scrollbar-width: thin;
+  display: grid; grid-auto-flow: column;
+  grid-auto-columns: minmax(var(--hand-sliver), calc(var(--hand-cw) + 8px));
+  overflow-x: auto; overflow-y: visible; scrollbar-width: thin;
+  padding: 8px calc(var(--hand-cw) - var(--hand-sliver)) 4px 2px;
 }
-/* `gap` can't go negative, so the fan is the neighbour's left margin. */
-.hand-row .bcard + .bcard {
-  margin-left: clamp(calc(var(--hand-sliver) - var(--hand-cw)), calc((100% - var(--n, 1) * var(--hand-cw)) / var(--gaps, 1)), 8px);
-}
+.hand-row > * { grid-row: 1; justify-self: start; }
 .hand-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
-.hand-row .bcard { flex: none; --cw: var(--hand-cw); --ch: var(--hand-ch); }
+.hand-row .bcard { --cw: var(--hand-cw); --ch: var(--hand-ch); }
+/* The "−" that folds an expanded pile back takes a whole slot rather than the
+   chip a battlefield row can afford: the fan's columns are all one size, and
+   a narrow chip in one of them would sit adrift in the middle of its track. */
+.hand-row .pile-collapse { box-sizing: border-box; width: var(--hand-cw); height: var(--hand-ch); padding: 0; border-radius: 8px; align-self: center; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; }
 /* A card the decision speaks about sits above an inert neighbour, so its
    ring isn't clipped away by a card that has nothing to say. Two adjacent
    actionable cards share this z-index and DOM order still wins, so the left
@@ -377,9 +379,13 @@
    per-card z-indexes to fix the fourth aren't worth the render. */
 .hand-row .bcard.actionable, .hand-row .bcard.mana-source, .hand-row .bcard.highlight, .hand-row .bcard.attacking { z-index: 1; }
 .hand-row .bcard.selected { translate: 0 -4px; z-index: 2; }
-/* The one card read whole: hovered, scrubbed to on a touchscreen, or walked
+/* The one slot read whole: hovered, scrubbed to on a touchscreen, or walked
    to with the arrows. Its neighbours don't move. */
-.hand-row .bcard:hover, .hand-row .bcard.lifted { translate: 0 -4px; z-index: 3; }
+.hand-row > :hover, .hand-row > .lifted { translate: 0 -4px; z-index: 3; }
+/* A pile's count sits bottom-left, which in a fan is the sliver that stays
+   uncovered — so "×7" reads without lifting anything. It shrinks to fit that
+   sliver rather than the battlefield's whole card. */
+.hand-row .pile-n { font-size: 0.95rem; padding: 0 4px; border-width: 1px; left: 1px; bottom: 1px; }
 @media (max-width: 760px), (max-height: 520px) {
   .table { padding: 10px; gap: 10px; }
   .ring { gap: 8px; }
@@ -445,7 +451,7 @@
   .action-buttons button { flex: 0 0 auto; }
   .hand-dock { padding: 2px 10px calc(4px + env(safe-area-inset-bottom)); }
   .hand-dock .zone-label { display: none; }
-  .hand-row { padding: 6px 2px 2px; }
+  .hand-row { padding: 6px calc(var(--hand-cw) - var(--hand-sliver)) 2px 2px; }
 }
 .game header .undo:disabled { opacity: 0.4; cursor: default; }
 /* Card size on the board: every .bcard carries its face (--cw × --ch), the
