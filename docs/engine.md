@@ -24,6 +24,7 @@ connection are handled concurrently, so one seat's blocking
 | `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text` |
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
 | `rollback {game_id, seat, turns}` | undo (`game.rollbackTurns`) |
+| `take_back {game_id, seat}` | XMage's UNDO for the seat: untap the mana it tapped at this priority window (`game.undo`; the window is rendered again over the restored state); a priority window carries `can_take_back` while the engine's bookmark stands (`pin/2026-09-18t`, `game-runtime.md` "Undo") |
 | `concede`, `set {offer_mana_sources, auto_pay, full_control}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop") |
 | `SeatHost --scan-only` | builds the card DB in `./db` and exits (image builds) |
 

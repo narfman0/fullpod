@@ -193,6 +193,20 @@ note on the AI tab. The owner flips plans on the Admin page
   (report `009462e808`). Client: "↶ Undo" in the game header (tap = start
   of this turn; long-press = previous turn), enabled while the game waits
   on you. XMage only honours it while you hold priority.
+  **Take back** (2026-09-18, `pin/2026-09-18t`) is the smaller undo,
+  XMage's own `UNDO`: mana tapped at a priority window — a misclicked
+  land, mana floated for a spell then thought better of — is untapped
+  and gone, by "↶ Take back" on the action bar (websocket `take_back`,
+  the same marker mechanism; the engine renders the same window again
+  over the restored state and the log says "You takes back the mana
+  they tapped"). It is offered while the engine's bookmark stands
+  (`can_take_back` on the request): until you pass, play a land, or
+  complete a cast or activation. Those reset it — in this XMage a spell
+  on the stack is never undone, only backed out of mid-payment (the mana
+  prompt's Cancel), and the engine-UI survey's "same in effect" row was
+  corrected to say so. Neither undo is in the record: a resume replays
+  the decisions as answered, so a game paused after a rollback or a
+  take-back may diverge on resume (a known limit, both).
 
 ## Lifecycle
 

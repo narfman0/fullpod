@@ -13,6 +13,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fullpod_server.bridge_protocol import PASS_UNTIL_KINDS
 from fullpod_server.deps import identity_or_none, ws_services
 from fullpod_server.routes.games import may_see, my_seat, redact
+from fullpod_server.seat_loop import TAKE_BACK
 
 router = APIRouter()
 
@@ -87,6 +88,15 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                         json.dumps(
                             {"type": "error", "message": "Undo needs a pending decision (wait for your priority)"}
                         )
+                    )
+            elif kind == "take_back":
+                # Untap the mana tapped at this window (docs/game-runtime.md
+                # "Undo"): the marker the driver turns into the engine's take_back.
+                pending = game.router.pending_for(seat) if seat else []
+                ok = bool(pending) and game.router.answer(pending[0], TAKE_BACK, seat=seat)
+                if not ok:
+                    await ws.send_text(
+                        json.dumps({"type": "error", "message": "Take back needs a pending priority window"})
                     )
             elif kind == "pass_until":
                 # Pass until a chosen window (docs/board-ui.md "Hold Pass"): like

@@ -202,7 +202,7 @@ def decision_meta(result: dict) -> dict:
     """Extra request fields the client uses to drive on-board interaction."""
     kind = decision_kind(result)
     meta: dict = {"kind": kind, "multi": kind in ("attackers", "blockers")}
-    for key in ("context", "required", "can_cancel", "combat_phase", "note", "done_text"):
+    for key in ("context", "required", "can_cancel", "combat_phase", "note", "done_text", "can_take_back"):
         if result.get(key) is not None:
             meta[key] = result[key]
     if result.get("chosen"):

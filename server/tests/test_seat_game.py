@@ -208,6 +208,43 @@ async def test_pass_until_my_turn_passes_their_stops_as_logged_passes_then_asks_
     assert "You" not in game.pass_until_by_seat
 
 
+async def test_take_back_calls_the_engine_and_asks_the_window_again(tmp_path):
+    """The take-back marker (the action bar's "Take back") is the engine's
+    take_back; the same window comes back re-rendered and is asked again."""
+    ok = {"ok": True, "success": True}
+    tapped = {**_priority("Precombat Main", "You-1", 1), "can_take_back": True}
+    untapped = _priority("Precombat Main", "You-1", 1)
+    over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
+    client = FakeClient([tapped, {"success": True}, untapped, ok, over])
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+
+    async def play():
+        for marker in ("__take_back__", "no"):
+            for _ in range(200):
+                pending = game.router.pending_for("You")
+                if pending:
+                    game.router.answer(pending[0], marker, seat="You")
+                    break
+                await asyncio.sleep(0.01)
+
+    result, _ = await asyncio.gather(human_loop(game, h), play())
+    assert result["game_over"]
+    assert [c for c, _ in client.calls] == [
+        "next_decision",
+        "take_back",
+        "next_decision",
+        "choose_action",
+        "next_decision",
+    ]
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    requested = [e for e in events if e["type"] == "decision.requested"]
+    assert requested[0]["data"]["can_take_back"] is True and "can_take_back" not in requested[1]["data"]
+    taken = [e["data"]["label"] for e in events if e["type"] == "decision.taken"]
+    assert taken == ["Take back the mana tapped", "Pass / decline"]
+
+
 async def test_pass_until_ends_at_a_real_decision(tmp_path):
     """A question that isn't plain priority mid-hold (here: blocks, the
     opponent attacked) is asked, not passed, and the hold is gone afterwards."""

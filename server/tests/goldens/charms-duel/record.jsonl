@@ -3,14 +3,14 @@
 {"seq":2,"type":"turn_change","turn":1,"active_player":null}
 {"seq":3,"type":"phase_change","turn":1,"phase":null,"step":null,"active_player":null}
 {"seq":4,"type":"game_action","message":"P2's library is shuffled"}
-{"seq":5,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p60","name":"Unknown"},{"id":"p61","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p61"}}
+{"seq":5,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p61","name":"Unknown"},{"id":"p60","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p61"}}
 {"seq":6,"type":"game_action","message":"P1 chooses that P2 take the first turn"}
 {"seq":7,"type":"decision","query_type":"ASK","player":"P2","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":8,"type":"decision","query_type":"ASK","player":"P1","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":9,"type":"game_action","message":"P2 skips Draw step"}
 {"seq":10,"type":"phase_change","turn":1,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":11,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p38","name":"Mountain"}}
-{"seq":12,"type":"game_action","message":"P2 puts Mountain [7e8] from hand onto the Battlefield"}
+{"seq":12,"type":"game_action","message":"P2 puts Mountain [180] from hand onto the Battlefield"}
 {"seq":13,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":14,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":15,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -21,16 +21,16 @@
 {"seq":20,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":21,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":22,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p2","name":"Mountain"}}
-{"seq":23,"type":"game_action","message":"P1 puts Mountain [e13] from hand onto the Battlefield"}
+{"seq":23,"type":"game_action","message":"P1 puts Mountain [ef0] from hand onto the Battlefield"}
 {"seq":24,"type":"turn_change","turn":2,"active_player":"P1"}
 {"seq":25,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":26,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p24","name":"Blaze"}}
-{"seq":27,"type":"decision","query_type":"AMOUNT","player":"P1","message":"Announce the value for {X} (source: Blaze [58b])","choices":{"min":0,"max":2147483647},"response":{"type":"integer","value":0}}
-{"seq":28,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select any target","choices":{"targets":[{"id":"p60","name":"Unknown"},{"id":"p61","name":"Unknown"}],"required":false},"response":{"type":"uuid","id":"p61"}}
-{"seq":29,"type":"game_action","message":"P1 announces a value of 0 for {X} (source: Blaze [58b])"}
-{"seq":30,"type":"game_action","message":"P1 casts Blaze [58b] targeting P2 from hand"}
+{"seq":27,"type":"decision","query_type":"AMOUNT","player":"P1","message":"Announce the value for {X} (source: Blaze [b0d])","choices":{"min":0,"max":2147483647},"response":{"type":"integer","value":0}}
+{"seq":28,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select any target","choices":{"targets":[{"id":"p61","name":"Unknown"},{"id":"p60","name":"Unknown"}],"required":false},"response":{"type":"uuid","id":"p61"}}
+{"seq":29,"type":"game_action","message":"P1 announces a value of 0 for {X} (source: Blaze [b0d])"}
+{"seq":30,"type":"game_action","message":"P1 casts Blaze [b0d] targeting P2 from hand"}
 {"seq":31,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":32,"type":"game_action","message":"P1 puts Blaze [58b] from stack into their graveyard"}
+{"seq":32,"type":"game_action","message":"P1 puts Blaze [b0d] from stack into their graveyard"}
 {"seq":33,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":34,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":35,"type":"game_action","message":"P1 skip attack"}
@@ -40,7 +40,7 @@
 {"seq":39,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":40,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":41,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p40","name":"Mountain"}}
-{"seq":42,"type":"game_action","message":"P2 puts Mountain [c73] from hand onto the Battlefield"}
+{"seq":42,"type":"game_action","message":"P2 puts Mountain [fa0] from hand onto the Battlefield"}
 {"seq":43,"type":"turn_change","turn":3,"active_player":"P2"}
 {"seq":44,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":45,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -52,17 +52,17 @@
 {"seq":51,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":52,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":53,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p6","name":"Mountain"}}
-{"seq":54,"type":"game_action","message":"P1 puts Mountain [8b0] from hand onto the Battlefield"}
+{"seq":54,"type":"game_action","message":"P1 puts Mountain [916] from hand onto the Battlefield"}
 {"seq":55,"type":"turn_change","turn":4,"active_player":"P1"}
 {"seq":56,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":57,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p27","name":"Blaze"}}
-{"seq":58,"type":"decision","query_type":"AMOUNT","player":"P1","message":"Announce the value for {X} (source: Blaze [344])","choices":{"min":0,"max":2147483647},"response":{"type":"integer","value":1}}
-{"seq":59,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select any target","choices":{"targets":[{"id":"p60","name":"Unknown"},{"id":"p61","name":"Unknown"}],"required":false},"response":{"type":"uuid","id":"p61"}}
-{"seq":60,"type":"game_action","message":"P1 announces a value of 1 for {X} (source: Blaze [344])"}
-{"seq":61,"type":"game_action","message":"P1 casts Blaze [344] targeting P2 from hand"}
+{"seq":58,"type":"decision","query_type":"AMOUNT","player":"P1","message":"Announce the value for {X} (source: Blaze [299])","choices":{"min":0,"max":2147483647},"response":{"type":"integer","value":1}}
+{"seq":59,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select any target","choices":{"targets":[{"id":"p61","name":"Unknown"},{"id":"p60","name":"Unknown"}],"required":false},"response":{"type":"uuid","id":"p61"}}
+{"seq":60,"type":"game_action","message":"P1 announces a value of 1 for {X} (source: Blaze [299])"}
+{"seq":61,"type":"game_action","message":"P1 casts Blaze [299] targeting P2 from hand"}
 {"seq":62,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":63,"type":"game_action","message":"P2 loses 1 life from Blaze [344]"}
-{"seq":64,"type":"game_action","message":"P1 puts Blaze [344] from stack into their graveyard"}
+{"seq":63,"type":"game_action","message":"P2 loses 1 life from Blaze [299]"}
+{"seq":64,"type":"game_action","message":"P1 puts Blaze [299] from stack into their graveyard"}
 {"seq":65,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":66,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":67,"type":"game_action","message":"P1 skip attack"}
@@ -72,7 +72,7 @@
 {"seq":71,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":72,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":73,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p30","name":"Mountain"}}
-{"seq":74,"type":"game_action","message":"P2 puts Mountain [6c2] from hand onto the Battlefield"}
+{"seq":74,"type":"game_action","message":"P2 puts Mountain [785] from hand onto the Battlefield"}
 {"seq":75,"type":"turn_change","turn":5,"active_player":"P2"}
 {"seq":76,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":77,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -84,17 +84,17 @@
 {"seq":83,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":84,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":85,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p9","name":"Mountain"}}
-{"seq":86,"type":"game_action","message":"P1 puts Mountain [c29] from hand onto the Battlefield"}
+{"seq":86,"type":"game_action","message":"P1 puts Mountain [cfe] from hand onto the Battlefield"}
 {"seq":87,"type":"turn_change","turn":6,"active_player":"P1"}
 {"seq":88,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":89,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p28","name":"Blaze"}}
-{"seq":90,"type":"decision","query_type":"AMOUNT","player":"P1","message":"Announce the value for {X} (source: Blaze [5ad])","choices":{"min":0,"max":2147483647},"response":{"type":"integer","value":2}}
-{"seq":91,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select any target","choices":{"targets":[{"id":"p60","name":"Unknown"},{"id":"p61","name":"Unknown"}],"required":false},"response":{"type":"uuid","id":"p61"}}
-{"seq":92,"type":"game_action","message":"P1 announces a value of 2 for {X} (source: Blaze [5ad])"}
-{"seq":93,"type":"game_action","message":"P1 casts Blaze [5ad] targeting P2 from hand"}
+{"seq":90,"type":"decision","query_type":"AMOUNT","player":"P1","message":"Announce the value for {X} (source: Blaze [975])","choices":{"min":0,"max":2147483647},"response":{"type":"integer","value":2}}
+{"seq":91,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select any target","choices":{"targets":[{"id":"p61","name":"Unknown"},{"id":"p60","name":"Unknown"}],"required":false},"response":{"type":"uuid","id":"p61"}}
+{"seq":92,"type":"game_action","message":"P1 announces a value of 2 for {X} (source: Blaze [975])"}
+{"seq":93,"type":"game_action","message":"P1 casts Blaze [975] targeting P2 from hand"}
 {"seq":94,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":95,"type":"game_action","message":"P2 loses 2 life from Blaze [5ad]"}
-{"seq":96,"type":"game_action","message":"P1 puts Blaze [5ad] from stack into their graveyard"}
+{"seq":95,"type":"game_action","message":"P2 loses 2 life from Blaze [975]"}
+{"seq":96,"type":"game_action","message":"P1 puts Blaze [975] from stack into their graveyard"}
 {"seq":97,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":98,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":99,"type":"game_action","message":"P1 skip attack"}
@@ -104,7 +104,7 @@
 {"seq":103,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":104,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":105,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p45","name":"Mountain"}}
-{"seq":106,"type":"game_action","message":"P2 puts Mountain [5ab] from hand onto the Battlefield"}
+{"seq":106,"type":"game_action","message":"P2 puts Mountain [f8b] from hand onto the Battlefield"}
 {"seq":107,"type":"turn_change","turn":7,"active_player":"P2"}
 {"seq":108,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":109,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -116,16 +116,16 @@
 {"seq":115,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":116,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":117,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p12","name":"Plains"}}
-{"seq":118,"type":"game_action","message":"P1 puts Plains [adb] from hand onto the Battlefield"}
+{"seq":118,"type":"game_action","message":"P1 puts Plains [a86] from hand onto the Battlefield"}
 {"seq":119,"type":"turn_change","turn":8,"active_player":"P1"}
 {"seq":120,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":121,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p19","name":"Boros Charm"}}
-{"seq":122,"type":"decision","query_type":"CHOOSE_MODE","player":"P1","message":"Choose mode (selected 0 of 1, min 1) Boros Charm [a9c]","choices":{"modes":[{"description":"1. Boros Charm deals 4 damage to target player or planeswalker."},{"description":"2. Permanents you control gain indestructible until end of turn."},{"description":"Cancel"}]},"response":{"type":"uuid","id":"p66","mode_index":0,"name":"1. Boros Charm deals 4 damage to target player or planeswalker."}}
-{"seq":123,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a player or planeswalker","choices":{"targets":[{"id":"p60","name":"Unknown"},{"id":"p61","name":"Unknown"}],"required":false},"response":{"type":"uuid","id":"p61"}}
-{"seq":124,"type":"game_action","message":"P1 casts Boros Charm [a9c] (mode 1) targeting P2 from hand"}
+{"seq":122,"type":"decision","query_type":"CHOOSE_MODE","player":"P1","message":"Choose mode (selected 0 of 1, min 1) Boros Charm [41b]","choices":{"modes":[{"description":"1. Boros Charm deals 4 damage to target player or planeswalker."},{"description":"2. Permanents you control gain indestructible until end of turn."},{"description":"Cancel"}]},"response":{"type":"uuid","id":"p66","mode_index":0,"name":"1. Boros Charm deals 4 damage to target player or planeswalker."}}
+{"seq":123,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a player or planeswalker","choices":{"targets":[{"id":"p61","name":"Unknown"},{"id":"p60","name":"Unknown"}],"required":false},"response":{"type":"uuid","id":"p61"}}
+{"seq":124,"type":"game_action","message":"P1 casts Boros Charm [41b] (mode 1) targeting P2 from hand"}
 {"seq":125,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":126,"type":"game_action","message":"P2 loses 4 life from Boros Charm [a9c]"}
-{"seq":127,"type":"game_action","message":"P1 puts Boros Charm [a9c] from stack into their graveyard"}
+{"seq":126,"type":"game_action","message":"P2 loses 4 life from Boros Charm [41b]"}
+{"seq":127,"type":"game_action","message":"P1 puts Boros Charm [41b] from stack into their graveyard"}
 {"seq":128,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":129,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":130,"type":"game_action","message":"P1 skip attack"}
