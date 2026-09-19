@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, tables } from "./api";
 import { AccountSheet } from "./Account";
+import type { DeckSource } from "./Deckbuilder";
 import { COLORS, Pips } from "./DeckList";
 import { People, seatOf } from "./People";
 import { ReviewSheet } from "./Review";
@@ -26,11 +27,10 @@ async function copyShareLink(gameId: string) {
   }
 }
 
-type Tab = "play" | "decks" | "ai" | "history" | "people" | "spectate";
+type Tab = "play" | "decks" | "history" | "people" | "spectate";
 const TABS: { id: Tab; label: string }[] = [
   { id: "play", label: "Play" },
   { id: "decks", label: "Decks" },
-  { id: "ai", label: "AI opponents" },
   { id: "history", label: "History" },
   { id: "people", label: "People" },
   { id: "spectate", label: "Spectate" },
@@ -38,20 +38,26 @@ const TABS: { id: Tab; label: string }[] = [
 const TAB_KEY = "fullpod.lobbyTab";
 
 function isTab(v: string | null | undefined): v is Tab {
-  return v === "play" || v === "decks" || v === "ai" || v === "history" || v === "people" || v === "spectate";
+  return v === "play" || v === "decks" || v === "history" || v === "people" || v === "spectate";
+}
+
+/** A tab name from a hash or the saved one. "AI opponents" became a section of
+ *  Decks (2026-09-19), so an old `#ai` link and a stale saved `ai` land there. */
+function asTab(v: string | null | undefined): Tab | null {
+  if (v === "ai") return "decks";
+  return isTab(v) ? v : null;
 }
 
 /** The URL hash wins (back button / reload / shared link), then the last tab used. */
 function initialTab(): Tab {
-  const fromHash = window.location.hash.replace(/^#/, "");
-  if (isTab(fromHash)) return fromHash;
+  const fromHash = asTab(window.location.hash.replace(/^#/, ""));
+  if (fromHash) return fromHash;
   try {
-    const saved = localStorage.getItem(TAB_KEY);
-    if (isTab(saved)) return saved;
+    return asTab(localStorage.getItem(TAB_KEY)) ?? "play";
   } catch {
     /* private mode */
+    return "play";
   }
-  return "play";
 }
 
 function when(ts: number | null): string {
@@ -78,6 +84,7 @@ export function Lobby({
   setPlayerName,
   onNewGame,
   onEdit,
+  onView,
   onNew,
 }: {
   features?: Features;
@@ -97,6 +104,8 @@ export function Lobby({
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
   onEdit: (deckId: string) => void;
+  /** Open a deck that isn't yours in the builder's read-only view (precon, generated deck). */
+  onView: (source: DeckSource) => void;
   onNew: () => void;
 }) {
   const [tab, setTabState] = useState<Tab>(initialTab);
@@ -160,8 +169,8 @@ export function Lobby({
     // Keep the hash in sync on first paint (a saved tab has no hash yet) and follow the back button.
     if (window.location.hash !== `#${tab}`) window.history.replaceState(null, "", `#${tab}`);
     const onPop = () => {
-      const h = window.location.hash.replace(/^#/, "");
-      if (!isTab(h)) return;
+      const h = asTab(window.location.hash.replace(/^#/, ""));
+      if (!h) return;
       setTabState(h);
       try {
         localStorage.setItem(TAB_KEY, h);
@@ -258,13 +267,6 @@ export function Lobby({
     onEdit(d.deck_id);
   };
 
-  // A precon copied into your decks, so it can be adapted (docs/decks.md).
-  const clonePrecon = async (preconId: string, name: string) => {
-    const d = await saveDeck({ precon_id: preconId, name: `${name} (copy)` });
-    await refresh();
-    onEdit(d.deck_id);
-  };
-
   const generate = async () => {
     setGenerating(true);
     setGenError(null);
@@ -292,7 +294,6 @@ export function Lobby({
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={`tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
             {t.label}
             {t.id === "decks" && decks.length > 0 && <span className="tab-count">{decks.length}</span>}
-            {t.id === "ai" && aiDecks.length + precons.length > 0 && <span className="tab-count">{aiDecks.length + precons.length}</span>}
           </button>
         ))}
       </nav>
@@ -434,6 +435,7 @@ export function Lobby({
               <button className="primary" disabled={!paste.trim()} onClick={importPaste}>Import</button>
             </div>
           )}
+          <h2 className="decks-title">Your decks</h2>
           <div className="deck-grid">
             {decks.map((d) => (
               <div key={d.deck_id} className="deck-card">
@@ -453,13 +455,9 @@ export function Lobby({
             ))}
             {decks.length === 0 && <p className="muted">No decks yet — create or paste one to get started.</p>}
           </div>
-        </section>
-      )}
 
-      {tab === "ai" && (
-        <section className="tab-panel" role="tabpanel">
           <h2 className="decks-title">Generated decks</h2>
-          <p className="muted opp-current">{llm ? "Drafted by Opus at a chosen bracket, kept forever. Tap one to play against it." : "Drafted earlier by bracket; XMage's AI pilots them. Tap one to play against it."}</p>
+          <p className="muted opp-current">{llm ? "Drafted by Opus at a chosen bracket, kept forever. Tap one to read it, clone it or play it." : "Drafted earlier by bracket; XMage's AI pilots them. Tap one to read it, clone it or play it."}</p>
           {llmLocked && <p className="muted plan-note">🔒 LLM opponents and deck generation are part of the paid plan — ask the host to upgrade your account.</p>}
           {llm && (
           <div className="gen-box">
@@ -490,7 +488,7 @@ export function Lobby({
                   <div className="zone-label">Bracket {b} · {BRACKETS[b]} · {ds.length}</div>
                   {ds.map((d) => (
                     <div key={d.deck_id} className="ai-deck">
-                      <div className="ai-deck-main" onClick={() => onNewGame({ opponents: [{ kind: "ai_deck", deck_id: d.deck_id, name: d.name }] })} title="New game against this deck">
+                      <div className="ai-deck-main" onClick={() => onView({ kind: "ai_deck", deck_id: d.deck_id })} title="Open this deck">
                         <div className="ai-deck-name">
                           {d.name} <Pips colors={d.colors} />
                         </div>
@@ -515,22 +513,11 @@ export function Lobby({
                 .filter((p) => !preconFilter || `${p.name} ${p.commanders.join(" ")} ${p.set} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
                 .map((p) => (
                   <div key={p.precon_id} className="precon">
-                    <div className="ai-deck-main" title={p.strategy}>
+                    <div className="ai-deck-main" title={p.strategy} onClick={() => onView({ kind: "precon", precon_id: p.precon_id })}>
                       <div className="ai-deck-name">
                         {p.name} <Pips colors={p.colors} />
                       </div>
                       <div className="ai-deck-meta">★ {p.commanders.join(" & ")} · {p.set} {p.released.slice(0, 4)}</div>
-                    </div>
-                    <div className="precon-actions">
-                      <button title="Copy this precon into your decks and edit it" onClick={() => void clonePrecon(p.precon_id, p.name)}>
-                        Clone
-                      </button>
-                      <button title="New game against this precon" onClick={() => onNewGame({ opponents: [{ kind: "precon", precon_id: p.precon_id, name: p.name }] })}>
-                        vs it
-                      </button>
-                      <button className="primary" title="New game piloting this precon" onClick={() => onNewGame({ seat: { kind: "precon", precon_id: p.precon_id, name: p.name } })}>
-                        Play it
-                      </button>
                     </div>
                   </div>
                 ))}

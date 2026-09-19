@@ -9,6 +9,10 @@
 .bracket-pill { color: var(--accent-ink); cursor: help; }
 .colors { display: flex; gap: 4px; margin-right: auto; }
 .db-body { flex: 1; display: grid; grid-template-columns: 420px 1fr; overflow: hidden; }
+/* Read-only view (a precon or a generated deck): no search panel, so the
+   card list is the whole body; the deck's own line sits next to the count. */
+.deckbuilder.db-view .db-body { grid-template-columns: 1fr; }
+.db-note { font-size: 0.85rem; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .db-search { border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 12px; gap: 10px; overflow: hidden; }
 .search-results { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .result { display: flex; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
@@ -50,6 +54,8 @@
   .db-search { border-right: none; }
   .deckbuilder.tab-search .db-list { display: none; }
   .deckbuilder.tab-deck .db-search { display: none; }
+  .deckbuilder.db-view .db-header { grid-template-areas: "back name name name" "note note note note" "count pips save play"; }
+  .db-note { grid-area: note; max-width: none; white-space: normal; }
   .result { align-items: center; }
   .result-buttons button { min-height: 36px; }
 }
