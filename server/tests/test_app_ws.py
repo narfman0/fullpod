@@ -212,6 +212,44 @@ def test_undo_message_answers_pending_with_marker(tmp_path, monkeypatch):
         client.delete(f"/api/games/{game_id}")
 
 
+def test_stop_holding_drops_the_hold_and_says_so(tmp_path, monkeypatch):
+    """The Stop control (docs/board-ui.md "Hold Pass"): `{"until": null}`
+    drops the seat's hold, answering nothing, and the stream says so
+    (`hold_ended`, which is how the client's "Passing — holding…" ends).
+    With no hold armed it is refused."""
+    from fullpod_server.bridge_protocol import PassUntil
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        game = app.state.registry.get(game_id)
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            _recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "pass_until", "until": None}))
+            for _ in range(50):
+                msg = json.loads(ws.receive_text())
+                if msg["type"] == "error":
+                    assert "no hold" in msg["message"]
+                    break
+            else:
+                raise AssertionError("no error for a stop with nothing armed")
+            # Armed (the demo driver has no holds of its own): now it stops.
+            game.driver.pass_until_by_seat = {"You": PassUntil("holding for your turn", "my_turn")}
+            ws.send_text(json.dumps({"type": "pass_until", "until": None}))
+            for _ in range(50):
+                msg = json.loads(ws.receive_text())
+                if msg["type"] == "event" and msg["event"]["data"].get("hold_ended"):
+                    assert msg["event"]["data"]["text"] == "Stopped holding"
+                    assert msg["event"]["seat"] == "You"
+                    break
+            else:
+                raise AssertionError("no hold_ended message")
+            assert game.driver.pass_until_by_seat == {}
+        client.delete(f"/api/games/{game_id}")
+
+
 def test_abandoned_table_is_aborted(tmp_path, monkeypatch):
     """Every human seat gone past the abandon window at a table: the game
     (not resumable — the demo is unseeded) is ended so pilots stop spending."""

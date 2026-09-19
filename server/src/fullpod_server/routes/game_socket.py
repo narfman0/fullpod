@@ -102,6 +102,15 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                 # Pass until a chosen window (docs/board-ui.md "Hold Pass"): like
                 # undo, it answers our pending decision with a marker the driver
                 # turns into the pass and the hold that follows it.
+                if msg.get("until") is None:
+                    # "Stop holding": drop the hold, answering nothing — the
+                    # question the seat is on (blocks, mid-hold) is still theirs.
+                    ok = seat is not None and await game.stop_pass_until(seat)
+                    if not ok:
+                        await ws.send_text(
+                            json.dumps({"type": "error", "message": "Nothing to stop: no hold is armed"})
+                        )
+                    continue
                 until = str(msg.get("until") or "")
                 pending = game.router.pending_for(seat) if seat else []
                 ok = (

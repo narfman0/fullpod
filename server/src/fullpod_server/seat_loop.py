@@ -208,8 +208,10 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             continue
         # A "Pass until…" hold: pass the windows the fixed stops would have
         # asked at, each an explicit logged pass (this is what the player
-        # asked for, unlike the silent skip above), until the chosen window
-        # or anything that isn't plain priority with an unchanged stack.
+        # asked for, unlike the silent skip above), until the chosen window.
+        # A question that isn't plain priority is asked and the hold survives
+        # it (2026-09-19); only the player's own "Stop holding" and the
+        # chosen window end it.
         if hold is not None:
             if hold.covers(result):
                 await game.stream.append(
@@ -218,13 +220,22 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 await game.answer(h, {"choice": "no"})
                 result = await game.next_decision(h)
                 continue
-            game.pass_until_by_seat.pop(h.seat, None)
+            if hold.kind == "stack_resolves":
+                # The one hold whose premise a question ends: it was armed
+                # against a stack, and a response or new trigger on it is a
+                # different question (the unchanged-stack rule).
+                game.pass_until_by_seat.pop(h.seat, None)
+                hold = None
+            # Anything else keeps holding through the question (XMage's own
+            # F9, which stays armed through blocks and targets): it is asked
+            # as usual — never eaten — and the request says the hold is still
+            # on behind it, so the player can stop before answering.
         defenders = defender_names(result)
         choice = await game.router.ask(
             h.seat,
             summarize_decision(result),
             options_for(result),
-            meta=decision_meta(result),
+            meta=decision_meta(result, holding=hold.label if hold is not None else None),
             labeler=lambda c, defenders=defenders: (
                 "Undo (to the start of this turn)"
                 if c == "__undo__:0"
