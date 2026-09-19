@@ -1115,10 +1115,11 @@ def test_a_remembered_answer_carries_its_keys_and_maps_to_the_engines_remember()
     # The engine's own labels when it gave them (Tireless Provisioner).
     two_way = {**ask, "yes_text": "Food", "no_text": "Treasure"}
     assert remembered_label("always:yes", two_way) == "Food (remembered)"
-    # Nothing asked it (a mulligan): the question itself is the only key.
+    # Nothing asked it (a mulligan): the question itself is the only key, and
+    # a memory keyed by that alone is no gesture — the panel offers none.
     mulligan = {"action_type": "GAME_ASK", "response_type": "boolean", "auto_answer_text": "Mulligan down to 6 cards?"}
     assert answer_key(mulligan) == "Mulligan down to 6 cards?"
-    assert "original_id" not in decision_meta(mulligan)
+    assert "original_id" not in decision_meta(mulligan) and "auto_answer_text" not in decision_meta(mulligan)
     # A question the engine sent nothing to remember it by offers nothing.
     assert answer_key({"action_type": "GAME_ASK", "response_type": "boolean"}) is None
     assert "auto_answer_text" not in decision_meta({"action_type": "GAME_ASK", "response_type": "boolean"})

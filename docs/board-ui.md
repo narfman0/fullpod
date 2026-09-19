@@ -1286,12 +1286,15 @@ as the engine's own non-question (`pin/2026-09-19e`; `docs/engine.md`
 "Remembered answers").
 
 **The gesture** is the one Pass already has. On a Yes/No panel whose
-question carries something to remember it by (`auto_answer_text` on the
-decision, the question with the asking card's name as `{this}`), a hold
-— or right-click, or a phone long-press — opens a menu in the buttons'
-place: **Always yes for Soul's Attendant** (the asking ability, when the
-decision carries `original_id`) and **Always yes for this question**
-(whatever asks it). A tap still answers, the labels are the engine's
+question carries both of the engine's keys (`original_id`, the ability
+that asked, and `auto_answer_text`, the question with the asking card's
+name as `{this}`), a hold — or right-click, or a phone long-press —
+opens a menu in the buttons' place: **Always yes for this Soul's
+Attendant** (that copy: the engine keys the memory by the asking
+ability, so a second Attendant is still asked once of its own) and
+**Always yes for this question** (whatever asks it). The mulligan is the
+one ask nothing sources, so its only key would be its own text — it gets
+no menu. A tap still answers, the labels are the engine's
 own where it gave them (Food / Treasure), and the menu closes with the
 question. The answer goes as `always:yes` / `always:no:text`, which
 `action_args_for` turns into `{"choice": "yes", "remember": "ability"}`.

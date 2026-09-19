@@ -282,14 +282,12 @@ def decision_meta(result: dict, *, holding: str | None = None) -> dict:
         # A several-targets prompt on its second round and after: the picks so
         # far, which the board marks selected (docs/board-ui.md "Several targets").
         meta["chosen"] = [str(x) for x in result["chosen"]]
-    if kind == "confirm" and result.get("auto_answer_text"):
-        # What this answer could be remembered by (docs/board-ui.md
-        # "Remembered answers"): the question with the source's name as
-        # {this}, and the asking ability when something asked it. The client
-        # offers "always" only where both the gesture and a key exist.
+    if kind == "confirm" and can_remember(result):
+        # What this answer is remembered by (docs/board-ui.md "Remembered
+        # answers"): the asking ability, and the question with the source's
+        # name as {this}. Both go, because the panel offers both scopes.
         meta["auto_answer_text"] = str(result["auto_answer_text"])
-        if result.get("original_id"):
-            meta["original_id"] = str(result["original_id"])
+        meta["original_id"] = str(result["original_id"])
     source = result.get("source")
     if isinstance(source, dict) and source.get("name"):
         # Which card is asking (docs/board-ui.md "Prompts name their source").
@@ -789,6 +787,16 @@ def options_for(result: dict) -> list[DecisionOption]:
             pass_label = str(result["done_text"])
         options.append(DecisionOption("no", pass_label))
     return options
+
+
+def can_remember(result: dict) -> bool:
+    """Whether a Yes/No question is worth handing to the engine's memory: it
+    wants the question's text *and* the ability that asked. The one ask
+    nothing sources is the mulligan, whose only key would be its own text —
+    a "remember this" on a question asked a handful of times a game, and
+    answered differently each time, is a gesture with nothing behind it
+    (docs/board-ui.md "Remembered answers")."""
+    return bool(result.get("auto_answer_text") and result.get("original_id"))
 
 
 def answer_key(result: dict) -> str | None:

@@ -60,7 +60,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fullpod_server.bridge_protocol import parse_context
+from fullpod_server.bridge_protocol import can_remember, parse_context
 from fullpod_server.paths import data_path, repo_root
 from fullpod_server.seat_engine import (
     HEAP_SEAT,
@@ -351,12 +351,7 @@ def scripted_answer(result: dict, prefer: tuple[str, ...] = (), remember: bool =
         (c for c in choices if c.get("name") in prefer and c.get("action") != "mana" and c.get("index") is not None),
         None,
     )
-    if (
-        remember
-        and action == "GAME_ASK"
-        and result.get("auto_answer_text")
-        and "mulligan" not in str(result.get("message") or "").lower()
-    ):
+    if remember and action == "GAME_ASK" and can_remember(result):
         return {"choice": "yes", "remember": "ability"}
     if action == "GAME_TARGET":
         # A pick-several question ("selected 1 of 5"): one card is enough,

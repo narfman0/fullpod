@@ -193,15 +193,15 @@ function ConfirmButton({ o, onAnswer, onAlways }: { o: DecisionOption; onAnswer:
   );
 }
 
-/** What a held Yes/No can be remembered for: the card that asked (the engine's
- *  own ability key, absent on a question nothing asked — a mulligan) or the
- *  question itself, whatever asks it. */
+/** What a held Yes/No can be remembered for: the copy that asked — the engine
+ *  keys that memory by the asking ability, so a second Soul's Attendant is
+ *  asked once of its own — or the question itself, whatever asks it. */
 function AlwaysMenu({ label, forAbility, source, onPick, onCancel }: { label: string; forAbility: boolean; source?: string; onPick: (scope: "" | ":text") => void; onCancel: () => void }) {
   return (
     <div className="pass-until" role="menu">
       {forAbility && (
         <button role="menuitem" onClick={() => onPick("")}>
-          Always {label} for {source ?? "this ability"}
+          Always {label} for this {source ?? "ability"}
         </button>
       )}
       <button role="menuitem" onClick={() => onPick(":text")}>
