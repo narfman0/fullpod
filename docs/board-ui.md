@@ -124,16 +124,37 @@ slides under the next, never past a **24 px sliver** — enough to read
 the mana cost and the first word of the name on the covered edge. Every
 card is on screen; nothing scrolls.
 
-It is one CSS declaration, no JS layout pass: a flex item's percentage
-margin resolves against the flex container's content box, so the whole
-formula is the neighbour's `margin-left`
-(`clamp(24px − cw, (100% − n·cw) / (n − 1), 8px)`; `gap` can't go
-negative). `n` and `n − 1` come in as `--n` / `--gaps` from the render,
-and the hand's face size is `--hand-cw` on the row (it was on the card),
-so one number decides both the card and the fan. A container query round
-the row was the first attempt and is not usable: Firefox resolves
-`100cqi` against the viewport for a declaration that lays the container's
-own contents out, which made the fan ~20 px too wide at every width.
+It is CSS, no JS layout pass, and nothing counts the cards: the row is a
+grid and its columns do the distributing. `grid-auto-flow: column` with
+`grid-auto-columns: minmax(24px, calc(cw + 8px))` gives every slot one
+column; while they fit, each track is the whole card plus its 8 px gap
+and nothing changes, and past that the tracks shrink together, evenly,
+to the 24 px floor — each slot keeps its own card width and spills over
+its track, under the next one. The last slot's spill is the row's
+trailing `padding-right` (`cw − 24px`), the one thing reserved in
+advance; its price is that the fan starts about one card sooner than the
+space alone would need (at 1280 eight cards now sit 6 px apart instead
+of 8). The hand's face size is `--hand-cw` on the row (it was on the
+card), so one number decides the card, the track and the reservation.
+
+The first build did that arithmetic itself —
+`margin-left: clamp(24px − cw, (100% − n·cw) / (n − 1), 8px)` on each
+card, with `n` from the render as `--n` — and it is not usable, because
+**Firefox does not re-resolve a percentage margin on a flex item that
+survives a render**: cards already in the row kept the spacing of the
+*old* count while freshly rendered ones took the new one, so the fan
+froze partway. It was never only a piles problem — drawing a card
+changes `n` too, and the shipped fan was quietly laying a hand of 11 out
+with the spacing for 12 — but expanding a pile changes `n` by six at
+once, which is what made it visible. Writing `--n` on each card instead
+of the row, putting the whole `clamp` in the card's own inline style,
+`contain: inline-size`, and `100cqi` in place of `100%` all left it
+stale; only tearing the row's frames down (`display: none` and back)
+fixed it. The grid needs no count, so there is nothing to go stale.
+(A container query round the row was the first attempt of all: Firefox
+resolves `100cqi` against the viewport for a declaration that lays the
+container's own contents out, which made the fan ~20 px too wide at
+every width.)
 
 **The lifted card.** Hover, keyboard focus, `selected`, or a touch scrub
 raises one card 4 px and gives it `z-index` so it reads whole; the
@@ -163,6 +184,47 @@ meaning is decided per *hand state*, never per card:
   overflows and scrolls again, the old behaviour as the fallback rather
   than the default.
 
+**Identical cards pile in hand too** (2026-09-19). Five Forests are one
+slot with a `×5`: `bucketPiles` and `PileView`, the same components and
+the same rendered-state rule as "Battlefield stacking" below, so a pile
+in hand is never a lie about what is under it either. It is the one
+treatment that shrinks the *count* rather than the card, so it composes
+with the fan — a twelve-card hand with seven Forests is six slots, and
+six slots don't overlap where twelve did.
+
+Three tap meanings could have collided (lift, act, expand). They don't,
+because the fan's rule is the outer one and the pile's the inner one, so
+a tap still means exactly one thing, decided per hand state:
+
+| tapping a… | hand fits | hand overlapped |
+| --- | --- | --- |
+| card, or live pile | acts | lifts it; a tap on the lifted one acts |
+| idle pile | expands in place | lifts it; a tap on the lifted one expands |
+| "−" | collapses | lifts it; a tap on the lifted one collapses |
+
+A hold reads the card behind any of them, lifted or not, as before.
+
+**Expand in place**, inside a fan already at its floor, means the row
+grows by the pile's members plus one "−" slot and the grid
+re-distributes: the fan tightens, and at the 24 px floor it scrolls —
+exactly what a hand of that many loose cards does. Piling only ever
+*lowers* the slot count, so expanding can at worst put the row back
+where an unpiled hand would have been, plus the "−". That "−" takes a
+whole slot rather than the small chip a battlefield row uses: every
+column is one card wide, and a chip would sit adrift in the middle of
+its own. Expansion is local `useState` in `HandDock`, keyed as
+`CardRow` keys it — a pile's key changes the moment its members stop
+matching, so there is nothing worth persisting past that.
+
+The lift is an index into **slots**, not cards, so `←` / `→` walk a pile
+as one thing and `Enter` is the lifted slot's own meaning (act, expand
+or collapse — whatever its tap would have done). The count pip sits
+bottom-left, which is the corner a fan leaves uncovered, so `×7` reads
+without lifting anything; it is a size smaller in the dock than on the
+battlefield so it fits the sliver. **Motion**: a pile carries no
+`data-id`, so a card leaving one for the stack falls back to the dock's
+`zone:hand:<player>` anchor — the battlefield's answer to the same gap.
+
 Known limit: the scrub has only been driven with synthetic pointer events.
 The cards keep `touch-action: pan-x pan-y`, so a real browser is free to
 claim a sideways drag as a pan and send `pointercancel` — there is nothing
@@ -186,8 +248,12 @@ seat peek at the first click of the game — silently, since
 pointer was down when focus arrived and only a tabbed-to row takes the
 arrows; a mouse lifts the card it hovers anyway. Motion needs nothing:
 `captureRects` measures the rendered box, so a card flying hand → stack
-already starts from its overlapped position. Checked headless at 1280 with 7 / 12 / 20 cards, 844 × 390 and
-568 × 320 with 5 / 12 / 22 / 28, and `--hand-scale` at 0.5 and 2.
+already starts from its overlapped position. Checked headless at 1280
+with 7 / 8 / 12 / 13 / 20 cards, 844 × 390 and 568 × 320 with 5 / 12 /
+22 / 28, and `--hand-scale` at 0.5 and 3; and with twelve cards of which
+seven are Forests — piled, expanded, live and idle — at 1280, 844 × 390
+and 568 × 320, checking that a tap on a covered card sends nothing and a
+tap on a live pile in a hand that fits sends one card.
 
 **The label opens the hand** as a sheet: "Your hand · 12 ⤢" is a button
 that opens `ZoneViewer` on the hand, like the graveyard and exile piles
@@ -416,7 +482,9 @@ there's nothing worth persisting past that.
 
 Scope: `Battlefield`'s two call sites (your own board, the focused
 single-seat view) via `CardRow`'s `group` prop — opponents get it for free
-since they share the same component. The ring tile's mini battlefield
+since they share the same component. The hand does it too, building its
+own slots from the same `bucketPiles` because the dock is not a
+`CardRow` ("A big hand fans" above). The ring tile's mini battlefield
 keeps its own "+N" cut-row decluttering rather than piling (a separate,
 unbatched render path); folding piles in there is open.
 **Known gap**: a permanent joining a pile has no motion of its own (no
