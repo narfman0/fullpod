@@ -8,6 +8,7 @@ from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.seat_engine import SeatClient
 from fullpod_server.seat_loop import human_loop
+from fullpod_server.seats import AISeat
 from fullpod_server.xmage_game import HumanSeat, XMageGame
 
 
@@ -243,6 +244,47 @@ async def test_take_back_calls_the_engine_and_asks_the_window_again(tmp_path):
     assert requested[0]["data"]["can_take_back"] is True and "can_take_back" not in requested[1]["data"]
     taken = [e["data"]["label"] for e in events if e["type"] == "decision.taken"]
     assert taken == ["Take back the mana tapped", "Pass / decline"]
+
+
+async def test_pass_until_prev_end_step_ends_on_an_empty_end_step_and_asks_my_main(tmp_path):
+    """The previous seat's end step arrives with nothing castable: the driver
+    passes it silently, and the hold must end there — not stay armed and pass
+    the player's own main phase (which it did until 2026-09-19, when End Turn
+    windows first reached the seat)."""
+    ok = {"ok": True, "success": True}
+    their_main = _priority("Declare Attackers", "AI1-1", 1)  # a stop on their turn; the menu: hold until AI1's end step
+    their_eot_empty = {
+        **_priority("End Turn", "AI1-1", 2),
+        "response_type": "boolean",
+        "choices": [],
+    }  # nothing castable: passed silently
+    my_main = _priority("Precombat Main", "You-1", 3)  # my turn: asked, the hold gone
+    over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
+    client = FakeClient([their_main, ok, their_eot_empty, ok, my_main, ok, over])
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+    game.ai_seats = [AISeat(seat="AI-1", user="AI1-1", deck={}, dck=tmp_path / "a.dck", label="A")]
+
+    async def play():
+        for marker in ("__pass_until__:prev_end_step", "no"):
+            for _ in range(200):
+                pending = game.router.pending_for("You")
+                if pending:
+                    game.router.answer(pending[0], marker, seat="You")
+                    break
+                await asyncio.sleep(0.01)
+
+    result, _ = await asyncio.gather(human_loop(game, h), play())
+    assert result["game_over"]
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    assert [e["data"]["context"] for e in events if e["type"] == "decision.requested"] == [
+        their_main["context"],
+        my_main["context"],
+    ]
+    taken = [e["data"]["label"] for e in events if e["type"] == "decision.taken"]
+    assert taken == ["Pass — holding for the previous seat's end step", "Pass / decline"]
+    assert "You" not in game.pass_until_by_seat
 
 
 async def test_pass_until_ends_at_a_real_decision(tmp_path):

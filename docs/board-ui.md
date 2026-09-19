@@ -482,7 +482,12 @@ there. Smart stops (`should_auto_pass`, `game-runtime.md`) are a fixed
 per-seat default and can't know the plan for held mana; full control is
 the opposite lever and is untouched by this. A hold passes the
 conditional stops too (beginning of combat, the window after your
-blocks): they are plain priority, which is what a hold is for.
+blocks): they are plain priority, which is what a hold is for. A hold
+ends the moment its window arrives, before the silent pass of an empty
+window can eat it — and a hold aimed at the previous seat's end step is
+over once your own turn comes, since that end step may have gone by
+with nothing castable (2026-09-19: the first day End Turn windows
+reached the seat, the hold walked through the player's own main phase).
 
 **The control.** On a priority window Pass is a *split button*, `[ Pass ][ ▾ ]`
 (`.split`): a tap on the `▾` half opens the menu — the standard "this
