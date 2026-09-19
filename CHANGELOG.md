@@ -2,6 +2,21 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-19 — 87f36144
+
+A major update to the deck hub, game UI, and AI features. Pick from precons and curated AI decks, get AI suggestions to strengthen your deck, sync with Moxfield, and enjoy many quality-of-life improvements during play.
+
+**Changes**
+- Unified Decks tab: browse all your decks, precons, and AI opponents' decks in one place—open any read-only, then Clone or Play
+- Strengthen your deck with AI suggestions that propose specific card swaps with reasoning, applied one at a time in the deckbuilder
+- Link a deck to its Moxfield page and Sync it from the lobby to see which cards came in and went out
+- LLM features now use a credit balance shown in the lobby; each action displays its cost before running
+- Chat with other players at the table (on by default); the host can disable it in table rules, and spectators can read but not write
+- Hold Shift + a digit to peek at another player's board
+- Better hand management: large hands fan to fit the dock, cards under your pointer lift clear, and identical cards stack as one pile
+- Cards you can't play now explain why: sorcery speed, tapped, unpayable cost, or missing mana
+- Four new precons added: Family Matters, Death Toll, Miracle Worker, and Dance of the Elements
+
 ## 2026-09-19 — 3d1f1d58
 
 Tester accounts: the host can keep AI features open for a few people while they are switched off for everyone else.
