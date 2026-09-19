@@ -213,18 +213,48 @@ export async function resumeGame(gameId: string): Promise<{ game_id: string; rep
   return post(`/api/games/${q(gameId)}/resume`);
 }
 
-/** Is this game still running on the server? "gone" = the server doesn't
- *  have it (404) or it's over on disk; "unknown" = couldn't tell (the box may
- *  be booting behind the proxy — keep retrying). */
-export async function gameLiveness(gameId: string): Promise<"running" | "gone" | "unknown"> {
+/** What became of a game whose socket the server won't hold — what the board
+ *  asks after a promotion (docs/game-runtime.md "A promotion parks live
+ *  games"). "resumable" = parked and ours to pick up; "gone" = it really
+ *  ended, with the reason; "unknown" = we couldn't tell (the box may be
+ *  booting behind the proxy — keep asking). */
+export type GameStanding = { kind: "running" | "resumable" | "unknown" } | { kind: "gone"; why: string };
+
+export async function gameStanding(gameId: string): Promise<GameStanding> {
+  let r: Response;
   try {
-    const r = await fetch(`/api/games/${q(gameId)}`);
-    if (r.status === 404) return "gone";
-    if (!r.ok) return "unknown";
-    const info = (await r.json()) as { status?: string };
-    return info.status === "running" ? "running" : "gone";
+    r = await fetch(`/api/games/${q(gameId)}`);
   } catch {
-    return "unknown";
+    return { kind: "unknown" };
+  }
+  if (r.status === 404) return { kind: "gone", why: "The server no longer has this game — it's in History." };
+  if (!r.ok) return { kind: "unknown" };
+  let info: GameInfo;
+  try {
+    info = (await r.json()) as GameInfo;
+  } catch {
+    return { kind: "unknown" };
+  }
+  if (info.status === "running") return { kind: "running" };
+  if (info.status === "paused") return info.resume.resumable ? { kind: "resumable" } : { kind: "gone", why: info.resume.why };
+  return { kind: "gone", why: info.result ? `Game over: ${info.result}` : "This game is over." };
+}
+
+/** Pick a parked game up from the board itself. Anything but a clean start is
+ *  "ask again" — a 409 (another seat resumed it first, which is the rejoin
+ *  path, or it can never be resumed), a 500 while the engine is still
+ *  booting: `gameStanding` is what decides, so this never reads a message to
+ *  know what happened. */
+export async function resumeFromBoard(gameId: string): Promise<boolean> {
+  try {
+    const r = await fetch(`/api/games/${q(gameId)}/resume`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    return r.ok;
+  } catch {
+    return false;
   }
 }
 
@@ -353,6 +383,9 @@ export function useGameSocket(gameId: string | null) {
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   // Which seat this browser plays (null = spectator); the server says on connect.
   const [mySeat, setMySeat] = useState<string | null | undefined>(undefined);
+  // The same, readable from the socket's own callbacks: a watcher never posts
+  // a resume (only the people playing can pick a parked game up).
+  const seatRef = useRef<string | null | undefined>(undefined);
   const [humanSeats, setHumanSeats] = useState<string[]>(["You"]);
   // Seconds before an unanswered seat is "taking a while" (FULLPOD_IDLE_SEAT_S; the hello carries it).
   const [idleSeatS, setIdleSeatS] = useState<number>(300);
@@ -368,6 +401,10 @@ export function useGameSocket(gameId: string | null) {
   const [arrivedSeq, setArrivedSeq] = useState<number | null>(null);
   const finishedRef = useRef(false);
   const [gone, setGone] = useState<string | null>(null);
+  // Why the board is waiting rather than playing, while it picks a parked game
+  // back up (docs/game-runtime.md "A promotion parks live games"). Null once
+  // the socket is open again; the replay's own progress takes it from there.
+  const [recovering, setRecovering] = useState<string | null>(null);
   // What the last thing we sent came back as, if it was refused: the socket's
   // own `{"type": "error"}` and our "not connected" both land here, and the
   // decision panel shows it. Cleared by the next answer that goes out.
@@ -382,10 +419,53 @@ export function useGameSocket(gameId: string | null) {
     let heartbeat: ReturnType<typeof setInterval> | null = null;
     let lastPong = 0;
     let closeStreak = 0; // consecutive closes without an open in between
+    const recoveringRef = { current: false }; // a recovery is in flight: nothing else connects
 
     const stopHeartbeat = () => {
       if (heartbeat) clearInterval(heartbeat);
       heartbeat = null;
+    };
+    /** The board's own recovery, after the socket closed and the server turns
+     *  out not to have the game: a promotion parked it on its way down
+     *  (docs/game-runtime.md "A promotion parks live games"), so post the
+     *  resume ourselves and follow the replay. Resolves true when it is worth
+     *  connecting again (it is running, or we just started it), false when the
+     *  game really is gone — `gone` then carries the reason. It keeps asking
+     *  through the engine's boot (a minute or two on the box) rather than
+     *  giving up, and says what it is waiting for meanwhile. */
+    const recover = async (): Promise<boolean> => {
+      for (;;) {
+        const standing = await gameStanding(gameId);
+        if (disposed) return false;
+        if (standing.kind === "running") return true; // another seat resumed it first: rejoin
+        if (standing.kind === "gone") {
+          setGone(standing.why);
+          setConnection("gone");
+          setRecovering(null);
+          return false;
+        }
+        if (standing.kind === "resumable") {
+          if (seatRef.current === null) {
+            // A watcher: the seats resume the game, and until one does there
+            // is nothing here to wait for.
+            setGone("This game is paused — it comes back when one of its players resumes it.");
+            setConnection("gone");
+            setRecovering(null);
+            return false;
+          }
+          setRecovering("Server update in progress — picking the game up where it left off…");
+          if (await resumeFromBoard(gameId)) {
+            if (disposed) return false;
+            setRecovering("Catching up on the game so far…");
+            return true;
+          }
+          setRecovering("Server update in progress — waiting for the engine to come up…");
+        } else {
+          setRecovering("Server update in progress — waiting for the server to come back…");
+        }
+        await new Promise((r) => setTimeout(r, 3000));
+        if (disposed) return false;
+      }
     };
     const connect = () => {
       retry = null;
@@ -399,6 +479,7 @@ export function useGameSocket(gameId: string | null) {
         closeStreak = 0;
         lastPong = Date.now();
         setConnection("open");
+        setRecovering(null);
         // Mobile radios drop sockets silently: ping every 15 s and treat two
         // missed pongs as dead so we reconnect instead of looking "open".
         stopHeartbeat();
@@ -419,6 +500,7 @@ export function useGameSocket(gameId: string | null) {
         }
         if (msg.type === "seat") {
           setMySeat(msg.seat);
+          seatRef.current = msg.seat;
           setHumanSeats(msg.human_seats);
           if (typeof msg.idle_seat_s === "number" && msg.idle_seat_s > 0) setIdleSeatS(msg.idle_seat_s);
           // Only the first connect: a reconnect's hello stands past what was
@@ -448,11 +530,8 @@ export function useGameSocket(gameId: string | null) {
       socket.onclose = (ev) => {
         stopHeartbeat();
         if (disposed) return;
-        // 4004: the server doesn't have this game any more (it restarted, or the
-        // game was cleaned up). Retrying can't help — say so instead of "closed".
-        const lost = "The server restarted while you were away, so this game can't continue — it's in History.";
-        if (ev.code === 4004 || ev.code === 4403 || ev.code === 4401) {
-          setGone(ev.code === 4004 ? lost : ev.code === 4401 ? "You were signed out — sign in again from the lobby." : "You're not seated at this game.");
+        if (ev.code === 4403 || ev.code === 4401) {
+          setGone(ev.code === 4401 ? "You were signed out — sign in again from the lobby." : "You're not seated at this game.");
           setConnection("gone");
           return;
         }
@@ -462,21 +541,26 @@ export function useGameSocket(gameId: string | null) {
           return;
         }
         setConnection("reconnecting");
-        // Second drop in a row: ask the REST side whether the game still
-        // exists before retrying more. A proxy or a cold-starting box can turn
-        // a refusal into a bare 1006, and a bare 1006 must not mean "retry
-        // forever" when the game is gone.
+        // 4004: the server hasn't got this game. That is what a promotion
+        // looks like from in here — the box parked it on the way down and the
+        // new one has not been asked for it yet — so `recover` picks it up
+        // rather than the board giving up on it. A second drop in a row means
+        // the same question: a proxy or a cold-starting box turns a refusal
+        // into a bare 1006, and a bare 1006 must not mean "retry forever"
+        // when the game is really gone.
         const failures = ++closeStreak;
+        const ask = ev.code === 4004 || failures >= 2;
         retry = setTimeout(async () => {
-          if (failures >= 2) {
-            const alive = await gameLiveness(gameId);
-            if (disposed) return;
-            if (alive === "gone") {
-              setGone(lost);
-              setConnection("gone");
-              return;
-            }
+          retry = null;
+          if (ask) {
+            // A recovery can run for minutes; nothing else may open a socket
+            // (the tab coming back to the foreground) while it does.
+            recoveringRef.current = true;
+            const go = await recover();
+            recoveringRef.current = false;
+            if (!go) return;
           }
+          if (disposed) return;
           connect();
         }, backoff);
         backoff = Math.min(backoff * 2, 15000);
@@ -484,7 +568,7 @@ export function useGameSocket(gameId: string | null) {
     };
     // Coming back to the tab: reconnect right away instead of waiting out the backoff.
     const onVisible = () => {
-      if (document.visibilityState !== "visible" || disposed || finishedRef.current) return;
+      if (document.visibilityState !== "visible" || disposed || finishedRef.current || recoveringRef.current) return;
       if (socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({ type: "ping" }));
         return;
@@ -569,7 +653,7 @@ export function useGameSocket(gameId: string | null) {
     s.send(JSON.stringify({ type: "chat", text }));
   }, []);
 
-  return { events, connection, gone, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS };
+  return { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS };
 }
 
 // ---- tables (pods) ----

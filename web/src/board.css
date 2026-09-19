@@ -150,6 +150,10 @@
    put; overscroll-behavior keeps the list from bouncing the page. */
 .decision-options { display: flex; flex-wrap: wrap; gap: 8px; max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin: -2px; }
 .finished { color: var(--accent-ink); display: flex; gap: 10px; align-items: center; }
+/* The board picking a parked game back up after a promotion
+   (docs/game-runtime.md "A promotion parks live games"): one quiet line
+   saying what it is waiting for, where the game is. */
+.picking-up { text-align: center; font-size: 0.85rem; padding: 6px; }
 
 .rail { grid-area: log; border-left: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
 .log { flex: 1 1 60%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
