@@ -395,7 +395,11 @@ aborts, so a game survives a deploy at the cost of a minute.
   has this game — Back to lobby" board, with the reason the resume model
   gives. It keeps asking through the box's restart and the engine's boot
   (~45–90 s there) instead of giving up, and says which of those it is
-  waiting for (`recovering`, under the table).
+  waiting for (`recovering`, under the table). The resume route holds each of
+  those polls for the engine exactly as a game start does (`await_engine`), so
+  a warming box answers 200 when the boot finishes and only a box whose engine
+  is genuinely down answers 503 with the reason — the boot is never a 500 the
+  logs and the `docs/app-health.md` counters read as a fault.
 - **The promotion looks first.** `deploy-dev.yml` reads
   `/api/status.games_running` and `version.engine_pin` before deploying
   (`docs/deploy-fly.md` §10).
