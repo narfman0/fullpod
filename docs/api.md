@@ -21,7 +21,8 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 | `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
 | `POST /api/auth/logout` | clears the cookie |
 | `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
-| `GET /api/me` | `{user_id, name, role: owner\|friend\|tester, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, has_password, history_visibility, report_emails, token_art, mats}` |
+| `GET /api/me` | `{user_id, name, role: owner\|friend\|tester, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, credits: null\|{balance_usd, reserved_usd, month_charged_usd, estimates_usd}, has_password, history_visibility, report_emails, token_art, mats}` |
+| `GET /api/me/credits` | `{credits, entries: [{ts, user_id, delta_usd, reason, ref, by}]}` — your balance and your own credits ledger, newest first (`credits.md`) |
 | `POST /api/me` | `{name}` → `{name}` |
 | `POST /api/me/history-visibility` | `{visibility: public\|private}` → `{history_visibility}` — whether your history is listed to others (`share-replays.md`) |
 | `POST /api/me/report-emails` | `{enabled}` → `{report_emails}` — whether closing one of your problem reports emails you what was done (`app-health.md` "Reporter loop"); on by default |
@@ -37,7 +38,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/status` | `{features: {llm, open_signin, maintenance}, engine: ready\|warming\|down\|off, games_running, version: {sha, engine_pin, data}}` |
 | `GET /healthz` | same body; `503` only when the engine is `down` (see `app-health.md`) |
 | `GET /api/changelog` | public, no auth needed: `{entries: [{date, sha, summary, fixes, changes}]}`, newest first, last 10 (`changelog.md`) |
-| `GET /api/usage` | the usage ledger summary (`cost-and-usage.md`) |
+| `GET /api/usage` | the usage ledger summary (`cost-and-usage.md`), with `credit_liability_usd` — the balances we owe (`credits.md`) |
 
 ## Cards and decks
 
@@ -132,7 +133,10 @@ closes once the table is `playing` or `done`.
 (GET, POST `{email}`, DELETE `/{email}`), `POST /api/admin/users/{id}/plan
 {plan}`, `POST /api/admin/users/{id}/role {role}` (friend or tester —
 `soft-launch-auth.md`), `/api/admin/users`, `/api/admin/pending-links`,
-`/api/admin/requests`, and the health family — `/api/admin/health`,
+`/api/admin/requests`, the credits family — `GET /api/admin/credits`
+(every account's balance), `GET /api/admin/credits/{id}` (one account
+with its ledger) and `POST /api/admin/credits/{id} {usd, reason, note}`
+(grant, or take back with a negative amount; `credits.md`) — and the health family — `/api/admin/health`,
 `/api/admin/metrics?days=`, `/api/admin/alerts`, `/api/admin/reports`,
 `/api/admin/reports/{id}` (`app-health.md`; the two-segment
 `/{game_id}/{id}` form serves reports filed before 2026-09-16).

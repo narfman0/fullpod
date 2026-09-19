@@ -64,7 +64,8 @@ links remain the account-creation and reset path.
   `FULLPOD_TOKEN` uses one. Same stdlib-only posture as the rest of auth.
 - Owner-only: `GET/POST/DELETE /api/admin/allowlist`, `GET
   /api/admin/pending-links` (the paste-link sender lists unsent links),
-  `GET /api/admin/users` (per-user spend table from the ledger),
+  `GET /api/admin/users` (per-user spend table from the ledger, with
+  each account's credit balance and a grant button — `credits.md`),
   `GET /api/admin/requests` (access requests).
 
 Senders (Resend whenever `RESEND_API_KEY` is set, else paste):

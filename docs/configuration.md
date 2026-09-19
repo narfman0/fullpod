@@ -76,7 +76,10 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | variable | default |
 |---|---|
 | `FULLPOD_DAILY_BUDGET_USD` | global hard cap; new LLM games/generation 402 past it |
-| `FULLPOD_USER_DAILY_BUDGET_USD` / `FULLPOD_USER_MONTHLY_BUDGET_USD` | 2 / 20 per pro user; owner uncapped |
+| `FULLPOD_USER_DAILY_BUDGET_USD` / `FULLPOD_USER_MONTHLY_BUDGET_USD` | 2 / 20 per pro user, the safety net over the balance; owner uncapped |
+| `FULLPOD_MONTHLY_CREDIT_USD` / `FULLPOD_SIGNUP_CREDIT_USD` | 20 / 0 — the standing grants a pro account and a new account get (`docs/credits.md`) |
+| `FULLPOD_CREDIT_MARKUP` | 1.0 — what we charge per dollar of API spend |
+| `FULLPOD_CREDIT_OVERRUN_MULTIPLE` | 3 — how far past its reservation a game runs on an empty balance before its pilots go to autopilot |
 | `FULLPOD_ALLOWLIST` | comma-separated emails seeding the owner-managed allowlist |
 | `FULLPOD_PILOT_MODEL` / `FULLPOD_GAMEPLAN_MODEL` / `FULLPOD_DRAFT_MODEL` / `FULLPOD_REVIEW_MODEL` | the model per tier, in the active provider's namespace (Anthropic: Haiku / Sonnet / Opus / Sonnet — cheap per decision, stronger where the call is one-time and cached; OpenRouter: DeepSeek Flash per decision and for the review; `docs/llm-providers.md`) |
 

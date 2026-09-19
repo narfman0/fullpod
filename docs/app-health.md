@@ -36,7 +36,7 @@ Events emitted (grep `"event":`):
 | `game.stuck` (ERROR) | ops loop | game_id, quiet_s |
 | `pilot.llm_error` / `pilot.invalid` / `pilot.rejected` (WARN) | `pilot.py` | game_id, seat, n, message / option |
 | `engine.ready` / `engine.exited` (ERROR) / `engine.restarted` / `engine.games_aborted` | engine + watchdog | pid, port, returncode, restarts |
-| `budget.refused` (WARN) | `_check_budget` | scope, user |
+| `budget.refused` (WARN) | `_check_budget` | scope (global / credit / user_daily / user_monthly), user |
 | `report.filed` (WARN) | `POST /api/reports` | game_id, user, report_id, note |
 | `digest.sent` | ops loop | date, sender |
 
@@ -111,7 +111,8 @@ app, each step guarded so one failure can't stop the others:
    don't resend): the two most recent days of `metrics()` plus spend and
    anomalies, sent through the magic-link sender — Resend when configured
    (`Sender.notify`), else logged and kept on the Admin page (`PasteSender`
-   notices).
+   notices). The last line is `Credit outstanding: $x.xx` — what we owe
+   people, next to what we spent (`docs/credits.md`).
 
 `FULLPOD_SENTRY_DSN` initialises `sentry_sdk` when it is installed (not a
 dependency); unhandled exceptions then also go there.

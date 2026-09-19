@@ -2,7 +2,8 @@
 
 API spend, not compute, is the cost of this product. This doc records how
 spend is measured and bounded; `phase0-metrics.md` has the caching
-validation numbers. Code: `usage.py`, budgets in `auth.py` / `deps.py` (`check_budget`).
+validation numbers, and `credits.md` what we charge people for it. Code:
+`usage.py`, budgets in `auth.py` / `deps.py` (`check_budget`).
 
 ## Levers (in order of effect)
 
@@ -33,12 +34,24 @@ shows "today $x.xx", turns amber at 80% of budget.
 
 ## Budgets
 
-- Global: `FULLPOD_DAILY_BUDGET_USD` — new LLM games and generation return
-  402 once today's spend reaches it; running games finish.
-- Per user: `FULLPOD_USER_DAILY_BUDGET_USD` (default 2) and
-  `FULLPOD_USER_MONTHLY_BUDGET_USD` (20); 402 for LLM games / generation
-  only; the owner is uncapped. One cap for all pro users today.
-- Plans (`game-runtime.md`): free accounts cannot spend at all.
+Credits are the allowance, caps are the safety net (`credits.md`).
+
+- Global: `FULLPOD_DAILY_BUDGET_USD` — the box's own ceiling, checked
+  first, because no balance lets anyone spend past it. New LLM games and
+  generation return 402 once today's spend reaches it; running games finish.
+- Per account: the **balance** (`credits.md`) is what a person may spend —
+  a pro account is granted `FULLPOD_MONTHLY_CREDIT_USD` (20) each month, the
+  owner grants more by hand, and `check_budget` refuses what the balance
+  minus its running games' reservations cannot cover (402, saying what the
+  action would have cost). Every usage row with an account behind it posts a
+  matching `charge`; `GET /api/usage` carries the outstanding balances as
+  `credit_liability_usd`.
+- Per user, as a net over the balance: `FULLPOD_USER_DAILY_BUDGET_USD`
+  (default 2) and `FULLPOD_USER_MONTHLY_BUDGET_USD` (20) still 402 an
+  account whose charges run away inside its balance; the owner is uncapped
+  by both.
+- Plans (`game-runtime.md`): free accounts have no balance and cannot spend
+  at all.
 
 ## Compute
 
