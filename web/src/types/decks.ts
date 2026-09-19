@@ -17,6 +17,8 @@ export type DeckSave = S["DeckSave"];
 export type AIDeckSummary = S["AIDeckSummary"];
 export type AIDeckRecord = S["AIDeckRecord"];
 export type Precon = S["Precon"];
+/** One precon in the deck shape: what the deckbuilder opens read-only. */
+export type PreconDeck = S["PreconDeck"];
 
 // Token art (docs/decks.md "Token art")
 export type TokenPrint = S["TokenPrint"];

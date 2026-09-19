@@ -492,9 +492,10 @@ export interface paths {
         put?: never;
         /**
          * Save Deck
-         * @description Three shapes: `{paste, name?, deck_id?}` imports a list; `{precon_id,
-         *     name?}` clones a bundled precon into your decks; otherwise a structured
-         *     `{name, commanders, mainboard, deck_id?}` from the builder.
+         * @description Four shapes: `{paste, name?, deck_id?}` imports a list; `{precon_id,
+         *     name?}` clones a bundled precon and `{ai_deck_id, name?}` a generated deck
+         *     into your decks; otherwise a structured `{name, commanders, mainboard,
+         *     deck_id?}` from the builder.
          */
         post: operations["save_deck_api_decks_post"];
         delete?: never;
@@ -1030,6 +1031,29 @@ export interface paths {
          * @description Bundled decks, playable by either seat.
          */
         get: operations["list_precons_api_precons_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/precons/{precon_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Precon
+         * @description One bundled precon in the deck shape, so the deckbuilder can open it
+         *     read-only and clone from there (`docs/decks.md` "Precons"). Nothing is
+         *     stored: the `deck_id` is the `precon_id`, and the deck is yours only once
+         *     you clone it.
+         */
+        get: operations["get_precon_api_precons__precon_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2090,12 +2114,15 @@ export interface components {
         };
         /**
          * DeckSave
-         * @description `POST /api/decks`, three shapes: `paste` imports a list (with `name`;
-         *     `deck_id` re-imports in place), `precon_id` clones a bundled precon into
-         *     your decks (with `name`), otherwise the structured deck from the builder
-         *     (`name`, `commanders`, `mainboard`; `deck_id` to update).
+         * @description `POST /api/decks`, four shapes: `paste` imports a list (with `name`;
+         *     `deck_id` re-imports in place), `precon_id` clones a bundled precon and
+         *     `ai_deck_id` a generated one into your decks (with `name`), otherwise the
+         *     structured deck from the builder (`name`, `commanders`, `mainboard`;
+         *     `deck_id` to update).
          */
         DeckSave: {
+            /** Ai Deck Id */
+            ai_deck_id?: string | null;
             /** Commanders */
             commanders?: (components["schemas"]["DeckCardIn"] | string)[];
             /** Deck Id */
@@ -3038,6 +3065,34 @@ export interface components {
             /** Strategy */
             strategy: string;
         };
+        /**
+         * PreconDeck
+         * @description `GET /api/precons/{id}`: a bundled precon in the deck shape, so the
+         *     deckbuilder can open it read-only (`docs/decks.md` "Precons"). The parse is
+         *     the clone path's; `deck_id` is the `precon_id` (nothing is stored) and
+         *     `strategy` is the line the box came with.
+         */
+        PreconDeck: {
+            /** Card Count */
+            card_count: number;
+            /** Commanders */
+            commanders: components["schemas"]["DeckCard"][];
+            /** Deck Id */
+            deck_id: string;
+            /** Mainboard */
+            mainboard: components["schemas"]["DeckCard"][];
+            /** Name */
+            name: string;
+            /** Strategy */
+            strategy: string;
+            /** Token Art */
+            token_art: {
+                [key: string]: components["schemas"]["TokenArtChoice"];
+            };
+            /** User Id */
+            user_id: string | null;
+            validation: components["schemas"]["DeckValidation"];
+        };
         /** Precons */
         Precons: {
             /** Precons */
@@ -3428,9 +3483,12 @@ export interface components {
         };
         /**
          * SeatIn
-         * @description Your seat: one of your decks, a bundled precon, or `{}` for a random precon.
+         * @description Your seat: one of your decks, a bundled precon, a generated deck (the
+         *     deck view's "Play"), or `{}` for a random precon.
          */
         SeatIn: {
+            /** Ai Deck Id */
+            ai_deck_id?: string | null;
             /** Deck Id */
             deck_id?: string | null;
             /** Precon Id */
@@ -5665,6 +5723,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Precons"];
+                };
+            };
+        };
+    };
+    get_precon_api_precons__precon_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                precon_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreconDeck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
