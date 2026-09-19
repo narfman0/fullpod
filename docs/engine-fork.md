@@ -60,7 +60,7 @@ changed upstream except `GameImpl`, `PlayerImpl`, `GameState`,
 
 Four Commander precons were held back by one unimplemented commander each,
 and the March of the Machine Commander decks by Ichor Elixir
-(`decks.md` "Precons"). Pin `096ba16` carries them, each with its own card
+(`decks.md` "Precons"). Pin `6273b0a` carries them, each with its own card
 test in `Mage.Tests`:
 
 | card | what it needed |
