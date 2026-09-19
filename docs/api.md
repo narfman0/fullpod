@@ -46,8 +46,9 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/cards/search?q=&limit=` | `{cards: [Card]}` |
 | `GET /api/cards/by-name/{name}` | one Card |
 | `GET /api/cards/{oracle_id}/printings` | `{printings}` (Scryfall, cached) |
-| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` to import, `{precon_id, name?}` or `{ai_deck_id, name?}` to clone a bundled precon or a generated deck, or `{deck_id?, name, commanders, mainboard}`; responses carry `validation` |
+| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` to import (a `paste` that is just a Moxfield deck link is fetched from Moxfield and the deck keeps the link), `{precon_id, name?}` or `{ai_deck_id, name?}` to clone a bundled precon or a generated deck, or `{deck_id?, name, commanders, mainboard}`; responses carry `validation` |
 | `POST /api/decks/parse` | `{text}` → `{mainboard, commanders, unknown}` without saving |
+| `POST /api/decks/{id}/moxfield` · `POST /api/decks/{id}/moxfield/sync` | link a deck to the Moxfield deck it's maintained on (`{url}`, empty unlinks), and re-read it over the same `deck_id` → the deck plus `diff: {added, removed}` (`decks.md` "Moxfield sync"). Rate-limited per account (429); a Moxfield that won't answer is a 502 and the stored list is untouched |
 | `GET /api/precons` · `GET /api/precons/{id}` | bundled decks `[{precon_id, name, …}]`; one of them in the deck shape (mainboard, commanders, `validation`, `strategy`) for the read-only view |
 | `GET /api/ai-decks` · `GET /api/ai-decks/{id}` · `POST /api/ai-decks {bracket, commander?}` · `DELETE` | generated opponent decks (Opus, cached) |
 

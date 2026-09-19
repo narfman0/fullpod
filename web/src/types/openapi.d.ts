@@ -544,6 +544,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/decks/{deck_id}/moxfield": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Moxfield
+         * @description Link this deck to the Moxfield deck it is maintained on (its URL or
+         *     bare public id), or unlink it with an empty `url`. Nothing is fetched
+         *     here — Sync does that.
+         */
+        post: operations["link_moxfield_api_decks__deck_id__moxfield_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decks/{deck_id}/moxfield/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Moxfield
+         * @description Re-read a linked deck from Moxfield and save it over the same
+         *     `deck_id`, reporting the cards in and out. A Moxfield that won't answer
+         *     leaves the stored list exactly as it was.
+         */
+        post: operations["sync_moxfield_api_decks__deck_id__moxfield_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/decks/{deck_id}/token-art": {
         parameters: {
             query?: never;
@@ -2056,6 +2100,7 @@ export interface components {
             mainboard: components["schemas"]["DeckCard"][];
             /** Name */
             name: string;
+            source: components["schemas"]["DeckSource"];
             /** Token Art */
             token_art: {
                 [key: string]: components["schemas"]["TokenArtChoice"];
@@ -2104,6 +2149,23 @@ export interface components {
             /** Set Code */
             set_code?: string | null;
         };
+        /**
+         * DeckDiff
+         * @description What a sync changed: cards in and out, copies counted (`moxfield.diff`).
+         */
+        DeckDiff: {
+            /** Added */
+            added: components["schemas"]["DeckDiffCard"][];
+            /** Removed */
+            removed: components["schemas"]["DeckDiffCard"][];
+        };
+        /** DeckDiffCard */
+        DeckDiffCard: {
+            /** Count */
+            count: number;
+            /** Name */
+            name: string;
+        };
         /** DeckParse */
         DeckParse: {
             /**
@@ -2118,7 +2180,8 @@ export interface components {
          *     `deck_id` re-imports in place), `precon_id` clones a bundled precon and
          *     `ai_deck_id` a generated one into your decks (with `name`), otherwise the
          *     structured deck from the builder (`name`, `commanders`, `mainboard`;
-         *     `deck_id` to update).
+         *     `deck_id` to update). A `paste` that is just a Moxfield deck URL is
+         *     fetched from Moxfield and the deck keeps the link (`docs/decks.md`).
          */
         DeckSave: {
             /** Ai Deck Id */
@@ -2137,6 +2200,15 @@ export interface components {
             precon_id?: string | null;
         };
         /**
+         * DeckSource
+         * @description Where a deck's list is maintained when it isn't here: the Moxfield deck
+         *     it syncs from (`docs/decks.md` "Moxfield sync"). Empty = not linked.
+         */
+        DeckSource: {
+            /** Moxfield */
+            moxfield?: string;
+        };
+        /**
          * DeckSummary
          * @description A lobby row (`decks.DeckStore.list`); colours and bracket when a card index was at hand.
          */
@@ -2153,6 +2225,33 @@ export interface components {
             deck_id: string;
             /** Name */
             name: string;
+            source: components["schemas"]["DeckSource"];
+        };
+        /**
+         * DeckSync
+         * @description `POST /api/decks/{id}/moxfield/sync`: the deck as it now stands, plus
+         *     the diff — what the sync reports instead of "synced".
+         */
+        DeckSync: {
+            /** Card Count */
+            card_count: number;
+            /** Commanders */
+            commanders: components["schemas"]["DeckCard"][];
+            /** Deck Id */
+            deck_id: string;
+            diff: components["schemas"]["DeckDiff"];
+            /** Mainboard */
+            mainboard: components["schemas"]["DeckCard"][];
+            /** Name */
+            name: string;
+            source: components["schemas"]["DeckSource"];
+            /** Token Art */
+            token_art: {
+                [key: string]: components["schemas"]["TokenArtChoice"];
+            };
+            /** User Id */
+            user_id: string | null;
+            validation: components["schemas"]["DeckValidation"];
         };
         /**
          * DeckValidation
@@ -2834,6 +2933,18 @@ export interface components {
             latency_median_ms: number | null;
         };
         /**
+         * MoxfieldLink
+         * @description `POST /api/decks/{id}/moxfield`: the Moxfield deck this list is
+         *     maintained on, as its URL or bare public id. An empty `url` unlinks.
+         */
+        MoxfieldLink: {
+            /**
+             * Url
+             * @default
+             */
+            url?: string;
+        };
+        /**
          * MyReview
          * @description One review an account paid for, with the game's row while its logs exist.
          */
@@ -3083,6 +3194,7 @@ export interface components {
             mainboard: components["schemas"]["DeckCard"][];
             /** Name */
             name: string;
+            source: components["schemas"]["DeckSource"];
             /** Strategy */
             strategy: string;
             /** Token Art */
@@ -4889,6 +5001,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Deleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_moxfield_api_decks__deck_id__moxfield_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoxfieldLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_moxfield_api_decks__deck_id__moxfield_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeckSync"];
                 };
             };
             /** @description Validation Error */

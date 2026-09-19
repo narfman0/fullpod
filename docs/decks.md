@@ -1,9 +1,9 @@
 # Decks and the deckbuilder — design (as built, 2026-09-15)
 
-Covers the card index, deck import/validation, the bracket estimator, the
-deckbuilder UI, printings, and engine-compatibility checks. Server code:
-`card_data.py`, `decks.py`, `brackets.py`, `xmage_cards.py`;
-client: `Deckbuilder.tsx`.
+Covers the card index, deck import/validation, Moxfield sync, the bracket
+estimator, the deckbuilder UI, printings, and engine-compatibility checks.
+Server code: `card_data.py`, `decks.py`, `moxfield.py`, `brackets.py`,
+`xmage_cards.py`; client: `Deckbuilder.tsx`, `Lobby.tsx`.
 
 ## Card index
 
@@ -63,6 +63,45 @@ importer falls back to name resolution when it lacks that printing).
 
 `POST /api/decks/parse` parses without saving — used by the bulk text
 editor so unknown names are flagged rather than dropped.
+
+## Moxfield sync
+
+A deck whose real home is Moxfield carries the link
+(`Deck.source = {"moxfield": public_id}`) and is re-read from it on demand,
+so swapping a card there and playing the new list is one button in the
+lobby's "Your decks" — not the hand-run detour it used to be
+(`~/workspace/mtg/sync_decks.py`, then a paste back into `POST /api/decks`).
+
+- **Linking.** The paste box takes a `moxfield.com/decks/…` URL instead of a
+  list: `POST /api/decks {paste}` recognises it (`moxfield.public_id` — a
+  link or the bare id, never a decklist), fetches it and saves the deck with
+  its Moxfield name and the link. An existing deck links the same way
+  through `POST /api/decks/{id}/moxfield {url}`; an empty `url` unlinks. The
+  link shows on the deck card and on the lobby row (`DeckSummary.source`).
+- **Syncing.** `POST /api/decks/{id}/moxfield/sync` fetches
+  `api2.moxfield.com/v3/decks/all/{public_id}`, renders their mainboard and
+  commanders as the paste layout `parse_decklist` already reads — keeping
+  each card's `(SET) NUM` so chosen printings survive — and saves it over
+  the same `deck_id` through the same `canonicalize()` + `validate()` any
+  import gets. The deck's token-art overrides are kept; everything else is
+  the new list. The answer carries a **diff** (`moxfield.diff`: cards in and
+  out, copies counted), which is what the UI shows instead of "synced".
+  "Sync all" is the client calling it once per linked deck, one at a time.
+- **Read-only, public decks only.** Moxfield's API is not public and there
+  is no login or OAuth here: the request is a plain GET with a User-Agent,
+  which is what their own site does and what worked when this was built
+  (2026-09-19, against a public deck). An earlier attempt recorded a
+  Cloudflare 403, so every failure — 403, 404, a private deck, a timeout —
+  is a `MoxfieldError` the route turns into a message and **nothing is
+  saved**: the stored list is exactly what it was. A deck that isn't
+  `visibility: public` is refused with that reason.
+- **The server does the fetch** (the browser can't — no CORS), and it is
+  rate-limited per account (20 in a minute; `moxfield.check_rate`, 429).
+  Nothing syncs on page load: only a button press.
+
+Not in scope, both needing Moxfield's auth: writing back to Moxfield, and
+importing an account's whole collection. `tests/test_moxfield.py` covers the
+lot with the one upstream request mocked.
 
 **Precons are playable, readable and clonable.** `GET /api/precons` lists
 the bundled decks (`server/data/precons/*.json`, newest release first); a

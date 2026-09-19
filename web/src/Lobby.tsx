@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, tables } from "./api";
+import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, generateAIDeck, getChangelog, getSpectate, getStatus, getUsage, linkMoxfield, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, saveDeck, setPassword, syncMoxfield, tables } from "./api";
 import { AccountSheet } from "./Account";
 import type { DeckSource } from "./Deckbuilder";
 import { COLORS, Pips } from "./DeckList";
@@ -8,7 +8,7 @@ import { ReviewSheet } from "./Review";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
 import { SettingsSheet } from "./Settings";
-import type { AIDeckSummary, ChangelogEntry, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
+import type { AIDeckSummary, ChangelogEntry, DeckDiff, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
 
 /** Remembers the newest changelog entry a visitor has dismissed, so the "what's
  *  new" pip only shows up after a promotion they haven't seen (docs/changelog.md). */
@@ -25,6 +25,43 @@ async function copyShareLink(gameId: string) {
   } catch {
     window.prompt("Share this link:", url);
   }
+}
+
+const MOXFIELD_DECK_URL = "https://moxfield.com/decks/";
+const MOXFIELD_LINK = /^(https?:\/\/)?(www\.)?moxfield\.com\/decks\//i;
+
+/** A paste that is a Moxfield deck link rather than a decklist — the server
+ *  fetches it and remembers where it came from (docs/decks.md "Moxfield sync"). */
+function isMoxfieldLink(text: string): boolean {
+  return MOXFIELD_LINK.test(text.trim());
+}
+
+/** The server's own line out of a failed fetch (`502: {"detail": "…"}`), so a
+ *  Moxfield that won't answer reads as a sentence and not as a status code. */
+function reason(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  const body = text.match(/\{[\s\S]*\}$/);
+  if (body) {
+    try {
+      const detail = (JSON.parse(body[0]) as { detail?: unknown }).detail;
+      if (typeof detail === "string") return detail;
+    } catch {
+      /* not JSON — show what came back */
+    }
+  }
+  return text;
+}
+
+/** What the last sync of this deck did — the cards in and out, or why it
+ *  couldn't (the stored list is untouched either way). */
+function SyncResult({ result }: { result?: { diff?: DeckDiff; error?: string } }) {
+  if (!result) return null;
+  if (result.error) return <div className="deck-sync gen-error">{result.error}</div>;
+  const changes = [
+    ...(result.diff?.added ?? []).map((c) => `+${c.count} ${c.name}`),
+    ...(result.diff?.removed ?? []).map((c) => `−${c.count} ${c.name}`),
+  ];
+  return <div className="deck-sync muted">{changes.length ? changes.join(", ") : "Already up to date."}</div>;
 }
 
 type Tab = "play" | "decks" | "history" | "people" | "spectate";
@@ -151,6 +188,10 @@ export function Lobby({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState("");
   const [pasteName, setPasteName] = useState("Pasted deck");
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  // Moxfield sync: which deck is in flight, and the last result per deck.
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const [syncResults, setSyncResults] = useState<Record<string, { diff?: DeckDiff; error?: string }>>({});
   const [genBracket, setGenBracket] = useState(2);
   const [genCommander, setGenCommander] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -260,11 +301,52 @@ export function Lobby({
   };
 
   const importPaste = async () => {
-    const d = await saveDeck({ paste, name: pasteName });
-    setPasteOpen(false);
-    setPaste("");
-    await refresh();
-    onEdit(d.deck_id);
+    const text = paste.trim();
+    setPasteError(null);
+    try {
+      // A Moxfield link is fetched by the server and keeps its own name and
+      // its link (docs/decks.md "Moxfield sync"); a list is parsed as before.
+      const d = await saveDeck(isMoxfieldLink(text) ? { paste: text } : { paste, name: pasteName });
+      setPasteOpen(false);
+      setPaste("");
+      await refresh();
+      onEdit(d.deck_id);
+    } catch (e) {
+      setPasteError(reason(e));
+    }
+  };
+
+  const linkedDecks = decks.filter((d) => d.source?.moxfield);
+
+  /** Re-read one linked deck from Moxfield; the diff (or the reason it couldn't)
+   *  stays on the card until the next sync. */
+  const syncOne = async (deckId: string) => {
+    setSyncing(deckId);
+    try {
+      const synced = await syncMoxfield(deckId);
+      setSyncResults((r) => ({ ...r, [deckId]: { diff: synced.diff } }));
+      await refresh();
+    } catch (e) {
+      setSyncResults((r) => ({ ...r, [deckId]: { error: reason(e) } }));
+    } finally {
+      setSyncing(null);
+    }
+  };
+
+  /** One at a time, so a row of failures doesn't hammer Moxfield's API. */
+  const syncAll = async () => {
+    for (const d of linkedDecks) await syncOne(d.deck_id);
+  };
+
+  const linkMoxfieldDeck = async (deckId: string, current?: string) => {
+    const url = window.prompt("Moxfield deck link (empty to unlink):", current ? MOXFIELD_DECK_URL + current : "");
+    if (url === null) return;
+    try {
+      await linkMoxfield(deckId, url.trim());
+      await refresh();
+    } catch (e) {
+      setSyncResults((r) => ({ ...r, [deckId]: { error: reason(e) } }));
+    }
   };
 
   const generate = async () => {
@@ -422,16 +504,23 @@ export function Lobby({
           <div className="lobby-actions">
             <button className="primary" onClick={onNew}>+ New deck</button>
             <button onClick={() => setPasteOpen((v) => !v)}>Paste a decklist</button>
+            {linkedDecks.length > 0 && (
+              <button disabled={!!syncing} onClick={syncAll}>
+                {syncing ? "Syncing…" : `Sync all from Moxfield · ${linkedDecks.length}`}
+              </button>
+            )}
           </div>
           {pasteOpen && (
             <div className="paste-box">
-              <input value={pasteName} onChange={(e) => setPasteName(e.target.value)} placeholder="Deck name" />
+              {!isMoxfieldLink(paste) && <input value={pasteName} onChange={(e) => setPasteName(e.target.value)} placeholder="Deck name" />}
               <textarea
                 value={paste}
-                onChange={(e) => setPaste(e.target.value)}
-                placeholder={"1 Sol Ring\n1 Command Tower\n…\n\n1 Your Commander"}
+                onChange={(e) => { setPaste(e.target.value); setPasteError(null); }}
+                placeholder={"1 Sol Ring\n1 Command Tower\n…\n\n1 Your Commander\n\n…or a Moxfield deck link"}
                 rows={8}
               />
+              <span className="muted">A moxfield.com/decks/… link imports that deck and keeps the link, so Sync can re-read it.</span>
+              {pasteError && <span className="gen-error">{pasteError}</span>}
               <button className="primary" disabled={!paste.trim()} onClick={importPaste}>Import</button>
             </div>
           )}
@@ -445,12 +534,23 @@ export function Lobby({
                 <div className="deck-card-meta">
                   ★ {d.commanders[0] ?? "no commander"} · {d.card_count} cards
                   {d.bracket ? ` · bracket ${d.bracket} (${BRACKETS[d.bracket]})` : ""}
+                  {d.source?.moxfield && (
+                    <> · <a href={MOXFIELD_DECK_URL + d.source.moxfield} target="_blank" rel="noreferrer">Moxfield</a></>
+                  )}
                 </div>
                 <div className="deck-card-actions">
                   <button className="primary" onClick={() => onNewGame({ seat: { kind: "deck", deck_id: d.deck_id, name: d.name } })}>Play</button>
                   <button onClick={() => onEdit(d.deck_id)}>Edit</button>
+                  {d.source?.moxfield ? (
+                    <button disabled={!!syncing} title="Re-read this list from Moxfield" onClick={() => syncOne(d.deck_id)}>
+                      {syncing === d.deck_id ? "Syncing…" : "Sync"}
+                    </button>
+                  ) : (
+                    <button title="Keep this deck in step with a Moxfield deck" onClick={() => linkMoxfieldDeck(d.deck_id)}>Link Moxfield</button>
+                  )}
                   <button className="x" onClick={async () => { await deleteDeck(d.deck_id); refresh(); }}>Delete</button>
                 </div>
+                <SyncResult result={syncResults[d.deck_id]} />
               </div>
             ))}
             {decks.length === 0 && <p className="muted">No decks yet — create or paste one to get started.</p>}
