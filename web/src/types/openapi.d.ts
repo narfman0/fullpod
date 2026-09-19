@@ -2100,7 +2100,7 @@ export interface components {
             mainboard: components["schemas"]["DeckCard"][];
             /** Name */
             name: string;
-            source: components["schemas"]["DeckSource"];
+            source: components["schemas"]["DeckOrigin"];
             /** Token Art */
             token_art: {
                 [key: string]: components["schemas"]["TokenArtChoice"];
@@ -2166,6 +2166,15 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * DeckOrigin
+         * @description Where a deck's list is maintained when it isn't here: the Moxfield deck
+         *     it syncs from (`docs/decks.md` "Moxfield sync"). Empty = not linked.
+         */
+        DeckOrigin: {
+            /** Moxfield */
+            moxfield?: string;
+        };
         /** DeckParse */
         DeckParse: {
             /**
@@ -2200,15 +2209,6 @@ export interface components {
             precon_id?: string | null;
         };
         /**
-         * DeckSource
-         * @description Where a deck's list is maintained when it isn't here: the Moxfield deck
-         *     it syncs from (`docs/decks.md` "Moxfield sync"). Empty = not linked.
-         */
-        DeckSource: {
-            /** Moxfield */
-            moxfield?: string;
-        };
-        /**
          * DeckSummary
          * @description A lobby row (`decks.DeckStore.list`); colours and bracket when a card index was at hand.
          */
@@ -2225,7 +2225,7 @@ export interface components {
             deck_id: string;
             /** Name */
             name: string;
-            source: components["schemas"]["DeckSource"];
+            source: components["schemas"]["DeckOrigin"];
         };
         /**
          * DeckSync
@@ -2244,7 +2244,7 @@ export interface components {
             mainboard: components["schemas"]["DeckCard"][];
             /** Name */
             name: string;
-            source: components["schemas"]["DeckSource"];
+            source: components["schemas"]["DeckOrigin"];
             /** Token Art */
             token_art: {
                 [key: string]: components["schemas"]["TokenArtChoice"];
@@ -3194,7 +3194,7 @@ export interface components {
             mainboard: components["schemas"]["DeckCard"][];
             /** Name */
             name: string;
-            source: components["schemas"]["DeckSource"];
+            source: components["schemas"]["DeckOrigin"];
             /** Strategy */
             strategy: string;
             /** Token Art */

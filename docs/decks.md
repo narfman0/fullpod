@@ -78,6 +78,11 @@ lobby's "Your decks" — not the hand-run detour it used to be
   its Moxfield name and the link. An existing deck links the same way
   through `POST /api/decks/{id}/moxfield {url}`; an empty `url` unlinks. The
   link shows on the deck card and on the lobby row (`DeckSummary.source`).
+  The link survives editing: a `POST /api/decks` that names an existing
+  `deck_id` replaces the whole document, so the route carries the stored
+  deck's `source` (and its token art) forward unless the save brings its own
+  — otherwise saving from the builder, the click right after a link import,
+  would unlink the deck.
 - **Syncing.** `POST /api/decks/{id}/moxfield/sync` fetches
   `api2.moxfield.com/v3/decks/all/{public_id}`, renders their mainboard and
   commanders as the paste layout `parse_decklist` already reads — keeping
@@ -91,10 +96,11 @@ lobby's "Your decks" — not the hand-run detour it used to be
   is no login or OAuth here: the request is a plain GET with a User-Agent,
   which is what their own site does and what worked when this was built
   (2026-09-19, against a public deck). An earlier attempt recorded a
-  Cloudflare 403, so every failure — 403, 404, a private deck, a timeout —
-  is a `MoxfieldError` the route turns into a message and **nothing is
-  saved**: the stored list is exactly what it was. A deck that isn't
-  `visibility: public` is refused with that reason.
+  Cloudflare 403, so every failure — 403, 404, a private deck, a timeout,
+  or a 200 whose body isn't a deck we can read — is a `MoxfieldError` the
+  route turns into a message and **nothing is saved**: the stored list is
+  exactly what it was. A deck that isn't `visibility: public` is refused
+  with that reason.
 - **The server does the fetch** (the browser can't — no CORS), and it is
   rate-limited per account (20 in a minute; `moxfield.check_rate`, 429).
   Nothing syncs on page load: only a button press.

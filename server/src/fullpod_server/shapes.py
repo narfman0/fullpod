@@ -192,7 +192,7 @@ class DeckValidation(TypedDict):
     bracket: BracketEstimate
 
 
-class DeckSource(TypedDict):
+class DeckOrigin(TypedDict):
     """Where a deck's list is maintained when it isn't here: the Moxfield deck
     it syncs from (`docs/decks.md` "Moxfield sync"). Empty = not linked."""
 
@@ -206,7 +206,7 @@ class DeckSummary(TypedDict):
     name: str
     card_count: int
     commanders: list[str]
-    source: DeckSource
+    source: DeckOrigin
     colors: NotRequired[str]
     bracket: NotRequired[int]
 
@@ -227,7 +227,7 @@ class Deck(TypedDict):
     user_id: str | None
     validation: DeckValidation
     token_art: dict[str, TokenArtChoice]
-    source: DeckSource
+    source: DeckOrigin
 
 
 class DeckDiffCard(TypedDict):
