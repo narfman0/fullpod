@@ -108,29 +108,20 @@ def game_row(game, now: float | None = None, spend: dict[str, float] | None = No
     }
 
 
-def orphan_count(engine_info: dict | None, known: int) -> dict:
-    """Games alive on the engine against games the app knows it has.
-
-    The app holds a row for every game it started until it aborts or parks it,
-    and ends the engine's game when the driver stops — so anything the JVM
-    still holds beyond that is a game nobody is playing and nothing will free
-    (the cold path: a game abandoned without the driver getting there). The
-    engine's count is `SeatEngine.ping`, as of the last ops tick; no answer
-    means no comparison, not zero orphans.
-    """
-    on_engine = (engine_info or {}).get("games")
-    if not isinstance(on_engine, int):
-        return {"games_known": known, "orphans": None}
-    return {"games_known": known, "orphans": max(0, on_engine - known)}
-
-
 def health(
     registry, *, engine_info: dict | None, engine_state: str, ledger_rows: list[dict], now: float | None = None
 ) -> dict:
     now = now or time.time()
     spend = spend_by_game(ledger_rows)
     games = [game_row(g, now, spend) for g in registry.games.values()]
-    engine = {"state": engine_state, **(engine_info or {}), **orphan_count(engine_info, len(games))}
+    # `games` and `orphans` are the engine's, as of the last ops tick: anything
+    # the JVM still holds beyond what the app knows is a game nobody is playing
+    # and nothing will free (the cold path, a table abandoned without the driver
+    # getting there). The subtraction belongs to the tick that read both counts
+    # together — `SeatEngine.note_orphans`, docs/app-health.md "Orphans" — and
+    # no answer from the engine is no comparison, not zero orphans. `games_known`
+    # is what the app holds right now.
+    engine = {"state": engine_state, "orphans": None, **(engine_info or {}), "games_known": len(games)}
     try:
         du = shutil.disk_usage(registry.data_dir if registry.data_dir.exists() else registry.data_dir.parent)
         disk = {"free_bytes": du.free, "total_bytes": du.total, "low": du.free < DISK_LOW_BYTES}

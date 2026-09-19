@@ -47,7 +47,7 @@ async def ops_loop(svc: Services, server) -> None:
                     logger.exception("engine restart failed (%d)", restart_failures)
                     await asyncio.sleep(min(300, 10 * 2**restart_failures))
                     continue
-            await _ping_engine(server)
+            await _ping_engine(svc, server)
             await _flag_stuck_games(svc)
             await _maybe_send_digest(svc)
             n_tables = await asyncio.to_thread(svc.tables.sweep_idle)
@@ -66,14 +66,22 @@ async def ops_loop(svc: Services, server) -> None:
         await asyncio.sleep(OPS_INTERVAL_S)
 
 
-async def _ping_engine(server) -> None:
+async def _ping_engine(svc: Services, server) -> None:
     """Ask the engine how many games it still holds, so `/api/status` and the
     health page can put that next to what the app knows (docs/app-health.md
     "Orphans"). One short call on a connection kept for it; failure is the
-    engine's own state, already alerted on."""
+    engine's own state, already alerted on.
+
+    The app's own count is read here, the moment the answer lands, because the
+    two numbers only mean anything as a pair: taken apart they differ by every
+    game that is mid-shutdown (`SeatEngine.note_orphans`)."""
     ping = getattr(server, "ping", None)
-    if ping is not None:
-        await ping()
+    if ping is None:
+        return
+    await ping()
+    note = getattr(server, "note_orphans", None)
+    if note is not None:
+        note(len(svc.registry.games))
 
 
 async def _flag_stuck_games(svc: Services) -> None:

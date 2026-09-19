@@ -88,14 +88,19 @@ is left alone (the person can still leave it).
 it started until it aborts or parks it, and ends the engine's game when the
 driver stops. Anything the JVM still holds beyond that is a game nobody is
 playing and nothing will free — the cold path, a table abandoned without the
-driver getting there. `health.orphan_count` is the subtraction: `games`,
-`games_known`, `orphans` on the engine card, an owner alert ("N games left
-on the engine that the app has let go of") when it is positive, and the
-count on **`/api/status` as `games_on_engine`**, next to `games_running` —
-where the Health heading reads what is live on a box, and `client.py status
---json` carries it through for a script that wants to compare the two (the
-one-line reading keeps to the app's count). No answer from the engine is no
-comparison, not zero orphans.
+driver getting there. The subtraction belongs to the tick that asked
+(`SeatEngine.note_orphans`): both counts are read the moment the ping lands,
+because a game leaves the registry before `shutdown()` reaches `end_game`
+and counts taken apart show a ghost orphan after every Leave; and a
+difference only counts once it has survived the next tick, which is long
+enough for that shutdown to finish. That is `games`, `games_known` (what the
+app holds right now) and `orphans` on the engine card, an owner alert ("N
+games left on the engine that the app has let go of") when it is positive,
+and the count on **`/api/status` as `games_on_engine`**, next to
+`games_running` — where the Health heading reads what is live on a box, and
+`client.py status --json` carries it through for a script that wants to
+compare the two (the one-line reading keeps to the app's count). No answer
+from the engine is no comparison, not zero orphans.
 
 ## `GET /api/admin/metrics?days=14` (owner)
 
@@ -250,8 +255,7 @@ interprets it.
   game it is about: a badge ("reported", "reported · in progress") whose
   title carries the newest note and which opens the Account sheet, the list.
   A closed report is done for ever and leaves that list, so it leaves the
-  row with it.
-  closing a report emails the reporter what was done (Resend when
+  row with it. Closing a report emails the reporter what was done (Resend when
   configured, else the notice is logged and listed for the owner) unless
   they turned that off — `report_emails` on the user document, absent =
   on, `POST /api/me/report-emails {enabled}`, one button under "Your
@@ -329,7 +333,8 @@ digest. Health refreshes every 10 s, metrics and reports every minute.
 `tests/test_health.py`: metrics from fixture streams and pilot logs (per
 day, per model, both latencies, anomalies, digest text); `game_row` and
 stuck detection (quiet vs waiting-on-a-person); the engine's game count
-against the app's, the orphan alert and its digest line, `games_on_engine`
+against the app's, the orphan alert and its digest line, the paired counts
+and the second tick that keeps Leave from raising a ghost, `games_on_engine`
 on `/api/status`, and `SeatEngine.ping` over a stubbed socket (a count, a
 dead socket dropped, the next tick reconnecting); the ops loop flags a stuck
 game exactly once and it shows in `/health` and `/alerts`; the structured log for a full

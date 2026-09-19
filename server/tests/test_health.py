@@ -201,11 +201,12 @@ class _StubEngine:
     running = True
     starting = False
 
-    def __init__(self, games: int | None = 3):
+    def __init__(self, games: int | None = 3, orphans: int | None = None):
         self.games_on_engine = games
+        self.orphans = orphans
 
     def info(self) -> dict:
-        return {"running": True, "pid": 1, "restarts": 0, "games": self.games_on_engine}
+        return {"running": True, "pid": 1, "restarts": 0, "games": self.games_on_engine, "orphans": self.orphans}
 
 
 async def test_games_alive_on_the_engine_against_the_games_the_app_knows(tmp_path):
@@ -215,7 +216,7 @@ async def test_games_alive_on_the_engine_against_the_games_the_app_knows(tmp_pat
     game = reg.create(owner="u1")
     await asyncio.sleep(0.01)
     try:
-        hv = h.health(reg, engine_info=_StubEngine(3).info(), engine_state="ready", ledger_rows=[])
+        hv = h.health(reg, engine_info=_StubEngine(3, 2).info(), engine_state="ready", ledger_rows=[])
         assert hv["engine"]["games"] == 3 and hv["engine"]["games_known"] == 1 and hv["engine"]["orphans"] == 2
 
         # (the server-error alert rides on a ring buffer the whole suite fills,
@@ -229,7 +230,7 @@ async def test_games_alive_on_the_engine_against_the_games_the_app_knows(tmp_pat
             "text": "2 games left on the engine that the app has let go of",
         }
         # The engine holding exactly what the app knows about is the ordinary case.
-        even = h.health(reg, engine_info=_StubEngine(1).info(), engine_state="ready", ledger_rows=[])
+        even = h.health(reg, engine_info=_StubEngine(1, 0).info(), engine_state="ready", ledger_rows=[])
         assert even["engine"]["orphans"] == 0 and orphan_alert(even) is None
         # No answer from the engine is no comparison, not zero orphans.
         quiet = h.health(reg, engine_info=_StubEngine(None).info(), engine_state="ready", ledger_rows=[])
@@ -239,6 +240,41 @@ async def test_games_alive_on_the_engine_against_the_games_the_app_knows(tmp_pat
         assert "Alerts right now:" in text and "2 games left on the engine" in text
     finally:
         await reg.abort(game.game_id)
+
+
+async def test_an_orphan_is_both_counts_at_once_and_twice_over(tmp_path):
+    """The registry drops a game before `shutdown()` reaches `end_game`, so the
+    ops tick reads both counts together and a difference only counts once it has
+    survived a tick — Leave must not raise a ghost orphan (docs/app-health.md)."""
+    from types import SimpleNamespace
+
+    from fullpod_server import ops
+    from fullpod_server.seat_engine import SeatEngine
+
+    engine = SeatEngine(data_dir=tmp_path)
+    engine.games_on_engine = 2
+    engine.note_orphans(2)  # the engine holds what the app knows
+    assert engine.orphans == 0
+    engine.note_orphans(1)  # a game just left the registry; `end_game` is in flight
+    assert engine.orphans == 0 and engine.info()["orphans"] == 0
+    engine.note_orphans(1)  # still there a tick later: nobody is coming back for it
+    assert engine.orphans == 1
+    engine.games_on_engine = None  # the engine stopped answering: no comparison
+    engine.note_orphans(1)
+    assert engine.orphans is None
+
+    # And the pairing is the ops tick's: the app's count is read where the
+    # engine's answer lands, not wherever the health view is asked for.
+    reg = GameRegistry(data_dir=tmp_path, driver_factory=lambda s, r, **kw: _Quiet(s, r))
+    game = reg.create(owner="u1")
+    paired: list[int] = []
+
+    async def ping() -> int:
+        return 1
+
+    await ops._ping_engine(SimpleNamespace(registry=reg), SimpleNamespace(ping=ping, note_orphans=paired.append))
+    assert paired == [1]
+    await reg.abort(game.game_id)
 
 
 def test_status_carries_the_engines_own_game_count(tmp_path, monkeypatch):
