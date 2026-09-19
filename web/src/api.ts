@@ -654,6 +654,14 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "pass_until", until: null }));
   }, []);
 
+  /** Forget every answer this seat told the engine to keep giving (the game
+   *  menu's "Forget remembered answers"; docs/board-ui.md). Answers nothing,
+   *  so it can be sent between questions. */
+  const sendForgetAnswers = useCallback(() => {
+    const s = socketRef.current;
+    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "forget_answers" }));
+  }, []);
+
   /** Take back the mana tapped at this priority window (XMage's UNDO; docs/game-runtime.md "Undo"). */
   const sendTakeBack = useCallback(() => {
     const s = socketRef.current;
@@ -675,7 +683,7 @@ export function useGameSocket(gameId: string | null) {
     s.send(JSON.stringify({ type: "chat", text }));
   }, []);
 
-  return { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS };
+  return { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, sendForgetAnswers, mySeat, humanSeats, idleSeatS };
 }
 
 // ---- tables (pods) ----

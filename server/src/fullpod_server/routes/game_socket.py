@@ -161,6 +161,15 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                             {"type": "error", "kind": kind, "message": "Pass until… needs a pending priority window"}
                         )
                     )
+            elif kind == "forget_answers":
+                # Forget the answers this seat told the engine to keep giving
+                # (docs/board-ui.md "Remembered answers"). Not an answer to
+                # anything: it can be sent between questions.
+                ok = seat is not None and await game.forget_answers(seat)
+                if not ok:
+                    await ws.send_text(
+                        json.dumps({"type": "error", "kind": kind, "message": "Nothing to forget at this table"})
+                    )
             elif kind == "chat":
                 # A line of table talk (docs/game-runtime.md "Player chat"):
                 # an event like any other, so the log, `?since=` and the

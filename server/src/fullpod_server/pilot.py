@@ -18,6 +18,7 @@ from typing import Any
 
 from fullpod_server.bridge_protocol import (
     action_args_for,
+    answer_key,
     decision_kind,
     has_special_action,
     is_empty_priority_window,
@@ -53,7 +54,9 @@ shown (for example `idx:2`, `no`, `atk:p3,p5`, `blk:p7:p2`, `amt:3`, `pile:1`).
   bigger untapped blocker without a reason.
 - Blockers: `blk:blocker:attacker[,blocker:attacker]`; `no` for no blocks. Chump only when \
   the damage would matter.
-- Yes/no questions: `yes` or `no` with the labels shown. Mulligans are decided for you.
+- Yes/no questions: `yes` or `no` with the labels shown. A question that will keep coming \
+back (a may-trigger on every creature) takes `always:yes` / `always:no`, which answers it now \
+and every time it is asked again. Mulligans are decided for you.
 - Targets, modes, colours, piles, amounts: pick the option that advances your plan.
 
 Give one short sentence of reasoning in `reason`.
@@ -234,6 +237,12 @@ def render_question(result: dict) -> tuple[str, list[str]]:
             lines.append("(declare attackers: atk:all, atk:id,id, or no)")
     if kind == "blockers":
         lines.append("(declare blockers: blk:blocker:attacker,... using ids from the attackers above, or no)")
+    if kind == "confirm" and answer_key(result):
+        # "Always answer this the same way" (docs/board-ui.md "Remembered
+        # answers"): a Soul Warden's "gain 1 life?" is a model call per creature
+        # otherwise. The memory is this pilot's own, so the option ids are its
+        # own too — the engine keeps no answer for a seat nobody is sitting in.
+        lines.append("(answer always:yes or always:no to give this answer to this question for the rest of the game)")
     if result.get("note"):
         # The engine's order on a mana prompt with a special payment: sources first.
         lines.append(f"({result['note']})")
@@ -261,7 +270,10 @@ def render_question(result: dict) -> tuple[str, list[str]]:
     for o in options:
         extra = f" — {o.detail.splitlines()[0]}" if o.detail else ""
         lines.append(f"  {o.id}: {o.label}{extra}")
-    return "\n".join(lines), [o.id for o in options]
+    ids = [o.id for o in options]
+    if kind == "confirm" and answer_key(result):
+        ids += [f"always:{o.id}" for o in options if o.id in ("yes", "no")]
+    return "\n".join(lines), ids
 
 
 def legal(option: str, ids: list[str], result: dict) -> bool:
@@ -317,15 +329,23 @@ def safe_default(ids: list[str], result: dict) -> str:
     return ids[0] if ids else "no"
 
 
-def routine(result: dict, user: str) -> str | None:
+def routine(result: dict, user: str, remembered: dict[str, str] | None = None) -> str | None:
     """Answers that need no model: empty windows, Arena-style routine passes,
-    mulligans by land count, the starting player, mana prompts (auto-pay failed)."""
+    mulligans by land count, the starting player, mana prompts (auto-pay failed),
+    and a yes/no this pilot has already said to answer the same way every time
+    (`remembered`, keyed as the engine keys it)."""
     # No Begin Combat stop for a pilot: a model call per combat with an
     # instant in hand is the cost, and it has the after-blocks window.
     if is_empty_priority_window(result) or should_auto_pass(result, user, begin_combat=False):
         return "no"
     action = result.get("action_type")
     message = str(result.get("message") or "").lower()
+    if action == "GAME_ASK" and remembered:
+        # The answer the model already gave for this question: no call at all
+        # (docs/board-ui.md "Remembered answers").
+        key = answer_key(result)
+        if key is not None and key in remembered:
+            return remembered[key]
     if action == "GAME_ASK" and "mulligan" in message:
         hand = result.get("your_hand") or []
         lands = sum(1 for c in hand if c.get("is_land"))
@@ -357,6 +377,10 @@ class LLMPilot:
         self.system_prompt = system_prompt
         self.provider = provider  # one instance per pilot: it keeps the connection pool
         self.stats = PilotStats()
+        # "Always answer this the same way", as the model asked for it: the
+        # question's key -> yes/no. The pilot's own map, not the engine's — a
+        # seat nobody sits in keeps its policy where its other policy is.
+        self.remembered: dict[str, str] = {}
 
     async def run(self) -> None:
         from fullpod_server.xmage_game import HumanSeat
@@ -369,10 +393,16 @@ class LLMPilot:
             if not result.get("action_pending"):
                 result = await self.game.next_decision(h)
                 continue
-            option = routine(result, self.seat.user)
+            option = routine(result, self.seat.user, self.remembered)
             question, ids = render_question(result)
             if option is None:
                 option = await self.decide(result, question, ids)
+            if option.startswith("always:"):
+                choice = option.removeprefix("always:").partition(":")[0]
+                key = answer_key(result)
+                if key is not None:
+                    self.remembered[key] = choice
+                option = choice
             answered = await self.game.answer(h, action_args_for(option))
             if not answered.get("success"):
                 self.stats.invalid += 1

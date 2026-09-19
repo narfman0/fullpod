@@ -93,9 +93,14 @@ DECISION_NOISE = frozenset({"id", "ok", "recent_chat", "engine_stack"})
 # `Unlit`). None of it is a choice the seat makes, all of it is reworded as
 # the engine's wording changes, and the engine harness is what tests it.
 CARD_TEXT = frozenset({"rules", "hints", "not_playable"})
+# The same for an ask: `auto_answer_text` is the question again with the
+# source's name as {this}, so the message beside it is what a golden proves.
+DERIVED_TEXT = frozenset({"auto_answer_text"})
 # Run-specific values inside events and decisions: a permanent's `uid` is the
-# same UUID-derived ref as in the log lines.
-VOLATILE_KEYS = frozenset({"uid"})
+# same UUID-derived ref as in the log lines, and an ask's `original_id` is the
+# asking ability's — a fresh UUID every game (the key a remembered answer is
+# kept under for that game; docs/board-ui.md "Remembered answers").
+VOLATILE_KEYS = frozenset({"uid", "original_id"})
 # Lists the engine builds from hash sets, so their order (and a choice's
 # `index`) changes between runs of the same game; compared as sets by id.
 # A stack or a combat group keeps its order: there it means something.
@@ -248,9 +253,9 @@ def canon(value):
 
 def slim_decision(result: dict) -> dict:
     """A rendered decision as the golden stores it: without the request
-    noise, the volatile keys and card rules text (DECISION_NOISE,
-    VOLATILE_KEYS, CARD_TEXT)."""
-    drop = CARD_TEXT | VOLATILE_KEYS
+    noise, the volatile keys and the text the seat restates (DECISION_NOISE,
+    VOLATILE_KEYS, CARD_TEXT, DERIVED_TEXT)."""
+    drop = CARD_TEXT | DERIVED_TEXT | VOLATILE_KEYS
 
     def strip(v):
         if isinstance(v, dict):
@@ -327,14 +332,17 @@ def _diff(golden: dict, new: dict, limit: int = 80) -> str:
 # ---- the scripted policy ---------------------------------------------------
 
 
-def scripted_answer(result: dict, prefer: tuple[str, ...] = ()) -> dict:
+def scripted_answer(result: dict, prefer: tuple[str, ...] = (), remember: bool = False) -> dict:
     """`choose_action` arguments for one decision: the fork harness's
     ScriptedSeat — keep, play a land, cast what it can, attack with
     everything, block with the first pairing, take the first target or
     ability, decline the rest. Deterministic, so the same seed and decks
     record the same game. `prefer` names cards to pick first whenever a
     priority window or a target question offers them (any play but a mana
-    tap), which is how a golden is steered into a scenario."""
+    tap), which is how a golden is steered into a scenario. `remember` answers
+    every yes/no the engine offers a memory for with "yes, always for this
+    ability" (docs/board-ui.md "Remembered answers"), which is how a golden
+    covers a game the engine goes on answering by itself."""
     action = result.get("action_type")
     response = result.get("response_type")
     combat = result.get("combat_phase")
@@ -343,6 +351,13 @@ def scripted_answer(result: dict, prefer: tuple[str, ...] = ()) -> dict:
         (c for c in choices if c.get("name") in prefer and c.get("action") != "mana" and c.get("index") is not None),
         None,
     )
+    if (
+        remember
+        and action == "GAME_ASK"
+        and result.get("auto_answer_text")
+        and "mulligan" not in str(result.get("message") or "").lower()
+    ):
+        return {"choice": "yes", "remember": "ability"}
     if action == "GAME_TARGET":
         # A pick-several question ("selected 1 of 5"): one card is enough,
         # and picking the same first card again would only unpick it.
@@ -501,6 +516,7 @@ async def record(
     fmt: str = "commander",
     note: str = "",
     prefer: tuple[str, ...] = (),
+    remember: bool = False,
     offer_mana_sources: bool = False,
     out_dir: Path = GOLDENS_DIR,
     root: Path | None = None,
@@ -525,6 +541,8 @@ async def record(
     meta = {"name": name, "format": fmt, "seed": seed, "seats": seats, "offer_mana_sources": offer_mana_sources}
     if prefer:
         meta["prefer"] = list(prefer)
+    if remember:
+        meta["remember"] = True
     work = golden_dir / "work"
     game_id = f"golden-{name}-{time.time_ns()}"
     await _create(client, game_id, meta, golden_dir, work)
@@ -553,7 +571,7 @@ async def record(
             answered += 1
             if answered > MAX_DECISIONS_PER_SEAT:
                 raise RuntimeError(f"{seat} answered {answered} questions by turn {turn}: the script is looping")
-            answer = scripted_answer(r, prefer)
+            answer = scripted_answer(r, prefer, remember=remember)
             # The engine re-asks a question answered with an illegal choice (a
             # library search picked a non-basic), or alternates two forever (a
             # cast whose mana prompt is cancelled is offered again): the third
@@ -880,6 +898,9 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument(
         "--offer-mana-sources", action="store_true", help="the person's view: lands offered as taps at priority"
     )
+    rec.add_argument(
+        "--remember", action="store_true", help='answer every "always?" yes/no with yes, remembered for that ability'
+    )
     rec.add_argument("--note", default="")
     rep = sub.add_parser("replay", help="replay goldens both ways and diff (all by default)")
     rep.add_argument("names", nargs="*")
@@ -921,6 +942,7 @@ async def _run(proc: SeatProcess, args) -> int:
                 fmt=args.format,
                 note=args.note,
                 prefer=tuple(args.prefer),
+                remember=args.remember,
                 offer_mana_sources=args.offer_mana_sources,
                 root=proc.root,
             )

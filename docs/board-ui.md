@@ -1274,6 +1274,52 @@ The Swing dialog has more, and `pin/2026-09-18o` carries it:
   of: …", and `legal()` accepts a `txt:` that matches an item.
 - The engine's `sub_message`, after the question.
 
+## "Always answer this the same way": remembered answers (2026-09-19)
+
+A Soul's Attendant asks "you may gain 1 life?" on every creature that
+enters; a may-trigger asks every upkeep. XMage's own client answers those
+for you once you say so, and the engine keeps three memories per player
+per game — which the seat carried none of (`docs/engine-ui-surface.md`,
+the engine-UI sweep). Now it does, and the memory stays the engine's:
+the seat stores nothing, and a resumed game replays a remembered answer
+as the engine's own non-question (`pin/2026-09-19e`; `docs/engine.md`
+"Remembered answers").
+
+**The gesture** is the one Pass already has. On a Yes/No panel whose
+question carries something to remember it by (`auto_answer_text` on the
+decision, the question with the asking card's name as `{this}`), a hold
+— or right-click, or a phone long-press — opens a menu in the buttons'
+place: **Always yes for Soul's Attendant** (the asking ability, when the
+decision carries `original_id`) and **Always yes for this question**
+(whatever asks it). A tap still answers, the labels are the engine's
+own where it gave them (Food / Treasure), and the menu closes with the
+question. The answer goes as `always:yes` / `always:no:text`, which
+`action_args_for` turns into `{"choice": "yes", "remember": "ability"}`.
+
+**The log says it once**: "Yes (remembered)" — or "(remembered for this
+question)" — on the answer that was given. Every answer the engine gives
+afterwards is its own non-question and reaches no log, which is the
+point; the game record, the replay and the resume all agree because the
+engine, not the client, is what stopped asking.
+
+**Forget answers** is in the game header, beside Settings: one tap sends
+`{"type": "forget_answers"}`, the driver sends the engine's three reset
+actions for that seat, and the stream says "Forgot the remembered
+answers" so the log shows where the questions came back.
+
+**A pilot keeps its own map** (`pilot.py`): a confirm with a key offers
+the model `always:yes` / `always:no` beside `yes` / `no`, and `routine`
+answers a remembered question with no model call at all — the same
+keying as the engine's (`answer_key`), a map per pilot rather than a
+memory in the engine, so a seat nobody sits in keeps its policy where
+its other policy is.
+
+Trigger order and the replacement-effect order are remembered by the
+engine too (`remember: "first" | "last" | "answer"` on `choose_action`);
+the board has no gesture for either yet: the trigger prompt's
+"Auto-order" answers one run of prompts and the replacement question is
+rare. Both wait for a report to ask.
+
 ## Two-way questions keep their labels (2026-09-16)
 
 Tireless Provisioner's landfall ("create a Food or a Treasure") reached

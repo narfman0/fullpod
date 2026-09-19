@@ -562,6 +562,18 @@ class XMageGame:
             # kept with the pilots so cleanup cancels a straggler.
             self._pilots.append(asyncio.create_task(self._engine_full_control(h, on), name=f"full-control-{seat}"))
 
+    async def forget_answers(self, seat: str) -> bool:
+        """Forget every answer this seat told the engine to keep giving —
+        remembered yes/no answers, trigger order, the replacement-effect
+        choice (`docs/board-ui.md` "Remembered answers"). The memory is the
+        engine's, so this is one `set {forget_answers}`; from the next
+        question on, everything is asked again."""
+        h = next((s for s in self.human_seats if s.seat == seat), None)
+        if h is None or not self.engine_game or self.client is None:
+            return False
+        await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.user, "forget_answers": True})  # type: ignore[attr-defined]
+        return True
+
     async def _engine_full_control(self, h: HumanSeat, on: bool) -> None:
         await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.user, "full_control": on})  # type: ignore[attr-defined]
 

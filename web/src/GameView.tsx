@@ -58,7 +58,7 @@ function logLine(e: GameEvent, label: (seat?: string) => string, seat: string | 
  *  `useDecision` (the pending decision as board controls), `useBoardMotion`
  *  (animation), `DecisionPanel` (how a decision is answered). */
 export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void>; onConcede?: () => Promise<void> }) {
-  const { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
+  const { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, sendForgetAnswers, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -334,6 +334,18 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         >
           {fullControl ? "Full control" : "Smart stops"}
         </button>
+        {!spectator && !finished && !out && (
+          // Every "always answer this the same way" this seat gave the engine
+          // (docs/board-ui.md "Remembered answers"), dropped in one tap: the
+          // questions come back at the next creature.
+          <button
+            className="link"
+            title="Ask me again: forget the answers you told this table to always give"
+            onClick={sendForgetAnswers}
+          >
+            Forget answers
+          </button>
+        )}
         <button className="link" title="Motion, card size, log, stops" onClick={() => setShowSettings(true)}>
           Settings
         </button>

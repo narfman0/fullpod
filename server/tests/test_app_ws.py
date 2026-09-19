@@ -487,3 +487,43 @@ def test_chat_survives_a_since_resume_and_the_events_read(tmp_path, monkeypatch)
         said = [e for e in events if e["type"] == "chat.message"]
         assert [e["data"]["text"] for e in said] == ["back in a sec"] and said[0]["seat"] == "You"
         client.delete(f"/api/games/{game_id}")
+
+
+def test_forget_answers_reaches_the_driver_and_says_so(tmp_path, monkeypatch):
+    """ "Forget remembered answers" (docs/board-ui.md): not an answer to
+    anything — it goes to the driver between questions, and the stream says so
+    where the log shows the questions coming back. A driver that keeps no
+    answers (the demo) refuses it."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        game = app.state.registry.get(game_id)
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "forget_answers"}))
+            for _ in range(50):
+                msg = json.loads(ws.receive_text())
+                if msg["type"] == "error":
+                    assert "forget" in msg["message"].lower()
+                    break
+            else:
+                raise AssertionError("no error from a driver that remembers nothing")
+            forgotten: list[str] = []
+
+            async def forget(seat: str) -> bool:
+                forgotten.append(seat)
+                return True
+
+            game.driver.forget_answers = forget
+            ws.send_text(json.dumps({"type": "forget_answers"}))
+            for _ in range(50):
+                msg = json.loads(ws.receive_text())
+                if msg["type"] == "event" and msg["event"]["data"].get("text") == "Forgot the remembered answers":
+                    assert msg["event"]["seat"] == "You"
+                    break
+            else:
+                raise AssertionError("no engine.message for the forget")
+            assert forgotten == ["You"]
+        client.delete(f"/api/games/{game_id}")

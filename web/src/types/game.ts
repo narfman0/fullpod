@@ -91,6 +91,12 @@ export interface DecisionRequest {
    *  turn"): it survives a forced decision, so the panel says so and offers
    *  Stop (server: bridge_protocol.decision_meta; docs/board-ui.md "Hold Pass"). */
   holding?: string;
+  /** confirm: what this answer can be remembered by — the question with the
+   *  asking card's name as `{this}`, and the asking ability when something
+   *  asked it. Present means Yes/No can be held for "always" (server:
+   *  bridge_protocol.decision_meta; docs/board-ui.md "Remembered answers"). */
+  auto_answer_text?: string;
+  original_id?: string;
 }
 
 /** One object on the stack (spell or ability), as the priority event records it. */
