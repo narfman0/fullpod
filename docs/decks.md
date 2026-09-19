@@ -147,10 +147,11 @@ the two Commander Anthologies and MTGO's 2009 theme decks skipped —
 they repeat other lists) and each deck file, cached under
 `FULLPOD_MTGJSON_CACHE`, and writes `<slug>.json` as `{name, set,
 released, source, strategy, cards}`: the cards as `N [SET:NUM] Name` in
-the precon's own printings, every commander on an `SB:` line (partners
-are two lines; the lobby shows both), names spelled the engine's way
-(folded; split cards `A // B`, other multi-face cards by their front
-face). A list lands only when it is 100 cards, has a commander, and
+the precon's own printings, every commander on an `SB:` line — MTGJSON's
+own `commander` entry, so the one a table seats is the face commander on
+the box (partners are two lines; the lobby shows both) — names spelled the
+engine's way (folded; split cards `A // B`, other multi-face cards by
+their front face). A list lands only when it is 100 cards, has a commander, and
 every card is in the index and implemented by the engine; the rest are
 printed as held back and arrive on their own once a later engine pin
 covers their cards (today: the five MOC decks on Ichor Elixir, the four
@@ -162,6 +163,12 @@ The gate was proven against the engine itself (2026-09-17): every
 committed `.dck` through `DckDeckImporter` on a built fork, 100 cards
 and no "can't find card" — which is how the ten shelved/unfinished
 decks were found, and the derivation fixed ("Engine-supported cards").
+The face commander matters most in the three sets that print a second new
+legend per deck and leave it in the mainboard — DSC, WOC and CMM — where
+the hand fallback this replaced took the lower collector number and so
+seated the backup (Kianne DSC:2 over Zimone DSC:8): `tests/test_precons.py`
+pins the face commander of all ten published decks of those sets, the two
+still held back included, so a re-sync can't quietly swap one.
 `--check` re-validates the committed files against the local index and
 engine list: run it on an engine pin bump, then the sync to pick up what
 the pin unlocked. Re-runs keep a file's slug (found by name — game

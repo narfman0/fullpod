@@ -4,12 +4,8 @@
   pool for more synergy, less staple soup (golden decks reduce the urgency).
 - Bracket 5 is "bracket 4 + more game changers"; real cEDH needs combo
   knowledge (Commander Spellbook data) — out of scope until asked.
-- Precon face commander: curate DSC/WOC/CMM (the fallback picks the backup
-  commander there).
 - Gameplan effect measurement: same precon matchup with/without the plan —
   turns to first engine piece, tutor hit rate, game length.
-- Bracket estimates are recomputed only by hand; add a version and
-  recompute on load when the rules change.
 - "Coach" panel reusing the gameplan generator for the human's own deck.
 - Found by the golden games (2026-09-17): a spell the engine lists as
   castable whose auto-pay can't pay (the mana would come from a costed
