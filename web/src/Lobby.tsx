@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteDeck, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, linkMoxfield, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, reports, saveDeck, setPassword, syncMoxfield, tables } from "./api";
+import { admin, createGame, deleteAIDeck, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, reports, saveDeck, setPassword, syncMoxfield, tables } from "./api";
 import { AccountSheet, STATE_BADGE, STATE_WORDS } from "./Account";
 import type { DeckSource } from "./Deckbuilder";
 import { COLORS, Pips } from "./DeckList";
@@ -140,9 +140,9 @@ export function Lobby({
   playerName: string;
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
-  /** Open one of your decks in the builder; `strengthen` opens it with the
-   *  strengthen sheet up (docs/deck-strengthen.md — the swaps apply there). */
-  onEdit: (deckId: string, opts?: { strengthen?: boolean }) => void;
+  /** Open one of your decks in the builder (Strengthen and the Moxfield link
+   *  live there, with the deck they are about). */
+  onEdit: (deckId: string) => void;
   /** Open a deck that isn't yours in the builder's read-only view (precon, generated deck). */
   onView: (source: DeckSource) => void;
   onNew: () => void;
@@ -343,17 +343,6 @@ export function Lobby({
     for (const d of linkedDecks) await syncOne(d.deck_id);
   };
 
-  const linkMoxfieldDeck = async (deckId: string, current?: string) => {
-    const url = window.prompt("Moxfield deck link (empty to unlink):", current ? MOXFIELD_DECK_URL + current : "");
-    if (url === null) return;
-    try {
-      await linkMoxfield(deckId, url.trim());
-      await refresh();
-    } catch (e) {
-      setSyncResults((r) => ({ ...r, [deckId]: { error: reason(e) } }));
-    }
-  };
-
   const byBracket = [1, 2, 3, 4, 5].map((b) => [b, aiDecks.filter((d) => d.bracket === b)] as const).filter(([, ds]) => ds.length);
 
   return (
@@ -536,19 +525,14 @@ export function Lobby({
                 <div className="deck-card-actions">
                   <button className="primary" onClick={() => onNewGame({ seat: { kind: "deck", deck_id: d.deck_id, name: d.name } })}>Play</button>
                   <button onClick={() => onEdit(d.deck_id)}>Edit</button>
-                  {llm && (
-                    <button title="An AI read of this list: a few swaps you apply yourself" onClick={() => onEdit(d.deck_id, { strengthen: true })}>
-                      ✦ Strengthen
-                    </button>
-                  )}
-                  {d.source?.moxfield ? (
+                  {/* Strengthen and Link Moxfield are in the editor, with the
+                      deck they are about; a linked deck keeps Sync here so the
+                      whole shelf can be brought up to date without opening each. */}
+                  {d.source?.moxfield && (
                     <button disabled={!!syncing} title="Re-read this list from Moxfield" onClick={() => syncOne(d.deck_id)}>
                       {syncing === d.deck_id ? "Syncing…" : "Sync"}
                     </button>
-                  ) : (
-                    <button title="Keep this deck in step with a Moxfield deck" onClick={() => linkMoxfieldDeck(d.deck_id)}>Link Moxfield</button>
                   )}
-                  <button className="x" onClick={async () => { await deleteDeck(d.deck_id); refresh(); }}>Delete</button>
                 </div>
                 <SyncResult result={syncResults[d.deck_id]} />
               </div>

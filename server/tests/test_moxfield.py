@@ -50,7 +50,7 @@ CARDS = [
 # The fields `moxfield.py` reads, in the shape api2.moxfield.com/v3 answers with
 # (confirmed against a public deck, 2026-09-19): boards keyed by name, each
 # card entry `{quantity, card: {name, set, cn}}`.
-def moxfield_json(mainboard, commanders=(("Satoru Umezawa", 1, "neo", "234"),), **extra):
+def moxfield_json(mainboard, commanders=(("Satoru Umezawa", 1, "neo", "234"),), maybeboard=(), **extra):
     def board(entries):
         return {
             "count": sum(qty for _, qty, _, _ in entries),
@@ -64,7 +64,11 @@ def moxfield_json(mainboard, commanders=(("Satoru Umezawa", 1, "neo", "234"),), 
         "name": "Satoru, kami of ninjutserooni",
         "publicId": "y-k2M1abFEmeATCYD04W1A",
         "visibility": "public",
-        "boards": {"mainboard": board(mainboard), "commanders": board(list(commanders)), "maybeboard": board([])},
+        "boards": {
+            "mainboard": board(mainboard),
+            "commanders": board(list(commanders)),
+            "maybeboard": board(list(maybeboard)),
+        },
         **extra,
     }
 
@@ -119,6 +123,24 @@ def test_deck_paste_is_the_layout_parse_decklist_reads():
 def test_deck_paste_without_a_printing_or_a_commander():
     data = moxfield_json([("Sol Ring", 1, None, None)], commanders=())
     assert moxfield.deck_paste(data)[1] == "1 Sol Ring\n"
+
+
+def test_deck_paste_writes_the_maybeboard_as_considering():
+    """Their maybeboard is the considering board here — outside the 100, and
+    read by `parse_decklist` as such, with or without a commander block."""
+    data = moxfield_json([("Island", 30, "neo", "300")], maybeboard=[("Sol Ring", 1, "cmm", "391")])
+    paste = moxfield.deck_paste(data)[1]
+    assert paste == "30 Island (NEO) 300\n\n1 Satoru Umezawa (NEO) 234\n\nConsidering\n1 Sol Ring (CMM) 391\n"
+    deck = parse_decklist(paste)
+    assert [c.name for c in deck.mainboard] == ["Island"] and deck.commander_names == ["Satoru Umezawa"]
+    assert [(c.name, c.set_code) for c in deck.considering] == [("Sol Ring", "CMM")]
+    assert deck.card_count() == 31
+    no_cmd = moxfield.deck_paste(
+        moxfield_json([("Island", 30, None, None)], commanders=(), maybeboard=[("Sol Ring", 1, None, None)])
+    )[1]
+    assert no_cmd == "30 Island\n\nConsidering\n1 Sol Ring\n"
+    deck = parse_decklist(no_cmd)
+    assert deck.commanders == [] and [c.name for c in deck.considering] == ["Sol Ring"]
 
 
 # ---- the one upstream request ----
@@ -199,6 +221,11 @@ def test_diff_reports_cards_in_and_out_by_copies():
         ],
     }
     assert moxfield.diff(before, before) == {"added": [], "removed": []}
+    # The considering board is not the deck: a card moving on or off it is no change.
+    thinking = Deck(
+        name="d", mainboard=before.mainboard, commanders=before.commanders, considering=[DeckCard("Yuriko", 1)]
+    )
+    assert moxfield.diff(before, thinking) == {"added": [], "removed": []}
 
 
 # ---- the routes ----
@@ -280,6 +307,48 @@ def test_sync_saves_over_the_same_deck_and_reports_the_diff(client, monkeypatch)
     assert body["deck_id"] == deck_id and body["card_count"] == 31
     assert body["diff"] == {"added": [], "removed": [{"name": "Island", "count": 1}]}
     assert client.get(f"/api/decks/{deck_id}").json()["card_count"] == 31
+
+
+def test_considering_and_tags_through_the_routes(client, monkeypatch):
+    """A sync reads the maybeboard into the considering board; the builder's
+    save keeps considering lines and tags; the parse route hands both back,
+    unknown names on the considering board included."""
+    monkeypatch.setattr(
+        moxfield,
+        "fetch_deck",
+        fake_fetch(moxfield_json([("Island", 30, "neo", "300")], maybeboard=[("Sol Ring", 1, "cmm", "391")])),
+    )
+    deck = client.post("/api/decks", json={"paste": "https://moxfield.com/decks/y-k2M1abFEmeATCYD04W1A"}).json()
+    assert deck["card_count"] == 31 and deck["validation"]["card_count"] == 31
+    assert [(c["name"], c["set_code"]) for c in deck["considering"]] == [("Sol Ring", "CMM")]
+
+    saved = client.post(
+        "/api/decks",
+        json={
+            "deck_id": deck["deck_id"],
+            "name": deck["name"],
+            "commanders": deck["commanders"],
+            "mainboard": [{"name": "Island", "count": 30, "tags": ["#land", "land", " "]}],
+            "considering": [{"name": "Sol Ring", "count": 1, "tags": ["ramp"]}, {"name": "Nope", "count": 1}],
+        },
+    ).json()
+    assert saved["mainboard"][0]["tags"] == ["land"] and saved["card_count"] == 31
+    assert [c["name"] for c in saved["considering"]] == ["Sol Ring", "Nope"] and saved["considering"][0]["tags"] == [
+        "ramp"
+    ]
+    assert saved["validation"]["unresolved"] == []  # a typo on the considering board doesn't fail the deck
+    stored = client.get(f"/api/decks/{deck['deck_id']}").json()
+    assert stored["considering"] == saved["considering"] and stored["mainboard"][0]["tags"] == ["land"]
+
+    parsed = client.post(
+        "/api/decks/parse",
+        json={"text": "30 Island (NEO) 300 #land\n\n1 Satoru Umezawa\n\nConsidering\n1 Sol Ring #ramp\n1 Nope"},
+    ).json()
+    assert parsed["mainboard"][0]["tags"] == ["land"] and "tags" not in parsed["commanders"][0]
+    assert [c["name"] for c in parsed["considering"]] == ["Sol Ring", "Nope"] and parsed["considering"][0]["tags"] == [
+        "ramp"
+    ]
+    assert parsed["unknown"] == ["Nope"]
 
 
 def test_sync_of_an_unlinked_deck_is_refused(client):

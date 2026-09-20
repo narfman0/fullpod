@@ -18,7 +18,7 @@ type View =
   | { screen: "replay"; gameId: string; at?: number; pov?: string }
   | { screen: "spectate"; gameId: string }
   | { screen: "share"; gameId: string }
-  | { screen: "deckbuilder"; source: DeckSource; strengthen?: boolean }
+  | { screen: "deckbuilder"; source: DeckSource }
   | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
 
 type Wizard = null | { initial?: Partial<GameSetup> };
@@ -224,7 +224,6 @@ export default function App() {
           setView({ screen: "lobby" });
         }}
         onClone={(deckId) => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: deckId } })}
-        openStrengthen={view.strengthen}
       />
     );
   }
@@ -248,7 +247,7 @@ export default function App() {
         playerName={playerName}
         setPlayerName={savePlayerName}
         onNewGame={(initial) => setWizard({ initial })}
-        onEdit={(deckId, opts) => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: deckId }, strengthen: opts?.strengthen })}
+        onEdit={(deckId) => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: deckId } })}
         onView={(source) => setView({ screen: "deckbuilder", source })}
         onNew={() => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: null } })}
       />

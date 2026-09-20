@@ -561,9 +561,10 @@ export interface paths {
         put?: never;
         /**
          * Parse Deck Text
-         * @description Bulk edit: parse a pasted list into {mainboard, commanders} without saving.
-         *     Chosen printings survive a round trip ("1 Sol Ring (CMM) 391"), and new
-         *     ones get their art resolved. Unknown names are reported, not dropped.
+         * @description Bulk edit: parse a pasted list into {mainboard, commanders, considering}
+         *     without saving. Chosen printings ("1 Sol Ring (CMM) 391") and tags
+         *     ("#ramp") survive a round trip, and new printings get their art resolved.
+         *     Unknown names are reported, not dropped.
          */
         post: operations["parse_deck_text_api_decks_parse_post"];
         delete?: never;
@@ -2300,6 +2301,8 @@ export interface components {
             card_count: number;
             /** Commanders */
             commanders: components["schemas"]["DeckCard"][];
+            /** Considering */
+            considering: components["schemas"]["DeckCard"][];
             /** Deck Id */
             deck_id: string;
             /** Mainboard */
@@ -2332,6 +2335,8 @@ export interface components {
             name: string;
             /** Set Code */
             set_code?: string;
+            /** Tags */
+            tags?: string[];
         };
         /**
          * DeckCardIn
@@ -2354,6 +2359,8 @@ export interface components {
             name: string;
             /** Set Code */
             set_code?: string | null;
+            /** Tags */
+            tags?: string[];
         };
         /**
          * DeckDiff
@@ -2403,6 +2410,8 @@ export interface components {
             ai_deck_id?: string | null;
             /** Commanders */
             commanders?: (components["schemas"]["DeckCardIn"] | string)[];
+            /** Considering */
+            considering?: components["schemas"]["DeckCardIn"][];
             /** Deck Id */
             deck_id?: string | null;
             /** Mainboard */
@@ -2443,6 +2452,8 @@ export interface components {
             card_count: number;
             /** Commanders */
             commanders: components["schemas"]["DeckCard"][];
+            /** Considering */
+            considering: components["schemas"]["DeckCard"][];
             /** Deck Id */
             deck_id: string;
             diff: components["schemas"]["DeckDiff"];
@@ -3248,6 +3259,8 @@ export interface components {
         ParsedDeck: {
             /** Commanders */
             commanders: components["schemas"]["DeckCard"][];
+            /** Considering */
+            considering: components["schemas"]["DeckCard"][];
             /** Mainboard */
             mainboard: components["schemas"]["DeckCard"][];
             /** Unknown */
@@ -3415,6 +3428,8 @@ export interface components {
             card_count: number;
             /** Commanders */
             commanders: components["schemas"]["DeckCard"][];
+            /** Considering */
+            considering: components["schemas"]["DeckCard"][];
             /** Deck Id */
             deck_id: string;
             /** Mainboard */
