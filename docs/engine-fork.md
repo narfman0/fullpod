@@ -74,12 +74,13 @@ test in `Mage.Tests`:
 All but Ashling are also on upstream-ready branches of our fork —
 `upstream/ichor-elixir`, `upstream/zinnia-valleys-voice`,
 `upstream/winter-cynical-opportunist`, `upstream/aminatou-veil-piercer`,
-each one card and its test on top of `magefree/master`. Opening the PRs is
-the owner's (`todo/upstream-prs-magefree.md`).
-
-Order to open: the `LinkedHashMap` swaps → the response window with a
-Java 8 test → then ask about the seed. Every
-merged one is one fewer commit to rebase (`engine-refresh.md`).
+each one card and its test on top of `magefree/master`. Opening them is
+not planned (owner decision, 2026-09-20: no engine work for its own
+sake — the branches stay as a record, and each card is rebased on every
+refresh like the rest of `fullpod`). If that changes, the order would be:
+the `LinkedHashMap` swaps → the response window with a Java 8 test → the
+cards → then ask about the seed. Every merged one is one fewer commit to
+rebase (`engine-refresh.md`).
 
 ## Building
 
