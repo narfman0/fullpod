@@ -139,3 +139,24 @@ async def test_seat_joined_carries_each_seats_resolved_mat(tmp_path, monkeypatch
     assert "mat" not in joined["P2"]  # private: the plain felt for everyone
     # An AI seat's mat comes from its colour identity, never with art.
     assert joined["AI-1"]["mat"] == {"style": "gold", "art": False}
+
+
+async def test_a_seat_that_was_the_cpus_keeps_its_username_at_a_saved_board_resume(tmp_path, monkeypatch):
+    """docs/save-resume.md "Snapshots": the saved board names the CPU's player
+    (CPU1-…). Handed to an LLM pilot at the resume, the seat keeps that name —
+    the engine seats it by name — loses the "(CPU)" label, and the swap is
+    listed for game.resumed so the next resume keeps it."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    game = _game(
+        tmp_path, ai_decks=[{"cpu": False, "was_cpu": True}, {"cpu": True}], snapshot_from=tmp_path / "snapshot.bin"
+    )
+    plan = await game._assemble_seats(random.Random(7))
+    assert [a.user for a in game.ai_seats] == ["CPU1-g-abc1", "CPU2-g-abc1"]
+    assert [a.cpu for a in game.ai_seats] == [False, True]
+    assert game.cpu_to_llm == ["AI-1"] and plan.llm_seats == [game.ai_seats[0]]
+    assert "(CPU)" not in game.ai_seats[0].label and game.ai_seats[1].label.endswith("(CPU)")
+    # A saved board is kept for a game with a CPU seat or one resumed from a board; not otherwise.
+    assert game.snapshots and game.resuming
+    plain = _game(tmp_path, game="g-plain", ai_decks=[None])
+    await plain._assemble_seats(random.Random(7))
+    assert not plain.snapshots and not plain.resuming

@@ -747,7 +747,7 @@ def test_resume_rebuilds_the_game_on_its_own_stream(tmp_path, monkeypatch):
         assert client.get("/api/games/ok1").json()["resume"]["resumable"] is True
         r = client.post("/api/games/ok1/resume")
         assert r.status_code == 200, r.text
-        assert r.json() == {"game_id": "ok1", "replaying": 3}
+        assert r.json() == {"game_id": "ok1", "replaying": 3, "from_snapshot": False}
         # Same id, now running; the record was rotated aside for the feeder.
         assert client.get("/api/games/ok1").json()["status"] == "running"
         assert (d / "server_game_events.1.jsonl").exists() and not (d / "server_game_events.jsonl").exists()
@@ -991,3 +991,77 @@ def test_pause_parks_when_the_record_is_resumable(tmp_path, monkeypatch):
         row = {g["game_id"]: g for g in client.get("/api/games").json()["games"]}["park1"]
         assert row["resume"] == {"state": "paused", "resumable": True, "reason": None, "why": row["resume"]["why"]}
         assert (d / "events.jsonl").exists()
+
+
+def test_a_cpu_game_resumes_from_its_saved_board(tmp_path, monkeypatch):
+    """docs/save-resume.md "Snapshots": the engine's snapshot.bin makes a game
+    with an XMage-AI seat resumable — the board is loaded, nothing is replayed."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "cpu1", cpu=True, decisions=3)
+    (d / "snapshot.bin").write_bytes(b"read by the engine, not here")
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        row = client.get("/api/games/cpu1").json()
+        assert row["resume"]["resumable"] is True and "saved board" in row["resume"]["why"]
+        r = client.post("/api/games/cpu1/resume")
+        assert r.status_code == 200, r.text
+        assert r.json() == {"game_id": "cpu1", "replaying": 0, "from_snapshot": True}
+        kw = app.state.registry.get("cpu1").driver.kw
+        assert kw["snapshot_from"] == d / "snapshot.bin" and "resume_from" not in kw
+        assert kw["resume_total"] == 0 and kw["resume_seed"] == 77
+        spec = kw["ai_decks"][0]
+        assert spec["cpu"] is True and spec["was_cpu"] is True
+        # The session before's record is rotated aside as for a replay: the
+        # resumed game writes its own from the board on.
+        assert (d / "server_game_events.1.jsonl").exists() and not (d / "server_game_events.jsonl").exists()
+
+
+def test_the_cpus_seat_can_go_to_a_pilot_at_a_saved_board_resume(tmp_path, monkeypatch):
+    """`?opponent=llm`: the CPU's seat is handed to an LLM pilot (the engine
+    seats the pilot over the CPU's player, same id). Only for a game with an
+    XMage-AI seat resumed from its board, and only with a provider."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "cpu2", cpu=True)
+    (d / "snapshot.bin").write_bytes(b"x")
+    _paused_game(tmp_path, "ok3")
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        assert client.post("/api/games/cpu2/resume?opponent=cat").status_code == 422
+        r = client.post("/api/games/ok3/resume?opponent=llm")
+        assert r.status_code == 409 and "saved board" in r.json()["detail"]
+        with monkeypatch.context() as m:
+            m.setattr("fullpod_server.routes.games.llm_enabled", lambda: False)
+            r = client.post("/api/games/cpu2/resume?opponent=llm")
+            assert r.status_code == 409 and "no LLM provider" in r.json()["detail"]
+        r = client.post("/api/games/cpu2/resume?opponent=llm")
+        assert r.status_code == 200, r.text
+        spec = app.state.registry.get("cpu2").driver.kw["ai_decks"][0]
+        assert spec["cpu"] is False and spec["was_cpu"] is True
+
+
+def test_a_swap_is_remembered_by_the_next_resume(tmp_path, monkeypatch):
+    """The swap rides on game.resumed (`cpu_to_llm`), so the seat stays a
+    pilot's when the game is parked and resumed again without the flag."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "cpu3", cpu=True)
+    (d / "snapshot.bin").write_bytes(b"x")
+    with (d / "events.jsonl").open("a") as fh:
+        resumed = {
+            "seq": 20,
+            "ts": 3.0,
+            "type": "game.resumed",
+            "data": {"from_snapshot": True, "cpu_to_llm": ["AI-1"]},
+        }
+        fh.write(json.dumps(resumed) + "\n")
+        fh.write(json.dumps({"seq": 21, "ts": 3.1, "type": "game.parked", "data": {"reason": "Paused"}}) + "\n")
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        assert client.post("/api/games/cpu3/resume").status_code == 200
+        spec = app.state.registry.get("cpu3").driver.kw["ai_decks"][0]
+        assert spec["cpu"] is False and spec["was_cpu"] is True

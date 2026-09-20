@@ -875,7 +875,9 @@ export interface paths {
         /**
          * Resume Game
          * @description Continue a paused game (docs/save-resume.md). Refused, with the
-         *     reason, unless the resume model says resumable. Other games may be
+         *     reason, unless the resume model says resumable. `?opponent=llm` hands
+         *     an XMage-AI seat to an LLM pilot at a saved-board resume ("Snapshots").
+         *     Other games may be
          *     running: each seeded game has its own generator on the engine. A board
          *     that picks itself up after a promotion (docs/game-runtime.md "A promotion
          *     parks live games") asks while the new box's engine is still booting, so
@@ -2037,6 +2039,8 @@ export interface components {
             seats: components["schemas"]["GameSeat"][];
             /** Seed */
             seed: number | null;
+            /** Snapshot */
+            snapshot: boolean;
             /** Started */
             started: number | null;
             /** Stuck */
@@ -2751,6 +2755,8 @@ export interface components {
         };
         /** GameResumed */
         GameResumed: {
+            /** From Snapshot */
+            from_snapshot: boolean;
             /** Game Id */
             game_id: string;
             /** Replaying */
@@ -2815,6 +2821,8 @@ export interface components {
             seats: components["schemas"]["GameSeat"][];
             /** Seed */
             seed: number | null;
+            /** Snapshot */
+            snapshot: boolean;
             /** Started */
             started: number | null;
             /** Stuck */
@@ -5886,7 +5894,9 @@ export interface operations {
     };
     resume_game_api_games__game_id__resume_post: {
         parameters: {
-            query?: never;
+            query?: {
+                opponent?: string | null;
+            };
             header?: never;
             path: {
                 game_id: string;

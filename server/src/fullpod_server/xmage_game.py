@@ -32,6 +32,7 @@ from fullpod_server.gameplan import (
     entries_from_dck,
     get_or_generate,
 )
+from fullpod_server.history import SNAPSHOT_FILE
 from fullpod_server.mats import dck_commanders, seat_mat
 from fullpod_server.pilot import PILOT_RULES, LLMPilot
 from fullpod_server.seat_engine import engine_pin, engine_version
@@ -197,6 +198,12 @@ class XMageGame:
     resume_hold_seq: int = 0
     resume_seed: int | None = None
     resume_total: int = 0
+    # Resume from the engine's saved board instead (docs/save-resume.md
+    # "Snapshots"): the engine loads this file; nothing is replayed.
+    snapshot_from: Path | None = None
+    # XMage-AI seats handed to LLM pilots at this resume (`game.resumed`).
+    cpu_to_llm: list[str] = field(default_factory=list)
+    _snapshot_error_said: str | None = None
     replay_failed: asyncio.Event = field(default_factory=asyncio.Event)
     replay_failure: str = ""
     finished: bool = False
@@ -204,6 +211,17 @@ class XMageGame:
     # Human seats out of the game (dead or conceded) while it goes on for
     # the others; the session ends when the last one joins them.
     out_seats: set[str] = field(default_factory=set)
+
+    @property
+    def resuming(self) -> bool:
+        return self.resume_from is not None or self.snapshot_from is not None
+
+    @property
+    def snapshots(self) -> bool:
+        """Whether the engine keeps a saved board for this game: one with an
+        XMage-AI seat (its moves can't be replayed) or one already resumed
+        from a saved board (its record starts mid-game)."""
+        return any(a.cpu for a in self.ai_seats) or self.snapshot_from is not None
 
     async def run(self) -> None:
         specs_preview = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
@@ -266,11 +284,20 @@ class XMageGame:
                     if self.resume_from is not None
                     else {}
                 ),
+                # Saved board (docs/save-resume.md "Snapshots"): the engine keeps
+                # <game_dir>/snapshot.bin current at every top-level question, and
+                # loads one instead of building the game on a resume.
+                "snapshot": self.snapshots,
+                **({"snapshot_from": str(self.snapshot_from)} if self.snapshot_from is not None else {}),
             },
         )
         if not created.get("ok"):
             raise RuntimeError(f"the engine couldn't create the game: {created.get('error')}")
         self.engine_game = True
+        if self.snapshot_from is not None:
+            await self.stream.append(
+                "engine.message", {"text": f"Resumed from the saved board — turn {created.get('turn')}."}
+            )
         for h in self.human_seats:
             await self.stream.append("engine.message", {"text": f"{h.label} seated"})
             if self.stops_for(h.seat):
@@ -304,13 +331,19 @@ class XMageGame:
         randoms = _pick_decks(rng, 1 + sum(1 for d in specs if d is None or not d.get("cards")), lookup, self.precons)
         human_deck = randoms.pop()
         self.ai_seats = []
+        self.cpu_to_llm = []
         for i, spec in enumerate(specs, start=1):
             cpu = bool(spec and spec.get("cpu"))
+            # A seat that was the CPU's keeps its engine username across a
+            # saved-board resume (the board names it), pilot or not.
+            was_cpu = cpu or bool(spec and spec.get("was_cpu"))
+            if was_cpu and not cpu:
+                self.cpu_to_llm.append(f"AI-{i}")
             deck = spec if spec is not None and spec.get("cards") else randoms.pop()
             self.ai_seats.append(
                 AISeat(
                     seat=f"AI-{i}",
-                    user=f"CPU{i}-{suffix}" if cpu else f"AI{i}-{suffix}",
+                    user=f"CPU{i}-{suffix}" if was_cpu else f"AI{i}-{suffix}",
                     deck=deck,
                     dck=_write_dck(self.game_dir, f"ai{i}-{deck['name']}", deck["cards"]),
                     label=ai_label(deck) + (" (CPU)" if cpu and llm_enabled() else ""),
@@ -356,7 +389,7 @@ class XMageGame:
         # game (the seed rides on create_game), and what a resume would have to
         # reproduce is written down — the seed, the engine build, and each
         # seat's exact decklist. A resume replays the record under its own seed.
-        self.seed = self.resume_seed if self.resume_from is not None else rng.getrandbits(62)
+        self.seed = self.resume_seed if self.resuming else rng.getrandbits(62)
         deck_hashes = {HUMAN_SEAT: _dck_hash(human_dck)}
         deck_hashes.update({h.seat: _dck_hash(h.dck) for h in guest_seats})
         deck_hashes.update({a.seat: _dck_hash(a.dck) for a in self.ai_seats})
@@ -382,7 +415,7 @@ class XMageGame:
         engine usernames mapped to the same labels) and one `seat.joined`
         per seat: the record everything downstream is derived from."""
         stream = self.stream
-        if self.resume_from is not None:
+        if self.resuming:
             await stream.append(
                 "game.resumed",
                 {
@@ -392,6 +425,8 @@ class XMageGame:
                     "replaying": self.resume_total,
                     "hold_seq": self.resume_hold_seq,
                     "engine": self._engine_info(),
+                    "from_snapshot": self.snapshot_from is not None,
+                    "cpu_to_llm": list(self.cpu_to_llm),
                 },
             )
             return
@@ -412,6 +447,7 @@ class XMageGame:
                 "engine": self._engine_info(),
                 "deck_hashes": plan.deck_hashes,
                 "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
+                "snapshot": self.snapshots,
                 "rules": {
                     "free_mulligans": int(self.rules.get("free_mulligans") or 0),
                     "starting_player": str(self.rules.get("starting_player") or "host"),
@@ -599,11 +635,21 @@ class XMageGame:
 
     async def next_decision(self, h: HumanSeat) -> dict:
         assert self.client is not None
-        return await self.client.call(  # type: ignore[attr-defined]
+        result = await self.client.call(  # type: ignore[attr-defined]
             "next_decision",
             {"game_id": self.game_dir.name, "seat": h.user, "timeout_ms": DECISION_WAIT_MS},
             timeout=DECISION_WAIT_MS / 1000 + 15,
         )
+        # The engine couldn't write the saved board (a card the engine can't
+        # serialize, say): once per distinct cause, on the stream, where Health
+        # counts it — the game plays on, it just wouldn't resume from here.
+        err = result.get("snapshot_error")
+        if err and err != self._snapshot_error_said:
+            self._snapshot_error_said = err
+            await self.stream.append(
+                "error", {"message": f"The engine couldn't save the board for a later resume: {err}"}
+            )
+        return result
 
     async def answer(self, h: HumanSeat, args: dict) -> dict:
         assert self.client is not None
@@ -636,4 +682,7 @@ class XMageGame:
                 await asyncio.shield(self.client.call("end_game", {"game_id": self.game_dir.name}, timeout=15))  # type: ignore[attr-defined]
             with contextlib.suppress(Exception):
                 await self.client.close()  # type: ignore[attr-defined]
+        if self.finished:
+            # Over: nothing to come back to (a parked game keeps its board).
+            (self.game_dir / SNAPSHOT_FILE).unlink(missing_ok=True)
         await asyncio.sleep(0)

@@ -238,8 +238,9 @@ export async function pauseGame(gameId: string): Promise<{ parked: boolean; why:
 
 /** Resume a paused game (docs/save-resume.md): the server rebuilds it from
  *  its seed and record; the same game id keeps streaming. */
-export async function resumeGame(gameId: string): Promise<{ game_id: string; replaying: number }> {
-  return post(`/api/games/${q(gameId)}/resume`);
+/** `opponent: "llm"` hands an XMage-AI seat to an AI pilot at a saved-board resume (docs/save-resume.md "Snapshots"). */
+export async function resumeGame(gameId: string, opponent?: "llm"): Promise<{ game_id: string; replaying: number; from_snapshot: boolean }> {
+  return post(`/api/games/${q(gameId)}/resume${opponent ? `?opponent=${opponent}` : ""}`);
 }
 
 /** What became of a game whose socket the server won't hold — what the board

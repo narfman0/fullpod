@@ -812,6 +812,7 @@ class GameSummary(TypedDict):
     overlapped: bool
     diverged: bool
     resumes: int
+    snapshot: bool
     human_seats: list[str]
     seat_people: dict[str, str | None]
     ttfd: float | None
@@ -994,6 +995,7 @@ class ReportEmails(TypedDict):
 class GameResumed(TypedDict):
     game_id: str
     replaying: int
+    from_snapshot: bool
 
 
 class GameCreated(TypedDict):

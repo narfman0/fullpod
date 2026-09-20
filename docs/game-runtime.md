@@ -372,8 +372,9 @@ note on the AI tab. The owner flips plans on the Admin page
   the AI only moves when you answer, so nothing is spent) and after
   `FULLPOD_ABANDON_SOLO_S` (60 min) are **parked** if resumable
   (`docs/save-resume.md`: processes stop, the record stays, History shows
-  Resume). A solo game that can't be parked — one against XMage's CPU,
-  whose moves aren't recorded — is **left waiting** rather than ended
+  Resume). A solo game that can't be parked — one against XMage's CPU
+  before the engine has saved its first board (`docs/save-resume.md`
+  "Snapshots") — is **left waiting** rather than ended
   (owner decision, 2026-09-17: no clock against the computer); History
   keeps it live with Rejoin, and it lives until a dev restart or the
   owner aborts it. On Fly, `auto_stop_machines = "stop"` with
@@ -502,9 +503,11 @@ Known limits, all of them the resume model's (`docs/save-resume.md`):
   compares against its own pin and cannot know the incoming box's, so the
   record says "picks up where it left off" on a game the new box refuses.
   The board shows the real reason, which comes from the resume model.
-- **Free practice is never resumable** (`cpu_seat`): XMage's AI moves are not
-  query events, so they are not recorded and cannot be replayed. A promotion
-  ends those games where it parks the others.
+- **Free practice resumes from the saved board** (`docs/save-resume.md`
+  "Snapshots"): XMage's AI moves are not query events, so they cannot be
+  replayed; the engine keeps a snapshot of the whole game at every
+  top-level question instead, and a promotion parks those games like the
+  others. One that never reached its first question is ended (`cpu_seat`).
 - **A replay that diverges parks the game read-only**, as it does anywhere
   else: `game.resume_failed`, reason `diverged`, and the engine's
   `replay_status.json` names the seq and the two log lines.

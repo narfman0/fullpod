@@ -80,6 +80,7 @@ class Game:
     side_tasks: list[asyncio.Task] = field(default_factory=list)
     # Resume: how many recorded decisions the engine replays before live play.
     resume_total: int = 0
+    from_snapshot: bool = False  # resumed from the engine's saved board, not a replayed record
     created_at: float = field(default_factory=time.time)
     # Set once the stuck detector has put an `error` event in the stream, so
     # a wedged game is reported once, not every sweep.
@@ -372,12 +373,16 @@ class GameRegistry:
     def running(self) -> list[Game]:
         return [g for g in self.games.values() if g.running]
 
-    def resume(self, game_id: str) -> Game:
+    def resume(self, game_id: str, opponent: str | None = None) -> Game:
         """Bring a paused game back (docs/save-resume.md): same id, same event
         stream, a fresh engine game from the recorded seed and decklists, the
-        recorded decisions replayed by the engine's feeder. The caller has
-        checked `history.resume_state` says resumable."""
-        from fullpod_server.history import summarize_game
+        recorded decisions replayed by the engine's feeder — or, when the
+        engine kept a saved board (a game with an XMage-AI seat), that board
+        loaded as it was. `opponent="llm"` hands each XMage-AI seat to an
+        LLM pilot at a saved-board resume (the swap is remembered on
+        `game.resumed`, so a later resume keeps it). The caller has checked
+        `history.resume_state` says resumable."""
+        from fullpod_server.history import SNAPSHOT_FILE, summarize_game
 
         game_dir = self.data_dir / game_id
         summary = summarize_game(game_dir)
@@ -395,6 +400,16 @@ class GameRegistry:
             if not stale.is_symlink():
                 stale.rename(stale.with_name(f"{stale.stem}.{n}.jsonl"))
         hold_seq, total = _record_span(record)
+        snapshot = game_dir / SNAPSHOT_FILE
+        from_snapshot = snapshot.exists()
+        if from_snapshot:
+            hold_seq, total = 0, 0  # nothing to replay: the board comes back whole
+        if opponent is not None and not (from_snapshot and summary.get("cpu_seats")):
+            raise ValueError("only a game with an XMage-AI seat resumed from its saved board can change opponent")
+        llm_now: set[str] = set()
+        for e in events:
+            if e.type == "game.resumed":
+                llm_now |= set(e.data.get("cpu_to_llm") or [])
         human_deck = _dck_for(game_dir, (joined.get("You") or {}).get("deck"))
         # The plan each AI seat is playing is on the stream (`ai.gameplan`, the
         # whole text), so it comes back with the seat: a golden deck's reviewed
@@ -408,12 +423,15 @@ class GameRegistry:
                 continue
             j = joined.get(seat) or {}
             dck = _dck_for(game_dir, j.get("deck"), prefix=f"ai{seat[3:]}-")
+            was_cpu = bool(j.get("cpu"))
             spec = {
                 "name": j.get("deck") or seat,
                 "strategy": j.get("strategy", ""),
                 "ai_deck_id": j.get("ai_deck_id"),
                 "cards": dck.read_text().splitlines() if dck else [],
-                "cpu": bool(j.get("cpu")),
+                "cpu": was_cpu and seat not in llm_now and opponent != "llm",
+                # The engine username stays the CPU's (the saved board names it).
+                "was_cpu": was_cpu,
             }
             if plan := (plans.get(seat) or {}).get("plan"):
                 spec["gameplan"] = plan
@@ -450,9 +468,11 @@ class GameRegistry:
         game.human_seats = list(game.seat_people_map)
         game.abandon_after = self.abandon_after if guests else self.abandon_after_solo
         game.on_abandoned = lambda: self._abandon(game_id)
-        resume_kw = dict(
-            resume_from=record, resume_hold_seq=hold_seq, resume_seed=summary.get("seed"), resume_total=total
-        )
+        resume_kw: dict = dict(resume_seed=summary.get("seed"), resume_total=total)
+        if from_snapshot:
+            resume_kw["snapshot_from"] = snapshot
+        else:
+            resume_kw.update(resume_from=record, resume_hold_seq=hold_seq)
         if self.driver_factory is not None:
             driver = self.driver_factory(
                 stream,
@@ -483,6 +503,7 @@ class GameRegistry:
             )
         game.driver = driver
         game.resume_total = total
+        game.from_snapshot = from_snapshot
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
         self.games[game_id] = game
         log_event(
@@ -493,6 +514,8 @@ class GameRegistry:
             humans=len(game.human_seats),
             replaying=total,
             hold_seq=hold_seq,
+            from_snapshot=from_snapshot,
+            opponent=opponent,
         )
         return game
 
@@ -504,9 +527,10 @@ class GameRegistry:
         can be resumed (parked, it costs nothing). A table nobody came back
         to is ended otherwise (its seats are being auto-passed; the pilots
         would play on to an empty room). A solo game that can't be parked —
-        one against XMage's CPU, whose moves aren't recorded — stays live
-        instead: it waits on its one person without a clock, and History
-        offers Rejoin (owner decision, 2026-09-17)."""
+        one against XMage's CPU before the engine saved its first board
+        (docs/save-resume.md "Snapshots") — stays live instead: it waits on
+        its one person without a clock, and History offers Rejoin (owner
+        decision, 2026-09-17)."""
         game = self.games.get(game_id)
         if game is not None and game.solo and not self._resume_state(game_id)["resumable"]:
             logger.info("game %s: nobody came back and it can't be parked; it waits", game_id)
@@ -533,6 +557,9 @@ class GameRegistry:
         await game.shutdown()
         if was_running:
             await game.stream.append("game.finished", {"result": reason, "aborted": True})
+        from fullpod_server.history import SNAPSHOT_FILE
+
+        (self.data_dir / game_id / SNAPSHOT_FILE).unlink(missing_ok=True)  # a left game has no board to come back to
         self._game_over(game_id, "aborted")
         return True
 

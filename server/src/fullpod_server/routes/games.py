@@ -408,9 +408,11 @@ async def set_visibility(game_id: str, body: Visibility, ident: Ident, svc: Svc)
 
 
 @router.post("/api/games/{game_id}/resume")
-async def resume_game(game_id: str, ident: Ident, svc: Svc) -> S.GameResumed:
+async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None = None) -> S.GameResumed:
     """Continue a paused game (docs/save-resume.md). Refused, with the
-    reason, unless the resume model says resumable. Other games may be
+    reason, unless the resume model says resumable. `?opponent=llm` hands
+    an XMage-AI seat to an LLM pilot at a saved-board resume ("Snapshots").
+    Other games may be
     running: each seeded game has its own generator on the engine. A board
     that picks itself up after a promotion (docs/game-runtime.md "A promotion
     parks live games") asks while the new box's engine is still booting, so
@@ -434,11 +436,17 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc) -> S.GameResumed:
     # between the answer and `resume`, so the late one rejoins the game the
     # first one started instead of rotating its record aside under it.
     refuse_unless_resumable()
+    if opponent is not None and opponent != "llm":
+        raise HTTPException(422, "opponent must be llm")
+    if opponent == "llm" and not llm_enabled():
+        raise HTTPException(409, "no LLM provider is configured — the CPU keeps its seat")
     try:
-        game = svc.registry.resume(game_id)
+        game = svc.registry.resume(game_id, opponent=opponent)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(500, f"couldn't resume: {exc}") from exc
-    return {"game_id": game_id, "replaying": game.resume_total}
+    return {"game_id": game_id, "replaying": game.resume_total, "from_snapshot": game.from_snapshot}
 
 
 @router.delete("/api/games/{game_id}/history")

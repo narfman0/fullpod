@@ -347,3 +347,20 @@ def test_game_filter_each_clause(tmp_path: Path):
     assert [r["game_id"] for r in rows] == ["won1"] and nxt
     rows, nxt = page_games(tmp_path, 1, person="me", cursor=nxt, match=game_filter(result="done"), viewer="me")
     assert [r["game_id"] for r in rows] == ["lost1"] and nxt is None
+
+
+def test_a_saved_board_makes_a_cpu_game_resumable(tmp_path: Path):
+    """docs/save-resume.md "Snapshots": a game with an XMage-AI seat is
+    read-only until the engine has saved its board; with one it resumes, on
+    the same engine pin (the board names that build's classes)."""
+    from fullpod_server.history import SNAPSHOT_FILE, resume_state, summarize_game
+
+    seeded = {"finished": False, "seed": 7, "engine_pin": "abc", "cpu_seats": ["AI-1"], "overlapped": False}
+    assert resume_state(seeded, False, "abc")["reason"] == "cpu_seat"
+    ok = resume_state({**seeded, "snapshot": True}, False, "abc")
+    assert ok["resumable"] and ok["reason"] is None and "saved board" in ok["why"]
+    assert resume_state({**seeded, "snapshot": True}, False, "other")["reason"] == "engine_changed"
+    _write(tmp_path / "cpu", [_created(seed=1, engine={"xmage": "1.4.61", "pin": "abc"}, cpu_seats=["AI-1"])])
+    assert summarize_game(tmp_path / "cpu")["snapshot"] is False
+    (tmp_path / "cpu" / SNAPSHOT_FILE).write_bytes(b"x")
+    assert summarize_game(tmp_path / "cpu")["snapshot"] is True
