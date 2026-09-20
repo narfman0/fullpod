@@ -8,7 +8,7 @@
 // mark of anyone's (plan §07).
 import type { ReactNode } from "react";
 
-export type GlyphName = "share" | "report" | "hide" | "unhide" | "account" | "settings" | "signout" | "idea" | "edit" | "check";
+export type GlyphName = "share" | "report" | "hide" | "unhide" | "account" | "settings" | "signout" | "idea" | "edit" | "check" | "open";
 
 const PATHS: Record<GlyphName, ReactNode> = {
   // The box with the arrow out of its top: "send this somewhere".
@@ -78,6 +78,8 @@ const PATHS: Record<GlyphName, ReactNode> = {
     </>
   ),
   check: <path d="M20 6 9 17l-5-5" />,
+  // A chevron pointing right: "this opens".
+  open: <path d="m9 6 6 6-6 6" />,
 };
 
 export function Glyph({ name }: { name: GlyphName }) {

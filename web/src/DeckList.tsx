@@ -4,12 +4,20 @@ import type { DeckSummary, Precon } from "./types";
 
 export const COLORS: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 
+/** A deck's colours, wherever a deck is listed. The letter is inside the pip
+ *  because colour alone is not the information (WCAG 1.4.1): R and G are a
+ *  red/green pair and B and W are grey against cream, so a colour-blind eye or
+ *  a dim phone in sunlight reads the letters, not the dots. The strip is one
+ *  `role="img"` with the letters as its name rather than five unlabelled
+ *  spans, so a screen reader says "Colors: W U" once instead of nothing. */
 export function Pips({ colors }: { colors: string | undefined }) {
   if (!colors) return null;
   return (
-    <span className="pips">
+    <span className="pips" role="img" aria-label={`Colors: ${[...colors].join(" ")}`}>
       {[...colors].map((c) => (
-        <span key={c} className="pip pip-sm" style={{ background: COLORS[c] ?? "#ccc" }} />
+        <span key={c} className="pip pip-sm" aria-hidden="true" style={{ background: COLORS[c] ?? "#ccc" }}>
+          {c}
+        </span>
       ))}
     </span>
   );
@@ -34,7 +42,7 @@ export function DeckList({ decks, precons, selected, onPick }: { decks: DeckSumm
   const random: SeatChoice = { kind: "random" };
   return (
     <div className="picker">
-      <input placeholder="Filter decks…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input type="search" aria-label="Filter decks" placeholder="Filter decks…" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="picker-list">
         {mine.length > 0 && <div className="zone-label">Yours · {mine.length}</div>}
         {mine.map((d) => {

@@ -51,11 +51,35 @@ saved `ai`):
   at one type scale with the cards; the card/row split stays the
   ownership signal. `.decks-title` owns its vertical rhythm instead of
   leaving it to the h2 default, and a bracket heading sits a level below
-  it, under a hairline. Known limits: the card's Play/Edit strip is
-  centred at the owner's ask where every other action strip in the lobby
-  is left- or right-aligned; on a phone the buttons grow to fill the row
-  but the Edit glyph does not (`button:not(.glyph)`), so a pencil stays a
-  square rather than a half-width box.
+  it, under a hairline.
+  The tab works without a mouse (2026-09-20). Every deck that isn't yours
+  opens from a real `<button className="row …">` that fills its row:
+  `button.row` (`app.css`) is the chrome reset — the row already draws the
+  box, so the button draws none of its own and the pixels are unchanged —
+  and it replaced a `div` with an `onClick`, which Tab skipped entirely
+  and a screen reader read as plain text. The same reset turns the Play
+  tab's "you are at this table" row and the owner's alert strip into
+  buttons; it deliberately sets no `display` and no `margin`, because
+  `button.row` out-specifies a row's own single-class rule and those two
+  belong to the layout. A read-only row ends in a framed chevron (the
+  `open` glyph), inside the tap surface: it is the only visible sign that
+  the row opens, since the `title` that said so never shows on a phone.
+  A colour pip carries its letter and the strip is one `role="img"` named
+  "Colors: W U" — colour alone was the whole message, and R/G and B/W are
+  a red/green and a grey/cream pair. Deck name, the paste box and the
+  precon filter carry `aria-label`s (the filter is a `type="search"`, so
+  a phone offers a clear button and the right keyboard), and what arrives
+  late announces itself: an import or table error is `role="alert"`, and
+  a sync's result sits in a `.deck-sync` box that is always in the DOM,
+  empty and `aria-live` — a live region added at the same moment as its
+  text is announced by nothing. Known limits: the card's Play/Edit strip
+  is centred at the owner's ask where every other action strip in the
+  lobby is left- or right-aligned; on a phone the buttons grow to fill the
+  row but the Edit glyph does not (`button:not(.glyph)`), so a pencil
+  stays a square rather than a half-width box; a precon's strategy is
+  still a hover-only `title`, so a phone never sees it; and the owner's
+  alert strip is 40px tall on a phone (every button's floor) with its
+  pills centred in it, where it used to be pill-height.
 - **History** — every game with result, turns, duration, $ from the ledger
   by `game_id`, Delete (`DELETE /api/games/{id}/history`), Replay. Paged,
   searched and filtered since 2026-09-20 (before: the newest 100 and
@@ -98,7 +122,7 @@ The rules, so it doesn't turn into a puzzle:
   out of its top (not a chain link) wherever a link is copied; report is
   a flag; hide is an eye struck through, unhide the eye open; account a
   person; settings a cog; sign out an arrow leaving a door; an idea a
-  bulb; edit a pencil.
+  bulb; edit a pencil; open a chevron pointing right.
 - **Primary actions stay words**: Watch, Rejoin, Resume, Replay, Review,
   Play, New game, Play/Pause, Pause, Leave, Concede, Invite, Import,
   Admin (rare, owner-only), Keys, Smart stops / Full control (a state, not
@@ -116,7 +140,8 @@ share, settings), the replay header (share — new: there was no way to
 pass a replay on from inside it; shown for a public game with a turn
 played, on a `#share/` view too, since a viewer passing the link on is
 the point), the table screen (share), the Decks grid (edit, framed like
-the buttons beside it).
+the buttons beside it) and the Decks tab's read-only rows (open, framed
+the same way — decorative there, since the row's own button is named).
 
 ## Table layout
 
