@@ -135,9 +135,27 @@ the first game after idle waits for engine + pool (~45 s today, likely
 60–90 s on shared CPU) — show "Warming up the engine…" in the lobby from
 `/api/status`. `"suspend"` would keep the pool in memory and resume in
 seconds, but Fly documents size limits for suspendable machines; try it,
-fall back to `"stop"`. A game in progress holds a websocket, so the proxy
-never stops a machine mid-game. `kill_timeout = 60` (default 5 s) so the
-lifespan shutdown can abort games and kill the JVM process groups cleanly.
+fall back to `"stop"` (tried the question, 2026-09-20: Fly caps suspendable
+machines at 2 GiB and falls back to stop above it, so on a 4 GB box it is
+`"stop"`). `kill_timeout = 60` (default 5 s) so the lifespan shutdown can
+park games and kill the JVM process groups cleanly.
+
+**The keepalive (2026-09-20).** The proxy stops the machine whenever it
+sees zero connections, and the board's websocket is not something to lean
+on for that: a phone going dark mid-game took the box down on 2026-09-16
+and again on 2026-09-19 (38 turns into a free-practice game, which a
+restart can never park — `docs/game-runtime.md`). So while any game is
+running, the server holds a websocket open to its own public host
+(`wss://<FULLPOD_PUBLIC_URL host>/ws/keepalive`, `keepalive.py`): out to
+the edge and back in through the proxy, which counts it as load. The ops
+loop opens it on the first running game and closes it after the last, so
+an idle box still stops to $0; a dropped connection is redialed on a short
+ladder while games run. The route is gated by a secret the process minted
+at boot (anything else is closed 4403), so nobody else can hold the box
+up. `keepalive.held` / `keepalive.released` / `keepalive.dropped` are the
+log lines; on by itself when `FULLPOD_PUBLIC_URL` is https, off for `make
+server` and tests, `FULLPOD_KEEPALIVE_URL` overrides (`configuration.md`).
+Tests: `tests/test_keepalive.py`.
 
 ## 4. The image (multi-stage; local parity with podman, which is on the dev box)
 

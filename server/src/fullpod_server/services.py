@@ -23,6 +23,7 @@ from fullpod_server.flags import FlagStore
 from fullpod_server.game import GameRegistry
 from fullpod_server.golden_decks import GoldenDeckStore
 from fullpod_server.health import health as health_view
+from fullpod_server.keepalive import Keepalive
 from fullpod_server.precons import PreconStore
 from fullpod_server.social import FollowStore
 from fullpod_server.tables import TableStore
@@ -76,6 +77,8 @@ class Services:
     # A connected seat's unanswered decision is idle after this; the client
     # shows the marker and the host's Skip (sent in the socket's hello).
     idle_seat_s: float = 300.0
+    # Holds the box up while a game runs (`keepalive.py`); off without a URL.
+    keepalive: Keepalive = field(default_factory=lambda: Keepalive(url=""))
 
     @property
     def data_dir(self) -> Path:

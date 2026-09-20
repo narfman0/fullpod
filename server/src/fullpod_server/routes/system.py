@@ -1,15 +1,41 @@
-"""`/api/status` for the client and `/healthz` for the platform."""
+"""`/api/status` for the client, `/healthz` for the platform, and the
+`/ws/keepalive` the app dials itself to hold its box up while a game runs
+(`keepalive.py`)."""
 
 from __future__ import annotations
 
 import asyncio
+import json
+import secrets
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Response, WebSocket, WebSocketDisconnect
 
 from fullpod_server import shapes as S
-from fullpod_server.deps import Svc
+from fullpod_server.deps import Svc, ws_services
 
 router = APIRouter()
+
+
+@router.websocket("/ws/keepalive")
+async def keepalive_socket(ws: WebSocket, token: str = "") -> None:
+    """Held open by this process, through the platform's proxy, while a game
+    is live — so the proxy sees a connection and does not stop the machine.
+    The token is the one this process minted at boot: anyone else is
+    accepted and then closed 4403 (a close before accept reaches a client as
+    a bare 1006). Answers `ping` with `pong` like the game socket, and
+    otherwise just waits for the other end to go."""
+    svc = ws_services(ws)
+    await ws.accept()
+    if not token or not secrets.compare_digest(token, svc.keepalive.token):
+        await ws.close(code=4403, reason="not this box's keepalive")
+        return
+    try:
+        while True:
+            raw = await ws.receive_text()
+            if json.loads(raw).get("type") == "ping":
+                await ws.send_text(json.dumps({"type": "pong"}))
+    except WebSocketDisconnect:
+        return
 
 
 @router.get("/api/status")
