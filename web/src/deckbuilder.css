@@ -34,7 +34,6 @@
 .deck-line { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .line-count { font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: center; }
 .line-name { flex: 1; }
-.cmd-star { color: var(--accent); }
 /* Tags (docs/decks.md "Tags"): chips on a line and on the card sheet; the
    filter row above the card view. */
 .tag-chip { display: inline-block; font-size: 0.68rem; color: var(--accent-ink); border: 1px solid var(--line); border-radius: 99px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }

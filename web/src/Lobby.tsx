@@ -614,9 +614,9 @@ export function Lobby({
         <section className="tab-panel" role="tabpanel">
           <div className="lobby-actions">
             <button className="primary" onClick={onNew}>+ New deck</button>
-            <button onClick={() => setPasteOpen((v) => !v)}>Paste a decklist</button>
+            <button className="ghost" onClick={() => setPasteOpen((v) => !v)}>Paste a decklist</button>
             {linkedDecks.length > 0 && (
-              <button disabled={!!syncing} onClick={syncAll}>
+              <button className="ghost" disabled={!!syncing} onClick={syncAll}>
                 {syncing ? "Syncing…" : `Sync all from Moxfield · ${linkedDecks.length}`}
               </button>
             )}
@@ -644,7 +644,7 @@ export function Lobby({
                   {d.name} <Pips colors={d.colors} />
                 </div>
                 <div className="deck-card-meta">
-                  ★ {d.commanders[0] ?? "no commander"} · {d.card_count} cards
+                  <span className="cmd-star">★</span> {d.commanders[0] ?? "no commander"} · {d.card_count} cards
                   {d.bracket ? ` · bracket ${d.bracket} (${BRACKETS[d.bracket]})` : ""}
                   {d.source?.moxfield && (
                     <> · <a href={MOXFIELD_DECK_URL + d.source.moxfield} target="_blank" rel="noreferrer">Moxfield</a></>
@@ -682,13 +682,13 @@ export function Lobby({
                 <div key={b} className="ai-bracket">
                   <div className="zone-label">Bracket {b} · {BRACKETS[b]} · {ds.length}</div>
                   {ds.map((d) => (
-                    <div key={d.deck_id} className="ai-deck">
-                      <div className="ai-deck-main" onClick={() => onView({ kind: "ai_deck", deck_id: d.deck_id })} title="Open this deck">
-                        <div className="ai-deck-name">
+                    <div key={d.deck_id} className="deck-row">
+                      <div className="deck-row-main" onClick={() => onView({ kind: "ai_deck", deck_id: d.deck_id })} title="Open this deck">
+                        <div className="deck-row-name">
                           {d.name} <Pips colors={d.colors} />
                         </div>
-                        <div className="ai-deck-meta">
-                          ★ {d.commander}{d.archetype ? ` · ${d.archetype}` : ""}
+                        <div className="deck-row-meta">
+                          <span className="cmd-star">★</span> {d.commander}{d.archetype ? ` · ${d.archetype}` : ""}
                           {d.estimate && d.estimate.bracket !== d.bracket ? ` · est. bracket ${d.estimate.bracket}` : ""}
                         </div>
                       </div>
@@ -706,12 +706,12 @@ export function Lobby({
               {precons
                 .filter((p) => !preconFilter || `${p.name} ${p.commanders.join(" ")} ${p.set} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
                 .map((p) => (
-                  <div key={p.precon_id} className="precon">
-                    <div className="ai-deck-main" title={p.strategy} onClick={() => onView({ kind: "precon", precon_id: p.precon_id })}>
-                      <div className="ai-deck-name">
+                  <div key={p.precon_id} className="deck-row">
+                    <div className="deck-row-main" title={p.strategy} onClick={() => onView({ kind: "precon", precon_id: p.precon_id })}>
+                      <div className="deck-row-name">
                         {p.name} <Pips colors={p.colors} />
                       </div>
-                      <div className="ai-deck-meta">★ {p.commanders.join(" & ")} · {p.set} {p.released.slice(0, 4)}</div>
+                      <div className="deck-row-meta"><span className="cmd-star">★</span> {p.commanders.join(" & ")} · {p.set} {p.released.slice(0, 4)}</div>
                     </div>
                   </div>
                 ))}

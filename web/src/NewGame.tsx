@@ -67,7 +67,7 @@ function PreconPicker({ precons, onPick }: { precons: Precon[]; onPick: (p: Prec
         {rows.map((p) => (
           <button key={p.precon_id} className="picker-row" onClick={() => onPick(p)}>
             <span className="picker-name">{p.name} <Pips colors={p.colors} /></span>
-            <span className="muted">★ {p.commanders.join(" & ")} · {p.set}</span>
+            <span className="muted"><span className="cmd-star">★</span> {p.commanders.join(" & ")} · {p.set}</span>
           </button>
         ))}
         {rows.length === 0 && <div className="muted">No precons match.</div>}
@@ -271,7 +271,7 @@ export function NewGame({
                 {aiDecks.map((d) => (
                   <button key={d.deck_id} className="picker-row" onClick={() => { setOpp(picking.i, { kind: "ai_deck", deck_id: d.deck_id, name: d.name }); setPicking(null); }}>
                     <span className="picker-name">{d.name} <Pips colors={d.colors} /></span>
-                    <span className="muted">★ {d.commander} · bracket {d.bracket}</span>
+                    <span className="muted"><span className="cmd-star">★</span> {d.commander} · bracket {d.bracket}</span>
                   </button>
                 ))}
               </div>

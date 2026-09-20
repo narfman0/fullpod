@@ -39,6 +39,23 @@ saved `ai`):
   opens with a one-line flash in its header — "Imported · 100 cards", or
   "Imported · check 2 warnings" when validation had something to say —
   which clears itself after six seconds (`Deckbuilder.tsx` `flash`).
+  The tab speaks the lobby's visual vocabulary (2026-09-20): a link is
+  the accent (`a` in `app.css`) — the browser's default blue was
+  unreadable on the warm dark palette; the ★ that marks a commander is
+  `.cmd-star`, the accent, in every listing including the wizard's
+  pickers; a deck name composes as flex with its colour pips, wrapping,
+  the way every other deck row already did; the two secondaries beside
+  + New deck are `ghost`, as Play's are. Your decks are cards in a grid
+  and every deck that isn't yours is a `.deck-row` — one class for
+  opponent decks and precons, which were the same rule written twice —
+  at one type scale with the cards; the card/row split stays the
+  ownership signal. `.decks-title` owns its vertical rhythm instead of
+  leaving it to the h2 default, and a bracket heading sits a level below
+  it, under a hairline. Known limits: the card's Play/Edit strip is
+  centred at the owner's ask where every other action strip in the lobby
+  is left- or right-aligned; on a phone the buttons grow to fill the row
+  but the Edit glyph does not (`button:not(.glyph)`), so a pencil stays a
+  square rather than a half-width box.
 - **History** — every game with result, turns, duration, $ from the ledger
   by `game_id`, Delete (`DELETE /api/games/{id}/history`), Replay. Paged,
   searched and filtered since 2026-09-20 (before: the newest 100 and
