@@ -2,6 +2,20 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-20 — 0c3a030
+
+This release brings a redesigned deck editor, a new Considering board for cards you're thinking about, and better ways to organize and keep track of your cards.
+
+**Changes**
+- The server now stays awake while any game is running, preventing interruptions from your phone screen going dark or a tab going to the background
+- Deck editor is now a single panel with a compact search box at the top — hits pop up below and cards are added with Enter or a click
+- New Considering board holds cards you're thinking about outside your deck, with no impact on the 100-card limit or deck validation
+- Add personal tags like 'ramp' or 'wincon' to cards, view them as chips, and filter your deck list by tag
+- Decks tab is streamlined: each row shows Play, Edit, and Sync; Strengthen and Delete moved to the deck editor itself
+- In search results, star a legendary creature to set it as your commander
+- Edit as text preserves your tags and includes a Considering section, so pasting a list back in keeps everything intact
+- Syncing from Moxfield now imports their maybeboard into your Considering board
+
 ## 2026-09-19 — 87f36144
 
 A major update to the deck hub, game UI, and AI features. Pick from precons and curated AI decks, get AI suggestions to strengthen your deck, sync with Moxfield, and enjoy many quality-of-life improvements during play.
