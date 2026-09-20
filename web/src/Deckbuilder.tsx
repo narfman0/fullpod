@@ -86,11 +86,15 @@ function TagChips({ tags }: { tags?: string[] }) {
 
 export function Deckbuilder({
   source,
+  flash,
   onClose,
   onPlay,
   onClone,
 }: {
   source: DeckSource;
+  /** A one-line note the screen opens with — "Imported · 100 cards" from the
+   *  lobby's paste box. It goes after a few seconds; nothing depends on it. */
+  flash?: string;
   onClose: () => void;
   /** Play this deck: the wizard opens with it in your seat. */
   onPlay: (seat: SeatChoice) => void;
@@ -131,6 +135,9 @@ export function Deckbuilder({
   // A load or a clone that came back an error (a deck deleted in another
   // tab, the server down): the view says so instead of loading forever.
   const [loadError, setLoadError] = useState("");
+  // The note this screen opened with (an import from the lobby). It is a
+  // flash, not state: it says what just happened and then goes.
+  const [flashNote, setFlashNote] = useState<string | null>(flash ?? null);
   // Deck panel: card images (default) or the compact list; remembered per browser.
   const [view, setView] = useState<"cards" | "list">(() => {
     try {
@@ -224,6 +231,12 @@ export function Deckbuilder({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source.kind, source.kind === "precon" ? source.precon_id : source.deck_id]);
+
+  useEffect(() => {
+    if (!flashNote) return;
+    const t = setTimeout(() => setFlashNote(null), 6000);
+    return () => clearTimeout(t);
+  }, [flashNote]);
 
   useEffect(() => {
     let live = true;
@@ -542,6 +555,7 @@ export function Deckbuilder({
           )}
         </span>
         {readOnly && note && <span className="muted db-note" title={note}>{note}</span>}
+        {flashNote && <span className="db-flash" role="status">{flashNote}</span>}
         <div className="colors">
           {Object.entries(colorCounts).map(([c, n]) => (
             <span key={c} className="pip" style={{ background: PIP[c] ?? "#ccc" }}>{n}</span>

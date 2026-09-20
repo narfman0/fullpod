@@ -134,6 +134,10 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
             deck = parse_decklist(body.paste, name=body.name or "Imported deck")
             await asyncio.to_thread(canonicalize, deck, svc.cards)
             await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
+            if not body.name and deck.commanders:
+                # No name typed: a deck is its commander's, the way players
+                # name them. "Imported deck" is only for a list with none.
+                deck.name = deck.commanders[0].name
         if body.deck_id:
             deck.deck_id = body.deck_id  # re-import updates in place
     elif body.precon_id:

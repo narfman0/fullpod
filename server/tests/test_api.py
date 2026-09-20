@@ -189,6 +189,17 @@ def test_paste_with_deck_id_updates_in_place(client):
     assert sum(1 for d in listing if d["name"] in ("Old name", "New name")) == 1
 
 
+def test_paste_without_a_name_is_named_after_its_commander(client):
+    # The paste box's name field may be left blank — a deck is its commander's,
+    # the way players name them. Only a list with no commander falls back.
+    named = client.post("/api/decks", json={"paste": "1 Sol Ring\n1 Lightning Bolt\n\n1 Dauthi Voidwalker"}).json()
+    assert named["name"] == "Dauthi Voidwalker"
+    assert client.post("/api/decks", json={"paste": "1 Sol Ring"}).json()["name"] == "Imported deck"
+    # A name that was typed still wins.
+    typed = client.post("/api/decks", json={"paste": "1 Sol Ring\n\n1 Dauthi Voidwalker", "name": "Mine"}).json()
+    assert typed["name"] == "Mine"
+
+
 def test_deck_save_structured(client):
     r = client.post(
         "/api/decks",

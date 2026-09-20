@@ -28,7 +28,17 @@ saved `ai`):
   gesture — tapping the row opens it read-only in the deckbuilder, where
   Clone and Play are (`docs/decks.md` "Opening a deck read-only"). Playing
   *against* a deck is the wizard's Opponents step, which lists both kinds,
-  so no row carries a "vs it".
+  so no row carries a "vs it". A load that failed says so (2026-09-20):
+  the tab's three lists catch as one, and a rejection puts "Couldn't load
+  your decks — reload the page." above the grid and holds back the "No
+  decks yet" line — an expired session or a restarting server used to be
+  reported as an empty shelf. Importing from the paste box opens the
+  editor as soon as the save returns, and only then refreshes the lists
+  un-awaited: a refresh that trips can no longer read as a failed import
+  and invite a second Import press into a duplicate deck. The editor
+  opens with a one-line flash in its header — "Imported · 100 cards", or
+  "Imported · check 2 warnings" when validation had something to say —
+  which clears itself after six seconds (`Deckbuilder.tsx` `flash`).
 - **History** — every game with result, turns, duration, $ from the ledger
   by `game_id`, Delete (`DELETE /api/games/{id}/history`), Replay. Paged,
   searched and filtered since 2026-09-20 (before: the newest 100 and

@@ -80,6 +80,8 @@ button.tag-chip { cursor: pointer; background: none; line-height: 1.4; min-heigh
 .printing-label { font-size: 0.72rem; color: var(--muted); }
 @media (max-width: 760px) { .printing-grid { grid-template-columns: repeat(3, 1fr); } .printing .card-normal { width: 100%; height: auto; aspect-ratio: 488 / 680; } }
 .deck-warnings { color: var(--bad); font-size: 0.8rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
+/* What an import just brought in, for a few seconds after the editor opens. */
+.db-flash { font-size: 0.8rem; color: var(--accent-ink); white-space: nowrap; }
 /* A load or clone that failed. In the header it is one line next to the
    buttons; in the empty deck panel it wraps, so the reason is readable. */
 .db-error { color: var(--bad); font-size: 0.8rem; }
