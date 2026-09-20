@@ -2,11 +2,9 @@
 
 - mage-bench upstream PRs (#1544 engine bump, #1545 mana chooser, #1546
   rollback) predate the move to a plain fork of magefree/mage
-  (2026-09-16); what is worth upstreaming now goes to magefree directly
-  (`upstream-prs-magefree.md`). Close or withdraw the mage-bench ones.
-- "XMage as a pinned upstream tag + patch series instead of a vendored
-  copy" — done by the fork itself (`docs/engine-fork.md`); refresh on each
-  XMage release (~monthly) per `docs/engine-refresh.md`.
+  (2026-09-16) and upstream PRs are not planned (owner, 2026-09-20;
+  `docs/engine-fork.md` "What could go upstream"). Close or withdraw the
+  mage-bench ones.
 - Pilots never use a mana ability with a mana cost — a Signet ({1}, {T}:
   add two), a filter land — so a precon pilot with Signets and two basics
   can't cast its four-drop (seen re-recording `precon-pod`, 2026-09-17:
@@ -36,15 +34,6 @@
     library and the engine re-asks, silently, on a pick that doesn't
     match the filter. Offer only what the target accepts, or say why the
     pick was refused.
-  - (Fixed 2026-09-17, `pin/2026-09-17j`: a hand card playable only
-    through a granted ability — Satoru's ninjutsu on a Blightsteel
-    Colossus — renders as an activation with the ability's text, and an
-    {X} announcement's `max` is the most mana the seat could make instead
-    of `Integer.MAX_VALUE`; the two goldens re-recorded.)
-  - (Fixed 2026-09-17, `pin/2026-09-17h`: a modal spell's choice is
-    recorded by position and text and replayed by content, and the log
-    normaliser collapses whitespace — a game with a charm in it resumes
-    again, and an empty Fact or Fiction pile no longer diverges one.)
   - Triggered abilities get their short ids when first rendered, in the
     order the engine lists the triggers — and a `PICK_ABILITY` response's
     `ability_index` follows that order, so two identical Soul Warden

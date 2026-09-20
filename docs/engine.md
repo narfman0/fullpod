@@ -432,8 +432,7 @@ ability's, which `charms-duel` proves on every run. Still open in
 abilities get their ids in the order of the moment (the compare ignores
 ability ids and indexes for that reason). Without a built engine the engine tests skip (CI never builds one);
 `make goldens` requires it — run it on every pin bump, next to `make
-smoke`. What the first run found is in `todo/followups-engine.md` and
-`todo/followups-ai-opponents.md`. A golden deck records its own golden game
+smoke`. What the first run found is in `todo/followups-engine.md`. A golden deck records its own golden game
 the same way — `--deck` takes a golden deck slug as well as a precon one
 (`golden-decks.md`).
 
