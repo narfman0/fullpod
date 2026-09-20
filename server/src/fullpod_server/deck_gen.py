@@ -445,9 +445,6 @@ class AIDeckStore:
             )
         return sorted(out, key=lambda d: d.get("created") or 0, reverse=True)
 
-    def delete(self, deck_id: str) -> bool:
-        return self.store.delete(AI_COLLECTION, deck_id)
-
     def import_legacy_files(self, decks_dir: Path = AI_DECKS_DIR) -> int:
         if not decks_dir.exists() or self.store.count(AI_COLLECTION):
             return 0

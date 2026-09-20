@@ -63,7 +63,7 @@ pre-warms all precons; generated decks get theirs at creation.
 
 ## Generated decks by bracket
 
-`deck_gen.py` + `GET/DELETE /api/ai-decks`:
+`deck_gen.py` + `GET /api/ai-decks`:
 
 1. Commander: given, or a random popular legend.
 2. Candidate pool: colour identity, bracket rules, XMage-implemented cards
@@ -78,12 +78,14 @@ pre-warms all precons; generated decks get theirs at creation.
    (`AIDeckStore`; record = name, commander, bracket, archetype, colours,
    model, estimate, cards, `.dck`, gameplan hash).
 
-Generation left the product on 2026-09-16 (`golden-decks.md`): the panel
-the on-the-fly draft and `POST /api/ai-decks` are gone, and
-`deck_gen` is the authoring CLI that writes a candidate into
-`server/data/golden` for review. An AI seat's `{bracket}` serves a golden
-deck first and then one of these, and an empty bracket is an error rather
-than a two-minute draft. The decks generated before the decision are still
+Generation left the product on 2026-09-16 (`golden-decks.md`): the panel,
+the on-the-fly draft and `POST /api/ai-decks` are gone; `DELETE
+/api/ai-decks/{id}` and the lobby × that called it followed on 2026-09-20,
+because nothing should remove a deck everybody is served from a browse list.
+What is left is read-only, and `deck_gen` is the authoring CLI that writes a
+candidate into `server/data/golden` for review. An AI seat's `{bracket}`
+serves a golden deck first and then one of these, and an empty bracket is an
+error rather than a two-minute draft. The decks generated before the decision are still
 listed, still playable, and still the fallback until the golden registry
 fills.
 

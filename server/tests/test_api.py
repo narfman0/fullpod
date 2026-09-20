@@ -443,22 +443,28 @@ def test_golden_decks_are_served_where_generated_decks_are(client, tmp_path):
     assert client.post("/api/games", json={"opponents": [{"bracket": 3, "cpu": True}]}).status_code == 200
     assert client.post("/api/games", json={"opponents": [{"ai_deck_id": slug, "cpu": True}]}).status_code == 200
 
-    # The repo owns it: there is nothing to delete over HTTP.
-    r = client.delete(f"/api/ai-decks/{slug}")
-    assert r.status_code == 409 and "server/data/golden" in r.json()["detail"]
+    # The registry is the repo: there is no route that deletes an opponent deck.
+    assert client.delete(f"/api/ai-decks/{slug}").status_code == 405
+    assert client.delete("/api/ai-decks/gen1").status_code == 405
 
 
-def test_no_route_drafts_a_deck(client, monkeypatch):
+def test_no_route_drafts_or_deletes_a_deck(client, monkeypatch):
     """Deck generation is not a player-facing feature (owner decision,
     2026-09-16): nothing served can draft one, for a player or for the owner.
     A deck reaches the pool by being committed to `server/data/golden`, and the
-    thing that writes one is the CLI (docs/golden-decks.md)."""
+    thing that writes one is the CLI (docs/golden-decks.md). It leaves the same
+    way: an opponent deck is a shared entry, so no signed-in player — the owner
+    included — can remove one for everybody over HTTP."""
     from helpers import sign_in
 
+    _ai_deck(client)
     sign_in(client, "friend@example.com")
     assert client.post("/api/ai-decks", json={"bracket": 2}).status_code == 405
+    assert client.delete("/api/ai-decks/gen1").status_code == 405
     sign_in(client)  # the owner too: gating a draft would not make it reviewed
     assert client.post("/api/ai-decks", json={"bracket": 2}).status_code == 405
+    assert client.delete("/api/ai-decks/gen1").status_code == 405
+    assert client.get("/api/ai-decks/gen1").status_code == 200  # still there
 
 
 def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):

@@ -396,9 +396,9 @@ export async function getAIDeck(deckId: string): Promise<AIDeckRecord> {
   return get(`/api/ai-decks/${q(deckId)}`);
 }
 
-export async function deleteAIDeck(deckId: string): Promise<void> {
-  await fetch(`/api/ai-decks/${deckId}`, { method: "DELETE" });
-}
+/** No `deleteAIDeck`: an opponent deck is a shared registry entry, and the
+ *  registry is the repo. One leaves the pool the way it arrived — in a commit
+ *  (docs/golden-decks.md). */
 
 export async function createGame(config: GameCreate): Promise<string> {
   return (await post<{ game_id: string }>("/api/games", config)).game_id;

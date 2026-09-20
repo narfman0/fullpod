@@ -111,8 +111,15 @@ generated while generation was a panel:
   and falls back to a generated one.
 - **Nothing generates at request time.** A bracket with no deck is a 409
   naming the registry, not a two-minute draft (it used to be one).
-- `DELETE /api/ai-decks/{slug}` on a golden deck is a 409: it lives in the
-  repo and goes away in a commit.
+- **Nothing deletes one over HTTP.** The registry is served to everybody, so
+  a deck leaves the pool the way it arrived: a commit. There used to be a
+  `DELETE /api/ai-decks/{id}` — a 409 on a golden deck, a real delete on a
+  generated one — reached by a one-tap × in the lobby's Decks tab, with no
+  confirm and no ownership check, which would have removed a shared deck for
+  every player (UX review, 2026-09-20). Route, button and client call are gone;
+  a `DELETE` is a 405. To retire a golden deck, delete its file in
+  `server/data/golden` and deploy; a leftover generated record is removed on
+  the box by hand.
 - The driver plays the plan that came with the deck (`as_engine_deck` carries
   it), so a golden seat never generates or caches a gameplan.
 - A resume carries the plan too. `ai.gameplan` puts the whole plan on the
