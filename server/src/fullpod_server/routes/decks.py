@@ -267,12 +267,13 @@ async def get_ai_deck(deck_id: str, svc: Svc) -> S.AIDeckRecord:
 # to the repo, written by `python -m fullpod_server.deck_gen` on a machine where
 # its output is read first (docs/golden-decks.md).
 
-
-@router.delete("/ai-decks/{deck_id}")
-async def delete_ai_deck(deck_id: str, svc: Svc) -> S.Deleted:
-    if svc.golden.get(deck_id) is not None:
-        raise HTTPException(409, "A golden deck lives in the repo: delete its file in server/data/golden and deploy.")
-    return {"deleted": svc.ai_decks.delete(deck_id)}
+# There is no route that removes one either. An opponent deck is a shared entry
+# every player is served, so the one-tap × in the lobby's Decks tab removed a
+# deck for everybody, from a browse list, with no confirm and no ownership check
+# (UX review, 2026-09-20). A golden deck was already a 409 — it lives in the repo
+# — and the decks generated before the 2026-09-16 decision are the same kind of
+# shared thing. So the registry is edited only where it lives: delete the file in
+# `server/data/golden` (or the record on the box, by hand) and deploy.
 
 
 # ---- make this deck stronger (docs/deck-strengthen.md) ----

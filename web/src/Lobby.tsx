@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listGamesPage, listPrecons, people as peopleApi, reports, saveDeck, setPassword, syncMoxfield, tables } from "./api";
+import { admin, createGame, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listGamesPage, listPrecons, people as peopleApi, reports, saveDeck, setPassword, syncMoxfield, tables } from "./api";
 import { AccountSheet, STATE_BADGE, STATE_WORDS } from "./Account";
 import type { DeckSource } from "./Deckbuilder";
 import { COLORS, Pips } from "./DeckList";
@@ -644,7 +644,9 @@ export function Lobby({
 
           {/* Opponent decks come from the registry in the repo (docs/golden-decks.md):
               curated golden decks, and the ones drafted while generation was a panel
-              here. Nothing is generated from the product any more. */}
+              here. Nothing is generated from the product any more, and nothing is
+              removed from it either: a registry deck is a shared entry, so it comes
+              and goes in a commit, never on one tap from a browse list. */}
           <h2 className="decks-title">Opponent decks</h2>
           <p className="muted opp-current">Curated decks by bracket, each with a gameplan its pilot follows. Tap one to read it, clone it or play it.</p>
 
@@ -664,10 +666,6 @@ export function Lobby({
                           {d.estimate && d.estimate.bracket !== d.bracket ? ` · est. bracket ${d.estimate.bracket}` : ""}
                         </div>
                       </div>
-                      {/* A golden deck lives in the repo: it goes away in a commit, not a click. */}
-                      {!d.golden && (
-                        <button className="x" title="Delete this AI deck" onClick={async () => { await deleteAIDeck(d.deck_id); await refresh(); }}>×</button>
-                      )}
                     </div>
                   ))}
                 </div>

@@ -347,8 +347,7 @@ export interface paths {
         get: operations["get_ai_deck_api_ai_decks__deck_id__get"];
         put?: never;
         post?: never;
-        /** Delete Ai Deck */
-        delete: operations["delete_ai_deck_api_ai_decks__deck_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4920,37 +4919,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AIDeckRecord"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_ai_deck_api_ai_decks__deck_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                deck_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Deleted"];
                 };
             };
             /** @description Validation Error */
