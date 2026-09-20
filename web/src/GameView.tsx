@@ -88,6 +88,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
     cards,
     deckCards,
     imageFor,
+    imageOf,
     byId,
     lookups,
     peek,
@@ -544,12 +545,13 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         />
       )}
       {peek && !sheet && (
-        <CardPeek peek={peek} info={cards.get(peek.card.name)} lookups={lookups} board={board} tokenArt={peek.card.token ? tokenArtFor(peek.card) : undefined} onGone={closePeek} />
+        <CardPeek peek={peek} info={cards.get(peek.card.name)} image={imageOf(peek.card)} lookups={lookups} board={board} tokenArt={peek.card.token ? tokenArtFor(peek.card) : undefined} onGone={closePeek} />
       )}
       {sheet && (
         <CardSheet
           card={sheet}
           info={cards.get(sheet.name)}
+          image={imageOf(sheet)}
           lookups={lookups}
           board={board}
           tokenArt={sheet.token ? tokenArtFor(sheet) : undefined}

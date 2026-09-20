@@ -1572,7 +1572,9 @@ the board or in hand:
 - **Desktop hovers.** `CardPeek.tsx`: a mouse resting on an option, a
   board or hand card, a command-zone slot, a card in a zone viewer or a
   card mention in the prompt/log shows the card's detail beside it after
-  180 ms — the sheet's body (`CardDetail`, shared with `CardSheet`) in a
+  180 ms — the sheet's body (`CardDetail`, shared with `CardSheet`; its
+  image is the board's own, chosen printing included — `docs/decks.md`
+  "Printings", 2026-09-20) in a
   fixed box with no backdrop and `pointer-events: none`, placed right of
   the element, else left, else above, else below, always inside the
   viewport. It closes on leave, on any pointerdown (the click is the

@@ -313,7 +313,16 @@ link, Delete) is in the editor with it, because the shelf had grown busy.
   or the board's `owner` field for a stolen permanent — and the chosen
   printing applies only to your own cards: an opponent's copy of a card
   you run shows the default art (2026-09-17). Limit: an opponent's deck's
-  chosen printings are not shown (the client only reads your deck).
+  chosen printings are not shown (the client only reads your deck;
+  `todo/board-cards-carry-their-printing.md`).
+  **The reader shows the same printing the board does** (2026-09-20):
+  the card sheet and the hover peek take their image from
+  `useCardReader.imageOf` — `imageFor` with the owner found by searching
+  the board's zones for the card's id (`card.owner` first) — and only
+  fall back to the card cache's default art for a card with no board
+  home. Before that `CardDetail` rendered the `/api/cards/by-name`
+  record's image, so a card lifted with its chosen art and read with the
+  default one.
 - **Unsupported cards** are badged "⚠ no engine" in both views.
 - **✦ Strengthen** (your own saved deck) opens an LLM read of the list — an
   assessment and a few validated swaps you apply one at a time, then save
