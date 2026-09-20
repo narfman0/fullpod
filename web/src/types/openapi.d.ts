@@ -3089,8 +3089,6 @@ export interface components {
             aborted: number;
             /** Actions */
             actions: number;
-            /** Cache Hit Rate */
-            cache_hit_rate: number | null;
             /** Date */
             date: string;
             /** Decision Median Ms */
@@ -4265,10 +4263,6 @@ export interface components {
             by_user?: {
                 [key: string]: number;
             };
-            /** Cache Hit Rate */
-            cache_hit_rate?: number | null;
-            /** Cache Warning */
-            cache_warning?: boolean;
             /** Calls */
             calls?: number;
             /** Credit Liability Usd */
@@ -4300,10 +4294,6 @@ export interface components {
             by_user: {
                 [key: string]: number;
             };
-            /** Cache Hit Rate */
-            cache_hit_rate: number | null;
-            /** Cache Warning */
-            cache_warning: boolean;
             /** Calls */
             calls: number;
             /** Credit Liability Usd */

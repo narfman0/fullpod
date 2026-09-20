@@ -269,8 +269,6 @@ def metrics(
                 "invalid": 0,
                 "latency_ms": [],
                 "decision_ms": [],
-                "prompt_tokens": 0,
-                "cached_tokens": 0,
             },
         )
 
@@ -327,24 +325,10 @@ def metrics(
         if reasons:
             anomalies.append({**g, "reasons": reasons})
 
-    for r in ledger_rows:
-        if r.get("kind") != "pilot" or (r.get("ts") or 0) < since:
-            continue
-        d = _day(r["ts"])
-        if d is None:
-            continue
-        b = day_bucket(d)
-        b["prompt_tokens"] += int(r.get("input_tokens") or 0) + int(r.get("cache_read") or 0)
-        b["cached_tokens"] += int(r.get("cache_read") or 0)
-
     def finish(b: dict) -> dict:
         n = b["started"]
         return {
-            **{
-                k: v
-                for k, v in b.items()
-                if k not in ("ttfd", "latency_ms", "decision_ms", "prompt_tokens", "cached_tokens")
-            },
+            **{k: v for k, v in b.items() if k not in ("ttfd", "latency_ms", "decision_ms")},
             "usd": round(b["usd"], 4),
             "usd_per_game": round(b["usd"] / n, 4) if n else None,
             "ttfd_median_s": _median(b["ttfd"]),
@@ -353,7 +337,6 @@ def metrics(
             "decision_median_ms": _median(b["decision_ms"]),
             "llm_error_rate": round(b["llm_errors"] / b["llm_calls"], 4) if b["llm_calls"] else None,
             "invalid_rate": round(b["invalid"] / b["actions"], 4) if b["actions"] else None,
-            "cache_hit_rate": round(b["cached_tokens"] / b["prompt_tokens"], 3) if b["prompt_tokens"] else None,
         }
 
     return {
@@ -393,7 +376,6 @@ def digest_text(m: dict, usage: dict, now_alerts: list[dict] | None = None) -> s
             + (f"; TTFD median {d['ttfd_median_s']}s p90 {d['ttfd_p90_s']}s" if d["ttfd_median_s"] is not None else "")
             + (f"; LLM errors {d['llm_errors']}/{d['llm_calls']}" if d["llm_calls"] else "")
             + (f"; invalid actions {d['invalid']}/{d['actions']}" if d["actions"] else "")
-            + (f"; cache {d['cache_hit_rate'] * 100:.0f}%" if d["cache_hit_rate"] is not None else "")
         )
     if not m["days"]:
         lines.append("No games in the window.")
@@ -462,14 +444,6 @@ def alerts(h: dict, usage: dict) -> list[dict]:
     if h["disk"].get("low"):
         free = (h["disk"].get("free_bytes") or 0) / (1 << 30)
         out.append({"key": "disk_low", "level": "error", "text": f"Disk is nearly full ({free:.1f} GB free)"})
-    if usage.get("cache_warning"):
-        out.append(
-            {
-                "key": "cache",
-                "level": "warn",
-                "text": f"Prompt cache hit rate regressed to {(usage.get('cache_hit_rate') or 0) * 100:.0f}%",
-            }
-        )
     if usage.get("over_budget"):
         out.append(
             {"key": "budget", "level": "error", "text": "Daily budget reached — new LLM games wait until tomorrow"}

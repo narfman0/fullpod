@@ -109,14 +109,15 @@ per call with `provider` and `model`; the price is the provider's own
 row is `priced: false` at $0. Rows from before this seam have no
 `provider` and count as `anthropic`. `summary()` adds `by_provider`,
 shown in the lobby's usage pill and on the Health page next to today's
-spend and the cache-hit rate.
+spend.
 
 ## Known limits
 
 - The `FULLPOD_<TIER>_MODEL` overrides are not per provider: setting one
   and then switching providers means re-setting it in the new namespace.
-- OpenRouter's cache-hit accounting depends on the upstream model; the
-  Health page's cache-hit rate is meaningful for Anthropic models there
-  and 0 for models without prompt caching.
+- OpenRouter's cache-hit accounting depends on the upstream model: the
+  ledger's `cache_read` is exact for Anthropic models there and 0 for
+  models without prompt caching. Nothing displays a hit rate any more
+  (`cost-and-usage.md`); the column only prices the call.
 - Only the two providers exist. A direct OpenAI or Gemini provider would
   be a copy of `openrouter.py` with a different base URL and defaults.

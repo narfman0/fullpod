@@ -138,7 +138,7 @@ def test_metrics_from_fixture_streams(tmp_path):
     assert today["usd"] == 0.06 and today["usd_per_game"] == 0.02
     assert today["llm_calls"] == 3 and today["llm_errors"] == 1 and today["llm_error_rate"] == round(1 / 3, 4)
     assert today["actions"] == 4 and today["invalid"] == 1 and today["invalid_rate"] == 0.25
-    assert today["cache_hit_rate"] == round(950 / 1100, 3)  # gameplan rows don't count
+    assert "cache_hit_rate" not in today  # dropped 2026-09-20: noise at Haiku scale
     week = next(d for d in m["days"] if d["aborted"] == 1)
     assert week["started"] == 1 and week["finished"] == 0
     haiku = m["by_model"]["claude-haiku-4-5"]
@@ -428,15 +428,13 @@ def test_alerts():
         for a in h.alerts(
             bad,
             {
-                "cache_warning": True,
-                "cache_hit_rate": 0.4,
                 "budget_warning": True,
                 "today_usd": 4,
                 "daily_budget_usd": 5,
             },
         )
     ]
-    assert keys == ["engine_down", "engine_restarted", "stuck", "disk_low", "cache", "budget"]
+    assert keys == ["engine_down", "engine_restarted", "stuck", "disk_low", "budget"]
     assert [a["key"] for a in h.alerts(base, {"over_budget": True})] == ["budget"]
 
 

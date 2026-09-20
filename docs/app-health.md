@@ -124,8 +124,7 @@ per-file cache makes this cheap) and the pilots' logs
   included. A log written before these fields still reads: the gap between
   the previous line and an `llm_response` is the round trip, and it has no
   decision clock;
-- $ and $ per game (ledger, by game_id); cache hit rate from the ledger's
-  pilot rows (cache_read / prompt tokens);
+- $ and $ per game (ledger, by game_id);
 - **anomalies**: the recent games that were interrupted, stuck, had LLM
   errors, took > 20 s to first decision, or had other `error` events, with
   the reasons — linked to Replay from the Health panel.
@@ -160,8 +159,7 @@ dependency); unhandled exceptions then also go there.
 `health.alerts()` → `GET /api/admin/alerts` (also inside `/health`). The
 lobby polls it every 30 s for the owner and shows the pills at the bottom
 (tap → Admin): engine down; engine restarted since boot; N games stuck;
-pool starved; disk under 1 GB; cache hit rate regressed (the ledger's
-existing `cache_warning`); daily budget ≥ 80% / reached; ≥ 5 server
+pool starved; disk under 1 GB; daily budget ≥ 80% / reached; ≥ 5 server
 warnings in 10 minutes.
 
 ## Report a problem (capture, 2026-09-16)
@@ -322,7 +320,7 @@ it. Nothing is scheduled; nothing triages on its own.
 ## Health panel (`Health.tsx`)
 
 Top of Admin. Alerts → cards (engine, with what it holds against what the
-app knows; disk; server errors + today's spend and cache rate) → running
+app knows; disk; server errors + today's spend by provider) → running
 games table (● connected / ○ absent human seats, turn, age, quiet, waiting on, pilots, errors, $; stuck
 rows in red) → last 14 days table + per-model row → games that went wrong
 with Replay → problem reports → recent server errors (collapsed) → last
@@ -350,9 +348,8 @@ and a rejected answer landing in the invalid-action rate.
   engine's question reaches the seat, so the socket hop and whatever the
   engine spent before parking the question are outside it; there is still no
   clock inside the JVM.
-- Cache hit rate per day uses the ledger's pilot rows; cache writes aren't
-  broken out by the pilot, so they count as uncached input (same as the
-  ledger).
+- No cache-hit rate, per day or rolling (dropped 2026-09-20; it was noise
+  at Haiku scale and its alert a false alarm — `cost-and-usage.md`).
 - No paging. The digest and the banner are the alerting; a real pager can
   hang off `FULLPOD_SENTRY_DSN` or a future webhook.
 - Orphans are a count, not a list: the engine's `ping` says how many games

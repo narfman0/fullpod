@@ -417,8 +417,6 @@ class ChangelogView(TypedDict):
 
 
 class UsageSummary(TypedDict):
-    cache_hit_rate: float | None
-    cache_warning: bool
     today_usd: float
     month_usd: float
     total_usd: float
@@ -435,8 +433,6 @@ class UsageSummary(TypedDict):
 class UsagePartial(TypedDict, total=False):
     """`UsageSummary` when LLM features are off: `{}`."""
 
-    cache_hit_rate: float | None
-    cache_warning: bool
     today_usd: float
     month_usd: float
     total_usd: float
@@ -764,7 +760,6 @@ class MetricsDay(TypedDict):
     actions: int
     invalid: int
     invalid_rate: float | None
-    cache_hit_rate: float | None
 
 
 class ModelMetrics(TypedDict):
