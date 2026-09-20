@@ -21,10 +21,10 @@ saved `ai`):
   seats, decks, turns, result/winner, live/aborted/interrupted; cached per
   file mtime).
 - **Decks** — every deck you can play, in one panel (2026-09-19, owner
-  ask): + New deck / Paste a decklist; **Your decks**, the grid (Play /
-  Edit / Delete) with commander, count, colour pips and bracket estimate;
-  then **Generated decks** grouped by bracket (the generate box, × to
-  delete) and **Precons** with its filter. A deck that isn't yours has one
+  ask): **Your decks**, the grid (Play / Edit / Sync) with commander,
+  count, colour pips and bracket estimate, with + New deck / Import a deck
+  / Sync all in its heading row; then **Curated decks** grouped by bracket
+  and **Preconstructed decks** with its filter. A deck that isn't yours has one
   gesture — tapping the row opens it read-only in the deckbuilder, where
   Clone and Play are (`docs/decks.md` "Opening a deck read-only"). Playing
   *against* a deck is the wizard's Opponents step, which lists both kinds,
@@ -52,6 +52,42 @@ saved `ai`):
   ownership signal. `.decks-title` owns its vertical rhythm instead of
   leaving it to the h2 default, and a bracket heading sits a level below
   it, under a hairline.
+  The tab reads top-down as "play, then make" (2026-09-20). The authoring
+  buttons were a toolbar above the first heading, so the page's only
+  top-level primary was + New deck while every deck card below already
+  carried Play as its own — two primary tiers on one screen, and a page
+  that opened by asking a returning player to build something. They now
+  sit right-aligned in the `Your decks` heading row (`.decks-head`) as
+  ghosts, + New deck turning primary only at zero decks, and the paste box
+  opens *under* that heading rather than above the heading its result
+  lands beneath. "Paste a decklist" is **Import a deck**, because the
+  import most players want is a Moxfield link and only the placeholder and
+  a line below the box mentioned it; one hint now sits above the textarea,
+  where it can be read before the paste, and names both shapes — one card
+  per line, commander last after a blank line, or a Moxfield link that
+  stays linked and syncs. Commander-last is the one rule a plain list
+  breaks silently (`parse_decklist` takes the trailing block as the
+  commander, so a list with the commander first validates with the wrong
+  one). The deck-name field stays mounted and disabled ("Named by
+  Moxfield") for a link instead of unmounting and shifting the box on the
+  keystroke that turns a paste into a URL. The empty state names the free
+  paths — + New deck, Import, or any preconstructed deck below, playable
+  as it comes and clonable from the view it opens in — since the tab badge
+  hides at zero and nothing else said there was content below the fold.
+  **Curated decks** was "Opponent decks", which was wrong in both halves:
+  a row opens a deck you can clone or take your own seat with, and a
+  preconstructed deck is just as much an opponent in the wizard. It
+  renders only when the registry has a deck, so one golden deck no longer
+  puts a near-empty section between your decks and the shelf a newcomer
+  can play from at once. **Preconstructed decks** was "Precons", jargon
+  over 143 rows with no sentence of its own; it has one now, and each row
+  carries its `strategy` as a second meta line rather than a hover-only
+  `title`. Every section heading counts what is under it, and every
+  mention of a bracket carries the same explanation: `brackets.ts` holds
+  `BRACKETS` (written out twice before, in the lobby and the wizard) and
+  `BRACKET_TITLE`, the hover. A group reads "Bracket 3 · Upgraded — 4
+  decks" and a row that disagrees with its group says "estimated bracket 4
+  by today's rules" instead of "est. bracket 4".
   The tab works without a mouse (2026-09-20). Every deck that isn't yours
   opens from a real `<button className="row …">` that fills its row:
   `button.row` (`app.css`) is the chrome reset — the row already draws the
@@ -76,10 +112,12 @@ saved `ai`):
   is centred at the owner's ask where every other action strip in the
   lobby is left- or right-aligned; on a phone the buttons grow to fill the
   row but the Edit glyph does not (`button:not(.glyph)`), so a pencil
-  stays a square rather than a half-width box; a precon's strategy is
-  still a hover-only `title`, so a phone never sees it; and the owner's
-  alert strip is 40px tall on a phone (every button's floor) with its
-  pills centred in it, where it used to be pill-height.
+  stays a square rather than a half-width box; the owner's alert strip is
+  40px tall on a phone (every button's floor) with its pills centred in
+  it, where it used to be pill-height; and Sync all still scatters its
+  results across the grid with nothing near the button summarising the
+  run, and stale per-card diffs look like fresh ones (left open as the
+  owner's call, `todo/decks-tab-hierarchy-and-copy.md`).
 - **History** — every game with result, turns, duration, $ from the ledger
   by `game_id`, Delete (`DELETE /api/games/{id}/history`), Replay. Paged,
   searched and filtered since 2026-09-20 (before: the newest 100 and

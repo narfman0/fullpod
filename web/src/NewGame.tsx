@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { getDeck, getStatus, listAIDecks, listDecks, listPrecons } from "./api";
+import { BRACKETS } from "./brackets";
 import { DeckList, Pips } from "./DeckList";
 import { DEFAULT_RULES, TableRulesPicker } from "./TableRules";
 import type { AIDeckSummary, DeckSummary, Features, GameCreate, Precon, TableRules, Visibility } from "./types";
-
-const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
 /** Your seat: one of your decks, a bundled precon, a generated deck (the deck
  *  view's "Play"), or a random precon. */

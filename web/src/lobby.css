@@ -15,6 +15,16 @@
    the h2 default: the same air above every section, less below, so the
    heading sits with the rows it names. */
 .decks-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 22px 0 8px; }
+/* "Your decks" owns the Decks tab's authoring buttons. They used to be a
+   toolbar above the first heading, which made "+ New deck" the page's only
+   top-level primary while every deck card below already had Play as its own —
+   two primary tiers on one screen, with the page saying "make a deck" to a
+   player who came to play one. Right-aligned in the heading row they are a
+   section's actions; the row owns the heading's rhythm so the heading itself
+   does not double it. */
+.decks-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; margin: 22px 0 8px; }
+.decks-head .decks-title { margin: 0; }
+.decks-head .lobby-actions { margin: 0 0 0 auto; }
 .deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 /* A card is a column: grid rows stretch cards to the tallest, and the
    buttons sit centered on the card's bottom edge whatever the meta wraps to. */
@@ -70,6 +80,8 @@
   .lobby { margin: 16px auto; padding: 0 16px; }
   .lobby h1 { margin-top: 0; }
   .lobby-actions button { flex: 1 1 auto; }
+  /* The heading row's buttons wrap to a full-width row of their own. */
+  .decks-head .lobby-actions { flex: 1 1 100%; margin-left: 0; }
   .paste-box { max-width: none; }
   .deck-grid { grid-template-columns: 1fr; }
   .deck-card-actions { flex-wrap: wrap; }
@@ -104,6 +116,8 @@
 .deck-row-text { flex: 1; min-width: 0; display: block; }
 .deck-row-name { font-weight: 600; display: flex; gap: 8px; align-items: center; }
 .deck-row-meta { color: var(--muted); font-size: 0.82rem; display: block; }
+/* A precon's one-line strategy, as a second meta line rather than a `title`. */
+.deck-row-strategy { margin-top: 2px; }
 /* The one visible sign that a read-only row opens, since a `title` never
    shows on a phone: the framed glyph the deck card's Edit already uses.
    Decorative — the button is named "Open this deck" by its own title. */
