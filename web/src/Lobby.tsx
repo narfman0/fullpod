@@ -172,7 +172,7 @@ export function Lobby({
   onWatch?: (gameId: string) => void;
   onRejoin?: (gameId: string) => void;
   /** Continue a paused game (docs/save-resume.md); rejects with the server's reason. */
-  onResume?: (gameId: string) => Promise<void>;
+  onResume?: (gameId: string, opponent?: "llm") => Promise<void>;
   playerName: string;
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
@@ -216,10 +216,10 @@ export function Lobby({
   const [following, setFollowing] = useState<Set<string>>(new Set());
   const [resumeError, setResumeError] = useState<string | null>(null);
   const resume = onResume
-    ? async (id: string) => {
+    ? async (id: string, opponent?: "llm") => {
         setResumeError(null);
         try {
-          await onResume(id);
+          await onResume(id, opponent);
         } catch (e) {
           setResumeError(`Couldn't resume: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -581,7 +581,7 @@ export function Lobby({
 
           <h2 className="decks-title">Recent games</h2>
           {games.length === 0 && <p className="muted">No games yet — ▶ New game picks your deck and opponents.</p>}
-          <GameList games={games.slice(0, 8)} onReplay={onReplay} onRejoin={onRejoin} onResume={resume} />
+          <GameList games={games.slice(0, 8)} onReplay={onReplay} onRejoin={onRejoin} onResume={resume} llm={llm} />
         </section>
       )}
 
@@ -745,6 +745,7 @@ export function Lobby({
             onReplay={onReplay}
             onRejoin={onRejoin}
             onResume={resume}
+            llm={llm}
             onDelete={async (id) => { await deleteHistory(id); await refresh(); }}
             onHide={async (id, hidden) => { await peopleApi.hideGame(id, hidden); await refresh(); }}
             showSpend={llm}
@@ -852,7 +853,7 @@ function fmtDuration(s: number | null | undefined): string {
   return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
 
-function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, onDelete, onHide, showSpend, me, following, onFollow, povFor, onReview, reportsByGame, onOpenAccount }: {
+function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, llm, onDelete, onHide, showSpend, me, following, onFollow, povFor, onReview, reportsByGame, onOpenAccount }: {
   games: GameSummary[];
   /** Your open reports by game (docs/app-health.md): the row says where one got to. */
   reportsByGame?: Map<string, ProblemReport>;
@@ -865,7 +866,9 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, on
   onWatch?: (id: string) => void;
   spectating?: boolean;
   onRejoin?: (id: string) => void;
-  onResume?: (id: string) => Promise<void>;
+  onResume?: (id: string, opponent?: "llm") => Promise<void>;
+  /** An LLM provider is configured: a paused game against XMage's AI can also resume with an AI pilot in that seat. */
+  llm?: boolean;
   onDelete?: (id: string) => Promise<void>;
   /** Hide a game from (or return it to) your public history (docs/share-replays.md). */
   onHide?: (id: string, hidden: boolean) => Promise<void>;
@@ -939,6 +942,9 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, on
               {onWatch && <button className={g.live ? "primary" : "link"} title={g.live ? "Watch it live — scrub back any time" : "Watch the replay"} onClick={() => onWatch(g.game_id)}>Watch</button>}
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
               {onResume && paused && g.resume?.resumable && <button className="primary" title={g.resume.why} onClick={() => void onResume(g.game_id)}>Resume</button>}
+              {onResume && paused && g.resume?.resumable && llm && (g.cpu_seats?.length ?? 0) > 0 && (
+                <button className="link" title="Continue from the saved board with an AI pilot in the CPU's seat (docs/save-resume.md)" onClick={() => void onResume(g.game_id, "llm")}>Resume vs AI pilot</button>
+              )}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id, pov)}>Replay</button>}
               {onReview && g.finished && !g.aborted && g.turns > 0 && (you || me) && (
                 <button className="link" title="What could you have done better? An AI coach reads the game and says (a few cents)" onClick={() => onReview(g.game_id, (me && seatOf(g, me)) || you?.seat || "You")}>Review</button>

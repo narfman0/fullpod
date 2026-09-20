@@ -30,11 +30,14 @@ _CACHE: dict[Path, tuple[tuple[int, float], dict]] = {}
 # can say it.
 RESUME_REASONS = {
     "unseeded": "Played before games were seeded — it can be replayed, not resumed.",
-    "cpu_seat": "Has an XMage-AI seat: its moves aren't recorded, so the game can't be recreated.",
+    "cpu_seat": "Has an XMage-AI seat and no saved board: its moves aren't recorded, so the game can't be recreated.",
     "overlapped": "Another game ran on the engine at the same time (before every game had its own generator), so its shuffles can't be reproduced.",
     "engine_changed": "The engine was updated since this game was played — card behaviour may differ.",
     "diverged": "A resume was tried and the game didn't replay the same way — it can be replayed, not continued.",
 }
+
+
+SNAPSHOT_FILE = "snapshot.bin"  # the engine keeps it in the game dir (mage.player.seat.Snapshot)
 
 
 def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
@@ -47,7 +50,7 @@ def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
     reason = None
     if summary.get("seed") is None:
         reason = "unseeded"
-    elif summary.get("cpu_seats"):
+    elif summary.get("cpu_seats") and not summary.get("snapshot"):
         reason = "cpu_seat"
     elif summary.get("diverged"):
         reason = "diverged"
@@ -61,7 +64,9 @@ def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
         "state": "paused",
         "resumable": True,
         "reason": None,
-        "why": "Paused — resume picks up exactly where it stopped.",
+        "why": "Paused — resume picks up from the saved board."
+        if summary.get("snapshot")
+        else "Paused — resume picks up exactly where it stopped.",
     }
 
 
@@ -73,9 +78,14 @@ def summarize_game(game_dir: Path) -> dict | None:
     except OSError:
         return None
     key = (st.st_size, st.st_mtime)
+    # The engine's snapshot of the board at the last top-level question
+    # (docs/save-resume.md "Snapshots"): how a game with an XMage-AI seat
+    # resumes, since its moves can't be replayed. It comes and goes without
+    # the stream changing, so it is read every time, outside the cache.
+    snapshot = (game_dir / SNAPSHOT_FILE).exists()
     cached = _CACHE.get(path)
     if cached and cached[0] == key:
-        return dict(cached[1])
+        return {**cached[1], "snapshot": snapshot}
 
     created: dict | None = None
     seats: dict[str, dict] = {}
@@ -158,6 +168,7 @@ def summarize_game(game_dir: Path) -> dict | None:
         "overlapped": overlapped,
         "diverged": diverged,
         "resumes": resumes,
+        "snapshot": snapshot,
         "human_seats": created.get("human_seats") or ["You"],
         "seat_people": created.get("seat_people") or {},
         # Health (docs/app-health.md): the lobby ignores these.

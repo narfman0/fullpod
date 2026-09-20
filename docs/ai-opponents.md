@@ -38,7 +38,10 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
   `opponents[].cpu: true`, and it is the default for any seat that doesn't
   say otherwise (LLM pilots are opt-in per seat); lobby "Free practice" =
   random precon vs a CPU seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side
-  (no callback), so they show as log actions, not `decision.taken`.
+  (no callback), so they show as log actions, not `decision.taken` — and
+  can't be replayed, so such a game pauses and resumes from the engine's
+  saved board instead (`save-resume.md` "Snapshots"); at that resume the
+  CPU's seat can be handed to an LLM pilot (`POST …/resume?opponent=llm`).
 
 Without an LLM provider key every opponent is coerced to the CPU pilot
 (`models.OpponentIn`) — see `game-runtime.md` § Features.

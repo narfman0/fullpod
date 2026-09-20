@@ -3,9 +3,10 @@ play a Haiku game to turn 3, SIGKILL the server, start a new one, resume the
 game, keep playing to turn 5. Prints E2E OK / FAILED. Run from server/:
 
     uv run python tests/e2e/resume.py /tmp/some-dir
+    uv run python tests/e2e/resume.py /tmp/some-dir --cpu   # vs XMage's AI: free, resumes from the saved board
 
 Not collected by pytest (no test_ prefix): it costs a little Haiku money and
-~4 minutes. docs/save-resume.md records the 2026-09-16 run.
+~4 minutes (nothing, with --cpu). docs/save-resume.md records the runs.
 """
 
 import asyncio
@@ -70,6 +71,7 @@ async def wait_healthy(fp, proc, secs=120):
 
 async def main():
     S = Path(sys.argv[1])
+    cpu = "--cpu" in sys.argv[2:]
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     log = open(S / "e2e-server-a.log", "wb")  # noqa: SIM115
@@ -77,7 +79,7 @@ async def main():
     fp = FullPod(base, cookie=local_owner_cookie())
     await wait_healthy(fp, a)
     await fp.wait_engine(600)
-    gid = await fp.create_game({"opponents": [{"cpu": False}]})
+    gid = await fp.create_game({"opponents": [{"cpu": cpu}]})
     print("game", gid, flush=True)
     r1 = await fp.play(gid, PLAY_LANDS, until_turn=3, timeout=420)
     turn = r1.stopped_at_turn
@@ -91,7 +93,8 @@ async def main():
     a.wait()
     kill_engine_orphans()
     await asyncio.sleep(3)
-    info_before = json.loads((Path.home() / ".fullpod/games" / gid / "events.jsonl").read_text().splitlines()[-1])
+    games_dir = Path(os.environ.get("FULLPOD_HOME", "~/.fullpod")).expanduser() / "games"
+    info_before = json.loads((games_dir / gid / "events.jsonl").read_text().splitlines()[-1])
     print("last event before restart:", info_before["type"], info_before["seq"], flush=True)
     port2 = free_port()
     base2 = f"http://127.0.0.1:{port2}"
@@ -105,6 +108,7 @@ async def main():
     assert info["resume"]["resumable"], info["resume"]
     res = await fp2._json("POST", f"/api/games/{gid}/resume")
     print("resume:", res, flush=True)
+    assert res.get("from_snapshot") is cpu, res
     t0 = time.time()
     seen = []
 
@@ -124,7 +128,11 @@ async def main():
     print(
         f"session B: decisions={r2.decisions} stopped_at_turn={r2.stopped_at_turn} finished={r2.finished}", flush=True
     )
-    status = json.loads((Path.home() / ".fullpod/games" / gid / "replay_status.json").read_text())
+    games = Path(os.environ.get("FULLPOD_HOME", "~/.fullpod")).expanduser() / "games"
+    if cpu:
+        status = {"done": True, "snapshot_bytes": (games / gid / "snapshot.bin").stat().st_size}
+    else:
+        status = json.loads((games / gid / "replay_status.json").read_text())
     print("replay_status:", status, flush=True)
     with contextlib.suppress(Exception):
         await fp2.leave(gid)

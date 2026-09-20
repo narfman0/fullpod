@@ -239,8 +239,8 @@ export default function App() {
         onReplay={(gameId, pov, at) => setView({ screen: "replay", gameId, pov, at })}
         onWatch={(gameId) => { window.location.hash = `#spectate/${gameId}`; setView({ screen: "spectate", gameId }); }}
         onRejoin={(gameId) => setView({ screen: "game", gameId })}
-        onResume={async (gameId) => {
-          await resumeGame(gameId);
+        onResume={async (gameId, opponent) => {
+          await resumeGame(gameId, opponent);
           setView({ screen: "game", gameId });
         }}
         onLogout={async () => { await logout(); setMe(false); }}

@@ -466,6 +466,109 @@ own generator"). Resume no longer needs the engine to itself: a paused
 game resumes while others run. The client's pause rule
 (`useGameRecord`) still reads the old mark, which only old streams have.
 
-What is still never resumable: a game with an XMage-AI seat (its choices
-are not query events — `cpu_seat`), a game recorded unseeded, one
+What is still never resumable by replay: a game with an XMage-AI seat (its
+choices are not query events — `cpu_seat`; since 2026-09-20 such a game
+resumes from a snapshot instead, below), a game recorded unseeded, one
 recorded on another engine pin, and one whose replay diverged.
+
+## Snapshots (2026-09-20): games with an XMage-AI seat
+
+Replay can never bring back a game against XMage's own AI: `ComputerPlayer7`'s
+choices are not query events (nothing records them) and its simulations are
+time-bounded (`task.get(maxThink, SECONDS)` in `ComputerPlayer6`) and draw from
+the shared generator on their own threads, so the same seed does not give the
+same game. Recording the CPU at the `Player` interface and replaying it through
+a scripted player was looked at again and set aside: ~40 decision methods to
+intercept, the ability-identity problem the feeder already hit once, and every
+game-thread RNG draw the CPU makes would have to be replayed *and* consumed to
+keep the seeded stream aligned.
+
+The tool XMage already has is the one rollback uses — **copy the state and
+re-enter the turn loop** — and the seat engine (`engine.md`) took away what
+made it brittle in the old server (tables, sessions, users to rebind). So a
+game with a CPU seat is **snapshotted whole** and resumed from the file.
+
+**Engine (fork, `pin/2026-09-20a`).** `mage.player.seat.Snapshot` writes the
+`Game` with Java serialization (gzip; a version int first; written to a temp
+file and moved into place), the way the XMage server's own `saveGame` did.
+What makes the file resumable:
+
+- `GameImpl.readObject` rebuilds the event sources, bookmarks and now the
+  rollback copies and the loop check; the game seq and the short-id registry
+  are serialized with the game (`ShortIdRegistry` is `Serializable`), so seqs
+  and ids continue — a resumed board shows the same `p12`.
+- `HumanPlayer` and `ComputerPlayer` rebuild their transient scratch on read
+  (the response monitor; the AI's picked-cards and unpaid-mana lists).
+- The card pool serializes: an audit of every card class (32,061; the
+  harness's `SerialAudit` idea, a scratch run) found 12 that did not — plain
+  functional interfaces holding lambdas (`ObjectModifier`, `PermanentModifier`,
+  the token maker of `CreateXXTokenExiledEffectManaValueEffect`, the ability
+  tweak of `GainAbilityWithAttachmentEffect`), two plain classes
+  (`VillainousChoice`, `BeholdType`), and one lambda javac would not compile
+  as serializable because it sat in a conditional expression. All now
+  `Serializable`; the audit is clean.
+- `GameImpl.resume()` → `Turn.resumePlay` → `Phase.resumeStep` continues from
+  the state's turn, phase and step *part* (the turn-based action or the
+  priority loop), which is why the policy below only writes at top-level
+  questions.
+
+`GameHost`'s policy (`create_game … snapshot: true`): after a **priority
+question or a combat declaration** is delivered — the questions a re-entered
+step asks again — a snapshot thread writes `<gameLogDir>/snapshot.bin` while
+the game thread is parked in `HumanPlayer`, under a lock every answer (and
+rollback, take-back, concede, end) takes too, so nothing can wake the game
+thread mid-write. A question nested in a cast, a payment or a resolution is
+never a snapshot point (it would resume a half-done action); nor is anything
+before the first turn. Resume (`create_game … snapshot_from`) loads the file,
+seats every player of the snapshot by name — a `seat` spec over a CPU player
+takes it over through `SeatPlayer(PlayerImpl)`, the copy constructor that
+keeps the id, cards, life, counters and match player; a `cpu` spec over a seat
+is refused — opens this session's record (`onGameStart`, which `game.start`
+would have called) and `resume()`s on the game thread. The first question of
+the resumed game is the one the snapshot was taken at, with the next seq. A
+snapshot that fails to write is reported on every `next_decision` reply
+(`snapshot_error`) and by the `snapshot` command; the driver puts it on the
+stream once as an `error`, where Health counts it.
+
+Harness (`SnapshotResumeTest`): a bears duel vs the CPU paused at turn 5 —
+82 KB, 19 ms to write — resumes in a fresh host at the same question with
+the same board and ids and plays on three turns; the same with the CPU's seat
+handed to a second scripted seat; a seat can't become the CPU, and every
+player needs a seat. The whole harness suite passes with the answer lock in
+place.
+
+**Server.** A game with a CPU seat (or one already resumed from a snapshot,
+whose record starts mid-game) is created with `snapshot: true`, recorded on
+`game.created` (`snapshot`). `history.summarize_game` reads whether
+`snapshot.bin` exists (outside its cache — the file comes and goes without the
+stream changing) and `resume_state` refuses a CPU game only without one
+(`cpu_seat`: "no saved board"); the pause rule in the client mirrors it. Pause,
+the abandon window and shutdown therefore park a CPU game like any other once
+its first board is saved. `GameRegistry.resume` takes the snapshot route when
+the file is there: the record is rotated aside as for a replay, the driver
+gets `snapshot_from` instead of `replay_from`, `game.resumed` says
+`from_snapshot`, and the engine usernames are the recorded ones (the id's
+first six characters), so the snapshot's players match the specs by name.
+`POST /api/games/{id}/resume?opponent=llm` hands each CPU seat to an LLM pilot
+at a snapshot resume: the spec keeps `was_cpu` (the username stays
+`CPU<n>-…`), the label loses "(CPU)", the gameplan is prepared as for a new AI
+seat, and `game.resumed` lists the seats under `cpu_to_llm` so the next resume
+keeps the pilot. History offers "Resume vs AI pilot" beside Resume when a
+provider is configured. A finished or left game deletes its snapshot.
+
+**Verified (2026-09-20)** with `server/tests/e2e/resume.py --cpu` (free: no
+LLM): a Free practice game on two Commander precons played to turn 3, the
+server SIGKILLed, a new server: the game listed `paused · resumable` ("picks
+up from the saved board"), `POST …/resume` answered `from_snapshot: true`,
+"Resumed from the saved board — turn 3." reached the stream 0.3 s later, and
+play continued to turn 5. The saved board was 295 KB (gzip) at turn 3; the
+bears duel's in the harness 82 KB, written in 19 ms. The first attempt of
+that run is what found the non-serializable card classes: the snapshot
+failed silently in the engine log (no appender), which is why a failed write
+now reaches the stream.
+
+Not done: snapshots for games without a CPU seat (replay is proven at scale
+on `fullpod-dev`; a snapshot would make every resume instant, and is one
+config flag away), and the thread-bound generator across a snapshot resume
+(the resumed game draws from the shared generator; a CPU game was never
+replayable, so nothing is lost).

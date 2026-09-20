@@ -19,7 +19,8 @@ connection are handled concurrently, so one seat's blocking
 
 | command | does |
 |---|---|
-| `create_game {game_id, format, seed, game_log_dir, seats[], offer_mana_sources, replay_from?, hold_through_seq?}` | creates and starts a game; each seat is `{name, kind: seat\|cpu, deck (.dck path), skill}` |
+| `create_game {game_id, format, seed, game_log_dir, seats[], offer_mana_sources, replay_from?, hold_through_seq?, snapshot?, snapshot_from?}` | creates and starts a game; each seat is `{name, kind: seat\|cpu, deck (.dck path), skill}`. `snapshot: true` keeps `<game_log_dir>/snapshot.bin` current at every top-level question; `snapshot_from` loads that file instead of building a game and resumes it — every player in it needs a seat of the same name, and a `seat` over a CPU player takes it over (`save-resume.md` "Snapshots"). The reply says `resumed`, `turn`, `swapped` |
+| `snapshot {game_id, now?}` | the saved board's status — `seq`, `bytes`, `ms`, or the `error` that stopped it (also on every `next_decision` reply as `snapshot_error`); `now: true` writes one first if a question is open |
 | `next_decision {game_id, seat, timeout_ms}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart) |
 | `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text`; `remember` beside the choice answers and stops the question being asked again ("Remembered answers" below) |
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
