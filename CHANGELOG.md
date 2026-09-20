@@ -2,6 +2,15 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-20 — b7e2c6e3
+
+Free practice games now persist through server updates and can be paused and resumed — with an AI pilot taking the computer's seat if you like.
+
+**Changes**
+- Free practice games now survive server restarts and updates—your board is saved at every decision point
+- Paused practice games can be resumed with an AI pilot in the computer's seat, giving you more control over how you play
+- Card details and hover peeks now show the same art printing that appears on the board
+
 ## 2026-09-20 — 6bd1c4a8
 
 History now lets you search and filter through all your games, with shareable filtered views and a cleaner interface across the app.
