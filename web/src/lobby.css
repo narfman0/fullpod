@@ -26,8 +26,11 @@
 .deck-card-actions { display: flex; gap: 6px; justify-content: center; margin-top: auto; }
 /* The Edit glyph is a fixed 1.9em square elsewhere; beside Play it takes the row's height so the framed box lines up. */
 .deck-card-actions .glyph { height: auto; align-self: stretch; }
-/* What the last Moxfield sync changed, under the card's buttons (docs/decks.md). */
+/* What the last Moxfield sync changed, under the card's buttons (docs/decks.md).
+   Always present as the live region that announces it, so it must take no
+   room while it is empty. */
 .deck-sync { font-size: 0.8rem; margin-top: 8px; line-height: 1.4; }
+.deck-sync:empty { margin-top: 0; }
 .account-sheet { overflow-y: auto; }
 .account-sheet h3 { margin: 12px 0 6px; }
 .account-sheet .sheet-actions input { flex: 1; }
@@ -94,11 +97,22 @@
    (docs/board-ui.md). Only the spacing differs, and it belongs to the list. */
 .deck-row { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .ai-bracket .deck-row { margin-bottom: 6px; }
-.deck-row-main { flex: 1; min-width: 0; cursor: pointer; }
+/* The row's whole inside is one `button.row` (app.css) — it was a `div` with
+   an `onClick`, which Tab skipped and a screen reader read as plain text. It
+   fills the row, so the chevron is part of the tap target, not beside it. */
+.deck-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.deck-row-text { flex: 1; min-width: 0; display: block; }
 .deck-row-name { font-weight: 600; display: flex; gap: 8px; align-items: center; }
-.deck-row-meta { color: var(--muted); font-size: 0.82rem; }
+.deck-row-meta { color: var(--muted); font-size: 0.82rem; display: block; }
+/* The one visible sign that a read-only row opens, since a `title` never
+   shows on a phone: the framed glyph the deck card's Edit already uses.
+   Decorative — the button is named "Open this deck" by its own title. */
+.deck-row-open { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.9em; height: 1.9em; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+.deck-row-main:hover .deck-row-open, .deck-row-main:focus-visible .deck-row-open { color: var(--ink); border-color: var(--accent); }
 .pips { display: inline-flex; gap: 3px; }
-.pip-sm { width: 12px; height: 12px; }
+/* A pip carries its colour's letter (DeckList.tsx), so the small one needs a
+   size that fits 12px: `.pip`'s 0.75rem overflows the dot. */
+.pip-sm { width: 12px; height: 12px; font-size: 0.6rem; line-height: 1; }
 @media (max-width: 760px) {
   .deck-row { flex-wrap: wrap; }
   .opp-picker button { flex: 1 1 30%; }
@@ -225,6 +239,10 @@
 /* History + replay */
 .recent-game { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .recent-main { min-width: 0; flex: 1 1 auto; }
+/* A table you are already at is a `button.row` (app.css), so its two lines
+   are spans rather than divs and have to be told to stack; `.recent-meta` is
+   a span elsewhere (Health's per-model row) that must stay inline. */
+button.recent-main > span { display: block; }
 .recent-actions { display: flex; gap: 4px; align-items: center; flex: 0 0 auto; }
 .replay .topbar { display: flex; gap: 12px; align-items: center; padding: 8px 12px; }
 .replay-controls { display: flex; gap: 8px; align-items: center; padding: 4px 12px; flex-wrap: wrap; }

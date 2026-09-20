@@ -7,7 +7,7 @@ import { People, seatOf } from "./People";
 import { ReviewSheet } from "./Review";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
-import { GlyphButton } from "./glyphs";
+import { Glyph, GlyphButton } from "./glyphs";
 import { SettingsSheet } from "./Settings";
 import { ShareButton, shareLink } from "./share";
 import type { AIDeckSummary, ChangelogEntry, Deck, DeckDiff, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ProblemReport, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
@@ -54,15 +54,21 @@ function reason(e: unknown): string {
 }
 
 /** What the last sync of this deck did — the cards in and out, or why it
- *  couldn't (the stored list is untouched either way). */
+ *  couldn't (the stored list is untouched either way). The box is always in the
+ *  DOM, empty until there is something to say: a live region that appears at the
+ *  same moment as its text is announced by nothing, so Sync's outcome — the one
+ *  thing the button's "Syncing…" label doesn't tell you — would be silent. */
 function SyncResult({ result }: { result?: { diff?: DeckDiff; error?: string } }) {
-  if (!result) return null;
-  if (result.error) return <div className="deck-sync gen-error">{result.error}</div>;
   const changes = [
-    ...(result.diff?.added ?? []).map((c) => `+${c.count} ${c.name}`),
-    ...(result.diff?.removed ?? []).map((c) => `−${c.count} ${c.name}`),
+    ...(result?.diff?.added ?? []).map((c) => `+${c.count} ${c.name}`),
+    ...(result?.diff?.removed ?? []).map((c) => `−${c.count} ${c.name}`),
   ];
-  return <div className="deck-sync muted">{changes.length ? changes.join(", ") : "Already up to date."}</div>;
+  return (
+    <div className="deck-sync" aria-live="polite">
+      {result?.error && <span className="gen-error">{result.error}</span>}
+      {result && !result.error && <span className="muted">{changes.length ? changes.join(", ") : "Already up to date."}</span>}
+    </div>
+  );
 }
 
 type Tab = "play" | "decks" | "history" | "people" | "spectate";
@@ -591,14 +597,16 @@ export function Lobby({
               <input className="code-input" placeholder="CODE" maxLength={6} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} />
               <button disabled={joinCode.trim().length !== 6}>Join a table</button>
             </form>
-            {tableError && <span className="gen-error">{tableError}</span>}
+            {tableError && <span className="gen-error" role="alert">{tableError}</span>}
           </div>
           {myTables.length > 0 && (
             <ul className="recent-games">
               {myTables.map((t) => (
-                <li key={t.table_id} className="recent-game status-live" onClick={() => onTable?.(t.code)} style={{ cursor: "pointer" }}>
-                  <div className="recent-seats">Table {t.code} <span className="badge badge-live">{t.status}</span></div>
-                  <div className="recent-meta muted">{t.seats.map((s) => s.name).join(", ")} · {t.seats.length} of {t.size} seats</div>
+                <li key={t.table_id} className="recent-game status-live">
+                  <button type="button" className="row recent-main" onClick={() => onTable?.(t.code)}>
+                    <span className="recent-seats">Table {t.code} <span className="badge badge-live">{t.status}</span></span>
+                    <span className="recent-meta muted">{t.seats.map((s) => s.name).join(", ")} · {t.seats.length} of {t.size} seats</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -623,15 +631,16 @@ export function Lobby({
           </div>
           {pasteOpen && (
             <div className="paste-box">
-              {!isMoxfieldLink(paste) && <input value={pasteName} onChange={(e) => setPasteName(e.target.value)} placeholder="Deck name (your commander's, if left blank)" />}
+              {!isMoxfieldLink(paste) && <input aria-label="Deck name" value={pasteName} onChange={(e) => setPasteName(e.target.value)} placeholder="Deck name (your commander's, if left blank)" />}
               <textarea
+                aria-label="Decklist, or a Moxfield deck link"
                 value={paste}
                 onChange={(e) => { setPaste(e.target.value); setPasteError(null); }}
                 placeholder={"1 Sol Ring\n1 Command Tower\n…\n\n1 Your Commander\n\n…or a Moxfield deck link"}
                 rows={8}
               />
               <span className="muted">A moxfield.com/decks/… link imports that deck and keeps the link, so Sync can re-read it.</span>
-              {pasteError && <span className="gen-error">{pasteError}</span>}
+              {pasteError && <span className="gen-error" role="alert">{pasteError}</span>}
               <button className="primary" disabled={!paste.trim()} onClick={importPaste}>Import</button>
             </div>
           )}
@@ -683,15 +692,18 @@ export function Lobby({
                   <div className="zone-label">Bracket {b} · {BRACKETS[b]} · {ds.length}</div>
                   {ds.map((d) => (
                     <div key={d.deck_id} className="deck-row">
-                      <div className="deck-row-main" onClick={() => onView({ kind: "ai_deck", deck_id: d.deck_id })} title="Open this deck">
-                        <div className="deck-row-name">
-                          {d.name} <Pips colors={d.colors} />
-                        </div>
-                        <div className="deck-row-meta">
-                          <span className="cmd-star">★</span> {d.commander}{d.archetype ? ` · ${d.archetype}` : ""}
-                          {d.estimate && d.estimate.bracket !== d.bracket ? ` · est. bracket ${d.estimate.bracket}` : ""}
-                        </div>
-                      </div>
+                      <button type="button" className="row deck-row-main" title="Open this deck" onClick={() => onView({ kind: "ai_deck", deck_id: d.deck_id })}>
+                        <span className="deck-row-text">
+                          <span className="deck-row-name">
+                            {d.name} <Pips colors={d.colors} />
+                          </span>
+                          <span className="deck-row-meta">
+                            <span className="cmd-star">★</span> {d.commander}{d.archetype ? ` · ${d.archetype}` : ""}
+                            {d.estimate && d.estimate.bracket !== d.bracket ? ` · est. bracket ${d.estimate.bracket}` : ""}
+                          </span>
+                        </span>
+                        <span className="deck-row-open" aria-hidden="true"><Glyph name="open" /></span>
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -701,18 +713,21 @@ export function Lobby({
 
           <h2 className="decks-title">Precons · {precons.length}</h2>
           <div className="precons">
-            <input placeholder="Filter precons…" value={preconFilter} onChange={(e) => setPreconFilter(e.target.value)} />
+            <input type="search" aria-label="Filter precons" placeholder="Filter precons…" value={preconFilter} onChange={(e) => setPreconFilter(e.target.value)} />
             <div className="precon-list">
               {precons
                 .filter((p) => !preconFilter || `${p.name} ${p.commanders.join(" ")} ${p.set} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
                 .map((p) => (
                   <div key={p.precon_id} className="deck-row">
-                    <div className="deck-row-main" title={p.strategy} onClick={() => onView({ kind: "precon", precon_id: p.precon_id })}>
-                      <div className="deck-row-name">
-                        {p.name} <Pips colors={p.colors} />
-                      </div>
-                      <div className="deck-row-meta"><span className="cmd-star">★</span> {p.commanders.join(" & ")} · {p.set} {p.released.slice(0, 4)}</div>
-                    </div>
+                    <button type="button" className="row deck-row-main" title={p.strategy} onClick={() => onView({ kind: "precon", precon_id: p.precon_id })}>
+                      <span className="deck-row-text">
+                        <span className="deck-row-name">
+                          {p.name} <Pips colors={p.colors} />
+                        </span>
+                        <span className="deck-row-meta"><span className="cmd-star">★</span> {p.commanders.join(" & ")} · {p.set} {p.released.slice(0, 4)}</span>
+                      </span>
+                      <span className="deck-row-open" aria-hidden="true"><Glyph name="open" /></span>
+                    </button>
                   </div>
                 ))}
             </div>
@@ -839,11 +854,11 @@ export function Lobby({
       </footer>
       {features.maintenance && <div className="engine-pill engine-down">Maintenance mode — new games are paused</div>}
       {alerts.length > 0 && (
-        <div className="owner-alerts" onClick={onAdmin} title="Open Admin → Health">
+        <button type="button" className="row owner-alerts" onClick={onAdmin} title="Open Admin → Health">
           {alerts.map((a) => (
             <span key={a.key} className={`engine-pill ${a.level === "error" ? "engine-down" : ""}`}>{a.text}</span>
           ))}
-        </div>
+        </button>
       )}
     </main>
   );

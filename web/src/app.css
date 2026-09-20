@@ -51,6 +51,15 @@ button.link.glyph.framed { border: 1px solid var(--line); background: var(--surf
 a { color: var(--accent-ink); }
 a.link { color: var(--muted); text-decoration: none; padding: 4px; }
 a.link:hover { text-decoration: underline; }
+/* A row that is a button (`button.row`): the surrounding row already draws
+   the box, so the button gives up every bit of chrome a button comes with —
+   the markup changes, the pixels do not. A tap surface in a list is one of
+   these and never a `div` with an `onClick`, so Tab reaches it, Enter and
+   Space work it, and a screen reader calls it a button. It deliberately sets
+   no `display` and no `margin`: `button.row` out-specifies a row's own
+   single-class rule, so those two stay where the layout lives, in the view's
+   stylesheet. */
+button.row { width: 100%; padding: 0; background: none; border: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 button.x { color: var(--bad); border-color: transparent; background: transparent; padding: 4px 8px; }
 button.step { padding: 2px 9px; }
 input, textarea {

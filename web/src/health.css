@@ -3,8 +3,11 @@
 .health-version { font-size: 0.8rem; font-weight: normal; text-transform: none; letter-spacing: 0; }
 /* A by-hand deploy of an unclean tree: the box is no commit (docs/deploy-fly.md §8). */
 .health-dirty { color: var(--bad); font-weight: 600; }
-/* Owner health (docs/app-health.md) */
-.owner-alerts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; cursor: pointer; }
+/* Owner health (docs/app-health.md). The strip goes to Admin → Health, so it
+   is a `button.row` (app.css) and not a `div` with an `onClick`; the pills
+   are centred in it because a phone gives every button a 40px floor and
+   stretched pills would be twice their height. */
+.owner-alerts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; cursor: pointer; }
 .health-alerts { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; }
 .health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 8px; }
 .health-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; min-width: 0; }

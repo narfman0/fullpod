@@ -138,6 +138,10 @@ lobby's "Your decks" — not the hand-run detour it used to be
   the new list. The answer carries a **diff** (`moxfield.diff`: cards in and
   out, copies counted), which is what the UI shows instead of "synced".
   "Sync all" is the client calling it once per linked deck, one at a time.
+  The line under the card is always in the DOM, empty until there is
+  something to say, and `aria-live="polite"`: the button's label swap to
+  "Syncing…" says a run started but never how it ended, and a live region
+  that appears together with its text is announced by nothing.
 - **Read-only, public decks only.** Moxfield's API is not public and there
   is no login or OAuth here: the request is a plain GET with a User-Agent,
   which is what their own site does and what worked when this was built
