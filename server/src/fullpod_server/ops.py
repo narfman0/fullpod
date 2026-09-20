@@ -1,6 +1,7 @@
 """Background housekeeping (docs/app-health.md), one loop the lifespan runs
-beside the app: the engine watchdog, the stuck-game detector, the daily
-digest, the idle-table sweep and the report sweep. Every step is guarded so
+beside the app: the engine watchdog, the keepalive that holds the box up
+while a game runs, the stuck-game detector, the daily digest, the
+idle-table sweep and the report sweep. Every step is guarded so
 one failure can't stop the others. Its knobs are read here
 (`FULLPOD_DIGEST_HOUR`, `FULLPOD_OPS_INTERVAL_S`; docs/configuration.md)."""
 
@@ -48,6 +49,9 @@ async def ops_loop(svc: Services, server) -> None:
                     await asyncio.sleep(min(300, 10 * 2**restart_failures))
                     continue
             await _ping_engine(svc, server)
+            # Hold the box up while a game runs (keepalive.py): the proxy's
+            # autostop counts this connection, not a phone that went dark.
+            await svc.keepalive.tick(len(svc.registry.running()))
             await _flag_stuck_games(svc)
             await _maybe_send_digest(svc)
             n_tables = await asyncio.to_thread(svc.tables.sweep_idle)

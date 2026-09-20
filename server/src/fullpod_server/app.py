@@ -27,6 +27,7 @@ from fullpod_server.flags import FlagStore
 from fullpod_server.game import GameRegistry
 from fullpod_server.gameplan import import_legacy_plans
 from fullpod_server.golden_decks import GoldenDeckStore
+from fullpod_server.keepalive import Keepalive, keepalive_url
 from fullpod_server.ops import ops_loop
 from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
@@ -143,6 +144,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         report_webhook=REPORT_WEBHOOK,
         disconnect_grace_s=DISCONNECT_GRACE_S,
         idle_seat_s=IDLE_SEAT_S,
+        keepalive=Keepalive(url=keepalive_url()),
     )
 
 
@@ -199,6 +201,9 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             yield
         finally:
             ops.cancel()
+            # The box is going down anyway; holding it up now would only
+            # leave a task behind for the parking to trip over.
+            await svc.keepalive.release()
             if boot is not None and not boot.done():
                 boot.cancel()
                 with contextlib.suppress(BaseException):

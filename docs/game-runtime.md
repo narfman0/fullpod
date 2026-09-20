@@ -376,13 +376,14 @@ note on the AI tab. The owner flips plans on the Admin page
   whose moves aren't recorded — is **left waiting** rather than ended
   (owner decision, 2026-09-17: no clock against the computer); History
   keeps it live with Rejoin, and it lives until a dev restart or the
-  owner aborts it. Caveat on Fly:
-  a paused game holds no connection, and `auto_stop_machines = "stop"`
-  with `min_machines_running = 0` stops the machine within minutes of
-  zero traffic — the game dies with it (seen 2026-09-16: phone slept,
-  machine autostopped, phone woke into a fresh process). `suspend` is
-  discouraged above 2 GB, so it's `min_machines_running = 1` or a
-  keepalive through the proxy while games run — open in `todo/followups-game-runtime.md`.
+  owner aborts it. On Fly, `auto_stop_machines = "stop"` with
+  `min_machines_running = 0` stops the machine within minutes of zero
+  connections, and a game like this dies with it (seen 2026-09-16: phone
+  slept, machine autostopped, phone woke into a fresh process; again
+  2026-09-19, 38 turns in). So while any game is running the server
+  holds a connection to its own public host through the proxy — the
+  keepalive, `docs/deploy-fly.md` "Idle → $0" — and a dark phone no
+  longer takes the box down with it.
 - **Refusals carry a close code the browser can see**: the socket is
   accepted first and then closed with 4004 / 4401 / 4403. A close before
   accept is an HTTP 403 handshake rejection, which a browser reports as a
