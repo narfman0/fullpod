@@ -694,8 +694,13 @@ export interface paths {
         };
         /**
          * Recent Games
-         * @description Your games: the ones you created or sat at, newest first. `?all=1`
-         *     (owner only; ignored for anyone else) lists every game on the box.
+         * @description Your games: the ones you created or sat at, newest first, a page at a
+         *     time — `next` is the cursor of the page after this one, absent on the
+         *     last. `?all=1` (owner only; ignored for anyone else) lists every game on
+         *     the box. The filters (`history.game_filter`) narrow either listing: `q`
+         *     a substring of a deck, a seat, the format, the result or the id;
+         *     `result` one of won/lost/done/aborted/paused/live; `format` exact;
+         *     `since`/`until` a day (UTC) or epoch seconds; `person` a participant.
          */
         get: operations["recent_games_api_games_get"];
         put?: never;
@@ -2838,10 +2843,15 @@ export interface components {
              */
             visibility: "public" | "private";
         };
-        /** Games */
+        /**
+         * Games
+         * @description One page of History; `next` is the cursor of the page after it (None on the last).
+         */
         Games: {
             /** Games */
             games: components["schemas"]["GameSummary"][];
+            /** Next */
+            next: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5550,6 +5560,13 @@ export interface operations {
             query?: {
                 limit?: number;
                 all?: number;
+                cursor?: string | null;
+                q?: string | null;
+                result?: string | null;
+                format?: string | null;
+                since?: string | null;
+                until?: string | null;
+                person?: string | null;
             };
             header?: never;
             path?: never;

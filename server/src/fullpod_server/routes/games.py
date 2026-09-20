@@ -31,8 +31,9 @@ from fullpod_server.game import normalize_visibility
 from fullpod_server.history import (
     TURN_RE,
     delete_game_dir,
+    game_filter,
     is_participant,
-    list_games,
+    page_games,
     resume_state,
     spend_by_game,
     summarize_game,
@@ -200,17 +201,49 @@ async def resolve_ai_deck(svc: Services, spec: dict | None, *, rng: random.Rando
 
 
 @router.get("/api/games")
-async def recent_games(ident: Ident, svc: Svc, limit: int = 20, everyone: int = Query(0, alias="all")) -> S.Games:
-    """Your games: the ones you created or sat at, newest first. `?all=1`
-    (owner only; ignored for anyone else) lists every game on the box."""
+async def recent_games(
+    ident: Ident,
+    svc: Svc,
+    limit: int = 20,
+    everyone: int = Query(0, alias="all"),
+    cursor: str | None = None,
+    q: str | None = None,
+    result: str | None = None,
+    fmt: str | None = Query(None, alias="format"),
+    since: str | None = None,
+    until: str | None = None,
+    with_person: str | None = Query(None, alias="person"),
+) -> S.Games:
+    """Your games: the ones you created or sat at, newest first, a page at a
+    time — `next` is the cursor of the page after this one, absent on the
+    last. `?all=1` (owner only; ignored for anyone else) lists every game on
+    the box. The filters (`history.game_filter`) narrow either listing: `q`
+    a substring of a deck, a seat, the format, the result or the id;
+    `result` one of won/lost/done/aborted/paused/live; `format` exact;
+    `since`/`until` a day (UTC) or epoch seconds; `person` a participant."""
     live = {gid for gid, g in svc.registry.games.items() if g.task is None or not g.task.done()}
     person = None if (everyone and ident.is_owner) else ident.user_id
     spend = spend_by_game(ledger().rows()) if llm_enabled() else {}
     hidden = hidden_games(svc.users.get(ident.user_id)) if person else None  # your own rows say what you hid
-    games = await asyncio.to_thread(
-        list_games, svc.data_dir, max(1, min(limit, 100)), live, person, spend, svc.engine_pin(), None, hidden
-    )
-    return {"games": games}
+    try:
+        match = game_filter(q=q, result=result, format=fmt, since=since, until=until, person=with_person)
+        games, next_cursor = await asyncio.to_thread(
+            page_games,
+            svc.data_dir,
+            max(1, min(limit, 100)),
+            live,
+            person,
+            spend,
+            svc.engine_pin(),
+            None,
+            hidden,
+            cursor=cursor,
+            match=match,
+            viewer=ident.user_id,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    return {"games": games, "next": next_cursor}
 
 
 def strip_boards(events: list[dict]) -> list[dict]:

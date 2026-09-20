@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 TURN_RE = re.compile(r"^— Turn (\d+)")
@@ -184,6 +185,166 @@ def is_participant(summary: dict, person: str) -> bool:
     return (summary.get("owner") or "owner") == person or person in (summary.get("seat_people") or {}).values()
 
 
+# ---- paging and filters (docs/api.md `GET /api/games`) ----
+# The listing is ordered by directory mtime desc, then game id desc — a total
+# order — and a page cursor is the last row's (mtime, game_id); the next page
+# starts strictly after it. A game whose directory is touched between two
+# pages (it finished, it was resumed) moves above the cursor and drops out of
+# the paged view until the next fresh load; accepted.
+
+RESULTS = ("won", "lost", "done", "aborted", "paused", "live")
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def encode_cursor(mtime: float, game_id: str) -> str:
+    return f"{mtime!r}:{game_id}"
+
+
+def decode_cursor(cursor: str) -> tuple[float, str]:
+    """The (mtime, game_id) a cursor names; ValueError for anything else."""
+    mtime, sep, game_id = cursor.partition(":")
+    if not sep or not game_id:
+        raise ValueError(f"bad cursor: {cursor!r}")
+    return float(mtime), game_id
+
+
+def parse_when(value: str, *, end: bool = False) -> float:
+    """`YYYY-MM-DD` (a UTC day; `end` = the last instant of it) or epoch seconds."""
+    if _DAY_RE.match(value):
+        day = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC)
+        return (day + timedelta(days=1)).timestamp() if end else day.timestamp()
+    return float(value)
+
+
+def viewer_seat(summary: dict, viewer: str | None) -> str | None:
+    """The seat `viewer` sat at: named in `seat_people`, else "You" for the
+    game's creator; None when they were not at the game."""
+    if viewer is None:
+        return None
+    for seat, who in (summary.get("seat_people") or {}).items():
+        if who == viewer:
+            return seat
+    return "You" if (summary.get("owner") or "owner") == viewer else None
+
+
+def game_filter(
+    *,
+    q: str | None = None,
+    result: str | None = None,
+    format: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    person: str | None = None,
+) -> Callable[[dict, str | None], bool] | None:
+    """The predicate a History query asks for, over a listed row (`live` and
+    `resume` set) and the viewer's user id; None when nothing is asked.
+    ValueError names a bad `result`, `since` or `until`."""
+    if result is not None and result not in RESULTS:
+        raise ValueError(f"result must be one of {', '.join(RESULTS)}")
+    lo = parse_when(since) if since else None
+    hi = parse_when(until, end=True) if until else None
+    needle = q.strip().lower() if q else None
+    if not any((needle, result, format, lo is not None, hi is not None, person)):
+        return None
+
+    def match(s: dict, viewer: str | None) -> bool:
+        if person and not is_participant(s, person):
+            return False
+        if format and s.get("format") != format:
+            return False
+        started = s.get("started")
+        if lo is not None and (started is None or started < lo):
+            return False
+        if hi is not None and (started is None or started >= hi):
+            return False
+        if result and not _has_result(s, result, viewer):
+            return False
+        if needle:
+            hay = [s["game_id"], s.get("format") or "", s.get("result") or ""]
+            for seat in s.get("seats") or []:
+                hay += [seat.get("label") or "", seat.get("deck") or ""]
+            if not any(needle in h.lower() for h in hay):
+                return False
+        return True
+
+    return match
+
+
+def _has_result(s: dict, result: str, viewer: str | None) -> bool:
+    if result == "live":
+        return bool(s.get("live"))
+    if result == "paused":
+        return not s.get("live") and not s.get("finished")
+    if result == "aborted":
+        return bool(s.get("aborted"))
+    done = bool(s.get("finished")) and not s.get("aborted")
+    if result == "done":
+        return done
+    seat = viewer_seat(s, viewer)
+    winner = s.get("winner")
+    if not done or not winner or seat is None:
+        return False
+    label = next((x.get("label") for x in s.get("seats") or [] if x.get("seat") == seat), seat)
+    return (winner == label) == (result == "won")
+
+
+def page_games(
+    data_dir: Path,
+    limit: int = 20,
+    live_ids: set[str] | None = None,
+    person: str | None = None,
+    spend: dict[str, float] | None = None,
+    engine_pin: str | None = None,
+    keep: Callable[[dict], bool] | None = None,
+    hidden: set[str] | None = None,
+    *,
+    cursor: str | None = None,
+    match: Callable[[dict, str | None], bool] | None = None,
+    viewer: str | None = None,
+) -> tuple[list[dict], str | None]:
+    """One page of `list_games`, newest first, and the cursor of the next page
+    (None on the last). `cursor` is a previous call's; `match` (`game_filter`)
+    is judged on the finished row with `viewer` — the requesting account —
+    for won/lost. The walk stops as soon as the page is full and one more
+    matching game is known to exist; `summarize_game` is cached per events
+    file, so a search over the whole box costs one pass the first time and
+    stat calls after."""
+    if not data_dir.exists():
+        return [], None
+    after = decode_cursor(cursor) if cursor else None
+    dirs = sorted(
+        ((d.stat().st_mtime, d.name, d) for d in data_dir.iterdir() if d.is_dir()),
+        key=lambda t: (t[0], t[1]),
+        reverse=True,
+    )
+    out: list[dict] = []
+    for mtime, name, d in dirs:
+        if len(out) > limit:
+            break
+        if after is not None and (mtime, name) >= after:
+            continue
+        s = summarize_game(d)
+        if s is None or (person is not None and not is_participant(s, person)) or (keep is not None and not keep(s)):
+            continue
+        if hidden is not None:
+            s["hidden"] = name in hidden
+        s["live"] = name in (live_ids or set()) and not s["finished"]
+        s["resume"] = resume_state(s, s["live"], engine_pin)
+        if s["resume"]["state"] == "paused":
+            s["result"] = s["resume"]["why"]
+        s["usd"] = round((spend or {}).get(name, 0.0), 4)
+        s["duration"] = round(s["ended"] - s["started"]) if s.get("ended") and s.get("started") else None
+        if match is not None and not match(s, viewer):
+            continue
+        s["_mtime"] = mtime
+        out.append(s)
+    next_cursor = encode_cursor(out[limit - 1]["_mtime"], out[limit - 1]["game_id"]) if len(out) > limit else None
+    out = out[:limit]
+    for s in out:
+        del s["_mtime"]
+    return out, next_cursor
+
+
 def list_games(
     data_dir: Path,
     limit: int = 20,
@@ -201,27 +362,8 @@ def list_games(
     filter on the summary (a viewer's visibility rule, `social.listed_for`).
     `spend` (game_id -> USD, from the usage ledger) adds a `usd` per row;
     `engine_pin` is the running engine's; `hidden` marks the games `person`
-    hid from their public history."""
-    if not data_dir.exists():
-        return []
-    dirs = sorted((d for d in data_dir.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
-    out: list[dict] = []
-    for d in dirs:
-        if len(out) >= limit:
-            break
-        s = summarize_game(d)
-        if s is None or (person is not None and not is_participant(s, person)) or (keep is not None and not keep(s)):
-            continue
-        if hidden is not None:
-            s["hidden"] = d.name in hidden
-        s["live"] = d.name in (live_ids or set()) and not s["finished"]
-        s["resume"] = resume_state(s, s["live"], engine_pin)
-        if s["resume"]["state"] == "paused":
-            s["result"] = s["resume"]["why"]
-        s["usd"] = round((spend or {}).get(d.name, 0.0), 4)
-        s["duration"] = round(s["ended"] - s["started"]) if s.get("ended") and s.get("started") else None
-        out.append(s)
-    return out
+    hid from their public history. The first page of `page_games`."""
+    return page_games(data_dir, limit, live_ids, person, spend, engine_pin, keep, hidden)[0]
 
 
 def delete_game_dir(data_dir: Path, game_id: str) -> bool:

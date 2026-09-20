@@ -826,7 +826,10 @@ class GameSummary(TypedDict):
 
 
 class Games(TypedDict):
+    """One page of History; `next` is the cursor of the page after it (None on the last)."""
+
     games: list[GameSummary]
+    next: str | None
 
 
 class ReviewTurn(TypedDict):
