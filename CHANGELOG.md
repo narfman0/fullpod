@@ -2,6 +2,20 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-20 — 773cff5d
+
+The Decks tab has been redesigned to make building, importing, and playing easier. We've improved organization, clearer labeling, and better accessibility throughout.
+
+**Changes**
+- Decks tab now opens showing your decks, with New deck, Import, and Sync in the heading and Play as the primary action
+- Import now accepts one card per line with commander last after a blank line, or a Moxfield link that stays linked
+- Leave the deck name blank on import and it's named after its commander automatically
+- Import opens the editor immediately and shows what came in (e.g. "Imported · 100 cards") — duplicate imports are prevented
+- "Curated decks" and "Preconstructed decks" are now clearly labeled with deck strategies visible, and can be opened from keyboard and read as buttons
+- Colour pips now show their letter so deck colours are readable without relying on colour alone
+- Bracket mentions explain what a bracket is on hover, and group headings show "Bracket 3 · Upgraded — 4 decks"
+- The one-tap × that deleted a curated deck for everyone is gone — curated decks change only by commit
+
 ## 2026-09-20 — b7e2c6e3
 
 Free practice games now persist through server updates and can be paused and resumed — with an AI pilot taking the computer's seat if you like.
