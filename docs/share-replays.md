@@ -77,8 +77,11 @@ with no cookie at all.
 
 - **The id is the link.** A game id is already `uuid.uuid4().hex[:12]`
   (`game.py`) — unguessable, so no separate token to mint, store, revoke, or
-  leak. "Copy link" (History, and someone else's games on the People tab;
-  hidden for a private game) copies `<origin>/#share/<game_id>`.
+  leak. The share glyph (History, someone else's games on the People tab,
+  the Spectate rows, the game header, and since 2026-09-20 the replay's
+  own header, `#share/` views included; hidden for a private game) copies
+  `<origin>/#share/<game_id>` — one `ShareButton` (`web/src/share.tsx`,
+  `board-ui.md` "Glyphs").
 - **Only public.** `may_see`/`history_visible` (`routes/games.py`) already
   let *any signed-in account* read a public game; the change is dropping
   "signed-in" for that one case — `may_see` returns `True` for a public
@@ -118,7 +121,7 @@ with no cookie at all.
   board — your seat if you hold one, spectating otherwise (`GameView`
   decides from the stream). The deck the board was opened with rides in
   `sessionStorage` per tab (only deck art needs it); a pasted link does
-  without. The header's "Copy link" copies the `#share/` form — the link
+  without. The header's share glyph copies the `#share/` form — the link
   meant for someone else, live and account-free — and its tooltip says
   when the game is private and the link opens for no one but the players.
   Leave and Pause set `#history`, where Rejoin and Resume are.

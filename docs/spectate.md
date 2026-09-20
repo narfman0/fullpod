@@ -37,7 +37,7 @@ The lobby's sixth tab: **Live now** and **Recently finished**, the same
 `GameList` rows as History in a `spectating` mode — the host is named
 (their label and deck; "Host" when they never set a name) instead of
 "you", a finished row says who won instead of won/lost, and the action is
-**Watch** (primary on a live row). Copy link and Report stay. The list is
+**Watch** (primary on a live row). The share and report glyphs stay. The list is
 re-read every 10 s while the tab is open. `#spectate/<game_id>` opens the
 viewer; closing it returns to the tab.
 

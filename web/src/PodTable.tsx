@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getStatus, listDecks, listPrecons, tables, useTable } from "./api";
 import { DeckList } from "./DeckList";
+import { ShareButton } from "./share";
 import { TableRulesPicker } from "./TableRules";
 import type { SeatChoice } from "./NewGame";
 import type { DeckSummary, Features, Precon, TableView } from "./types";
@@ -23,7 +24,6 @@ export function PodTable({
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [warming, setWarming] = useState(false);
   useEffect(() => {
@@ -88,15 +88,6 @@ export function PodTable({
   };
 
   const shareUrl = `${location.origin}/#t/${code}`;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      window.prompt("Share this link:", shareUrl);
-    }
-  };
 
   if (error) return <main className="lobby"><p className="gen-error">{error}</p><button onClick={onClose}>← Lobby</button></main>;
   if (!table) return <main className="lobby"><p className="muted">Loading table…</p></main>;
@@ -111,7 +102,7 @@ export function PodTable({
         <h1>Table <span className="pod-code">{table.code}</span></h1>
         <p className="muted">
           Friends join with the code (Play → Join a table) or this link.{" "}
-          <button className="link" onClick={copy}>{copied ? "copied ✓" : "copy link"}</button>
+          <ShareButton url={shareUrl} title="Copy this table's link" />
         </p>
         <p className="muted pod-visibility">
           <span className="badge">{table.visibility}</span>
