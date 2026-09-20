@@ -13,10 +13,14 @@
 .paste-box { display: flex; flex-direction: column; gap: 8px; max-width: 480px; margin-bottom: 18px; }
 .decks-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
 .deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.deck-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+/* A card is a column: grid rows stretch cards to the tallest, and the
+   buttons sit centered on the card's bottom edge whatever the meta wraps to. */
+.deck-card { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
 .deck-card-name { font-weight: 600; font-size: 1.05rem; }
 .deck-card-meta { color: var(--muted); font-size: 0.82rem; margin: 4px 0 12px; }
-.deck-card-actions { display: flex; gap: 6px; }
+.deck-card-actions { display: flex; gap: 6px; justify-content: center; margin-top: auto; }
+/* The Edit glyph is a fixed 1.9em square elsewhere; beside Play it takes the row's height so the framed box lines up. */
+.deck-card-actions .glyph { height: auto; align-self: stretch; }
 /* What the last Moxfield sync changed, under the card's buttons (docs/decks.md). */
 .deck-sync { font-size: 0.8rem; margin-top: 8px; line-height: 1.4; }
 .account-sheet { overflow-y: auto; }
