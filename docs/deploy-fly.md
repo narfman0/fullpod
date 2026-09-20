@@ -148,9 +148,15 @@ restart can never park — `docs/game-runtime.md`). So while any game is
 running, the server holds a websocket open to its own public host
 (`wss://<FULLPOD_PUBLIC_URL host>/ws/keepalive`, `keepalive.py`): out to
 the edge and back in through the proxy, which counts it as load. The ops
-loop opens it on the first running game and closes it after the last, so
-an idle box still stops to $0; a dropped connection is redialed on a short
-ladder while games run. The route is gated by a secret the process minted
+loop opens it on the first running game and closes it three minutes after
+the last ends (`FULLPOD_KEEPALIVE_GRACE_S`: a rematch starts on a warm
+engine; a game starting inside the grace keeps it held), so an idle box
+still stops to $0 a few minutes later; a dropped connection is redialed on
+a short ladder while games run. "Running" is the game's own driver task
+being alive — a game ends it by finishing, by Leave/abort, or by being
+parked — and has nothing to do with whether anyone is connected: a closed
+tab keeps a game running until the abandon timers (`game-runtime.md`) or,
+for a solo game against the CPU, indefinitely, which is the point. The route is gated by a secret the process minted
 at boot (anything else is closed 4403), so nobody else can hold the box
 up. `keepalive.held` / `keepalive.released` / `keepalive.dropped` are the
 log lines; on by itself when `FULLPOD_PUBLIC_URL` is https, off for `make

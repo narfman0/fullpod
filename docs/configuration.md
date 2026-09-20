@@ -51,6 +51,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_IMPORT_DECKS` | `~/workspace/mtg/decks` | dev-box decklists auto-imported at startup |
 | `FULLPOD_PUBLIC_URL` | request host | magic links are built from it; must track the app name on Fly. An https value also switches on the keepalive (next row) |
 | `FULLPOD_KEEPALIVE_URL` | `wss://<FULLPOD_PUBLIC_URL host>/ws/keepalive` when that URL is https, else off | the websocket the app holds open to its own box through the proxy while a game runs, so autostop leaves it alone (`deploy-fly.md` "Idle → $0"); set empty to switch it off |
+| `FULLPOD_KEEPALIVE_GRACE_S` | 180 | how long the box stays held after the last game ends — the rematch starts on a warm engine |
 
 ## Sizing and timing
 

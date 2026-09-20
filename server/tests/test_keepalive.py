@@ -96,7 +96,8 @@ async def test_held_while_games_run_and_released_after_the_last(monkeypatch):
     dialer.drop()
     await _until(lambda: len(dialer.urls) == 2 and k.held)
     assert k.holding
-    # The last game ends: released, the socket closed, nothing redials.
+    # The last game ends (no grace here): released, the socket closed,
+    # nothing redials.
     await k.tick(0)
     assert not k.holding and not k.held and dialer.sockets[-1].closed.is_set()
     await asyncio.sleep(0.05)
@@ -107,6 +108,46 @@ async def test_held_while_games_run_and_released_after_the_last(monkeypatch):
     assert len(dialer.urls) == 3
     await k.release()
     assert not k.holding
+
+
+@pytest.mark.asyncio
+async def test_grace_after_the_last_game(monkeypatch):
+    """The last game ending starts a grace period; a game starting inside it
+    keeps the box held and the clock starts over next time."""
+    monkeypatch.setattr(ka, "BACKOFF_S", (0.01,))
+    dialer = FakeDialer()
+    k = Keepalive(url="wss://box/ws/keepalive", dial=dialer, grace_s=180)
+    t = 1000.0
+    await k.tick(1, now=t)
+    await _until(lambda: k.held)
+    await k.tick(0, now=t + 1)  # the last game ends: held, the clock starts
+    await k.tick(0, now=t + 100)
+    assert k.holding and k.held and len(dialer.urls) == 1
+    await k.tick(1, now=t + 120)  # a rematch inside the grace: same connection
+    await k.tick(0, now=t + 130)  # ends again: a fresh clock, not the old one
+    await k.tick(0, now=t + 300)
+    assert k.holding and len(dialer.urls) == 1
+    await k.tick(0, now=t + 130 + 180)  # the grace runs out
+    assert not k.holding and dialer.sockets[-1].closed.is_set()
+    await k.tick(0, now=t + 1000)  # idle stays idle
+    assert not k.holding and len(dialer.urls) == 1
+    # The lifespan's shutdown releases inside the grace too.
+    await k.tick(1, now=t + 2000)
+    await _until(lambda: k.held)
+    await k.tick(0, now=t + 2001)
+    await k.release()
+    assert not k.holding
+    await k.tick(0, now=t + 2002)
+    assert not k.holding
+
+
+def test_grace_from_the_environment(monkeypatch):
+    from fullpod_server.keepalive import keepalive_grace_s
+
+    monkeypatch.delenv("FULLPOD_KEEPALIVE_GRACE_S", raising=False)
+    assert keepalive_grace_s() == 180
+    monkeypatch.setenv("FULLPOD_KEEPALIVE_GRACE_S", "0")
+    assert keepalive_grace_s() == 0
 
 
 @pytest.mark.asyncio
