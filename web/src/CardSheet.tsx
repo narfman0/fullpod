@@ -19,6 +19,10 @@ export interface TokenArtInfo {
 interface DetailProps {
   card: BoardCard;
   info?: Card;
+  /** The image the board shows for this card (`useCardReader.imageOf`: the
+   *  owner's chosen printing, a token's chosen art). Without it the detail
+   *  falls back to the card cache's default printing. */
+  image?: string;
   lookups?: CardLookups;
   /** The live board, so the detail can name the controller's own counters. */
   board?: BoardPlayer[] | null;
@@ -33,7 +37,7 @@ function tokenImage(tokenArt?: TokenArtInfo): string | undefined {
 
 /** Full card image + oracle text + live board state: the body of the reader
  *  sheet and of the desktop hover peek. */
-export function CardDetail({ card, info, lookups, board, tokenArt }: DetailProps) {
+export function CardDetail({ card, info, image, lookups, board, tokenArt }: DetailProps) {
   // Battlefield permanents carry the engine's current rules text (which
   // reflects modifications); hand cards fall back to printed oracle text.
   const live = card.rules?.length ? true : false;
@@ -58,7 +62,7 @@ export function CardDetail({ card, info, lookups, board, tokenArt }: DetailProps
 
   return (
     <div className="sheet-body">
-      <CardImage src={info?.image ?? tokenImage(tokenArt)} name={card.name} size="large" />
+      <CardImage src={image ?? info?.image ?? tokenImage(tokenArt)} name={card.name} size="large" />
       <div className="sheet-text">
         <div className="sheet-title">
           <span className="sheet-name">{card.name}</span>
@@ -184,6 +188,7 @@ function TokenArtPicker({
 export function CardSheet({
   card,
   info,
+  image,
   lookups,
   board,
   tokenArt,
@@ -200,7 +205,7 @@ export function CardSheet({
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={card.name}>
         <div className="sheet-grip" />
-        <CardDetail card={card} info={info} lookups={lookups} board={board} tokenArt={tokenArt} />
+        <CardDetail card={card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} />
         {card.token && tokenArt && onSetTokenArt && <TokenArtPicker tokenArt={tokenArt} canSetDeckArt={canSetDeckArt} onSetTokenArt={onSetTokenArt} />}
         <button className="sheet-close" onClick={onClose}>Close</button>
       </div>

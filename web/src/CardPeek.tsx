@@ -139,6 +139,7 @@ export function place(anchor: DOMRect, w: number, h: number): { left: number; to
 export function CardPeek({
   peek,
   info,
+  image,
   lookups,
   board,
   tokenArt,
@@ -146,6 +147,8 @@ export function CardPeek({
 }: {
   peek: PeekState;
   info?: Card;
+  /** The board's image for this card (chosen printing); see `CardDetail`. */
+  image?: string;
   lookups?: CardLookups;
   board?: BoardPlayer[] | null;
   /** This token's resolved art, read-only here — the picker only lives in the sheet. */
@@ -164,7 +167,7 @@ export function CardPeek({
   }, [peek, info, board, onGone]);
   return (
     <div ref={ref} className="card-peek" role="tooltip" aria-label={peek.card.name} style={pos ?? { left: -9999, top: 0 }}>
-      <CardDetail card={peek.card} info={info} lookups={lookups} board={board} tokenArt={tokenArt} />
+      <CardDetail card={peek.card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} />
     </div>
   );
 }
