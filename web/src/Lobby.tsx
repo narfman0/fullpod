@@ -393,8 +393,6 @@ export function Lobby({
               >
                 today ${usage.today_usd.toFixed(2)}
                 {usage.daily_budget_usd !== null ? ` of $${usage.daily_budget_usd.toFixed(2)}` : ""}
-                {usage.cache_hit_rate !== null ? ` · cache ${Math.round(usage.cache_hit_rate * 100)}%` : ""}
-                {usage.cache_warning ? " ⚠" : ""}
               </span>
             )}
           </div>

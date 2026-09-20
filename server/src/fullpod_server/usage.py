@@ -174,14 +174,11 @@ class UsageLedger:
                 today += usd
             if (d.year, d.month) == month:
                 this_month += usd
-        # Cache-hit rate over the last 200 pilot calls: a regression detector for
-        # the caching patches (prefix churn shows up here long before the bill).
-        recent = [r for r in self.rows() if r.get("kind") == "pilot"][-200:]
-        prompt_total = sum(int(r.get("input_tokens") or 0) + int(r.get("cache_read") or 0) for r in recent)
-        hit_rate = (sum(int(r.get("cache_read") or 0) for r in recent) / prompt_total) if prompt_total else None
+        # No cache-hit rate here: the models we run are too small for prompt
+        # caching to move the bill, so the number was noise and its alert a
+        # false alarm (owner, 2026-09-20). cache_read/cache_write stay on the
+        # rows because they price the calls.
         return {
-            "cache_hit_rate": round(hit_rate, 3) if hit_rate is not None else None,
-            "cache_warning": hit_rate is not None and len(recent) >= 20 and hit_rate < 0.6,
             "today_usd": round(today, 4),
             "month_usd": round(this_month, 4),
             "total_usd": round(total, 4),

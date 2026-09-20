@@ -130,7 +130,6 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
           <div className="health-v">{health.errors_10m} <span className="muted">/ 10 min</span></div>
           <div className="recent-meta muted">
             {health.usage.today_usd != null ? `today $${health.usage.today_usd.toFixed(2)}` : "LLM off"}
-            {health.usage.cache_hit_rate != null ? ` · cache ${Math.round(health.usage.cache_hit_rate * 100)}%` : ""}
             {health.usage.by_provider
               ? Object.entries(health.usage.by_provider).map(([p, v]) => ` · ${p} $${v.toFixed(2)}`).join("")
               : ""}
@@ -175,7 +174,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
         <div className="table-scroll">
           <table className="admin-table">
             <thead>
-              <tr><th>day</th><th>started</th><th>finished</th><th>aborted</th><th>interrupted</th><th>stuck</th><th>resumed</th><th>TTFD med / p90</th><th>LLM err</th><th>invalid</th><th title="The model round trip">latency</th><th title="What the engine waited for per decision, a routine answer with no model call included">decision</th><th>cache</th><th>$ / game</th></tr>
+              <tr><th>day</th><th>started</th><th>finished</th><th>aborted</th><th>interrupted</th><th>stuck</th><th>resumed</th><th>TTFD med / p90</th><th>LLM err</th><th>invalid</th><th title="The model round trip">latency</th><th title="What the engine waited for per decision, a routine answer with no model call included">decision</th><th>$ / game</th></tr>
             </thead>
             <tbody>
               {metrics.days.map((d) => (
@@ -192,7 +191,6 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
                   <td>{d.invalid_rate == null ? "—" : `${(d.invalid_rate * 100).toFixed(1)}%`}</td>
                   <td>{d.latency_median_ms == null ? "—" : `${(d.latency_median_ms / 1000).toFixed(1)}s`}</td>
                   <td>{d.decision_median_ms == null ? "—" : `${(d.decision_median_ms / 1000).toFixed(1)}s`}</td>
-                  <td>{d.cache_hit_rate == null ? "—" : `${Math.round(d.cache_hit_rate * 100)}%`}</td>
                   <td>{d.usd_per_game == null ? "—" : `$${d.usd_per_game.toFixed(2)}`}</td>
                 </tr>
               ))}

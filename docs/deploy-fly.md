@@ -229,7 +229,7 @@ Observability:
 - Logs: uvicorn to stdout (Fly captures); per-game logs stay on the volume
   under the game dir; a one-line structured `game.created` /
   `game.finished` / `usage` summary also to stdout for `fly logs`.
-- Metrics we already have in the ledger: $/game, cache hit rate; add
+- Metrics we already have in the ledger: $/game; add
   time-to-first-decision to `game.created`'s successor event.
 
 Data:

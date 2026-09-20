@@ -69,19 +69,6 @@ def test_record_completion_prices_by_table_or_by_provider(tmp_path):
     assert set(s["by_provider"]) == {"anthropic", "openrouter"} and s["by_provider"]["openrouter"] == 0.0123
 
 
-def test_cache_hit_rate_and_warning(tmp_path):
-    led = UsageLedger(_db(tmp_path, "u"))
-    for _ in range(25):
-        led.record("pilot", "claude-haiku-4-5", input_tokens=900, cache_read=100, output_tokens=10)
-    s = led.summary()
-    assert abs(s["cache_hit_rate"] - 0.1) < 1e-6 and s["cache_warning"] is True
-    led2 = UsageLedger(_db(tmp_path, "v"))
-    led2.record("pilot", "claude-haiku-4-5", input_tokens=100, cache_read=900)
-    s2 = led2.summary()
-    assert abs(s2["cache_hit_rate"] - 0.9) < 1e-6 and s2["cache_warning"] is False  # too few calls to warn
-    assert UsageLedger(_db(tmp_path, "w")).summary()["cache_hit_rate"] is None
-
-
 def test_budget_warning_at_80_percent(tmp_path):
     led = UsageLedger(_db(tmp_path, "u"), daily_budget_usd=1.0)
     led.record("pilot", "claude-haiku-4-5", input_tokens=850_000)  # $0.85
