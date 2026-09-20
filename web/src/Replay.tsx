@@ -4,6 +4,7 @@ import { type CardLookups, faces, type Focus, NO_MARKS, Table } from "./Board";
 import { CardPeek, usePeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
 import { ReviewSheet } from "./Review";
+import { ShareButton, shareLink } from "./share";
 import { LogText, type MentionContext } from "./LogText";
 import { matLookup, seatMats } from "./mats";
 import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
@@ -363,6 +364,17 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
     if (i >= 0) setCursor(i);
   };
   const result = events?.find((e) => e.type === "game.finished")?.data.result as string | undefined;
+  // Who may open a link to this game: public, off the stream (game.created
+  // says, game.visibility changes it) — the same gate as the History row's
+  // share button (docs/share-replays.md "Share links").
+  const isPublic = useMemo(() => {
+    let v = false;
+    for (const e of events ?? []) {
+      if (e.type === "game.created" && e.data.visibility) v = e.data.visibility === "public";
+      else if (e.type === "game.visibility") v = e.data.visibility === "public";
+    }
+    return v;
+  }, [events]);
 
   const closeLabel = closeLabelProp ?? (share ? "✕ Close" : "← Lobby");
   if (error) return <main className="lobby"><p className="gen-error">{error}</p><button onClick={onClose}>{closeLabel}</button></main>;
@@ -385,6 +397,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
           <span className="muted">{result ?? "unfinished"}</span>
         )}
         {!live && !share && result && <button className="link" title="What could you have done better? An AI coach reads the game and says (a few cents)" onClick={() => setReviewOpen(true)}>Review</button>}
+        {isPublic && turns.length > 0 && <ShareButton url={shareLink(gameId)} title={live ? "Copy a link anyone can watch this game with — live, hands hidden, no account needed" : "Copy a link that opens this replay for anyone, no account needed"} />}
       </header>
       <div className="replay-controls">
         <button onClick={() => setCursor((c) => Math.max(0, c - 1))} disabled={cursor === 0}>‹</button>

@@ -15,6 +15,8 @@ import { useGameRecord } from "./game/useGameRecord";
 import { LogText } from "./LogText";
 import { matLookup } from "./mats";
 import { openReport } from "./report";
+import { GlyphButton } from "./glyphs";
+import { ShareButton, shareLink } from "./share";
 import { ShortcutsSheet, useShortcuts, type ShortcutAction, type ShortcutState } from "./shortcuts";
 import { RevealTray } from "./RevealTray";
 import { StackView } from "./StackView";
@@ -123,17 +125,6 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // The game's link for someone else: `#share/<id>` opens the live viewer
   // with no account (docs/share-replays.md "Share links"); the address bar
   // (`#game/<id>`) is the same game as a seat holder sees it.
-  const [copied, setCopied] = useState(false);
-  const copyLink = async () => {
-    const url = `${location.origin}/#share/${gameId}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      window.prompt("Share this link:", url);
-    }
-  };
   // Who may watch, read off the stream: game.created says, game.visibility changes it.
   const visibility = useMemo(() => {
     let v: "public" | "private" = "private";
@@ -322,20 +313,15 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             Concede
           </button>
         )}
-        <button className="link" title="Something wrong? Attach where you are, the last events and the pending decision to a note for the host." onClick={report}>
-          Report
-        </button>
-        <button
-          className="link"
+        <GlyphButton glyph="report" label="Report" title="Report: something wrong? Attach where you are, the last events and the pending decision to a note for the host." onClick={report} />
+        <ShareButton
+          url={shareLink(gameId)}
           title={
             visibility === "private"
               ? "Copy a link to this game. It's private: only the players and the owner can open it — make it Public to let anyone watch."
               : "Copy a link anyone can watch this game with — live, hands hidden, no account needed."
           }
-          onClick={() => void copyLink()}
-        >
-          {copied ? "copied ✓" : "Copy link"}
-        </button>
+        />
         {amHost && (
           <button
             className="link"
@@ -365,9 +351,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             Forget answers
           </button>
         )}
-        <button className="link" title="Motion, card size, log, stops" onClick={() => setShowSettings(true)}>
-          Settings
-        </button>
+        <GlyphButton glyph="settings" label="Settings" title="Settings: motion, card size, log, stops" onClick={() => setShowSettings(true)} />
         <button className="link keys-hint" title="Keyboard shortcuts (?)" onClick={() => setShowKeys(true)}>
           Keys
         </button>
@@ -451,12 +435,12 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         {finished && (
           <div className="finished">
             {String(events.find((e) => e.type === "game.finished")?.data.result ?? "Game over")}.{" "}
-            <button onClick={onExit}>Back to lobby</button>
+            <button onClick={onExit}>← Lobby</button>
           </div>
         )}
         {!finished && connection === "gone" && (
           <div className="finished">
-            {gone ?? "This game is no longer available."} <button onClick={onExit}>Back to lobby</button>
+            {gone ?? "This game is no longer available."} <button onClick={onExit}>← Lobby</button>
           </div>
         )}
         {/* A promotion parked the game and the board is picking it back up
