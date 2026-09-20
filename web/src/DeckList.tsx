@@ -45,7 +45,7 @@ export function DeckList({ decks, precons, selected, onPick }: { decks: DeckSumm
                 {d.name} <Pips colors={d.colors} />
               </span>
               <span className="muted">
-                {d.commanders[0] ?? "no commander"} · {d.card_count} cards
+                <span className="cmd-star">★</span> {d.commanders[0] ?? "no commander"} · {d.card_count} cards
               </span>
             </button>
           );
@@ -64,7 +64,7 @@ export function DeckList({ decks, precons, selected, onPick }: { decks: DeckSumm
               <span className="picker-name">
                 {p.name} <Pips colors={p.colors} />
               </span>
-              <span className="muted">★ {p.commanders.join(" & ")} · {p.set}</span>
+              <span className="muted"><span className="cmd-star">★</span> {p.commanders.join(" & ")} · {p.set}</span>
             </button>
           );
         })}

@@ -45,6 +45,10 @@ button.link.glyph:hover:not(:disabled) { color: var(--ink); background: var(--su
 button.link.glyph.copied { color: var(--good); }
 button.link.glyph.framed { border: 1px solid var(--line); background: var(--surface); }
 .glyph-svg { display: block; }
+/* A link is the accent, never the browser default blue — #0000EE and its
+   visited purple are unreadable on the warm dark palette. `a.link` (a quiet
+   inline action, matching `button.link`) and the footer keep their own. */
+a { color: var(--accent-ink); }
 a.link { color: var(--muted); text-decoration: none; padding: 4px; }
 a.link:hover { text-decoration: underline; }
 button.x { color: var(--bad); border-color: transparent; background: transparent; padding: 4px 8px; }
@@ -64,6 +68,9 @@ h1 { color: var(--accent); }
 .muted { color: var(--muted); }
 .toast-error { position: fixed; top: 12px; right: 12px; max-width: calc(100vw - 24px); background: var(--bad); color: #201; padding: 10px 14px; border-radius: 8px; cursor: pointer; z-index: 10; }
 .pip { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 99px; color: #221; font-size: 0.75rem; font-weight: 700; }
+/* The star that marks a commander, in the builder and in every deck
+   listing: one colour so the marker means the same thing everywhere. */
+.cmd-star { color: var(--accent); }
 /* ---------- Card images ---------- */
 .card-img, .card-fallback { border-radius: 6px; display: block; }
 .card-img { object-fit: contain; }
