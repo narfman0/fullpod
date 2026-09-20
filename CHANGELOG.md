@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-20 — 6bd1c4a8
+
+History now lets you search and filter through all your games, with shareable filtered views and a cleaner interface across the app.
+
+**Changes**
+- History pages through all your games (no 100-game limit) with search by deck, player, format, or game ID, and filters for result, format, date range, and who you played with
+- Filtered History views are shareable links — search and filters live in the address, and Back undoes a filter
+- Row actions in History, People, and Spectate are now glyphs (share, hide, report) to fit on phone screens; hover to see labels, and main actions stay as words
+- Consistent glyphs across the app — Account, Settings, Send an idea, Sign out, and Report work the same in the lobby and game header
+- Replay games have their own Share button in the header, so you can pass along a public game from inside its replay
+- Removed the prompt-cache hit rate from the usage pill and Health page — it wasn't a useful metric at current model sizes
+
 ## 2026-09-20 — 0c3a030
 
 This release brings a redesigned deck editor, a new Considering board for cards you're thinking about, and better ways to organize and keep track of your cards.
