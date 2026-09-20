@@ -1,9 +1,15 @@
 import json
+import os
 from pathlib import Path
 
+import pytest
+
 from fullpod_server.history import (
+    decode_cursor,
     delete_game_dir,
+    game_filter,
     list_games,
+    page_games,
     spend_by_game,
     summarize_game,
 )
@@ -216,3 +222,128 @@ def test_summary_records_provenance_and_list_says_why(tmp_path: Path):
     assert list_games(tmp_path, limit=10, live_ids={"old"})[0]["resume"]["state"] == "running" or True
     live = {r["game_id"]: r for r in list_games(tmp_path, limit=10, live_ids={"old"}, engine_pin="abc")}
     assert live["old"]["resume"]["state"] == "running"
+
+
+# ---- paging and filters (docs/api.md `GET /api/games`) ----
+
+
+def _game(
+    d: Path,
+    mtime: float,
+    *,
+    players=("You", "P2"),
+    seat_people=None,
+    owner=None,
+    labels=None,
+    decks=None,
+    fmt=None,
+    finish=None,
+    start=100.0,
+):
+    data = {"players": list(players), "format": fmt, "seat_labels": labels or {}}
+    if seat_people:
+        data["seat_people"] = seat_people
+    if owner:
+        data["owner"] = owner
+    events = [{"seq": 0, "ts": start, "type": "game.created", "data": data}]
+    for i, p in enumerate(players):
+        events.append(
+            {"seq": i + 1, "ts": start, "type": "seat.joined", "seat": p, "data": {"deck": (decks or {}).get(p)}}
+        )
+    if finish:
+        events.append({"seq": 9, "ts": start + 60, "type": "game.finished", "data": finish})
+    _write(d, events)
+    os.utime(d, (mtime, mtime))
+
+
+def test_page_games_cursor_walks_without_gaps_or_repeats(tmp_path: Path):
+    for i in range(7):
+        _game(tmp_path / f"g{i}", 1000.0 + i)
+    os.utime(tmp_path / "g3", (1004.0, 1004.0))  # same mtime as g4: the id breaks the tie
+    seen: list[str] = []
+    cursor = None
+    pages = 0
+    while True:
+        rows, cursor = page_games(tmp_path, 3, cursor=cursor)
+        seen += [r["game_id"] for r in rows]
+        pages += 1
+        if cursor is None:
+            break
+    assert pages == 3 and seen == ["g6", "g5", "g4", "g3", "g2", "g1", "g0"]
+    assert page_games(tmp_path, 7)[1] is None  # an exactly full page is the last one
+    assert page_games(tmp_path, 6)[1] is not None
+    assert list_games(tmp_path, limit=2) == page_games(tmp_path, 2)[0]
+    assert "_mtime" not in page_games(tmp_path, 2)[0][0]
+    with pytest.raises(ValueError):
+        page_games(tmp_path, 3, cursor="nonsense")
+    with pytest.raises(ValueError):
+        decode_cursor("1.5:")
+
+
+def test_game_filter_each_clause(tmp_path: Path):
+    _game(
+        tmp_path / "won1",
+        10.0,
+        seat_people={"You": "me", "P2": "pal"},
+        labels={"You": "Jon", "P2": "Pat"},
+        decks={"You": "Arcane Maelstrom", "P2": "Power Hungry"},
+        fmt="Commander (1v1)",
+        finish={"result": "Winner: Jon", "winner": "Jon"},
+        start=1_700_000_000.0,  # 2023-11-14 22:13 UTC
+    )
+    _game(
+        tmp_path / "lost1",
+        9.0,
+        seat_people={"You": "pal", "P2": "me"},
+        labels={"You": "Pat", "P2": "Jon"},
+        fmt="Commander",
+        finish={"result": "Winner: Pat", "winner": "Pat"},
+        start=1_700_100_000.0,  # 2023-11-16
+    )
+    _game(
+        tmp_path / "left1",
+        8.0,
+        owner="me",
+        finish={"result": "Aborted by player", "aborted": True},
+        start=1_700_200_000.0,
+    )
+    _game(tmp_path / "paused1", 7.0, owner="me", start=1_700_300_000.0)
+    _game(tmp_path / "live1", 6.0, owner="me", start=1_700_400_000.0)
+    _game(
+        tmp_path / "other", 5.0, owner="them", finish={"result": "Winner: You", "winner": "You"}, start=1_700_500_000.0
+    )
+
+    def ids(**kw):
+        viewer = kw.pop("viewer", "me")
+        rows, _ = page_games(tmp_path, 10, live_ids={"live1"}, match=game_filter(**kw), viewer=viewer)
+        return [r["game_id"] for r in rows]
+
+    assert game_filter() is None
+    assert ids(q="maelstrom") == ["won1"]  # a deck name
+    assert ids(q="PAT") == ["won1", "lost1"]  # a seat label, any case
+    assert ids(q="(1v1)") == ["won1"]  # the format
+    assert ids(q="aborted") == ["left1"]  # the result string
+    assert ids(q="live") == ["live1"]  # the id
+    assert ids(result="won") == ["won1"]  # judged from the viewer's seat (seat_people)
+    assert ids(result="lost") == ["lost1"]
+    assert ids(result="won", viewer="pal") == ["lost1"] and ids(result="lost", viewer="pal") == ["won1"]
+    assert ids(result="won", viewer="them") == ["other"]  # the creator's seat is "You"
+    assert ids(result="won", viewer="nobody") == []
+    assert ids(result="done") == ["won1", "lost1", "other"]
+    assert ids(result="aborted") == ["left1"]
+    assert ids(result="paused") == ["paused1"]
+    assert ids(result="live") == ["live1"]
+    assert ids(format="Commander") == ["lost1"]  # exact, not a prefix
+    assert ids(since="2023-11-16") == ["lost1", "left1", "paused1", "live1", "other"]
+    assert ids(until="2023-11-16") == ["won1", "lost1"]  # inclusive day
+    assert ids(since="1700150000", until="1700350000") == ["left1", "paused1"]
+    assert ids(person="pal") == ["won1", "lost1"]
+    assert ids(person="pal", result="won") == ["won1"]
+    for bad in ({"result": "drew"}, {"since": "yesterday"}, {"until": "2023-1-1"}):
+        with pytest.raises(ValueError):
+            game_filter(**bad)
+    # The filter composes with the participant rule and the page cursor.
+    rows, nxt = page_games(tmp_path, 1, person="me", match=game_filter(result="done"), viewer="me")
+    assert [r["game_id"] for r in rows] == ["won1"] and nxt
+    rows, nxt = page_games(tmp_path, 1, person="me", cursor=nxt, match=game_filter(result="done"), viewer="me")
+    assert [r["game_id"] for r in rows] == ["lost1"] and nxt is None

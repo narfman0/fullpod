@@ -152,8 +152,14 @@
 .recent-seats { font-weight: 600; }
 .recent-meta { font-size: 0.82rem; margin-top: 3px; }
 .badge-live { color: var(--good); border-color: var(--good); }
-.history-scope { display: block; margin: -6px 0 12px; font-size: 0.9rem; }
-.history-scope input { margin-right: 6px; }
+/* History's search and filter row (docs/board-ui.md "History"): the search
+   box full width, chips and selects wrapping under it; More under the list. */
+.history-filters { display: flex; flex-direction: column; gap: 8px; margin: -4px 0 14px; }
+.history-search { width: 100%; box-sizing: border-box; }
+.history-selects { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.85rem; }
+.history-selects select, .history-selects input[type="date"] { padding: 4px 8px; font-size: 0.85rem; }
+.history-selects label { display: inline-flex; gap: 4px; align-items: center; }
+.history-more { display: block; margin: 12px auto 0; }
 .pod-visibility .badge { margin-right: 8px; }
 .badge-won { color: var(--accent-ink); border-color: var(--accent); }
 .badge-lost { color: var(--bad); border-color: var(--bad); }

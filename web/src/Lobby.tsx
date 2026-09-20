@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { admin, createGame, deleteAIDeck, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listPrecons, people as peopleApi, reports, saveDeck, setPassword, syncMoxfield, tables } from "./api";
+import { useEffect, useMemo, useState } from "react";
+import { admin, createGame, deleteAIDeck, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listGamesPage, listPrecons, people as peopleApi, reports, saveDeck, setPassword, syncMoxfield, tables } from "./api";
 import { AccountSheet, STATE_BADGE, STATE_WORDS } from "./Account";
 import type { DeckSource } from "./Deckbuilder";
 import { COLORS, Pips } from "./DeckList";
@@ -7,7 +7,9 @@ import { People, seatOf } from "./People";
 import { ReviewSheet } from "./Review";
 import { openReport } from "./report";
 import type { GameSetup } from "./NewGame";
+import { GlyphButton } from "./glyphs";
 import { SettingsSheet } from "./Settings";
+import { ShareButton, shareLink } from "./share";
 import type { AIDeckSummary, ChangelogEntry, DeckDiff, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ProblemReport, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
 
 /** Remembers the newest changelog entry a visitor has dismissed, so the "what's
@@ -15,17 +17,6 @@ import type { AIDeckSummary, ChangelogEntry, DeckDiff, DeckSummary, Features, Ga
 const CHANGELOG_SEEN_KEY = "fullpod.changelogSeenSha";
 
 const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
-
-/** A public game's replay, openable by anyone — no account needed
- *  (docs/share-replays.md "Share links", `#share/<id>` in App.tsx). */
-async function copyShareLink(gameId: string) {
-  const url = `${location.origin}/#share/${gameId}`;
-  try {
-    await navigator.clipboard.writeText(url);
-  } catch {
-    window.prompt("Share this link:", url);
-  }
-}
 
 const MOXFIELD_DECK_URL = "https://moxfield.com/decks/";
 const MOXFIELD_LINK = /^(https?:\/\/)?(www\.)?moxfield\.com\/decks\//i;
@@ -85,9 +76,49 @@ function asTab(v: string | null | undefined): Tab | null {
   return isTab(v) ? v : null;
 }
 
+/** History's search and filters (docs/board-ui.md "History"): they live in
+ *  the hash — `#history?q=…&result=won` — so a filtered view is a link and
+ *  Back works, like the tab itself. `all` is the owner's "every game on the
+ *  box" view, a chip in the same row. */
+type HistoryFilter = { q: string; result: string; format: string; person: string; since: string; until: string; all: boolean };
+const NO_FILTER: HistoryFilter = { q: "", result: "", format: "", person: "", since: "", until: "", all: false };
+const RESULT_CHIPS: [string, string][] = [["won", "won"], ["lost", "lost"], ["done", "finished"], ["aborted", "left"], ["paused", "paused"], ["live", "live"]];
+const PAGE = 40;
+
+/** `#history?q=…` → the tab name and its query. */
+function splitHash(hash: string): [string, URLSearchParams] {
+  const [name, query = ""] = hash.replace(/^#/, "").split("?", 2);
+  return [name, new URLSearchParams(query)];
+}
+
+function filterFromQuery(p: URLSearchParams): HistoryFilter {
+  return {
+    q: p.get("q") ?? "",
+    result: p.get("result") ?? "",
+    format: p.get("format") ?? "",
+    person: p.get("person") ?? "",
+    since: p.get("since") ?? "",
+    until: p.get("until") ?? "",
+    all: p.get("all") === "1",
+  };
+}
+
+function filterActive(f: HistoryFilter): boolean {
+  return !!(f.q || f.result || f.format || f.person || f.since || f.until || f.all);
+}
+
+/** The hash for a tab; History carries its filters. */
+function hashFor(tab: Tab, f: HistoryFilter): string {
+  if (tab !== "history" || !filterActive(f)) return `#${tab}`;
+  const p = new URLSearchParams();
+  for (const k of ["q", "result", "format", "person", "since", "until"] as const) if (f[k]) p.set(k, f[k]);
+  if (f.all) p.set("all", "1");
+  return `#history?${p.toString()}`;
+}
+
 /** The URL hash wins (back button / reload / shared link), then the last tab used. */
 function initialTab(): Tab {
-  const fromHash = asTab(window.location.hash.replace(/^#/, ""));
+  const fromHash = asTab(splitHash(window.location.hash)[0]);
   if (fromHash) return fromHash;
   try {
     return asTab(localStorage.getItem(TAB_KEY)) ?? "play";
@@ -95,6 +126,11 @@ function initialTab(): Tab {
     /* private mode */
     return "play";
   }
+}
+
+function initialFilter(): HistoryFilter {
+  const [name, query] = splitHash(window.location.hash);
+  return name === "history" ? filterFromQuery(query) : NO_FILTER;
 }
 
 function when(ts: number | null): string {
@@ -157,8 +193,12 @@ export function Lobby({
   const [spectate, setSpectate] = useState<Spectate | null>(null);
   // A game's review, open as a sheet over History (docs/game-review.md).
   const [reviewing, setReviewing] = useState<{ gameId: string; seat: string } | null>(null);
-  // Owner only: History shows the owner's own games unless this is on.
-  const [allGames, setAllGames] = useState(false);
+  // History's search and filters, mirrored in the hash; `next` is the cursor
+  // of the page after the rows shown, null on the last one.
+  const [filter, setFilter] = useState<HistoryFilter>(initialFilter);
+  const [qInput, setQInput] = useState(filter.q);
+  const [next, setNext] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [changelog, setChangelog] = useState<ChangelogEntry[]>([]);
@@ -205,15 +245,38 @@ export function Lobby({
     } catch {
       /* ignore */
     }
-    if (window.location.hash !== `#${t}`) window.history.pushState(null, "", `#${t}`);
+    const h = hashFor(t, filter);
+    if (window.location.hash !== h) window.history.pushState(null, "", h);
+  };
+  /** Change History's filters; a chip is a history entry (Back undoes it), typing is not. */
+  const updateFilter = (patch: Partial<HistoryFilter>, push = true) => {
+    const f = { ...filter, ...patch };
+    setFilter(f);
+    if (patch.q !== undefined) setQInput(patch.q);
+    const h = hashFor("history", f);
+    if (window.location.hash !== h) (push ? window.history.pushState : window.history.replaceState).call(window.history, null, "", h);
   };
   useEffect(() => {
+    const t = window.setTimeout(() => {
+      if (qInput !== filter.q) updateFilter({ q: qInput }, false);
+    }, 300);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qInput]);
+  useEffect(() => {
     // Keep the hash in sync on first paint (a saved tab has no hash yet) and follow the back button.
-    if (window.location.hash !== `#${tab}`) window.history.replaceState(null, "", `#${tab}`);
+    const h0 = hashFor(tab, filter);
+    if (window.location.hash !== h0) window.history.replaceState(null, "", h0);
     const onPop = () => {
-      const h = asTab(window.location.hash.replace(/^#/, ""));
+      const [name, query] = splitHash(window.location.hash);
+      const h = asTab(name);
       if (!h) return;
       setTabState(h);
+      if (h === "history") {
+        const f = filterFromQuery(query);
+        setFilter(f);
+        setQInput(f.q);
+      }
       try {
         localStorage.setItem(TAB_KEY, h);
       } catch {
@@ -225,12 +288,35 @@ export function Lobby({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const historyQuery = { limit: PAGE, ...filter, all: filter.all && me?.role === "owner" };
+  const filterKey = JSON.stringify(historyQuery);
+  /** History's first page for the current filters. */
+  const loadHistory = () =>
+    listGamesPage(historyQuery)
+      .then((r) => {
+        setGames(r.games);
+        setNext(r.next);
+      })
+      .catch(() => {});
+  const more = async () => {
+    if (!next) return;
+    setLoadingMore(true);
+    try {
+      const r = await listGamesPage({ ...historyQuery, cursor: next });
+      setGames((gs) => [...gs, ...r.games.filter((g) => !gs.some((h) => h.game_id === g.game_id))]);
+      setNext(r.next);
+    } catch {
+      /* the button stays; try again */
+    } finally {
+      setLoadingMore(false);
+    }
+  };
   const refresh = () =>
     Promise.all([
       listDecks().then(setDecks),
       listAIDecks().then(setAiDecks),
       listPrecons().then(setPrecons),
-      listGames(tab === "history" ? 100 : 8, tab === "history" && allGames && me?.role === "owner").then(setGames).catch(() => {}),
+      tab === "history" ? loadHistory() : listGames(8).then(setGames).catch(() => {}),
       llm ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
       getStatus().then(setStatus).catch(() => {}),
       tables.mine().then(setMyTables).catch(() => {}),
@@ -247,7 +333,25 @@ export function Lobby({
   useEffect(() => {
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [llm, tab === "history", allGames]);
+  }, [llm, tab === "history", filterKey]);
+  // The filter row's choices come from the rows on screen (plus whatever is
+  // chosen, so a link's filter stays selectable before its rows load).
+  const formats = useMemo(() => {
+    const s = new Set<string>();
+    for (const g of games) if (g.format) s.add(g.format);
+    if (filter.format) s.add(filter.format);
+    return [...s].sort();
+  }, [games, filter.format]);
+  const peopleAtMyGames = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of games)
+      for (const s of g.seats) {
+        const id = g.seat_people?.[s.seat];
+        if (id && id !== me?.user_id && !m.has(id)) m.set(id, s.label);
+      }
+    if (filter.person && !m.has(filter.person)) m.set(filter.person, filter.person);
+    return [...m];
+  }, [games, filter.person, me?.user_id]);
   useEffect(() => {
     if (tab !== "spectate") return;
     const poll = () => getSpectate().then(setSpectate).catch(() => {});
@@ -522,7 +626,7 @@ export function Lobby({
                 </div>
                 <div className="deck-card-actions">
                   <button className="primary" onClick={() => onNewGame({ seat: { kind: "deck", deck_id: d.deck_id, name: d.name } })}>Play</button>
-                  <button onClick={() => onEdit(d.deck_id)}>Edit</button>
+                  <GlyphButton glyph="edit" label="Edit" title="Open this deck in the editor" className="framed" onClick={() => onEdit(d.deck_id)} />
                   {/* Strengthen and Link Moxfield are in the editor, with the
                       deck they are about; a linked deck keeps Sync here so the
                       whole shelf can be brought up to date without opening each. */}
@@ -594,13 +698,45 @@ export function Lobby({
 
       {tab === "history" && (
         <section className="tab-panel" role="tabpanel">
-          <h2 className="decks-title">{allGames ? "Every game on the box" : "Your games"} · {games.length}</h2>
-          {me?.role === "owner" && (
-            <label className="muted history-scope">
-              <input type="checkbox" checked={allGames} onChange={(e) => setAllGames(e.target.checked)} /> Everyone's games (owner view)
-            </label>
-          )}
-          {games.length === 0 && <p className="muted">Nothing yet.</p>}
+          <h2 className="decks-title">
+            {filter.all ? "Every game on the box" : "Your games"} · {games.length}{next ? "+" : ""}
+          </h2>
+          <div className="history-filters">
+            <input
+              type="search"
+              className="history-search"
+              value={qInput}
+              onChange={(e) => setQInput(e.target.value)}
+              placeholder="Search decks, players, format, id"
+              aria-label="Search your games"
+            />
+            <div className="chips" role="group" aria-label="Result">
+              {RESULT_CHIPS.map(([v, label]) => (
+                <button key={v} type="button" className={`chip ${filter.result === v ? "on" : ""}`} aria-pressed={filter.result === v} onClick={() => updateFilter({ result: filter.result === v ? "" : v })}>
+                  {label}
+                </button>
+              ))}
+              {me?.role === "owner" && (
+                <button type="button" className={`chip ${filter.all ? "on" : ""}`} aria-pressed={filter.all} title="Owner view: every game on the box, not only yours" onClick={() => updateFilter({ all: !filter.all })}>
+                  everyone's
+                </button>
+              )}
+            </div>
+            <div className="history-selects">
+              <select value={filter.format} aria-label="Format" onChange={(e) => updateFilter({ format: e.target.value })}>
+                <option value="">Any format</option>
+                {formats.map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+              <select value={filter.person} aria-label="Played with" onChange={(e) => updateFilter({ person: e.target.value })}>
+                <option value="">With anyone</option>
+                {peopleAtMyGames.map(([id, name]) => <option key={id} value={id}>with {name}</option>)}
+              </select>
+              <label className="muted">from <input type="date" value={filter.since} aria-label="From" onChange={(e) => updateFilter({ since: e.target.value })} /></label>
+              <label className="muted">to <input type="date" value={filter.until} aria-label="To" onChange={(e) => updateFilter({ until: e.target.value })} /></label>
+              {filterActive(filter) && <button type="button" className="link" onClick={() => updateFilter(NO_FILTER)}>Clear</button>}
+            </div>
+          </div>
+          {games.length === 0 && <p className="muted">{filterActive(filter) ? "No game matches." : "Nothing yet."}</p>}
           {resumeError && <p className="gen-error">{resumeError}</p>}
           <GameList
             games={games}
@@ -617,6 +753,11 @@ export function Lobby({
             onFollow={follow}
             onReview={llm ? (id, seat) => setReviewing({ gameId: id, seat }) : undefined}
           />
+          {next && (
+            <button type="button" className="history-more" disabled={loadingMore} onClick={() => void more()}>
+              {loadingMore ? "Loading…" : "More"}
+            </button>
+          )}
           {reviewing && (
             <ReviewSheet
               gameId={reviewing.gameId}
@@ -657,11 +798,11 @@ export function Lobby({
           >
             {me.has_password ? "Change password" : "Set password"}
           </button>
-          <button className="link" title="Your reports and access tokens" onClick={() => setShowAccount(true)}>Account</button>
-          <button className="link" onClick={() => setShowSettings(true)}>Settings</button>
-          <button className="link" title="An idea or a problem outside a game — same queue as in-game reports" onClick={() => openReport({})}>Send an idea</button>
+          <GlyphButton glyph="account" label="Account" title="Account: your reports, reviews and access tokens" onClick={() => setShowAccount(true)} />
+          <GlyphButton glyph="settings" label="Settings" onClick={() => setShowSettings(true)} />
+          <GlyphButton glyph="idea" label="Send an idea" title="Send an idea — or a problem outside a game; same queue as in-game reports" onClick={() => openReport({})} />
           {me.role === "owner" && onAdmin && <button className="link" onClick={onAdmin}>Admin</button>}
-          {onLogout && <button className="link" onClick={onLogout}>Sign out</button>}
+          {onLogout && <GlyphButton glyph="signout" label="Sign out" onClick={onLogout} />}
         </div>
       )}
       {showSettings && <SettingsSheet onClose={() => setShowSettings(false)} />}
@@ -803,14 +944,17 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, on
                 <button className="link" title="What could you have done better? An AI coach reads the game and says (a few cents)" onClick={() => onReview(g.game_id, (me && seatOf(g, me)) || you?.seat || "You")}>Review</button>
               )}
               {g.turns > 0 && g.visibility !== "private" && (
-                <button className="link" title="Copy a link that opens this replay for anyone, no account needed" onClick={() => void copyShareLink(g.game_id)}>Copy link</button>
+                <ShareButton url={shareLink(g.game_id)} title="Copy a link that opens this replay for anyone, no account needed" />
               )}
               {onHide && !g.live && g.hidden !== undefined && (
-                <button className="link" title={g.hidden ? "Show this game in your public history again" : "Leave this game out of your public history"} onClick={() => void onHide(g.game_id, !g.hidden)}>
-                  {g.hidden ? "Unhide" : "Hide"}
-                </button>
+                <GlyphButton
+                  glyph={g.hidden ? "unhide" : "hide"}
+                  label={g.hidden ? "Unhide" : "Hide"}
+                  title={g.hidden ? "Unhide: show this game in your public history again" : "Hide: leave this game out of your public history"}
+                  onClick={() => void onHide(g.game_id, !g.hidden)}
+                />
               )}
-              <button className="link" title="Something went wrong in this game? Attach its trace to a note for the host." onClick={() => openReport({ gameId: g.game_id, seat: you?.seat })}>Report</button>
+              <GlyphButton glyph="report" label="Report" title="Report: something went wrong in this game? Attach its trace to a note for the host." onClick={() => openReport({ gameId: g.game_id, seat: you?.seat })} />
               {onDelete && !g.live && <button className="x" title="Delete this game's logs" onClick={() => onDelete(g.game_id)}>×</button>}
             </div>
           </li>

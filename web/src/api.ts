@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, DeckSync, GameCreate, GameEvent, GameInfo, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, DeckSync, GameCreate, GameEvent, GameInfo, Games, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -85,6 +85,31 @@ export async function setDeckTokenArt(deckId: string, signature: string, choice:
 /** Your games (created or sat at). `all` — owner only — every game on the box. */
 export async function listGames(limit = 20, all = false): Promise<GameSummary[]> {
   return (await get<{ games: GameSummary[] }>(`/api/games?limit=${limit}${all ? "&all=1" : ""}`)).games;
+}
+
+/** History's query: a page of your games, searched and filtered (docs/api.md
+ *  `GET /api/games`). `cursor` is the previous page's `next`. */
+export type GamesQuery = {
+  limit?: number;
+  all?: boolean;
+  cursor?: string | null;
+  q?: string;
+  result?: string;
+  format?: string;
+  since?: string;
+  until?: string;
+  person?: string;
+};
+
+export async function listGamesPage(query: GamesQuery = {}): Promise<Games> {
+  const p = new URLSearchParams();
+  if (query.limit) p.set("limit", String(query.limit));
+  if (query.all) p.set("all", "1");
+  for (const k of ["cursor", "q", "result", "format", "since", "until", "person"] as const) {
+    const v = query[k];
+    if (v) p.set(k, v);
+  }
+  return get(`/api/games?${p.toString()}`);
 }
 
 export class AuthRequired extends Error {}

@@ -30,11 +30,66 @@ saved `ai`):
   *against* a deck is the wizard's Opponents step, which lists both kinds,
   so no row carries a "vs it".
 - **History** — every game with result, turns, duration, $ from the ledger
-  by `game_id`, Delete (`DELETE /api/games/{id}/history`), Replay.
+  by `game_id`, Delete (`DELETE /api/games/{id}/history`), Replay. Paged,
+  searched and filtered since 2026-09-20 (before: the newest 100 and
+  nothing said so): a search box (deck names, seat labels, format, result,
+  id), result chips (won / lost / finished / left / paused / live), a
+  format and a "with <person>" select (their choices come from the rows
+  on screen, plus whatever the link asked for), from/to dates, and for
+  the owner an "everyone's" chip in the same row (was a checkbox). Forty
+  rows a page, **More** appends the next (`GET /api/games` with `cursor`,
+  `api.md`); the heading counts what is shown, with a `+` while there is
+  more. The filters live in the hash — `#history?q=…&result=won` — so a
+  filtered view is a link and Back undoes a chip (typing replaces the
+  entry rather than pushing one); `Lobby.tsx` `HistoryFilter`,
+  `hashFor`, `splitHash`. The Play tab's recent eight and the People tab
+  keep the plain call.
 
 The New game wizard is a sheet reachable from any tab; the deckbuilder is
 its own screen. A Login screen, account bar and the owner Admin page
 (`#admin`) (`soft-launch-auth.md`).
+
+## Glyphs (2026-09-20)
+
+The secondary actions every screen repeats were words — "Copy link",
+"Report", "Hide", "Account", "Settings", "Sign out", "Send an idea",
+"Edit" — and on a phone the History row's action strip wrapped to two
+lines of them. They are glyphs now, and the audit is one file:
+`web/src/glyphs.tsx` is the map (one drawing per meaning, used everywhere
+that meaning appears) and `GlyphButton` the button; `web/src/share.tsx`
+is the one "copy this link" (`ShareButton`, `shareLink`, `copyText`,
+`useCopy`) that History, People, Spectate, the game header, the replay
+and the table screen all use — there were three copies of the clipboard
+call and its prompt fallback before.
+
+The rules, so it doesn't turn into a puzzle:
+
+- **A glyph keeps its words** as `title` and `aria-label`; the copied
+  feedback stays visible text (the share glyph flips to a ✓ for a
+  moment, `aria-live`).
+- **One glyph per meaning everywhere**: share is the box with the arrow
+  out of its top (not a chain link) wherever a link is copied; report is
+  a flag; hide is an eye struck through, unhide the eye open; account a
+  person; settings a cog; sign out an arrow leaving a door; an idea a
+  bulb; edit a pencil.
+- **Primary actions stay words**: Watch, Rejoin, Resume, Replay, Review,
+  Play, New game, Play/Pause, Pause, Leave, Concede, Invite, Import,
+  Admin (rare, owner-only), Keys, Smart stops / Full control (a state, not
+  an action). "Back to lobby" is `← Lobby`, as the replay already had it.
+- **Inline SVG on `currentColor` at 1em** rather than Unicode: the share
+  glyph has no Unicode form that renders alike on Fedora, Android and
+  iOS, and a cog or an eye comes up as a colour emoji on some of them.
+  Generic UI shapes only — no mark of anyone's (plan §07).
+- Keyboard shortcuts (`shortcuts.tsx`) are unaffected.
+
+Where each one is: History / People / Spectate rows (share, hide/unhide,
+report; the delete × and the `follow` link as before), the lobby's
+account bar (account, settings, idea, sign out), the game header (report,
+share, settings), the replay header (share — new: there was no way to
+pass a replay on from inside it; shown for a public game with a turn
+played, on a `#share/` view too, since a viewer passing the link on is
+the point), the table screen (share), the Decks grid (edit, framed like
+the buttons beside it).
 
 ## Table layout
 

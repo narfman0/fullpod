@@ -16,6 +16,8 @@ export type TableRules = S["RulesView"];
 export type TableSeat = S["TableSeat"];
 export type TableView = S["TableView"];
 export type GameSummary = S["GameSummary"];
+/** A page of History: rows and the cursor for the next page (null on the last). */
+export type Games = S["Games"];
 /** The Spectate tab: public games running now, and the public ones that finished recently (docs/spectate.md). */
 export type Spectate = S["Spectate"];
 /** A game's after-action report for one seat (docs/game-review.md). */

@@ -173,6 +173,13 @@ def test_api_requires_session_and_scopes_data(client):
     gid = client.post("/api/games", json={}).json()["game_id"]
     assert client.get("/api/games").json()["games"][0]["game_id"] == gid
     assert client.get("/api/games?all=1").json()["games"][0]["game_id"] == gid  # a friend's all= is their own list
+    page = client.get("/api/games?limit=1").json()
+    assert page["games"][0]["game_id"] == gid and page["next"] is None  # one game: the first page is the last
+    assert client.get(f"/api/games?q={gid[:6]}").json()["games"][0]["game_id"] == gid  # a substring of the id
+    assert client.get("/api/games?format=nope").json()["games"] == []
+    assert client.get("/api/games?result=drew").status_code == 400
+    assert client.get("/api/games?cursor=junk").status_code == 400
+    assert client.get("/api/games?since=someday").status_code == 400
     client.delete(f"/api/games/{gid}")
 
     client.cookies.clear()
