@@ -18,7 +18,7 @@ type View =
   | { screen: "replay"; gameId: string; at?: number; pov?: string }
   | { screen: "spectate"; gameId: string }
   | { screen: "share"; gameId: string }
-  | { screen: "deckbuilder"; source: DeckSource }
+  | { screen: "deckbuilder"; source: DeckSource; flash?: string }
   | { screen: "game"; gameId: string; deckId?: string; starting?: boolean };
 
 type Wizard = null | { initial?: Partial<GameSetup> };
@@ -217,6 +217,7 @@ export default function App() {
       <Deckbuilder
         key={src.kind === "precon" ? `precon:${src.precon_id}` : `${src.kind}:${src.deck_id ?? "new"}`}
         source={src}
+        flash={view.flash}
         onClose={() => setView({ screen: "lobby" })}
         onPlay={(seat) => {
           // The wizard only renders on the lobby screen, so leave the deckbuilder too.
@@ -247,7 +248,7 @@ export default function App() {
         playerName={playerName}
         setPlayerName={savePlayerName}
         onNewGame={(initial) => setWizard({ initial })}
-        onEdit={(deckId) => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: deckId } })}
+        onEdit={(deckId, flash) => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: deckId }, flash })}
         onView={(source) => setView({ screen: "deckbuilder", source })}
         onNew={() => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: null } })}
       />

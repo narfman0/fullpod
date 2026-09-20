@@ -10,7 +10,7 @@ import type { GameSetup } from "./NewGame";
 import { GlyphButton } from "./glyphs";
 import { SettingsSheet } from "./Settings";
 import { ShareButton, shareLink } from "./share";
-import type { AIDeckSummary, ChangelogEntry, DeckDiff, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ProblemReport, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
+import type { AIDeckSummary, ChangelogEntry, Deck, DeckDiff, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ProblemReport, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
 
 /** Remembers the newest changelog entry a visitor has dismissed, so the "what's
  *  new" pip only shows up after a promotion they haven't seen (docs/changelog.md). */
@@ -25,6 +25,16 @@ const MOXFIELD_LINK = /^(https?:\/\/)?(www\.)?moxfield\.com\/decks\//i;
  *  fetches it and remembers where it came from (docs/decks.md "Moxfield sync"). */
 function isMoxfieldLink(text: string): boolean {
   return MOXFIELD_LINK.test(text.trim());
+}
+
+/** The one line the editor opens with after an import: what came in, or that
+ *  it wants a look first. An import used to land silently, so a list that
+ *  dropped cards looked like a clean one (docs/decks.md "Import, validation,
+ *  export"). */
+function importFlash(d: Deck): string {
+  const n = d.validation?.warnings?.length ?? 0;
+  if (n > 0) return `Imported · check ${n} warning${n === 1 ? "" : "s"}`;
+  return `Imported · ${d.card_count} cards`;
 }
 
 /** The server's own line out of a failed fetch (`502: {"detail": "…"}`), so a
@@ -177,8 +187,9 @@ export function Lobby({
   setPlayerName: (name: string) => void;
   onNewGame: (initial?: Partial<GameSetup>) => void;
   /** Open one of your decks in the builder (Strengthen and the Moxfield link
-   *  live there, with the deck they are about). */
-  onEdit: (deckId: string) => void;
+   *  live there, with the deck they are about). `flash` is a one-line note the
+   *  editor opens with — what an import brought in. */
+  onEdit: (deckId: string, flash?: string) => void;
   /** Open a deck that isn't yours in the builder's read-only view (precon, generated deck). */
   onView: (source: DeckSource) => void;
   onNew: () => void;
@@ -187,6 +198,10 @@ export function Lobby({
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
+  // One of the Decks tab's three lists came back an error (an expired session,
+  // a restarting server). Without this an empty shelf reads as "no decks yet",
+  // which is a claim about the account rather than about the request.
+  const [deckLoadFailed, setDeckLoadFailed] = useState(false);
   const [games, setGames] = useState<GameSummary[]>([]);
   // Spectate: public games live now and finished recently; the live list
   // is re-read every 10 s while the tab is open.
@@ -232,7 +247,9 @@ export function Lobby({
   const [preconFilter, setPreconFilter] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [paste, setPaste] = useState("");
-  const [pasteName, setPasteName] = useState("Pasted deck");
+  // Blank by default: the server names a nameless import after its commander,
+  // so the field is a choice, not a default nobody meant to keep.
+  const [pasteName, setPasteName] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
   // Moxfield sync: which deck is in flight, and the last result per deck.
   const [syncing, setSyncing] = useState<string | null>(null);
@@ -313,9 +330,12 @@ export function Lobby({
   };
   const refresh = () =>
     Promise.all([
-      listDecks().then(setDecks),
-      listAIDecks().then(setAiDecks),
-      listPrecons().then(setPrecons),
+      // The three lists behind the Decks tab catch as one: a rejection must not
+      // abort the rest of the refresh, and must not leave the tab saying there
+      // are no decks — the line above the grid says what actually happened.
+      Promise.all([listDecks().then(setDecks), listAIDecks().then(setAiDecks), listPrecons().then(setPrecons)])
+        .then(() => setDeckLoadFailed(false))
+        .catch(() => setDeckLoadFailed(true)),
       tab === "history" ? loadHistory() : listGames(8).then(setGames).catch(() => {}),
       llm ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
       getStatus().then(setStatus).catch(() => {}),
@@ -415,11 +435,16 @@ export function Lobby({
     try {
       // A Moxfield link is fetched by the server and keeps its own name and
       // its link (docs/decks.md "Moxfield sync"); a list is parsed as before.
-      const d = await saveDeck(isMoxfieldLink(text) ? { paste: text } : { paste, name: pasteName });
+      const d = await saveDeck(isMoxfieldLink(text) ? { paste: text } : { paste, name: pasteName.trim() });
       setPasteOpen(false);
       setPaste("");
-      await refresh();
-      onEdit(d.deck_id);
+      setPasteName("");
+      // The deck exists the moment the save returns, so open it now. Anything
+      // that fails after this is about the shelf behind us, not about the
+      // import: an awaited refresh that rejected used to leave the box open
+      // with its error, and a second Import press made a second deck.
+      onEdit(d.deck_id, importFlash(d));
+      void refresh().catch(() => {});
     } catch (e) {
       setPasteError(reason(e));
     }
@@ -598,7 +623,7 @@ export function Lobby({
           </div>
           {pasteOpen && (
             <div className="paste-box">
-              {!isMoxfieldLink(paste) && <input value={pasteName} onChange={(e) => setPasteName(e.target.value)} placeholder="Deck name" />}
+              {!isMoxfieldLink(paste) && <input value={pasteName} onChange={(e) => setPasteName(e.target.value)} placeholder="Deck name (your commander's, if left blank)" />}
               <textarea
                 value={paste}
                 onChange={(e) => { setPaste(e.target.value); setPasteError(null); }}
@@ -611,6 +636,7 @@ export function Lobby({
             </div>
           )}
           <h2 className="decks-title">Your decks</h2>
+          {deckLoadFailed && <p className="gen-error" role="status">Couldn't load your decks — reload the page.</p>}
           <div className="deck-grid">
             {decks.map((d) => (
               <div key={d.deck_id} className="deck-card">
@@ -639,7 +665,7 @@ export function Lobby({
                 <SyncResult result={syncResults[d.deck_id]} />
               </div>
             ))}
-            {decks.length === 0 && <p className="muted">No decks yet — create or paste one to get started.</p>}
+            {decks.length === 0 && !deckLoadFailed && <p className="muted">No decks yet — create or paste one to get started.</p>}
           </div>
 
           {/* Opponent decks come from the registry in the repo (docs/golden-decks.md):

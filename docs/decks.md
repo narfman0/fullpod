@@ -69,6 +69,16 @@ editor so unknown names are flagged rather than dropped. It answers with
 the considering board too, and an unknown name on it is reported like any
 other.
 
+**Naming an import** (2026-09-20). `POST /api/decks {paste}` with no
+`name` names the deck after `commanders[0]` — a deck is its commander's,
+the way players say it — and falls back to `"Imported deck"` only when the
+list has no commander. The lobby's paste box therefore leaves its name
+field blank, with the placeholder "Deck name (your commander's, if left
+blank)"; it used to pre-fill "Pasted deck", a second default for the same
+thing, so every unnamed import landed under a name nobody chose. A typed
+name still wins. Known limit: two imports of one commander get one name —
+they are separate decks with separate ids, and the editor renames.
+
 ### Considering (2026-09-20)
 
 Moxfield's maybeboard, called **Considering** here: cards you are
