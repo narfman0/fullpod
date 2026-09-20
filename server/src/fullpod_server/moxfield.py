@@ -33,9 +33,10 @@ DECK_URL = "https://moxfield.com/decks/{public_id}"
 USER_AGENT = "fullpod/0.1 (+https://github.com/narfman0/fullpod)"
 TIMEOUT = 30.0
 
-# The boards that make up the 100: everything else Moxfield keeps (maybeboard,
-# sideboard, tokens, attractions…) is not part of the deck.
-BOARDS = ("mainboard", "commanders")
+# The boards that make up the 100, plus the maybeboard, which is the deck's
+# considering board here (`docs/decks.md` "Considering"); everything else
+# Moxfield keeps (sideboard, tokens, attractions…) is not part of the deck.
+BOARDS = ("mainboard", "commanders", "maybeboard")
 
 # Per account: a sync is one upstream request, and "Sync all" is one per deck.
 RATE_LIMIT = 20
@@ -164,7 +165,8 @@ def _board_lines(board: object) -> list[str]:
 
 def deck_paste(data: dict) -> tuple[str, str]:
     """`(name, paste)` for one Moxfield deck: mainboard, blank line,
-    commander(s) — the layout `decks.parse_decklist` already reads."""
+    commander(s), and their maybeboard as a `Considering` section — the
+    layout `decks.parse_decklist` already reads."""
     boards = data.get("boards")
     if not isinstance(boards, dict):
         raise MoxfieldError(NOT_A_DECK)
@@ -172,6 +174,9 @@ def deck_paste(data: dict) -> tuple[str, str]:
     commanders = _board_lines(boards.get("commanders"))
     if commanders:
         lines += ["", *commanders]
+    maybe = _board_lines(boards.get("maybeboard"))
+    if maybe:
+        lines += ["", "Considering", *maybe]
     name = data.get("name")
     title = name if isinstance(name, str) and name else "Moxfield deck"
     return title, "\n".join(lines) + "\n"

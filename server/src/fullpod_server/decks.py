@@ -33,8 +33,19 @@ COLLECTION = "decks"
 # "SB: 1 [C13:186] Derevi". Moxfield's "(SET) NUM" is kept as the chosen printing.
 _LINE = re.compile(
     r"^(?:(?P<sb>SB:)\s*)?(?P<count>\d+)x?\s+(?:\[(?P<xset>[^\]:]+):(?P<xnum>[^\]]+)\]\s*)?(?P<name>.+?)"
-    r"(?:\s+\((?P<set>[A-Za-z0-9]{2,6})\)\s*(?P<num>[\w-]+)?)?(?:\s+\*[A-Za-z]\*)?\s*$"
+    r"(?:\s+\((?P<set>[A-Za-z0-9]{2,6})\)\s*(?P<num>[\w-]+)?)?(?:\s+\*[A-Za-z]\*)?(?P<tags>(?:\s+#[^\s#]+)+)?\s*$"
 )
+
+
+def clean_tags(tags: object) -> list[str]:
+    """Tags as stored: trimmed, without a leading `#`, no blanks, no repeats,
+    in the order given. Anything that isn't a list of strings is no tags."""
+    out: list[str] = []
+    for t in tags if isinstance(tags, list | tuple) else []:
+        tag = str(t).strip().lstrip("#").strip()
+        if tag and tag not in out:
+            out.append(tag)
+    return out
 
 
 def slugify(name: str) -> str:
@@ -52,12 +63,17 @@ class DeckCard:
     collector_number: str | None = None
     image: str | None = None
     image_small: str | None = None
+    # Moxfield-style tags ("ramp", "wincon", "cut?"): the player's own notes on
+    # a line. Nothing else reads them — not the engine, the pilot or Strengthen.
+    tags: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         out: dict = {"name": self.name, "count": self.count}
         for k in ("set_code", "collector_number", "image", "image_small"):
             if getattr(self, k):
                 out[k] = getattr(self, k)
+        if self.tags:
+            out["tags"] = list(self.tags)
         return out
 
     @staticmethod
@@ -73,6 +89,7 @@ class DeckCard:
             collector_number=(c.get("collector_number") or None) and str(c["collector_number"]),
             image=c.get("image") or None,
             image_small=c.get("image_small") or None,
+            tags=clean_tags(c.get("tags")),
         )
 
 
@@ -84,6 +101,9 @@ class Deck:
     # printing like any mainboard line; `commander_names` for the callers
     # that only want the names (lobby rows, mats, validation).
     commanders: list[DeckCard] = field(default_factory=list)
+    # Cards being thought about (Moxfield's maybeboard): not part of the 100 —
+    # the count, validation, the .dck and the game never see them.
+    considering: list[DeckCard] = field(default_factory=list)
     deck_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     user_id: str | None = None  # owner account; None = the implicit owner (legacy decks)
     # This deck's token-art overrides, by signature (`token_art.signature`):
@@ -108,6 +128,7 @@ class Deck:
             "name": self.name,
             "commanders": [c.to_dict() for c in self.commanders],
             "mainboard": [c.to_dict() for c in self.mainboard],
+            "considering": [c.to_dict() for c in self.considering],
             "card_count": self.card_count(),
             "user_id": self.user_id,
             "token_art": self.token_art,
@@ -121,6 +142,7 @@ class Deck:
             deck_id=data.get("deck_id", uuid.uuid4().hex[:12]),
             commanders=[DeckCard.from_dict(c) for c in data.get("commanders", [])],
             mainboard=[DeckCard.from_dict(c) for c in data.get("mainboard", [])],
+            considering=[DeckCard.from_dict(c) for c in data.get("considering") or []],
             user_id=data.get("user_id"),
             token_art=dict(data.get("token_art") or {}),
             source=dict(data.get("source") or {}),
@@ -131,9 +153,11 @@ def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
     """Parse a pasted/plain decklist into a Deck.
 
     Sections split by blank lines: first block = mainboard, a trailing 1-2 line
-    block (or `SB:`/`Commander` marked lines) = commander(s). Lines under
-    `# Proxies` / `# Considering` / `Sideboard`/`Maybeboard` headers are ignored
-    (they aren't part of the 100-card deck).
+    block (or `SB:`/`Commander` marked lines) = commander(s). A `Considering`
+    (or Moxfield's `Maybeboard`) header, with or without a `#`, starts the
+    considering board — cards being thought about, outside the 100. Lines
+    under any other `#` header (`# Proxies`) or `Sideboard` are ignored.
+    A line's trailing `#tag`s are the card's tags.
     """
     blocks: list[list[str]] = [[]]
     ignore = False
@@ -145,12 +169,14 @@ def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
             ignore = False
             continue
         low = line.lower()
-        if line.startswith("#") or low in ("sideboard", "maybeboard", "deck", "commander"):
-            # Section header: "Commander" starts a commander block; others are ignored.
-            ignore = low not in ("commander", "deck")
-            if low == "commander":
+        header = low.lstrip("#").strip() if line.startswith("#") else low
+        if line.startswith("#") or low in ("sideboard", "maybeboard", "considering", "deck", "commander"):
+            # Section header: "Commander" starts a commander block and
+            # "Considering" / "Maybeboard" the considering board; the rest is ignored.
+            ignore = header not in ("commander", "deck", "considering", "maybeboard")
+            if header in ("commander", "considering", "maybeboard"):
                 blocks.append([])
-                blocks[-1].append("__COMMANDER__")
+                blocks[-1].append("__COMMANDER__" if header == "commander" else "__CONSIDERING__")
             continue
         if not ignore:
             blocks[-1].append(line)
@@ -158,8 +184,9 @@ def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
 
     commanders: list[DeckCard] = []
     mainboard: list[DeckCard] = []
+    considering: list[DeckCard] = []
 
-    def add_line(line: str, into_commanders: bool) -> None:
+    def add_line(line: str, into: list[DeckCard]) -> None:
         m = _LINE.match(line)
         if not m:
             return
@@ -167,34 +194,42 @@ def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
         count = int(m.group("count"))
         set_code = (m.group("set") or m.group("xset") or "").upper() or None
         num = (m.group("num") or m.group("xnum") or "") or None
-        card = DeckCard(card_name, count, set_code=set_code, collector_number=num if set_code else None)
-        if m.group("sb") or into_commanders:
+        tags = clean_tags((m.group("tags") or "").split())
+        card = DeckCard(card_name, count, set_code=set_code, collector_number=num if set_code else None, tags=tags)
+        if into is not considering and (m.group("sb") or into is commanders):
             # One commander per line, whatever the count says ("2 Derevi" is a
             # typo, not two commanders); partners are two lines.
             card.count = 1
             commanders.append(card)
         else:
-            mainboard.append(card)
+            into.append(card)
+
+    # The considering board is its own thing; the deck is the other blocks.
+    for b in blocks:
+        if b[0] == "__CONSIDERING__":
+            for line in b[1:]:
+                add_line(line, considering)
+    deck_blocks = [b for b in blocks if b[0] != "__CONSIDERING__"]
 
     # An explicit "Commander" block (marked) wins; otherwise a short trailing
     # block after the big mainboard block is treated as the commander(s).
-    marked = [b for b in blocks if b and b[0] == "__COMMANDER__"]
+    marked = [b for b in deck_blocks if b[0] == "__COMMANDER__"]
     if marked:
-        for b in blocks:
+        for b in deck_blocks:
             if b[0] == "__COMMANDER__":
                 for line in b[1:]:
-                    add_line(line, into_commanders=True)
+                    add_line(line, commanders)
             else:
                 for line in b:
-                    add_line(line, into_commanders=False)
-    else:
-        main_block = max(blocks, key=len)
-        for b in blocks:
+                    add_line(line, mainboard)
+    elif deck_blocks:
+        main_block = max(deck_blocks, key=len)
+        for b in deck_blocks:
             is_commander = b is not main_block and len(b) <= 2
             for line in b:
-                add_line(line, into_commanders=is_commander)
+                add_line(line, commanders if is_commander else mainboard)
 
-    return Deck(name=name, mainboard=mainboard, commanders=commanders)
+    return Deck(name=name, mainboard=mainboard, commanders=commanders, considering=considering)
 
 
 @dataclass
@@ -310,8 +345,9 @@ def canonicalize(deck: Deck, index: CardIndex) -> Deck:
     Infiltrator" -> "Dauthi Voidwalker"), adopting the printing the flavor
     name belongs to when the deck didn't choose one (so the board shows the
     art that was pasted, not the card's default printing). Commanders too.
-    Unknown names stay as typed — `validate` reports those."""
-    for dc in [*deck.mainboard, *deck.commanders]:
+    Unknown names stay as typed — `validate` reports those. The considering
+    board too: it is shown with the same art."""
+    for dc in [*deck.mainboard, *deck.commanders, *deck.considering]:
         card = index.get(dc.name)
         if not card or not card.get("flavor_name"):
             continue

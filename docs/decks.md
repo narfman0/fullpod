@@ -44,7 +44,10 @@ Endpoints: `GET /api/cards/search`, `GET /api/cards/by-name/{name}`,
 
 `decks.py` parses pasted lists (Arena, MTGO, plain `<count> <name>`, and
 the Moxfield `.txt` layout: mainboard, blank line, commander). Moxfield's
-`(SET) NUM` and `*F*` suffixes are kept as the chosen printing.
+`(SET) NUM` and `*F*` suffixes are kept as the chosen printing; trailing
+`#tag`s are the line's tags (below). A `Considering` or `Maybeboard`
+header, with or without a `#`, starts the considering board (below);
+`Sideboard` and any other `#` header (`# Proxies`) are still skipped.
 `validate()` checks 100 cards, commander colour identity, unresolved names,
 engine-unsupported cards (below) and returns the bracket estimate. A deck
 with no commander is flagged and refused (`commander_error`): every game
@@ -62,7 +65,36 @@ persist per account through `DeckStore`; export is XMage `.dck` in the
 importer falls back to name resolution when it lacks that printing).
 
 `POST /api/decks/parse` parses without saving — used by the bulk text
-editor so unknown names are flagged rather than dropped.
+editor so unknown names are flagged rather than dropped. It answers with
+the considering board too, and an unknown name on it is reported like any
+other.
+
+### Considering (2026-09-20)
+
+Moxfield's maybeboard, called **Considering** here: cards you are
+thinking about that are not in the deck. `Deck.considering` is a list of
+`DeckCard`s like the mainboard (a chosen printing, tags), stored and sent
+in the same shape (`POST /api/decks {considering}`; a record from before
+the board existed reads as empty), and it is **not part of the 100**:
+`card_count`, `validate` (a typo on it never fails the deck), the `.dck`
+export, the game's seat deck, the bracket estimate and the strengthen
+read all ignore it. `canonicalize` and the printing-art fill do cover it,
+so it shows with the same names and art as the deck. The text editor
+writes it as a `Considering` section after the commander, and the parser
+reads that (or Moxfield's `Maybeboard`) back. A Moxfield sync reads their
+maybeboard into it (`moxfield.deck_paste`), but the diff a sync reports
+is the deck's — a card moving on or off Considering is not a change.
+
+### Tags (2026-09-20)
+
+Moxfield-style tags on a line — "ramp", "wincon", "cut?" — are the
+player's own notes: free text, several per card, `DeckCard.tags`,
+absent from the record and the wire when empty (`clean_tags`: trimmed, a
+leading `#` dropped, no blanks, no repeats, order kept). The text editor
+writes them the way Moxfield does, as `#tag` suffixes after the printing
+(`1 Sol Ring (CMM) 123 #ramp #cut?`), and the parser reads them back, so
+a re-pasted list keeps its tags. Nothing else reads them: not the engine,
+the pilot, the gameplan or Strengthen.
 
 ## Moxfield sync
 
@@ -77,15 +109,19 @@ lobby's "Your decks" — not the hand-run detour it used to be
   link or the bare id, never a decklist), fetches it and saves the deck with
   its Moxfield name and the link. An existing deck links the same way
   through `POST /api/decks/{id}/moxfield {url}`; an empty `url` unlinks. The
-  link shows on the deck card and on the lobby row (`DeckSummary.source`).
+  link shows on the lobby row (`DeckSummary.source`); Link, Sync and Unlink
+  are in the editor, with the deck they are about (since 2026-09-20 — the
+  row keeps Sync for a linked deck so the whole shelf can be brought up to
+  date without opening each, and "Sync all").
   The link survives editing: a `POST /api/decks` that names an existing
   `deck_id` replaces the whole document, so the route carries the stored
   deck's `source` (and its token art) forward unless the save brings its own
   — otherwise saving from the builder, the click right after a link import,
   would unlink the deck.
 - **Syncing.** `POST /api/decks/{id}/moxfield/sync` fetches
-  `api2.moxfield.com/v3/decks/all/{public_id}`, renders their mainboard and
-  commanders as the paste layout `parse_decklist` already reads — keeping
+  `api2.moxfield.com/v3/decks/all/{public_id}`, renders their mainboard,
+  commanders and maybeboard (as `Considering`) as the paste layout
+  `parse_decklist` already reads — keeping
   each card's `(SET) NUM` so chosen printings survive — and saves it over
   the same `deck_id` through the same `canonicalize()` + `validate()` any
   import gets. The deck's token-art overrides are kept; everything else is
@@ -222,16 +258,39 @@ stored estimate stands.
 
 ## Deckbuilder UI
 
+One panel (since 2026-09-20; before that a search column beside the list,
+and two tabs on a phone). The Decks tab's row is Play, Edit and — for a
+linked deck — Sync; everything about one deck (Strengthen, the Moxfield
+link, Delete) is in the editor with it, because the shelf had grown busy.
+
+- **Search**: a small field at the top of the list. Typing pops a box of the
+  top few hits under it — art, name, cost, type line; ↑/↓ and ↵ or a click
+  adds the hit to the deck and clears the field for the next one, a ★ on a
+  legendary creature makes it the commander, Esc or a click elsewhere
+  closes the box. The exact-name-first rule for deck lines (`infoByDeckName`,
+  never search — "Sol Ring" vs "Ring Out") is unchanged.
 - **Card view** (default): the deck grouped by type as card images with a
-  count badge and a chosen-set badge; tap a card for a sheet with −/+, the
-  art picker, remove, make commander, and oracle text. **List** keeps the
-  compact lines. The choice is remembered per browser.
+  count badge, a chosen-set badge and the line's tags; tap a card for a
+  sheet with −/+, the art picker, tags, ⇄ Considering, remove, make
+  commander, and oracle text. **List** keeps the compact lines, tags as
+  chips. The choice is remembered per browser.
+- **Considering**: its own group under the deck in both views, muted; a
+  card's sheet moves it between the boards (art, count and tags intact).
+- **Tags**: a chip row on the card sheet — type one and ↵ or `,`; existing
+  tags in the deck are suggested; tags go with the name on every board.
+  With any tag in use, a row above the groups filters both views to one tag.
 - **Mana curve**: histogram of nonland cards by mana value (0–7+) with the
   average, at the top of the list; client-side from `cardInfo`.
 - **✎ Edit as text** (Moxfield-style bulk edit): the whole list as
-  `1 Name (SET) NUM` lines + blank line + commander. Apply parses via
-  `POST /api/decks/parse`, keeps the chosen art for lines that didn't
-  re-specify a printing, and flags unknown names.
+  `1 Name (SET) NUM #tag` lines + blank line + commander + a `Considering`
+  section. Apply parses via `POST /api/decks/parse`, keeps the chosen art
+  for lines that didn't re-specify a printing, and flags unknown names.
+- **Moxfield**: Link Moxfield (a prompt for the link; needs a saved deck),
+  and for a linked deck the link itself, ⟳ Sync (refused while there are
+  unsaved edits — a sync replaces the list; the diff shows beside it) and
+  Unlink. `docs/decks.md` "Moxfield sync".
+- **Delete deck**: at the end of the toolbar, behind a confirm; back to the
+  Decks tab afterwards.
 - **Printings**: an "art" badge per line opens a grid of thumbnails
   (`GET /api/cards/{oracle_id}/printings`, out of the index's `printings`
   table — no Scryfall call; until 2026-09-18 `printings.py` fetched them

@@ -117,12 +117,54 @@ def test_parse_arena_and_mtgo_formats():
     assert counts == {"Lightning Bolt": 4, "Sol Ring": 1, "Island": 2}
 
 
-def test_parse_ignores_proxy_and_considering_sections():
-    text = "1 Sol Ring\n\n1 Derevi, Empyrial Tactician\n\n# Considering\n1 Lightning Bolt\n# Proxies\n1 Island"
+def test_parse_reads_considering_and_ignores_proxies():
+    """`# Considering` (Moxfield's maybeboard) is the considering board, outside
+    the 100; `# Proxies` and `Sideboard` are still nothing."""
+    text = (
+        "1 Sol Ring\n\n1 Derevi, Empyrial Tactician\n\n# Considering\n1 Lightning Bolt\n"
+        "# Proxies\n1 Island\n\nSideboard\n1 Wonder\n\nMaybeboard\n2 Arcane Signet (CMM) 385"
+    )
     deck = parse_decklist(text)
-    names = {c.name for c in deck.mainboard}
-    assert names == {"Sol Ring"}
+    assert {c.name for c in deck.mainboard} == {"Sol Ring"}
     assert deck.commander_names == ["Derevi, Empyrial Tactician"]
+    assert [(c.name, c.count, c.set_code) for c in deck.considering] == [
+        ("Lightning Bolt", 1, None),
+        ("Arcane Signet", 2, "CMM"),
+    ]
+    assert deck.card_count() == 2  # considering is not part of the deck
+
+
+def test_parse_tags_and_the_record_round_trip():
+    """Trailing `#tag`s are the line's tags, after a printing and a foil mark
+    too; a commander keeps its tags; the record carries tags and the
+    considering board and reads back the same, with no `tags` key on a line
+    that has none."""
+    text = (
+        "1 Sol Ring (CMM) 391 *F* #ramp #cut?\n1 Island #land #Land #ramp\n1 Wonder\n\n"
+        "1 Derevi, Empyrial Tactician #cmd\n\nConsidering\n1 Lightning Bolt #burn"
+    )
+    deck = parse_decklist(text, name="T")
+    by_name = {c.name: c for c in deck.mainboard}
+    assert (by_name["Sol Ring"].set_code, by_name["Sol Ring"].collector_number) == ("CMM", "391")
+    assert by_name["Sol Ring"].tags == ["ramp", "cut?"]
+    assert by_name["Island"].tags == ["land", "Land", "ramp"]  # as typed, repeats dropped
+    assert by_name["Wonder"].tags == []
+    assert deck.commanders[0].tags == ["cmd"]
+    assert deck.considering[0].tags == ["burn"]
+    data = deck.to_dict()
+    assert data["mainboard"][0]["tags"] == ["ramp", "cut?"] and "tags" not in data["mainboard"][2]
+    assert data["considering"] == [{"name": "Lightning Bolt", "count": 1, "tags": ["burn"]}]
+    again = Deck.from_dict(data)
+    assert again.to_dict() == data
+    # A stored deck from before the board and the tags existed reads as empty ones.
+    old = Deck.from_dict({"name": "old", "mainboard": [{"name": "Sol Ring", "count": 1}], "commanders": ["Wonder"]})
+    assert old.considering == [] and old.mainboard[0].tags == [] and old.commanders[0].tags == []
+    # Tags from a body are cleaned the same way the text is.
+    assert DeckCard.from_dict({"name": "Sol Ring", "count": 1, "tags": [" #ramp ", "", "ramp", 7]}).tags == [
+        "ramp",
+        "7",
+    ]
+    assert DeckCard.from_dict({"name": "Sol Ring", "count": 1, "tags": "ramp"}).tags == []
 
 
 def test_parse_sb_marked_commander_and_bracket_set():
@@ -159,6 +201,14 @@ def test_validate_ok_for_mono_identity(index):
     result = validate(deck, index)
     assert result["ok"]
     assert result["off_identity"] == []
+
+
+def test_considering_is_outside_the_deck(index):
+    """Validation, the count and the .dck never see the considering board."""
+    deck = parse_decklist("1 Sol Ring\n\n1 Derevi, Empyrial Tactician\n\nConsidering\n1 Lightning Bolt\n1 Nope")
+    v = validate(deck, index)
+    assert v["card_count"] == 2 and "Nope" not in v["unresolved"] and "Lightning Bolt" not in v["off_identity"]
+    assert "Lightning Bolt" not in to_dck(deck, index) and "Nope" not in to_dck(deck, index)
 
 
 def test_to_dck_format(index):

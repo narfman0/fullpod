@@ -42,7 +42,7 @@ def _fill_printing_images(deck: Deck, cards: CardIndex) -> None:
     index's printings, in one query. A printing the index doesn't carry (a
     non-English or digital-only one pasted from Moxfield) keeps the card's
     default art."""
-    lines = [*deck.mainboard, *deck.commanders]
+    lines = [*deck.mainboard, *deck.commanders, *deck.considering]
     missing = [(c.set_code, c.collector_number) for c in lines if c.set_code and c.collector_number and not c.image]
     if not missing:
         return
@@ -98,16 +98,19 @@ async def get_deck(deck_id: str, ident: Ident, svc: Svc) -> S.Deck:
 
 @router.post("/decks/parse")
 async def parse_deck_text(body: DeckParse, ident: Ident, svc: Svc) -> S.ParsedDeck:
-    """Bulk edit: parse a pasted list into {mainboard, commanders} without saving.
-    Chosen printings survive a round trip ("1 Sol Ring (CMM) 391"), and new
-    ones get their art resolved. Unknown names are reported, not dropped."""
+    """Bulk edit: parse a pasted list into {mainboard, commanders, considering}
+    without saving. Chosen printings ("1 Sol Ring (CMM) 391") and tags
+    ("#ramp") survive a round trip, and new printings get their art resolved.
+    Unknown names are reported, not dropped."""
     deck = parse_decklist(body.text, name="edit")
     await asyncio.to_thread(canonicalize, deck, svc.cards)
     await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
-    unknown = [dc.name for dc in [*deck.mainboard, *deck.commanders] if svc.cards.get(dc.name) is None]
+    lines = [*deck.mainboard, *deck.commanders, *deck.considering]
+    unknown = [dc.name for dc in lines if svc.cards.get(dc.name) is None]
     return {
         "mainboard": [c.to_dict() for c in deck.mainboard],
         "commanders": [c.to_dict() for c in deck.commanders],
+        "considering": [c.to_dict() for c in deck.considering],
         "unknown": unknown,
     }
 
@@ -153,6 +156,7 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
             name=body.name or "Untitled",
             commanders=[DeckCard.from_dict(c if isinstance(c, str) else c.model_dump()) for c in body.commanders],
             mainboard=[DeckCard.from_dict(c.model_dump()) for c in body.mainboard],
+            considering=[DeckCard.from_dict(c.model_dump()) for c in body.considering],
             deck_id=body.deck_id or Deck(name="x").deck_id,
         )
     if before is not None:

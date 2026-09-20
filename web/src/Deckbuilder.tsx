@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, parseDeckText, saveDeck, searchCards } from "./api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { deleteDeck, getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, linkMoxfield, parseDeckText, saveDeck, searchCards, syncMoxfield } from "./api";
 import { CardImage } from "./CardImage";
 import { ManaText } from "./ManaText";
 import { StrengthenSheet } from "./Strengthen";
 import type { SeatChoice } from "./NewGame";
-import type { BracketEstimate, Card, Deck, DeckCard, Printing } from "./types";
+import type { BracketEstimate, Card, Deck, DeckCard, DeckOrigin, Printing } from "./types";
 
 /** What the builder has open. `deck` is one of your decks — the editor, a null
  *  id being a brand-new one; a precon or a generated deck opens read-only: you
@@ -15,6 +15,14 @@ export type DeckSource =
   | { kind: "precon"; precon_id: string }
   | { kind: "ai_deck"; deck_id: string };
 
+/** The deck's lines live on one of two boards: the deck itself (the 100) or
+ *  Considering — cards being thought about, outside it (`docs/decks.md`). */
+type Board = "deck" | "considering";
+
+const MOXFIELD_DECK_URL = "https://moxfield.com/decks/";
+/** How many search hits the popup shows: a handful, not a panel. */
+const HITS = 8;
+
 /** A chosen printing carried over from a previous line of the same name (a bulk
  *  edit that didn't re-specify one, a legendary promoted to commander). */
 function withArtFrom(d: DeckCard, prev: DeckCard | undefined): DeckCard {
@@ -22,11 +30,18 @@ function withArtFrom(d: DeckCard, prev: DeckCard | undefined): DeckCard {
   return { ...d, set_code: prev.set_code, collector_number: prev.collector_number, image: prev.image, image_small: prev.image_small };
 }
 
-/** The list itself — counts and names, printings and deck name aside. Two lists
- * with the same signature are the same deck to the server, which keys the
- * strengthen report by exactly this (docs/deck-strengthen.md). */
-function listSignature(mainboard: DeckCard[], commanders: DeckCard[]): string {
-  return [...mainboard, ...commanders].map((c) => `${c.count} ${c.name}`).sort().join("|");
+/** Everything a save would change — counts, names, tags, on every board —
+ *  so "unsaved" means exactly that. (Strengthen keys its report by the stored
+ *  list on the server; this is only the editor's own dirty check.) */
+function listSignature(mainboard: DeckCard[], commanders: DeckCard[], considering: DeckCard[]): string {
+  const line = (c: DeckCard) => `${c.count} ${c.name}${(c.tags ?? []).map((t) => ` #${t}`).join("")}`;
+  return [mainboard, commanders, considering].map((b) => b.map(line).sort().join("|")).join("//");
+}
+
+/** A tag as typed, ready to store: trimmed, no leading `#`, no spaces (the
+ *  text editor writes tags as `#word`, so a tag can't hold one). */
+function cleanTag(raw: string): string {
+  return raw.trim().replace(/^#+/, "").replace(/\s+/g, "-");
 }
 
 const PIP: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
@@ -63,37 +78,50 @@ function groupByType(cards: Map<string, Card>, main: DeckCard[]) {
   return order.filter((o) => groups[o]).map((o) => [o, groups[o]] as const);
 }
 
+/** The line's tags as small chips (list view, the sheet). */
+function TagChips({ tags }: { tags?: string[] }) {
+  if (!tags?.length) return null;
+  return <>{tags.map((t) => <span key={t} className="tag-chip">{t}</span>)}</>;
+}
+
 export function Deckbuilder({
   source,
   onClose,
   onPlay,
   onClone,
-  openStrengthen = false,
 }: {
   source: DeckSource;
   onClose: () => void;
-  /** Opened from Strengthen in the Decks tab: the sheet is up on arrival. */
-  openStrengthen?: boolean;
   /** Play this deck: the wizard opens with it in your seat. */
   onPlay: (seat: SeatChoice) => void;
   /** A precon or generated deck cloned into your decks: reopen as the copy, editable. */
   onClone: (deckId: string) => void;
 }) {
-  // A deck that isn't yours is a view, not an editor: no search panel, no bulk
+  // A deck that isn't yours is a view, not an editor: no search, no bulk
   // edit, no control that changes the list, no Save.
   const readOnly = source.kind !== "deck";
   const [name, setName] = useState("New deck");
   const [main, setMain] = useState<DeckCard[]>([]);
   // Commanders are deck lines too (count 1), so a commander carries a chosen printing.
   const [commanders, setCommanders] = useState<DeckCard[]>([]);
+  // Considering (Moxfield's maybeboard): thought about, not in the deck.
+  const [considering, setConsidering] = useState<DeckCard[]>([]);
   const [cardInfo, setCardInfo] = useState<Map<string, Card>>(new Map());
+  // Search: a small field at the top of the list; the hits pop up under it.
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Card[]>([]);
+  const [findOpen, setFindOpen] = useState(false);
+  const [hit, setHit] = useState(0);
+  const findRef = useRef<HTMLDivElement>(null);
   const [savedId, setSavedId] = useState<string | null>(source.kind === "deck" ? source.deck_id : null);
   // The list as it was last loaded or saved. Strengthen reads the *stored*
   // deck, so its report is about this, not about unsaved edits.
   const [savedList, setSavedList] = useState<string | null>(null);
   const [bracket, setBracket] = useState<BracketEstimate | null>(null);
+  // Where the list is maintained when it isn't here (docs/decks.md "Moxfield
+  // sync"), and the last word from a link or a sync.
+  const [origin, setOrigin] = useState<DeckOrigin>({});
+  const [syncNote, setSyncNote] = useState<string | null>(null);
   // What the deck is for, in its own words: a precon's strategy line, a
   // generated deck's archetype. Shown under the name in the view.
   const [note, setNote] = useState("");
@@ -103,8 +131,6 @@ export function Deckbuilder({
   // A load or a clone that came back an error (a deck deleted in another
   // tab, the server down): the view says so instead of loading forever.
   const [loadError, setLoadError] = useState("");
-  // Narrow screens show one panel at a time (CSS ignores this on desktop).
-  const [tab, setTab] = useState<"search" | "deck">("search");
   // Deck panel: card images (default) or the compact list; remembered per browser.
   const [view, setView] = useState<"cards" | "list">(() => {
     try {
@@ -121,36 +147,56 @@ export function Deckbuilder({
       /* ignore */
     }
   };
+  // One tag to show only the lines that carry it (docs/decks.md "Tags").
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   // Bulk edit (Moxfield-style): the whole list as text, applied to the editor state.
   const [bulk, setBulk] = useState<null | { text: string; busy: boolean; unknown: string[] }>(null);
-  // Tapped card tile: a sheet with count / art / remove / commander controls.
-  const [focusCard, setFocusCard] = useState<string | null>(null);
+  // Tapped card tile: a sheet with count / art / board / tags / commander controls.
+  const [focus, setFocus] = useState<{ name: string; board: Board } | null>(null);
+  const [tagDraft, setTagDraft] = useState("");
   // "Make this deck stronger" (docs/deck-strengthen.md): the sheet, and the
   // swaps applied from it so far (by the card that went out).
-  const [strengthening, setStrengthening] = useState(openStrengthen);
+  const [strengthening, setStrengthening] = useState(false);
   const [swapped, setSwapped] = useState<Set<string>>(new Set());
   const debounced = useDebounced(query, 250);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  // Cards the game engine can't load yet (validation); badged on tiles/lines.
+  const [unsupported, setUnsupported] = useState<Set<string>>(new Set());
+  // Names no card matches at all (a typo): the game won't start with them.
+  const [unknownNames, setUnknownNames] = useState<Set<string>>(new Set());
+
+  const learnAll = async (names: string[]) => {
+    const found = await infoByDeckName(names.filter((n) => !cardInfo.has(n)));
+    setCardInfo((m) => {
+      const next = new Map(m);
+      for (const [n, c] of found) next.set(n, c);
+      return next;
+    });
+  };
+  const show = async (d: { name: string; mainboard: DeckCard[]; commanders: DeckCard[]; considering?: DeckCard[] }) => {
+    setName(d.name);
+    setMain(d.mainboard);
+    setCommanders(d.commanders);
+    setConsidering(d.considering ?? []);
+    const names = [...d.mainboard, ...d.commanders, ...(d.considering ?? [])].map((c) => c.name);
+    setCardInfo(new Map(await infoByDeckName(names)));
+  };
+  /** One of your decks as the server holds it: the list, its validation, its link. */
+  const fromDeck = (d: Deck) => {
+    setSavedId(d.deck_id);
+    setSavedList(listSignature(d.mainboard, d.commanders, d.considering ?? []));
+    setBracket(d.validation?.bracket ?? null);
+    setWarnings(d.validation?.warnings ?? []);
+    setUnsupported(new Set(d.validation?.unsupported ?? []));
+    setUnknownNames(new Set(d.validation?.unresolved ?? []));
+    setOrigin(d.source ?? {});
+    return show(d);
+  };
 
   // Load what's open: your deck to edit, a precon or a generated deck to look at.
   useEffect(() => {
     setLoadError("");
     const failed = (e: unknown) => setLoadError(String(e));
-    const show = async (d: { name: string; mainboard: DeckCard[]; commanders: DeckCard[] }) => {
-      setName(d.name);
-      setMain(d.mainboard);
-      setCommanders(d.commanders);
-      const names = [...d.mainboard, ...d.commanders].map((c) => c.name);
-      setCardInfo(new Map(await infoByDeckName(names)));
-    };
-    const fromDeck = (d: Deck) => {
-      setSavedId(d.deck_id);
-      setSavedList(listSignature(d.mainboard, d.commanders));
-      setBracket(d.validation?.bracket ?? null);
-      setWarnings(d.validation?.warnings ?? []);
-      setUnsupported(new Set(d.validation?.unsupported ?? []));
-      setUnknownNames(new Set(d.validation?.unresolved ?? []));
-      return show(d);
-    };
     if (source.kind === "deck") {
       if (source.deck_id) void getDeck(source.deck_id).then(fromDeck).catch(failed);
     } else if (source.kind === "precon") {
@@ -181,11 +227,24 @@ export function Deckbuilder({
 
   useEffect(() => {
     let live = true;
-    searchCards(debounced).then((r) => live && setResults(r));
+    searchCards(debounced).then((r) => {
+      if (!live) return;
+      setResults(r.slice(0, HITS));
+      setHit(0);
+    });
     return () => {
       live = false;
     };
   }, [debounced]);
+  // A click anywhere else closes the popup; the field keeps what was typed.
+  useEffect(() => {
+    if (!findOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (findRef.current && !findRef.current.contains(e.target as Node)) setFindOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [findOpen]);
 
   const learn = (c: Card) => setCardInfo((m) => (m.has(c.name) ? m : new Map(m).set(c.name, c)));
 
@@ -197,6 +256,30 @@ export function Deckbuilder({
       return [...prev, { name: c.name, count: 1 }];
     });
   };
+  /** A search hit chosen: into the deck, and the field is ready for the next one. */
+  const pick = (c: Card) => {
+    addCard(c);
+    setQuery("");
+    setResults([]);
+    setFindOpen(false);
+  };
+  const onFindKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      setFindOpen(false);
+      return;
+    }
+    if (!findOpen || results.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHit((h) => Math.min(h + 1, results.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHit((h) => Math.max(h - 1, 0));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      pick(results[hit]);
+    }
+  };
   const openPrintings = async (nm: string) => {
     const info = cardInfo.get(nm);
     if (!info) return;
@@ -207,22 +290,45 @@ export function Deckbuilder({
       setPicking(null);
     }
   };
-  // Applies to whichever list holds the name — a commander picks art like any line.
-  const choosePrinting = (nm: string, p: Printing | null) => {
-    const apply = (prev: DeckCard[]) =>
+  /** The same name on every board: a commander picks art like any line, and a
+   *  card on Considering keeps the art it had in the deck. */
+  const onEveryBoard = (apply: (prev: DeckCard[]) => DeckCard[]) => {
+    setMain(apply);
+    setCommanders(apply);
+    setConsidering(apply);
+  };
+  const choosePrinting = (nm: string, p: Printing | null) =>
+    onEveryBoard((prev) =>
       prev.map((d) =>
         d.name === nm
           ? p
             ? { ...d, set_code: p.set, collector_number: p.collector_number, image: p.image, image_small: p.image_small }
-            : { name: d.name, count: d.count }
+            : { name: d.name, count: d.count, tags: d.tags }
           : d,
-      );
-    setMain(apply);
-    setCommanders(apply);
-  };
+      ),
+    );
 
-  const changeCount = (nm: string, delta: number) =>
-    setMain((prev) => prev.flatMap((d) => (d.name === nm ? (d.count + delta <= 0 ? [] : [{ ...d, count: d.count + delta }]) : [d])));
+  const boardSetter = (board: Board) => (board === "deck" ? setMain : setConsidering);
+  const changeCount = (board: Board, nm: string, delta: number) =>
+    boardSetter(board)((prev) => prev.flatMap((d) => (d.name === nm ? (d.count + delta <= 0 ? [] : [{ ...d, count: d.count + delta }]) : [d])));
+  const removeLine = (board: Board, nm: string) => boardSetter(board)((p) => p.filter((d) => d.name !== nm));
+  /** Deck ↔ Considering, art, count and tags intact; a name already on the
+   *  other board gains the copies. */
+  const moveLine = (from: Board, nm: string) => {
+    const line = (from === "deck" ? main : considering).find((d) => d.name === nm);
+    if (!line) return;
+    removeLine(from, nm);
+    boardSetter(from === "deck" ? "considering" : "deck")((p) =>
+      p.some((d) => d.name === nm) ? p.map((d) => (d.name === nm ? { ...d, count: d.count + line.count } : d)) : [...p, line],
+    );
+  };
+  /** Tags go with the name, whichever boards it is on. */
+  const setTags = (nm: string, tags: string[]) => onEveryBoard((prev) => prev.map((d) => (d.name === nm ? { ...d, tags } : d)));
+  const addTag = (nm: string, raw: string, current: string[]) => {
+    const tag = cleanTag(raw);
+    if (tag && !current.includes(tag)) setTags(nm, [...current, tag]);
+    setTagDraft("");
+  };
   /** One swap from the strengthen report: `out` loses a copy, `in` gains one.
    *  It edits what is open, like any other edit — nothing is saved until you
    *  press Save, and the estimate re-reads the list when you do. */
@@ -234,14 +340,7 @@ export function Deckbuilder({
         : [...without, { name: into, count: 1 }];
     });
     setSwapped((s) => new Set(s).add(out));
-    if (!cardInfo.has(into)) {
-      const found = await infoByDeckName([into]);
-      setCardInfo((m) => {
-        const next = new Map(m);
-        for (const [n, c] of found) next.set(n, c);
-        return next;
-      });
-    }
+    if (!cardInfo.has(into)) await learnAll([into]);
   };
   const setCommander = (c: Card) => {
     learn(c);
@@ -251,27 +350,33 @@ export function Deckbuilder({
   };
   const unsetCommander = (nm: string) => setCommanders((p) => p.filter((c) => c.name !== nm));
 
-  const lineText = (d: DeckCard) => `${d.count} ${d.name}${d.set_code && d.collector_number ? ` (${d.set_code}) ${d.collector_number}` : ""}`;
+  // The text form of a line, Moxfield-style: printing, then tags.
+  const lineText = (d: DeckCard) =>
+    `${d.count} ${d.name}${d.set_code && d.collector_number ? ` (${d.set_code}) ${d.collector_number}` : ""}${(d.tags ?? []).map((t) => ` #${t}`).join("")}`;
   const openBulk = () =>
-    setBulk({ text: [...main.map(lineText), ...(commanders.length ? ["", ...commanders.map(lineText)] : [])].join("\n"), busy: false, unknown: [] });
+    setBulk({
+      text: [
+        ...main.map(lineText),
+        ...(commanders.length ? ["", ...commanders.map(lineText)] : []),
+        ...(considering.length ? ["", "Considering", ...considering.map(lineText)] : []),
+      ].join("\n"),
+      busy: false,
+      unknown: [],
+    });
   const applyBulk = async () => {
     if (!bulk) return;
     setBulk({ ...bulk, busy: true });
     try {
       const parsed = await parseDeckText(bulk.text);
       // Keep chosen art for lines the text didn't re-specify.
-      const prevByName = new Map([...main, ...commanders].map((d) => [d.name, d]));
+      const prevByName = new Map([...main, ...commanders, ...considering].map((d) => [d.name, d]));
       const merged = parsed.mainboard.map((d) => withArtFrom(d, prevByName.get(d.name)));
       const cmds = parsed.commanders.map((d) => withArtFrom(d, prevByName.get(d.name)));
+      const cons = (parsed.considering ?? []).map((d) => withArtFrom(d, prevByName.get(d.name)));
       setMain(merged);
       setCommanders(cmds);
-      const names = [...merged, ...cmds].map((c) => c.name).filter((n) => !cardInfo.has(n));
-      const found = await infoByDeckName(names);
-      setCardInfo((m) => {
-        const next = new Map(m);
-        for (const [n, c] of found) next.set(n, c);
-        return next;
-      });
+      setConsidering(cons);
+      await learnAll([...merged, ...cmds, ...cons].map((c) => c.name));
       if (parsed.unknown.length) setBulk({ ...bulk, busy: false, unknown: parsed.unknown });
       else setBulk(null);
     } catch (e) {
@@ -299,25 +404,61 @@ export function Deckbuilder({
     for (const dc of main) for (const col of cardInfo.get(dc.name)?.color_identity ?? []) counts[col] = (counts[col] ?? 0) + dc.count;
     return counts;
   }, [main, cardInfo]);
+  // Every tag in use, for the filter row and the sheet's suggestions.
+  const allTags = useMemo(() => {
+    const s = new Set<string>();
+    for (const c of [...main, ...commanders, ...considering]) for (const t of c.tags ?? []) s.add(t);
+    return [...s].sort((a, b) => a.localeCompare(b));
+  }, [main, commanders, considering]);
+  const tagged = (lines: DeckCard[]) => (tagFilter ? lines.filter((d) => d.tags?.includes(tagFilter)) : lines);
 
   // Edited since the last save: the stored list is no longer the open one.
-  const unsaved = savedList !== null && savedList !== listSignature(main, commanders);
-  const [warnings, setWarnings] = useState<string[]>([]);
-  // Cards the game engine can't load yet (validation); badged on tiles/lines.
-  const [unsupported, setUnsupported] = useState<Set<string>>(new Set());
-  // Names no card matches at all (a typo): the game won't start with them.
-  const [unknownNames, setUnknownNames] = useState<Set<string>>(new Set());
+  const unsaved = savedList !== null && savedList !== listSignature(main, commanders, considering);
   const persist = async (): Promise<string> => {
     setBusy(true);
     try {
-      const saved = await saveDeck({ deck_id: savedId ?? undefined, name, mainboard: main, commanders });
+      const saved = await saveDeck({ deck_id: savedId ?? undefined, name, mainboard: main, commanders, considering });
       setSavedId(saved.deck_id);
-      setSavedList(listSignature(main, commanders));
+      setSavedList(listSignature(main, commanders, considering));
       setBracket(saved.validation?.bracket ?? null);
       setWarnings(saved.validation?.warnings ?? []);
       setUnsupported(new Set(saved.validation?.unsupported ?? []));
       setUnknownNames(new Set(saved.validation?.unresolved ?? []));
+      setOrigin(saved.source ?? {});
       return saved.deck_id;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Moxfield (docs/decks.md "Moxfield sync"): link, sync and unlink live here,
+  // with the deck they are about. A sync replaces the list, so it waits for
+  // unsaved edits to be saved or discarded first.
+  const linkMox = async () => {
+    if (!savedId) return;
+    const url = window.prompt("Moxfield deck link (empty to unlink):", origin.moxfield ? MOXFIELD_DECK_URL + origin.moxfield : "");
+    if (url === null) return;
+    setBusy(true);
+    try {
+      const d = await linkMoxfield(savedId, url.trim());
+      setOrigin(d.source ?? {});
+      setSyncNote(d.source?.moxfield ? "Linked — Sync re-reads the list from Moxfield." : "Unlinked.");
+    } catch (e) {
+      setSyncNote(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const syncMox = async () => {
+    if (!savedId) return;
+    setBusy(true);
+    try {
+      const synced = await syncMoxfield(savedId);
+      await fromDeck(synced);
+      const changes = [...synced.diff.added.map((c) => `+${c.count} ${c.name}`), ...synced.diff.removed.map((c) => `−${c.count} ${c.name}`)];
+      setSyncNote(changes.length ? changes.join(", ") : "Already up to date.");
+    } catch (e) {
+      setSyncNote(String(e));
     } finally {
       setBusy(false);
     }
@@ -347,8 +488,48 @@ export function Deckbuilder({
     else if (source.kind === "ai_deck") onPlay({ kind: "ai_deck", deck_id: source.deck_id, name });
   };
 
+  /** One board's lines as tiles or as lines; `board` says which sheet a tap opens. */
+  const renderLines = (cards: DeckCard[], board: Board) =>
+    view === "cards" ? (
+      <div className="card-grid">
+        {cards.map((dc) => (
+          <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocus({ name: dc.name, board })} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board })}>
+            <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
+            {dc.count > 1 && <span className="tile-badge">×{dc.count}</span>}
+            {board === "deck" && unsupported.has(dc.name) && <span className="tile-badge tile-bad" title="Not in the game engine yet — the deck won't load with it">⚠ no engine</span>}
+            {board === "deck" && unknownNames.has(dc.name) && <span className="tile-badge tile-bad" title="No card by this name — check the spelling; the game won't start with it">⚠ unknown card</span>}
+            {dc.tags && dc.tags.length > 0 && <span className="tile-tags" title={dc.tags.join(", ")}>{dc.tags.join(" · ")}</span>}
+            {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
+          </div>
+        ))}
+      </div>
+    ) : (
+      cards.map((dc) => (
+        <div key={dc.name} className="deck-line">
+          {!readOnly && <button className="step" onClick={() => changeCount(board, dc.name, -1)}>−</button>}
+          <span className="line-count">{dc.count}</span>
+          {!readOnly && <button className="step" onClick={() => changeCount(board, dc.name, +1)}>+</button>}
+          <span className="line-name" title={cardInfo.get(dc.name)?.type_line}>
+            {dc.name}
+            {board === "deck" && unsupported.has(dc.name) && <span className="line-bad" title="Not in the game engine yet"> ⚠</span>}
+            {board === "deck" && unknownNames.has(dc.name) && <span className="line-bad" title="No card by this name — check the spelling"> ⚠</span>}
+            <TagChips tags={dc.tags} />
+          </span>
+          {!readOnly && (
+            <button
+              className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
+              title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
+              onClick={() => openPrintings(dc.name)}
+            >
+              {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
+            </button>
+          )}
+        </div>
+      ))
+    );
+
   return (
-    <div className={`deckbuilder tab-${readOnly ? "deck" : tab}${readOnly ? " db-view" : ""}`}>
+    <div className={`deckbuilder${readOnly ? " db-view" : ""}`}>
       <header className="db-header">
         <button className="link db-back" onClick={onClose}>← Decks</button>
         {readOnly ? <span className="deck-name">{name}</span> : <input className="deck-name" value={name} onChange={(e) => setName(e.target.value)} />}
@@ -381,62 +562,115 @@ export function Deckbuilder({
           </>
         ) : (
           <>
-            <button
-              className="db-strengthen"
-              disabled={busy || !savedId || unsaved}
-              title={
-                !savedId
-                  ? "Save the deck first"
-                  : unsaved
-                    ? "Save your changes first — the read is of the deck as it is stored"
-                    : "An AI read of this list: a few swaps you apply yourself"
-              }
-              onClick={() => setStrengthening(true)}
-            >
-              ✦ Strengthen
-            </button>
             <button className="db-save" disabled={busy} onClick={persist}>{busy ? "Saving…" : "Save"}</button>
             <button className="primary db-play" disabled={busy || total === 0} onClick={async () => onPlay({ kind: "deck", deck_id: await persist(), name })}>
               Save &amp; Play
             </button>
-            <div className="db-tabs">
-              <button className={tab === "search" ? "on" : ""} onClick={() => setTab("search")}>Search</button>
-              <button className={tab === "deck" ? "on" : ""} onClick={() => setTab("deck")}>Deck ({total})</button>
-            </div>
           </>
         )}
       </header>
 
       <div className="db-body">
-        {!readOnly && (
-        <section className="db-search">
-          <input autoFocus={window.matchMedia("(min-width: 761px)").matches} placeholder="Search cards…" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <div className="search-results">
-            {results.map((c) => (
-              <div key={c.oracle_id} className="result">
-                <CardImage src={c.image_small} name={c.name} size="small" />
-                <div className="result-actions">
-                  <div className="result-name">{c.name} <span className="muted"><ManaText text={c.mana_cost} /></span></div>
-                  <div className="result-buttons">
-                    <button onClick={() => addCard(c)}>+ Add</button>
-                    {c.type_line.includes("Legendary") && c.type_line.includes("Creature") && (
-                      <button onClick={() => setCommander(c)}>★ Commander</button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-        )}
-
         <section className="db-list">
+          {!readOnly && (
+            <div className="db-find" ref={findRef}>
+              <input
+                autoFocus={window.matchMedia("(min-width: 761px)").matches}
+                placeholder="Search cards… (↵ adds the first hit)"
+                value={query}
+                onChange={(e) => { setQuery(e.target.value); setFindOpen(true); }}
+                onFocus={() => setFindOpen(true)}
+                onKeyDown={onFindKey}
+                aria-label="Search cards"
+              />
+              {findOpen && query.trim() !== "" && (
+                <div className="db-find-pop" role="listbox">
+                  {results.map((c, i) => (
+                    <div
+                      key={c.oracle_id}
+                      role="option"
+                      aria-selected={i === hit}
+                      className={`find-hit ${i === hit ? "on" : ""}`}
+                      onMouseEnter={() => setHit(i)}
+                      onClick={() => pick(c)}
+                    >
+                      <CardImage src={c.image_small} name={c.name} size="small" />
+                      <span className="find-name">
+                        {c.name} <span className="muted"><ManaText text={c.mana_cost} /></span>
+                        <div className="find-type">{c.type_line}</div>
+                      </span>
+                      {c.type_line.includes("Legendary") && c.type_line.includes("Creature") && (
+                        <button className="find-cmd" title="Make this the commander" onClick={(e) => { e.stopPropagation(); setCommander(c); setQuery(""); setFindOpen(false); }}>★</button>
+                      )}
+                    </div>
+                  ))}
+                  {results.length === 0 && debounced.trim() !== "" && <div className="find-none">No card matches.</div>}
+                </div>
+              )}
+            </div>
+          )}
           <div className="db-toolbar">
             <div className="db-view">
               <button className={view === "cards" ? "on" : ""} onClick={() => switchView("cards")}>Cards</button>
               <button className={view === "list" ? "on" : ""} onClick={() => switchView("list")}>List</button>
             </div>
-            {!readOnly && <button className="link" onClick={openBulk} title="Edit the whole list as text, Moxfield-style">✎ Edit as text</button>}
+            {!readOnly && (
+              <div className="db-tools">
+                <button className="link" onClick={openBulk} title="Edit the whole list as text, Moxfield-style">✎ Edit as text</button>
+                <button
+                  className="link db-strengthen"
+                  disabled={busy || !savedId || unsaved}
+                  title={
+                    !savedId
+                      ? "Save the deck first"
+                      : unsaved
+                        ? "Save your changes first — the read is of the deck as it is stored"
+                        : "An AI read of this list: a few swaps you apply yourself"
+                  }
+                  onClick={() => setStrengthening(true)}
+                >
+                  ✦ Strengthen
+                </button>
+                {origin.moxfield ? (
+                  <>
+                    <a href={MOXFIELD_DECK_URL + origin.moxfield} target="_blank" rel="noreferrer">Moxfield ↗</a>
+                    <button
+                      className="link"
+                      disabled={busy || unsaved}
+                      title={unsaved ? "Save or discard your changes first — a sync replaces the list" : "Re-read this list from Moxfield"}
+                      onClick={syncMox}
+                    >
+                      ⟳ Sync
+                    </button>
+                    <button className="link" disabled={busy} title="Stop syncing from Moxfield (the list stays)" onClick={linkMox}>Unlink</button>
+                  </>
+                ) : (
+                  <button className="link" disabled={busy || !savedId} title={savedId ? "Keep this deck in step with a Moxfield deck" : "Save the deck first"} onClick={linkMox}>
+                    Link Moxfield
+                  </button>
+                )}
+                {syncNote && <span className="db-sync-note" title={syncNote}>{syncNote}</span>}
+                {savedId && (
+                  <button
+                    className="link x db-delete"
+                    disabled={busy}
+                    title="Delete this deck"
+                    onClick={async () => {
+                      if (!window.confirm(`Delete "${name}"? This can't be undone.`)) return;
+                      setBusy(true);
+                      try {
+                        await deleteDeck(savedId);
+                        onClose();
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Delete deck
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           {curve.known > 0 && (
             <div className="curve" title="Nonland cards by mana value">
@@ -454,15 +688,25 @@ export function Deckbuilder({
               </div>
             </div>
           )}
+          {allTags.length > 0 && (
+            <div className="tag-filter">
+              <span>Tags:</span>
+              {allTags.map((t) => (
+                <button key={t} className={`tag-chip ${tagFilter === t ? "on" : ""}`} onClick={() => setTagFilter(tagFilter === t ? null : t)}>{t}</button>
+              ))}
+              {tagFilter && <button className="link" onClick={() => setTagFilter(null)}>show all</button>}
+            </div>
+          )}
           {commanders.length > 0 && (
             <div className="type-group">
               <h3>Commander</h3>
               {view === "cards" ? (
                 <div className="card-grid">
                   {commanders.map((dc) => (
-                    <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocusCard(dc.name)} onKeyDown={(e) => e.key === "Enter" && setFocusCard(dc.name)}>
+                    <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocus({ name: dc.name, board: "deck" })} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board: "deck" })}>
                       <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
                       <span className="tile-badge tile-cmd">★</span>
+                      {dc.tags && dc.tags.length > 0 && <span className="tile-tags" title={dc.tags.join(", ")}>{dc.tags.join(" · ")}</span>}
                       {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
                     </div>
                   ))}
@@ -471,7 +715,7 @@ export function Deckbuilder({
                 commanders.map((dc) => (
                   <div key={dc.name} className="deck-line">
                     <span className="cmd-star">★</span>
-                    <span className="line-name">{dc.name}</span>
+                    <span className="line-name">{dc.name}<TagChips tags={dc.tags} /></span>
                     {!readOnly && (
                       <>
                         <button
@@ -489,88 +733,98 @@ export function Deckbuilder({
               )}
             </div>
           )}
-          {groupByType(cardInfo, main).map(([type, cards]) => (
+          {groupByType(cardInfo, tagged(main)).map(([type, cards]) => (
             <div key={type} className="type-group">
               <h3>{type} ({cards.reduce((s, d) => s + d.count, 0)})</h3>
-              {view === "cards" && (
-                <div className="card-grid">
-                  {cards.map((dc) => (
-                    <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocusCard(dc.name)} onKeyDown={(e) => e.key === "Enter" && setFocusCard(dc.name)}>
-                      <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
-                      {dc.count > 1 && <span className="tile-badge">×{dc.count}</span>}
-                      {unsupported.has(dc.name) && <span className="tile-badge tile-bad" title="Not in the game engine yet — the deck won't load with it">⚠ no engine</span>}
-                      {unknownNames.has(dc.name) && <span className="tile-badge tile-bad" title="No card by this name — check the spelling; the game won't start with it">⚠ unknown card</span>}
-                      {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
-                    </div>
-                  ))}
-                </div>
-              )}
-              {view === "list" && cards.map((dc) => (
-                <div key={dc.name} className="deck-line">
-                  {!readOnly && <button className="step" onClick={() => changeCount(dc.name, -1)}>−</button>}
-                  <span className="line-count">{dc.count}</span>
-                  {!readOnly && <button className="step" onClick={() => changeCount(dc.name, +1)}>+</button>}
-                  <span className="line-name" title={cardInfo.get(dc.name)?.type_line}>{dc.name}{unsupported.has(dc.name) && <span className="line-bad" title="Not in the game engine yet"> ⚠</span>}{unknownNames.has(dc.name) && <span className="line-bad" title="No card by this name — check the spelling"> ⚠</span>}</span>
-                  {!readOnly && (
-                    <button
-                      className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
-                      title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
-                      onClick={() => openPrintings(dc.name)}
-                    >
-                      {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
-                    </button>
-                  )}
-                </div>
-              ))}
+              {renderLines(cards, "deck")}
             </div>
           ))}
-          {total === 0 && !readOnly && <p className="muted">Search on the left and add cards to build your deck — or ✎ Edit as text and paste a list.</p>}
+          {considering.length > 0 && (
+            <div className="type-group considering">
+              <h3 title="Cards you're thinking about — not part of the deck">Considering ({tagged(considering).reduce((s, d) => s + d.count, 0)})</h3>
+              {renderLines(tagged(considering), "considering")}
+            </div>
+          )}
+          {total === 0 && !readOnly && <p className="muted">Search above and add cards to build your deck — or ✎ Edit as text and paste a list.</p>}
           {total === 0 && readOnly && !loadError && <p className="muted">Loading the list…</p>}
           {total === 0 && loadError && <p className="db-error">{loadError}</p>}
         </section>
       </div>
 
-      {focusCard && (() => {
-        // The mainboard line (count, remove) and/or the commander line; either carries art.
-        const line = main.find((d) => d.name === focusCard);
-        const cmd = commanders.find((d) => d.name === focusCard);
+      {focus && (() => {
+        // The line on the board that was tapped (count, remove, move) and/or
+        // the commander line; either carries art. Tags go with the name.
+        const onDeck = focus.board === "deck";
+        const line = (onDeck ? main : considering).find((d) => d.name === focus.name);
+        const cmd = onDeck ? commanders.find((d) => d.name === focus.name) : undefined;
         const dc = line ?? cmd;
-        const info = cardInfo.get(focusCard);
+        const info = cardInfo.get(focus.name);
         const isCmd = !!cmd;
+        const tags = dc?.tags ?? [];
+        const close = () => { setFocus(null); setTagDraft(""); };
         return (
-          <div className="sheet-backdrop" onClick={() => setFocusCard(null)}>
-            <div className="sheet deck-card-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={focusCard}>
+          <div className="sheet-backdrop" onClick={close}>
+            <div className="sheet deck-card-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={focus.name}>
               <div className="sheet-grip" />
               <div className="sheet-body">
-                <CardImage src={dc?.image ?? info?.image} name={focusCard} size="large" />
+                <CardImage src={dc?.image ?? info?.image} name={focus.name} size="large" />
                 <div className="sheet-text">
                   <div className="sheet-title">
-                    <span className="sheet-name">{focusCard}</span>
+                    <span className="sheet-name">{focus.name}</span>
                     <span className="sheet-cost"><ManaText text={info?.mana_cost ?? ""} /></span>
                   </div>
-                  <div className="muted sheet-type">{info?.type_line ?? ""}</div>
+                  <div className="muted sheet-type">{info?.type_line ?? ""}{!onDeck && " · considering"}</div>
                   {/* A view's card sheet is the card reader only: count, art and
                       commander controls belong to a deck you own. */}
                   {dc && !readOnly && (
                     <div className="tile-actions">
                       {line && (
                         <>
-                          <button className="step" onClick={() => changeCount(line.name, -1)}>−</button>
+                          <button className="step" onClick={() => changeCount(focus.board, line.name, -1)}>−</button>
                           <span className="line-count">{line.count}</span>
-                          <button className="step" onClick={() => changeCount(line.name, +1)}>+</button>
+                          <button className="step" onClick={() => changeCount(focus.board, line.name, +1)}>+</button>
                         </>
                       )}
-                      <button onClick={() => { setFocusCard(null); openPrintings(dc.name); }}>{dc.set_code ? `Art: ${dc.set_code} ${dc.collector_number}` : "Choose art"}</button>
+                      <button onClick={() => { close(); openPrintings(dc.name); }}>{dc.set_code ? `Art: ${dc.set_code} ${dc.collector_number}` : "Choose art"}</button>
                     </div>
                   )}
                   {readOnly && line && line.count > 1 && <div className="muted">×{line.count} in the deck</div>}
+                  {dc && !readOnly && (
+                    <div className="tag-row" title="Your own notes on this card — ramp, wincon, cut? — kept with the deck">
+                      {tags.map((t) => (
+                        <span key={t} className="tag-chip">
+                          {t}
+                          <button className="link x" aria-label={`Remove tag ${t}`} onClick={() => setTags(dc.name, tags.filter((x) => x !== t))}>×</button>
+                        </span>
+                      ))}
+                      <input
+                        className="tag-input"
+                        list="deck-tags"
+                        placeholder={tags.length ? "+ tag" : "+ tag (ramp, wincon…)"}
+                        value={tagDraft}
+                        onChange={(e) => setTagDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === ",") {
+                            e.preventDefault();
+                            addTag(dc.name, tagDraft, tags);
+                          }
+                        }}
+                        onBlur={() => tagDraft.trim() && addTag(dc.name, tagDraft, tags)}
+                      />
+                      <datalist id="deck-tags">
+                        {allTags.filter((t) => !tags.includes(t)).map((t) => <option key={t} value={t} />)}
+                      </datalist>
+                    </div>
+                  )}
                   {!readOnly && (
                     <div className="tile-actions">
-                      {info?.type_line.includes("Legendary") && !isCmd && (
-                        <button onClick={() => { setCommander(info); setFocusCard(null); }}>★ Make commander</button>
+                      {onDeck && info?.type_line.includes("Legendary") && !isCmd && (
+                        <button onClick={() => { setCommander(info); close(); }}>★ Make commander</button>
                       )}
-                      {isCmd && <button onClick={() => { unsetCommander(focusCard); setFocusCard(null); }}>Remove as commander</button>}
-                      {line && <button className="x" onClick={() => { setMain((p) => p.filter((d) => d.name !== line.name)); setFocusCard(null); }}>Remove from deck</button>}
+                      {isCmd && <button onClick={() => { unsetCommander(focus.name); close(); }}>Remove as commander</button>}
+                      {line && onDeck && <button title="Out of the deck, onto the Considering list" onClick={() => { moveLine("deck", line.name); close(); }}>⇄ Considering</button>}
+                      {line && !onDeck && <button title="Into the deck" onClick={() => { moveLine("considering", line.name); close(); }}>⇄ Into the deck</button>}
+                      {line && <button className="x" onClick={() => { removeLine(focus.board, line.name); close(); }}>{onDeck ? "Remove from deck" : "Remove"}</button>}
                     </div>
                   )}
                   <div className="sheet-rules">
@@ -580,7 +834,7 @@ export function Deckbuilder({
                   </div>
                 </div>
               </div>
-              <button className="sheet-close" onClick={() => setFocusCard(null)}>Close</button>
+              <button className="sheet-close" onClick={close}>Close</button>
             </div>
           </div>
         );
@@ -592,14 +846,14 @@ export function Deckbuilder({
             <div className="sheet-grip" />
             <div className="sheet-title">
               <span className="sheet-name">Edit as text</span>
-              <span className="muted">one card per line · blank line, then the commander</span>
+              <span className="muted">one card per line · blank line, then the commander · a Considering section · #tags</span>
             </div>
             <textarea
               className="bulk-text"
               value={bulk.text}
               onChange={(e) => setBulk({ ...bulk, text: e.target.value })}
               spellCheck={false}
-              placeholder={"1 Baleful Strix\n1 Sol Ring (CMM) 391\n…\n\n1 Your Commander"}
+              placeholder={"1 Baleful Strix #removal\n1 Sol Ring (CMM) 391 #ramp\n…\n\n1 Your Commander\n\nConsidering\n1 A card you're thinking about"}
             />
             {bulk.unknown.length > 0 && <div className="gen-error">Not found: {bulk.unknown.join(", ")} — kept as typed; fix the spelling or remove them.</div>}
             <div className="wizard-foot">
@@ -621,7 +875,7 @@ export function Deckbuilder({
             <div className="printing-grid">
               {picking.printings === null && <div className="spinner" />}
               {picking.printings?.map((p) => {
-                const current = main.find((d) => d.name === picking.name);
+                const current = [...main, ...commanders, ...considering].find((d) => d.name === picking.name);
                 const on = current?.set_code === p.set && current?.collector_number === p.collector_number;
                 return (
                   // A div, not a <button>: Chrome won't grow a button to fit an

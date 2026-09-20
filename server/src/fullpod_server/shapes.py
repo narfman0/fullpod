@@ -164,6 +164,8 @@ class DeckCard(TypedDict):
     collector_number: NotRequired[str]
     image: NotRequired[str]
     image_small: NotRequired[str]
+    # The player's own tags on the line, only when there are any.
+    tags: NotRequired[list[str]]
 
 
 class BracketEstimate(TypedDict):
@@ -226,6 +228,8 @@ class Deck(TypedDict):
     name: str
     commanders: list[DeckCard]
     mainboard: list[DeckCard]
+    # Cards being thought about, outside the 100 (`docs/decks.md` "Considering").
+    considering: list[DeckCard]
     card_count: int
     user_id: str | None
     validation: DeckValidation
@@ -264,6 +268,7 @@ class PreconDeck(Deck):
 class ParsedDeck(TypedDict):
     mainboard: list[DeckCard]
     commanders: list[DeckCard]
+    considering: list[DeckCard]
     unknown: list[str]
 
 

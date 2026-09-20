@@ -196,6 +196,8 @@ class DeckCardIn(Body):
     collector_number: str | None = None
     image: str | None = None
     image_small: str | None = None
+    # The player's own notes on the line ("ramp", "cut?"); `docs/decks.md` "Tags".
+    tags: list[str] = Field(default_factory=list)
 
 
 class StrengthenRequest(Body):
@@ -231,6 +233,8 @@ class DeckSave(Body):
     # A bare name still works (clients from before commanders carried a printing).
     commanders: list[DeckCardIn | str] = Field(default_factory=list)
     mainboard: list[DeckCardIn] = Field(default_factory=list)
+    # Cards being thought about, outside the 100 (`docs/decks.md` "Considering").
+    considering: list[DeckCardIn] = Field(default_factory=list)
 
 
 # ---- games ----

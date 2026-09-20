@@ -3,24 +3,26 @@
 /* ---------- Deckbuilder ---------- */
 .deckbuilder { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .db-header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.db-tabs { display: none; }
 .deck-name { flex: 0 1 260px; font-size: 1rem; font-weight: 600; }
 .count-pill { color: var(--muted); font-size: 0.85rem; }
 .bracket-pill { color: var(--accent-ink); cursor: help; }
 .colors { display: flex; gap: 4px; margin-right: auto; }
-.db-body { flex: 1; display: grid; grid-template-columns: 420px 1fr; overflow: hidden; }
-/* Read-only view (a precon or a generated deck): no search panel, so the
-   card list is the whole body; the deck's own line sits next to the count. */
-.deckbuilder.db-view .db-body { grid-template-columns: 1fr; }
+/* One panel: the list, with the search field at its top (docs/decks.md
+   "Deckbuilder UI"). The read-only view is the same body without it. */
+.db-body { flex: 1; display: grid; grid-template-columns: 1fr; overflow: hidden; }
 .db-note { font-size: 0.85rem; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-search { border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 12px; gap: 10px; overflow: hidden; }
-.search-results { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-.result { display: flex; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
-.result-actions { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
-.result-name { font-size: 0.9rem; }
-.result-buttons { display: flex; gap: 6px; }
-.result-buttons button { padding: 3px 8px; font-size: 0.8rem; }
 .db-list { overflow-y: auto; padding: 12px 16px; }
+/* Search: a small field; results pop up under it and a pick adds to the deck. */
+.db-find { position: relative; max-width: 420px; margin-bottom: 8px; }
+.db-find input { width: 100%; padding: 6px 10px; font-size: 0.9rem; }
+.db-find-pop { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin-top: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); max-height: 60vh; overflow-y: auto; padding: 4px; }
+.find-hit { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+.find-hit:hover, .find-hit.on { border-color: var(--accent); background: var(--bg); }
+.find-hit .card-small { width: 32px; height: auto; border-radius: 3px; }
+.find-name { flex: 1; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-type { font-size: 0.72rem; color: var(--muted); }
+.find-cmd { padding: 2px 8px; font-size: 0.78rem; }
+.find-none { padding: 8px; color: var(--muted); font-size: 0.85rem; }
 .curve { display: flex; align-items: flex-end; gap: 6px; padding: 8px 4px 4px; border-bottom: 1px solid var(--line); margin-bottom: 8px; position: relative; }
 .curve-col { display: flex; flex-direction: column; align-items: center; width: 28px; gap: 2px; }
 .curve-n { font-size: 0.68rem; color: var(--muted); height: 14px; }
@@ -28,16 +30,31 @@
 .curve-x { font-size: 0.7rem; color: var(--muted); }
 .curve-meta { margin-left: auto; font-size: 0.75rem; align-self: flex-start; }
 .type-group h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-ink); border-bottom: 1px solid var(--line); padding-bottom: 4px; margin: 16px 0 6px; }
+.type-group.considering h3 { color: var(--muted); }
 .deck-line { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .line-count { font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: center; }
 .line-name { flex: 1; }
 .cmd-star { color: var(--accent); }
+/* Tags (docs/decks.md "Tags"): chips on a line and on the card sheet; the
+   filter row above the card view. */
+.tag-chip { display: inline-block; font-size: 0.68rem; color: var(--accent-ink); border: 1px solid var(--line); border-radius: 99px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }
+.tag-chip.on, .tag-chip:hover { border-color: var(--accent); }
+button.tag-chip { cursor: pointer; background: none; line-height: 1.4; min-height: 0; padding: 0 8px; }
+.tag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0; }
+.tag-row .tag-chip { margin-left: 0; }
+.tag-row .tag-chip .x { margin-left: 4px; opacity: 0.7; }
+.tag-input { font-size: 0.8rem; padding: 2px 6px; width: 9em; }
+.tag-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 8px; font-size: 0.78rem; color: var(--muted); }
+.tag-filter .tag-chip { margin-left: 0; }
+/* The Moxfield link and Strengthen live next to Edit as text. */
+.db-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.db-sync-note { font-size: 0.78rem; color: var(--muted); }
+.db-delete { margin-left: auto; }
 @media (max-width: 760px) {
-  /* Deckbuilder: one panel at a time, switched by the tab bar. */
   .db-header {
     display: grid;
     grid-template-columns: auto 1fr auto auto;
-    grid-template-areas: "back name name name" "count pips save play" "tabs tabs tabs tabs";
+    grid-template-areas: "back name name name" "count pips save play";
     gap: 8px;
     padding: 8px 12px;
   }
@@ -47,17 +64,10 @@
   .colors { grid-area: pips; margin: 0; align-items: center; }
   .db-save { grid-area: save; }
   .db-play { grid-area: play; }
-  .db-tabs { grid-area: tabs; display: flex; gap: 6px; }
-  .db-tabs button { flex: 1; }
-  .db-tabs button.on { border-color: var(--accent); color: var(--accent-ink); }
-  .db-body { grid-template-columns: 1fr; }
-  .db-search { border-right: none; }
-  .deckbuilder.tab-search .db-list { display: none; }
-  .deckbuilder.tab-deck .db-search { display: none; }
   .deckbuilder.db-view .db-header { grid-template-areas: "back name name name" "note note note note" "count pips save play"; }
   .db-note { grid-area: note; max-width: none; white-space: normal; }
-  .result { align-items: center; }
-  .result-buttons button { min-height: 36px; }
+  .db-find { max-width: none; }
+  .find-hit { min-height: 40px; }
 }
 /* ---------- Printings picker ---------- */
 .printing-badge { font-size: 0.72rem; color: var(--muted); padding: 2px 6px; border: 1px solid var(--line); border-radius: 99px; }
@@ -75,7 +85,7 @@
 .db-error { color: var(--bad); font-size: 0.8rem; }
 .db-header .db-error { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
 /* Deckbuilder: card grid + bulk edit */
-.db-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.db-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .db-view { display: flex; gap: 4px; }
 .db-view button { padding: 4px 10px; font-size: 0.85rem; }
 .db-view button.on { border-color: var(--accent); color: var(--accent-ink); }
@@ -86,6 +96,7 @@
 .tile-badge { position: absolute; top: 4px; left: 4px; background: rgba(0,0,0,0.8); color: #fff; font-size: 0.75rem; font-weight: 600; border-radius: 99px; padding: 1px 7px; }
 .tile-badge.tile-cmd { background: var(--accent); color: #221c0c; }
 .tile-set { position: absolute; bottom: 4px; right: 4px; background: rgba(0,0,0,0.7); color: var(--accent-ink); font-size: 0.62rem; border-radius: 4px; padding: 1px 5px; text-transform: uppercase; }
+.tile-tags { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.7); color: var(--accent-ink); font-size: 0.62rem; border-radius: 4px; padding: 1px 5px; max-width: 80%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 .bulk-sheet { max-height: 92dvh; display: flex; flex-direction: column; }
 .bulk-text { flex: 1 1 auto; min-height: 40vh; font-family: ui-monospace, monospace; font-size: 0.85rem; line-height: 1.4; resize: vertical; }
