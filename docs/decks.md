@@ -76,7 +76,10 @@ list has no commander. The lobby's paste box therefore leaves its name
 field blank, with the placeholder "Deck name (your commander's, if left
 blank)"; it used to pre-fill "Pasted deck", a second default for the same
 thing, so every unnamed import landed under a name nobody chose. A typed
-name still wins. Known limit: two imports of one commander get one name —
+name still wins. A Moxfield link carries its own name, so for one the
+field is disabled and reads "Named by Moxfield" (2026-09-20) — it used to
+unmount, which moved the rest of the box up a row on the keystroke that
+turned a paste into a URL. Known limit: two imports of one commander get one name —
 they are separate decks with separate ids, and the editor renames.
 
 ### Considering (2026-09-20)

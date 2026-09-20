@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { admin, createGame, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listGamesPage, listPrecons, people as peopleApi, reports, saveDeck, setPassword, syncMoxfield, tables } from "./api";
 import { AccountSheet, STATE_BADGE, STATE_WORDS } from "./Account";
+import { BRACKET_TITLE, BRACKETS } from "./brackets";
 import type { DeckSource } from "./Deckbuilder";
 import { COLORS, Pips } from "./DeckList";
 import { People, seatOf } from "./People";
@@ -15,8 +16,6 @@ import type { AIDeckSummary, ChangelogEntry, Deck, DeckDiff, DeckSummary, Featur
 /** Remembers the newest changelog entry a visitor has dismissed, so the "what's
  *  new" pip only shows up after a promotion they haven't seen (docs/changelog.md). */
 const CHANGELOG_SEEN_KEY = "fullpod.changelogSeenSha";
-
-const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
 
 const MOXFIELD_DECK_URL = "https://moxfield.com/decks/";
 const MOXFIELD_LINK = /^(https?:\/\/)?(www\.)?moxfield\.com\/decks\//i;
@@ -479,6 +478,9 @@ export function Lobby({
   };
 
   const byBracket = [1, 2, 3, 4, 5].map((b) => [b, aiDecks.filter((d) => d.bracket === b)] as const).filter(([, ds]) => ds.length);
+  // The heading counts what the section actually shows, not every record the
+  // registry returned: a deck outside brackets 1-5 has no group to sit in.
+  const curatedCount = byBracket.reduce((n, [, ds]) => n + ds.length, 0);
 
   return (
     <main className="lobby">
@@ -620,31 +622,60 @@ export function Lobby({
 
       {tab === "decks" && (
         <section className="tab-panel" role="tabpanel">
-          <div className="lobby-actions">
-            <button className="primary" onClick={onNew}>+ New deck</button>
-            <button className="ghost" onClick={() => setPasteOpen((v) => !v)}>Paste a decklist</button>
-            {linkedDecks.length > 0 && (
-              <button className="ghost" disabled={!!syncing} onClick={syncAll}>
-                {syncing ? "Syncing…" : `Sync all from Moxfield · ${linkedDecks.length}`}
-              </button>
-            )}
+          {/* The tab's one primary is Play, on a deck card. Making a deck is a
+              section's action, so + New deck and Import sit in the "Your decks"
+              heading row rather than in a toolbar above it, where they read as
+              the page's headline to a returning player whose task is "play my
+              deck". + New deck is the primary only when there is nothing to
+              play yet. Sync all belongs to the same row — it acts on the decks
+              under it, and a toolbar holding one button is not a tier. */}
+          <div className="decks-head">
+            <h2 className="decks-title">Your decks{decks.length > 0 ? ` · ${decks.length}` : ""}</h2>
+            <div className="lobby-actions">
+              <button className={decks.length === 0 ? "primary" : "ghost"} onClick={onNew}>+ New deck</button>
+              <button className="ghost" onClick={() => setPasteOpen((v) => !v)}>Import a deck</button>
+              {linkedDecks.length > 0 && (
+                <button className="ghost" disabled={!!syncing} onClick={syncAll}>
+                  {syncing ? "Syncing…" : `Sync all from Moxfield · ${linkedDecks.length}`}
+                </button>
+              )}
+            </div>
           </div>
+          {/* The box opens under the heading its result lands beneath, not above
+              it. Its format hint is above the textarea, where it can be read
+              before the paste rather than after: the commander-last rule is the
+              one rule a plain list breaks silently (`parse_decklist` takes the
+              trailing block as the commander, so a list with the commander first
+              validates with the wrong one), and the Moxfield link — the import
+              most players want — was announced only by the placeholder and a
+              line below the box. The name field stays mounted when the paste is
+              a link, disabled and saying why: unmounting it moved everything
+              below up a row on the keystroke that turned a paste into a URL. */}
           {pasteOpen && (
             <div className="paste-box">
-              {!isMoxfieldLink(paste) && <input aria-label="Deck name" value={pasteName} onChange={(e) => setPasteName(e.target.value)} placeholder="Deck name (your commander's, if left blank)" />}
+              <input
+                aria-label="Deck name"
+                value={isMoxfieldLink(paste) ? "" : pasteName}
+                disabled={isMoxfieldLink(paste)}
+                onChange={(e) => setPasteName(e.target.value)}
+                placeholder={isMoxfieldLink(paste) ? "Named by Moxfield" : "Deck name (your commander's, if left blank)"}
+              />
+              <span className="muted" id="paste-hint">
+                One card per line (<code>1 Sol Ring</code>). Put your commander last, after a blank line — a Moxfield export is already in
+                that shape. Or paste a Moxfield deck link and the deck stays linked; a Sync button on its card pulls in later changes.
+              </span>
               <textarea
                 aria-label="Decklist, or a Moxfield deck link"
+                aria-describedby="paste-hint"
                 value={paste}
                 onChange={(e) => { setPaste(e.target.value); setPasteError(null); }}
                 placeholder={"1 Sol Ring\n1 Command Tower\n…\n\n1 Your Commander\n\n…or a Moxfield deck link"}
                 rows={8}
               />
-              <span className="muted">A moxfield.com/decks/… link imports that deck and keeps the link, so Sync can re-read it.</span>
               {pasteError && <span className="gen-error" role="alert">{pasteError}</span>}
               <button className="primary" disabled={!paste.trim()} onClick={importPaste}>Import</button>
             </div>
           )}
-          <h2 className="decks-title">Your decks</h2>
           {deckLoadFailed && <p className="gen-error" role="status">Couldn't load your decks — reload the page.</p>}
           <div className="deck-grid">
             {decks.map((d) => (
@@ -654,7 +685,7 @@ export function Lobby({
                 </div>
                 <div className="deck-card-meta">
                   <span className="cmd-star">★</span> {d.commanders[0] ?? "no commander"} · {d.card_count} cards
-                  {d.bracket ? ` · bracket ${d.bracket} (${BRACKETS[d.bracket]})` : ""}
+                  {d.bracket ? <span title={BRACKET_TITLE}> · bracket {d.bracket} ({BRACKETS[d.bracket]})</span> : null}
                   {d.source?.moxfield && (
                     <> · <a href={MOXFIELD_DECK_URL + d.source.moxfield} target="_blank" rel="noreferrer">Moxfield</a></>
                   )}
@@ -674,57 +705,84 @@ export function Lobby({
                 <SyncResult result={syncResults[d.deck_id]} />
               </div>
             ))}
-            {decks.length === 0 && !deckLoadFailed && <p className="muted">No decks yet — create or paste one to get started.</p>}
+            {/* At zero decks the two free paths were both invisible: the tab
+                badge hides, and nothing said the preconstructed decks below are
+                playable as they are and clonable from the view they open in. */}
+            {decks.length === 0 && !deckLoadFailed && (
+              <p className="muted">
+                No decks yet. Build one with + New deck, or Import a deck to paste a list or a Moxfield link — or skip ahead: every
+                preconstructed deck below plays as it comes, and opening one lets you clone it into your decks.
+              </p>
+            )}
           </div>
 
-          {/* Opponent decks come from the registry in the repo (docs/golden-decks.md):
-              curated golden decks, and the ones drafted while generation was a panel
+          {/* Curated decks come from the registry in the repo (docs/golden-decks.md):
+              reviewed golden decks, and the ones drafted while generation was a panel
               here. Nothing is generated from the product any more, and nothing is
               removed from it either: a registry deck is a shared entry, so it comes
-              and goes in a commit, never on one tap from a browse list. */}
-          <h2 className="decks-title">Opponent decks</h2>
-          <p className="muted opp-current">Curated decks by bracket, each with a gameplan its pilot follows. Tap one to read it, clone it or play it.</p>
-
+              and goes in a commit, never on one tap from a browse list.
+              The whole section is gated on having one: a registry with a single deck
+              in it used to put a heading and a blurb between the player's decks and
+              the preconstructed decks — the one shelf a newcomer can play from at
+              once. They are not "opponent" decks either, since a row opens a deck you
+              can clone or take your own seat with, and a preconstructed deck is just
+              as much an opponent in the wizard. */}
           {byBracket.length > 0 && (
-            <div className="ai-decks">
-              {byBracket.map(([b, ds]) => (
-                <div key={b} className="ai-bracket">
-                  <div className="zone-label">Bracket {b} · {BRACKETS[b]} · {ds.length}</div>
-                  {ds.map((d) => (
-                    <div key={d.deck_id} className="deck-row">
-                      <button type="button" className="row deck-row-main" title="Open this deck" onClick={() => onView({ kind: "ai_deck", deck_id: d.deck_id })}>
-                        <span className="deck-row-text">
-                          <span className="deck-row-name">
-                            {d.name} <Pips colors={d.colors} />
-                          </span>
-                          <span className="deck-row-meta">
-                            <span className="cmd-star">★</span> {d.commander}{d.archetype ? ` · ${d.archetype}` : ""}
-                            {d.estimate && d.estimate.bracket !== d.bracket ? ` · est. bracket ${d.estimate.bracket}` : ""}
-                          </span>
-                        </span>
-                        <span className="deck-row-open" aria-hidden="true"><Glyph name="open" /></span>
-                      </button>
+            <>
+              <h2 className="decks-title">Curated decks · {curatedCount}</h2>
+              <p className="muted opp-current">Reviewed decks by bracket, each with a gameplan its pilot follows. Tap one to read it or clone it — any of them can take your seat or an opponent's.</p>
+              <div className="ai-decks">
+                {byBracket.map(([b, ds]) => (
+                  <div key={b} className="ai-bracket">
+                    <div className="zone-label" title={BRACKET_TITLE}>
+                      Bracket {b} · {BRACKETS[b]} — {ds.length} deck{ds.length === 1 ? "" : "s"}
                     </div>
-                  ))}
-                </div>
-              ))}
-            </div>
+                    {ds.map((d) => (
+                      <div key={d.deck_id} className="deck-row">
+                        <button type="button" className="row deck-row-main" title="Open this deck" onClick={() => onView({ kind: "ai_deck", deck_id: d.deck_id })}>
+                          <span className="deck-row-text">
+                            <span className="deck-row-name">
+                              {d.name} <Pips colors={d.colors} />
+                            </span>
+                            <span className="deck-row-meta">
+                              <span className="cmd-star">★</span> {d.commander}{d.archetype ? ` · ${d.archetype}` : ""}
+                              {/* Why this row's number differs from the group it sits in. */}
+                              {d.estimate && d.estimate.bracket !== d.bracket ? (
+                                <span title={BRACKET_TITLE}> · estimated bracket {d.estimate.bracket} by today's rules</span>
+                              ) : null}
+                            </span>
+                          </span>
+                          <span className="deck-row-open" aria-hidden="true"><Glyph name="open" /></span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </>
           )}
 
-          <h2 className="decks-title">Precons · {precons.length}</h2>
+          {/* "Precons" is jargon and the shelf had no sentence at all, so the
+              143 rows under it read as a list of set codes. */}
+          <h2 className="decks-title">Preconstructed decks · {precons.length}</h2>
+          <p className="muted opp-current">Ready-made decks as sold. Open one to read it, clone it into your decks, or play it as it is.</p>
           <div className="precons">
-            <input type="search" aria-label="Filter precons" placeholder="Filter precons…" value={preconFilter} onChange={(e) => setPreconFilter(e.target.value)} />
+            <input type="search" aria-label="Filter preconstructed decks" placeholder="Filter decks…" value={preconFilter} onChange={(e) => setPreconFilter(e.target.value)} />
             <div className="precon-list">
               {precons
                 .filter((p) => !preconFilter || `${p.name} ${p.commanders.join(" ")} ${p.set} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
                 .map((p) => (
                   <div key={p.precon_id} className="deck-row">
-                    <button type="button" className="row deck-row-main" title={p.strategy} onClick={() => onView({ kind: "precon", precon_id: p.precon_id })}>
+                    <button type="button" className="row deck-row-main" title="Open this deck" onClick={() => onView({ kind: "precon", precon_id: p.precon_id })}>
                       <span className="deck-row-text">
                         <span className="deck-row-name">
                           {p.name} <Pips colors={p.colors} />
                         </span>
                         <span className="deck-row-meta"><span className="cmd-star">★</span> {p.commanders.join(" & ")} · {p.set} {p.released.slice(0, 4)}</span>
+                        {/* The one line that says what the deck does. It was the
+                            row's `title`, which a phone never shows — and it was
+                            the tooltip the row needed for "this opens". */}
+                        {p.strategy && <span className="deck-row-meta deck-row-strategy">{p.strategy}</span>}
                       </span>
                       <span className="deck-row-open" aria-hidden="true"><Glyph name="open" /></span>
                     </button>
