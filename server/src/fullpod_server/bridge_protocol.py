@@ -440,6 +440,38 @@ def has_own_blocker(result: dict) -> bool:
     return False
 
 
+# What an attack can be aimed at besides a player (CR 506.3): the
+# permanents a combat group's defender can be.
+_DEFENDER_TYPES = frozenset({"Planeswalker", "Battle"})
+
+
+def attackers_on_you(result: dict) -> frozenset[str]:
+    """The attackers in the current combat whose defender is this seat or a
+    planeswalker or battle it controls. The bridge's combat groups name the
+    defender (`defending`: the player's or the permanent's name,
+    CombatGroupView.getDefenderName) but carry no id, so the match is by
+    name against the seat's own board entry: its engine username, and the
+    names of its own planeswalkers and battles. An opponent's same-named
+    planeswalker (a copy of yours) reads as yours — the safe direction for
+    every caller, which only ever asks more because of it."""
+    own = next((p for p in (result.get("board") or []) if isinstance(p, dict) and p.get("is_you")), None)
+    if own is None:
+        return frozenset()
+    names = {str(own.get("name") or "")} - {""}
+    names |= {
+        str(c.get("name"))
+        for c in (own.get("battlefield") or [])
+        if isinstance(c, dict) and c.get("name") and _DEFENDER_TYPES & set(c.get("types") or [])
+    }
+    return frozenset(
+        str(a.get("id") or a.get("name"))
+        for g in (result.get("combat") or [])
+        if isinstance(g, dict) and str(g.get("defending") or "") in names
+        for a in (g.get("attackers") or [])
+        if isinstance(a, dict)
+    )
+
+
 def should_auto_pass(result: dict, human_user: str, full_control: bool = False, *, begin_combat: bool = True) -> bool:
     """Pass a castable-but-routine priority window without asking.
 
@@ -647,15 +679,26 @@ class PassUntil:
     # The seat's own engine username: a turn-shaped hold is over the moment
     # its turn comes round, whatever window it was aimed at.
     human_user: str | None = None
+    # The attackers already on this seat when the hold was armed (armed
+    # mid-combat, after seeing the attack): only a new attack ends it.
+    armed_attackers: frozenset[str] = frozenset()
 
     def reached(self, result: dict) -> bool:
         """The chosen window is here: hand it back, whatever it is. A hold
         aimed at the previous seat's end step is also over once the seat's
         own turn arrives — that end step went by empty (nothing castable, so
         the driver passed it before the hold saw it), and holding on would
-        pass the seat's own main phase."""
+        pass the seat's own main phase.
+
+        A turn-shaped hold is also over when the seat, or a planeswalker or
+        battle it controls, is attacked: their Declare Attackers window is
+        the one chance to act before blocks with the attack known, and the
+        attack is news the plan behind the hold did not have (the same
+        premise that ends "until the stack resolves" at a new stack item)."""
         if self.kind == "stack_resolves":
             return not result.get("stack")
+        if attackers_on_you(result) - self.armed_attackers:
+            return True
         ctx = parse_context(result.get("context"))
         if self.kind == "prev_end_step" and self.human_user and ctx["active"] == self.human_user:
             return True
@@ -682,7 +725,14 @@ def make_pass_until(kind: str, result: dict, human_user: str, prev_user: str | N
     if reason is None or (kind == "prev_end_step" and not prev_user):
         return None
     stop_active = human_user if kind == "my_turn" else prev_user if kind == "prev_end_step" else None
-    return PassUntil(reason, kind, stop_active=stop_active, armed_stack=_stack_keys(result), human_user=human_user)
+    return PassUntil(
+        reason,
+        kind,
+        stop_active=stop_active,
+        armed_stack=_stack_keys(result),
+        human_user=human_user,
+        armed_attackers=attackers_on_you(result),
+    )
 
 
 def options_for(result: dict) -> list[DecisionOption]:
