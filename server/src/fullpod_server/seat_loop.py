@@ -237,8 +237,8 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
         # asked at, each an explicit logged pass (this is what the player
         # asked for, unlike the silent skip above), until the chosen window.
         # A question that isn't plain priority is asked and the hold survives
-        # it (2026-09-19); only the player's own "Stop holding" and the
-        # chosen window end it.
+        # it (2026-09-19); only the player's own "Stop holding", the chosen
+        # window and an attack on the seat (`PassUntil.reached`) end it.
         if hold is not None:
             if hold.covers(result):
                 await game.stream.append(

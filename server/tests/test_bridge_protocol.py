@@ -7,6 +7,7 @@ from fullpod_server.bridge_protocol import (
     LoopHit,
     LoopWatch,
     action_args_for,
+    attackers_on_you,
     decision_kind,
     decision_meta,
     is_empty_priority_window,
@@ -665,6 +666,66 @@ def test_pass_until_my_turn_covers_their_stops_and_stops_on_your_turn():
     # The first window of your own turn ends the hold, whatever the step.
     assert hold.reached(_priority("Upkeep", me))
     assert hold.reached(_priority("Precombat Main", me))
+
+
+def _attacked(defending: str, active: str = "AI-1", step: str = "Declare Attackers") -> dict:
+    """Their combat with two attackers on `defending`: this seat (You-1), its
+    planeswalker (Oko) or battle (Invasion of Ergamon), or another seat (P3)."""
+    board = [
+        {
+            "name": "You-1",
+            "is_you": True,
+            "battlefield": [
+                {"id": "p60", "name": "Oko, Thief of Crowns", "types": ["Planeswalker"]},
+                {"id": "p61", "name": "Invasion of Ergamon", "types": ["Battle"]},
+                {"id": "p62", "name": "Bears", "types": ["Creature"]},
+            ],
+        },
+        {"name": active, "battlefield": [{"id": "p295", "name": "Thunderwolf Cavalry"}]},
+        {"name": "P3", "battlefield": [{"id": "p70", "name": "Tamiyo", "types": ["Planeswalker"]}]},
+    ]
+    combat = [
+        {
+            "attackers": [{"id": "p295", "name": "Thunderwolf Cavalry"}, {"id": "p264", "name": "Saint"}],
+            "blocked": False,
+            "defending": defending,
+        }
+    ]
+    return {**_priority(step, active), "board": board, "combat": combat}
+
+
+def test_attackers_on_you_reads_the_defender_by_name():
+    for defending in ("You-1", "Oko, Thief of Crowns", "Invasion of Ergamon"):
+        assert attackers_on_you(_attacked(defending)) == {"p295", "p264"}
+    # Another seat, another seat's planeswalker, or a name that isn't a defender type.
+    for defending in ("P3", "Tamiyo", "Bears"):
+        assert attackers_on_you(_attacked(defending)) == frozenset()
+    assert attackers_on_you(_priority("Declare Attackers", "AI-1")) == frozenset()
+
+
+def test_pass_until_ends_when_you_are_attacked():
+    """Report faa6e83d5c: "Pass until my turn" passed their Declare Attackers
+    window with Oko attacked, and the next question was blocks — too late to
+    use Sensei's Top and cast something first."""
+    me = "You-1"
+    for kind, prev in (("my_turn", None), ("prev_end_step", "AI-2")):
+        hold = make_pass_until(kind, _priority("Precombat Main", "AI-1"), me, prev)
+        assert hold is not None
+        for defending in ("You-1", "Oko, Thief of Crowns", "Invasion of Ergamon"):
+            assert hold.reached(_attacked(defending))
+        # An attack on someone else stays passed: that is what the hold is for.
+        for defending in ("P3", "Tamiyo"):
+            r = _attacked(defending)
+            assert hold.covers(r) and not hold.reached(r)
+    # Armed after seeing the attack (at their Declare Attackers or blocks):
+    # the attack it was armed against doesn't end it; a new one would.
+    hold = make_pass_until("my_turn", _attacked("You-1"), me, None)
+    assert hold is not None
+    assert not hold.reached(_attacked("You-1")) and hold.covers(_attacked("You-1"))
+    assert not hold.reached(_attacked("You-1", step="Combat Damage"))
+    extra = _attacked("Oko, Thief of Crowns")
+    extra["combat"] = [*extra["combat"], {"attackers": [{"id": "p300", "name": "Ogre"}], "defending": "You-1"}]
+    assert hold.reached(extra)
 
 
 def test_pass_until_prev_end_step_wants_that_seat_and_that_step():

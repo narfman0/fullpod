@@ -929,13 +929,36 @@ marker is itself a pass at that window, and it arms a per-seat hold
 (`XMageGame.pass_until_by_seat`) that overrides the fixed stops: every
 following window that `should_auto_pass` would have asked at — their
 Declare Attackers and End Turn stops, and every spell and ability they
-put on the stack — is answered "no" by the loop. Two things end it:
+put on the stack — is answered "no" by the loop. Three things end it:
 
 - *reached*: the chosen window is here — the first window of your own turn
   (any step; the ordinary stops take over from there, so in practice you
   are asked at your precombat main), the previous seat's End Turn step,
   or an empty stack. That window is handed to the normal flow, not passed.
   There is no re-arming: the chosen window is where you wanted to be.
+- *attacked* (2026-09-22, report `faa6e83d5c`): "Pass until my turn" or
+  "…'s end step" ends when you, or a planeswalker or battle you control,
+  is attacked. Their Declare Attackers window is the one chance to act
+  before blocks with the attack known — the reporter wanted to spin
+  Sensei's Top and cast a spell to save an attacked Oko, and the hold
+  had passed that window, so the next question was blocks. The window is
+  handed back like a reached one (it is one of the fixed stops, so it is
+  asked, unless there is nothing castable). The hold *ends* rather than
+  staying armed for after combat: being attacked is news the plan behind
+  the hold did not have — the premise that ends "until the stack
+  resolves" at a new stack item — and after combat the fixed stops are
+  back, one tap from re-arming. The seam is the priority result's
+  `combat` groups (`attackers_on_you`): a group's `defending` is the
+  defender's name (the bridge's `CombatGroupView.getDefenderName`, no
+  id), matched against your board entry's name and your own
+  planeswalkers' and battles' names. The engine record confirms the
+  window: the attack is declared at the start of the step and the
+  priority result there already carries the groups (the goldens'
+  Declare Attackers priority windows all do). The attackers already on
+  you when the hold was armed are snapshotted (`armed_attackers`), so a
+  hold armed mid-combat, after seeing the attack, isn't ended by that
+  same attack; a new one (an extra combat) ends it. An attack on
+  another seat is still passed: that is what the hold is for.
 - *stopped*: you say so (below). Nothing else does, and a hold is never
   re-armed on its own.
 
@@ -1022,7 +1045,11 @@ holding — Stop then comes back "Nothing to stop", which the panel now
 says instead of swallowing. A hold asks every forced decision on the
 way — blocks when an opponent attacks, a target their spell makes you pick
 — so an attack every turn still means a question every turn; what it no
-longer costs is the stops after it. The previous-seat label on the menu is taken from the board's seat
+longer costs is the stops after it. The defender match is by name (the combat groups
+carry no defender id), so an opponent's planeswalker with the same name
+as yours — a copy of it — being attacked ends your hold too: an extra
+question, never a missed one; `defending_id` on the bridge's combat
+groups would make it exact. The previous-seat label on the menu is taken from the board's seat
 order; the driver uses the table's own order (`prev_seat_user`) so a
 mismatch could only mislabel, never mis-stop.
 
