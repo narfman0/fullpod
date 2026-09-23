@@ -130,9 +130,18 @@ our pilots) read as broken to a player (reports `70288e0552`,
 
 Tests: `Mage.Tests` `AI/basic/PilesAndNumbersAITest` (the AI under test,
 non-strict choices) and `cards/single/cmr/WheelOfMisfortuneTest` (the
-opponent under AI control while the Wheel resolves, `aiPlayPriority`).
-Upstream (`magefree/master`) still has the old code; this is a clean PR
-if the owner ever opens one.
+opponent under AI control through the step the Wheel resolves in,
+`aiPlayStep`; without the hint all six fail on life and hand counts).
+
+**Upstream.** The Wheel commit is upstream PR magefree/mage#16356 (issue
+#16355), and the fork carries the PR's commit itself (`pin/2026-09-22d`,
+replacing the first cut `130c644`, which is `pin/2026-09-22c`): the same
+patch id, so the refresh (`engine-refresh.md`) drops it as "patch
+contents already upstream" once a release includes the merge, where the
+first cut would have conflicted on both files. If the maintainers change
+it before merging, re-pick their version onto `fullpod` the same way.
+The piles and numbers commit is not upstream; branch
+`upstream/cpu-piles-and-numbers` holds it if the owner opens that one.
 
 ## Building
 
