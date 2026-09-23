@@ -850,7 +850,12 @@ on its option, and a tap on a seat it may not attack leaves it selected.
 The engine's re-ask once everything is attacking comes flagged
 `confirm`: the bar reads "Everything is attacking." with one "Done"
 button (the `no` the engine takes as its ok). The log line names the
-seats: "Attack Pat with p1, p3, Sam with p2". Pilots see the defenders
+seats: "Attack Pat with p1, p3, Sam with p2". With an attack tax in
+play (Propaganda, Ghostly Prison) "Everything" asks "Pay {2} to attack?"
+for each taxed creature in turn, with the mana prompt after each yes;
+a no leaves that creature home and the rest still attack, with no
+second "Done" (`engine.md` "Attacking with everything against an attack
+tax"). Before `pin/2026-09-23b` it attacked with nothing at all. Pilots see the defenders
 in the question and answer the same ids; a bare `atk:p1` still works
 for anyone — the engine's own defender question arrives as a target
 prompt and the declaration carries on after it.

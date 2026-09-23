@@ -116,6 +116,33 @@ cancel" check above uses the same list, so a source in hand counts.
 `AttackTaxTest` is Propaganda through the engine, with three lands and
 with a card in hand.
 
+**Attacking with everything against an attack tax** (`pin/2026-09-23b`).
+XMage's "All attack" (`HumanPlayer.selectAttackers`, the `special`
+answer) skips every creature a pay-cost effect applies to, so the tax's
+own "Pay {X} to attack?" never runs; upstream's desktop client then
+shows the attackers window again, and the seat's batch used to OK it,
+so "Attack with everything" against Propaganda attacked with nothing.
+Now `GameHost.batchAttack` checks first
+(`checkIfThereArePayCostToAttackBlockEffects`, against the named
+defender, or every defender for a bare `all`): with a tax in play,
+`all` becomes the per-attacker batch — each possible attacker in turn,
+at the `all>P2` defender unless it is forced elsewhere, then the
+confirm — and each goes through `declareAttacker` and is asked. With
+no tax, `all` stays the one `special` call. While the batch waits on an
+attacker or the confirm, the tax's yes/no and everything its payment
+asks (the mana prompt) go to the person without ending the batch
+(before, even an attack by id logged "Combat declaration interrupted:
+Pay {2} to attack?" and needed an extra Done); paid, the creature
+attacks, declined or unpayable, `declareAttacker`'s undo drops it and
+the next one goes. As a backstop the confirm never OKs a window that
+still offers a creature of the batch the person wasn't asked about: the
+window comes back with a line naming it and the cost's source ("Grizzly
+Bears has an attack cost (Propaganda): tap it to pay, or confirm without
+it"). A bare `all` at a pod with a tax on some defender gets the
+engine's defender question per creature; the board always names one
+(`all>P2`). `AttackTaxTest` answers `all` too: one Bears paid, two
+with one declined, two with mana for one.
+
 **`DecisionRenderer`** turns each of the engine's 15 query kinds into the
 decision JSON the server reads (`bridge_protocol.py` translates it for the
 client; the shape is documented there): `action_type` (`GAME_ASK`,
