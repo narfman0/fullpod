@@ -79,7 +79,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // Table focus: null = the whole ring; {player} = that board up close.
   const [focus, setFocus] = useState<Focus>(null);
 
-  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames } =
+  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
   // The loop banner, dismissed by its own event seq so the next firing shows again.
   const [loopSeen, setLoopSeen] = useState(-1);
@@ -122,6 +122,25 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
     return () => window.clearInterval(t);
   }, [pending, waitingSince.size, idleMs]);
   const idleSeats = [...waitingSince].filter(([, t]) => now - t > idleMs).map(([s]) => s);
+  // While a CPU thinks, the bar counts the seconds (a clock of its own: the
+  // idle clock above ticks only while a person is being waited on).
+  const [busyNow, setBusyNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!busy || pending) return;
+    setBusyNow(Date.now());
+    const t = window.setInterval(() => setBusyNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [busy, pending]);
+  const busyText = busy
+    ? busy.kind === "snapshot"
+      ? "Saving the game…"
+      : (() => {
+          const label = seatLabel(busy.seat ?? undefined);
+          const secs = Math.max(0, Math.round((busyNow - busy.since) / 1000));
+          const who = !label ? "the CPU" : /\(CPU\)$/.test(label) ? label : `${label} (CPU)`;
+          return `Waiting for ${who}… ${secs} s`;
+        })()
+    : null;
   const amHost = seat === "You";
   // The game's link for someone else: `#share/<id>` opens the live viewer
   // with no account (docs/share-replays.md "Share links"); the address bar
@@ -471,7 +490,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} board={board} onStopHolding={sendStopHolding} holdStopped={holdStopped} />}
         {!pending && !status && !finished && (
           <div className="waiting-bar muted">
-            {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : askingUndo ? "Asking the table to allow the undo…" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…")}
+            {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : askingUndo ? "Asking the table to allow the undo…" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : busyText ?? (humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…"))}
             {!replaying && !spectator && holding && (
               // The hold keeps passing through blocks and targets now, so this
               // is the way out of it (docs/board-ui.md "Hold Pass").

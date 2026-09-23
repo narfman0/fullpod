@@ -530,6 +530,25 @@ snapshot that fails to write is reported on every `next_decision` reply
 (`snapshot_error`) and by the `snapshot` command; the driver puts it on the
 stream once as an `error`, where Health counts it.
 
+**The write never holds up an answer (2026-09-22, report `bea1272d66`).**
+In a 4-player Commander game the file is 1.2–4.9 MB and took 0.45–2.3 s
+on four free cores (1.68 s a MB at a 25 % CPU quota), and every answer
+waited for the lock the write held — at every stop, the ones the server
+auto-passes included (242 s of a 37-turn game against 23 s with snapshots
+off). Two changes in `GameHost`: a question is written only when it is
+**still open 1.5 s after it was asked** (`snapshot_debounce_ms`; the wait
+is outside the lock), so an auto-pass or a quick answer never pays for a
+write; and **any answer aborts a write in progress** — every answer,
+rollback, take-back, concede and end moves a counter before asking for the
+lock, the serializer's stream (`Snapshot.write`'s `Abortable`, checked at
+every kilobyte it hands down) throws, the temp file is deleted and the
+previous `snapshot.bin` stays. The file is therefore a few stops behind at
+worst, which a resume accepts (it asks the question it was written at). A
+person who answers every question between 1.5 s and the end of a write
+gets no new file at all until one question stays open long enough; the
+cadence rules in `todo/snapshot-write-stalls-the-table.md` are the rest.
+Every write and abort is a perf record (`engine.md` "Perf records").
+
 Harness (`SnapshotResumeTest`): a bears duel vs the CPU paused at turn 5 —
 82 KB, 19 ms to write — resumes in a fresh host at the same question with
 the same board and ids and plays on three turns; the same with the CPU's seat

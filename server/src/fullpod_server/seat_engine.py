@@ -34,6 +34,19 @@ HEAP_SEAT = os.environ.get("FULLPOD_JVM_HEAP_SEAT", "2048m")
 SEAT_MODULE = "Mage.Player.Seat"
 MAIN_CLASS = "mage.player.seat.SeatHost"
 JVM_OPENS = "--add-opens=java.base/java.io=ALL-UNNAMED"
+# The engine's own log (log4j 1), written next to the JVM into seat-host.log
+# through stderr. Without a config log4j drops everything ("No appenders"),
+# including the CPU's "AI player thinks too long" warning (player,
+# battlefield size, stack, freeze chain) and the seat host's stall lines.
+LOG4J_CONFIG = """\
+log4j.rootLogger=ERROR, stderr
+log4j.logger.mage.player.ai=WARN
+log4j.logger.mage.player.seat=INFO
+log4j.appender.stderr=org.apache.log4j.ConsoleAppender
+log4j.appender.stderr.Target=System.err
+log4j.appender.stderr.layout=org.apache.log4j.PatternLayout
+log4j.appender.stderr.layout.ConversionPattern=%d{ISO8601} %-5p [%t] %c{1} %m%n
+"""
 
 
 def engine_version() -> str:
@@ -202,7 +215,19 @@ class SeatEngine:
         if not (cwd / "db").exists() and seed_db.is_dir():
             shutil.copytree(seed_db, cwd / "db")
         self.port = 0
-        cmd = ["java", JVM_OPENS, f"-Xmx{HEAP_SEAT}", "-cp", seat_classpath(), MAIN_CLASS, "--port", "0"]
+        log4j = cwd / "log4j.properties"
+        log4j.write_text(LOG4J_CONFIG)
+        cmd = [
+            "java",
+            JVM_OPENS,
+            f"-Xmx{HEAP_SEAT}",
+            f"-Dlog4j.configuration={log4j.resolve().as_uri()}",
+            "-cp",
+            seat_classpath(),
+            MAIN_CLASS,
+            "--port",
+            "0",
+        ]
         self._log = (self.data_dir / "seat-host.log").open("ab")
         logger.info("Starting the seat engine (%s)", engine_pin()[:12])
         self._proc = await asyncio.create_subprocess_exec(

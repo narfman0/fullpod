@@ -2,8 +2,11 @@
 
 Proposal (2026-09-22), from the owner's question on report `bea1272d66`:
 "Can we change the skill over time? That seems like it needs some product
-enhancements." It follows `todo/cpu-think-time-at-a-pod.md`, which
-lowers the fixed cap and adds the engine hooks this proposal uses.
+enhancements." The fixed cap and the engine hooks it uses landed
+(2026-09-22, `docs/engine.md` "The CPU's think", `docs/ai-opponents.md`
+"Think time"): the product sends skill 1, a 3 s cap and an 8 s window
+ceiling, and the engine already takes `max_think_secs` per CPU seat at
+`create_game` and mid-game through `set`.
 `AGENTS.md` sets the frame: play strength is not the goal, a loop that
 feels good is.
 
@@ -14,9 +17,8 @@ feels good is.
   (`addActionsTimed`). A change takes effect at that CPU's next think,
   with no restart. It is set in whole seconds (`task.get(…, SECONDS)`).
 - **Search depth**: `maxDepth` is per player and protected, with no
-  setter. A setter on the seat module's own CPU class (`SeatCpu`,
-  `todo/cpu-think-time-at-a-pod.md` step 2) exposes it without editing
-  upstream. `maxNodes` is a constant 5,000 that big boards never reach
+  setter upstream; the seat module's own CPU class has one
+  (`SeatCpu.setMaxDepth`). `maxNodes` is a constant 5,000 that big boards never reach
   before the clock runs out.
 - **Kept across the game's life**:
   - Rollback and take-back keep the live `Player` object
@@ -69,14 +71,26 @@ moment the table feels slow, and a table can never stall for a minute
 whatever it is set to. Revisit shape 2 as the default only if the perf
 records (`engine.perf`) show Quick windows still over ~10 s on the box.
 
+## What the fixed cap left (measured 2026-09-22)
+
+With skill 1, 3 s and an 8 s ceiling, a wait inside the person's own turn
+is at most a few seconds, but a CPU's own turn is several windows (each
+main phase, attackers, blockers, every opponent's response at each), and
+late in a game one CPU ran to its 3 s cap at nearly every think: a round
+of three CPU turns was still up to ~68 s (turn 27–29, 59 thinks, 21 at
+the cap). A window ceiling can't see that: the person is asked (and the
+server auto-passes) at nearly every step, which ends a window. So besides
+the speed setting, consider a **per-turn budget** in `SeatCpu`: once a
+CPU has spent N s thinking in its own turn, its remaining thinks that
+turn get 1 s. The `table_window` and `cpu_think` perf records per turn
+say whether it is needed on the box.
+
 ## Build
 
-- Fork (with `SeatCpu`): `create_game` seat `max_think_secs`; `set`
-  resolves CPU seats as well as human ones (today `seat(args)` resolves
-  only human seats) and accepts `max_think_secs`; `adopt` re-applies
-  the spec; the window ceiling in `SeatCpu.addActionsTimed` from a
-  per-game "spent this window" counter that resets when priority
-  returns to a human seat.
+- Fork: done (`SeatCpu`, `pin/2026-09-22b`) — `create_game`
+  seat `max_think_secs`, `set {seat, max_think_secs}` for a CPU seat,
+  `adopt` re-applies the spec, the window ceiling (`cpu_window_secs`).
+  `SeatCpu.setMaxDepth` exists but nothing on the socket reaches it yet.
 - Server: `rules.cpu_speed` on `GameCreate` and the table settings;
   `POST /api/games/{id}/cpu-speed` (host only at a table), which calls
   `set` on every CPU seat and appends `rules.changed`; resume re-applies

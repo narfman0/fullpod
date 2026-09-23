@@ -43,6 +43,11 @@ SLOW_TTFD_S = 20.0
 DISK_LOW_BYTES = 1 << 30
 
 _PILOT_CACHE: dict[Path, tuple[tuple[int, float], dict]] = {}
+_PERF_CACHE: dict[Path, tuple[tuple[int, float], dict]] = {}
+# A game whose CPUs ran to their think cap this often, or whose snapshot
+# write took this long, is an anomaly (docs/app-health.md "Engine perf").
+CPU_CAP_HITS_ANOMALY = 3
+SLOW_SNAPSHOT_MS = 5_000
 
 
 def _day(ts: float | None) -> str | None:
@@ -221,6 +226,99 @@ def _read_pilot_log(path: Path) -> dict:
     }
 
 
+def perf_records(events) -> list[dict]:
+    """Every record of a game's `engine.perf` events, oldest first
+    (docs/engine.md "Perf records"). `events` are stream dicts."""
+    out: list[dict] = []
+    for e in events:
+        if e.get("type") != "engine.perf":
+            continue
+        for r in (e.get("data") or {}).get("records") or []:
+            if isinstance(r, dict):
+                out.append(r)
+    return out
+
+
+def perf_rollup(records: list[dict]) -> dict:
+    """What the engine's perf records say about one game: the CPU thinks
+    (count, p50/p90/max ms, how many ran to their cap), the CPU windows
+    (the CPU seats' decision clock), the table windows (all the CPUs'
+    thinking between two questions to a seat), the snapshot writes (p50/max ms, max
+    MB, aborted) and the time answers waited on the lock; per seat too."""
+
+    def ms_of(kind: str) -> list[float]:
+        return [float(r["ms"]) for r in records if r.get("kind") == kind and isinstance(r.get("ms"), int | float)]
+
+    thinks = [r for r in records if r.get("kind") == "cpu_think" and isinstance(r.get("ms"), int | float)]
+    windows = ms_of("cpu_window")
+    # All the CPUs' thinking between two questions to a seat: what the window ceiling bounds.
+    table = ms_of("table_window")
+    snaps = [r for r in records if r.get("kind") == "snapshot"]
+    written = [r for r in snaps if isinstance(r.get("ms"), int | float) and not r.get("aborted") and not r.get("error")]
+    blocked = ms_of("answer_blocked")
+    think_ms = [float(r["ms"]) for r in thinks]
+    by_seat: dict[str, dict] = {}
+    for r in thinks:
+        b = by_seat.setdefault(str(r.get("seat")), {"thinks": 0, "timeouts": 0, "think_ms": []})
+        b["thinks"] += 1
+        b["timeouts"] += 1 if r.get("timed_out") else 0
+        b["think_ms"].append(float(r["ms"]))
+    return {
+        "thinks": len(thinks),
+        "think_ms": think_ms,
+        "think_p50_ms": _median(think_ms),
+        "think_p90_ms": _p90(think_ms),
+        "think_max_ms": max(think_ms) if think_ms else None,
+        "timeouts": sum(1 for r in thinks if r.get("timed_out")),
+        "window_ms": windows,
+        "window_p50_ms": _median(windows),
+        "window_max_ms": max(windows) if windows else None,
+        "table_window_p90_ms": _p90(table),
+        "table_window_max_ms": max(table) if table else None,
+        "snapshots": len(written),
+        "snapshots_aborted": sum(1 for r in snaps if r.get("aborted")),
+        "snapshot_p50_ms": _median([float(r["ms"]) for r in written]),
+        "snapshot_max_ms": max((float(r["ms"]) for r in written), default=None),
+        "snapshot_max_mb": max((round(float(r.get("bytes") or 0) / 1e6, 2) for r in written), default=None),
+        "answer_blocked_ms": round(sum(blocked)),
+        "by_seat": {
+            seat: {
+                "thinks": b["thinks"],
+                "timeouts": b["timeouts"],
+                "think_p50_ms": _median(b["think_ms"]),
+                "think_p90_ms": _p90(b["think_ms"]),
+                "think_max_ms": max(b["think_ms"]),
+            }
+            for seat, b in sorted(by_seat.items())
+        },
+    }
+
+
+def perf_stats(game_dir: Path) -> dict:
+    """`perf_rollup` of one game's stream, cached per file like `pilot_stats`."""
+    path = game_dir / "events.jsonl"
+    try:
+        st = path.stat()
+    except OSError:
+        return perf_rollup([])
+    key = (st.st_size, st.st_mtime)
+    cached = _PERF_CACHE.get(path)
+    if cached and cached[0] == key:
+        return cached[1]
+    events = []
+    with path.open(encoding="utf-8") as fh:
+        for line in fh:
+            if '"engine.perf"' not in line:
+                continue
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                continue
+    stats = perf_rollup(perf_records(events))
+    _PERF_CACHE[path] = (key, stats)
+    return stats
+
+
 def _iso_ts(s) -> float | None:
     if not isinstance(s, str):
         return None
@@ -308,7 +406,32 @@ def metrics(
                 bm[k] += m[k]
             bm["latency_ms"] += m["latency_ms"]
             bm["decision_ms"] += m["decision_ms"]
+        # The XMage CPUs' clock, next to the pilots' (docs/app-health.md
+        # "Engine perf"): a think is a call, a window is a decision.
+        perf = perf_stats(data_dir / g["game_id"])
+        if perf["thinks"] or perf["window_ms"]:
+            bm = by_model.setdefault(
+                "xmage-cpu",
+                {
+                    "calls": 0,
+                    "errors": 0,
+                    "actions": 0,
+                    "invalid": 0,
+                    "latency_ms": [],
+                    "decision_ms": [],
+                    "timeouts": 0,
+                },
+            )
+            bm["calls"] += perf["thinks"]
+            bm["actions"] += len(perf["window_ms"])
+            bm["latency_ms"] += perf["think_ms"]
+            bm["decision_ms"] += perf["window_ms"]
+            bm["timeouts"] = bm.get("timeouts", 0) + perf["timeouts"]
         reasons = []
+        if perf["timeouts"] >= CPU_CAP_HITS_ANOMALY:
+            reasons.append(f"CPU thinks hit the cap {perf['timeouts']} times")
+        if (perf["snapshot_max_ms"] or 0) > SLOW_SNAPSHOT_MS:
+            reasons.append(f"snapshot write {perf['snapshot_max_ms'] / 1000:.0f}s")
         if interrupted:
             reasons.append("interrupted")
         if g.get("stuck"):
@@ -351,6 +474,8 @@ def metrics(
                 "invalid_rate": round(m["invalid"] / m["actions"], 4) if m["actions"] else None,
                 "latency_median_ms": _median(m["latency_ms"]),
                 "decision_median_ms": _median(m["decision_ms"]),
+                "decision_p90_ms": _p90(m["decision_ms"]),
+                **({"timeouts": m["timeouts"]} if "timeouts" in m else {}),
             }
             for model, m in sorted(by_model.items())
             if m["calls"] or m["actions"]  # an empty pilot log has no model line

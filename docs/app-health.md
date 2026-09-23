@@ -126,8 +126,23 @@ per-file cache makes this cheap) and the pilots' logs
   decision clock;
 - $ and $ per game (ledger, by game_id);
 - **anomalies**: the recent games that were interrupted, stuck, had LLM
-  errors, took > 20 s to first decision, or had other `error` events, with
-  the reasons — linked to Replay from the Health panel.
+  errors, took > 20 s to first decision, had other `error` events, had CPU
+  thinks run to their cap 3 times or more, or a snapshot write over 5 s,
+  with the reasons — linked to Replay from the Health panel.
+
+### Engine perf (2026-09-22)
+
+The XMage CPUs have a clock next to the pilots' now. `health.perf_stats`
+reads a game's `engine.perf` events (`engine.md` "Perf records"; cached
+per file like the pilot logs) and `perf_rollup` sums them: CPU thinks
+(count, p50/p90/max ms, how many ran to their cap), CPU windows (one CPU's
+priority window with a think in it), table windows (all the CPUs'
+thinking between two questions to a seat — what the window ceiling
+bounds; p90 and max), snapshot writes (count, aborted, p50/max ms, max
+MB) and the total time answers waited on the game lock, per seat too.
+`by_model` gets an **`xmage-cpu`** row: calls are thinks (latency = think
+ms), actions are CPU windows (decision = window ms), plus `timeouts`.
+Every row now has `decision_p90_ms` too.
 
 ## Watchdog and ops loop
 
@@ -192,7 +207,11 @@ the game dir and its engine record — spelled out so a consumer composes
 nothing) and `provenance` (`report_provenance`: the
 `game.created` record — seed, engine pin, seats, deck hashes — the decks
 by seat, and the `.dck` lists the engine loaded, i.e. what a resume-based
-reproduction needs). No game → an idea with none of that. Only a
+reproduction needs) and `perf` (`report_perf`, 2026-09-22: the game's
+last 100 perf records up to the step, their rollup and the last
+`engine.busy`, so a "the game is slow" report carries which seat thought
+for how long and what the snapshot cost; `engine.perf` / `engine.busy` stay
+out of the 50-event window). No game → an idea with none of that. Only a
 participant (or the owner) may report a game.
 
 Stored as `<data_root>/reports/<id>.json` so a report **outlives the
@@ -346,8 +365,13 @@ and a rejected answer landing in the invalid-action rate.
 
 - Both latencies are the pilot's own clocks. `decision_ms` starts where the
   engine's question reaches the seat, so the socket hop and whatever the
-  engine spent before parking the question are outside it; there is still no
-  clock inside the JVM.
+  engine spent before parking the question are outside it. The JVM's own
+  clocks are the perf records, which time the CPU seats and the snapshot,
+  not a pilot's question.
+- A CPU think's `nodes` is a JVM-wide counter (every game's thinks share
+  it), and its clock starts when the think is submitted to the shared
+  simulation pool, so on a box running several games a think can spend its
+  cap queued.
 - No cache-hit rate, per day or rolling (dropped 2026-09-20; it was noise
   at Haiku scale and its alert a false alarm — `cost-and-usage.md`).
 - No paging. The digest and the banner are the alerting; a real pager can

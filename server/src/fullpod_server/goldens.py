@@ -87,7 +87,7 @@ LOG_REF = re.compile(r"\s*\[[0-9a-f]{3}\]")
 # Per-request noise in a rendered decision, and card text (from the card DB,
 # not the seat) that would fail every golden on an oracle wording change —
 # and the engine's hints beside it, which are its wording too.
-DECISION_NOISE = frozenset({"id", "ok", "recent_chat", "engine_stack"})
+DECISION_NOISE = frozenset({"id", "ok", "recent_chat", "engine_stack", "perf", "busy"})
 # Text the seat derives for a card rather than reads off the engine: its
 # rules and hints, and why an unlit card is unlit (`not_playable`, engine
 # `Unlit`). None of it is a choice the seat makes, all of it is reworded as
