@@ -233,6 +233,7 @@ def render_situation(result: dict, label_of: dict[str, str] | None = None) -> st
             "Attacking you: "
             + ", ".join(
                 f"{a.get('name')} {a.get('power')}/{a.get('toughness')} [{a.get('id')}]"
+                + (f" (needs {a['min_blockers']} or more blockers)" if a.get("min_blockers") else "")
                 for a in result["incoming_attackers"]
             )
         )
@@ -264,6 +265,13 @@ def render_question(result: dict) -> tuple[str, list[str]]:
             lines.append("(declare attackers: atk:all, atk:id,id, or no)")
     if kind == "blockers":
         lines.append("(declare blockers: blk:blocker:attacker,... using ids from the attackers above, or no)")
+        # Which pairs the rules allow (the seat's `can_block`): a flyer is
+        # blockable only by a flyer or reach, and so on.
+        for c in result.get("choices") or []:
+            if isinstance(c, dict) and c.get("choice_type") == "blocker" and isinstance(c.get("can_block"), list):
+                can = ", ".join(str(x) for x in c["can_block"])
+                why = f"nothing ({c['block_reason']})" if c.get("block_reason") else "nothing"
+                lines.append(f"  {c.get('name')} [{c.get('id')}] can block: {can or why}")
     if kind == "confirm" and answer_key(result):
         # "Always answer this the same way" (docs/board-ui.md "Remembered
         # answers"): a Soul Warden's "gain 1 life?" is a model call per creature
@@ -325,9 +333,10 @@ def legal(option: str, ids: list[str], result: dict) -> bool:
                 return False
         return True
     if option.startswith("blk:") and decision_kind(result) == "blockers":
-        # Blockers and attackers must be listed; whether a pair is legal is the
-        # engine's call (an illegal one becomes the engine's own next question).
-        blockers = {str(c.get("id")) for c in choices if c.get("choice_type") == "blocker"}
+        # Blockers and attackers must be listed, and each pair among the
+        # blocker's `can_block` when the engine says (flying, menace's
+        # per-pair half, attacking someone else at a pod).
+        blockers = {str(c.get("id")): c for c in choices if c.get("choice_type") == "blocker"}
         attackers = {str(a.get("id")) for a in result.get("incoming_attackers") or []}
         pairs = [x for x in option[4:].split(",") if x]
         if not pairs:
@@ -335,6 +344,9 @@ def legal(option: str, ids: list[str], result: dict) -> bool:
         for pair in pairs:
             b, _, a = pair.partition(":")
             if b not in blockers or a not in attackers:
+                return False
+            legal = blockers[b].get("can_block")
+            if isinstance(legal, list) and a not in [str(x) for x in legal]:
                 return False
         return True
     if option.startswith("txt:") and result.get("action_type") == "GAME_CHOOSE_CHOICE":

@@ -450,7 +450,8 @@ oracle/engine rules text, counters/tapped/summoning-sick state); with a
 mouse, hovering shows the same detail beside the card ("One control per
 button" below). Tap-to-cast / tap-to-play-land
 on glowing hand cards; attackers by tapping creatures + "Attack with N";
-blockers by tapping blocker then attacker (only legal pairings light up);
+blockers by tapping blocker then attacker (only legal pairings light up —
+"Blocking: only the blocks the rules allow");
 targets by tapping permanents or the player strip; mana sources by
 tapping. The engine still enumerates every legal option — the client only
 maps `option.ref` (card id / player) onto what's on screen; anything it
@@ -859,6 +860,58 @@ tax"). Before `pin/2026-09-23b` it attacked with nothing at all. Pilots see the 
 in the question and answer the same ids; a bare `atk:p1` still works
 for anyone — the engine's own defender question arrives as a target
 prompt and the declaration carries on after it.
+
+## Blocking: only the blocks the rules allow (2026-09-23)
+
+XMage's blockers window lists every untapped creature that could block
+*something*, and checks a pair only when the attacker is picked, in its
+"Select attacker to block" question. Game `c827ca01565e` showed the
+cost: Firkraag (flying) attacked, the window offered Slug Token and
+Gingerbrute, and pairing the Slug with Firkraag led to that question with
+no attackers in it — a Cancel-only dead end, twice. With a second, ground
+attacker the same pair was worse: the engine picked the only legal
+attacker itself and the Slug blocked the wrong creature.
+
+- **The decision says which pairs are legal** (`pin/2026-09-23c`). Each
+  `blocker` choice carries `can_block: [attacker ids]`, asked the way the
+  engine asks (`Blocks.canBlock`: the attacker's combat group is attacking
+  this creature's controller, and `Permanent.canBlock` passes — evasion,
+  restriction effects). A creature that can block none is still sent,
+  with `can_block: []` and `block_reason` — the attacker's evasion
+  keyword when the seat can name one ("can't block Wind Drake
+  (flying)"), else "can't block any attacker". The option's `ref` carries
+  both; LLM pilots see "X can block: …" lines and `blk:` pairs outside
+  `can_block` are illegal for them.
+- **The board lights only legal pairs.** A blocker with no legal attacker
+  is dimmed and not tappable, and the bar names it with its reason; with
+  a blocker picked, only the attackers it may block light up and the rest
+  dim. When no creature can block anything the bar says "Nothing you have
+  can block." and No blocks is the one (primary) button — the engine
+  asks, so the person sees why nothing is offered rather than the
+  question being answered for them.
+- **A batch never strands you.** `blockers=b:a,…` checks every pair first;
+  an illegal pair is dropped with a chat line ("Runeclaw Bear can't block
+  Wind Drake (flying)"), the legal ones are declared, and the confirm is
+  left out, so the blockers window comes back with what stands. Only
+  illegal pairs: refused (`invalid_choice`, the reason as the error). If
+  the engine still asks "Select attacker to block" without the batch's
+  attacker, the seat cancels it itself, drops the pair and hands the
+  window back with the same line; a defender question with nothing to
+  pick in an attack batch is cancelled the same way.
+  `seat_loop.unassigned_blocks` stays as the backstop for anything the
+  check can't foresee.
+- **Menace is a check of the whole declaration.** "Can't be blocked except
+  by two or more" passes the per-pair check, so the incoming attacker
+  carries `min_blockers`. The engine, given a lone blocker, discards it at
+  confirm, logs "Boggart Brute can't be blocked except by 2 or more
+  creatures. Blockers discarded." and — when enough creatures could block
+  it — asks the blockers window again (no dead end; accepted as-is when
+  not enough could). The board holds Declare (and Space) with "Boggart
+  Brute needs 2 or more blockers" until it has enough or none.
+
+`BlockLegalityTest` plays the three cases: a flyer against a ground and a
+reach creature, the same with a ground attacker beside it, and a menace
+attacker with one blocker.
 
 ## Pass all: clearing a stack of several items in one tap (2026-09-18)
 

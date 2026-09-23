@@ -151,7 +151,8 @@ client; the shape is documented there): `action_type` (`GAME_ASK`,
 `GAME_GET_MULTI_AMOUNT`), `response_type`, `message`, `choices` with
 `index` / `id` (short id) / `name` / `action` (`cast`, `land`, `activate`,
 `mana`) / cost, the `special` choice for the engine's "Special" answer, `combat_phase`, `already_attacking`,
-`incoming_attackers`, `yes_text` / `no_text` (the engine's button labels),
+`incoming_attackers` (with `min_blockers` for menace), a `blocker`
+choice's `can_block` / `block_reason`, `yes_text` / `no_text` (the engine's button labels),
 `required`, a several-targets round's `chosen` / `done_text`, piles, amount bounds, `context` (`T7 Precombat Main/Precombat
 Main (You) YOUR_MAIN`), and the board (`Views`: every seat's life, hand
 for the seat itself, battlefield, graveyard, exile, mana pool, counters,
@@ -189,8 +190,11 @@ permanent's `modified` compares the rules alone.
 Batch combat answers (`attackers=p1,p2`, `blockers=p5:p1`) are played out
 against the engine's own re-asks — one id per loop, the attacker on the
 engine's target question, then the confirm — and abandoned with a message
-if a trigger interrupts or a pair turns out illegal (the engine's own
-"select attacker to block" then reaches the seat with the legal list).
+if a trigger interrupts. A block pair is checked before it is sent
+(`Blocks`): an illegal one is dropped with a chat line and the window
+comes back unconfirmed, and the engine's "Select attacker to block"
+never reaches the seat (`board-ui.md` "Blocking: only the blocks the
+rules allow").
 **At a pod each attacker names its defender** (`pin/2026-09-18q`/`r`,
 2026-09-18): with two or more opponents `HumanPlayer.selectDefender` asks
 "Select a player, planeswalker, or battle to attack" after every

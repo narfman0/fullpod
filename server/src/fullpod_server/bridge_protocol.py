@@ -212,6 +212,19 @@ def _choice_ref(choice: dict, zones: dict[str, str] | None = None) -> dict | Non
             "name": str(choice.get("name")),
             "defenders": [str(x) for x in choice["defenders"]],
         }
+    if kind == "blocker" and isinstance(choice.get("can_block"), list):
+        # The attackers this creature may block (flying, "can't be blocked
+        # except by…", attacking someone else at a pod); empty with the reason
+        # when it can block none (docs/board-ui.md "Blocking").
+        ref = {
+            "card": str(choice.get("id")),
+            "kind": "blocker",
+            "name": str(choice.get("name")),
+            "can_block": [str(x) for x in choice["can_block"]],
+        }
+        if choice.get("block_reason"):
+            ref["block_reason"] = str(choice["block_reason"])
+        return ref
     if "description" in choice and (choice.get("card") or choice.get("id")):
         # A list question's item with a card behind it (the engine's hintData:
         # a replacement effect's source, a dungeon room's card): open it like
@@ -341,8 +354,16 @@ def decision_meta(result: dict, *, holding: str | None = None) -> dict:
         if result.get("confirm"):
             meta["confirm"] = True
     if result.get("incoming_attackers"):
+        # `min_blockers`: menace and its kin ("can't be blocked except by two
+        # or more"), a check the engine makes of the whole declaration.
         meta["incoming_attackers"] = [
-            {"id": a.get("id"), "name": a.get("name")} for a in result["incoming_attackers"] if isinstance(a, dict)
+            {
+                "id": a.get("id"),
+                "name": a.get("name"),
+                **({"min_blockers": int(a["min_blockers"])} if a.get("min_blockers") else {}),
+            }
+            for a in result["incoming_attackers"]
+            if isinstance(a, dict)
         ]
     if result.get("already_attacking"):
         meta["already_attacking"] = [a.get("id") for a in result["already_attacking"] if isinstance(a, dict)]

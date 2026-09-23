@@ -212,6 +212,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       selection: [...selected],
       manaSelection: manaSelected,
       blocks: [...blocks],
+      blocksHeld: d.shortBlocks.length > 0,
       pendingBlocker,
       // 1-9 answer the button panel, or — while a card's tap-menu is open —
       // the menu, which is the only control on the board just then.
@@ -222,7 +223,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       you: youName ?? null,
       focus: focus?.player ?? null,
     }),
-    [pending, kind, selected, manaSelected, blocks, pendingBlocker, onBoard, undoAvailable, board, youName, focus, d.cardMenu, d.cardMenuOptions],
+    [pending, kind, selected, manaSelected, blocks, d.shortBlocks, pendingBlocker, onBoard, undoAvailable, board, youName, focus, d.cardMenu, d.cardMenuOptions],
   );
   const runKey = useCallback(
     (a: ShortcutAction) => {

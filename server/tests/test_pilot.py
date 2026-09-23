@@ -117,6 +117,27 @@ def test_question_and_legality():
     _, ids = render_question(block)
     assert legal("blk:p5:p2", ids, block) and not legal("blk:p5:p9", ids, block)
     assert safe_default(ids, block) == "no"
+    # The seat's legal pairs: a flyer only for the reach creature.
+    flyer = {
+        **block,
+        "incoming_attackers": [{"id": "p2", "name": "Wind Drake", "power": "2", "toughness": "2", "min_blockers": 2}],
+        "choices": [
+            {
+                "index": 0,
+                "id": "p5",
+                "name": "Bear",
+                "choice_type": "blocker",
+                "can_block": [],
+                "block_reason": "can't block Wind Drake (flying)",
+            },
+            {"index": 1, "id": "p6", "name": "Spider", "choice_type": "blocker", "can_block": ["p2"]},
+        ],
+    }
+    question, ids = render_question(flyer)
+    assert "Bear [p5] can block: nothing (can't block Wind Drake (flying))" in question
+    assert "Spider [p6] can block: p2" in question
+    assert legal("blk:p6:p2", ids, flyer) and not legal("blk:p5:p2", ids, flyer)
+    assert "needs 2 or more blockers" in render_situation(flyer, {})
     situation = render_situation(PRIORITY, {"You-x": "Jon"})
     assert "Jon: 40 life" in situation and "Sol Ring {1} [castable, p3]" in situation
     # The engine's hints ride in the card's flags (docs/board-ui.md "Hints").

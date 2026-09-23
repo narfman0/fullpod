@@ -22,6 +22,12 @@ export interface OptionRef {
   /** attacker, at a pod: the defenders this creature may attack when it is
    *  not all of them (goaded, "can't attack you") — ids from `defenders`. */
   defenders?: string[];
+  /** blocker: the attackers this creature may block (flying, "can't be
+   *  blocked except by…", attacking someone else at a pod) — ids from
+   *  `incoming_attackers`; empty with `block_reason` when it can block none
+   *  (docs/board-ui.md "Blocking"). Absent from engines before pin/2026-09-23c. */
+  can_block?: string[];
+  block_reason?: string;
 }
 
 export interface DecisionOption {
@@ -45,7 +51,9 @@ export interface DecisionRequest {
   can_cancel?: boolean;
   combat_phase?: string;
   note?: string;
-  incoming_attackers?: { id?: string; name?: string }[];
+  /** blockers: who is attacking; `min_blockers` is menace and its kin ("can't
+   *  be blocked except by two or more"), a check of the whole declaration. */
+  incoming_attackers?: { id?: string; name?: string; min_blockers?: number }[];
   already_attacking?: string[];
   /** attackers, at a pod: who can be attacked — players (engine usernames),
    *  planeswalkers and battles (board ids) — answered as `atk:p1>P2`
