@@ -2,6 +2,16 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-23 — 7efe5263
+
+We fixed an issue where attack taxes weren't giving you the option to pay with your available mana sources, leaving you with only the choice to cancel your attack.
+
+**Fixes**
+- Paying Propaganda, Ghostly Prison, and similar attack taxes now properly shows your available lands and mana sources so you can pay and attack
+
+**Changes**
+- Mana sources in hand, such as Simian Spirit Guide, are now offered when you need to pay a cost
+
 ## 2026-09-23 — 14da0509
 
 CPU opponents are now smarter and faster, and you'll see what they're doing while they think.
