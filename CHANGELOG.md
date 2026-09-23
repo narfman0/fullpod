@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-23 — c9ecfad0
+
+This update fixes board focus duplication and mana doubler counting, and improves combat clarity with smarter blocking and attack tax handling.
+
+**Fixes**
+- Focusing one opponent's board no longer leaves a duplicate copy on the table
+- Mana doublers now properly count toward your mana pool, so the payment bar and "Pay" button reflect what you can actually spend
+
+**Changes**
+- Blocking now only offers legal block assignments, with unavailable blockers dimmed to show why
+- "Attack with everything" now properly pays attack taxes like Propaganda and Ghostly Prison, asking for each tax instead of failing silently
+
 ## 2026-09-23 — 7efe5263
 
 We fixed an issue where attack taxes weren't giving you the option to pay with your available mana sources, leaving you with only the choice to cancel your attack.
