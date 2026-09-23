@@ -10,7 +10,7 @@
 {"seq":9,"type":"game_action","message":"P1 skips Draw step"}
 {"seq":10,"type":"phase_change","turn":1,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":11,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p21","name":"Forest"}}
-{"seq":12,"type":"game_action","message":"P1 puts Forest [50f] from hand onto the Battlefield"}
+{"seq":12,"type":"game_action","message":"P1 puts Forest [add] from hand onto the Battlefield"}
 {"seq":13,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":14,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":15,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -25,7 +25,7 @@
 {"seq":24,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":25,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":26,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p81","name":"Forest"}}
-{"seq":27,"type":"game_action","message":"P2 puts Forest [a32] from hand onto the Battlefield"}
+{"seq":27,"type":"game_action","message":"P2 puts Forest [b83] from hand onto the Battlefield"}
 {"seq":28,"type":"turn_change","turn":2,"active_player":"P2"}
 {"seq":29,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":30,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -41,13 +41,13 @@
 {"seq":40,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":41,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":42,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p26","name":"Forest"}}
-{"seq":43,"type":"game_action","message":"P1 puts Forest [a0e] from hand onto the Battlefield"}
+{"seq":43,"type":"game_action","message":"P1 puts Forest [edb] from hand onto the Battlefield"}
 {"seq":44,"type":"turn_change","turn":3,"active_player":"P1"}
 {"seq":45,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":46,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p4","name":"Grizzly Bears"}}
-{"seq":47,"type":"game_action","message":"P1 casts Grizzly Bears [71d] from hand"}
+{"seq":47,"type":"game_action","message":"P1 casts Grizzly Bears [25c] from hand"}
 {"seq":48,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":49,"type":"game_action","message":"P1 puts Grizzly Bears [71d] from stack onto the Battlefield"}
+{"seq":49,"type":"game_action","message":"P1 puts Grizzly Bears [25c] from stack onto the Battlefield"}
 {"seq":50,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":51,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":52,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -61,13 +61,13 @@
 {"seq":60,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":61,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":62,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p87","name":"Forest"}}
-{"seq":63,"type":"game_action","message":"P2 puts Forest [1f1] from hand onto the Battlefield"}
+{"seq":63,"type":"game_action","message":"P2 puts Forest [344] from hand onto the Battlefield"}
 {"seq":64,"type":"turn_change","turn":4,"active_player":"P2"}
 {"seq":65,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":66,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p67","name":"Grizzly Bears"}}
-{"seq":67,"type":"game_action","message":"P2 casts Grizzly Bears [a91] from hand"}
+{"seq":67,"type":"game_action","message":"P2 casts Grizzly Bears [e63] from hand"}
 {"seq":68,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":69,"type":"game_action","message":"P2 puts Grizzly Bears [a91] from stack onto the Battlefield"}
+{"seq":69,"type":"game_action","message":"P2 puts Grizzly Bears [e63] from stack onto the Battlefield"}
 {"seq":70,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":71,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":72,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -81,13 +81,13 @@
 {"seq":80,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":81,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":82,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p50","name":"Forest"}}
-{"seq":83,"type":"game_action","message":"P1 puts Forest [71e] from hand onto the Battlefield"}
+{"seq":83,"type":"game_action","message":"P1 puts Forest [6d0] from hand onto the Battlefield"}
 {"seq":84,"type":"turn_change","turn":5,"active_player":"P1"}
 {"seq":85,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":86,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p10","name":"Grizzly Bears"}}
-{"seq":87,"type":"game_action","message":"P1 casts Grizzly Bears [4f1] from hand"}
+{"seq":87,"type":"game_action","message":"P1 casts Grizzly Bears [586] from hand"}
 {"seq":88,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":89,"type":"game_action","message":"P1 puts Grizzly Bears [4f1] from stack onto the Battlefield"}
+{"seq":89,"type":"game_action","message":"P1 puts Grizzly Bears [586] from stack onto the Battlefield"}
 {"seq":90,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":91,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":92,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -100,15 +100,15 @@
 {"seq":99,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":100,"type":"decision","query_type":"SELECT","player":"P2","message":"Select blockers","choices":{"can_pass":true},"response":{"type":"uuid","id":"p67","name":"Grizzly Bears"}}
 {"seq":101,"type":"decision","query_type":"SELECT","player":"P2","message":"Select blockers","choices":{"can_pass":true},"response":{"type":"boolean","value":true}}
-{"seq":102,"type":"game_action","message":"Attacker: Grizzly Bears [71d] (2/2) blocked by Grizzly Bears [a91] (2/2)"}
+{"seq":102,"type":"game_action","message":"Attacker: Grizzly Bears [25c] (2/2) blocked by Grizzly Bears [e63] (2/2)"}
 {"seq":103,"type":"phase_change","turn":5,"phase":"COMBAT","step":"DECLARE_BLOCKERS","active_player":"P1"}
 {"seq":104,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":105,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":106,"type":"game_action","message":"Grizzly Bears [a91] deals 2 damage to Grizzly Bears [71d]"}
+{"seq":106,"type":"game_action","message":"Grizzly Bears [e63] deals 2 damage to Grizzly Bears [25c]"}
 {"seq":107,"type":"phase_change","turn":5,"phase":"COMBAT","step":"COMBAT_DAMAGE","active_player":"P1"}
-{"seq":108,"type":"game_action","message":"Grizzly Bears [71d] deals 2 damage to Grizzly Bears [a91]"}
-{"seq":109,"type":"game_action","message":"Grizzly Bears [71d] died"}
-{"seq":110,"type":"game_action","message":"Grizzly Bears [a91] died"}
+{"seq":108,"type":"game_action","message":"Grizzly Bears [25c] deals 2 damage to Grizzly Bears [e63]"}
+{"seq":109,"type":"game_action","message":"Grizzly Bears [25c] died"}
+{"seq":110,"type":"game_action","message":"Grizzly Bears [e63] died"}
 {"seq":111,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":112,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":113,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -116,13 +116,13 @@
 {"seq":115,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":116,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":117,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p93","name":"Forest"}}
-{"seq":118,"type":"game_action","message":"P2 puts Forest [00b] from hand onto the Battlefield"}
+{"seq":118,"type":"game_action","message":"P2 puts Forest [5a6] from hand onto the Battlefield"}
 {"seq":119,"type":"turn_change","turn":6,"active_player":"P2"}
 {"seq":120,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":121,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p75","name":"Grizzly Bears"}}
-{"seq":122,"type":"game_action","message":"P2 casts Grizzly Bears [240] from hand"}
+{"seq":122,"type":"game_action","message":"P2 casts Grizzly Bears [edb] from hand"}
 {"seq":123,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":124,"type":"game_action","message":"P2 puts Grizzly Bears [240] from stack onto the Battlefield"}
+{"seq":124,"type":"game_action","message":"P2 puts Grizzly Bears [edb] from stack onto the Battlefield"}
 {"seq":125,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":126,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":127,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -136,17 +136,17 @@
 {"seq":135,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":136,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":137,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p58","name":"Forest"}}
-{"seq":138,"type":"game_action","message":"P1 puts Forest [7d3] from hand onto the Battlefield"}
+{"seq":138,"type":"game_action","message":"P1 puts Forest [092] from hand onto the Battlefield"}
 {"seq":139,"type":"turn_change","turn":7,"active_player":"P1"}
 {"seq":140,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":141,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p12","name":"Grizzly Bears"}}
-{"seq":142,"type":"game_action","message":"P1 casts Grizzly Bears [1d9] from hand"}
+{"seq":142,"type":"game_action","message":"P1 casts Grizzly Bears [25f] from hand"}
 {"seq":143,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":144,"type":"game_action","message":"P1 puts Grizzly Bears [1d9] from stack onto the Battlefield"}
+{"seq":144,"type":"game_action","message":"P1 puts Grizzly Bears [25f] from stack onto the Battlefield"}
 {"seq":145,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p15","name":"Grizzly Bears"}}
-{"seq":146,"type":"game_action","message":"P1 casts Grizzly Bears [908] from hand"}
+{"seq":146,"type":"game_action","message":"P1 casts Grizzly Bears [1b9] from hand"}
 {"seq":147,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":148,"type":"game_action","message":"P1 puts Grizzly Bears [908] from stack onto the Battlefield"}
+{"seq":148,"type":"game_action","message":"P1 puts Grizzly Bears [1b9] from stack onto the Battlefield"}
 {"seq":149,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":150,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":151,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -159,15 +159,15 @@
 {"seq":158,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":159,"type":"decision","query_type":"SELECT","player":"P2","message":"Select blockers","choices":{"can_pass":true},"response":{"type":"uuid","id":"p75","name":"Grizzly Bears"}}
 {"seq":160,"type":"decision","query_type":"SELECT","player":"P2","message":"Select blockers","choices":{"can_pass":true},"response":{"type":"boolean","value":true}}
-{"seq":161,"type":"game_action","message":"Attacker: Grizzly Bears [4f1] (2/2) blocked by Grizzly Bears [240] (2/2)"}
+{"seq":161,"type":"game_action","message":"Attacker: Grizzly Bears [586] (2/2) blocked by Grizzly Bears [edb] (2/2)"}
 {"seq":162,"type":"phase_change","turn":7,"phase":"COMBAT","step":"DECLARE_BLOCKERS","active_player":"P1"}
 {"seq":163,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":164,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":165,"type":"game_action","message":"Grizzly Bears [240] deals 2 damage to Grizzly Bears [4f1]"}
+{"seq":165,"type":"game_action","message":"Grizzly Bears [edb] deals 2 damage to Grizzly Bears [586]"}
 {"seq":166,"type":"phase_change","turn":7,"phase":"COMBAT","step":"COMBAT_DAMAGE","active_player":"P1"}
-{"seq":167,"type":"game_action","message":"Grizzly Bears [4f1] deals 2 damage to Grizzly Bears [240]"}
-{"seq":168,"type":"game_action","message":"Grizzly Bears [4f1] died"}
-{"seq":169,"type":"game_action","message":"Grizzly Bears [240] died"}
+{"seq":167,"type":"game_action","message":"Grizzly Bears [586] deals 2 damage to Grizzly Bears [edb]"}
+{"seq":168,"type":"game_action","message":"Grizzly Bears [586] died"}
+{"seq":169,"type":"game_action","message":"Grizzly Bears [edb] died"}
 {"seq":170,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":171,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":172,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -175,13 +175,13 @@
 {"seq":174,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":175,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":176,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p94","name":"Forest"}}
-{"seq":177,"type":"game_action","message":"P2 puts Forest [2e1] from hand onto the Battlefield"}
+{"seq":177,"type":"game_action","message":"P2 puts Forest [328] from hand onto the Battlefield"}
 {"seq":178,"type":"turn_change","turn":8,"active_player":"P2"}
 {"seq":179,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":180,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p78","name":"Grizzly Bears"}}
-{"seq":181,"type":"game_action","message":"P2 casts Grizzly Bears [1b1] from hand"}
+{"seq":181,"type":"game_action","message":"P2 casts Grizzly Bears [643] from hand"}
 {"seq":182,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":183,"type":"game_action","message":"P2 puts Grizzly Bears [1b1] from stack onto the Battlefield"}
+{"seq":183,"type":"game_action","message":"P2 puts Grizzly Bears [643] from stack onto the Battlefield"}
 {"seq":184,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":185,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":186,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
