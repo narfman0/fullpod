@@ -40,3 +40,11 @@
     triggers swap ids and index between runs (`wardens-triggers`). The
     goldens ignore ability ids and indexes in the compare; a stable order
     (by source short id) would let index answers replay too.
+- Two Soul Warden triggers put on the stack together get their short ids
+  (`p77`/`p78`) in an order that is stable within one engine build but
+  can flip between builds: `wardens-remembered` / `wardens-triggers`
+  re-recorded with the ids swapped at `pin/2026-09-22c`, and swapped back
+  at `pin/2026-09-23a`, with no change near triggers either time. It's
+  harmless to play but makes golden diffs noisy. Probably a hash-ordered
+  collection over the triggers before `Views` registers their ids; find
+  it and make the order stable (e.g. the order the triggers were added).
