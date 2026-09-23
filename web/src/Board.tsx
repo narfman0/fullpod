@@ -47,6 +47,9 @@ export interface CardMarks {
   mana: Set<string>;
   /** the card whose tap-menu is open (docs/board-ui.md "Several activations on one card") */
   menu: string | null;
+  /** ids the pending decision names but can't use: a blocker that can block
+   *  no attacker, an attacker the picked blocker can't block (docs/board-ui.md "Blocking") */
+  dimmed?: Set<string>;
 }
 
 export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(), attacking: new Set(), blocks: new Map(), highlight: new Set(), mana: new Set(), menu: null };
@@ -110,6 +113,7 @@ export function BoardCardView({
     marks.blocks.has(id) ? "blocking" : "",
     marks.highlight.has(id) ? "highlight" : "",
     marks.menu === id ? "menu-open" : "",
+    marks.dimmed?.has(id) ? "dimmed" : "",
     card.summoning_sick ? "sick" : "",
     card.phased_out ? "phased" : "",
     lifted ? "lifted" : "",
@@ -179,7 +183,7 @@ function markSignature(card: BoardCard, marks: CardMarks): string {
   const id = card.id ?? "";
   const actionable = marks.actionable.has(id);
   const manaSource = !actionable && marks.mana.has(id);
-  return [actionable, manaSource, marks.selected.has(id), marks.attacking.has(id), marks.blocks.has(id), marks.highlight.has(id), marks.menu === id]
+  return [actionable, manaSource, marks.selected.has(id), marks.attacking.has(id), marks.blocks.has(id), marks.highlight.has(id), marks.menu === id, !!marks.dimmed?.has(id)]
     .map((b) => (b ? "1" : "0"))
     .join("");
 }

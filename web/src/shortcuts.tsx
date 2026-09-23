@@ -32,6 +32,8 @@ export interface ShortcutState {
   /** mana: the sources picked so far. */
   manaSelection: string[];
   blocks: [string, string][];
+  /** blockers: an attacker has too few blockers (menace) — the declaration is held. */
+  blocksHeld?: boolean;
   pendingBlocker: string | null;
   /** The options `1`–`9` answer with, in the order they are shown: a button
    *  panel's, or an open card tap-menu's. Empty for on-board kinds with no menu. */
@@ -112,6 +114,7 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "code" | "repeat" | "
     if (s.menuOpen) return null;
     if (e.repeat || s.pendingAge < SPACE_GRACE_MS || !SPACE_PASSES.has(s.kind)) return null;
     if (s.kind === "attackers" && s.selection.length) return { type: "answer", id: `atk:${s.selection.join(",")}` };
+    if (s.kind === "blockers" && s.blocks.length && s.blocksHeld) return null;
     if (s.kind === "blockers" && s.blocks.length) return { type: "answer", id: `blk:${s.blocks.map(([b, a]) => `${b}:${a}`).join(",")}` };
     // Space pays with the sources picked; with none picked it is not a Cancel.
     if (s.kind === "mana") return s.manaSelection.length ? { type: "pay-mana" } : null;

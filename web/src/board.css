@@ -80,6 +80,9 @@
 .bcard.attacking { box-shadow: 0 0 0 2px var(--bad); }
 .bcard.attacking.actionable { box-shadow: 0 0 0 2px var(--bad), 0 0 14px 2px rgba(217, 127, 114, 0.6); }
 .bcard.blocking { box-shadow: 0 0 0 3px var(--good); }
+/* Named by the decision but not usable: a blocker that can block no attacker,
+   an attacker the picked blocker can't block (docs/board-ui.md "Blocking"). */
+.bcard.dimmed { opacity: 0.45; filter: grayscale(0.7); }
 @keyframes glow { 0%, 100% { box-shadow: 0 0 0 2px var(--accent), 0 0 10px 1px rgba(210,178,94,0.35); } 50% { box-shadow: 0 0 0 2px var(--accent-ink), 0 0 18px 4px rgba(210,178,94,0.7); } }
 .bcard.actionable:not(.selected):not(.attacking):not(.blocking) { animation: glow 1.6s ease-in-out infinite; }
 /* A mana source you may tap ahead of a cast: reachable, not advertised. */
@@ -124,6 +127,7 @@
 /* Slim sticky bar for on-board decisions: the cards are the controls. */
 .action-bar { background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin: 6px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .action-text { flex: 1 1 200px; font-size: 0.9rem; }
+.action-text .bad { color: var(--bad); }
 .action-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; padding: 2px; margin-block: -2px; }
 /* Pass is a split button: the Pass half and a ▾ half that opens the
    pass-until menu on a tap; the menu takes the button's place in the row

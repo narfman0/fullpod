@@ -240,7 +240,7 @@ function HoldingNote({ holding, stopped, onStop }: { holding: string; stopped?: 
 
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
 export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil, onStopHolding, holdStopped, onTakeBack }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void; onStopHolding?: () => void; holdStopped?: boolean; onTakeBack?: () => void }) {
-  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything } = d;
+  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything, cantBlock, nothingCanBlock, shortBlocks } = d;
   // A pod's attack (docs/board-ui.md "Attacking at a pod"): with more than one
   // defender each attacker names its target — the selection is sent to a
   // seat head (or a planeswalker) with a tap, and the declaration is the
@@ -284,10 +284,30 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
             {assigned.size > 0 && <span className="muted"> · {assigned.size} at {attackTargets.join(", ")}</span>}
           </span>
         )}
-        {kind === "blockers" && (
+        {kind === "blockers" && nothingCanBlock && <span>Nothing you have can block.</span>}
+        {kind === "blockers" && !nothingCanBlock && (
           <span>
             {pendingBlocker ? "Now tap the attacker it blocks." : "Tap a blocker, then the attacker."}
             {blocks.size ? ` · ${blocks.size} assigned` : ""}
+          </span>
+        )}
+        {kind === "blockers" && shortBlocks.length > 0 && (
+          // Menace: the engine would discard a lone blocker at confirm.
+          <span className="muted bad">
+            {" · "}
+            {shortBlocks.map((s) => `${s.name} needs ${s.min} or more blockers`).join(", ")}
+          </span>
+        )}
+        {kind === "blockers" && cantBlock.length > 0 && (
+          // Why a creature is dimmed (docs/board-ui.md "Blocking"): the seat's reason.
+          <span className="muted">
+            {" · "}
+            {cantBlock.map((n, i) => (
+              <span key={n.card.id ?? i}>
+                {i > 0 && ", "}
+                <NameLink name={n.card.name} card={n.card} ctx={mentionCtx} /> {n.reason}
+              </span>
+            ))}
           </span>
         )}
         {kind === "target" && <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "")} names={knownNames} ctx={mentionCtx} />}
@@ -343,10 +363,10 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
             </button>
           </>
         )}
-        {kind === "blockers" && (
+        {kind === "blockers" && !nothingCanBlock && (
           <button
             className="primary"
-            disabled={!blocks.size}
+            disabled={!blocks.size || shortBlocks.length > 0}
             onClick={() => answer(`blk:${[...blocks].map(([b, a]) => `${b}:${a}`).join(",")}`)}
           >
             Declare {blocks.size || ""} block{blocks.size === 1 ? "" : "s"}
@@ -381,7 +401,7 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           <PassButton label={passOption.label.replace(" / decline", "")} onPass={() => answer("no")} onMenu={() => setPassMenu(true)} />
         )}
         {passOption && !canPassUntil && (
-          <button className={(pending.chosen?.length && pending.done_text) || confirmAttack ? "primary" : undefined} onClick={() => answer("no")}>
+          <button className={(pending.chosen?.length && pending.done_text) || confirmAttack || (kind === "blockers" && nothingCanBlock) ? "primary" : undefined} onClick={() => answer("no")}>
             {
               // A several-targets prompt with picks made: the engine's own button
               // ("Done") keeps them; before any pick, and on a mana prompt, "no" backs out.

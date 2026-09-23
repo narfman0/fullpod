@@ -41,6 +41,14 @@ export interface DecisionControls {
    *  worked out (docs/board-ui.md "The rest of your deck, dimmed"). */
   rest: RestCard[] | null;
   notTargetable: { card: BoardCard; reason: string }[];
+  /** blockers (docs/board-ui.md "Blocking"): the attackers each of your
+   *  creatures may block (the seat's `can_block`); those that can block none,
+   *  with why; whether none can block anything; and each attacker that needs
+   *  more blockers than it has (menace), which holds the declaration. */
+  legalBlocks: Map<string, Set<string>>;
+  cantBlock: { card: BoardCard; reason: string }[];
+  nothingCanBlock: boolean;
+  shortBlocks: { id: string; name: string; min: number }[];
   /** True when the pending decision is "which of your triggers goes on the
    *  stack next" with more than one still to order — the "Auto-order" button
    *  is worth showing. */
@@ -225,6 +233,38 @@ export function useDecision({
     () => new Set((pending?.incoming_attackers ?? []).map((a) => a.id).filter((x): x is string => !!x)),
     [pending],
   );
+  // Which attackers each blocker may block: the seat's `can_block` (the
+  // engine's own per-pair check), every incoming attacker from an engine
+  // that sends none. A blocker with none is dimmed with its reason.
+  const legalBlocks = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    if (kind !== "blockers") return m;
+    for (const [id, o] of refMap) m.set(id, new Set(o.ref?.can_block ?? incoming));
+    return m;
+  }, [kind, refMap, incoming]);
+  const cantBlock = useMemo(
+    () =>
+      [...legalBlocks]
+        .filter(([, can]) => can.size === 0)
+        .map(([id]) => ({
+          card: byId.get(id) ?? ({ id, name: refMap.get(id)?.label ?? id } as BoardCard),
+          reason: refMap.get(id)?.ref?.block_reason ?? "can't block any attacker",
+        })),
+    [legalBlocks, byId, refMap],
+  );
+  const nothingCanBlock = legalBlocks.size > 0 && cantBlock.length === legalBlocks.size;
+  // Menace ("can't be blocked except by two or more"): an attacker with some
+  // blockers but too few would be discarded by the engine at confirm.
+  const shortBlocks = useMemo(() => {
+    const out: { id: string; name: string; min: number }[] = [];
+    if (kind !== "blockers") return out;
+    for (const a of pending?.incoming_attackers ?? []) {
+      if (!a.id || !a.min_blockers || a.min_blockers < 2) continue;
+      const n = [...blocks.values()].filter((x) => x === a.id).length;
+      if (n > 0 && n < a.min_blockers) out.push({ id: a.id, name: a.name ?? a.id, min: a.min_blockers });
+    }
+    return out;
+  }, [kind, pending, blocks]);
   const passOption = pending?.options.find((o) => o.id === "no");
   const allOption = pending?.options.find((o) => o.id === "atk:all");
   // Options with no card on the board to tap (players are handled separately).
@@ -493,10 +533,11 @@ export function useDecision({
               });
               return;
             }
+            if (!legalBlocks.get(id)?.size) return; // dimmed: it can block nothing
             setPendingBlocker((cur) => (cur === id ? null : id));
             return;
           }
-          if (incoming.has(id) && pendingBlocker) {
+          if (incoming.has(id) && pendingBlocker && legalBlocks.get(pendingBlocker)?.has(id)) {
             const blocker = pendingBlocker;
             setBlocks((prev) => new Map(prev).set(blocker, id));
             setPendingBlocker(null);
@@ -505,17 +546,27 @@ export function useDecision({
         }
       }
     },
-    [pending, kind, refMap, cardOptions, answer, blocks, incoming, pendingBlocker, chooseDefender, defenders, assignDefender, assigned],
+    [pending, kind, refMap, cardOptions, answer, blocks, incoming, pendingBlocker, legalBlocks, chooseDefender, defenders, assignDefender, assigned],
   );
 
   const marks = useMemo<CardMarks>(() => {
     if (!onBoard) return highlight.size ? { ...NO_MARKS, highlight } : NO_MARKS;
     const actionable = new Set([...refMap.keys()].filter((id) => !manaIds.has(id)));
-    if (kind === "blockers" && pendingBlocker) {
-      // Every incoming attacker is a candidate; legality is the engine's call
-      // (an illegal pair is left unassigned and said so, or becomes the
-      // engine's own "select attacker to block" question).
-      for (const id of incoming) actionable.add(id);
+    // Blocking (docs/board-ui.md "Blocking"): a blocker that can block no
+    // attacker is dimmed, not tappable; with a blocker picked, only the
+    // attackers it may block light up and the rest dim.
+    const dimmed = new Set<string>();
+    if (kind === "blockers") {
+      for (const [id, can] of legalBlocks) {
+        if (can.size === 0 && !blocks.has(id)) {
+          actionable.delete(id);
+          dimmed.add(id);
+        }
+      }
+      if (pendingBlocker) {
+        const can = legalBlocks.get(pendingBlocker) ?? new Set<string>();
+        for (const id of incoming) (can.has(id) ? actionable : dimmed).add(id);
+      }
     }
     const attacking = new Set<string>(pending?.already_attacking ?? []);
     if (kind === "blockers") for (const id of incoming) attacking.add(id);
@@ -537,8 +588,9 @@ export function useDecision({
       highlight,
       mana: manaIds,
       menu: openMenu,
+      dimmed,
     };
-  }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, pending, selected, blocks, highlight, manaSelected, assigned, chooseDefender, allPending, defenders, openMenu]);
+  }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, legalBlocks, pending, selected, blocks, highlight, manaSelected, assigned, chooseDefender, allPending, defenders, openMenu]);
 
   const closeCardMenu = useCallback(() => setCardMenu(null), []);
 
@@ -559,6 +611,10 @@ export function useDecision({
     looseOptions,
     rest,
     notTargetable,
+    legalBlocks,
+    cantBlock,
+    nothingCanBlock,
+    shortBlocks,
     canAutoOrder,
     autoOrdering,
     autoOrder,

@@ -320,6 +320,47 @@ def test_blockers_meta_lists_incoming_attackers():
     assert options_for(result)[0].ref == {"card": "p6", "kind": "blocker", "name": "Wall"}
 
 
+def test_blockers_carry_their_legal_attackers():
+    """The seat's `can_block` per blocker, and why when it's empty; menace's
+    `min_blockers` on the attacker (docs/board-ui.md "Blocking")."""
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "combat_phase": "declare_blockers",
+        "incoming_attackers": [
+            {"id": "p4", "name": "Wind Drake", "power": "2", "toughness": "2"},
+            {"id": "p5", "name": "Boggart Brute", "power": "3", "toughness": "2", "min_blockers": 2},
+        ],
+        "choices": [
+            {"index": 0, "id": "p6", "name": "Giant Spider", "choice_type": "blocker", "can_block": ["p4", "p5"]},
+            {
+                "index": 1,
+                "id": "p7",
+                "name": "Runeclaw Bear",
+                "choice_type": "blocker",
+                "can_block": [],
+                "block_reason": "can't block Wind Drake (flying)",
+            },
+        ],
+    }
+    meta = decision_meta(result)
+    assert meta["incoming_attackers"] == [
+        {"id": "p4", "name": "Wind Drake"},
+        {"id": "p5", "name": "Boggart Brute", "min_blockers": 2},
+    ]
+    refs = [o.ref for o in options_for(result) if o.ref]
+    assert refs == [
+        {"card": "p6", "kind": "blocker", "name": "Giant Spider", "can_block": ["p4", "p5"]},
+        {
+            "card": "p7",
+            "kind": "blocker",
+            "name": "Runeclaw Bear",
+            "can_block": [],
+            "block_reason": "can't block Wind Drake (flying)",
+        },
+    ]
+
+
 def test_target_refs_for_permanents_and_players():
     result = {
         "action_type": "GAME_TARGET",
