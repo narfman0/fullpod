@@ -94,6 +94,51 @@ async def test_own_deck_a_guest_and_a_registry_deck(tmp_path, monkeypatch):
     assert set(plan.deck_hashes) == {"You", "P2", "AI-1"}
 
 
+async def test_the_same_deck_in_two_seats_gets_two_names(tmp_path, monkeypatch):
+    """Report fe89b4428f: a label is a seat's identity everywhere downstream,
+    so a pod that picks one opponent deck twice must still name two seats."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    skrelv = {"name": "Mite of the Hammer", "cards": ["59 Plains", "SB: 1 Skrelv, Defector Mite"], "cpu": True}
+    game = _game(
+        tmp_path,
+        ai_decks=[skrelv, skrelv, {"name": "Yarok Value", "cards": ["59 Forest", "SB: 1 Yarok, the Desecrated"]}],
+        player_name="matt",
+        host_person="u1",
+    )
+    plan = await game._assemble_seats(random.Random(7))
+
+    # The number sits before " (CPU)", not after it: the client reads the turn
+    # line only as far as the first ")" (`rounds.ts` TURN_LINE).
+    assert [a.label for a in game.ai_seats] == [
+        "Skrelv, Defector Mite (CPU)",
+        "Skrelv, Defector Mite 2 (CPU)",
+        "Yarok, the Desecrated",
+    ]
+    # The maps everything downstream reads are one-to-one, both ways.
+    assert len(set(plan.seat_labels.values())) == len(plan.seat_labels) == 4
+    assert len(set(game.display.values())) == len(game.display) == 4
+    assert plan.human_label == "matt"  # the player keeps the name they typed
+
+
+async def test_a_guest_who_types_an_opponents_name_is_numbered(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    ai = {"name": "Yarok Value", "cards": ["59 Forest", "SB: 1 Yarok, the Desecrated"]}
+    game = _game(
+        tmp_path,
+        ai_decks=[ai],
+        guests=[{"person": "u2", "name": "Yarok, the Desecrated", "dck": "1 Island\n"}],
+        player_name="Yarok, the Desecrated",
+        host_person="u1",
+    )
+    plan = await game._assemble_seats(random.Random(1))
+
+    # Seat order decides: the host, then the guests, then the AI seats.
+    assert plan.human_label == "Yarok, the Desecrated"
+    assert [h.label for h in plan.guest_seats] == ["Yarok, the Desecrated 2"]
+    assert [a.label for a in game.ai_seats] == ["Yarok, the Desecrated 3"]
+    assert len(set(plan.seat_labels.values())) == 3
+
+
 async def test_resume_keeps_the_recorded_seed_and_deck_hashes(tmp_path):
     ai = {"name": "Yarok Value", "strategy": "etb", "cards": ["59 Forest", "SB: 1 Yarok, the Desecrated"]}
     first = await _game(tmp_path, game="g-one", ai_decks=[ai])._assemble_seats(random.Random(1))
