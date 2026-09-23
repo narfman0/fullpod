@@ -3595,6 +3595,10 @@ export interface components {
             pending: {
                 [key: string]: unknown;
             }[];
+            /** Perf */
+            perf?: {
+                [key: string]: unknown;
+            };
             /** Provenance */
             provenance: {
                 [key: string]: unknown;

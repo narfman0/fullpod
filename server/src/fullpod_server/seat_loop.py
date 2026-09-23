@@ -104,6 +104,7 @@ async def watch_out(game: XMageGame, h: HumanSeat) -> dict:
     while True:
         await asyncio.sleep(2.0)
         result = await game.client.call("state", {"game_id": game.game_dir.name, "seat": h.user})  # type: ignore[attr-defined]
+        await game.note_perf(result)
         await relay_chat(game, h, result)
         if result.get("board"):
             await emit_board(game, h, board_data(result))

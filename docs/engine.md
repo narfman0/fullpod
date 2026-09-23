@@ -19,14 +19,15 @@ connection are handled concurrently, so one seat's blocking
 
 | command | does |
 |---|---|
-| `create_game {game_id, format, seed, game_log_dir, seats[], offer_mana_sources, replay_from?, hold_through_seq?, snapshot?, snapshot_from?}` | creates and starts a game; each seat is `{name, kind: seat\|cpu, deck (.dck path), skill}`. `snapshot: true` keeps `<game_log_dir>/snapshot.bin` current at every top-level question; `snapshot_from` loads that file instead of building a game and resumes it — every player in it needs a seat of the same name, and a `seat` over a CPU player takes it over (`save-resume.md` "Snapshots"). The reply says `resumed`, `turn`, `swapped` |
+| `create_game {game_id, format, seed, game_log_dir, seats[], offer_mana_sources, replay_from?, hold_through_seq?, snapshot?, snapshot_from?, cpu_window_secs?, snapshot_debounce_ms?}` | creates and starts a game; each seat is `{name, kind: seat\|cpu, deck (.dck path), skill, max_think_secs?}` — a CPU's `skill` is its search depth (at least 4) and, without `max_think_secs`, its think cap (3 s a point); `cpu_window_secs` (default 8, 0 = none) is the ceiling on CPU thinking per window ("The CPU's think" below). `snapshot: true` keeps `<game_log_dir>/snapshot.bin` current at every top-level question still open `snapshot_debounce_ms` (default 1,500) after it was asked; `snapshot_from` loads that file instead of building a game and resumes it — every player in it needs a seat of the same name, and a `seat` over a CPU player takes it over (`save-resume.md` "Snapshots"). The reply says `resumed`, `turn`, `swapped` |
 | `snapshot {game_id, now?}` | the saved board's status — `seq`, `bytes`, `ms`, or the `error` that stopped it (also on every `next_decision` reply as `snapshot_error`); `now: true` writes one first if a question is open |
-| `next_decision {game_id, seat, timeout_ms}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart) |
+| `next_decision {game_id, seat, timeout_ms, busy_ms?, busy_known?}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart). With `busy_ms` it also comes back early, `action_pending: false` with `busy`, when a CPU think or a snapshot write has run that long and its `key` isn't `busy_known`, and with `busy: null` when the known one ends. Every reply with a seat (this and `state`) carries the `perf` records since the last one ("Perf records" below) |
+| `busy {game_id}` | what the table is waiting on right now when it isn't a person: `{seat, kind: cpu_think\|snapshot, since_ms, cap_s?, key}` or null |
 | `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text`; `remember` beside the choice answers and stops the question being asked again ("Remembered answers" below) |
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
 | `rollback {game_id, seat, turns}` | undo (`game.rollbackTurns`) |
 | `take_back {game_id, seat}` | XMage's UNDO for the seat: untap the mana it tapped at this priority window (`game.undo`; the window is rendered again over the restored state); a priority window carries `can_take_back` while the engine's bookmark stands (`pin/2026-09-18t`, `game-runtime.md` "Undo") |
-| `concede`, `set {offer_mana_sources, auto_pay, full_control, forget_answers}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop"); `forget_answers: true` drops the seat's remembered answers |
+| `concede`, `set {offer_mana_sources, auto_pay, full_control, forget_answers, max_think_secs, cpu_window_secs}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop"); `forget_answers: true` drops the seat's remembered answers; `max_think_secs` names a CPU seat and sets its think cap from its next think on; `cpu_window_secs` (no seat) the game's window ceiling |
 | `SeatHost --scan-only` | builds the card DB in `./db` and exits (image builds) |
 
 Inside, per game (`GameHost`): the game is created the way XMage's own
@@ -293,6 +294,69 @@ written last with an `open` response (pin 2026-09-17i), so the record
 shows what was being asked; a replay skips it and the live game asks it
 again, and the server's resume hold stops at the last answered one.
 
+## The CPU's think (2026-09-22, `pin/2026-09-22b`, report `bea1272d66`)
+
+A `cpu` seat is **`SeatCpu extends ComputerPlayer7`**, in the seat module
+(no upstream file changes). ComputerPlayer7 thinks at its main phases and
+combat steps: one simulation (`addActionsTimed`) on the shared pool,
+bounded by `maxThinkTimeSecs`, which the engine reads at the start of
+every think and waits on in whole seconds. SeatCpu adds:
+
+- **The seat's cap**: `max_think_secs` at `create_game`, `set` mid-game
+  (from that CPU's next think), re-applied on a snapshot resume so the
+  spec wins over the file. Upstream's rule without it: 3 s a skill point.
+  Its copy constructor carries the cap and node limit, which
+  ComputerPlayer6's drops (a copy had a 0 s cap). `setMaxDepth` exists for
+  a later speed setting (`todo/cpu-speed-setting.md`).
+- **The window ceiling**: a window is the stretch between two questions to
+  a seat (reset when a seat is asked, or the turn changes). Once the CPUs
+  have spent `cpu_window_secs` thinking in it, each think is capped at what
+  is left, at least 1 s, so a 4-player window of three CPUs at a 3 s cap
+  and an 8 s ceiling is at most 3 + 3 + 2 s of thinking.
+- **Timing** every think and window into the perf records below.
+
+What it can't change: the simulation pool (5 threads) and the node counter
+are static in the JVM, shared by every game, and the engine's `task.get`
+starts its clock when the think is *submitted*, so a think queued behind
+other games' spends its cap in the queue. The node limit (5,000) is never
+reached on a big board: each node is a full game copy and the clock runs
+out first.
+
+The product sends skill 1 (depth 4), a 3 s cap and an 8 s ceiling
+(`xmage_game.py` `CPU_SKILL`, `CPU_THINK_SECS`, `CPU_WINDOW_SECS`; recorded
+on `game.created` as `cpu`); `ai-opponents.md` "Think time" has why and
+the numbers.
+
+## Perf records (2026-09-22)
+
+`GameHost` keeps a ring of the newest 256 records a game produced and
+drains it onto the next `next_decision` or `state` reply as `perf`, the
+way it drains `recent_chat`:
+
+```json
+{"kind": "cpu_think", "seat": "CPU2-…", "turn": 27, "step": "PRECOMBAT_MAIN", "ms": 3004, "cap_s": 3,
+ "timed_out": true, "nodes": 212, "depth": 4, "permanents": 54, "stack": 1, "at": 1789942700123}
+{"kind": "cpu_window", "seat": "CPU2-…", "ms": 3150, "thinks": 1}
+{"kind": "snapshot", "seq": 735, "bytes": 4839120, "ms": 2140, "park_wait_ms": 12}
+{"kind": "snapshot", "seq": 741, "ms": 380, "park_wait_ms": 3, "aborted": true}
+{"kind": "answer_blocked", "seat": "You-…", "ms": 1600, "by": "snapshot"}
+```
+
+`timed_out` is a think that ran to its cap (the engine swallows its own
+timeout); `nodes` is the static counter, exact when one think runs at a
+time and an upper bound otherwise. A `cpu_window` is recorded only when it
+had a think. `answer_blocked` is an answer that waited over 100 ms for the
+game lock. `seat` is the engine username; the driver turns it into the
+seat id before the record reaches the stream (`engine.perf`, "The server
+side" below).
+
+The seat JVM also logs now: `seat_engine.py` writes a log4j config next
+to it (root at ERROR, `mage.player.ai` at WARN, `mage.player.seat` at
+INFO) into `seat-host.log`, so ComputerPlayer6's "AI player thinks too
+long" warning (player, battlefield size, stack, freeze chain) and the
+seat host's stall lines land on the box; before, log4j had no appender
+and dropped them.
+
 ## The server side
 
 `seat_engine.py`: `SeatEngine` starts the JVM (classpath from the fork's
@@ -309,6 +373,15 @@ the very list a person sees (routine windows need no call; an illegal
 answer is reprompted once with the legal list, then the safe default;
 errors and a reached budget put the seat on autopilot, loudly). Undo is
 `rollback`; leaving is `end_game`.
+
+Every `next_decision` asks with `busy_ms` 1,500 and the last `busy` key it
+saw. What comes back is written to the stream by `XMageGame.note_perf`:
+`perf` as one `engine.perf` event (`{records: [...]}`, seats as seat ids),
+and a changed `busy` as `engine.busy` (`{kind, seat, since_ms, cap_s}`, or
+`{kind: null}` when it ended). Neither is a log line or a Replay step;
+Health rolls `engine.perf` up (`app-health.md` "Engine perf"), a report
+captures it, and the waiting bar reads `engine.busy`
+(`game-runtime.md` "Who the table waits on").
 
 ## Numbers (dev box, JDK 25; Fly dev, shared-cpu-4x — 8 GB when measured, 4 GB with a 1.5 GB heap since 2026-09-18)
 

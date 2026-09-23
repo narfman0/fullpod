@@ -20,6 +20,7 @@ import time
 import uuid
 from pathlib import Path
 
+from fullpod_server.health import perf_records, perf_rollup
 from fullpod_server.oplog import log_event
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ def save_report(
     step: dict | None = None,
     provenance: dict | None = None,
     console: list[str] | None = None,
+    perf: dict | None = None,
 ) -> dict:
     """Persist one report at the data root, where it outlives the game's logs.
 
@@ -95,6 +97,7 @@ def save_report(
         "pending": pending,
         "events": events,
         "provenance": provenance or {},
+        **({"perf": perf} if perf else {}),
         "state": "new",
         "ship": False,
         "labels": [],
@@ -176,6 +179,23 @@ def report_provenance(events: list[dict], game_dir: Path | None) -> dict:
     return out
 
 
+# The stream's engine timings (docs/engine.md "Perf records"): kept out of a
+# report's events window, captured in its `perf` field instead.
+PERF_TYPES = frozenset({"engine.perf", "engine.busy"})
+
+
+def report_perf(events: list[dict]) -> dict | None:
+    """What made this game wait, up to the reported step: the last 100 perf
+    records and the rollup per game and per CPU seat (`health.perf_rollup`).
+    None when the stream has none (an older game, no CPU and no snapshot)."""
+    records = perf_records(events)
+    if not records:
+        return None
+    rollup = {k: v for k, v in perf_rollup(records).items() if k not in ("think_ms", "window_ms")}
+    busy = next((e.get("data") for e in reversed(events) if e.get("type") == "engine.busy"), None)
+    return {"records": records[-100:], "rollup": rollup, **({"busy": busy} if busy else {})}
+
+
 # ---- storage ----
 
 
@@ -230,7 +250,7 @@ def _read(f: Path) -> dict | None:
     return rec
 
 
-_LIST_OMIT = ("events", "pending", "provenance", "console", "user")
+_LIST_OMIT = ("events", "pending", "provenance", "console", "user", "perf")
 
 
 def summary(rec: dict) -> dict:

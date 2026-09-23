@@ -33,7 +33,7 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
   `<user>_llm.jsonl` in the game dir records each call and each answered
   question with both clocks — the model round trip and what the engine
   waited for (`app-health.md` "The pilot log").
-- **XMage AI (free)** — a `ComputerPlayer7` seat in the engine with the
+- **XMage AI (free)** — a `ComputerPlayer7` seat (`SeatCpu`, "Think time" below) in the engine with the
   chosen deck: no gameplan, pilot or ledger entry. API:
   `opponents[].cpu: true`, and it is the default for any seat that doesn't
   say otherwise (LLM pilots are opt-in per seat); lobby "Free practice" =
@@ -45,6 +45,48 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
 
 Without an LLM provider key every opponent is coerced to the CPU pilot
 (`models.OpponentIn`) — see `game-runtime.md` § Features.
+
+## Think time (2026-09-22, report `bea1272d66`)
+
+The XMage CPU seat is `SeatCpu` (`engine.md` "The CPU's think"): it thinks
+at its main phases and combat steps, one simulation each, bounded by a cap.
+The product sends **skill 1** (a search 4 actions deep), a **3 s cap** per
+think and an **8 s ceiling** per window — once the CPUs have spent 8 s
+thinking since a person was last asked, each think gets what is left, at
+least 1 s (`xmage_game.py` `CPU_SKILL`, `CPU_THINK_SECS`,
+`CPU_WINDOW_SECS`, recorded on `game.created` as `cpu`). Until then it was
+skill 6: depth 6 and 3 s a point, an 18 s cap, and three CPUs a window.
+Weaker play is accepted: play strength is not the goal (`AGENTS.md`).
+
+Why, measured on a dev box pinned to four cores (`taskset`) with the Fly
+heap (1,536 MB): a 4-player Commander game against three random-precon
+CPUs, driven by the headless client with a seat that answers every question
+after 3 s at random, to turn 35–37 — before on `pin/2026-09-20a` (the
+investigation of the report, 2026-09-22), after on this pin, two games
+each (after: seeds 1 and 2; the second spent turns 21–29 at a 25 % CPU
+quota, shared-cpu-4x's baseline, through a systemd scope):
+
+| | before: skill 6, 18 s cap, a snapshot at every stop | after: skill 1, 3 s cap, 8 s ceiling, debounced snapshot |
+|---|---|---|
+| CPU thinks a game | 447–599; p50 10–80 ms, p90 0.7–1.4 s; 4–9 at the cap, ~45 % of 322–353 s thinking | 436–501; p50 17–21 ms, p90 0.4–3.0 s; 20–88 at the cap, 113–281 s thinking |
+| all the CPUs' thinking between two questions to the person | not measured (up to 3 × 18 s) | max 4.8 s, p90 0.3 s |
+| time that is neither the person answering nor a CPU think | 242 s (6.7 s a turn; 23 s with snapshots off) | 20–42 s (0.5–1.1 s a turn), snapshots on |
+| wait after an answer, next question in the same turn | p90 0.8 s, max 9 s | p90 0.1–0.2 s, max 2.1–3.2 s |
+| wait for CPU turns (answer → next question, per CPU turn it spanned) | p90 33–35 s, max 36–47 s | p90 8.7–17 s, max 9.4–23 s |
+| at a 25 % CPU quota | 7 of 16 thinks at the 18 s cap (p50 14.4 s), 54 s a window; a write 1.68 s a MB | 14 of 135 thinks at the 3 s cap (p50 0.19 s); longest window 4.0 s (p90 3.1 s); 19 of 20 snapshot writes aborted by an answer |
+
+The same-turn row is the report's complaint ("pass, 2.5 s → 59.8 s"
+inside the reporter's own main phase): a snapshot write under the answer
+lock at every stop, then up to three 18 s thinks. The throttled box now
+loses snapshot freshness instead of the table's time
+(`todo/snapshot-write-stalls-the-table.md`).
+
+What it does not change: a CPU's own turn is several windows (both mains,
+attackers, blockers, and each opponent's response at each), so a round of
+three CPU turns late in a game is still up to a minute of thinking on a
+big board, a few seconds per think. The perf records say which seat and
+which step (`engine.md` "Perf records"); a speed setting a table can
+change mid-game is `todo/cpu-speed-setting.md`.
 
 ## Gameplans
 

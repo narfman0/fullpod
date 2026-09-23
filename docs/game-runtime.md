@@ -327,6 +327,19 @@ note on the AI tab. The owner flips plans on the Admin page
   the decisions as answered, so a game paused after a rollback or a
   take-back may diverge on resume (a known limit, both).
 
+## Who the table waits on (2026-09-22)
+
+The waiting bar names what the game is waiting for. Another person at the
+table: their unanswered `decision.waiting` ("Waiting for Bob…",
+`multiplayer-pods.md`). An XMage CPU thinking for more than 1.5 s, or the
+engine writing its saved board: the newest `engine.busy` since the last
+question (`useGameRecord.busy`), "Waiting for Riku of Two Reflections
+(CPU)… 12 s" with a clock that ticks each second, or "Saving the game…".
+Before, a CPU wait always read "Waiting for the opponent…": `waitingOn`
+only knows human seats. The driver asks the engine with `busy_ms` 1,500 on
+every `next_decision`, so a think that ends sooner never reaches the stream
+and the bar keeps the generic line (`engine.md` "The server side").
+
 ## Lifecycle
 
 - `POST /api/games/{id}/pause` parks a resumable game (Pause in the game

@@ -46,6 +46,19 @@ logger = logging.getLogger(__name__)
 # (the loop just asks again); the socket call gets a little longer.
 DECISION_WAIT_MS = 60_000
 
+# The XMage CPU's think (docs/ai-opponents.md "Think time"). Skill 1 looks
+# four actions deep; each think is capped at CPU_THINK_SECS, and once the
+# CPUs have spent CPU_WINDOW_SECS thinking between two questions to a
+# person, the ones still to act get what is left (at least 1 s), so a
+# 4-player window stays under ten seconds on any board. Play strength is
+# not the goal (AGENTS.md).
+CPU_SKILL = 1
+CPU_THINK_SECS = 3
+CPU_WINDOW_SECS = 8
+# A next_decision comes back early once a CPU think (or a snapshot write)
+# has run this long, so the waiting bar can name who is thinking.
+BUSY_MS = 1_500
+
 
 def _pick_decks(rng: random.Random, n: int = 2, lookup=None, store=None) -> list[dict]:
     """n distinct precons, each with its commander(s) on SB: lines."""
@@ -204,6 +217,9 @@ class XMageGame:
     # XMage-AI seats handed to LLM pilots at this resume (`game.resumed`).
     cpu_to_llm: list[str] = field(default_factory=list)
     _snapshot_error_said: str | None = None
+    # The engine's last `busy` key (a CPU think or a snapshot write the
+    # waiting bar names), so each one reaches the stream once.
+    _busy_key: str | None = None
     replay_failed: asyncio.Event = field(default_factory=asyncio.Event)
     replay_failure: str = ""
     finished: bool = False
@@ -260,7 +276,16 @@ class XMageGame:
         seats = [{"name": h.user, "kind": "seat", "deck": str(h.dck)} for h in self.human_seats]
         # LLM pilots sit in seats too — answered by the model instead of a person.
         seats += [
-            {"name": a.user, "kind": "cpu" if a.cpu else "seat", "deck": str(a.dck), "skill": 6} for a in self.ai_seats
+            {"name": a.user, "kind": "seat", "deck": str(a.dck)}
+            if not a.cpu
+            else {
+                "name": a.user,
+                "kind": "cpu",
+                "deck": str(a.dck),
+                "skill": CPU_SKILL,
+                "max_think_secs": CPU_THINK_SECS,
+            }
+            for a in self.ai_seats
         ]
         assert self.engine is not None, "seat engine not started"
         self.client = await self.engine.connect()  # type: ignore[attr-defined]
@@ -277,6 +302,7 @@ class XMageGame:
                 "offer_mana_sources": True,
                 "free_mulligans": int(self.rules.get("free_mulligans") or 0),
                 "starting_player": str(self.rules.get("starting_player") or "host"),
+                "cpu_window_secs": CPU_WINDOW_SECS,
                 # Resume: the engine's replay feeder answers the recorded decisions
                 # first; no seat sees a question at or below the hold.
                 **(
@@ -447,6 +473,12 @@ class XMageGame:
                 "engine": self._engine_info(),
                 "deck_hashes": plan.deck_hashes,
                 "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
+                # How long the CPUs may think (docs/ai-opponents.md "Think time").
+                **(
+                    {"cpu": {"skill": CPU_SKILL, "max_think_secs": CPU_THINK_SECS, "window_secs": CPU_WINDOW_SECS}}
+                    if any(a.cpu for a in self.ai_seats)
+                    else {}
+                ),
                 "snapshot": self.snapshots,
                 "rules": {
                     "free_mulligans": int(self.rules.get("free_mulligans") or 0),
@@ -637,9 +669,16 @@ class XMageGame:
         assert self.client is not None
         result = await self.client.call(  # type: ignore[attr-defined]
             "next_decision",
-            {"game_id": self.game_dir.name, "seat": h.user, "timeout_ms": DECISION_WAIT_MS},
+            {
+                "game_id": self.game_dir.name,
+                "seat": h.user,
+                "timeout_ms": DECISION_WAIT_MS,
+                "busy_ms": BUSY_MS,
+                "busy_known": self._busy_key or "",
+            },
             timeout=DECISION_WAIT_MS / 1000 + 15,
         )
+        await self.note_perf(result)
         # The engine couldn't write the saved board (a card the engine can't
         # serialize, say): once per distinct cause, on the stream, where Health
         # counts it — the game plays on, it just wouldn't resume from here.
@@ -650,6 +689,50 @@ class XMageGame:
                 "error", {"message": f"The engine couldn't save the board for a later resume: {err}"}
             )
         return result
+
+    def _seat_of(self, user: str | None) -> str | None:
+        """The seat id (`AI-2`, `You`) of an engine username; the stream never
+        carries a username (the prettifier would turn it into a label)."""
+        for a in self.ai_seats:
+            if a.user == user:
+                return a.seat
+        for h in self.human_seats:
+            if h.user == user:
+                return h.seat
+        return None
+
+    async def note_perf(self, result: dict) -> None:
+        """What the engine timed since the last reply (`perf`: CPU thinks and
+        windows, snapshot writes, answers that waited on the lock) as one
+        `engine.perf` event, and what the table is waiting on now (`busy`)
+        as `engine.busy` when it changes (docs/engine.md "Perf records").
+        Neither is a line in the log or a step in Replay."""
+        records = result.get("perf")
+        if isinstance(records, list) and records:
+            out = []
+            for r in records:
+                if isinstance(r, dict):
+                    r = dict(r)
+                    if "seat" in r:
+                        r["seat"] = self._seat_of(r.get("seat")) or r.get("seat")
+                    out.append(r)
+            await self.stream.append("engine.perf", {"records": out})
+        if "busy" in result:
+            busy = result.get("busy") if isinstance(result.get("busy"), dict) else None
+            key = str(busy.get("key")) if busy else None
+            if key != self._busy_key:
+                self._busy_key = key
+                data = (
+                    {
+                        "kind": busy.get("kind"),
+                        "seat": self._seat_of(busy.get("seat")),
+                        "since_ms": busy.get("since_ms"),
+                        **({"cap_s": busy["cap_s"]} if busy.get("cap_s") is not None else {}),
+                    }
+                    if busy
+                    else {"kind": None}
+                )
+                await self.stream.append("engine.busy", data)
 
     async def answer(self, h: HumanSeat, args: dict) -> dict:
         assert self.client is not None

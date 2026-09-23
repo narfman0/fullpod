@@ -184,6 +184,23 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     return since;
   }, [events]);
 
+  // What the table waits on when it isn't a person (docs/game-runtime.md
+  // "Who the table waits on"): the engine's newest `engine.busy` — a CPU
+  // thinking or the game being saved — until it says it's done or the next
+  // question is asked. `since` is when that think or write started (ms).
+  const busy = useMemo<{ kind: "cpu_think" | "snapshot"; seat: string | null; since: number } | null>(() => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.type === "decision.requested" || e.type === "game.finished") return null;
+      if (e.type === "engine.busy") {
+        const kind = e.data.kind;
+        if (kind !== "cpu_think" && kind !== "snapshot") return null;
+        return { kind, seat: (e.data.seat as string | null) ?? null, since: e.ts * 1000 - Number(e.data.since_ms ?? 0) };
+      }
+    }
+    return null;
+  }, [events]);
+
   const finished = events.some((e) => e.type === "game.finished");
   const status = setupStatus(events);
 
@@ -203,5 +220,5 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     [optionNamesByRequest],
   );
 
-  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, finished, status, logNames };
+  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames };
 }

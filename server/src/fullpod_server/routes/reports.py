@@ -143,11 +143,10 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
     # scrubbed back, a report filed after the fact), else at the end.
     step = rp.report_step(body.model_dump())
     seq = step.get("event_seq")
-    if isinstance(seq, int):
-        upto = [e for e in all_events if int(e.get("seq", -1)) <= seq]
-        events = (upto or all_events)[-50:]
-    else:
-        events = all_events[-50:]
+    upto = [e for e in all_events if int(e.get("seq", -1)) <= seq] if isinstance(seq, int) else []
+    scoped = upto or all_events
+    # The engine's timings ride in their own field; the window is what happened.
+    events = [e for e in scoped if e.get("type") not in rp.PERF_TYPES][-50:]
     rec = await asyncio.to_thread(
         rp.save_report,
         svc.data_dir,
@@ -163,6 +162,7 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
         events=events,
         pending=pending,
         provenance=rp.report_provenance(all_events, game_dir) if game_id else None,
+        perf=rp.report_perf(scoped) if game_id else None,
         console=body.console,
         client=request.headers.get("user-agent", ""),
     )
