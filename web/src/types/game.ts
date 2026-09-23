@@ -34,6 +34,13 @@ export interface DecisionOption {
   id: string;
   label: string;
   detail?: string;
+  /** A mana source: what tapping it actually adds ("{G}{G}" for a Forest
+   *  under Mana Reflection), the board's replacements applied by the engine.
+   *  The rules text in `detail` is what it reads, which is not the same
+   *  thing; a payment counts from this. Absent from engines before
+   *  pin/2026-09-23d, and from a source whose ability has more than one
+   *  answer of its own size. */
+  produces?: string;
   ref?: OptionRef;
 }
 

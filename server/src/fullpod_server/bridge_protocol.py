@@ -97,7 +97,13 @@ def _choice_label(choice: dict) -> str:
     if choice.get("choice_type") in ("tap_source", "mana_source") and choice.get("ability"):
         # A mana prompt lists one choice per ability, so a source with two
         # (Crystal Vein) is two choices of the same name: the ability is the label.
-        return f"{label} — {choice['ability']}"
+        ability = str(choice["ability"])
+        produces = str(choice.get("produces") or "")
+        # And when the board makes something else of it — a doubler, a count
+        # the text leaves open ("for each Swamp") — the button says what it
+        # makes, not only what it reads.
+        made = f" · makes {produces}" if produces and produces not in ability else ""
+        return f"{label} — {ability}{made}"
     # From the graveyard or exile the way it is cast rides in the cost's
     # place ("Flashback {2}{U}"; docs/board-ui.md "Closed zones").
     cost = (
@@ -828,6 +834,7 @@ def options_for(result: dict) -> list[DecisionOption]:
                 f"idx:{choice['index']}",
                 _choice_label(choice),
                 detail=_choice_detail(choice),
+                produces=str(choice.get("produces") or ""),
                 ref=_choice_ref(choice, zones),
             )
         )
