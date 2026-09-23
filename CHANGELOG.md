@@ -2,6 +2,20 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-23 — 14da0509
+
+CPU opponents are now smarter and faster, and you'll see what they're doing while they think.
+
+**Fixes**
+- Games no longer stall between CPU actions—they think for 3 seconds max, all together within 8 seconds
+- CPU opponents make better decisions on cards like Wheel of Misfortune, choosing numbers that keep their hand or draw as intended
+- CPU opponents now split piles evenly on cards like Fact or Fiction instead of putting every card in one pile
+- "Pass until my turn" now stops when you're attacked so you can respond before blocks are declared
+
+**Changes**
+- The waiting bar now shows which CPU is thinking and for how long, or tells you when the game is being saved
+- CPU opponents make safer choices on other number-picking effects, staying well below their own life total
+
 ## 2026-09-20 — 773cff5d
 
 The Decks tab has been redesigned to make building, importing, and playing easier. We've improved organization, clearer labeling, and better accessibility throughout.
