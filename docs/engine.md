@@ -100,6 +100,22 @@ action and the engine's order as `note` (`pin/2026-09-18g`,
 `AutoPayTest` is the planner on hand-built boards; `AutoPayGameTest` is
 the rule on the cards themselves, through the engine with cheated boards.
 
+**What the mana prompt offers** (`pin/2026-09-23a`, report `8c560a8728`)
+is the seat's own sources, `SeatPlayer.manaSources`: every object whose
+mana abilities XMage would let this player use right now
+(`getUseableManaAbilities`, the check its client makes when a person
+clicks a card during a payment), permanents first, then cards in hand
+(a Simian Spirit Guide), each ability by its rule text. The prompt used
+to walk the view's playable list, and XMage leaves that list empty while
+attackers are declared (`PlayerImpl.SILENT_PHASES_STEPS`). That is where
+an attack tax is paid (Propaganda, Ghostly Prison, Sphere of Safety,
+Windborn Muse, Norn's Annex…), so a person's "Pay {2} to attack?"
+reached a prompt offering only Cancel, and the attack was dropped.
+Every other payment already listed its sources. The "nothing can pay,
+cancel" check above uses the same list, so a source in hand counts.
+`AttackTaxTest` is Propaganda through the engine, with three lands and
+with a card in hand.
+
 **`DecisionRenderer`** turns each of the engine's 15 query kinds into the
 decision JSON the server reads (`bridge_protocol.py` translates it for the
 client; the shape is documented there): `action_type` (`GAME_ASK`,
