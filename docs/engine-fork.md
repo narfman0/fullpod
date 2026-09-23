@@ -112,11 +112,27 @@ our pilots) read as broken to a player (reports `70288e0552`,
   total or more, so a number dealt back as damage or paid as life can't
   kill it. A small range is still a draw over the range. There is no
   per-card knowledge of what the number does; a card where low is wrong
-  would need its own override.
+  needs its own hint.
+- **Wheel of Misfortune's hint.** The first card with its own hint, an
+  `isComputer()` branch in the card, the way `ChoiceOfDamnations` and the
+  life-bid cards do it upstream. The damage only hits whoever chose the
+  highest number, and 0 is always among the lowest, so a big number is
+  all downside: the choice is really "keep my hand" (0: never damaged,
+  never wheeled) or "I want seven new cards" (a small number). The CPU
+  wants new cards when it cast the Wheel, holds two cards or fewer, or
+  holds at most one spell it could cast by next turn (mana value up to
+  its lands + 1), and never with fewer than ten cards in its library.
+  Then it picks 2 half the time, 1 or 3 otherwise. 2 is the table
+  convention: if nobody picks 0, a table of 1s all tie for lowest and
+  nobody wheels, and 2 clears them for at most 2 damage. It never picks
+  its own life or more, so at 1 life it keeps its hand. The rest of the
+  "choose a number" cards are `todo/cpu-choose-a-number-cards.md`.
 
 Tests: `Mage.Tests` `AI/basic/PilesAndNumbersAITest` (the AI under test,
-non-strict choices). Upstream (`magefree/master`) still has the old code;
-this is a clean PR if the owner ever opens one.
+non-strict choices) and `cards/single/cmr/WheelOfMisfortuneTest` (the
+opponent under AI control while the Wheel resolves, `aiPlayPriority`).
+Upstream (`magefree/master`) still has the old code; this is a clean PR
+if the owner ever opens one.
 
 ## Building
 
