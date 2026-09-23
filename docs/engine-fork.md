@@ -18,6 +18,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + Engine: GameOptions.startingPlayer — a d20 roll-off or a random seat instead of the 103.2 prompt
  + Views: controller on stack cards, lands played on players
  + HumanPlayer: response window that survives a slow client
+ + AI: separates piles evenly, takes the better pile, names a low number
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
@@ -81,6 +82,41 @@ refresh like the rest of `fullpod`). If that changes, the order would be:
 the `LinkedHashMap` swaps → the response window with a Java 8 test → the
 cards → then ask about the seed. Every merged one is one fewer commit to
 rebase (`engine-refresh.md`).
+
+### XMage's CPU: piles and numbers (2026-09-22)
+
+Two choices by XMage's own AI (`Mage.Player.AI`, the free CPU seats — not
+our pilots) read as broken to a player (reports `70288e0552`,
+`e0d2b4ae81`), and are fixed in the AI player classes, upstream-shaped:
+
+- **Separating piles.** `RevealAndSeparatePilesEffect` (Fact or Fiction,
+  Steam Augury, Epiphany at the Drownyard, …) asks for the first pile with
+  a `TargetCardsForPile` (a `TargetCard` with a minimum of zero). The AI
+  used to read that minimum as "choose nothing": every split was 0/N.
+  `ComputerPlayer` recognises the type and splits by value (2 + mana
+  value per card: a card counts for being a card, more for costing more),
+  largest first, each card to the lighter pile. That minimises the best
+  pile left to an opponent when it separates for one, and maximises the
+  worst pile an opponent can leave it when it separates for itself — the
+  same split. Five cards of similar cost come out 2/3; a bomb goes with
+  the cheapest card. Never 0/N for two or more cards.
+- **Choosing a pile.** `choosePile` takes the pile with more value when
+  the outcome is good for the chooser and less when it is bad (it used to
+  take the left pile always). The effect now tells an opponent who
+  chooses for the controller's hand that the outcome is a detriment, so a
+  CPU opponent gives you the worse pile.
+- **Choosing a number.** `getAmount` (outside mana X, which is
+  `announceX`) was a uniform draw over the whole range, so Wheel of
+  Misfortune's 0–1000 came out as 787. A wide range (more than ten) now
+  gives a number within three of the minimum, and never the AI's own life
+  total or more, so a number dealt back as damage or paid as life can't
+  kill it. A small range is still a draw over the range. There is no
+  per-card knowledge of what the number does; a card where low is wrong
+  would need its own override.
+
+Tests: `Mage.Tests` `AI/basic/PilesAndNumbersAITest` (the AI under test,
+non-strict choices). Upstream (`magefree/master`) still has the old code;
+this is a clean PR if the owner ever opens one.
 
 ## Building
 
