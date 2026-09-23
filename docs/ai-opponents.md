@@ -157,6 +157,26 @@ labelled by its commander (else deck name), CPU seats get "(CPU)". Test
 oracle: a whole game's stream contains no `-[0-9a-f]{4}` suffix outside
 `display`.
 
+**A label is unique within a game** (`unique_labels`, 2026-09-23), because
+downstream of the rewrite it is not a name but a seat's *identity*: a board
+player carries nothing else, so the client keys the ring on it, sends a
+target or an attack to it, and looks mats and commander damage up by it —
+and `goldens.py` inverts `seat_labels` by it. Nothing about a commander, a
+precon or a typed player name is unique, so `_assemble_seats` numbers the
+duplicates once, with every label in hand: the host keeps the name they
+typed, then guests, then AI seats, and the second "Skrelv, Defector Mite"
+is "Skrelv, Defector Mite 2 (CPU)". The number goes **before** a trailing
+parenthetical, never after: the client reads the turn line
+`— Turn N (name) —` only as far as the first `)` (`rounds.ts` TURN_LINE),
+so "… (CPU) 2" would read there exactly as seat 1 does.
+
+Found by report `fe89b4428f` — a pod with the same opponent deck in two
+seats gave both the same label, which is one React key, so every time the
+reporter opened a seat up close the other one's board was stranded in the
+DOM (seven boards on screen). A stream already recorded keeps its labels:
+this makes new games right, and the client not treating a display string
+as identity is `todo/`.
+
 ## Pilot error visibility
 
 The pilot's error path is "pass priority", so a broken pilot looks like a

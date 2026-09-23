@@ -66,6 +66,29 @@ def test_ai_seat_named_after_commander():
     assert ai_label({"cards": []}) == "Haiku Rival"
 
 
+def test_seat_labels_are_unique_within_a_game():
+    """A label is a seat's identity downstream (report fe89b4428f), so two
+    seats never share one — and the number goes before " (CPU)", because the
+    client reads the turn line only up to the first ")" (`rounds.ts`)."""
+    from fullpod_server.xmage_game import unique_labels
+
+    assert unique_labels(["matt", "Anhelo (CPU)", "Skrelv (CPU)", "Skrelv (CPU)"]) == [
+        "matt",
+        "Anhelo (CPU)",
+        "Skrelv (CPU)",
+        "Skrelv 2 (CPU)",
+    ]
+    # Three of a kind, a label with no parenthetical, and a guest who typed
+    # the name an AI seat already has: the earlier seat always keeps it plain.
+    assert unique_labels(["Sol Ring", "Sol Ring", "Sol Ring"]) == ["Sol Ring", "Sol Ring 2", "Sol Ring 3"]
+    assert unique_labels(["Skrelv (CPU)", "Skrelv (CPU)", "Skrelv 2 (CPU)"]) == [
+        "Skrelv (CPU)",
+        "Skrelv 2 (CPU)",
+        "Skrelv 2 2 (CPU)",
+    ]
+    assert len(set(unique_labels(["a"] * 4))) == 4
+
+
 def test_prettifier_rewrites_usernames_everywhere_but_the_maps():
     from fullpod_server.xmage_game import make_prettifier
 

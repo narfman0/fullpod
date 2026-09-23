@@ -17,6 +17,7 @@ import contextlib
 import logging
 import random
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -116,6 +117,40 @@ def commander_of(deck: dict) -> str | None:
 def ai_label(deck: dict) -> str:
     """The AI seat is named after what it's piloting: its commander, else the deck."""
     return commander_of(deck) or deck.get("name") or AI_SEAT
+
+
+def _numbered(label: str, n: int) -> str:
+    """`label` with `n` in it — before a trailing parenthetical, never after.
+    The turn line reads `— Turn N (name) —` and the client parses it up to the
+    first ")" (`rounds.ts` TURN_LINE), so "Skrelv (CPU) 2" would still read as
+    "Skrelv (CPU" there, exactly as seat 1 does."""
+    head, paren, tail = label.partition(" (")
+    return f"{head} {n}{paren}{tail}"
+
+
+def unique_labels(labels: Iterable[str]) -> list[str]:
+    """The given labels with duplicates numbered, in seat order; the first
+    seat with a name keeps it plain.
+
+    A label is a seat's identity everywhere downstream of the engine — the
+    ring's React key, the player a target or an attack is sent to, the mats,
+    commander damage, `goldens.seat_of_label` — because `make_prettifier`
+    replaces the engine username with it in every event, and a board player
+    carries nothing else. Two seats sharing one are therefore one seat
+    (report fe89b4428f: a pod with the same opponent deck twice, both
+    "Skrelv, Defector Mite (CPU)"). Nothing about a commander, a precon or a
+    typed player name is unique, so uniqueness is made here, once, where
+    every label is in hand."""
+    out: list[str] = []
+    taken: set[str] = set()
+    for label in labels:
+        name, n = label, 1
+        while name in taken:
+            n += 1
+            name = _numbered(label, n)
+        taken.add(name)
+        out.append(name)
+    return out
 
 
 def _dck_hash(path: Path) -> str:
@@ -393,6 +428,13 @@ class XMageGame:
                     person=g.get("person"),
                 )
             )
+        # One name per seat (`unique_labels`), the human first so a player keeps
+        # the name they typed and a duplicate commander is what gets numbered.
+        human_label, *rest = unique_labels(
+            [human_label, *(h.label for h in guest_seats), *(a.label for a in self.ai_seats)]
+        )
+        for at, label in zip([*guest_seats, *self.ai_seats], rest, strict=True):
+            at.label = label
         self.display = {
             self.human_user: human_label,
             **{h.user: h.label for h in guest_seats},
