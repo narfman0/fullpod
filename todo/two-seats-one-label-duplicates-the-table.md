@@ -99,3 +99,38 @@ engine*:
 Note while in `useGameRecord.ts`: `board` re-maps `labels.display[p.name]`
 over a name the server already prettified, so that map is a no-op on every
 board that comes from `make_prettifier`.
+
+## The engine keys seats by name too (checked 2026-09-23)
+
+XMage never sees a display label — the rewrite is a `EventStream` rewrite,
+so the engine only ever knows the username the server made for the seat.
+But the fork's host does key by that name, in `LinkedHashMap`s whose `put`
+overwrites in silence, at `pin/2026-09-23a`:
+
+- [`GameHost.java:107` `Map<String, Seat> seatsByName`](https://github.com/narfman0/mage/blob/02918e6579b7a1d7596d1bf64f0133d8f8772096/Mage.Player.Seat/src/main/java/mage/player/seat/GameHost.java#L107),
+  filled at [`:223`](https://github.com/narfman0/mage/blob/02918e6579b7a1d7596d1bf64f0133d8f8772096/Mage.Player.Seat/src/main/java/mage/player/seat/GameHost.java#L223)
+  and read by [`seat(String name)`](https://github.com/narfman0/mage/blob/02918e6579b7a1d7596d1bf64f0133d8f8772096/Mage.Player.Seat/src/main/java/mage/player/seat/GameHost.java#L576),
+  which every verb of the host API goes through (`awaitDecision`, `state`,
+  `chooseAction`, `takeBack`). Two seats with one name = one `Seat`: the
+  other is unreachable, and every question and answer meant for it drives
+  the survivor. `seatNames()` ([`:324`](https://github.com/narfman0/mage/blob/02918e6579b7a1d7596d1bf64f0133d8f8772096/Mage.Player.Seat/src/main/java/mage/player/seat/GameHost.java#L324))
+  would report one seat short rather than raise.
+- [`Map<String, ComputerPlayer6> cpus`](https://github.com/narfman0/mage/blob/02918e6579b7a1d7596d1bf64f0133d8f8772096/Mage.Player.Seat/src/main/java/mage/player/seat/GameHost.java#L150)
+  the same way, so a CPU's think hooks would land on one of the two.
+- Worst, the snapshot resume matches saved players to seats **by name**:
+  [`byName`](https://github.com/narfman0/mage/blob/02918e6579b7a1d7596d1bf64f0133d8f8772096/Mage.Player.Seat/src/main/java/mage/player/seat/GameHost.java#L255)
+  at `:255`, looked up at [`:261`](https://github.com/narfman0/mage/blob/02918e6579b7a1d7596d1bf64f0133d8f8772096/Mage.Player.Seat/src/main/java/mage/player/seat/GameHost.java#L261).
+  A duplicate collapses two saved players into one, two seats are handed
+  the same board, and the guard at [`:298`](https://github.com/narfman0/mage/blob/02918e6579b7a1d7596d1bf64f0133d8f8772096/Mage.Player.Seat/src/main/java/mage/player/seat/GameHost.java#L298)
+  ("every player in the snapshot needs a seat") passes, because the lost
+  player was never a key.
+
+What keeps all of that safe is `_assemble_seats`: `You-<suffix>`,
+`P<i>-<suffix>`, `AI<i>-<suffix>`, `CPU<i>-<suffix>` — distinct prefixes,
+one suffix per game, so usernames cannot collide. Upstream core is not the
+risk (it keys players by `UUID` throughout; no `Map<String, Player>` in
+`Mage/src/main/java`). So the invariant this whole report is about —
+**a seat's name is unique within a game** — is already load-bearing one
+layer below the client, and nothing asserts it there either. If (1) above
+makes labels unique, consider making the host say so: `seatsByName.put`
+returning non-null is a programming error, not a game state.
