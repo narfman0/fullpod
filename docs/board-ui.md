@@ -1390,8 +1390,13 @@ source, the next prompt for what is left); the person answers once. A
 again to unpick), the bar reads "Pay {1}{G} for Grizzly Bears · 2 of 2
 mana" from the cost the server parses out of the prompt
 (`bridge_protocol.mana_prompt_parts` → `cost`, `paying_for`) and what
-each source's ability says it adds (the option's `detail`, "{T}: Add
-{G}."; `game/manaPay.ts` — approximate on purpose, the engine judges),
+each source makes (the option's `produces`, "{G}{G}" — what the engine
+says tapping it adds, the board's doublers applied; falling back to
+reading the option's `detail`, "{T}: Add {G}.", for an engine that sends
+none — `game/manaPay.ts`, approximate on purpose, the engine judges; a
+source whose board makes something else of it says so on its own label,
+"Forest — {T}: Add {G}. · makes {G}{G}", which is where a card menu and
+a pilot read it),
 and **Pay** lights when the picks cover it, colours included, with a
 red note naming a pip nothing picked makes. Pay sends the first pick
 and queues the rest (`useDecision`): each follow-up mana prompt is

@@ -60,6 +60,28 @@ export function parseProduced(ability: string | undefined): Produced {
   return out;
 }
 
+/**
+ * What the engine says a source makes ("{G}{G}", "{Any}", "{2}"), with the
+ * board's replacements already applied — a doubler, a Caged Sun. Null when
+ * the option doesn't carry one, and the printed ability is all there is.
+ */
+export function parseMade(produces: string | undefined): Produced | null {
+  if (!produces) return null;
+  const out: Produced = { colours: [], colorless: 0, any: 0 };
+  let any = false;
+  for (const m of produces.matchAll(/\{([^{}]+)\}/g)) {
+    any = true;
+    const sym = m[1].toUpperCase();
+    if (COLOURS.has(sym)) out.colours.push(sym);
+    else if (sym === "C") out.colorless += 1;
+    // "{2}" from a source that makes that much generic, "{Any}" from one that
+    // makes a colour of your choosing: both pay any pip but a coloured one.
+    else if (/^\d+$/.test(sym)) out.any += Number(sym);
+    else out.any += 1;
+  }
+  return any ? out : null;
+}
+
 export interface Tally {
   /** Mana the selection makes, and mana the cost asks for. */
   made: number;

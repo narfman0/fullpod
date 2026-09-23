@@ -395,6 +395,38 @@ def test_mana_refs_skip_pool_mana():
     assert opts[1].ref is None
 
 
+def test_mana_source_carries_what_it_really_makes():
+    """A doubler is nowhere in the rules text: the engine says what tapping
+    the source adds, and the option carries it for the client's running
+    total (report 3b9a9dfa92). An engine that doesn't send one leaves the
+    field off, and the client reads the ability instead."""
+    result = {
+        "action_type": "GAME_PLAY_MANA",
+        "response_type": "select",
+        "message": "Pay {2}{G}{G}Momentous Fall",
+        "choices": [
+            {
+                "index": 0,
+                "id": "p7",
+                "name": "Forest",
+                "choice_type": "tap_source",
+                "ability": "{T}: Add {G}.",
+                "produces": "{G}{G}",
+            },
+            {"index": 1, "id": "p8", "name": "Sol Ring", "choice_type": "tap_source", "ability": "{T}: Add {C}{C}."},
+        ],
+    }
+    opts = options_for(result)
+    assert opts[0].detail == "{T}: Add {G}."  # what it reads
+    assert opts[0].produces == "{G}{G}"  # what it makes
+    assert opts[0].label == "Forest — {T}: Add {G}. · makes {G}{G}"
+    # A source that makes what it says gains nothing: the note is the doubler.
+    assert opts[1].label == "Sol Ring — {T}: Add {C}{C}."
+    assert opts[0].to_dict()["produces"] == "{G}{G}"
+    assert opts[1].produces == ""
+    assert "produces" not in opts[1].to_dict()
+
+
 def test_mana_prompt_special_action_is_a_button_with_its_reminder():
     """Convoke on the mana prompt: the engine's special action is a loose
     button (no card to tap) whose title is the keyword's reminder text; the

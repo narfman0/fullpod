@@ -20,6 +20,11 @@ class DecisionOption:
     id: str
     label: str
     detail: str = ""
+    # A mana source: what tapping it actually adds ("{G}{G}" for a Forest
+    # under Mana Reflection), as the engine works it out with the board's
+    # replacements applied. The client counts a payment from this; the rules
+    # text in `detail` can't see a doubler (docs/board-ui.md).
+    produces: str = ""
     # What on the board this option refers to, so the client can make the
     # card itself the control: {"card": "p3", "kind": "cast"} or
     # {"player": "AI-1", "kind": "target"}. None for abstract choices.
@@ -29,6 +34,8 @@ class DecisionOption:
         out: dict = {"id": self.id, "label": self.label}
         if self.detail:
             out["detail"] = self.detail
+        if self.produces:
+            out["produces"] = self.produces
         if self.ref:
             out["ref"] = self.ref
         return out

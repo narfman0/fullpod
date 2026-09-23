@@ -116,6 +116,29 @@ cancel" check above uses the same list, so a source in hand counts.
 `AttackTaxTest` is Propaganda through the engine, with three lands and
 with a card in hand.
 
+**What a source really makes** (`pin/2026-09-23d`, report `3b9a9dfa92`).
+A printed mana ability is not what a board produces: Mana Reflection,
+Nyxbloom Ancient, Caged Sun and Mirari's Wake replace the
+`TAPPED_FOR_MANA` event, so a Forest that reads "{T}: Add {G}" adds
+`{G}{G}`. `getNetMana` answers the printed value, and both readers of it
+were wrong for it — `AutoPay` planned four taps for a cost the board pays
+in two and asked a person a question the rules had already settled, and
+the prompt's sources reached the browser as rules text, where a selection
+making six mana counted three of four and **Pay** stayed dark until lands
+that needn't be tapped were. `ManaMade` runs the replacement the engine
+runs when it works out what a player could pay
+(`ManaOptions.checkManaReplacementAndTriggeredMana`), over one
+`createSimulationForPlayableCalc` copy per question — replacing an event
+is not a read-only act. `SeatPlayer.sources` plans over what the tap
+really adds, and every prompt choice carries it as `produces`
+(`"{G}{G}"`; several ways of one size are that many `{Any}`, ways of
+different sizes carry nothing and the client falls back to the text).
+The replacements, not the triggers: mana that arrives through a
+triggered mana ability (Zendikar Resurgent) still counts as what it
+reads, which can leave the seat asking — never claiming mana that isn't
+there. `AutoPayGameTest` plays Reflection both ways: the one Forest that
+pays `{1}{G}`, and the prompt that says `{G}{G}`.
+
 **Attacking with everything against an attack tax** (`pin/2026-09-23b`).
 XMage's "All attack" (`HumanPlayer.selectAttackers`, the `special`
 answer) skips every creature a pay-cost effect applies to, so the tax's

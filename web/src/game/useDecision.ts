@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CardMarks, NO_MARKS } from "../Board";
 import { keywordsIn } from "../keywords";
 import type { BoardCard, BoardPlayer, Card, DecisionKind, DecisionOption, DecisionRequest, StackItem } from "../types";
-import { parseCost, parseProduced, type Tally, tally } from "./manaPay";
+import { parseCost, parseMade, parseProduced, type Tally, tally } from "./manaPay";
 import { type DeckLine, type RestCard, restOfDeck } from "./restOfDeck";
 
 // Kinds where the board itself is the control; everything else is buttons.
@@ -436,7 +436,10 @@ export function useDecision({
     () =>
       tally(
         kind === "mana" ? manaCost : null,
-        manaSelected.map((id) => parseProduced(refMap.get(id)?.detail)),
+        // What the engine says the source makes, and only failing that the
+        // rules text: a doubler on the board is in the first and can never be
+        // in the second (report 3b9a9dfa92).
+        manaSelected.map((id) => parseMade(refMap.get(id)?.produces) ?? parseProduced(refMap.get(id)?.detail)),
       ),
     [kind, manaCost, manaSelected, refMap],
   );
