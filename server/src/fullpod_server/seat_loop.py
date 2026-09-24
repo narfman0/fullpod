@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from fullpod_server.bridge_protocol import (
     PASS_UNTIL_REASON,
     action_args_for,
+    check_engine_alive,
     decision_meta,
     is_empty_priority_window,
     label_for_choice,
@@ -105,6 +106,7 @@ async def watch_out(game: XMageGame, h: HumanSeat) -> dict:
         await asyncio.sleep(2.0)
         result = await game.client.call("state", {"game_id": game.game_dir.name, "seat": h.user})  # type: ignore[attr-defined]
         await game.note_perf(result)
+        check_engine_alive(result)
         await relay_chat(game, h, result)
         if result.get("board"):
             await emit_board(game, h, board_data(result))

@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from fullpod_server.bridge_protocol import EngineGameDied
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.game import _run_driver
@@ -47,7 +48,7 @@ async def test_loop_passes_empty_windows_emits_boards_and_ends(tmp_path):
         "board": [{"name": "You-1", "is_you": True, "life": 40}],
         "game_seq": 3,
     }
-    over = {"ok": True, "action_pending": False, "game_over": True, "winner": "Player You-1 is the winner"}
+    over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
     client = FakeClient([empty_window, {"ok": True, "success": True}, over])
     game, _ = _game(tmp_path, client)
     h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
@@ -165,6 +166,66 @@ async def test_a_dead_engine_socket_surfaces_on_the_stream_as_an_error(tmp_path)
     assert [e["data"]["message"] for e in events if e["type"] == "error"] == [
         "ConnectionError: seat host connection closed"
     ]
+
+
+DIED = {
+    "ok": True,
+    "action_pending": False,
+    "engine_died": True,
+    "error": "game thread died: java.lang.OutOfMemoryError: Java heap space",
+}
+
+
+async def test_a_dead_game_thread_is_a_crash_on_the_stream_not_a_draw(tmp_path):
+    """Report fa5cec13dd: the engine's game thread died (out of heap) and the
+    player read "Winner: Game is a draw". The host now says `engine_died`
+    with the thread's cause instead of `game_over`; the seat's loop stops
+    there, the driver puts the engine's sentence on the stream, and no
+    game.finished is written — the game is paused, not over."""
+    client = FakeClient([DIED])
+    game, stream = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+
+    class Driver:
+        async def run(self):
+            await game._play(0.0)
+
+    with pytest.raises(EngineGameDied):
+        await _run_driver(Driver(), stream)
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    assert not [e for e in events if e["type"] == "game.finished"]
+    errors = [e["data"] for e in events if e["type"] == "error"]
+    assert errors == [
+        {
+            "message": "The game engine crashed (game thread died: java.lang.OutOfMemoryError: Java heap space)."
+            " Nobody won — the game is paused where it stopped; Resume it from the lobby.",
+            "engine_died": True,
+        }
+    ]
+    assert game.finished is False
+
+
+async def test_a_seat_watching_from_out_hears_the_engine_die_too(tmp_path):
+    """A seat already out polls `state`; a dead thread ends its watch the same
+    way, instead of polling a game that will never end."""
+    dead = {"ok": True, "action_pending": False, "player_dead": True}
+    client = FakeClient([dead, DIED])
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    other = HumanSeat(seat="P2", user="P2-1", dck=tmp_path / "y.dck", label="Pat")
+    game.human_seats = [h, other]
+
+    from fullpod_server import seat_loop
+
+    real_sleep = asyncio.sleep
+    seat_loop.asyncio.sleep = lambda s: real_sleep(0)  # type: ignore[assignment]
+    try:
+        with pytest.raises(EngineGameDied, match="OutOfMemoryError"):
+            await human_loop(game, h)
+    finally:
+        seat_loop.asyncio.sleep = real_sleep  # type: ignore[assignment]
+    assert [c for c, _ in client.calls] == ["next_decision", "state"]
 
 
 async def test_concede_mid_question_drops_it_and_asks_the_engine_what_happened(tmp_path):

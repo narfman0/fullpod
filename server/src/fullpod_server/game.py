@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from fullpod_server.bridge_protocol import EngineGameDied
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.oplog import log_event
@@ -677,5 +678,18 @@ async def _run_driver(driver, stream: EventStream) -> None:
     except Exception as exc:  # surface crashes into the stream, then re-raise
         log_event(logger, "game.crashed", logging.ERROR, game_id=stream.game_id, error=f"{type(exc).__name__}: {exc}")
         logger.exception("game driver crashed (game %s)", stream.game_id)
-        await stream.append("error", {"message": f"{type(exc).__name__}: {exc}"})
+        if isinstance(exc, EngineGameDied):
+            # Not a result: the game stops where it was, paused (no
+            # game.finished), with the engine's own reason.
+            await stream.append("error", {"message": engine_died_message(exc), "engine_died": True})
+        else:
+            await stream.append("error", {"message": f"{type(exc).__name__}: {exc}"})
         raise
+
+
+def engine_died_message(exc: BaseException) -> str:
+    """What the board says when the engine's game thread died under a live
+    game (report fa5cec13dd, where it read "Winner: Game is a draw")."""
+    return (
+        f"The game engine crashed ({exc}). Nobody won — the game is paused where it stopped; Resume it from the lobby."
+    )

@@ -95,14 +95,20 @@ async def forward_engine_event(game: XMageGame, raw: dict) -> None:
 async def emit_finished_from_host(game: XMageGame, result: dict) -> None:
     """game.finished from the host's own game-over result (no engine game_end seen)."""
     winner = result.get("winner")
+    data: dict = {"source": "host"}
     if result.get("player_dead") and not winner:
         text = "You lost"
     elif winner:
+        # The engine username of the winning seat (pin/2026-09-24a; before it
+        # the host sent XMage's sentence, "Player … is the winner").
         text = f"Winner: {game.display.get(winner, winner)}"
+        data["winner"] = game.display.get(winner, winner)
+    elif result.get("draw"):
+        text = "Draw"
     else:
         text = "Game over"
     game.finished = True
-    await game.stream.append("game.finished", {"result": text, "source": "host"})
+    await game.stream.append("game.finished", {"result": text, **data})
 
 
 async def watch_replay(game: XMageGame) -> None:

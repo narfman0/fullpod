@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from fullpod_server import llm
-from fullpod_server.bridge_protocol import LoopWatch, PassUntil
+from fullpod_server.bridge_protocol import LoopWatch, PassUntil, check_engine_alive
 from fullpod_server.credits import credits
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.engine_record import drain_engine_events, emit_finished_from_host, tail_engine_events, watch_replay
@@ -721,6 +721,7 @@ class XMageGame:
             timeout=DECISION_WAIT_MS / 1000 + 15,
         )
         await self.note_perf(result)
+        check_engine_alive(result)
         # The engine couldn't write the saved board (a card the engine can't
         # serialize, say): once per distinct cause, on the stream, where Health
         # counts it — the game plays on, it just wouldn't resume from here.

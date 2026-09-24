@@ -16,6 +16,11 @@ engine pin recorded on `game.created` must match. The rest of this file
 is the investigation and the phases that got here, on the previous
 engine's plumbing (bridges, an observer) — the mechanism is the same.
 
+A game whose engine thread dies is paused the same way, never ended: the
+driver stops with the engine's reason on the stream and no
+`game.finished` (`game-runtime.md` "A stalled engine socket", "The game
+thread dies"), so History offers Resume when the rules below allow it.
+
 Question: can a Full Pod game be put down and picked up later (or survive a
 server restart)?
 

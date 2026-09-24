@@ -47,13 +47,33 @@ async def test_host_fallback_when_engine_never_wrote_game_end(tmp_path):
     game, _ = _game(tmp_path)
     await emit_finished_from_host(game, {"game_over": True, "winner": "You-1"})
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
-    assert events[-1]["type"] == "game.finished" and events[-1]["data"] == {"result": "Winner: You", "source": "host"}
+    assert events[-1]["type"] == "game.finished" and events[-1]["data"] == {
+        "result": "Winner: You",
+        "winner": "You",
+        "source": "host",
+    }
     game2, _ = _game(tmp_path / "b")
     (tmp_path / "b").mkdir()
     game2.stream = EventStream(jsonl_path=tmp_path / "b" / "events.jsonl")
     await emit_finished_from_host(game2, {"game_over": True, "player_dead": True})
     events = [json.loads(line) for line in (tmp_path / "b" / "events.jsonl").read_text().splitlines()]
     assert events[-1]["data"]["result"] == "You lost"
+
+
+async def test_host_result_names_the_seat_or_says_draw(tmp_path):
+    """The host's `winner` is the winning seat's engine username
+    (pin/2026-09-24a), shown by its label; a real draw says so. Before, the
+    host sent XMage's sentence and the board read "Winner: Player You-1 is
+    the winner" — or, for a crashed game, "Winner: Game is a draw"."""
+    game, _ = _game(tmp_path)
+    await emit_finished_from_host(game, {"game_over": True, "winner": "AI-1"})
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    assert events[-1]["data"]["result"] == "Winner: Haiku Rival" and events[-1]["data"]["winner"] == "Haiku Rival"
+    (tmp_path / "d").mkdir()
+    game.stream = EventStream(jsonl_path=tmp_path / "d" / "events.jsonl")
+    await emit_finished_from_host(game, {"game_over": True, "draw": True})
+    events = [json.loads(line) for line in (tmp_path / "d" / "events.jsonl").read_text().splitlines()]
+    assert events[-1]["data"] == {"result": "Draw", "source": "host"}
 
 
 def test_ai_seat_named_after_commander():
