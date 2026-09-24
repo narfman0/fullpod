@@ -5,7 +5,11 @@ commits. Moving to a newer XMage is a rebase, not a re-vendor — and in the
 good case nobody does it: two workflows carry a release from upstream to a
 merged pin on `main`.
 
-## The automated path (as built, 2026-09-17)
+## The automated path (as built, 2026-09-17; rehearsal, resolver and verdict 2026-09-24)
+
+Four paths, two workflows. What every one has in common: nothing lands
+on `fullpod` or on `main` that the seat harness and the golden games have
+not passed on that exact commit.
 
 **Stage one — `engine-upstream.yml`** (Mondays, or Run workflow with a
 tag). Finds upstream's newest stable release (`gh release list
@@ -15,14 +19,49 @@ churn), and the release the fork's `fullpod` sits on (`git describe --match
 records the base). Same tag: done. Otherwise it rebases `fullpod` onto the
 new tag, pushes it (`--force-with-lease`, so a push that landed since the
 clone is never overwritten), pushes the release tag and a
-`pre-refresh/<tag>` tag at the old head, and dispatches stage two. A
-conflict pushes nothing: the run fails with the stopping commit and the
-conflicting files in its summary — GitHub mails a failed run — and the
-by-hand recipe below takes over from step 3.
+`pre-refresh/<tag>` tag at the old head, and dispatches stage two.
+
+**The rehearsal** (Thursdays, or Run workflow with `rehearse`; 2026-09-24).
+Upstream releases every month or two and the fork carries ~70 commits,
+68 files of them in core, so the release-day rebase would be the first
+time anyone learned which of them fight. The rehearsal is the same
+rebase onto upstream `master`'s newest commit whose own build passed
+(`maven.yml`'s `build` check; a broken day on master is not our
+conflict), pushed to `refresh/master-<date>` on the fork — `fullpod` is
+never touched — and handed to stage two with `land` off, so the harness
+and the goldens run on it too. Green means the next release will rebase
+clean and build; a conflict is found weeks before the release exists,
+and goes to the resolver like a real one. `tag` names any commit or tag
+in either mode.
+
+**The resolver** (the `resolve` job; 2026-09-24). A conflict, in a
+release or a rehearsal, still fails the `refresh` job with the stopping
+commit and the conflicting files in the summary and pushes nothing;
+the `resolve` job then runs the Claude Code GitHub Action
+(`anthropics/claude-code-action`, model `RESOLVER_MODEL` at the top of
+the workflow) on a credential-free clone of the fork. It redoes the
+rebase on `refresh/<name>`, resolves each conflict from the fork commit's
+own message and `engine-fork.md` — one commit per fix, a commit upstream
+now carries dropped and named — builds and runs the seat harness, and
+writes `resolution.md`: one section per conflict, the dropped commits,
+the harness reading. It cannot push (the clone's remote is the plain
+URL; the checkout keeps no token) and holds no secret. The steps after
+it check the clone is at a finished rebase with a clean tree on top of
+the target, run the harness once more, push `refresh/<name>` with the
+fork token, dispatch stage two with `land` off, and open a PR on the
+fork (`refresh/<name>` → `fullpod`) whose body is the resolution and the
+harness result. The run still fails — GitHub mails a failed run to the
+owner — and the mail now points at a PR with the reading done. Merging
+it into `fullpod` is the owner's (rebase-merge, or push the branch over
+`fullpod` with `--force-with-lease`), then Run workflow on stage two for
+the new head. An unresolvable conflict is a good result too: the agent
+aborts, writes which commit, which file and what the two sides want,
+and the run fails with that in its summary and nothing pushed.
 
 **Stage two — `engine-pin.yml`** (dispatched by stage one; Run workflow
 with a sha, or with nothing for the head of `fullpod`, for any other
-engine bump; `land` off = build and test only, nothing pushed). The only
+engine bump; `land` off = build and test only, nothing pushed, and then
+any commit of the fork is accepted, not only one on `fullpod`). The only
 CI that builds the engine: `engine/setup-engine.sh`
 at that sha (the script a dev box runs), the seat harness, `make goldens`;
 then a one-file commit bumping `engine/mage.pin` on `engine-pin/<pin>`, a
@@ -34,28 +73,59 @@ saying what, no tag is pushed, and the run fails: a golden that no longer
 replays is the review step, not a nuisance — an upstream rules or card
 change is exactly what the goldens exist to catch.
 
+**The verdict** (the `verdict` job; 2026-09-24). When the goldens failed,
+the action (model `VERDICT_MODEL`) reads the pytest output (`golden-report`
+artifact), the surefire reports, the goldens' own `golden.json` files
+and the fork commits between the current pin and the build, and writes
+one reading per failed golden: an upstream rules or card change the
+golden should now record (which upstream commit, which card or rule), a
+regression in one of ours (which commit, which hunk), or unclear and
+what would settle it — then one line of advice (re-record which, or fix
+what). It changes nothing and posts nothing itself; the workflow puts
+the reading in the run summary and, when a pin PR exists, as a comment
+on it. Re-recording a golden stays a reviewed change (`engine.md`
+"Golden games").
+
 Known limits: no smoke game in stage two (it needs the Scryfall oracle
 bulk for the card index; the goldens boot a seat JVM the server's way, and
 `deploy-dev.yml` plays the real smoke against the box). `main` never
 deploys itself, so a landed pin reaches `fullpod-dev` with the owner's
-push to `deploy/dev`, as everything does.
+push to `deploy/dev`, as everything does. The rehearsal rebases onto
+`master`, which is what the next release will be cut from, but not the
+release itself: a conflict resolved on Thursday against master is
+re-resolved on release day only if the same hunks moved again; the
+resolver PR's branch is the head start either way. Whether the fork
+should *land* master weekly rather than releases is an owner decision:
+the gate is the same harness and goldens, the cost is goldens changing
+more often (a card text, a rules tweak), the gain is conflicts in weekly
+doses and upstream's new cards a month sooner.
 
 **Setup, once.** A fine-grained personal access token for `narfman0/mage`
-alone (Contents: read and write), stored here as the repository secret
-`ENGINE_FORK_TOKEN`. Everything in this repository — the dispatch, the
-branch, the PR, the merge — uses the repository token. Failed-run mail is
-GitHub's default notification for the owner (Settings → Notifications →
-Actions, if it ever goes quiet).
+alone (Contents: read and write; Pull requests: read and write, for the
+resolver's PR), stored here as the repository secret `ENGINE_FORK_TOKEN`.
+`ANTHROPIC_API_KEY` as a repository secret for the resolver and the
+verdict (a Claude subscription's `claude_code_oauth_token` from
+`claude setup-token` works instead; one line in each workflow). Everything
+else in this repository — the dispatch, the branch, the PR, the merge —
+uses the repository token. Failed-run mail is GitHub's default
+notification for the owner (Settings → Notifications → Actions, if it
+ever goes quiet). The agents hold no GitHub token: the checkouts they
+run in keep no credentials, and the token is set only on the steps that
+push, dispatch, and comment.
 
 **Working on the engine while a refresh lands.** Stage one rewrites
 `fullpod` (rebase); a clone with unpushed engine commits rebases onto the
 new head (`git rebase origin/fullpod`). The old head is `pre-refresh/<tag>`
 and every pin is a `pin/*` tag, so nothing is lost. Engine changes stay one
-at a time (`AGENTS.md`); the Monday schedule is the slot to avoid.
+at a time (`AGENTS.md`); the Monday and Thursday schedules are the slots
+to avoid. A `refresh/*` branch is a proposal: it is never built into a
+box, and a resolver PR left unmerged is overwritten by the next rehearsal
+of the same name.
 
 ## By hand
 
-What the workflows do, for a conflict or a box with no Actions:
+What the workflows do, for a conflict the resolver could not finish or a
+box with no Actions:
 
 1. **Pick the tag.** Upstream tags every release (`xmage_1.4.61V1` is
    current; `master` gets daily card churn — pin tags, not `master`).

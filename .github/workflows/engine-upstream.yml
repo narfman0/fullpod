@@ -1,60 +1,118 @@
-# Stage one of an engine refresh (docs/engine-refresh.md): once a week, if
-# magefree/mage has published a stable release newer than the one the fork's
-# `fullpod` branch sits on, rebase the branch onto it and push it — in the
-# good case nobody touches anything. A conflict fails the run (GitHub mails a
-# failed run to the owner) with the stopping commit and the conflicting files
-# in the summary, and nothing is pushed; the rebase is then done by hand.
-# A clean push dispatches engine-pin.yml, which builds and tests the new head
-# and lands the pin here.
+# Stage one of an engine refresh (docs/engine-refresh.md), two ways:
 #
-# Secret: ENGINE_FORK_TOKEN — a fine-grained personal access token for
-# narfman0/mage alone, Contents: read and write. Nothing else is needed: the
-# dispatch below uses the repository token (workflow_dispatch is one of the
-# two events it may trigger).
+# - Mondays (or Run workflow): if magefree/mage has published a stable
+#   release newer than the one the fork's `fullpod` branch sits on, rebase
+#   the branch onto it and push it — in the good case nobody touches
+#   anything. A clean push dispatches engine-pin.yml, which builds and tests
+#   the new head and lands the pin here.
+# - Thursdays (or Run workflow with `rehearse`): the same rebase onto
+#   upstream `master`'s newest green commit, pushed to `refresh/master-<date>`
+#   on the fork — never to `fullpod` — and built and tested by engine-pin.yml
+#   with `land` off. Nothing lands; the run says whether the next release
+#   will rebase clean, weeks before it exists.
+#
+# A conflict, either way, fails the `refresh` job with the stopping commit
+# and the conflicting files in the summary and pushes nothing; the `resolve`
+# job then has an agent redo the rebase and resolve each conflict, run the
+# seat harness, and leaves the result as `refresh/<name>` on the fork with a
+# pull request against `fullpod` and a build-only pin run — for the owner to
+# merge. The run still fails (GitHub mails a failed run to the owner); the
+# mail now points at a PR instead of a recipe.
+#
+# Secrets: ENGINE_FORK_TOKEN — a fine-grained personal access token for
+# narfman0/mage alone, Contents: read and write, Pull requests: read and
+# write (the resolver's PR). ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN,
+# see below) for the resolver. The dispatch uses the repository token.
 name: Engine upstream refresh
 
 on:
   schedule:
-    - cron: "17 6 * * 1"  # Mondays; upstream releases every month or two
+    - cron: "17 6 * * 1"  # Mondays: the newest stable release (upstream releases every month or two)
+    - cron: "17 6 * * 4"  # Thursdays: rehearse against master
   workflow_dispatch:
     inputs:
       tag:
-        description: "upstream tag to rebase onto (default: the newest stable release)"
+        description: "upstream tag (or commit) to rebase onto (default: the newest stable release; with rehearse, master's newest green commit)"
         required: false
+      rehearse:
+        description: "rehearse: push refresh/<name> instead of fullpod, build it with land off, land nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   actions: write  # dispatch engine-pin.yml
+  id-token: write  # the Claude Code action
 
 concurrency:
   group: engine-refresh
   cancel-in-progress: false
 
+env:
+  # The model that resolves conflicts (docs/engine-refresh.md "The resolver").
+  RESOLVER_MODEL: claude-opus-5
+
 jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      rehearse: ${{ steps.mode.outputs.rehearse }}
+      name: ${{ steps.upstream.outputs.name }}
+      target: ${{ steps.upstream.outputs.target }}
+      base: ${{ steps.base.outputs.base }}
+      head: ${{ steps.base.outputs.head }}
+      conflict: ${{ steps.rebase.outputs.conflict }}
+      stopped: ${{ steps.rebase.outputs.stopped }}
+      files: ${{ steps.rebase.outputs.files }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - name: Release or rehearsal
+        id: mode
+        run: |
+          rehearse=false
+          [ "${{ inputs.rehearse }}" = true ] && rehearse=true
+          [ "${{ github.event.schedule }}" = "17 6 * * 4" ] && rehearse=true
+          echo "rehearse=$rehearse" >> "$GITHUB_OUTPUT"
+
       # Upstream tags every release xmage_<version>V<n>; betas are marked
       # pre-release, and `master` gets daily card churn — releases only.
-      - name: Newest stable release upstream
+      # A rehearsal takes master's newest commit whose build passed
+      # (upstream's maven.yml), so a broken day on master is not our
+      # conflict; `tag` names either explicitly.
+      - name: The commit to rebase onto
         id: upstream
         run: |
           tag="${{ inputs.tag }}"
-          [ -n "$tag" ] || tag=$(gh release list --repo magefree/mage --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
-          case "$tag" in
-            xmage_*) echo "tag=$tag" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::unexpected upstream tag '$tag'"; exit 1 ;;
-          esac
+          if [ "${{ steps.mode.outputs.rehearse }}" = true ]; then
+            if [ -z "$tag" ]; then
+              for sha in $(gh api 'repos/magefree/mage/commits?sha=master&per_page=30' --jq '.[].sha'); do
+                ok=$(gh api "repos/magefree/mage/commits/$sha/check-runs" --jq '[.check_runs[] | select(.name | startswith("build")) | .conclusion] | index("success") != null')
+                [ "$ok" = true ] && { tag=$sha; break; }
+              done
+              [ -n "$tag" ] || { echo "::error::no green commit among master's last 30"; exit 1; }
+            fi
+            echo "target=$tag" >> "$GITHUB_OUTPUT"
+            echo "name=master-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          else
+            [ -n "$tag" ] || tag=$(gh release list --repo magefree/mage --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+            case "$tag" in
+              xmage_*) ;;
+              *) echo "::error::unexpected upstream tag '$tag'"; exit 1 ;;
+            esac
+            echo "target=$tag" >> "$GITHUB_OUTPUT"
+            echo "name=$tag" >> "$GITHUB_OUTPUT"
+          fi
 
       # Upstream's history is 2 GB; the blob filter fetches what the rebase
       # touches. The fork carries upstream's release tags, so the release the
       # branch sits on is the nearest xmage_* tag behind it.
       - name: Clone the fork and find the release it is on
         id: base
+        env:
+          TARGET: ${{ steps.upstream.outputs.target }}
         run: |
           git clone -q --filter=blob:none --branch fullpod \
             "https://x-access-token:${{ secrets.ENGINE_FORK_TOKEN }}@github.com/narfman0/mage.git" mage
@@ -62,27 +120,32 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/magefree/mage.git
-          git fetch -q --no-tags upstream tag "${{ steps.upstream.outputs.tag }}"
+          case "$TARGET" in
+            xmage_*) git fetch -q --no-tags upstream tag "$TARGET" ;;
+            *) git fetch -q --no-tags upstream "$TARGET" ;;
+          esac
           base=$(git describe --tags --match 'xmage_*' --abbrev=0 fullpod)
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "head=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
-          if [ "$base" = "${{ steps.upstream.outputs.tag }}" ]; then
+          if [ "$base" = "$TARGET" ]; then
             echo "fullpod is on $base, the newest stable release; nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
 
       # Only our engine commits can conflict (Mage.Player.Seat is ours alone);
-      # when one does, stop, report, push nothing — docs/engine-refresh.md is
-      # the by-hand recipe from here.
-      - name: Rebase the engine commits onto the release
+      # when one does, stop, report, push nothing — the resolve job below
+      # takes it from here, and docs/engine-refresh.md is the recipe by hand.
+      - name: Rebase the engine commits onto the target
+        id: rebase
         if: steps.base.outputs.current != 'true'
         working-directory: mage
         env:
           OLD: ${{ steps.base.outputs.base }}
-          NEW: ${{ steps.upstream.outputs.tag }}
+          NEW: ${{ steps.upstream.outputs.target }}
+          NAME: ${{ steps.upstream.outputs.name }}
         run: |
           {
-            echo "## fullpod: $OLD → $NEW"
+            echo "## fullpod: $OLD → $NAME ($NEW)"
             echo '```'
             git log --oneline "$OLD..fullpod"
             echo '```'
@@ -91,33 +154,206 @@ jobs:
             stopped=$(git log -1 --format=%s REBASE_HEAD)
             files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
             git rebase --abort
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+            echo "stopped=$stopped" >> "$GITHUB_OUTPUT"
+            echo "files=$files" >> "$GITHUB_OUTPUT"
             echo "::error::rebase stopped on \"$stopped\" — conflicts in: $files"
             {
               echo "**Rebase stopped on** \`$stopped\` — conflicts in: $files"
-              echo "Nothing was pushed. Rebase by hand: docs/engine-refresh.md."
+              echo "Nothing was pushed. The resolve job takes it from here; by hand: docs/engine-refresh.md."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
-      # pre-refresh/<tag> keeps the branch as it was (every pin is a pin/* tag
-      # already, but the head need not be pinned yet). The lease refuses to
-      # overwrite a push that landed since the clone.
+      # A release: pre-refresh/<tag> keeps the branch as it was (every pin is
+      # a pin/* tag already, but the head need not be pinned yet), and the
+      # lease refuses to overwrite a push that landed since the clone.
+      # A rehearsal: its own branch, fullpod untouched.
       - name: Push the branch and the tags
         if: steps.base.outputs.current != 'true'
         id: push
         working-directory: mage
         env:
-          NEW: ${{ steps.upstream.outputs.tag }}
+          NEW: ${{ steps.upstream.outputs.target }}
+          NAME: ${{ steps.upstream.outputs.name }}
         run: |
-          git tag "pre-refresh/$NEW" "${{ steps.base.outputs.head }}"
-          git push -q origin "refs/tags/$NEW" "refs/tags/pre-refresh/$NEW"
-          git push -q --force-with-lease=fullpod:"${{ steps.base.outputs.head }}" origin fullpod
-          echo "sha=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
-          echo "Pushed fullpod at $(git rev-parse --short fullpod) on $NEW (was ${{ steps.base.outputs.head }}, kept as pre-refresh/$NEW)." >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.mode.outputs.rehearse }}" = true ]; then
+            git push -q -f origin "fullpod:refs/heads/refresh/$NAME"
+            echo "sha=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
+            echo "Rehearsal: fullpod rebases clean onto $NAME ($NEW); pushed as refresh/$NAME at $(git rev-parse --short fullpod). fullpod untouched." >> "$GITHUB_STEP_SUMMARY"
+          else
+            git tag "pre-refresh/$NEW" "${{ steps.base.outputs.head }}"
+            git push -q origin "refs/tags/$NEW" "refs/tags/pre-refresh/$NEW"
+            git push -q --force-with-lease=fullpod:"${{ steps.base.outputs.head }}" origin fullpod
+            echo "sha=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
+            echo "Pushed fullpod at $(git rev-parse --short fullpod) on $NEW (was ${{ steps.base.outputs.head }}, kept as pre-refresh/$NEW)." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Hand the new head to the pin workflow
         if: steps.base.outputs.current != 'true'
         run: |
+          land=true
+          [ "${{ steps.mode.outputs.rehearse }}" = true ] && land=false
           gh workflow run engine-pin.yml --ref "${{ github.ref_name }}" \
-            -f sha="${{ steps.push.outputs.sha }}" -f upstream="${{ steps.upstream.outputs.tag }}"
-          echo "Dispatched engine-pin.yml for ${{ steps.push.outputs.sha }}." >> "$GITHUB_STEP_SUMMARY"
+            -f sha="${{ steps.push.outputs.sha }}" -f upstream="${{ steps.upstream.outputs.name }}" -f land=$land
+          echo "Dispatched engine-pin.yml for ${{ steps.push.outputs.sha }} (land=$land)." >> "$GITHUB_STEP_SUMMARY"
+
+  # The conflict path. An agent redoes the rebase in a clone of the fork and
+  # resolves each conflict from the fork commit's own message and
+  # docs/engine-fork.md, one commit per fix, then runs the seat harness. It
+  # never holds the fork token: the clone's remote is the plain URL, so it
+  # cannot push; the steps after it push `refresh/<name>`, open the PR and
+  # dispatch the build-only pin run with the workflow's own credentials.
+  resolve:
+    needs: refresh
+    if: always() && needs.refresh.outputs.conflict == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OLD: ${{ needs.refresh.outputs.base }}
+      NEW: ${{ needs.refresh.outputs.target }}
+      NAME: ${{ needs.refresh.outputs.name }}
+    steps:
+      # No credentials in the checkout either: the agent runs in this tree.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+      # Third-party jars only, shared with engine-pin.yml's cache.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2-fullpod-engine/repository
+            !~/.m2-fullpod-engine/repository/org/mage
+          key: engine-m2-${{ runner.os }}-resolve-${{ needs.refresh.outputs.head }}
+          restore-keys: engine-m2-${{ runner.os }}-
+
+      - name: Clone the fork, no credentials
+        run: |
+          git clone -q --filter=blob:none --branch fullpod https://github.com/narfman0/mage.git mage
+          cd mage
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/magefree/mage.git
+          case "$NEW" in
+            xmage_*) git fetch -q --no-tags upstream tag "$NEW" ;;
+            *) git fetch -q --no-tags upstream "$NEW" ;;
+          esac
+          [ "$(git rev-parse fullpod)" = "${{ needs.refresh.outputs.head }}" ] || {
+            echo "::error::fullpod moved since the refresh job cloned it; re-run the workflow"; exit 1; }
+
+      - name: Resolve the conflicts
+        id: agent
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # A subscription instead: claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: |
+            --model ${{ env.RESOLVER_MODEL }}
+            --max-turns 150
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git:*),Bash(mvn:*),Bash(cat:*),Bash(ls:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(diff:*),Bash(find:*),Bash(wc:*),Bash(sed:*),Bash(java:*)"
+          prompt: |
+            You are refreshing Full Pod's XMage fork. The fork is `mage/` in this
+            workspace (branch `fullpod`, a plain clone with no push credentials — you
+            cannot push, and must not try). It is upstream's release `${{ env.OLD }}` plus
+            our engine commits; upstream's newer commit `${{ env.NEW }}` is fetched. The
+            automated rebase stopped on the fork commit "${{ needs.refresh.outputs.stopped }}"
+            with conflicts in: ${{ needs.refresh.outputs.files }}. Read `docs/engine-fork.md`
+            and `docs/engine-refresh.md` first: they say what each fork commit is for and
+            the rules of a refresh.
+
+            Do, in `mage/`:
+            1. `git checkout -b refresh/${{ env.NAME }} fullpod`, then
+               `git rebase --onto ${{ env.NEW }} ${{ env.OLD }} refresh/${{ env.NAME }}`.
+            2. At each stop, resolve only the conflicting hunks, keeping what the fork
+               commit's message says it does and adopting upstream's shape around it.
+               Read upstream's side (`git log -p ${{ env.OLD }}..${{ env.NEW }} -- <file>`)
+               before deciding. Keep one commit per fork commit: `git add` the files and
+               `git rebase --continue`, never squash, never reword. A fork commit that
+               upstream now carries itself (the rebase reports it as already applied, or
+               its diff is empty after resolution) is dropped with `git rebase --skip`,
+               and you note which upstream commit carries it.
+            3. Build and run the seat harness from `mage/`:
+               `mvn -q -B -Dmaven.repo.local=$HOME/.m2-fullpod-engine/repository -DskipTests -Dmaven.build.cache.enabled=false install -pl Mage.Player.Seat -am`
+               then
+               `mvn -B -Dmaven.repo.local=$HOME/.m2-fullpod-engine/repository -Dmaven.build.cache.enabled=false test -pl Mage.Player.Seat`.
+               A compile error or a failing test that your resolution caused: redo
+               from step 1 with the better resolution (a rebase is cheap; never amend
+               or reorder commits after the rebase has finished). A test that fails
+               for a reason upstream introduced, unrelated to your resolution: leave
+               it and say so.
+            4. Write `resolution.md` at the workspace root (not in `mage/`): one
+               section per conflict — the fork commit, the files, what upstream had
+               changed, what you kept and why — then the list of dropped commits with
+               the upstream commit that carries each, then the harness result
+               (pass, or the failing tests and your reading of them). Plain prose, in
+               the voice of `docs/`.
+
+            Rules: change nothing outside conflicting hunks; never touch tags,
+            `fullpod`, or files outside `mage/` except `resolution.md`; do not run
+            anything but git, mvn and the reading commands. If a conflict cannot be
+            resolved with confidence, `git rebase --abort`, delete the
+            `refresh/${{ env.NAME }}` branch, and write in `resolution.md` which
+            commit, which file, and what the two sides want — that is a good result
+            too.
+
+      - name: What the agent left
+        id: left
+        working-directory: mage
+        run: |
+          [ -f ../resolution.md ] || echo "(the agent wrote no resolution.md)" > ../resolution.md
+          if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
+            git rebase --abort || true
+            echo "::error::a rebase was left in progress; nothing pushed"; exit 1
+          fi
+          git rev-parse --verify -q "refresh/$NAME" >/dev/null || {
+            echo "unresolved=true" >> "$GITHUB_OUTPUT"
+            { echo "## Not resolved"; cat ../resolution.md; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::the agent did not produce refresh/$NAME"; exit 1; }
+          [ -z "$(git status --porcelain)" ] || { echo "::error::uncommitted changes left in the clone"; exit 1; }
+          git checkout -q "refresh/$NAME"
+          [ "$(git merge-base --is-ancestor "$NEW" HEAD && echo yes)" = yes ] || { echo "::error::refresh/$NAME is not on $NEW"; exit 1; }
+          {
+            echo "## refresh/$NAME on $NEW"
+            echo "Fork commits before: $(git rev-list --count "$OLD..fullpod"); after: $(git rev-list --count "$NEW..HEAD")."
+            echo '```'
+            git log --oneline "$NEW..HEAD"
+            echo '```'
+            cat ../resolution.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Seat harness on the result
+        id: harness
+        continue-on-error: true
+        working-directory: mage
+        run: mvn -B -Dmaven.repo.local="$HOME/.m2-fullpod-engine/repository" -Dmaven.build.cache.enabled=false test -pl Mage.Player.Seat
+
+      - name: Push the branch, open the PR, dispatch the build-only pin run
+        working-directory: mage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
+          HARNESS: ${{ steps.harness.outcome }}
+        run: |
+          git push -q -f "https://x-access-token:$FORK_TOKEN@github.com/narfman0/mage.git" "refresh/$NAME"
+          sha=$(git rev-parse HEAD)
+          gh workflow run engine-pin.yml --ref "${{ github.ref_name }}" -f sha="$sha" -f upstream="$NAME" -f land=false
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Rebase of \`fullpod\` (${{ needs.refresh.outputs.head }}) onto \`$NEW\` (${NAME}), conflicts resolved by the refresh workflow's agent; seat harness on the result: **$HARNESS**."
+            echo "A build-only \`engine-pin.yml\` run was dispatched for \`$sha\` (harness and golden games; nothing lands)."
+            echo "Merge this into \`fullpod\` (fast-forward is not possible: rebase-merge, or push the branch over \`fullpod\` with \`--force-with-lease\`), then run Engine pin on the new head to land it."
+            echo
+            cat ../resolution.md
+            echo
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } > "$body"
+          url=$(GH_TOKEN="$FORK_TOKEN" gh pr create --repo narfman0/mage --base fullpod --head "refresh/$NAME" \
+            --title "Refresh: fullpod onto $NAME (conflicts resolved)" --body-file "$body" 2>&1) || {
+            echo "::warning::PR not opened ($url); the branch refresh/$NAME is pushed"; url=""; }
+          echo "Pushed refresh/$NAME at ${sha:0:12}; harness $HARNESS; pin run dispatched (land off). ${url:+PR: $url}" >> "$GITHUB_STEP_SUMMARY"
+          [ "$HARNESS" = success ] || { echo "::error::seat harness $HARNESS on refresh/$NAME"; exit 1; }
