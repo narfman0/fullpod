@@ -116,6 +116,11 @@
 .seat-head:has(.out-badge) .pname, .seat-head:has(.out-badge) .life { opacity: 0.5; }
 .out-badge { background: var(--muted); color: var(--bg); }
 .pctr-pool .ms { width: 0.9em; height: 0.9em; vertical-align: -0.1em; }
+/* Open mana (docs/board-ui.md "Open mana is filled in"): an opponent's pool
+   off their own turn is filled, not outlined, so it is the one chip in the
+   seat heads that is solid. Static on purpose — a pool changes on every tap
+   in a ritual or Yurlok game, and an animation there would be a flicker. */
+.pctr-pool.pool-open { background: var(--accent); border-color: var(--accent-ink); color: var(--bg); box-shadow: 0 0 0 1px var(--accent-ink); }
 /* "{C}×30": the multiplier belongs to the glyph before it, so it sits tight
    against that glyph and the only gap falls between colours. */
 .pctr-pool .ms + span:not(:last-child), .pctr-pool .ms-text + span:not(:last-child) { margin-right: 0.35em; font-variant-numeric: tabular-nums; }

@@ -796,6 +796,10 @@ function SeatHeader({
   // of all, where 10 is lethal.
   const pcounters = counterList(p.counters);
   const pool = floatingMana(p.mana_pool);
+  // An opponent's pool off their own turn is mana they can answer you with
+  // (docs/board-ui.md "Open mana is filled in"); on their turn, or yours at
+  // any time, it is bookkeeping and stays an outline like every other chip.
+  const poolOpen = !!pool && !p.is_you && !p.is_active;
   // The press is the action (target, else focus); a hold peeks. No
   // right-click peek: its pointerup would close it at once on most desktops.
   const { onContextMenu: _menu, ...press } = useLongPress(targetable ? () => onTargetPlayer(p.name) : onFocus, onPeek && !targetable ? () => onPeek("hold") : undefined);
@@ -850,7 +854,7 @@ function SeatHeader({
           </span>
         ))}
         {pool && (
-          <span className="pctr pctr-pool" title={floatingManaTitle(p.mana_pool)}>
+          <span className={`pctr pctr-pool ${poolOpen ? "pool-open" : ""}`} title={floatingManaTitle(p.mana_pool, poolOpen)}>
             <ManaText text={pool} />
           </span>
         )}
@@ -909,9 +913,11 @@ function floatingMana(pool: Record<string, number> | undefined): string {
 const POOL_NAMES: Record<string, string> = { W: "white", U: "blue", B: "black", R: "red", G: "green", C: "colorless" };
 /** The pool in words for the chip's tooltip, so a collapsed "{C}×30" never
  *  hides the number it stands for. */
-function floatingManaTitle(pool: Record<string, number> | undefined): string {
+function floatingManaTitle(pool: Record<string, number> | undefined, open = false): string {
   const said = POOL_COLORS.map((s) => [s, pool?.[s] ?? 0] as const).filter(([, n]) => n > 0).map(([s, n]) => `${n} ${POOL_NAMES[s]}`).join(", ");
-  return `Floating mana: ${said} — spent by the next thing you cast, gone at the end of the step`;
+  return open
+    ? `Open mana: ${said} — theirs to spend in response to what you do, until the end of the step`
+    : `Floating mana: ${said} — spent by the next thing you cast, gone at the end of the step`;
 }
 
 /** Ring tiles are thumbs on MINI_LINES lines: rows there would be worse than
