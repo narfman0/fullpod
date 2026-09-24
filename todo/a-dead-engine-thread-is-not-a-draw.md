@@ -61,13 +61,15 @@ the resume; this is about what the stream says when the engine is gone.
 
 ## Then
 
-The 75 s `TimeoutError` at `[843]` is the first symptom and has its own
-file (`todo/inferno-titan-from-exile-hangs-the-engine.md`) — it is worth
-noting here that `awaitDecision` cannot itself hang: it always returns
-inside `timeout_ms` with `timed_out: true` and an `engine_stack`
-(`GameHost.java:395-424`). The call that did not come back in 75 s
-therefore wedged somewhere else, and that diagnosis belongs with the
-engine task.
+The cause is known (engine log, 2026-09-24): the game thread died of
+`java.lang.OutOfMemoryError: Java heap space` at `GameState.copy` while
+the Titan's trigger was bookmarked, on the 1.5 GB heap, 43 s after a JVM
+boot; the 75 s `TimeoutError` at `[843]` ten minutes earlier was the
+same heap at its ceiling. That half —
+`todo/engine-heap-runs-out-on-a-late-four-player-board.md` — is the
+engine task. This file is what the player reads when it happens: the
+harness's `error` ("game thread died: java.lang.OutOfMemoryError…") is
+the one sentence that should have reached the stream.
 
 Close `fa5cec13dd` when a broken game reads as broken; matt is waiting
 on the sentence, not on the crash.
