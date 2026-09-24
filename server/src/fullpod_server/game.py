@@ -36,6 +36,14 @@ VISIBILITIES = ("public", "private")
 SHUTDOWN_REASON = "Server restarting"
 SHUTDOWN_PARKED = "Server update in progress — the game picks up where it left off."
 SHUTDOWN_ENDED = "Server update in progress — this game ends here:"
+# What the watchdog says on every game when the engine JVM exits under it
+# (docs/game-runtime.md "The JVM exits"): parked like a promotion, not ended.
+ENGINE_CRASH_REASON = "Game engine crashed"
+ENGINE_CRASH_PARKED = (
+    "The game engine crashed and is restarting — nobody won; the game is paused where it stopped. "
+    "Resume it from the lobby."
+)
+ENGINE_CRASH_ENDED = "The game engine crashed — this game ends here:"
 
 
 def normalize_visibility(value: object, default: str = "public") -> str:
@@ -584,50 +592,98 @@ class GameRegistry:
             await game.stream.append("game.parked", {"reason": reason})
         return {"parked": True, "why": state["why"]}
 
-    async def abort_all(self, reason: str) -> int:
-        n = 0
-        for game_id in list(self.games):
-            n += await self.abort(game_id, reason=reason)
-        return n
-
     async def shutdown_all(self, timeout: float = 20.0) -> None:
         """The process is going away — a promotion replaces the machine
         (docs/deploy-fly.md), or a dev restart. Park what can be picked up
-        again instead of ending it: every live game hears why on its stream
-        first (one that is already over is left exactly as it ended), then
-        `pause` parks it (no game.finished, so the board resumes itself and
-        History offers Resume) or, when its provenance could never be
-        resumed, ends it with the same reason. Games are parked together, not
-        one after another, so a table's worth of them fits in the bound.
-        Bounded: a wedged driver must not hold the process past the host's
-        kill grace (Fly's kill_timeout is 60 s)."""
+        again instead of ending it (`park_all`). Bounded: a wedged driver
+        must not hold the process past the host's kill grace (Fly's
+        kill_timeout is 60 s)."""
+        await self.park_all(
+            parked=SHUTDOWN_PARKED,
+            ended=SHUTDOWN_ENDED,
+            reason=SHUTDOWN_REASON,
+            abort_reason="Server restarted — this game couldn't be parked",
+            timeout=timeout,
+        )
+
+    async def engine_crashed(self, timeout: float = 20.0) -> int:
+        """The engine JVM exited under its games (an OutOfMemoryError exits it
+        on purpose, `seat_engine.py`), and the watchdog is about to start a
+        new one. Every game's players lived in the dead JVM, but the game is
+        not over: park each one (`park_all`), so its saved board or its record
+        resumes it on the new engine. A game whose driver already failed on
+        the dead socket gets the same line, since that is why it stopped.
+        Returns how many games it parked or ended."""
+        return await self.park_all(
+            parked=ENGINE_CRASH_PARKED,
+            ended=ENGINE_CRASH_ENDED,
+            reason=ENGINE_CRASH_REASON,
+            abort_reason="The game engine crashed — this game couldn't be parked",
+            crashed_too=True,
+            timeout=timeout,
+        )
+
+    async def park_all(
+        self,
+        *,
+        parked: str,
+        ended: str,
+        reason: str,
+        abort_reason: str,
+        crashed_too: bool = False,
+        timeout: float = 20.0,
+    ) -> int:
+        """Park every game in the registry: each live one hears why on its
+        stream first (`parked`, or `ended` and why not when its provenance
+        could never be resumed), then `pause` parks it (no game.finished, so
+        the board resumes itself and History offers Resume) or ends it with
+        `abort_reason`. One that is already over is left exactly as it ended;
+        with `crashed_too`, one whose driver crashed (no game.finished) is
+        told `parked` when it can be resumed, and ended like the others when
+        it can't. Games are parked together, not
+        one after another, so a table's worth of them fits in `timeout`.
+        Returns how many games it parked or ended (not the ones already over)."""
+        n = 0
 
         async def _park(game_id: str) -> None:
+            nonlocal n
             game = self.games.get(game_id)
             if game is None:
                 return
             if not game.running:
                 # A game that already finished or crashed is still in the
                 # registry (only abort/pause drop one) and has nothing to
-                # park: its record is closed, so a line about picking it up
-                # again would be a lie appended after its game.finished.
-                # Let go of its watchers and leave the stream alone.
+                # park: a finished record is closed, so a line about picking
+                # it up again would be a lie appended after its game.finished.
+                # Let go of its watchers and leave that stream alone.
+                crashed = crashed_too and _driver_crashed(game)
                 await game.shutdown()
                 self.games.pop(game_id, None)
+                if crashed:
+                    n += 1
+                    # Stopped by what `parked` is about, with no game.finished:
+                    # say so, and end the one that could never be resumed
+                    # rather than leave it paused forever.
+                    state = self._resume_state(game_id)
+                    if state["resumable"]:
+                        await game.stream.append("engine.message", {"text": parked})
+                    else:
+                        await game.stream.append("engine.message", {"text": f"{ended} {state['why']}"})
+                        await game.stream.append(
+                            "game.finished", {"result": f"{abort_reason}: {state['why']}", "aborted": True}
+                        )
+                        self._game_over(game_id, "aborted")
                 return
+            n += 1
             state = self._resume_state(game_id)
             # The line goes on the stream before the game stops, so it is in
             # the record every board reads when it reconnects — a promotion
             # closes the sockets long before any of this reaches a browser.
             await game.stream.append(
                 "engine.message",
-                {"text": SHUTDOWN_PARKED if state["resumable"] else f"{SHUTDOWN_ENDED} {state['why']}"},
+                {"text": parked if state["resumable"] else f"{ended} {state['why']}"},
             )
-            await self.pause(
-                game_id,
-                reason=SHUTDOWN_REASON,
-                abort_reason=f"Server restarted — this game couldn't be parked: {state['why']}",
-            )
+            await self.pause(game_id, reason=reason, abort_reason=f"{abort_reason}: {state['why']}")
 
         async def _all() -> None:
             await asyncio.gather(*(_park(game_id) for game_id in list(self.games)))
@@ -635,7 +691,8 @@ class GameRegistry:
         try:
             await asyncio.wait_for(_all(), timeout)
         except TimeoutError:
-            logger.warning("shutdown_all: %d game(s) still open after %.0fs; leaving them", len(self.games), timeout)
+            logger.warning("park_all: %d game(s) still open after %.0fs; leaving them", len(self.games), timeout)
+        return n
 
 
 def _record_span(record: Path) -> tuple[int, int]:
@@ -668,6 +725,13 @@ def _dck_for(game_dir: Path, deck_name: str | None, prefix: str = "") -> Path | 
         return game_dir / "human.dck"
     matches = sorted(game_dir.glob(f"{prefix}*.dck")) if prefix else []
     return matches[0] if matches else None
+
+
+def _driver_crashed(game: Game) -> bool:
+    """The game's driver stopped on an exception (a dead engine socket, a
+    dead game thread) — not cancelled, not finished normally."""
+    task = game.task
+    return task is not None and task.done() and not task.cancelled() and task.exception() is not None
 
 
 async def _run_driver(driver, stream: EventStream) -> None:

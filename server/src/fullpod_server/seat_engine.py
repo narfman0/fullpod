@@ -221,6 +221,11 @@ class SeatEngine:
             "java",
             JVM_OPENS,
             f"-Xmx{HEAP_SEAT}",
+            # A JVM that has thrown OutOfMemoryError plays on poisoned: dead
+            # game threads, a dead connection thread, a card DB that can't
+            # query. Exiting hands it to the watchdog (ops.py), which parks
+            # every game and starts a fresh engine (docs/app-health.md).
+            "-XX:+ExitOnOutOfMemoryError",
             f"-Dlog4j.configuration={log4j.resolve().as_uri()}",
             "-cp",
             seat_classpath(),

@@ -195,6 +195,58 @@ async def test_game_row_and_stuck_detection(tmp_path, monkeypatch):
     await reg2.abort(game2.game_id)
 
 
+@dataclass
+class _DeadSocket:
+    """A driver whose engine connection died under it: what every game sees
+    first when the engine JVM exits."""
+
+    stream: EventStream
+    router: DecisionRouter
+
+    async def run(self) -> None:
+        await self.stream.append("game.created", {"players": ["You", "AI-1"], "seat_labels": {"You": "Me"}})
+        raise ConnectionError("seat engine connection closed")
+
+
+async def test_an_engine_crash_parks_every_game_instead_of_ending_it(tmp_path, monkeypatch):
+    """The JVM exits (an OutOfMemoryError exits it on purpose): the watchdog
+    parks every game, it doesn't end them — no game.finished, the saved board
+    kept, one line saying so, whether the driver was still waiting or had
+    already failed on the dead socket (docs/game-runtime.md "The JVM exits")."""
+    from fullpod_server.game import ENGINE_CRASH_PARKED
+    from fullpod_server.history import SNAPSHOT_FILE
+
+    drivers = iter([_Quiet, _DeadSocket, _DeadSocket])
+    reg = GameRegistry(data_dir=tmp_path, driver_factory=lambda s, r, **kw: next(drivers)(s, r))
+    live = reg.create(owner="u1")
+    failed = reg.create(owner="u1")
+    early = reg.create(owner="u1")  # died before there was anything to resume from
+    monkeypatch.setattr(
+        reg,
+        "_resume_state",
+        lambda game_id: {"resumable": game_id != early.game_id, "why": "Nothing saved to resume from."},
+    )
+    for game in (live, failed):
+        (tmp_path / game.game_id / SNAPSHOT_FILE).write_bytes(b"board")
+    await asyncio.sleep(0.05)
+    assert live.running and not failed.running and not early.running
+
+    assert await reg.engine_crashed() == 3
+    assert reg.games == {}
+    ended = [json.loads(line) for line in (tmp_path / early.game_id / "events.jsonl").read_text().splitlines()]
+    assert ended[-2]["type"] == "engine.message" and "this game ends here" in ended[-2]["data"]["text"]
+    assert ended[-1]["type"] == "game.finished" and ended[-1]["data"]["aborted"]
+    assert "couldn't be parked" in ended[-1]["data"]["result"]
+    for game in (live, failed):
+        events = [json.loads(line) for line in (tmp_path / game.game_id / "events.jsonl").read_text().splitlines()]
+        said = [e for e in events if e["type"] == "engine.message" and e["data"]["text"] == ENGINE_CRASH_PARKED]
+        assert len(said) == 1, events
+        assert not any(e["type"] == "game.finished" for e in events)
+        assert (tmp_path / game.game_id / SNAPSHOT_FILE).exists()
+    live_events = [json.loads(line) for line in (tmp_path / live.game_id / "events.jsonl").read_text().splitlines()]
+    assert live_events[-1]["type"] == "game.parked" and live_events[-1]["data"]["reason"] == "Game engine crashed"
+
+
 class _StubEngine:
     """What `SeatEngine` looks like to health once the ops loop has pinged it."""
 
