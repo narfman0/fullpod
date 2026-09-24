@@ -94,6 +94,11 @@ jobs:
               done
               [ -n "$tag" ] || { echo "::error::no green commit among master's last 30"; exit 1; }
             fi
+            # A fetch by sha needs the full id (GitHub serves no abbreviations).
+            case "$tag" in
+              xmage_*) ;;
+              *) tag=$(gh api "repos/magefree/mage/commits/$tag" --jq .sha) || { echo "::error::'$tag' is not a commit upstream"; exit 1; } ;;
+            esac
             echo "target=$tag" >> "$GITHUB_OUTPUT"
             echo "name=master-$(date -u +%F)" >> "$GITHUB_OUTPUT"
           else
