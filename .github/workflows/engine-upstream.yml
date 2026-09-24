@@ -263,6 +263,19 @@ jobs:
           [ "$(git rev-parse fullpod)" = "${{ needs.refresh.outputs.head }}" ] || {
             echo "::error::fullpod moved since the refresh job cloned it; re-run the workflow"; exit 1; }
 
+      # Before spending a build on it: the key is valid and its organization
+      # sees the model, or say so and stop. An unrecognized model makes the
+      # action fail instantly with no reason printed (seen 2026-09-24).
+      - name: The key sees the model
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODEL: ${{ env.RESOLVER_MODEL }}
+        run: |
+          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::ANTHROPIC_API_KEY is not set as a repository secret"; exit 1; }
+          models=$(curl -sS https://api.anthropic.com/v1/models?limit=1000 -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01")
+          echo "$models" | grep -q "\"id\": *\"$MODEL\"" || {
+            echo "::error::the key does not see model $MODEL; the API said: $(echo "$models" | head -c 300)"; exit 1; }
+          echo "key ok, $MODEL available"
       - name: Resolve the conflicts
         id: agent
         uses: anthropics/claude-code-action@v1
@@ -318,6 +331,13 @@ jobs:
             commit, which file, and what the two sides want — that is a good result
             too.
 
+      - name: The agent's execution log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resolver-log
+          path: ${{ runner.temp }}/claude-execution-output.json
+          if-no-files-found: ignore
       - name: What the agent left
         id: left
         working-directory: mage

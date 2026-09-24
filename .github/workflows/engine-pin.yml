@@ -278,6 +278,19 @@ jobs:
             --jq '.commits[] | "\(.sha[:12]) \(.commit.author.date[:10]) \(.commit.message | split("\n")[0])"' > "$RUNNER_TEMP/report/commits.txt" || true
           echo "pin was $old, this build is $SHA: $(wc -l < "$RUNNER_TEMP/report/commits.txt") fork commits between" > "$RUNNER_TEMP/report/range.txt"
 
+      # Before spending a build on it: the key is valid and its organization
+      # sees the model, or say so and stop. An unrecognized model makes the
+      # action fail instantly with no reason printed (seen 2026-09-24).
+      - name: The key sees the model
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODEL: ${{ env.VERDICT_MODEL }}
+        run: |
+          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::ANTHROPIC_API_KEY is not set as a repository secret"; exit 1; }
+          models=$(curl -sS https://api.anthropic.com/v1/models?limit=1000 -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01")
+          echo "$models" | grep -q "\"id\": *\"$MODEL\"" || {
+            echo "::error::the key does not see model $MODEL; the API said: $(echo "$models" | head -c 300)"; exit 1; }
+          echo "key ok, $MODEL available"
       - name: Read the changed goldens
         uses: anthropics/claude-code-action@v1
         with:
@@ -308,6 +321,13 @@ jobs:
             fix what. Plain prose in the voice of `docs/`, under 400 words. Change
             nothing else and post nothing yourself.
 
+      - name: The agent's execution log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verdict-log
+          path: ${{ runner.temp }}/claude-execution-output.json
+          if-no-files-found: ignore
       - name: Post the verdict
         env:
           GH_TOKEN: ${{ github.token }}
