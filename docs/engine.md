@@ -412,6 +412,31 @@ The product sends skill 1 (depth 4), a 3 s cap and an 8 s ceiling
 on `game.created` as `cpu`); `ai-opponents.md` "Think time" has why and
 the numbers.
 
+**What a think holds** (2026-09-24, `pin/2026-09-24b`). A think is
+depth-first: each action it tries is one game copy, the best line is kept
+and the rest dropped, so it holds a few copies at a time — except at a
+*triggered ability with targets*, where `SimulatedPlayer2.triggerAbility`
+copies the game once per target option and hangs them all on the tree at
+once. A four-player commander game copy is megabytes (every card in every
+zone, libraries included), and target options on a big board are
+thousands: Inferno Titan's "3 damage divided among one, two or three
+targets" over thirty distinct creatures was ~5,500 options, because
+`TargetOptimization` kept one target from *every* group of alike
+permanents even when the groups outnumbered its limit. That is what ran
+the box's 1.5 GB heap out on turn 28 (report `fa5cec13dd`): three CPUs
+each simulating the Titan's trigger and timing out at its cap (the log's
+"unknown use case (too many possible targets?)" three times over) inside
+a loop that never looked at the interrupt — so, as far as the log can
+say, each cancelled think went on copying while the next one started. Two upstream-shaped fixes in the AI
+classes (`engine-fork.md` "XMage's CPU: a trigger's target options"):
+the grouping stops at its limit (random groups, a target from each —
+Inferno Titan: at most six targets, 56 options), and a trigger simulates
+at most 30 options, evenly spread, and stops copying once its think is
+interrupted. `Mage.Tests` `AI/basic/TriggerOptionsMemoryAITest` pins
+both on a big board with 90-card libraries: before, casting Inferno Titan
+or Deepglow Skate ran a 1 GB test heap out; after, each think takes well
+under a second.
+
 ## Perf records (2026-09-22)
 
 `GameHost` keeps a ring of the newest 256 records a game produced and
@@ -476,7 +501,7 @@ captures it, and the waiting bar reads `engine.busy`
 | idle RSS | 0.9 GB (JVM ~0.9 GB + uvicorn 62 MB); Fly container 0.93 GB |
 | "Play" → first decision | 0.1–0.4 s (1.1 s on Fly) |
 | a CPU game to turn 6 | 0.6–4 s |
-| per game | tens of MB; the JVM's heap grows into `FULLPOD_JVM_HEAP_SEAT` under the CPU player's simulations, so size a box by that ceiling |
+| per game | a four-player game against three CPUs (random precons, a seat playing at random) to turn 40: live heap 170–340 MB, measured under a 768 MB ceiling (`-Xlog:gc`, G1 remark), and one ran to turn 25 under 320 MB on `pin/2026-09-24b`; one CPU think adds up to ~150 MB, the game's own bookmarks and rollback turns a few MB. With room, G1 lets garbage pile up before collecting — under the box's 1536m the same game's heap swings to ~1.1 GB and the JVM's RSS to 1.9 GB (heap committed 1.3 GB + ~0.6 GB metaspace, code and threads) — so size a box by `FULLPOD_JVM_HEAP_SEAT` plus 0.6 GB, not by the live set (2026-09-24) |
 | image | 999 MB |
 
 ## Building and testing

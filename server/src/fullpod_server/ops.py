@@ -36,9 +36,9 @@ async def ops_loop(svc: Services, server) -> None:
         try:
             if server is not None and server.exited and not server.starting:
                 log_event(logger, "engine.exited", logging.ERROR, returncode=server.info()["returncode"])
-                n = await svc.registry.abort_all("The game engine crashed — it is being restarted; start a new game")
+                n = await svc.registry.engine_crashed()
                 if n:
-                    log_event(logger, "engine.games_aborted", logging.WARNING, games=n)
+                    log_event(logger, "engine.games_parked", logging.WARNING, games=n)
                 try:
                     await server.start()
                     restart_failures = 0

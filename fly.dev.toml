@@ -15,6 +15,11 @@ kill_timeout = 60
   # by. 1.5 GB on a 4 GB machine (owner decision, 2026-09-18): the JVM idles at
   # 0.9 GB RSS and a CPU game grew it to 0.98 GB in the container test; the
   # 8 GB / 3 GB shape it replaces was sized for the five-JVM engine.
+  # Re-measured 2026-09-24 (docs/engine.md "Numbers"): a four-player CPU game
+  # to turn 40 lives in 170-340 MB of heap; RSS runs to the ceiling + ~0.6 GB
+  # (1.9 GB here), uvicorn ~60 MB, so the ceiling stays. The out-of-heap on
+  # turn 28 was one trigger's thousands of game copies, fixed in the engine
+  # (pin/2026-09-24b), which no ceiling this box can hold would have survived.
   FULLPOD_JVM_HEAP_SEAT = "1536m"
   FULLPOD_OWNER_EMAIL = "narfman0@gmail.com"
   FULLPOD_PUBLIC_URL = "https://fullpod-dev.fly.dev"

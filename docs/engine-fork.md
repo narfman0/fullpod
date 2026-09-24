@@ -19,6 +19,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + Views: controller on stack cards, lands played on players
  + HumanPlayer: response window that survives a slow client
  + AI: separates piles evenly, takes the better pile, names a low number
+ + AI: a trigger's target options stay within the target limit, at most 30 simulated
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
@@ -142,6 +143,34 @@ first cut would have conflicted on both files. If the maintainers change
 it before merging, re-pick their version onto `fullpod` the same way.
 The piles and numbers commit is not upstream; branch
 `upstream/cpu-piles-and-numbers` holds it if the owner opens that one.
+
+### XMage's CPU: a trigger's target options (2026-09-24)
+
+The out-of-heap behind report `fa5cec13dd` (`engine.md` "What a think
+holds"): a CPU simulating a triggered ability copies the whole game once
+per target option, all at once. Two fixes, upstream-shaped, in the AI
+path only (`getTargetOptions` and the simulated player are used by
+nothing else):
+
+- **`TargetOptimization.optimizePossibleTargets`** kept one target from
+  every group of alike targets, even when there were more groups than
+  its limit after the loose regrouping — the comment says "choose random
+  targets within limit", the code didn't. With more groups than the
+  limit it now takes a target from random groups up to the limit; with
+  fewer, nothing changes (the same draws in the same order).
+- **`SimulatedPlayer2.triggerAbility`** simulates at most 30 of a
+  trigger's options (`AI_MAX_TRIGGER_OPTIONS_TO_SIMULATE`), evenly spread
+  through the list, and stops adding them once its thread is interrupted
+  (a think that ran out of time). A trigger with 30 options or fewer is
+  simulated as before. Even within the limit, "any number of targets"
+  over eighteen targets is ~4,000 combinations.
+
+Tests: `Mage.Tests` `AI/basic/TriggerOptionsMemoryAITest` (a big board,
+90-card libraries: Inferno Titan's options, and the AI casting Inferno
+Titan and Deepglow Skate; before, 5,456 options and a 1 GB heap run out
+in both casts; the Deepglow cast runs out with the grouping fix alone,
+without the cap). The rest of `AI/**` passes unchanged (144 run, 22
+skipped upstream). Not upstream yet; it would go as one PR with the test.
 
 ## Building
 

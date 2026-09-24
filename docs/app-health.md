@@ -150,10 +150,17 @@ Every row now has `decision_p90_ms` too.
 app, each step guarded so one failure can't stop the others:
 
 1. **Engine watchdog**: `SeatEngine.exited` (started once, JVM gone) →
-   `engine.exited`, every running game is aborted with "The game engine
-   crashed — it is being restarted; start a new game" (their players
-   lived in the dead JVM), `server.start()` again (`restarts` += 1), with
-   exponential backoff on failure (10 s · 2ⁿ, capped at 5 min).
+   `engine.exited`, every game is parked (`GameRegistry.engine_crashed`,
+   `engine.games_parked`): their players lived in the dead JVM, but the
+   game isn't over, so each hears "The game engine crashed and is
+   restarting — nobody won; the game is paused where it stopped. Resume
+   it from the lobby." and is paused like a promotion parks it (no
+   `game.finished`, the saved board kept), or ends with the reason when
+   it could never be resumed; then `server.start()` again (`restarts` +=
+   1), with exponential backoff on failure (10 s · 2ⁿ, capped at 5 min).
+   The JVM runs with `-XX:+ExitOnOutOfMemoryError`, so a heap that runs
+   out is an exit the watchdog sees, not a JVM that plays on with dead
+   threads and a card DB that can't query (2026-09-24).
 2. **Stuck detector** (above).
 3. **Daily digest**: after `FULLPOD_DIGEST_HOUR` UTC (default 8; empty
    disables), once per date (recorded in the document store, so restarts

@@ -444,23 +444,32 @@ another is live — cannot arise. What the seat engine can do instead:
 - **A game that goes quiet** for `FULLPOD_STUCK_S` while nobody is being
   asked gets one `error` on its stream from the ops loop
   (`_flag_stuck_games`), so the board and the health page say so.
-- **The JVM exits**: the ops watchdog sees `server.exited`, aborts the
-  games with "The game engine crashed — it is being restarted; start a new
-  game", and restarts it.
+- **The JVM exits** (an `OutOfMemoryError` exits it on purpose,
+  `-XX:+ExitOnOutOfMemoryError`): the ops watchdog sees `server.exited`,
+  parks every game (`app-health.md` "Engine watchdog") — "The game engine
+  crashed and is restarting — nobody won; the game is paused where it
+  stopped. Resume it from the lobby.", no `game.finished`, the saved board
+  kept — and restarts it. A game whose driver already failed on the dead
+  socket (below) gets the same line; one nothing could resume (a CPU game
+  before its first saved board) ends with the reason instead of staying
+  paused forever. Pinned by `test_health.py`
+  "an_engine_crash_parks_every_game_instead_of_ending_it".
 - **The socket dies under a live game**: every seat waiting on it is
   failed at once (`_read_loop` fails the pending futures with
   `ConnectionError`) and a call made *after* that fails immediately too,
   rather than waiting out its own 75 s timeout (`SeatClient._gone`, the
   one fix this check produced). The driver lets that out, `_run_driver`
   puts it on the stream as an `error` the board shows, and the watchdog
-  above restarts the engine — the game ends loudly instead of sitting
-  there. Pinned by `test_seat_game.py`
+  above parks the game and restarts the engine — the game stops loudly
+  instead of sitting there. Pinned by `test_seat_game.py`
   "a_dead_engine_socket_fails_the_waiting_seat_and_the_next_call_at_once"
   and "…surfaces_on_the_stream_as_an_error".
 
-- **The game thread dies** under a live game (an `OutOfMemoryError` in
-  `GameState.copy`, report `fa5cec13dd`): the JVM and the socket live on,
-  so none of the above fires. The seat's reply says `engine_died` with the
+- **The game thread dies** under a live game while the JVM and the
+  socket live on, so none of the above fires. Report `fa5cec13dd` was an
+  `OutOfMemoryError` in `GameState.copy`; since 2026-09-24 an
+  out-of-heap exits the whole JVM (above), so this is any other error
+  that ends the thread. The seat's reply says `engine_died` with the
   thread's cause (`engine.md` "The end of a game"); `check_engine_alive`
   raises `EngineGameDied` from the seat's `next_decision` (and a watching
   seat's `state`), and `_run_driver` puts one `error` on the stream,
