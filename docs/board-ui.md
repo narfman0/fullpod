@@ -1726,6 +1726,41 @@ engine's rule (`HumanPlayer.choose`: picking a chosen target removes it).
 Ids are unchanged: the pilots see "(already chosen: p122; no = Done)" in
 the prompt and answer `no` as before.
 
+## Dividing damage: what each target takes (2026-09-24)
+
+A divided effect (Inferno Titan's "3 damage divided as you choose among
+one, two, or three targets"; counters distributed the same way) is the
+engine's own target loop (`HumanPlayer.chooseTargetAmount`): targets are
+picked one round at a time, and Done hands the division to the rules —
+one target takes the whole amount, as many targets as the amount take 1
+each, anything between is a `multi_amount` question (the steppers) next.
+Rule 601.2d makes each target a *different* object that gets at least 1,
+so a chosen creature leaves the list. The engine's prompt says none of
+that ("Select targets (selected 1 of 3, min 1) to divide 3 damage"), and
+a player who wanted all 3 on one creature read the vanished option as
+"the game won't let me" (report `1b5b03b189`).
+
+`bridge_protocol.divide_prompt` recognises that prompt and puts `divide`
+on the decision — the total, damage or counters, the most targets, the
+picks by name (from the stack item holding them, P/T and owner trimmed)
+and a sentence. The action bar reads the sentence in place of the
+engine's text, and the LLM pilots get the same line in their question:
+
+- no pick yet: "Divide 3 damage among up to three different targets:
+  pick one and it takes all 3, or pick more to split it."
+- one: "Gadrak, the Crown-Scourge takes all 3 — Done, or pick another
+  target to split it."
+- several: "… and … split 3 damage — Done, then choose how much each
+  takes; or pick another target."
+
+Option ids are unchanged (Done is still `no`).
+
+Known limit: a chosen target can't be taken back. The engine's loop
+treats a re-pick as "remove", but a permanent's `possibleTargets` leaves
+it out and the seat only accepts an answer that is on the list or in
+`possibleTargets`, so there is nothing to tap; the way back is Undo
+(`todo/followups-engine.md`).
+
 ## Keyboard (2026-09-16)
 
 Desktop play was all mouse. Keys follow Arena where the board has the

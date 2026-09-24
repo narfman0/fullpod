@@ -27,6 +27,7 @@ from fullpod_server.bridge_protocol import (
     action_args_for,
     answer_key,
     decision_kind,
+    divide_prompt,
     has_special_action,
     is_empty_priority_window,
     is_game_over,
@@ -281,6 +282,11 @@ def render_question(result: dict) -> tuple[str, list[str]]:
     if result.get("note"):
         # The engine's order on a mana prompt with a special payment: sources first.
         lines.append(f"({result['note']})")
+    divide = divide_prompt(result)
+    if divide:
+        # Divided damage: the same sentence the board shows (one target takes
+        # the whole amount; the engine never re-offers a chosen target).
+        lines.append(f"({divide['text']})")
     if result.get("chosen"):
         # A several-targets prompt past its first pick: what is chosen already,
         # and that "no" here is the engine's Done, not a cancel.

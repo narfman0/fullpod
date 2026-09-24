@@ -80,6 +80,24 @@ def test_routine_answers_need_no_model():
     assert legal("txt:Type29", ids, types) and not legal("txt:Dragon", ids, types)
 
 
+def test_divided_damage_reads_the_same_sentence_as_the_board():
+    """A pilot on Inferno Titan's second round is told what Done does, in the
+    words the board uses (bridge_protocol.divide_prompt)."""
+    result = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "required": False,
+        "message": "Select targets (selected 1 of 3, min 1) to divide 3 damage",
+        "chosen": ["p116"],
+        "done_text": "Done",
+        "stack": [{"name": "Inferno Titan", "targets": [{"id": "p116", "name": "Gadrak (5/4) (Eshki's)"}]}],
+        "choices": [{"index": 0, "id": "p103", "name": "Hammerhead Tyrant", "target_type": "permanent"}],
+    }
+    text, ids = render_question(result)
+    assert "(Gadrak takes all 3 — Done, or pick another target to split it.)" in text
+    assert ids == ["idx:0", "no"]
+
+
 def test_question_and_legality():
     question, ids = render_question(PRIORITY)
     assert "idx:0" in ids and "no" in ids and "Sol Ring" in question

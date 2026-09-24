@@ -48,3 +48,11 @@
   harmless to play but makes golden diffs noisy. Probably a hash-ordered
   collection over the triggers before `Views` registers their ids; find
   it and make the order stable (e.g. the order the triggers were added).
+
+- Divided damage: a chosen target can't be taken back
+  (`docs/board-ui.md` "Dividing damage"). `HumanPlayer.chooseTargetAmount`
+  removes a re-picked target, but `possibleTargets` omits it and
+  `GameHost.answerChoice` only accepts an id in the choices or the event's
+  targets. Accept an id in `chosenTargets` on a divide prompt (or list the
+  chosen as `chosen: true` choices, as a card search does); the board then
+  offers the tap and the pilots the "(chosen — pick again to remove)" label.
