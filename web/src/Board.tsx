@@ -850,7 +850,7 @@ function SeatHeader({
           </span>
         ))}
         {pool && (
-          <span className="pctr pctr-pool" title="Floating mana — spent by the next thing you cast, gone at the end of the step">
+          <span className="pctr pctr-pool" title={floatingManaTitle(p.mana_pool)}>
             <ManaText text={pool} />
           </span>
         )}
@@ -889,10 +889,29 @@ function SeatHeader({
   );
 }
 
-/** "{C}{C}{G}" for a mana pool, in WUBRG order; "" when empty. */
+const POOL_COLORS = ["W", "U", "B", "R", "G", "C"];
+/** Past three, a run of identical glyphs stops reading as a quantity — nobody
+ *  counts thirty pips — so a colour that deep collapses to a multiplier. The
+ *  count goes AFTER the glyph: "30{C}" would read as the cost {30}{C}, since a
+ *  leading numeral is itself a mana symbol on a card and on the payment bar. */
+const POOL_GLYPH_MAX = 3;
+
+/** "{C}{C}{G}", "{W}{U}{B}×12" for a mana pool, in WUBRG order; "" when empty. */
 function floatingMana(pool: Record<string, number> | undefined): string {
   if (!pool) return "";
-  return ["W", "U", "B", "R", "G", "C"].map((s) => `{${s}}`.repeat(pool[s] ?? 0)).join("");
+  return POOL_COLORS.map((s) => {
+    const n = pool[s] ?? 0;
+    if (n <= 0) return "";
+    return n <= POOL_GLYPH_MAX ? `{${s}}`.repeat(n) : `{${s}}×${n}`;
+  }).join("");
+}
+
+const POOL_NAMES: Record<string, string> = { W: "white", U: "blue", B: "black", R: "red", G: "green", C: "colorless" };
+/** The pool in words for the chip's tooltip, so a collapsed "{C}×30" never
+ *  hides the number it stands for. */
+function floatingManaTitle(pool: Record<string, number> | undefined): string {
+  const said = POOL_COLORS.map((s) => [s, pool?.[s] ?? 0] as const).filter(([, n]) => n > 0).map(([s, n]) => `${n} ${POOL_NAMES[s]}`).join(", ");
+  return `Floating mana: ${said} — spent by the next thing you cast, gone at the end of the step`;
 }
 
 /** Ring tiles are thumbs on MINI_LINES lines: rows there would be worse than

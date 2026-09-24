@@ -1366,6 +1366,21 @@ payment spends the floating mana first.**
   floating pool as mana glyphs (`mana_pool` on `BoardPlayer`) so a tapped
   source is visibly banked rather than lost.
 
+**A deep pool reads as a number** (2026-09-24). Playtested against Matt,
+who gave his opponents a great deal of mana: thirty-odd identical pips in
+the seat-head chip, which nobody reads as "30". Past three of a colour a
+run of glyphs stops being a quantity you can see, so `floatingMana`
+collapses that colour to a multiplier — `{W}{U}{B}×12`, at most three
+glyphs per colour, six colours, so the chip is bounded. The count goes
+**after** the glyph: `30{C}` would read as the cost `{30}{C}`, since a
+leading numeral is itself a mana symbol everywhere else on the board. Per
+colour rather than on the total, because `{W}{U}{B}{R}{G}` reads perfectly
+and shouldn't collapse. The chip's tooltip spells the whole pool out
+("Floating mana: 30 colorless — …"), so the exact number of a collapsed
+colour is one hover away. `×N` needs no new markup: `ManaText` passes a
+non-token run through as a span, which `.pctr-pool` keeps tight against the
+glyph it multiplies.
+
 **Auto-pay only when the choice is forced or indistinguishable**
 (owner decision, 2026-09-17; engine pin 2026-09-17m, `docs/engine.md`
 "SeatPlayer"): the engine never makes a mana choice for a person that
