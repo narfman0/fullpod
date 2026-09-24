@@ -2,6 +2,19 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-24 — d13eaea1
+
+We've fixed several critical issues with the engine crashing and damage division, and made opponent mana easier to read at a glance.
+
+**Fixes**
+- Engine crashes no longer end your game—they're now paused and can be resumed from the lobby, with the crash reason displayed
+- Splitting damage among targets: pick one creature and press Done and it takes all of it. The prompt now says what each target takes and what Done does (a creature can only be picked once, which is why it leaves the list)
+- Opponent mana displays as a clearer count instead of pips, and shows as solid when they have mana available to respond to you
+
+**Changes**
+- The engine now limits CPU opponent calculations on divide-damage triggers to prevent memory issues
+- If the engine does run out of memory, all games are paused and saved instead of lost, so you can resume them
+
 ## 2026-09-23 — c9ecfad0
 
 This update fixes board focus duplication and mana doubler counting, and improves combat clarity with smarter blocking and attack tax handling.
