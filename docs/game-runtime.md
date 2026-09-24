@@ -458,6 +458,21 @@ another is live — cannot arise. What the seat engine can do instead:
   "a_dead_engine_socket_fails_the_waiting_seat_and_the_next_call_at_once"
   and "…surfaces_on_the_stream_as_an_error".
 
+- **The game thread dies** under a live game (an `OutOfMemoryError` in
+  `GameState.copy`, report `fa5cec13dd`): the JVM and the socket live on,
+  so none of the above fires. The seat's reply says `engine_died` with the
+  thread's cause (`engine.md` "The end of a game"); `check_engine_alive`
+  raises `EngineGameDied` from the seat's `next_decision` (and a watching
+  seat's `state`), and `_run_driver` puts one `error` on the stream,
+  flagged `engine_died`: "The game engine crashed (game thread died:
+  java.lang.OutOfMemoryError: Java heap space). Nobody won — the game is
+  paused where it stopped; Resume it from the lobby." No `game.finished`
+  is written, so the game is paused — resumable when its provenance
+  allows (`save-resume.md`), from the saved board when it has one. It is
+  never a result: before `pin/2026-09-24a` it was announced as "Winner:
+  Game is a draw". Pinned by `test_seat_game.py`
+  "a_dead_game_thread_is_a_crash_on_the_stream_not_a_draw".
+
 The player's own connection — the browser's socket, the one they would
 call "reconnecting" — is "Connection honesty" below: it heartbeats,
 reconnects, and picks a parked game back up.

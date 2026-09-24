@@ -21,7 +21,7 @@ connection are handled concurrently, so one seat's blocking
 |---|---|
 | `create_game {game_id, format, seed, game_log_dir, seats[], offer_mana_sources, replay_from?, hold_through_seq?, snapshot?, snapshot_from?, cpu_window_secs?, snapshot_debounce_ms?}` | creates and starts a game; each seat is `{name, kind: seat\|cpu, deck (.dck path), skill, max_think_secs?}` — a CPU's `skill` is its search depth (at least 4) and, without `max_think_secs`, its think cap (3 s a point); `cpu_window_secs` (default 8, 0 = none) is the ceiling on CPU thinking per window ("The CPU's think" below). `snapshot: true` keeps `<game_log_dir>/snapshot.bin` current at every top-level question still open `snapshot_debounce_ms` (default 1,500) after it was asked; `snapshot_from` loads that file instead of building a game and resumes it — every player in it needs a seat of the same name, and a `seat` over a CPU player takes it over (`save-resume.md` "Snapshots"). The reply says `resumed`, `turn`, `swapped` |
 | `snapshot {game_id, now?}` | the saved board's status — `seq`, `bytes`, `ms`, or the `error` that stopped it (also on every `next_decision` reply as `snapshot_error`); `now: true` writes one first if a question is open |
-| `next_decision {game_id, seat, timeout_ms, busy_ms?, busy_known?}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart). With `busy_ms` it also comes back early, `action_pending: false` with `busy`, when a CPU think or a snapshot write has run that long and its `key` isn't `busy_known`, and with `busy: null` when the known one ends. Every reply with a seat (this and `state`) carries the `perf` records since the last one ("Perf records" below) |
+| `next_decision {game_id, seat, timeout_ms, busy_ms?, busy_known?}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart). With `busy_ms` it also comes back early, `action_pending: false` with `busy`, when a CPU think or a snapshot write has run that long and its `key` isn't `busy_known`, and with `busy: null` when the known one ends. Every reply with a seat (this and `state`) carries the `perf` records since the last one ("Perf records" below). How a game stops is on every seat reply ("The end of a game" below) |
 | `busy {game_id}` | what the table is waiting on right now when it isn't a person: `{seat, kind: cpu_think\|snapshot, since_ms, cap_s?, key}` or null |
 | `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text`; `remember` beside the choice answers and stops the question being asked again ("Remembered answers" below) |
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
@@ -29,6 +29,21 @@ connection are handled concurrently, so one seat's blocking
 | `take_back {game_id, seat}` | XMage's UNDO for the seat: untap the mana it tapped at this priority window (`game.undo`; the window is rendered again over the restored state); a priority window carries `can_take_back` while the engine's bookmark stands (`pin/2026-09-18t`, `game-runtime.md` "Undo") |
 | `concede`, `set {offer_mana_sources, auto_pay, full_control, forget_answers, max_think_secs, cpu_window_secs}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop"); `forget_answers: true` drops the seat's remembered answers; `max_think_secs` names a CPU seat and sets its think cap from its next think on; `cpu_window_secs` (no seat) the game's window ceiling |
 | `SeatHost --scan-only` | builds the card DB in `./db` and exits (image builds) |
+
+**The end of a game** (`GameHost.finish`, `pin/2026-09-24a`): a game that
+ended is `game_over: true` with `winner` — the winning seat's `name`, the
+engine username the product seated it as — or `draw: true`; XMage's own
+`getWinner()` is a sentence for its client ("Player X is the winner",
+"Game is a draw") and is not sent. A game whose thread is gone while the
+game never ended is `engine_died: true` with the thread's cause in
+`error` ("game thread died: java.lang.OutOfMemoryError: Java heap
+space") and **no** `game_over`: nothing was decided. `isOver()` (no more
+questions will come) covers both; `threadDied()` tells them apart. Before
+this pin a dead thread was `game_over` with `getWinner()`'s draw sentence,
+which the board announced as "Winner: Game is a draw" (report
+`fa5cec13dd`, an out-of-heap crash). The seat harness pins both shapes
+(`GameHostTest` "aDeadGameThreadIsACrashNotADraw", and the concede test's
+named winner).
 
 Inside, per game (`GameHost`): the game is created the way XMage's own
 tests create one — `TwoPlayerDuel` / `CommanderFreeForAll`, players added

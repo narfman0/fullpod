@@ -1053,3 +1053,19 @@ def unassigned_blocks(option_id: str, result: dict) -> list[tuple[str, str]]:
 
 def is_game_over(result: dict) -> bool:
     return bool(result.get("game_over") or result.get("player_dead"))
+
+
+class EngineGameDied(RuntimeError):
+    """The engine's game thread is gone while the game never ended (`engine_died`
+    on a seat result, pin/2026-09-24a): a crash, not a result. The message is the
+    engine's own sentence ("game thread died: java.lang.OutOfMemoryError: …")."""
+
+
+def check_engine_alive(result: dict) -> None:
+    """Raise `EngineGameDied` when a seat result says the game thread died.
+    No more questions will come and the game has no winner, so the loop
+    reading it stops here instead of spinning or announcing a result; the
+    driver puts the engine's sentence on the stream and the game stays
+    paused (`game._run_driver`)."""
+    if result.get("engine_died"):
+        raise EngineGameDied(str(result.get("error") or "the game thread stopped"))
