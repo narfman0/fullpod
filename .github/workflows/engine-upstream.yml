@@ -119,7 +119,13 @@ jobs:
           cd mage
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The blob filter makes origin a promisor remote: file contents are
+          # fetched lazily from it. A rebase onto an upstream commit needs
+          # blobs only upstream has, so upstream must be a promisor too, or
+          # the rebase dies asking the fork for them (seen 2026-09-24).
           git remote add upstream https://github.com/magefree/mage.git
+          git config remote.upstream.promisor true
+          git config remote.upstream.partialclonefilter blob:none
           case "$TARGET" in
             xmage_*) git fetch -q --no-tags upstream tag "$TARGET" ;;
             *) git fetch -q --no-tags upstream "$TARGET" ;;
@@ -151,9 +157,14 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if ! git rebase --onto "$NEW" "$OLD" fullpod; then
-            stopped=$(git log -1 --format=%s REBASE_HEAD)
             files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
-            git rebase --abort
+            stopped=$(git log -1 --format=%s REBASE_HEAD 2>/dev/null || true)
+            git rebase --abort || true
+            if [ -z "$files" ]; then
+              echo "::error::rebase failed before any conflict (on \"$stopped\"); the log above says why. Nothing was pushed."
+              echo "**Rebase failed** before any conflict — the step's log says why; nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
             echo "conflict=true" >> "$GITHUB_OUTPUT"
             echo "stopped=$stopped" >> "$GITHUB_OUTPUT"
             echo "files=$files" >> "$GITHUB_OUTPUT"
@@ -238,6 +249,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/magefree/mage.git
+          git config remote.upstream.promisor true  # see the refresh job
+          git config remote.upstream.partialclonefilter blob:none
           case "$NEW" in
             xmage_*) git fetch -q --no-tags upstream tag "$NEW" ;;
             *) git fetch -q --no-tags upstream "$NEW" ;;
