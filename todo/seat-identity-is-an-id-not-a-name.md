@@ -27,8 +27,8 @@ engine username in place, so there is no id left to key on. Wanted:
   "AI-1") to each board player, and `game.created` gains `seat_users`
   (seat id → engine username) so `o.ref.player`, which is a username, can
   be joined back to a seat without going through the label.
-- Then, by id rather than by `p.name`: the ring and rail keys
-  (`Board.tsx:1199`, `:1226`), `focus` (`:1191`), `zone.player`,
+- Then, by id rather than by `p.name`: the rail and ring keys
+  (`Board.tsx:1228`, `:1255`), `focus` (`:1220`), `zone.player`,
   `useDecision.playerTargets` and its `defenders` twin (the map that today
   silently keeps the *last* option with a given label), `seatMats`
   (`mats.ts:85`), `commanderDamageTaken`, and `shortcuts.tsx`'s ring.

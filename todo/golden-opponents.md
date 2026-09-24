@@ -32,11 +32,13 @@ random precons or one-off LLM drafts.
   Haiku game each (plays lands, casts commander, does its thing, wins
   sometimes) → edit the gameplan → record its golden game → commit. Track
   each golden deck's record from History to spot duds.
-- **Product**: a "Golden" group above the other opponent decks on the
-  Decks tab;
+- **Product**: the Decks tab's "Curated decks" section lists the
+  registry by bracket, golden decks first (`golden: true`), with nothing
+  yet marking which rows are golden; the wizard's "Match my bracket"
+  default and random-by-bracket preferring golden over generated are
+  built (`docs/golden-decks.md` "How a golden deck reaches a game"). Left:
   wizard **"Fill the table at bracket N"** picks distinct archetypes with
-  colour variety (no duplicates at one table); random-by-bracket prefers
-  golden over generated; "Match my bracket" default fills seats from your
-  deck's estimate (carried over from the wizard follow-ups). Precons stay
-  as the bracket 1–2 default.
-- Gameplans pre-warmed by `make gameplans`.
+  colour variety (no duplicates at one table). Precons stay as the
+  bracket 1–2 default.
+- A golden deck's gameplan ships in its file and is never regenerated
+  (`docs/golden-decks.md`); `make gameplans` pre-warms the precons' plans only.

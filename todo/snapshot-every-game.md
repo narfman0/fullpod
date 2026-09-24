@@ -23,12 +23,21 @@ is the other 150 KB and stays flat too. The e2e game was 295 KB at turn 3, the
 bears duel 82 KB. Disk: a 30-turn game writes maybe 500 questions × 350 KB =
 175 MB over its life into one file that is overwritten in place, on a 10 GB
 volume; the write is on the engine's own thread, never the game thread.
-**Nothing here argues for snapshotting less than every question.**
+**Nothing here argues for snapshotting less than every question.** That
+held for two seats. A 4-player Commander game measured 1.2–4.9 MB a board
+and 0.45–2.3 s a write, and every answer waited on the lock the write held
+(report `bea1272d66`, 2026-09-22), so the engine now writes a question only
+when it is still open 1.5 s after it was asked, and any answer aborts a
+write in progress (`docs/save-resume.md` "The write never holds up an
+answer"). "Every question" is therefore every question held open past the
+debounce; what the cadence still needs is
+`todo/snapshot-write-stalls-the-table.md`.
 
 ## Scenario by scenario
 
 **The snapshot is already the trigger.** With the policy on, the file on the
-volume is at most one top-level question stale at every moment, so idle,
+volume is a few top-level questions stale at worst (the debounce and the
+abort above; a resume asks the question it was written at), so idle,
 leave, abandon, pause, shutdown and a SIGKILL all "trigger" nothing — they
 find the board already saved. A snapshot taken *on* those events would be
 worse, not better: if the person is mid-cast the game thread is parked on a
@@ -62,14 +71,17 @@ writing* and let the resume model see the file. So:
   than replay, which merely *might* diverge; a snapshot from another pin
   may not even deserialize. An engine promotion therefore still ends live
   games; only a code promotion preserves them.
-- **The one timing hole**: the write is asynchronous, so the file can lag the
-  open question by a few hundred milliseconds. `end()`, every answer, rollback,
-  take-back and concede take the same lock, so a SIGTERM-driven `end_game`
-  waits for a write in flight (the tmp file is moved into place atomically;
-  a reader never sees a partial one — the SIGKILL in the e2e's first run left
-  `snapshot.bin.tmp` behind and the old file intact). A SIGKILL can lose that
-  last write: the resume then re-asks the previous top-level question, and
-  the answer given in between is lost. That is the whole exposure.
+- **The one timing hole**: the write is asynchronous and behind the
+  debounce, so the file lags the open question. `end()`, every answer,
+  rollback, take-back and concede abort a write in flight before taking the
+  lock (2026-09-22): the temp file is deleted and the previous `snapshot.bin`
+  stays (a completed write is moved into place atomically; a reader never
+  sees a partial one — the SIGKILL in the e2e's first run left
+  `snapshot.bin.tmp` behind and the old file intact). So a SIGTERM-driven
+  `end_game`, like a SIGKILL, keeps the last *completed* write: the resume
+  re-asks the question that write was taken at, and the answers given since
+  are lost. That is the whole exposure; how many answers that can be is what
+  `todo/snapshot-write-stalls-the-table.md` bounds.
 - **Tie it to the game (provenance).** `game.created.snapshot` says the
   policy is on. Add, on `game.parked` (and the shutdown park), what the
   engine's `snapshot` status says — `saved: {seq, turn, bytes}` — so History
@@ -87,8 +99,9 @@ point, bug reports, the resume of a record whose snapshot is missing or
 refused) — not deleted, demoted. Gains: every resume instant and exact;
 `_record_span`, the hold and `replay_status.json` off the resume path;
 `diverged` becomes rare (only replay-route resumes); parking cheap enough for
-the idle changes above. Cost: 25–90 ms of engine background CPU per question
-and the disk churn above. Health: split `resumed` by mechanism.
+the idle changes above. Cost: engine background CPU per question held open
+past the debounce (25–90 ms a write for two seats, 0.45–2.3 s for a 4-player
+board) and the disk churn above. Health: split `resumed` by mechanism.
 
 Verification before flipping: `resume_survey.py` with the policy on for LLM
 games — pause/resume at T4/T7/T9, solo and tables, and the swap case; the

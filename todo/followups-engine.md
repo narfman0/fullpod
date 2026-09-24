@@ -30,10 +30,6 @@
     compare choices as sets by id and answer by short id to get around
     it. Sorting by the short-id registry's sequence would make index
     answers (what the browser sends) reproducible too.
-  - A library search ("Select basic land cards") offers every card in the
-    library and the engine re-asks, silently, on a pick that doesn't
-    match the filter. Offer only what the target accepts, or say why the
-    pick was refused.
   - Triggered abilities get their short ids when first rendered, in the
     order the engine lists the triggers — and a `PICK_ABILITY` response's
     `ability_index` follows that order, so two identical Soul Warden
