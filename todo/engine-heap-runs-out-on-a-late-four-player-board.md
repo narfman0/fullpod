@@ -1,8 +1,13 @@
 # The engine's 1.5 GB heap runs out on a late four-player board, the game thread dies, and the JVM stays up poisoned
 
 The cause behind matt's "mysterious draw" (`fa5cec13dd`, game
-`3f71a2bb3b7c`, turn 28; the reporting half is
-`todo/a-dead-engine-thread-is-not-a-draw.md`). Diagnosed 2026-09-24 from
+`3f71a2bb3b7c`, turn 28): "Game ended in a draw mysteriously after I cast
+an Inferno Titan from exile (castable because of Commune with Lava)."
+Expected: "It shouldn't end in a draw for no reason." The reporting half
+landed 2026-09-24 (`pin/2026-09-24a`, `docs/engine.md` "The end of a
+game", `docs/game-runtime.md` "Lifecycle"): a dead game thread is now an
+`engine_died` error on the stream and a paused, resumable game, not a
+draw. What is left, here, is the death itself. Diagnosed 2026-09-24 from
 the engine's own log, which is *not* gone: `fly logs` keeps ~100 lines,
 but the JVM writes `$FULLPOD_HOME/engine/seat-host.log` on the volume
 (`docs/app-health.md`), fetched with
@@ -75,4 +80,7 @@ restarts a JVM that exits.
 
 Engine lane: one engine task at a time, own `engine/mage` clone, pin and
 tag per AGENTS.md; `fly.dev.toml` and `seat_engine.py` changes are
-ordinary server changes. The reporter's sentence is on the draw file.
+ordinary server changes. Report `fa5cec13dd` belongs to the draw fix
+(matt was waiting on the sentence, not on the crash) and is closed with
+it; this task's own proof is a board like `3f71a2bb3b7c` played past
+turn 28 on the box's heap with no `OutOfMemoryError` in `seat-host.log`.
