@@ -44,3 +44,22 @@ game on the strength of "a saved board is small and does not grow". For
 a 4-player Commander game that is off by 10×; the debounce makes the
 write free for the table, but items 1 and 3 should land before the
 policy spreads to every game.
+
+## Measured on fullpod-dev (report `d8e85f3b6f`, 2026-09-24)
+
+The numbers items 2 and 3 asked for, from the perf capture of a
+4-player Commander game at turn 25 on the box (3 CPU seats, skill 1,
+3 s cap; the report itself was a rules question, not this defect):
+
+- 120 completed writes, 16 aborted (1 in 8), p50 656 ms, max 1437 ms;
+  `answer_blocked_ms` 0, so the debounce holds — the table never waited
+  on a write.
+- The file is **1.25 MB between thinks and 2.65 MB right after one**:
+  across seq 762–819 it went 1.26 → 2.65 → 2.67 → 2.66 → 2.21 → 2.06 →
+  1.28 → 2.41 MB, doubling each time a CPU had just thought and falling
+  back as its turn passed. That is the shape item 3 predicts for
+  `ComputerPlayer6.root`: the simulation tree kept between thinks is half
+  the bytes and all of the growth. Clearing it before the write halves
+  the file and the write time on the box.
+- At 0.5–1.4 s a write, the abort rate is what item 2 expects: an
+  answer given 1.5–3 s after the question lands mid-write.
