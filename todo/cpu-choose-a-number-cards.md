@@ -22,7 +22,7 @@ is the rest of the family.
   its own hand and library, life totals. It doesn't peek at hidden
   information.
 - Test in `Mage.Tests/.../cards/single/<set>/` on
-  `CardTestPlayerBaseWithAIHelps`, with `aiPlayPriority(turn, step,
+  `CardTestPlayerBaseWithAIHelps`, with `aiPlayStep(turn, step,
   playerB)` so the opponent is under AI control while the spell
   resolves (`WheelOfMisfortuneTest` is the template). Randomised picks
   get a range assertion.

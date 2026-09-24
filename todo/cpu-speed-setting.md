@@ -25,11 +25,11 @@ feels good is.
     (`GameState.restore` → `PlayerImpl.restore` copies only the base
     fields), so a changed cap survives them.
   - A snapshot serializes the field, but a resume adopts the players
-    from the file, so the file's value wins unless `adopt` re-applies the
-    current setting. It must.
+    from the file, so the file's value would win; `adopt` re-applies the
+    seat's spec (`pin/2026-09-22b`).
   - `ComputerPlayer6`'s copy constructor drops the cap (a copy gets 0 s).
-    Only the live object thinks, so this is harmless, but `SeatCpu`'s copy
-    constructor should carry it.
+    Only the live object thinks, so this is harmless; `SeatCpu`'s copy
+    constructor carries it (`pin/2026-09-22b`).
 - **Shared across games**: the simulation pool (5 threads) and the node
   counter are static in the JVM. A per-seat cap is per seat, but a busy
   box still queues thinks, and time spent in the queue counts against
