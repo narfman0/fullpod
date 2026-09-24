@@ -387,7 +387,12 @@ jobs:
           {
             echo "Rebase of \`fullpod\` (${{ needs.refresh.outputs.head }}) onto \`$NEW\` (${NAME}), conflicts resolved by the refresh workflow's agent; seat harness on the result: **$HARNESS**."
             echo "A build-only \`engine-pin.yml\` run was dispatched for \`$sha\` (harness and golden games; nothing lands)."
-            echo "Merge this into \`fullpod\` (fast-forward is not possible: rebase-merge, or push the branch over \`fullpod\` with \`--force-with-lease\`), then run Engine pin on the new head to land it."
+            echo "This branch is \`fullpod\` rewritten on top of the target, so the merge button cannot land it (its commits are the twins of fullpod's own). To land it, replace \`fullpod\` with it, keeping the old head as a tag, then run Engine pin on the new head:"
+            echo '```'
+            echo "git -C engine/mage fetch origin && git -C engine/mage tag pre-refresh/$NAME origin/fullpod && git -C engine/mage push origin pre-refresh/$NAME"
+            echo "git -C engine/mage push --force-with-lease=fullpod:\$(git -C engine/mage rev-parse origin/fullpod) origin origin/refresh/$NAME:fullpod"
+            echo '```'
+            echo "The PR then shows as merged. Not landing it is fine too: the next rehearsal overwrites the branch."
             echo
             cat ../resolution.md
             echo
