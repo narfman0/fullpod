@@ -7,12 +7,20 @@
 # the run fails (GitHub mails a failed run to the owner): a golden that
 # changed wants eyes, not a merge.
 #
-# Dispatched by engine-upstream.yml after a clean rebase; run it by hand
-# (Actions → Engine pin → Run workflow) for any fork commit, with no input
-# for the head of fullpod. Secret: ENGINE_FORK_TOKEN (engine-upstream.yml),
-# only to push the pin tag. The branch push, the PR and the merge use the
-# repository token, so ci.yml does not run on the PR — the same checks run
-# here first instead.
+# When the goldens failed, the `verdict` job has an agent read the golden
+# diff, the surefire reports and the fork commits since the last pin, and
+# posts one reading on the PR (or the run summary when nothing landed):
+# an upstream rules or card change the golden should now record, or a
+# regression in one of ours. It changes nothing; the PR still waits for eyes.
+#
+# Dispatched by engine-upstream.yml after a clean rebase (a rehearsal or a
+# resolver PR dispatches it with `land` off, for a commit that is not on
+# fullpod yet); run it by hand (Actions → Engine pin → Run workflow) for any
+# fork commit, with no input for the head of fullpod. Secrets:
+# ENGINE_FORK_TOKEN (engine-upstream.yml), only to push the pin tag;
+# ANTHROPIC_API_KEY for the verdict. The branch push, the PR and the merge
+# use the repository token, so ci.yml does not run on the PR — the same
+# checks run here first instead.
 name: Engine pin
 
 on:
@@ -32,10 +40,15 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  id-token: write  # the Claude Code action
 
 concurrency:
   group: engine-pin
   cancel-in-progress: false
+
+env:
+  # The model that reads a changed golden (docs/engine-refresh.md "The verdict").
+  VERDICT_MODEL: claude-fable-5-1
 
 jobs:
   # What a push to main gets, so the merge below is as vetted as any other
@@ -53,6 +66,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+      # Landing needs a commit of fullpod; a build-only run (a rehearsal, a
+      # resolver PR) takes any commit the fork has.
       - name: Resolve the commit and check it is on fullpod
         id: resolve
         run: |
@@ -62,7 +77,7 @@ jobs:
             echo "::error::$sha is not a commit on narfman0/mage"; exit 1; }
           case "$status" in
             identical|behind) ;;
-            *) echo "::error::$sha is not an ancestor of fullpod ($status)"; exit 1 ;;
+            *) [ "${{ inputs.land }}" = false ] || { echo "::error::$sha is not an ancestor of fullpod ($status)"; exit 1; } ;;
           esac
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           if [ "$(cat engine/mage.pin)" = "$sha" ]; then
@@ -75,6 +90,11 @@ jobs:
     if: needs.target.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      harness: ${{ steps.harness.outcome }}
+      goldens: ${{ steps.goldens.outcome }}
+      pr: ${{ steps.land.outputs.pr }}
+      pin: ${{ steps.name.outputs.pin }}
     env:
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.target.outputs.sha }}
@@ -132,7 +152,9 @@ jobs:
       - name: Golden games
         id: goldens
         continue-on-error: true
-        run: make goldens
+        run: |
+          make goldens 2>&1 | tee "$RUNNER_TEMP/goldens.log"
+          exit "${PIPESTATUS[0]}"
 
       # The commit is the pin bump alone, on its own branch, so a failed run
       # still leaves the branch for whoever finishes it by hand. No smoke game
@@ -140,6 +162,7 @@ jobs:
       # goldens already boot a seat JVM the server's way, and the deploy plays
       # the real one against the box (deploy-dev.yml).
       - name: Commit, tag, open the PR, merge when green
+        id: land
         env:
           PIN: ${{ steps.name.outputs.pin }}
           UPSTREAM: ${{ steps.name.outputs.upstream }}
@@ -197,6 +220,7 @@ jobs:
           git commit -q -F "$msg" -- engine/mage.pin
           git push -q origin "$branch"
           url=$(gh pr create --base main --head "$branch" --title "$subject" --body-file "$body")
+          echo "pr=$url" >> "$GITHUB_OUTPUT"
           echo "$subject — $url" >> "$GITHUB_STEP_SUMMARY"
           if [ "$green" = true ]; then
             gh pr merge --rebase --delete-branch "$url"
@@ -213,3 +237,84 @@ jobs:
           name: surefire-reports
           path: engine/mage/Mage.Player.Seat/target/surefire-reports/
           if-no-files-found: ignore
+      - name: Golden report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-report
+          path: ${{ runner.temp }}/goldens.log
+          if-no-files-found: ignore
+
+  # A changed golden wants eyes; this gives the eyes something to read.
+  verdict:
+    needs: [target, pin]
+    if: always() && needs.pin.result != 'skipped' && needs.pin.outputs.goldens == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SHA: ${{ needs.target.outputs.sha }}
+      PR: ${{ needs.pin.outputs.pr }}
+    steps:
+      # No credentials in the checkout, and the token only on the steps that
+      # need it: the agent reads, it never writes to GitHub.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: golden-report
+          path: ${{ runner.temp }}/report
+      - uses: actions/download-artifact@v4
+        with:
+          name: surefire-reports
+          path: ${{ runner.temp }}/report/surefire
+        continue-on-error: true
+      - name: The fork commits since the pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old=$(cat engine/mage.pin)
+          gh api "repos/narfman0/mage/compare/$old...$SHA" --paginate \
+            --jq '.commits[] | "\(.sha[:12]) \(.commit.author.date[:10]) \(.commit.message | split("\n")[0])"' > "$RUNNER_TEMP/report/commits.txt" || true
+          echo "pin was $old, this build is $SHA: $(wc -l < "$RUNNER_TEMP/report/commits.txt") fork commits between" > "$RUNNER_TEMP/report/range.txt"
+
+      - name: Read the changed goldens
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_args: |
+            --model ${{ env.VERDICT_MODEL }}
+            --max-turns 60
+            --allowedTools "Read,Glob,Grep,Write,Bash(cat:*),Bash(ls:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(diff:*),Bash(find:*),Bash(wc:*),Bash(gh api:*),Bash(git log:*),Bash(git show:*)"
+          prompt: |
+            The golden games failed on a build of Full Pod's XMage fork at commit
+            `${{ env.SHA }}` (pin workflow run ${{ github.run_id }}). Read
+            `docs/engine.md` "Golden games" for what a golden is and what its compare
+            ignores by design, then the pytest output in `${{ runner.temp }}/report/goldens.log`,
+            the surefire reports under `${{ runner.temp }}/report/surefire/` if present,
+            and the fork commits between the current pin and this build in
+            `${{ runner.temp }}/report/commits.txt` (`range.txt` says the range). The
+            goldens themselves are under `server/tests/goldens/<name>/` (`golden.json`
+            says what each covers and the pin it was recorded on). For an upstream
+            commit you need to see, `gh api repos/magefree/mage/commits/<sha>` works;
+            for one of ours, `gh api repos/narfman0/mage/commits/<sha>`.
+
+            Write `verdict.md` at the workspace root: for each golden that failed, one
+            paragraph — the first differing decision or event as the diff shows it,
+            and your reading: an upstream rules or card change the golden should now
+            record (name the upstream commit and the card or rule), or a regression in
+            one of our commits (name it and the hunk), or unclear (say what would
+            settle it). Then one line of overall advice: re-record which goldens, or
+            fix what. Plain prose in the voice of `docs/`, under 400 words. Change
+            nothing else and post nothing yourself.
+
+      - name: Post the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f verdict.md ] || { echo "::warning::no verdict.md written"; exit 0; }
+          { echo "## Golden verdict"; cat verdict.md; } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$PR" ]; then
+            { echo "**Golden verdict** (read by the pin workflow's agent; it changed nothing):"; echo; cat verdict.md; } > "$RUNNER_TEMP/comment.md"
+            gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+          fi
