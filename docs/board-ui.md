@@ -1381,6 +1381,26 @@ colour is one hover away. `×N` needs no new markup: `ManaText` passes a
 non-token run through as a span, which `.pctr-pool` keeps tight against the
 glyph it multiplies.
 
+**Open mana is filled in** (2026-09-24, Matt's report `cf5ce91fdf`). An
+opponent's pool only matters when it could be spent against you, and that
+is exactly when it is off their own turn: pools empty at the end of every
+step, so mana an opponent floats on their own turn is them mid-payment —
+bookkeeping — while mana on a seat that is not active is theirs to answer
+you with. Checked against the game the report came from (`789a0c98154f`,
+229 board states): an opponent's pool was non-empty in 144 of them, and
+every one of the 144 was on Matt's turn, never the owner's — Yurlok of
+Scorch Thrash handing each player {B}{R}{G} — and the CPUs did spend it in
+response (Dihada's pool drops from {R}{R}{B}{B}{G}{G} to {R}{R}{G} at
+seq 534 with Matt still active). Outside that kind of deck an XMage CPU
+taps as it pays, so an opponent's pool is almost never seen at all; the
+rule costs nothing when it doesn't fire. So the chip is **filled** in the
+accent (`.pool-open`) — the only solid chip in a seat head, where every
+other badge is an outline — when the seat is not you and not active, and
+its tooltip says "Open mana: … theirs to spend in response". Your own pool
+and the active seat's stay the outlined chip. Nothing animates: a pool
+changes on every tap in a ritual or Yurlok game, and a pulse there would be
+a flicker.
+
 **Auto-pay only when the choice is forced or indistinguishable**
 (owner decision, 2026-09-17; engine pin 2026-09-17m, `docs/engine.md`
 "SeatPlayer"): the engine never makes a mana choice for a person that
