@@ -124,8 +124,8 @@ Review meanwhile:
 Both documents stay in the store (`GET /api/me/reviews` lists the
 owner's pairs); read them blind (a scratch
 script that prints them in shuffled order with the key last — a
-throwaway, not a tool) and score each: something to act on (the test
-`todo/game-review.md` set), and anything invented that the log doesn't
+throwaway, not a tool) and score each: something to act on (the bar the
+feature was built to), and anything invented that the log doesn't
 support. Sonnet's review of the game above (the `claude-sonnet-5`
 document) is one of the three Sonnet reviews.
 
@@ -196,8 +196,8 @@ replay).
   checking its claims against the record beyond the `seq` filter. Read a
   review as a coach's opinion, with the replay one tap away.
 - One review per seat per game version; no "review it again with a
-  different question", no multi-game reports (`todo/game-review.md`
-  listed those as follow-ups; open a file if wanted).
+  different question", no multi-game reports (listed as follow-ups when
+  the feature landed, 2026-09-18; open a file if wanted).
 - An attackers decision's label is the engine's ids ("Attack with p68,
   p6, p124"); the log lines right after name the creatures, so the model
   copes, but a named label would read better.

@@ -24,15 +24,14 @@ the snapshot cost. This file is the rest. Engine work is on the fork
    writing in the background from a copy, would bound how stale the file
    gets; the `snapshot` records' `aborted` count per game on fullpod-dev
    says how often it happens there.
-3. **Smaller files.** Measure what the MBs are before assuming:
-   `ComputerPlayer6.root` (a `SimulationNode2` branch of full game copies,
-   kept between thinks for `getNextAction`) is serialized for each CPU,
-   and its size grows with the board. If it is most of the bytes, clear
-   `root` (or make it transient) before the write; the CPU then re-thinks
-   its next action after a resume, which costs nothing visible. The
-   4-player files measured 1.2–4.9 MB locally (1.6–2.7 MB by turn 36
-   after the change); the report's game on fullpod-dev (`14c1083739d5`) may be
-   larger — its `snapshot.bin` size, if the game wasn't left, tells.
+3. **Smaller files: clear `ComputerPlayer6.root` before the write.** `root`
+   (a `SimulationNode2` branch of full game copies, kept between thinks
+   for `getNextAction`) is serialized for each CPU, and on fullpod-dev it
+   is half the bytes and all of the growth ("Measured" below). Clear it
+   (or make it transient) before the write; the CPU then re-thinks its
+   next action after a resume, which costs nothing visible. The 4-player
+   files measured 1.2–4.9 MB locally (1.6–2.7 MB by turn 36 after the
+   change) and 1.25–2.65 MB on the box.
 4. Harness: `SnapshotResumeTest` with an answer given mid-write on a
    live host (the unit test aborts `Snapshot.write` directly), and a
    4-player size probe.

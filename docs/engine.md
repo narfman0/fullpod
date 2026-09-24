@@ -527,8 +527,7 @@ server it spawns, on every change under `engine/` and nightly
 (`deploy-fly.md` §12). `ci.yml` still builds no engine.
 
 Known gaps, in `todo/seat-harness-coverage.md`: harness coverage for
-piles, amounts, modes and X costs; the one-open-decision gap in the record
-(`todo/record-pending-queries-on-game-end.md`).
+piles, amounts, modes and X costs.
 
 ## Golden games (2026-09-17)
 
