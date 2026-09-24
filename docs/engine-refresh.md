@@ -51,10 +51,14 @@ the target, run the harness once more, push `refresh/<name>` with the
 fork token, dispatch stage two with `land` off, and open a PR on the
 fork (`refresh/<name>` → `fullpod`) whose body is the resolution and the
 harness result. The run still fails — GitHub mails a failed run to the
-owner — and the mail now points at a PR with the reading done. Merging
-it into `fullpod` is the owner's (rebase-merge, or push the branch over
-`fullpod` with `--force-with-lease`), then Run workflow on stage two for
-the new head. An unresolvable conflict is a good result too: the agent
+owner — and the mail now points at a PR with the reading done. Landing
+it is the owner's, and it is never the merge button: the branch is
+`fullpod` rewritten on top of the target, so its commits are the twins
+of `fullpod`'s own and any merge pits each against itself. It lands the
+way stage one lands a release — tag the old head `pre-refresh/<name>`,
+push the branch over `fullpod` with `--force-with-lease` (the PR body
+carries the two commands), then Run workflow on stage two for the new
+head. GitHub then shows the PR as merged. An unresolvable conflict is a good result too: the agent
 aborts, writes which commit, which file and what the two sides want,
 and the run fails with that in its summary and nothing pushed.
 
