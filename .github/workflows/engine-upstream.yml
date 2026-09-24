@@ -281,6 +281,9 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # A run dispatched by another workflow has the Actions bot as its
+          # actor, which the action refuses unless allowed (seen 2026-09-24).
+          allowed_bots: github-actions
           # A subscription instead: claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: |
             --model ${{ env.RESOLVER_MODEL }}
