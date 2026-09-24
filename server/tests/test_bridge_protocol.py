@@ -94,6 +94,72 @@ def test_several_targets_second_round_is_done_not_cancel():
     assert "chosen" not in decision_meta(first)
 
 
+TITAN_TEXT = "Whenever Inferno Titan enters or attacks, it deals 3 damage divided as you choose among one, two, or three targets."
+
+
+def divide_round(chosen: list[tuple[str, str]], selected: int | None = None) -> dict:
+    """Inferno Titan's divide-3 prompt as the seat sends it (report 1b5b03b189,
+    game c1198c87af91 turn 28): `chosen` are (id, stack target name) pairs."""
+    n = len(chosen) if selected is None else selected
+    result = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "required": not chosen,
+        "can_cancel": bool(chosen),
+        "message": f"Select targets (selected {n} of 3, min 1) to divide 3 damage",
+        "stack": [
+            {
+                "name": "Inferno Titan",
+                "id": "p503",
+                "ability_text": TITAN_TEXT,
+                **({"targets": [{"id": i, "name": name} for i, name in chosen]} if chosen else {}),
+            }
+        ],
+        "choices": [
+            {"index": 0, "id": "p103", "name": "Hammerhead Tyrant", "target_type": "permanent"},
+            {"index": 1, "id": "p25", "name": "Elvish Mystic", "target_type": "permanent"},
+        ],
+    }
+    if chosen:
+        result["chosen"] = [i for i, _ in chosen]
+        result["done_text"] = "Done"
+    return result
+
+
+GADRAK = ("p116", "Gadrak, the Crown-Scourge (5/4) (Eshki, Temur's Roar (CPU)'s)")
+TYRANT = ("p103", "Hammerhead Tyrant (6/6) (Eshki, Temur's Roar (CPU)'s)")
+
+
+def test_divided_damage_says_what_each_target_takes():
+    """The engine's "selected 1 of 3, min 1" never says that one target takes
+    the whole 3 (rule 601.2d: targets differ, each gets at least 1); the
+    decision does, round by round, and Done stays the `no` it always was."""
+    first = decision_meta(divide_round([]))["divide"]
+    assert first["total"] == 3 and first["max_targets"] == 3 and first["chosen"] == []
+    assert first["text"] == (
+        "Divide 3 damage among up to three different targets: pick one and it takes all 3, or pick more to split it."
+    )
+    one = decision_meta(divide_round([GADRAK]))
+    assert one["divide"]["chosen"] == [{"id": "p116", "name": "Gadrak, the Crown-Scourge"}]
+    assert one["divide"]["text"] == "Gadrak, the Crown-Scourge takes all 3 — Done, or pick another target to split it."
+    assert [o.label for o in options_for(divide_round([GADRAK]))][-1] == "Done"
+    two = decision_meta(divide_round([GADRAK, TYRANT]))["divide"]["text"]
+    assert two == (
+        "Gadrak, the Crown-Scourge and Hammerhead Tyrant split 3 damage — Done, then choose how much each takes;"
+        " or pick another target."
+    )
+    # A chosen id the stack doesn't name still reads as a sentence.
+    anon = divide_round([GADRAK])
+    anon["stack"][0].pop("targets")
+    assert decision_meta(anon)["divide"]["text"].startswith("that target takes all 3")
+    # Counters (Ajani's "distribute three +1/+1 counters") read the same way.
+    counters = {**divide_round([]), "message": "Select targets (selected 0 of 3, min 1) to distribute 3 counters"}
+    assert decision_meta(counters)["divide"]["text"].startswith("Distribute 3 counters among up to three")
+    # Any other target prompt carries nothing.
+    plain = {**divide_round([]), "message": "Select creatures (selected 1 of 2)"}
+    assert "divide" not in decision_meta(plain)
+
+
 def test_list_question_items_link_cards_sort_and_search():
     """A CHOOSE_CHOICE item with a card behind it (the engine's hintData) gets a
     ref like any option; the engine's sort order wins; a long list is

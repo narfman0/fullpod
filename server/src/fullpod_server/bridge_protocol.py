@@ -378,7 +378,82 @@ def decision_meta(result: dict, *, holding: str | None = None) -> dict:
     zone = search_zone(result)
     if zone:
         meta["search_zone"] = zone
+    divide = divide_prompt(result)
+    if divide:
+        meta["divide"] = divide
     return meta
+
+
+# XMage's divided-damage prompt (HumanPlayer.chooseTargetAmount): "Select
+# targets (selected 1 of 3, min 1) to divide 3 damage" — how many are picked,
+# the most there can be, and the total being divided.
+_DIVIDE_PROMPT = re.compile(
+    r"selected (\d+) of (\d+)(?:, min (\d+))?\).*?to (divide|distribute) (\d+) (damage|counters)", re.I
+)
+# A stack target's name as the seat writes it: "Gadrak (5/4) (Eshki's)".
+_TARGET_SUFFIX = re.compile(r"^(.*?)(?: \(-?\d+/-?\d+\))?(?: \(.*'s\))?$")
+_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+
+
+def _word(n: int) -> str:
+    return _WORDS[n] if 0 <= n < len(_WORDS) else str(n)
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def divide_prompt(result: dict) -> dict | None:
+    """A divided-damage (or distributed-counters) target prompt, said the way
+    the rules work (docs/board-ui.md "Dividing damage"): rule 601.2d wants
+    each target different and each given at least 1, so "all 3 on one
+    creature" is one target and Done — which the engine's own text
+    ("selected 1 of 3, min 1") never says. None for any other prompt.
+
+    `chosen` names the picks so far, from the stack item that holds them;
+    `text` is the sentence the board and the pilots both read."""
+    if decision_kind(result) != "target":
+        return None
+    m = _DIVIDE_PROMPT.search(str(result.get("message") or ""))
+    if not m:
+        return None
+    max_targets, total = int(m.group(2)), int(m.group(5))
+    counters = m.group(6).lower() == "counters"
+    what = f"{total} {'counters' if counters else 'damage'}"
+    names: dict[str, str] = {}
+    for item in result.get("stack") or []:
+        for t in (item.get("targets") or []) if isinstance(item, dict) else []:
+            if isinstance(t, dict) and t.get("id") and t.get("name"):
+                names.setdefault(str(t["id"]), _TARGET_SUFFIX.match(str(t["name"])).group(1))
+    chosen = [{"id": str(c), "name": names.get(str(c), "that target")} for c in result.get("chosen") or []]
+    picked = [c["name"] for c in chosen]
+    # The engine stops asking by itself once the targets reach the total
+    # (each then takes 1) or the most the spell allows.
+    more = len(chosen) < min(max_targets, total)
+    takes = "gets" if counters else "takes"
+    if not chosen:
+        verb = "Distribute" if counters else "Divide"
+        text = (
+            f"{verb} {what} among up to {_word(max_targets)} different targets: "
+            f"pick one and it {takes} all {total}, or pick more to split it."
+        )
+    elif len(chosen) == 1:
+        text = f"{picked[0]} {takes} all {total}" + (
+            " — Done, or pick another target to split it." if more else " — Done."
+        )
+    elif len(chosen) == total:
+        text = f"{_and(picked)} {'get' if counters else 'take'} 1 each — Done."
+    else:
+        text = f"{_and(picked)} split {what} — Done, then choose how much each {takes}" + (
+            "; or pick another target." if more else "."
+        )
+    return {
+        "total": total,
+        "what": "counters" if counters else "damage",
+        "max_targets": max_targets,
+        "chosen": chosen,
+        "text": text,
+    }
 
 
 _MANA_PROMPT = re.compile(r"^\s*Pay\s*((?:\{[^{}]+\})+)\s*(.*)$")

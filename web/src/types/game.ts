@@ -75,6 +75,12 @@ export interface DecisionRequest {
    *  that keeps them ("Done") — the `no` option (server: DecisionRenderer.chosenSoFar). */
   chosen?: string[];
   done_text?: string;
+  /** target, dividing damage (or distributing counters) among targets: the
+   *  total, the picks so far by name, and the sentence that says what each
+   *  takes and what Done does — the bar reads it in place of the engine's
+   *  "selected 1 of 3, min 1" (server: bridge_protocol.divide_prompt;
+   *  docs/board-ui.md "Dividing damage"). */
+  divide?: { total: number; what: "damage" | "counters"; max_targets: number; chosen: { id: string; name: string }[]; text: string };
   /** target: the one zone a card search picks from, when all its cards share
    *  one — "hidden" is a library search, and the panel draws the rest of your
    *  deck around the legal cards (docs/board-ui.md "The rest of your deck,

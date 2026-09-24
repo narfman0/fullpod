@@ -310,14 +310,18 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
             ))}
           </span>
         )}
-        {kind === "target" && <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "")} names={knownNames} ctx={mentionCtx} />}
+        {kind === "target" && (
+          // Dividing damage: what each target takes and what Done does, in
+          // place of the engine's "selected 1 of 3, min 1" (docs/board-ui.md "Dividing damage").
+          <NamedText text={pending.divide?.text ?? pending.message.replace(/^\[[^\]]*\]\s*/, "")} names={knownNames} ctx={mentionCtx} />
+        )}
         {kind === "target" && pending.source && (
           <span className="muted">
             {" — "}
             <NameLink name={pending.source.name} card={sourceCard(pending, board)} ctx={mentionCtx} />
           </span>
         )}
-        {kind === "target" && (pending.chosen?.length ?? 0) > 0 && (
+        {kind === "target" && !pending.divide && (pending.chosen?.length ?? 0) > 0 && (
           <span className="muted">
             {" · "}
             {pending.chosen!.length} chosen{pending.done_text ? ` — ${pending.done_text} keeps them` : ""}
