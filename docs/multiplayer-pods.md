@@ -104,7 +104,8 @@ account. Disconnect
 grace (`FULLPOD_DISCONNECT_GRACE_S`, 90 s) auto-passes a dropped seat;
 abandonment rules are in `game-runtime.md`. Replays offer a point of view
 per seat. Verified with two headless browsers + a CPU seat: each saw its
-own hand, decisions routed per seat. Open: spectator link, hosted play.
+own hand, decisions routed per seat. Spectators: "Spectators by code"
+below and `spectate.md`. Open: hosted play.
 
 ## Visibility: public or private, per game (2026-09-17)
 
@@ -142,9 +143,9 @@ by the host at any time.
 - **Listings.** `GET /api/games` is now *your* games for everyone,
   the owner included: created or sat at (`history.is_participant`). The
   box-wide view the owner used to get by default is `?all=1`, offered as
-  "Everyone's games (owner view)" on History. A public game shows up in
-  no listing yet — that is `todo/share-replays.md`'s surface; this flag
-  is what it will filter on.
+  "Everyone's games (owner view)" on History. A public game is what
+  `share-replays.md`'s public histories and People tab list; this flag
+  is what they filter on.
 - **Client.** The wizard's last step has Public / Private (solo games
   default public); the table page shows the badge and gives the host
   "make public" / "make private"; the board header gives the host the

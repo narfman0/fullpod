@@ -122,7 +122,7 @@ unlit card is unlit", `pin/2026-09-19c`).
 | `TableEvent.STATUS` (turn banner with life totals) | `turn_change` from the record | dropped, covered |
 | `END_GAME_INFO` / `GameEndView` | `game.finished` with the winner from the host's result | different by design |
 | `USER_REQUEST_DIALOG` (rollback permission, see-hand requests, quit confirms) | rollback consent: every other human is asked and all must allow (`game-runtime.md` "Undo", 2026-09-18); no see-hand requests (hands are per seat) | same for rollback |
-| `CHATMESSAGE` | none | `todo/player-chat.md` |
+| `CHATMESSAGE` | the table's own chat, which the engine never sees (`game-runtime.md` "Player chat", 2026-09-19) | different by design |
 | `AbilityPickerView` | `GAME_CHOOSE_ABILITY` choices | same |
 | `ExileView`, `RevealedView`, `LookedAtView`, `DungeonView`, `EmblemView`, `PlaneView`, `MutateView` | see the rows above | — |
 

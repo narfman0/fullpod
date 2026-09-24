@@ -170,7 +170,7 @@ is added on the server ("Response shapes" above) and reaches the client
 by `make types`; a hand edit to `openapi.d.ts` is lost on the next run.
 
 Styles are one file per feature, imported from `main.tsx` in cascade order
-(2026-09-17, `todo/split-hot-files.md`): `app.css` is the base — tokens,
+(split 2026-09-17): `app.css` is the base — tokens,
 controls, card images, the bottom sheet and card reader, `.badge`, `.pip`,
 the spinner, the settings sheet — and everything shared by two views;
 then `lobby.css` (play tab, wizard, precons, tables, history + replay,
