@@ -1082,3 +1082,157 @@ def test_a_swap_is_remembered_by_the_next_resume(tmp_path, monkeypatch):
         assert client.post("/api/games/cpu3/resume").status_code == 200
         spec = app.state.registry.get("cpu3").driver.kw["ai_decks"][0]
         assert spec["cpu"] is False and spec["was_cpu"] is True
+
+
+# ---- an AI opponent plays one of your own decks (docs/ai-opponents.md) ----
+
+MY_LIST = "1 Sol Ring\n1 Lightning Bolt\n\n1 Dauthi Voidwalker"
+
+
+def _spec_of(client, game_id: str) -> dict:
+    """The first AI seat's deck as the driver was handed it."""
+    return client.app.state.registry.get(game_id).driver.kw["ai_decks"][0]
+
+
+def test_an_ai_opponent_can_play_one_of_your_decks(client):
+    """`opponents[].deck_id` seats an AI on one of the caller's decks: the same
+    checks as your own seat, the list as the engine takes it, the deck's id as
+    provenance — and the plan the deck carries, which wins over the cache the
+    way a golden deck's does."""
+    mine = client.post("/api/decks", json={"paste": MY_LIST, "name": "Mine"}).json()["deck_id"]
+    r = client.post("/api/games", json={"opponents": [{"deck_id": mine, "cpu": True}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["ai_decks"] == ["Mine"]
+    spec = _spec_of(client, r.json()["game_id"])
+    assert spec["deck_id"] == mine and spec["name"] == "Mine" and spec["cpu"] is True
+    assert any(ln.startswith("SB: 1 ") and ln.endswith("Dauthi Voidwalker") for ln in spec["cards"])
+    assert not any(ln.startswith("NAME:") for ln in spec["cards"])
+    assert "gameplan" not in spec  # none written: the seat generates one as before
+
+    # The mirror: your deck in both seats.
+    mirror = client.post("/api/games", json={"seat": {"deck_id": mine}, "opponents": [{"deck_id": mine, "cpu": True}]})
+    assert mirror.status_code == 200, mirror.text
+
+    # A written plan travels with the deck into the seat.
+    plan = "## Deck identity\nPlay Dauthi on two and never block."
+    client.post("/api/decks", json={"deck_id": mine, "paste": MY_LIST, "name": "Mine", "gameplan": plan})
+    r = client.post("/api/games", json={"opponents": [{"deck_id": mine, "cpu": True}]})
+    spec = _spec_of(client, r.json()["game_id"])
+    assert spec["gameplan"] == plan and spec["gameplan_hash"]
+
+    # One deck per opponent, and only yours.
+    assert client.post("/api/games", json={"opponents": [{"deck_id": mine, "precon_id": "x"}]}).status_code == 422
+    sign_in(client, "friend@example.com")
+    assert client.post("/api/games", json={"opponents": [{"deck_id": mine, "cpu": True}]}).status_code == 404
+
+
+def test_an_opponents_deck_is_refused_the_way_your_own_seat_is(client):
+    """The opponent's deck goes through the seat's checks: no commander, an
+    unknown name — a 422 with the same words, not an engine crash mid-launch."""
+    none = client.post(
+        "/api/decks", json={"name": "No commander", "commanders": [], "mainboard": [{"name": "Sol Ring", "count": 1}]}
+    ).json()["deck_id"]
+    r = client.post("/api/games", json={"opponents": [{"deck_id": none, "cpu": True}]})
+    assert r.status_code == 422 and "no commander" in r.json()["detail"].lower()
+    typo = client.post(
+        "/api/decks", json={"paste": "1 Sol Ring\n1 Widow-Making Assassin\n\n1 Dauthi Voidwalker"}
+    ).json()
+    r = client.post("/api/games", json={"opponents": [{"deck_id": typo["deck_id"], "cpu": True}]})
+    assert r.status_code == 422 and "Widow-Making Assassin" in r.json()["detail"]
+    theirs = client.post("/api/games", json={"seat": {"deck_id": typo["deck_id"]}})
+    assert theirs.json()["detail"] == r.json()["detail"]
+
+
+def test_a_gameplan_is_a_field_on_your_deck(client):
+    """`POST /api/decks {gameplan}` (docs/decks.md "Gameplan"): saved with the
+    deck and keyed to the list it was written for; a save that doesn't carry
+    it keeps it; the same text over a changed list keeps its key, so the
+    builder can say the plan is for an earlier version; "" clears; a novel is
+    refused."""
+    plan = "## Deck identity\nAggro.\n## Don'ts\nDon't block."
+    d = client.post("/api/decks", json={"paste": MY_LIST, "name": "Mine", "gameplan": plan}).json()
+    assert d["gameplan"] == plan and d["gameplan_hash"] == d["list_hash"] and d["list_hash"]
+    deck_id = d["deck_id"]
+
+    # A re-import without the field keeps the plan and its key.
+    kept = client.post("/api/decks", json={"deck_id": deck_id, "paste": MY_LIST, "name": "Mine"}).json()
+    assert kept["gameplan"] == plan and kept["gameplan_hash"] == d["gameplan_hash"]
+
+    # The list changes, the words don't: the plan is now for an earlier list.
+    stale = client.post(
+        "/api/decks",
+        json={"deck_id": deck_id, "paste": "1 Sol Ring\n\n1 Dauthi Voidwalker", "name": "Mine", "gameplan": plan},
+    ).json()
+    assert stale["gameplan_hash"] == d["gameplan_hash"] != stale["list_hash"]
+    assert client.get(f"/api/decks/{deck_id}").json()["gameplan_hash"] == d["gameplan_hash"]
+
+    # New words are for the list as it stands.
+    rekeyed = client.post(
+        "/api/decks",
+        json={
+            "deck_id": deck_id,
+            "paste": "1 Sol Ring\n\n1 Dauthi Voidwalker",
+            "name": "Mine",
+            "gameplan": plan + "\nHold Sol Ring.",
+        },
+    ).json()
+    assert rekeyed["gameplan_hash"] == rekeyed["list_hash"] != d["gameplan_hash"]
+
+    cleared = client.post(
+        "/api/decks", json={"deck_id": deck_id, "paste": MY_LIST, "name": "Mine", "gameplan": ""}
+    ).json()
+    assert cleared["gameplan"] == "" and cleared["gameplan_hash"] == ""
+
+    from fullpod_server.gameplan import MAX_PLAN_CHARS
+
+    too_long = client.post("/api/decks", json={"paste": MY_LIST, "gameplan": "x" * (MAX_PLAN_CHARS + 1)})
+    assert too_long.status_code == 422
+
+
+def test_generate_writes_the_models_plan_onto_your_deck(client, monkeypatch):
+    """`POST /api/decks/{id}/gameplan`: the same call and cache a seat uses —
+    one `gameplan`-tier call for a new list, none for a list that has one —
+    written onto the deck, keyed to the list, the player's to edit from there."""
+    from helpers import FakeProvider
+
+    from fullpod_server import llm
+    from fullpod_server.gameplan import SECTIONS
+
+    full_plan = "\n".join(f"## {s}\ntext" for s in SECTIONS)
+    fake = FakeProvider([full_plan, full_plan])
+    monkeypatch.setattr(llm, "_all", lambda: [fake])
+
+    deck_id = client.post("/api/decks", json={"paste": MY_LIST, "name": "Mine"}).json()["deck_id"]
+    r = client.post(f"/api/decks/{deck_id}/gameplan")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["cached"] is False and d["gameplan"] == full_plan and d["gameplan_hash"] == d["list_hash"]
+    assert len(fake.calls) == 1 and fake.calls[0]["tier"] == "gameplan"
+    assert client.get(f"/api/decks/{deck_id}").json()["gameplan"] == full_plan  # persisted
+
+    # The same list again is the cache: no call, and the plan replaces an edit.
+    client.post("/api/decks", json={"deck_id": deck_id, "paste": MY_LIST, "name": "Mine", "gameplan": "my words"})
+    again = client.post(f"/api/decks/{deck_id}/gameplan").json()
+    assert again["cached"] is True and again["gameplan"] == full_plan and len(fake.calls) == 1
+
+    # A seat given this deck plays the written plan and generates nothing.
+    r = client.post("/api/games", json={"opponents": [{"deck_id": deck_id, "cpu": True}]})
+    assert _spec_of(client, r.json()["game_id"])["gameplan"] == full_plan
+
+    # No commander: nothing to plan for. Someone else's deck: not yours.
+    none = client.post(
+        "/api/decks", json={"name": "No commander", "commanders": [], "mainboard": [{"name": "Sol Ring", "count": 1}]}
+    ).json()["deck_id"]
+    assert client.post(f"/api/decks/{none}/gameplan").status_code == 422
+    sign_in(client, "friend@example.com")
+    assert client.post(f"/api/decks/{deck_id}/gameplan").status_code == 404
+    assert len(fake.calls) == 1
+
+
+def test_cloning_a_golden_deck_brings_its_reviewed_plan(client, tmp_path):
+    """The copy of a golden deck carries the plan a person reviewed, keyed to
+    that list, so it plays as the opponent's with the plan until rewritten."""
+    slug = _golden_deck(client, tmp_path)
+    rec = client.get(f"/api/ai-decks/{slug}").json()
+    clone = client.post("/api/decks", json={"ai_deck_id": slug, "name": "Dauthi Dash (copy)"}).json()
+    assert clone["gameplan"] == rec["gameplan"] and clone["gameplan_hash"] == rec["gameplan_hash"]

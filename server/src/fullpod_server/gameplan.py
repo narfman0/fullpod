@@ -14,6 +14,7 @@ CLI (pre-generate, e.g. for precons):
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -33,6 +34,11 @@ GAMEPLAN_VERSION = 3  # v3: cite-only-listed-cards + no invented combos rules
 
 CACHE_DIR = data_path("gameplans")  # legacy JSON files, imported once
 PLAN_COLLECTION = "gameplans"
+
+# A plan a player writes onto their own deck (`decks.Deck.gameplan`) sits in the
+# pilot's cached prompt prefix on every call, so it is bounded: a few thousand
+# words, several times what the model's own plans run (~900), and refused above.
+MAX_PLAN_CHARS = 24_000
 
 SECTIONS = [
     "Deck identity",
@@ -131,11 +137,13 @@ def build_prompt(
     return system, user
 
 
-def _default_generate(system: str, user: str) -> str:
+def _default_generate(system: str, user: str, *, account: str | None = None) -> str:
     from fullpod_server.usage import ledger
 
     completion = llm.require().complete("gameplan", system, user, max_tokens=2500, timeout=240)
-    ledger().record_completion("gameplan", completion)
+    # A plan a player asked for from the deckbuilder is theirs on the ledger;
+    # one a game generated for its seat has no account (the game is the row).
+    ledger().record_completion("gameplan", completion, **({"user": account} if account else {}))
     return completion.text.strip()
 
 
@@ -150,10 +158,14 @@ def get_or_generate(
     lookup: Callable[[str], dict | None],
     *,
     store: DocumentStore | None = None,
-    generate: Callable[[str, str], str] = _default_generate,
+    generate: Callable[[str, str], str] | None = None,
+    account: str | None = None,
 ) -> dict:
-    """Return {"plan", "hash", "cached", "model", "deck_name"}; generates + caches on a miss."""
+    """Return {"plan", "hash", "cached", "model", "deck_name"}; generates + caches on a
+    miss. `account` is who asked, for the ledger (a player from the builder)."""
     store = store or default_store()
+    if generate is None:
+        generate = functools.partial(_default_generate, account=account)
     h = deck_hash(entries)
     data = store.get(PLAN_COLLECTION, h)
     if data and data.get("version") == GAMEPLAN_VERSION and data.get("plan"):

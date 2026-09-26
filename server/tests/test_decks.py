@@ -370,3 +370,16 @@ def test_a_deck_with_no_commander_is_flagged(index):
     has = Deck(name="D", commanders=[DeckCard("Derevi, Empyrial Tactician", 1)], mainboard=[DeckCard("Island", 1)])
     assert not any("no commander" in w.lower() for w in validate(has, index)["warnings"])
     assert commander_error(has) is None
+
+
+def test_a_deck_carries_its_gameplan_and_an_old_record_reads_as_none(tmp_path):
+    """`Deck.gameplan` / `gameplan_hash` (docs/decks.md "Gameplan") round-trip
+    through the store; a record from before the field is a deck with no plan."""
+    store = DeckStore(SqliteStore(tmp_path / "db.sqlite3"))
+    deck = store.save(
+        Deck(name="Planned", mainboard=[DeckCard("Sol Ring", 1)], gameplan="## Don'ts\nNone.", gameplan_hash="abc")
+    )
+    back = store.get(deck.deck_id)
+    assert back.gameplan == "## Don'ts\nNone." and back.gameplan_hash == "abc"
+    old = Deck.from_dict({"name": "Old", "mainboard": [{"name": "Sol Ring", "count": 1}]})
+    assert old.gameplan == "" and old.gameplan_hash == ""

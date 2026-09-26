@@ -364,8 +364,16 @@ def strengthen_deck(
     if (data := cached_strengthen(deck.deck_id, key, store)) is not None:
         return data
     estimate = estimate_bracket(entries, index.get)
+    # The intent: the plan the player wrote onto the deck when there is one —
+    # their words about what the deck means to do beat a generated guess — else
+    # the cached generated plan, else nothing.
     system, prompt = build_prompt(
-        deck, index, bracket=bracket, goal=goal, estimate=estimate, gameplan=cached_gameplan(entries, store)
+        deck,
+        index,
+        bracket=bracket,
+        goal=goal,
+        estimate=estimate,
+        gameplan=deck.gameplan or cached_gameplan(entries, store),
     )
     p = provider or llm.require()
     t0 = time.monotonic()

@@ -47,10 +47,13 @@ interaction, a sane curve, the rest synergy — pointed at critique instead of
 construction, plus bracket discipline and the accuracy rules the gameplan
 generator uses. The user message is the deck with oracle text, the
 commander, the estimator's current reading of the list, the player's `goal`
-in their own words, and the deck's **gameplan when one is already cached**
-(`gameplan.py`) — what the deck is *trying* to do, taken as the intent.
-A gameplan is never generated for this; a miss just means the model reads
-the list.
+in their own words, and the deck's **gameplan** — what the deck is
+*trying* to do, taken as the intent: the one the player wrote onto the deck
+(`Deck.gameplan`, `decks.md` "Gameplan", since 2026-09-25 — their word
+beats a generated guess) when there is one, else the cached generated plan
+(`gameplan.py`). A gameplan is never generated for this; a miss just means
+the model reads the list. Known limit: the report's cache key is the list,
+bracket and goal, so rewriting the plan alone does not make a new report.
 
 ## Validation: nothing reaches the player on the model's word
 

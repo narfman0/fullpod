@@ -562,6 +562,11 @@ class XMageGame:
                     "deck": a.deck["name"],
                     "strategy": a.deck.get("strategy", ""),
                     "ai_deck_id": a.deck.get("ai_deck_id"),
+                    # Provenance when the seat plays one of the player's own
+                    # decks: the record carries the list as played (the .dck,
+                    # the plan on `ai.gameplan`), so a deck edited or deleted
+                    # afterwards changes nothing about this game.
+                    "deck_id": a.deck.get("deck_id"),
                     "cpu": a.cpu,
                     **mat(None, a.dck.read_text()),
                 },

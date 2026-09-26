@@ -114,6 +114,15 @@ class Deck:
     # Where this list is maintained, when it isn't here: `{"moxfield":
     # public_id}`, the link a sync re-reads (`docs/decks.md "Moxfield sync"`).
     source: dict[str, str] = field(default_factory=dict)
+    # The gameplan an AI pilot follows when it plays this deck (`docs/decks.md`
+    # "Gameplan"): generated into the builder or written by the player, and
+    # theirs either way. It travels with the deck into a game, where it wins
+    # over the cache the way a golden deck's reviewed plan does; empty = none,
+    # and the seat generates one as before. `gameplan_hash` is the list
+    # (`gameplan.decklist_hash`) the plan was written or generated for, so a
+    # plan for an earlier version of the list is visible — never fatal.
+    gameplan: str = ""
+    gameplan_hash: str = ""
 
     @property
     def commander_names(self) -> list[str]:
@@ -133,6 +142,8 @@ class Deck:
             "user_id": self.user_id,
             "token_art": self.token_art,
             "source": self.source,
+            "gameplan": self.gameplan,
+            "gameplan_hash": self.gameplan_hash,
         }
 
     @staticmethod
@@ -146,6 +157,8 @@ class Deck:
             user_id=data.get("user_id"),
             token_art=dict(data.get("token_art") or {}),
             source=dict(data.get("source") or {}),
+            gameplan=str(data.get("gameplan") or ""),
+            gameplan_hash=str(data.get("gameplan_hash") or ""),
         )
 
 
