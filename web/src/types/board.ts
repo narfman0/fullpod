@@ -33,10 +33,12 @@ export interface BoardCard {
   not_playable?: { reason: string; ability?: string };
   power?: string;
   toughness?: string;
-  /** On a creature token: the power/toughness it was created with, which
-   *  token art is keyed by — `power`/`toughness` above are the current
-   *  values, so an anthem would ask for another print's art (engine ≥
-   *  pin/2026-09-19b). */
+  /** The printed power/toughness — `power`/`toughness` above are the
+   *  current values. On a token, the pair it was created with, which token
+   *  art is keyed by (engine ≥ pin/2026-09-19b); on every other creature
+   *  the card's pair, so the board can say a number isn't the printed one
+   *  (`pt.ts`, engine ≥ pin/2026-09-26b). Absent on a copy, a face-down
+   *  or a transformed permanent: the card's pair isn't its printed one. */
   base_power?: string;
   base_toughness?: string;
   loyalty?: number;

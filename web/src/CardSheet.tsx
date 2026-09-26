@@ -3,6 +3,7 @@ import type { CardLookups } from "./Board";
 import { CardImage } from "./CardImage";
 import { counterList, counterTone } from "./counters";
 import { grantedKeywords } from "./keywords";
+import { ptChange } from "./pt";
 import { ManaText } from "./ManaText";
 import { RulesText } from "./RulesText";
 import type { BoardCard, BoardPlayer, Card, TokenArt, TokenArtChoice, TokenPrint } from "./types";
@@ -59,6 +60,7 @@ export function CardDetail({ card, info, image, lookups, board, tokenArt }: Deta
   ].filter(Boolean) as string[];
   const nameOf = (id: string) => lookups?.byId?.(id)?.name ?? "another card";
   const granted = grantedKeywords(card, info?.oracle_text);
+  const pt = ptChange(card);
 
   return (
     <div className="sheet-body">
@@ -70,9 +72,10 @@ export function CardDetail({ card, info, image, lookups, board, tokenArt }: Deta
         </div>
         <div className="muted sheet-type">{info?.type_line ?? ""}</div>
         {(card.power || card.toughness) && (
-          <div className="sheet-pt">
+          <div className={pt ? `sheet-pt sheet-pt-${pt.tone}` : "sheet-pt"}>
             {card.power}/{card.toughness}
             {card.loyalty !== undefined && ` · loyalty ${card.loyalty}`}
+            {pt && <span className="sheet-printed">Printed {pt.printed}</span>}
           </div>
         )}
         {card.loyalty !== undefined && !(card.power || card.toughness) && <div className="sheet-pt">Loyalty {card.loyalty}</div>}

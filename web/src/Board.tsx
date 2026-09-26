@@ -2,6 +2,7 @@ import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useMemo, useR
 import { CardImage } from "./CardImage";
 import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
+import { ptChange } from "./pt";
 import { ManaText } from "./ManaText";
 import { artCrop, matVars } from "./mats";
 import { type TapSetting, useSettings } from "./settings";
@@ -121,6 +122,9 @@ export function BoardCardView({
     .filter(Boolean)
     .join(" ");
   const badge = badgeCounter(card.counters);
+  // A number that isn't the printed one is coloured (and underlined, for a
+  // reader who can't tell the colours apart); the sheet says what it was.
+  const pt = ptChange(card);
   // Board legibility: granted keywords (from the rules delta the engine
   // flags as `modified`), attachments, and stolen permanents — hold the card
   // for the full story in the sheet, badges are the at-a-glance version.
@@ -129,7 +133,11 @@ export function BoardCardView({
   return (
     <div className={cls} data-id={id} {...press} style={{ touchAction: "pan-x pan-y" }}>
       <CardImage src={images(card, card.owner ?? owner)} name={card.name} size={size === "normal" ? "normal" : "small"} />
-      {size !== "mini" && (card.power || card.toughness) && <span className="pt">{card.power}/{card.toughness}</span>}
+      {size !== "mini" && (card.power || card.toughness) && (
+        <span className={pt ? `pt pt-${pt.tone}` : "pt"} title={pt ? `Printed ${pt.printed}` : undefined}>
+          {card.power}/{card.toughness}
+        </span>
+      )}
       {size !== "mini" && card.loyalty !== undefined && <span className="pt">{card.loyalty}</span>}
       {size !== "mini" && card.damage !== undefined && card.damage > 0 && (
         <span className="dmg" title={`${card.damage} damage marked this turn`}>−{card.damage}</span>
