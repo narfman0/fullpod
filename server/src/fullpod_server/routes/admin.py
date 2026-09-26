@@ -10,12 +10,12 @@ from fastapi import APIRouter, HTTPException
 
 from fullpod_server import reports as rp
 from fullpod_server import shapes as S
-from fullpod_server.auth import PasteSender
+from fullpod_server.auth import PasteSender, owner_email
 from fullpod_server.credits import credits
 from fullpod_server.deps import Owner, Svc
 from fullpod_server.features import llm_enabled
 from fullpod_server.health import alerts, metrics
-from fullpod_server.models import CreditGrant, EmailIn, FlagSet, PlanIn, RoleIn
+from fullpod_server.models import CreditGrant, EmailIn, FlagSet, NoticeIn, PlanIn, RoleIn
 from fullpod_server.usage import ledger
 
 router = APIRouter(prefix="/api/admin")
@@ -133,6 +133,27 @@ async def admin_grant_credit(user_id: str, body: CreditGrant, ident: Owner, svc:
 async def admin_pending(_: Owner, svc: Svc) -> S.PendingLinks:
     sender = svc.links.sender
     return {"links": sender.pending() if isinstance(sender, PasteSender) else [], "sender": sender.kind}
+
+
+@router.post("/notice")
+async def admin_notice(body: NoticeIn, _: Owner, svc: Svc) -> S.NoticeSent:
+    """Email the owner a notice. The scheduled triage has no other way to reach
+    them — it opens its pull requests with the owner's own token, and GitHub
+    never notifies anyone of their own action (`docs/app-health.md` "Being
+    told"). Without a mail provider the notice goes to the log and the Admin
+    page, like a magic link does, so a caller never has to ask which it is.
+    The subject and body are the caller's; this route only addresses them."""
+    subject, text = body.subject.strip(), body.text.strip()
+    if not subject or not text:
+        raise HTTPException(400, "subject and text required")
+    to = owner_email()
+    if not to:  # the server refuses to start without it, so this is belt and braces
+        raise HTTPException(503, "FULLPOD_OWNER_EMAIL is unset")
+    sender = svc.links.sender
+    # Resend is a blocking urllib POST; every other slow call in here is
+    # threaded the same way.
+    await asyncio.to_thread(sender.notify, to, subject, text)
+    return {"to": to, "sender": sender.kind}
 
 
 @router.get("/users")

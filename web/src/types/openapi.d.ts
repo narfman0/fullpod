@@ -172,6 +172,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Notice
+         * @description Email the owner a notice. The scheduled triage has no other way to reach
+         *     them — it opens its pull requests with the owner's own token, and GitHub
+         *     never notifies anyone of their own action (`docs/app-health.md` "Being
+         *     told"). Without a mail provider the notice goes to the log and the Admin
+         *     page, like a magic link does, so a caller never has to ask which it is.
+         *     The subject and body are the caller's; this route only addresses them.
+         */
+        post: operations["admin_notice_api_admin_notice_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/pending-links": {
         parameters: {
             query?: never;
@@ -3308,6 +3333,30 @@ export interface components {
             /** Ts */
             ts: number;
         };
+        /**
+         * NoticeIn
+         * @description An owner notice: a scheduled agent or a maintenance script saying what it
+         *     found (`docs/app-health.md` "Being told").
+         */
+        NoticeIn: {
+            /**
+             * Subject
+             * @default
+             */
+            subject?: string;
+            /**
+             * Text
+             * @default
+             */
+            text?: string;
+        };
+        /** NoticeSent */
+        NoticeSent: {
+            /** Sender */
+            sender: string;
+            /** To */
+            to: string;
+        };
         /** Ok */
         Ok: {
             /** Ok */
@@ -4745,6 +4794,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetricsView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_notice_api_admin_notice_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeSent"];
                 };
             };
             /** @description Validation Error */

@@ -341,7 +341,65 @@ tested in `tests/test_client_status.py`.
 Who runs it and when is the `next` skill (`.agents/skills/next`): the
 owner asks what's next, the skill lists `todo/` and `reports list` on
 each box, and a report becomes a `todo/` file only when the owner picks
-it. Nothing is scheduled; nothing triages on its own.
+it. One thing does run on its own — the daily triage below — and it only
+ever writes `todo/` files and notes.
+
+### Being told (2026-09-26)
+
+A scheduled agent cannot reach the owner through the thing it produces.
+The daily triage routine (a cloud Claude Code routine, 11:00 UTC, model
+Fable) opens its pull request with the owner's own GitHub token, and
+GitHub notifies nobody of their own action — the owner is also the
+repository's only subscriber, so three triage PRs came and went unseen.
+The queue's own mail does not cover it either: `reports close` emails the
+*reporter*, and a triage that takes a report or writes a note sends
+nothing to anyone.
+
+So a notice is a verb, like everything else a script does to a box:
+
+- `notify "<subject>" --text "<body>"` (`--text -` reads the body from
+  stdin, which is how an agent sends more than one line) — POSTs the
+  owner-only `/api/admin/notice` and prints
+  `<host>: notice to <to> via <sender> — <subject>`. The mail subject is
+  the template `Full Pod: <subject>`, squashed to one line, so the
+  owner's inbox sorts these without opening them; the body is the
+  caller's words. Both halves are required, refused by the CLI before the
+  request and by the route on its own.
+
+The route addresses the notice and nothing more: `FULLPOD_OWNER_EMAIL` is
+the recipient, and `Sender.notify` delivers it — through Resend where
+`RESEND_API_KEY` is set (fullpod-dev), and otherwise to the log and the
+Admin page's notices, exactly as a magic link degrades, so a caller never
+has to ask which box it is talking to. Tested in
+`tests/test_client_notify.py` (the paste sender records what Resend would
+have been handed).
+
+What the triage sends, and when: one notice per run that found untriaged
+feedback — the `status` line, each report with its verdict, and the PR
+link if it opened one — plus one when it reached the box but could not
+work the queue (a sign-in that failed, a capture it could not fetch). A
+run that finds nothing new sends nothing: silence means an empty queue,
+which is the common case and not worth an interruption.
+
+The notice travels through the box, so a box that is *fully* down cannot
+send its own alarm — the run has nowhere to post and fails instead, and
+silence then reads the same as a quiet queue. Nothing pushes a box-down
+alert today: `alerts` above is polled by the owner's own lobby, and
+`status` is what CD and a person run against a box they already suspect.
+That is the known limit of this channel; an alarm that does not depend on
+the box being up is its own task.
+
+Which feedback is *new* is the report's own record, not a memory of what
+ran yesterday. A verdict the triage reaches without taking a report — a
+rules question the engine got right, a duplicate, noise — goes on as a
+note beginning `Triaged <date>:`, and a report whose `latest_note`
+(carried by every `list` row) starts with `Triaged` is skipped by every
+later run. Without that marker the same three not-a-defect reports were
+re-diagnosed every morning: they stay in state `new`, because closing one
+is the owner's call and the triage never closes anything, so the state
+alone could not say they had been read. A known limit: the owner is the
+only one who can end that loop, by closing the report with the line the
+notice handed them.
 
 ## Health panel (`Health.tsx`)
 

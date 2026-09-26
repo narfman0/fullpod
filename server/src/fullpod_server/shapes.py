@@ -624,6 +624,11 @@ class PendingLinks(TypedDict):
     sender: str
 
 
+class NoticeSent(TypedDict):
+    to: str
+    sender: str
+
+
 class AdminUser(TypedDict):
     """A user record without its password, plus what it has spent."""
 
