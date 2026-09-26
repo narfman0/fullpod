@@ -241,6 +241,10 @@ class FullPod:
     async def note_report(self, report_id: str, text: str) -> dict:
         return await self._json("POST", f"/api/reports/{report_id}/notes", json={"text": text})
 
+    # notices (the owner's mail; docs/app-health.md "Being told")
+    async def notice(self, subject: str, text: str) -> dict:
+        return await self._json("POST", "/api/admin/notice", json={"subject": subject, "text": text})
+
     # credits (the balance; docs/credits.md)
     async def credit_accounts(self) -> list[dict]:
         return (await self._json("GET", "/api/admin/credits"))["accounts"]
@@ -510,6 +514,10 @@ async def pod(
 # ---- reports: the queue as a CLI (docs/app-health.md "Working it") ----
 
 REPORT_STATES = ("new", "in_progress", "closed")
+# An owner notice carries its own subject line so the owner's inbox sorts it
+# without reading the body; the body is the caller's, read from stdin when long.
+NOTICE_SUBJECT = "Full Pod: {subject}"
+NOTICE_LINE = "{host}: notice to {to} via {sender} — {subject}"
 TAKE_NOTE = "Taking this as: {title}. ({todo})"
 DONE_NOTE = "Done on main in {sha}: {what}. Reaches {host} with the next deploy."
 DONE_LABEL = "fixed-on-main"
@@ -613,6 +621,22 @@ async def reports_cmd(fp: FullPod, args: argparse.Namespace) -> int:
         out = await fp.note_report(args.id, args.text)
     latest = out.get("latest_note") or {}
     print(f"{out['id']}  {out['state']}  {latest.get('text', '')}")
+    return 0
+
+
+# ---- notify: the owner's own mail (docs/app-health.md "Being told") ----
+
+
+async def notify_cmd(fp: FullPod, args: argparse.Namespace) -> int:
+    """One notice, one line of output. A scheduled agent's only way to reach the
+    owner: it opens its pull requests as the owner, and GitHub notifies nobody of
+    their own action."""
+    text = sys.stdin.read() if args.text == "-" else args.text
+    subject = " ".join(args.subject.split())
+    if not subject or not text.strip():
+        raise FullPodError("a notice needs a subject and a body")
+    out = await fp.notice(NOTICE_SUBJECT.format(subject=subject), text.strip())
+    print(NOTICE_LINE.format(host=host_of(fp.base_url), to=out["to"], sender=out["sender"], subject=subject))
     return 0
 
 
@@ -865,6 +889,9 @@ def main(argv: list[str] | None = None) -> int:
     rn = rps.add_parser("note", help="a free note when the templates don't fit")
     rn.add_argument("id")
     rn.add_argument("text")
+    nt = sub.add_parser("notify", help="email the owner a notice (a scheduled agent saying what it found)")
+    nt.add_argument("subject", help='one line; the mail subject becomes "Full Pod: <subject>"')
+    nt.add_argument("--text", required=True, help="the body, or - to read it from stdin")
     st = sub.add_parser("status", help="what is live on a box: engine, games, build, pin, card data (no sign-in)")
     st.add_argument("--json", action="store_true", help="the same reading as one JSON object instead")
     st.add_argument(
@@ -958,6 +985,8 @@ def main(argv: list[str] | None = None) -> int:
                 return await reports_cmd(fp, args)
             if args.cmd == "credits":
                 return await credits_cmd(fp, args)
+            if args.cmd == "notify":
+                return await notify_cmd(fp, args)
             if args.cmd == "events":
                 for e in await fp.events(args.game, args.since):
                     print(json.dumps(e, separators=(",", ":")))

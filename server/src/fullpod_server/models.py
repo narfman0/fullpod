@@ -125,6 +125,14 @@ class NoteIn(Body):
     text: str = ""
 
 
+class NoticeIn(Body):
+    """An owner notice: a scheduled agent or a maintenance script saying what it
+    found (`docs/app-health.md` "Being told")."""
+
+    subject: str = ""
+    text: str = ""
+
+
 class Verify(Body):
     worked: bool = False
     note: str = ""
