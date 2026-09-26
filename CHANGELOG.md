@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-26 — 318432bb
+
+Creatures now clearly display their printed power and toughness when it differs from their current stats, making it easier to understand why abilities trigger or don't trigger.
+
+**Fixes**
+- Creatures now visually show their current power and toughness in color (green for boosted, red for reduced), with printed values displayed for reference
+- A boosted creature's myriad copies no longer look wrong: the original shows its boosted size in colour while the copies enter at the printed size, which is why a "power 5 or greater" trigger doesn't see them
+
+**Changes**
+- The card sheet displays printed power and toughness alongside current stats whenever they differ
+- Power and toughness on the board are underlined in green when boosted above printed values and red when reduced, for both your creatures and opponents'
+
 ## 2026-09-26 — 70ab92f9
 
 Full Pod now lets you play against your own decks, with AI pilots following written strategies. Set up a gameplan for any deck and watch AI opponents pilot them intelligently in games.
