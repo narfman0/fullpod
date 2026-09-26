@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-26 — 70ab92f9
+
+Full Pod now lets you play against your own decks, with AI pilots following written strategies. Set up a gameplan for any deck and watch AI opponents pilot them intelligently in games.
+
+**Changes**
+- Play against your own decks: pick them as opponents in the New game wizard or assign them to AI seats at a table
+- Create and save a Gameplan for every deck—write your strategic intent or generate one from the deck's cards
+- Mirror mode: play one of your decks against itself with two different AI pilots following the same gameplan
+- AI reads your gameplan to understand deck intent, making "Make this deck stronger" suggestions smarter
+- Duplicate a deck to make variants easily—copies include its gameplan so you can tweak and play immediately
+- Gameplans travel with curated decks you clone, preserving the reviewed strategy from the curator
+
 ## 2026-09-24 — d13eaea1
 
 We've fixed several critical issues with the engine crashing and damage division, and made opponent mana easier to read at a glance.
@@ -14,6 +26,7 @@ We've fixed several critical issues with the engine crashing and damage division
 **Changes**
 - The engine now limits CPU opponent calculations on divide-damage triggers to prevent memory issues
 - If the engine does run out of memory, all games are paused and saved instead of lost, so you can resume them
+- Floating mana pools now display as a number when you have more than three of a single colour, with a multiplier to keep the display compact — hover the mana pool to see the full breakdown
 
 ## 2026-09-23 — c9ecfad0
 
