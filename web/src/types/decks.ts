@@ -20,6 +20,9 @@ export type DeckDiff = S["DeckDiff"];
 export type ParsedDeck = S["ParsedDeck"];
 /** The `POST /api/decks` body: a pasted list, or the builder's structured deck. */
 export type DeckSave = S["DeckSave"];
+/** `POST /api/decks/{id}/gameplan`: the deck with the model's plan written onto
+ *  it, `cached` when its list already had one (`docs/decks.md` "Gameplan"). */
+export type DeckGameplan = S["DeckGameplan"];
 /** An LLM pass over one of your decks (`docs/deck-strengthen.md`): advice —
  *  an assessment and validated swaps you apply one at a time — never a deck. */
 export type Strengthen = S["Strengthen"];

@@ -205,6 +205,20 @@ def test_the_gameplan_is_the_intent_when_one_is_cached(tmp_path, index, engine_c
     assert "Recur Meren." in fake.calls[0]["user"]
 
 
+def test_the_players_own_gameplan_is_the_intent_over_a_cached_one(tmp_path, index, engine_cards):
+    """A plan the player wrote onto the deck (docs/decks.md "Gameplan") is
+    their word on what it means to do; it beats the generated one in the cache."""
+    store = _store(tmp_path)
+    deck = _deck()
+    deck.gameplan = "## Win conditions\nGo wide and swing."
+    store.put(
+        "gameplans", strengthen.gameplan_hash(strengthen.entries_of(deck)), {"plan": "## Win conditions\nRecur Meren."}
+    )
+    fake = FakeProvider([REPORT])
+    strengthen.strengthen_deck(deck, index, bracket=2, provider=fake, store=store)
+    assert "Go wide and swing." in fake.calls[0]["user"] and "Recur Meren." not in fake.calls[0]["user"]
+
+
 def test_one_pass_per_deck_at_a_time():
     with strengthen.only_one("d1"):
         with pytest.raises(strengthen.Busy), strengthen.only_one("d1"):

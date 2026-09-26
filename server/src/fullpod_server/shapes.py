@@ -235,6 +235,19 @@ class Deck(TypedDict):
     validation: DeckValidation
     token_art: dict[str, TokenArtChoice]
     source: DeckOrigin
+    # The plan an AI pilot follows when it plays this deck, the list it was
+    # written for, and the list as it stands — equal unless the deck changed
+    # since (`docs/decks.md` "Gameplan").
+    gameplan: str
+    gameplan_hash: str
+    list_hash: str
+
+
+class DeckGameplan(Deck):
+    """`POST /api/decks/{id}/gameplan`: the deck with the plan the model wrote
+    for its list, `cached` when that list already had one (no call, no cost)."""
+
+    cached: bool
 
 
 class DeckDiffCard(TypedDict):

@@ -71,7 +71,7 @@ def overrun_multiple() -> float:
 # they ask for it. A one-call action (a review, a strengthen pass) reserves
 # nothing — its estimate is the affordability test and the quoted price, and
 # the charge lands when the call does.
-ESTIMATE_USD = {"game": 0.06, "review": 0.10, "strengthen": 0.30}
+ESTIMATE_USD = {"game": 0.06, "review": 0.10, "strengthen": 0.30, "gameplan": 0.05}
 
 
 def estimate_usd(kind: str) -> float:

@@ -46,6 +46,44 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
 Without an LLM provider key every opponent is coerced to the CPU pilot
 (`models.OpponentIn`) — see `game-runtime.md` § Features.
 
+## Your own deck as the opponent's (2026-09-25)
+
+An AI seat can play one of *your* decks — the list you built, a variant
+you saved, a friend's list you pasted — so "how does my deck play against
+itself, or against the tuned-up version" is one pick, not a detour through
+the registry. `OpponentIn.deck_id` (`POST /api/games`) and a table AI
+seat's `{kind: "deck", deck_id}` (`POST /api/tables/{code}/ai`) are a
+fifth kind beside precon, registry deck, bracket and random; the wizard's
+Opponents step has "Your decks…" and the pod table's host controls a deck
+select for the next AI seat. The lobby's deck card has **Mirror**: the
+deck in both seats, the CPU piloting the copy (free), with the wizard
+open to change either.
+
+- **The seat's path is your seat's.** `routes.games.engine_dck` is the one
+  set of checks — unresolved names, engine-unsupported cards, no
+  commander, each a 422 with the same words — and the same `.dck` writer
+  with the chosen printings, for the human seat and the opponent alike.
+  Nothing new reaches the engine. `resolve_ai_deck` takes the caller's
+  identity and resolves the id through `own_deck`, so a table start
+  (host-only, like adding the seat) resolves the host's deck and a deck
+  deleted since is a 404 that reopens the table.
+- **"A version of your deck" is another deck.** No fork concept in the
+  game: **Duplicate** in the editor saves the list, plan and Considering
+  under a new id and opens it; edit the copy, then pick it for the seat.
+- **The record carries the list as played.** `seat.joined` carries
+  `deck_id` as provenance only: the `.dck` is in the game dir and the plan
+  is on the stream (`ai.gameplan`), so a resume (`game.py`) rebuilds the
+  seat from those, and a deck edited or deleted after the game changes
+  nothing about it. A mirror reads as two seats: yours under your name,
+  the AI's under the commander's, as any AI seat is labelled.
+- **Privacy.** An AI seat playing your deck in a public game shows the
+  list the way any AI seat's deck shows — the same exposure as sitting
+  down with it yourself; no new rule.
+- **Not deck generation.** The player supplies the list; the only
+  generated thing is the plan, which the pilot generates for any list it
+  has none for (below), and which the player can now write themselves
+  (`decks.md` "Gameplan").
+
 ## Think time (2026-09-22, report `bea1272d66`)
 
 The XMage CPU seat is `SeatCpu` (`engine.md` "The CPU's think"): it thinks
@@ -102,6 +140,21 @@ pilot's default prompt as `--system-prompt`, so it sits in the prompt-cache
 prefix; an `ai.gameplan` event carries it in the stream. Generation
 failure is an `error` event and the game plays on. `make gameplans`
 pre-warms all precons; generated decks get theirs at creation.
+
+**A plan that comes with the deck wins over the cache** and generates
+nothing: a golden deck's reviewed plan (`golden-decks.md`), a resumed
+seat's plan read back off the stream, and — since 2026-09-25 — the plan a
+player wrote or generated onto one of their own decks (`Deck.gameplan`,
+`decks.md` "Gameplan"), which `resolve_ai_deck` puts on the seat spec as
+`gameplan` / `gameplan_hash` the way `as_engine_deck` does for a golden
+deck. Only `_prepare_gameplan`'s miss path calls the model.
+`POST /api/decks/{id}/gameplan` is the same `get_or_generate` from the
+deckbuilder — a list already planned is free, a new list is one Sonnet
+call charged to the account (`credits.ESTIMATE_USD["gameplan"]`, the
+ledger row carries the user) — and the first place a player's own action
+spends a `gameplan` call; the plan gate and budget gate run before it, and
+the per-account rate limit the Moxfield sync has is what it needs before a
+public host (`AGENTS.md`: no prod deploy yet).
 
 ## Generated decks by bracket
 

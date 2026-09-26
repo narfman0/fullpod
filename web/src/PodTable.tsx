@@ -25,6 +25,10 @@ export function PodTable({
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
+  // The deck the next AI seat plays: a random precon, or one of the host's own
+  // decks (`docs/ai-opponents.md` "Your own deck as the opponent's").
+  const [aiDeck, setAiDeck] = useState("");
+  const aiDeckSpec = aiDeck ? { kind: "deck", deck_id: aiDeck } : undefined;
   const [warming, setWarming] = useState(false);
   useEffect(() => {
     if (busy !== "start") return;
@@ -210,12 +214,23 @@ export function PodTable({
             ))}
           </div>
           <div className="lobby-actions">
-            <button disabled={full || busy !== null} onClick={() => act("ai", () => tables.addAI(code, true))}>+ XMage AI seat (free)</button>
+            {decks.length > 0 && (
+              <label className="muted">
+                AI deck:{" "}
+                <select value={aiDeck} onChange={(e) => setAiDeck(e.target.value)} aria-label="The deck the next AI seat plays">
+                  <option value="">Random precon</option>
+                  {decks.map((d) => (
+                    <option key={d.deck_id} value={d.deck_id}>{d.name} (yours)</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button disabled={full || busy !== null} onClick={() => act("ai", () => tables.addAI(code, true, aiDeckSpec))}>+ XMage AI seat (free)</button>
             {(features.llm || features.llmLocked) && (
               <button
                 disabled={full || busy !== null || !!features.llmLocked}
                 title={features.llmLocked ? "LLM opponents are part of the paid plan — ask the host" : "Claude Haiku pilot — costs API tokens"}
-                onClick={() => act("ai", () => tables.addAI(code, false))}
+                onClick={() => act("ai", () => tables.addAI(code, false, aiDeckSpec))}
               >
                 + LLM pilot seat{features.llmLocked ? " 🔒" : ""}
               </button>

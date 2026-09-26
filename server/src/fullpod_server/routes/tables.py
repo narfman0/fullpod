@@ -159,13 +159,23 @@ async def table_add_ai(code: str, ident: Ident, svc: Svc, body: TableAI | None =
     deck = None
     if body.deck:
         d = body.deck
-        deck = {
-            "kind": d.kind or "random",
-            "precon_id": d.precon_id,
-            "ai_deck_id": d.ai_deck_id,
-            "bracket": d.bracket,
-            "label": d.label or "AI deck",
-        }
+        if d.kind == "deck" or (not d.kind and d.deck_id):
+            # One of the host's own decks for the AI seat (`docs/ai-opponents.md`
+            # "Your own deck as the opponent's"): ownership and the commander
+            # are checked at the pick, as for a human seat; the rest of the
+            # engine checks run at start, where the game's do.
+            own = own_deck(svc, str(d.deck_id), ident)
+            if why := commander_error(own):
+                raise HTTPException(422, why)
+            deck = {"kind": "deck", "deck_id": own.deck_id, "label": own.name}
+        else:
+            deck = {
+                "kind": d.kind or "random",
+                "precon_id": d.precon_id,
+                "ai_deck_id": d.ai_deck_id,
+                "bracket": d.bracket,
+                "label": d.label or "AI deck",
+            }
     return _view(_mutate(svc.tables.add_ai, _table_or_404(svc, code), person(ident), cpu, deck), ident)
 
 
@@ -278,7 +288,10 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
         )
     # Seat kinds were settled when added (resolve_cpu); the key can have gone since.
     ai_decks = [
-        await resolve_ai_deck(svc, s.get("deck"), rng=rng, cpu=s["kind"] == "cpu" or not llm_enabled())
+        # Only the host adds AI seats and only the host starts, so a seat's
+        # `deck_id` is one of the starter's decks; a deck deleted since is a 404
+        # here and the table reopens.
+        await resolve_ai_deck(svc, s.get("deck"), rng=rng, cpu=s["kind"] == "cpu" or not llm_enabled(), ident=ident)
         for s in ai_seats
     ]
     if not ai_decks and len(humans) < 2:

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckSave, DeckSummary, DeckSync, GameCreate, GameEvent, GameInfo, Games, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckGameplan, DeckSave, DeckSummary, DeckSync, GameCreate, GameEvent, GameInfo, Games, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -75,6 +75,14 @@ export async function getTokenArt(name: string, power?: string, toughness?: stri
  *  to the system default. A deck's own override wins over it. */
 export async function setMyTokenArt(signature: string, choice: TokenArtChoice | null): Promise<TokenArtOverrides> {
   return post("/api/me/token-art", { signature, choice });
+}
+
+/** Write the model's gameplan for this deck onto it (`docs/decks.md`
+ *  "Gameplan"): the same call and cache an AI seat uses, so a list that
+ *  already has a plan is free and a new list is one model call charged to
+ *  you. Replaces the plan the deck carried; the builder asks first. */
+export async function generateGameplan(deckId: string): Promise<DeckGameplan> {
+  return post(`/api/decks/${q(deckId)}/gameplan`);
 }
 
 /** This deck's pick for a token it makes; wins over the player default. */

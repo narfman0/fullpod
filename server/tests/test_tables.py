@@ -277,3 +277,44 @@ def test_a_table_seat_refuses_a_deck_with_no_commander(client):
     r = client.post(f"/api/tables/{code}/seat", json={"deck": {"kind": "deck", "deck_id": deck_id}})
     assert r.status_code == 422
     assert "no commander" in r.json()["detail"].lower()
+
+
+def test_the_host_seats_an_ai_on_one_of_their_own_decks(client):
+    """`POST /api/tables/{code}/ai {deck: {kind: deck, deck_id}}`: the host's
+    own deck for an AI seat (docs/ai-opponents.md "Your own deck as the
+    opponent's") — ownership and the commander checked at the pick, the seat
+    labelled with the deck's name, and the start handing the driver that list
+    with the deck's id, as `POST /api/games` does."""
+    # The fixture's card pool is one card; a commander is what the check wants.
+    mine = client.post(
+        "/api/decks",
+        json={
+            "name": "Mine",
+            "commanders": [{"name": "Sol Ring", "count": 1}],
+            "mainboard": [{"name": "Sol Ring", "count": 1}],
+        },
+    ).json()
+    code = client.post("/api/tables", json={"name": "Host"}).json()["code"]
+    v = client.post(f"/api/tables/{code}/ai", json={"cpu": True, "deck": {"kind": "deck", "deck_id": mine["deck_id"]}})
+    assert v.status_code == 200, v.text
+    ai = next(s for s in v.json()["seats"] if s["kind"] == "cpu")
+    assert ai["deck_label"] == "Mine" and ai["deck"] == {"kind": "deck", "deck_id": mine["deck_id"], "label": "Mine"}
+    # Not a deck of the host's, or one with no commander: refused at the pick.
+    assert (
+        client.post(
+            f"/api/tables/{code}/ai", json={"cpu": True, "deck": {"kind": "deck", "deck_id": "nope"}}
+        ).status_code
+        == 404
+    )
+    none = client.post(
+        "/api/decks", json={"name": "No commander", "commanders": [], "mainboard": [{"name": "Sol Ring", "count": 1}]}
+    ).json()["deck_id"]
+    assert (
+        client.post(f"/api/tables/{code}/ai", json={"cpu": True, "deck": {"kind": "deck", "deck_id": none}}).status_code
+        == 422
+    )
+    client.post(f"/api/tables/{code}/ready", json={"ready": True})
+    started = client.post(f"/api/tables/{code}/start")
+    assert started.status_code == 200, started.text
+    spec = client.app.state.registry.get(started.json()["game_id"]).driver.kw["ai_decks"][0]
+    assert spec["deck_id"] == mine["deck_id"] and spec["name"] == "Mine"

@@ -590,6 +590,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/decks/{deck_id}/gameplan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Gameplan
+         * @description Write the model's gameplan for this deck onto it (`docs/decks.md`
+         *     "Gameplan"): the same call and cache an LLM seat uses (`gameplan.get_or_generate`,
+         *     keyed by the list), so a list that already has a plan costs nothing and a
+         *     new list is one `gameplan`-tier call charged to the caller. The plan
+         *     replaces whatever the deck carried — the builder asks first — and is the
+         *     player's to edit from there. `403` for a free plan, `402` without the
+         *     credit, `503` with no provider key.
+         */
+        post: operations["generate_gameplan_api_decks__deck_id__gameplan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/decks/{deck_id}/moxfield": {
         parameters: {
             query?: never;
@@ -2313,6 +2339,12 @@ export interface components {
             considering: components["schemas"]["DeckCard"][];
             /** Deck Id */
             deck_id: string;
+            /** Gameplan */
+            gameplan: string;
+            /** Gameplan Hash */
+            gameplan_hash: string;
+            /** List Hash */
+            list_hash: string;
             /** Mainboard */
             mainboard: components["schemas"]["DeckCard"][];
             /** Name */
@@ -2388,6 +2420,41 @@ export interface components {
             name: string;
         };
         /**
+         * DeckGameplan
+         * @description `POST /api/decks/{id}/gameplan`: the deck with the plan the model wrote
+         *     for its list, `cached` when that list already had one (no call, no cost).
+         */
+        DeckGameplan: {
+            /** Cached */
+            cached: boolean;
+            /** Card Count */
+            card_count: number;
+            /** Commanders */
+            commanders: components["schemas"]["DeckCard"][];
+            /** Considering */
+            considering: components["schemas"]["DeckCard"][];
+            /** Deck Id */
+            deck_id: string;
+            /** Gameplan */
+            gameplan: string;
+            /** Gameplan Hash */
+            gameplan_hash: string;
+            /** List Hash */
+            list_hash: string;
+            /** Mainboard */
+            mainboard: components["schemas"]["DeckCard"][];
+            /** Name */
+            name: string;
+            source: components["schemas"]["DeckOrigin"];
+            /** Token Art */
+            token_art: {
+                [key: string]: components["schemas"]["TokenArtChoice"];
+            };
+            /** User Id */
+            user_id: string | null;
+            validation: components["schemas"]["DeckValidation"];
+        };
+        /**
          * DeckOrigin
          * @description Where a deck's list is maintained when it isn't here: the Moxfield deck
          *     it syncs from (`docs/decks.md` "Moxfield sync"). Empty = not linked.
@@ -2422,6 +2489,8 @@ export interface components {
             considering?: components["schemas"]["DeckCardIn"][];
             /** Deck Id */
             deck_id?: string | null;
+            /** Gameplan */
+            gameplan?: string | null;
             /** Mainboard */
             mainboard?: components["schemas"]["DeckCardIn"][];
             /** Name */
@@ -2465,6 +2534,12 @@ export interface components {
             /** Deck Id */
             deck_id: string;
             diff: components["schemas"]["DeckDiff"];
+            /** Gameplan */
+            gameplan: string;
+            /** Gameplan Hash */
+            gameplan_hash: string;
+            /** List Hash */
+            list_hash: string;
             /** Mainboard */
             mainboard: components["schemas"]["DeckCard"][];
             /** Name */
@@ -3240,10 +3315,13 @@ export interface components {
         };
         /**
          * OpponentIn
-         * @description An AI seat: a precon, a registry deck by id, a random registry deck of a
-         *     bracket (a golden deck first — nothing is generated at request time,
-         *     docs/golden-decks.md), or `{}` for a random precon; `cpu` = XMage's own AI
-         *     pilots it (the default, free), `cpu: false` seats an LLM pilot.
+         * @description An AI seat: one of your own decks (`deck_id` — the list you built or a
+         *     variant of it, with the gameplan it carries; `docs/ai-opponents.md` "Your
+         *     own deck as the opponent's"), a precon, a registry deck by id, a random
+         *     registry deck of a bracket (a golden deck first — nothing is generated at
+         *     request time, docs/golden-decks.md), or `{}` for a random precon; `cpu` =
+         *     XMage's own AI pilots it (the default, free), `cpu: false` seats an LLM
+         *     pilot.
          */
         OpponentIn: {
             /** Ai Deck Id */
@@ -3255,6 +3333,8 @@ export interface components {
              * @default true
              */
             cpu?: boolean;
+            /** Deck Id */
+            deck_id?: string | null;
             /** Precon Id */
             precon_id?: string | null;
         };
@@ -3447,6 +3527,12 @@ export interface components {
             considering: components["schemas"]["DeckCard"][];
             /** Deck Id */
             deck_id: string;
+            /** Gameplan */
+            gameplan: string;
+            /** Gameplan Hash */
+            gameplan_hash: string;
+            /** List Hash */
+            list_hash: string;
             /** Mainboard */
             mainboard: components["schemas"]["DeckCard"][];
             /** Name */
@@ -5355,6 +5441,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Deleted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_gameplan_api_decks__deck_id__gameplan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeckGameplan"];
                 };
             };
             /** @description Validation Error */

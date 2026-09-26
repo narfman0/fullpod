@@ -344,6 +344,52 @@ link, Delete) is in the editor with it, because the shelf had grown busy.
 - **✦ Strengthen** (your own saved deck) opens an LLM read of the list — an
   assessment and a few validated swaps you apply one at a time, then save
   like any other edit. Advice, never a generated deck: `docs/deck-strengthen.md`.
+- **Duplicate** (toolbar, your own saved deck): the list, plan and
+  Considering saved under a new id and opened — how "a version of your
+  deck" to play against is made (`docs/ai-opponents.md` "Your own deck as
+  the opponent's").
+- **Gameplan** (third view button, beside Cards and List): below.
+
+### Gameplan (2026-09-25)
+
+It is your deck, so the plan an AI pilot follows when it plays it is
+yours too. `Deck.gameplan` is free text on the deck record, saved and sent
+like Considering (`POST /api/decks {gameplan}`: absent keeps what is
+stored, `""` clears; a record from before reads as none; capped at
+`gameplan.MAX_PLAN_CHARS`, 24k characters — the plan sits in the pilot's
+cached prompt prefix on every call — and a 422 above). It goes with the
+deck into a game: an AI seat handed this `deck_id` plays this plan and
+generates nothing, exactly as a golden seat does; a deck with none falls
+through to the cached or generated plan (`docs/ai-opponents.md`
+"Gameplans"). `ai.gameplan` streams whatever the pilot was told, written
+or generated, so the replay and the pilot log are honest about it.
+
+- **The view**: a textarea (the plan's eight headings as the placeholder;
+  "Start from the headings" pastes them), **✦ Generate** — the model's
+  plan for the *stored* list written onto the deck, `POST
+  /api/decks/{id}/gameplan`, the same call and cache a seat uses, so a list
+  that already has one is free and a new list is one `gameplan`-tier call
+  charged to you; it replaces the text after a confirm — **Clear**, and a
+  word count. Generate is refused while card edits are unsaved (the plan is
+  for the list as stored). Edits to the text save with Save; an unsaved
+  plan counts as unsaved like an unsaved list.
+- **Stale is visible, not fatal.** `gameplan_hash` is the list
+  (`gameplan.decklist_hash`, no plan version in it, as a golden deck's)
+  the plan was written or generated for; every deck response also carries
+  `list_hash`, the list as it stands. New text is keyed to the current
+  list; the *same* text saved over changed cards keeps the list it was
+  for, so the view can say "⚠ Written for an earlier version of this list"
+  and the seat still plays it as written — a plan that cites a card you
+  cut is your call, as a golden plan is the reviewer's. Generate re-keys.
+- **Read-only decks**: a golden deck's reviewed plan shows in the view
+  (`AIDeckRecord.gameplan`) and comes with the copy when you Clone it,
+  keyed to that list; a precon has none, and says so.
+- **Strengthen reads it** as the deck's intent before the cached plan
+  (`docs/deck-strengthen.md`).
+- **Accuracy rules** (cite only listed cards, no invented combos) apply
+  to the model's output, not to a person's text; the engine owns legality,
+  so the worst a wrong plan does is play badly. Out of scope: sharing a
+  plan across accounts, a plan on a precon, a plan per pilot tier.
 
 ### Opening a deck read-only
 

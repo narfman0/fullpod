@@ -692,6 +692,17 @@ export function Lobby({
                 </div>
                 <div className="deck-card-actions">
                   <button className="primary" onClick={() => onNewGame({ seat: { kind: "deck", deck_id: d.deck_id, name: d.name } })}>Play</button>
+                  <button
+                    title="Play this deck against itself — XMage's AI pilots the other copy (free); the wizard lets you change either seat"
+                    onClick={() =>
+                      onNewGame({
+                        seat: { kind: "deck", deck_id: d.deck_id, name: d.name },
+                        opponents: [{ kind: "deck", deck_id: d.deck_id, name: d.name, cpu: true }],
+                      })
+                    }
+                  >
+                    Mirror
+                  </button>
                   <GlyphButton glyph="edit" label="Edit" title="Open this deck in the editor" className="framed" onClick={() => onEdit(d.deck_id)} />
                   {/* Strengthen and Link Moxfield are in the editor, with the
                       deck they are about; a linked deck keeps Sync here so the

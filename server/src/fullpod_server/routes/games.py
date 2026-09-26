@@ -17,7 +17,7 @@ from fullpod_server import reports as rp
 from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.deck_gen import as_engine_deck
-from fullpod_server.decks import commander_error, to_dck, validate
+from fullpod_server.decks import Deck, commander_error, to_dck, validate
 from fullpod_server.deps import (
     Ident,
     Svc,
@@ -160,17 +160,66 @@ def load_events(svc: Services, game_id: str, since: int = 0) -> list[dict]:
     return out
 
 
-async def resolve_ai_deck(svc: Services, spec: dict | None, *, rng: random.Random, cpu: bool) -> dict | None:
-    """An AI seat's engine deck from its spec: a precon, a registry deck by id,
-    a random registry deck of a bracket, or None — a random precon, picked by
-    the driver. Both game-creation paths (`POST /api/games` and a table start)
-    go through here so a missing id or an empty bracket is an error on both,
+def engine_dck(svc: Services, deck: Deck) -> str:
+    """One of the player's decks as the engine takes it, or the 422 that says
+    why it can't play — the same checks whichever seat it is for, yours or an
+    AI opponent's (`docs/ai-opponents.md` "Your own deck as the opponent's")."""
+    check = validate(deck, svc.cards)
+    # Names the index can't resolve at all (a typo, or a flavor name from
+    # a deck saved before we knew them) reach XMage as a placeholder
+    # printing it rejects mid-launch. Stop here, with the names.
+    missing = check.get("unresolved") or []
+    if missing:
+        raise HTTPException(
+            422,
+            f"{len(missing)} card name(s) in this deck aren't cards we know: "
+            f"{', '.join(missing[:8])}{'…' if len(missing) > 8 else ''}. Check the spelling to play.",
+        )
+    bad = check.get("unsupported") or []
+    if bad:
+        raise HTTPException(
+            422,
+            f"The game engine doesn't have {len(bad)} card(s) in this deck yet: {', '.join(bad[:8])}{'…' if len(bad) > 8 else ''}. Swap them out to play.",
+        )
+    # Every game is Commander, so a deck with no commander would seat a
+    # player with an empty command zone (the commander buried in the
+    # library). Refuse it before the engine is asked to start.
+    if why := commander_error(deck):
+        raise HTTPException(422, why)
+    return to_dck(deck, svc.cards)
+
+
+async def resolve_ai_deck(
+    svc: Services, spec: dict | None, *, rng: random.Random, cpu: bool, ident: Identity | None = None
+) -> dict | None:
+    """An AI seat's engine deck from its spec: one of the caller's own decks
+    (`deck_id`, checked for ownership against `ident` — the list as it stands,
+    with the gameplan it carries), a precon, a registry deck by id, a random
+    registry deck of a bracket, or None — a random precon, picked by the
+    driver. Both game-creation paths (`POST /api/games` and a table start) go
+    through here so a missing id or an empty bracket is an error on both,
     never a silent random precon. Nothing here generates: a bracket serves a
     golden deck first, then one generated earlier, and an empty bracket is an
     error the lobby can act on (docs/golden-decks.md)."""
     spec = spec or {}
     deck: dict | None = None
-    if spec.get("precon_id"):
+    if spec.get("deck_id"):
+        if ident is None:
+            raise HTTPException(404, "deck not found")
+        own = own_deck(svc, str(spec["deck_id"]), ident)
+        deck = {
+            "name": own.name,
+            "strategy": "",
+            "cards": [ln for ln in engine_dck(svc, own).splitlines() if ln and not ln.startswith("NAME:")],
+            "deck_id": own.deck_id,
+        }
+        if own.gameplan:
+            # The plan the player wrote or generated onto the deck: it wins
+            # over the cache the way a golden deck's reviewed plan does, and
+            # nothing is generated for the seat.
+            deck["gameplan"] = own.gameplan
+            deck["gameplan_hash"] = own.gameplan_hash
+    elif spec.get("precon_id"):
         deck = svc.precons.get(spec["precon_id"], svc.cards.get)
         if deck is None:
             raise HTTPException(404, f"precon not found: {spec['precon_id']}")
@@ -479,29 +528,7 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
     seat = cfg.seat
     if seat.deck_id:
         deck = own_deck(svc, seat.deck_id, ident)
-        check = validate(deck, svc.cards)
-        # Names the index can't resolve at all (a typo, or a flavor name from
-        # a deck saved before we knew them) reach XMage as a placeholder
-        # printing it rejects mid-launch. Stop here, with the names.
-        missing = check.get("unresolved") or []
-        if missing:
-            raise HTTPException(
-                422,
-                f"{len(missing)} card name(s) in this deck aren't cards we know: "
-                f"{', '.join(missing[:8])}{'…' if len(missing) > 8 else ''}. Check the spelling to play.",
-            )
-        bad = check.get("unsupported") or []
-        if bad:
-            raise HTTPException(
-                422,
-                f"The game engine doesn't have {len(bad)} card(s) in this deck yet: {', '.join(bad[:8])}{'…' if len(bad) > 8 else ''}. Swap them out to play.",
-            )
-        # Every game is Commander, so a deck with no commander would seat a
-        # player with an empty command zone (the commander buried in the
-        # library). Refuse it before the engine is asked to start.
-        if why := commander_error(deck):
-            raise HTTPException(422, why)
-        deck_dck = to_dck(deck, svc.cards)
+        deck_dck = engine_dck(svc, deck)
         deck_name = deck.name
     elif seat.precon_id:
         precon = svc.precons.get(seat.precon_id, svc.cards.get)
@@ -520,7 +547,7 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
 
     rng = random.Random()
     ai_decks = [
-        await resolve_ai_deck(svc, o.model_dump(), rng=rng, cpu=cpu)
+        await resolve_ai_deck(svc, o.model_dump(), rng=rng, cpu=cpu, ident=ident)
         for o, cpu in zip(cfg.opponents, cpu_seats, strict=True)
     ]
 

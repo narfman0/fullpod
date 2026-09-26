@@ -12,12 +12,15 @@ export type SeatChoice =
   | { kind: "precon"; precon_id: string; name: string }
   | { kind: "ai_deck"; deck_id: string; name: string }
   | { kind: "random" };
-/** One AI opponent seat. `cpu` = XMage's built-in AI pilots it (free, no LLM). */
+/** One AI opponent seat. `cpu` = XMage's built-in AI pilots it (free, no LLM).
+ *  `deck` is one of your own decks — the list you built or a variant of it, with
+ *  the gameplan it carries (`docs/ai-opponents.md` "Your own deck as the opponent's"). */
 export type OpponentChoice = (
   | { kind: "random" }
   | { kind: "bracket"; bracket: number }
   | { kind: "ai_deck"; deck_id: string; name: string }
   | { kind: "precon"; precon_id: string; name: string }
+  | { kind: "deck"; deck_id: string; name: string }
 ) & { cpu?: boolean };
 
 export interface GameSetup {
@@ -40,7 +43,15 @@ export function setupToConfig(s: GameSetup): GameCreate {
           ? { ai_deck_id: s.seat.deck_id }
           : {};
   const opponents = s.opponents.map((o) => ({
-    ...(o.kind === "bracket" ? { bracket: o.bracket } : o.kind === "ai_deck" ? { ai_deck_id: o.deck_id } : o.kind === "precon" ? { precon_id: o.precon_id } : {}),
+    ...(o.kind === "bracket"
+      ? { bracket: o.bracket }
+      : o.kind === "ai_deck"
+        ? { ai_deck_id: o.deck_id }
+        : o.kind === "precon"
+          ? { precon_id: o.precon_id }
+          : o.kind === "deck"
+            ? { deck_id: o.deck_id }
+            : {}),
     cpu: !!o.cpu,
   }));
   return { seat, opponents, ...(s.visibility ? { visibility: s.visibility } : {}), ...(s.rules ? { rules: s.rules } : {}) };
@@ -51,7 +62,7 @@ function seatLabel(s: SeatChoice): string {
 }
 
 function opponentLabel(o: OpponentChoice, llm = true): string {
-  const deck = o.kind === "random" ? "Random precon" : o.kind === "bracket" ? `Bracket ${o.bracket} · ${BRACKETS[o.bracket]}` : o.name;
+  const deck = o.kind === "random" ? "Random precon" : o.kind === "bracket" ? `Bracket ${o.bracket} · ${BRACKETS[o.bracket]}` : o.kind === "deck" ? `${o.name} (your deck)` : o.name;
   return o.cpu && llm ? `${deck} (XMage AI)` : deck;
 }
 
@@ -109,7 +120,7 @@ export function NewGame({
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [precons, setPrecons] = useState<Precon[]>([]);
   const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
-  const [picking, setPicking] = useState<null | { for: "opp"; i: number; what: "precon" | "ai_deck" }>(null);
+  const [picking, setPicking] = useState<null | { for: "opp"; i: number; what: "precon" | "ai_deck" | "deck" }>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Cold box: the server holds the start request while the engine boots; say so.
@@ -255,6 +266,15 @@ export function NewGame({
                     {aiDecks.length > 0 && (
                       <button className={o.kind === "ai_deck" ? "on" : ""} onClick={() => setPicking({ for: "opp", i, what: "ai_deck" })}>Generated…</button>
                     )}
+                    {decks.length > 0 && (
+                      <button
+                        className={o.kind === "deck" ? "on" : ""}
+                        title="One of your own decks in this seat — the list as it stands, with the gameplan it carries"
+                        onClick={() => setPicking({ for: "opp", i, what: "deck" })}
+                      >
+                        Your decks…
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -263,6 +283,19 @@ export function NewGame({
           )}
           {step === 3 && picking?.for === "opp" && picking.what === "precon" && (
             <PreconPicker precons={precons} onPick={(p) => { setOpp(picking.i, { kind: "precon", precon_id: p.precon_id, name: p.name }); setPicking(null); }} />
+          )}
+          {step === 3 && picking?.for === "opp" && picking.what === "deck" && (
+            <div className="picker">
+              <p className="muted">Your deck in the opponent's seat: the same list you would sit down with, and the gameplan on it if you wrote or generated one — otherwise its pilot gets a generated plan.</p>
+              <div className="picker-list">
+                {decks.map((d) => (
+                  <button key={d.deck_id} className="picker-row" onClick={() => { setOpp(picking.i, { kind: "deck", deck_id: d.deck_id, name: d.name }); setPicking(null); }}>
+                    <span className="picker-name">{d.name} <Pips colors={d.colors} /></span>
+                    <span className="muted"><span className="cmd-star">★</span> {d.commanders[0] ?? "no commander"}{d.bracket ? ` · bracket ${d.bracket}` : ""}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
           {step === 3 && picking?.for === "opp" && picking.what === "ai_deck" && (
             <div className="picker">

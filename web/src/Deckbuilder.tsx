@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { deleteDeck, getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, linkMoxfield, parseDeckText, saveDeck, searchCards, syncMoxfield } from "./api";
+import { deleteDeck, generateGameplan, getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, linkMoxfield, parseDeckText, saveDeck, searchCards, syncMoxfield } from "./api";
 import { CardImage } from "./CardImage";
 import { ManaText } from "./ManaText";
 import { StrengthenSheet } from "./Strengthen";
@@ -20,6 +20,19 @@ export type DeckSource =
 type Board = "deck" | "considering";
 
 const MOXFIELD_DECK_URL = "https://moxfield.com/decks/";
+/** The gameplan's sections, as the model writes them (`gameplan.SECTIONS`): the
+ *  scaffold a player starts from when they write their own. */
+const PLAN_HEADINGS = [
+  "Deck identity",
+  "Win conditions",
+  "Key pieces and engine",
+  "Mulligan guide",
+  "Sequencing by turn",
+  "Tutor and search targets",
+  "Interaction",
+  "Don'ts",
+];
+const PLAN_TEMPLATE = PLAN_HEADINGS.map((h) => `## ${h}\n`).join("\n");
 /** How many search hits the popup shows: a handful, not a panel. */
 const HITS = 8;
 
@@ -126,6 +139,14 @@ export function Deckbuilder({
   // sync"), and the last word from a link or a sync.
   const [origin, setOrigin] = useState<DeckOrigin>({});
   const [syncNote, setSyncNote] = useState<string | null>(null);
+  // The gameplan an AI pilot follows when it plays this deck (docs/decks.md
+  // "Gameplan"): the text, the text as last saved, the list it was written
+  // for and the list as stored — unequal when the deck changed since.
+  const [plan, setPlan] = useState("");
+  const [savedPlan, setSavedPlan] = useState<string | null>(null);
+  const [planHash, setPlanHash] = useState("");
+  const [listHash, setListHash] = useState("");
+  const [planNote, setPlanNote] = useState<string | null>(null);
   // What the deck is for, in its own words: a precon's strategy line, a
   // generated deck's archetype. Shown under the name in the view.
   const [note, setNote] = useState("");
@@ -138,16 +159,18 @@ export function Deckbuilder({
   // The note this screen opened with (an import from the lobby). It is a
   // flash, not state: it says what just happened and then goes.
   const [flashNote, setFlashNote] = useState<string | null>(flash ?? null);
-  // Deck panel: card images (default) or the compact list; remembered per browser.
-  const [view, setView] = useState<"cards" | "list">(() => {
+  // Deck panel: card images (default), the compact list, or the gameplan;
+  // the cards/list choice is remembered per browser.
+  const [view, setView] = useState<"cards" | "list" | "plan">(() => {
     try {
       return localStorage.getItem("fullpod.deckView") === "list" ? "list" : "cards";
     } catch {
       return "cards";
     }
   });
-  const switchView = (v: "cards" | "list") => {
+  const switchView = (v: "cards" | "list" | "plan") => {
     setView(v);
+    if (v === "plan") return;
     try {
       localStorage.setItem("fullpod.deckView", v);
     } catch {
@@ -197,6 +220,10 @@ export function Deckbuilder({
     setUnsupported(new Set(d.validation?.unsupported ?? []));
     setUnknownNames(new Set(d.validation?.unresolved ?? []));
     setOrigin(d.source ?? {});
+    setPlan(d.gameplan ?? "");
+    setSavedPlan(d.gameplan ?? "");
+    setPlanHash(d.gameplan_hash ?? "");
+    setListHash(d.list_hash ?? "");
     return show(d);
   };
 
@@ -219,6 +246,7 @@ export function Deckbuilder({
         .then((r) => {
           setNote(r.archetype);
           setBracket(r.estimate ?? null);
+          setPlan(r.gameplan ?? ""); // a golden deck's reviewed plan, read-only
           // The commander is one of `cards` too (`deck_gen.entries_to_deck`);
           // the panel wants it in the command zone, not twice.
           return show({
@@ -425,12 +453,14 @@ export function Deckbuilder({
   }, [main, commanders, considering]);
   const tagged = (lines: DeckCard[]) => (tagFilter ? lines.filter((d) => d.tags?.includes(tagFilter)) : lines);
 
-  // Edited since the last save: the stored list is no longer the open one.
-  const unsaved = savedList !== null && savedList !== listSignature(main, commanders, considering);
+  // Edited since the last save: the stored list (or plan) is no longer the open one.
+  const unsavedList = savedList !== null && savedList !== listSignature(main, commanders, considering);
+  const unsavedPlan = savedPlan !== null && savedPlan !== plan;
+  const unsaved = unsavedList || unsavedPlan;
   const persist = async (): Promise<string> => {
     setBusy(true);
     try {
-      const saved = await saveDeck({ deck_id: savedId ?? undefined, name, mainboard: main, commanders, considering });
+      const saved = await saveDeck({ deck_id: savedId ?? undefined, name, mainboard: main, commanders, considering, gameplan: plan });
       setSavedId(saved.deck_id);
       setSavedList(listSignature(main, commanders, considering));
       setBracket(saved.validation?.bracket ?? null);
@@ -438,7 +468,51 @@ export function Deckbuilder({
       setUnsupported(new Set(saved.validation?.unsupported ?? []));
       setUnknownNames(new Set(saved.validation?.unresolved ?? []));
       setOrigin(saved.source ?? {});
+      setPlan(saved.gameplan ?? "");
+      setSavedPlan(saved.gameplan ?? "");
+      setPlanHash(saved.gameplan_hash ?? "");
+      setListHash(saved.list_hash ?? "");
       return saved.deck_id;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The gameplan (docs/decks.md "Gameplan"). Generate writes the model's plan
+  // for the *stored* list onto the deck — free when that list already has one
+  // — and replaces what is there, so it asks first; the text is the player's
+  // to edit from then on and saves with the deck. A plan saved unchanged over
+  // an edited list keeps the list it was written for, which is what "stale"
+  // reads off: the hashes differ and the text is as saved.
+  const stale = !!plan && !unsavedPlan && !!planHash && !!listHash && planHash !== listHash;
+  const generatePlan = async () => {
+    if (!savedId) return;
+    if (plan.trim() && !window.confirm("Replace this deck's gameplan with a generated one?")) return;
+    setBusy(true);
+    setPlanNote(null);
+    try {
+      const d = await generateGameplan(savedId);
+      setPlan(d.gameplan);
+      setSavedPlan(d.gameplan);
+      setPlanHash(d.gameplan_hash);
+      setListHash(d.list_hash);
+      setPlanNote(d.cached ? "This list already had a plan — no model call." : "Written for this list. Edit anything; Save keeps it.");
+    } catch (e) {
+      setPlanNote(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  // A variant to play against: the same list, plan and Considering under a new
+  // id, reopened here. Editing the copy is how "a version of your deck" is made.
+  const duplicate = async () => {
+    setBusy(true);
+    setLoadError("");
+    try {
+      const saved = await saveDeck({ name: `${name} (copy)`, mainboard: main, commanders, considering, gameplan: plan });
+      onClone(saved.deck_id);
+    } catch (e) {
+      setLoadError(String(e));
     } finally {
       setBusy(false);
     }
@@ -627,6 +701,13 @@ export function Deckbuilder({
             <div className="db-view">
               <button className={view === "cards" ? "on" : ""} onClick={() => switchView("cards")}>Cards</button>
               <button className={view === "list" ? "on" : ""} onClick={() => switchView("list")}>List</button>
+              <button
+                className={view === "plan" ? "on" : ""}
+                title="The plan an AI pilot follows when it plays this deck as an opponent"
+                onClick={() => switchView("plan")}
+              >
+                Gameplan{plan.trim() ? " ·" : ""}
+              </button>
             </div>
             {!readOnly && (
               <div className="db-tools">
@@ -665,6 +746,11 @@ export function Deckbuilder({
                 )}
                 {syncNote && <span className="db-sync-note" title={syncNote}>{syncNote}</span>}
                 {savedId && (
+                  <button className="link" disabled={busy} title="A copy of this deck — list, plan and Considering — to change into a variant" onClick={duplicate}>
+                    Duplicate
+                  </button>
+                )}
+                {savedId && (
                   <button
                     className="link x db-delete"
                     disabled={busy}
@@ -686,62 +772,114 @@ export function Deckbuilder({
               </div>
             )}
           </div>
-          {curve.known > 0 && (
-            <div className="curve" title="Nonland cards by mana value">
-              {curve.buckets.map((n, i) => (
-                <div key={i} className="curve-col">
-                  <div className="curve-n">{n || ""}</div>
-                  <div className="curve-bar" style={{ height: `${Math.round((n / curve.max) * 44)}px` }} />
-                  <div className="curve-x">{i === 7 ? "7+" : i}</div>
+          {view === "plan" && (
+            <div className="db-plan">
+              <p className="muted db-plan-hint">
+                {readOnly
+                  ? plan
+                    ? "The plan this deck's pilot follows — reviewed by a person against this exact list. Clone the deck to make it yours and change it."
+                    : "This deck carries no plan of its own; a pilot given it gets a generated one."
+                  : "What an AI pilot follows when it plays this deck as an opponent: yours to write, or generate one and edit it. It saves with the deck and goes with it into a game. Empty means the pilot gets a generated plan."}
+              </p>
+              {!readOnly && (
+                <div className="db-plan-tools">
+                  <button
+                    className="link"
+                    disabled={busy || !savedId || unsavedList}
+                    title={
+                      !savedId
+                        ? "Save the deck first"
+                        : unsavedList
+                          ? "Save your card changes first — the plan is written for the deck as it is stored"
+                          : "Write the model's plan for this list onto the deck (one model call for a list that has none; free when it already has one)"
+                    }
+                    onClick={generatePlan}
+                  >
+                    ✦ Generate
+                  </button>
+                  {!plan.trim() && <button className="link" onClick={() => setPlan(PLAN_TEMPLATE)}>Start from the headings</button>}
+                  {plan.trim() && <button className="link" disabled={busy} title="No plan of its own: the pilot gets a generated one" onClick={() => setPlan("")}>Clear</button>}
+                  {stale && (
+                    <span className="db-plan-stale" title="The cards changed since this plan was written or generated. The pilot follows it as written; Generate writes one for the list as it stands.">
+                      ⚠ Written for an earlier version of this list
+                    </span>
+                  )}
+                  {planNote && <span className="db-sync-note" title={planNote}>{planNote}</span>}
                 </div>
-              ))}
-              <div className="curve-meta muted">
-                avg {(
-                  curve.buckets.reduce((s, n, i) => s + n * i, 0) / curve.known
-                ).toFixed(2)} · {curve.known} nonland
+              )}
+              <textarea
+                className="plan-text"
+                value={plan}
+                readOnly={readOnly}
+                onChange={(e) => setPlan(e.target.value)}
+                placeholder={readOnly ? "" : PLAN_TEMPLATE + "\nWhat the deck is for, how it wins, what to keep, what to tutor for, what never to do — in your words. Name the cards."}
+                aria-label="Gameplan"
+                spellCheck
+              />
+              <div className="muted db-plan-meta">
+                {plan.trim() ? `${plan.trim().split(/\s+/).length} words` : "No plan yet"}
+                {!readOnly && unsavedPlan ? " · unsaved" : ""}
               </div>
             </div>
           )}
-          {allTags.length > 0 && (
-            <div className="tag-filter">
-              <span>Tags:</span>
-              {allTags.map((t) => (
-                <button key={t} className={`tag-chip ${tagFilter === t ? "on" : ""}`} onClick={() => setTagFilter(tagFilter === t ? null : t)}>{t}</button>
-              ))}
-              {tagFilter && <button className="link" onClick={() => setTagFilter(null)}>show all</button>}
-            </div>
-          )}
-          {commanders.length > 0 && (
-            <div className="type-group">
-              <h3>Commander</h3>
-              {view === "cards" ? (
-                <div className="card-grid">
-                  {commanders.map((dc) => (
-                    <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocus({ name: dc.name, board: "deck" })} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board: "deck" })}>
-                      <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
-                      <span className="tile-badge tile-cmd">★</span>
-                      {dc.tags && dc.tags.length > 0 && <span className="tile-tags" title={dc.tags.join(", ")}>{dc.tags.join(" · ")}</span>}
-                      {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
+          {view !== "plan" && (
+            <>
+              {curve.known > 0 && (
+                <div className="curve" title="Nonland cards by mana value">
+                  {curve.buckets.map((n, i) => (
+                    <div key={i} className="curve-col">
+                      <div className="curve-n">{n || ""}</div>
+                      <div className="curve-bar" style={{ height: `${Math.round((n / curve.max) * 44)}px` }} />
+                      <div className="curve-x">{i === 7 ? "7+" : i}</div>
                     </div>
                   ))}
+                  <div className="curve-meta muted">
+                    avg {(
+                      curve.buckets.reduce((s, n, i) => s + n * i, 0) / curve.known
+                    ).toFixed(2)} · {curve.known} nonland
+                  </div>
                 </div>
-              ) : (
-                commanders.map((dc) => (
-                  <div key={dc.name} className="deck-line">
-                    <span className="cmd-star">★</span>
-                    <span className="line-name">{dc.name}<TagChips tags={dc.tags} /></span>
-                    {!readOnly && (
-                      <>
-                        <button
-                          className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
-                          title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
-                          onClick={() => openPrintings(dc.name)}
-                        >
-                          {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
-                        </button>
-                        <button className="x" onClick={() => unsetCommander(dc.name)}>×</button>
-                      </>
-                    )}
+              )}
+              {allTags.length > 0 && (
+                <div className="tag-filter">
+                  <span>Tags:</span>
+                  {allTags.map((t) => (
+                    <button key={t} className={`tag-chip ${tagFilter === t ? "on" : ""}`} onClick={() => setTagFilter(tagFilter === t ? null : t)}>{t}</button>
+                  ))}
+                  {tagFilter && <button className="link" onClick={() => setTagFilter(null)}>show all</button>}
+                </div>
+              )}
+              {commanders.length > 0 && (
+                <div className="type-group">
+                  <h3>Commander</h3>
+                  {view === "cards" ? (
+                    <div className="card-grid">
+                      {commanders.map((dc) => (
+                        <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocus({ name: dc.name, board: "deck" })} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board: "deck" })}>
+                          <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
+                          <span className="tile-badge tile-cmd">★</span>
+                          {dc.tags && dc.tags.length > 0 && <span className="tile-tags" title={dc.tags.join(", ")}>{dc.tags.join(" · ")}</span>}
+                          {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    commanders.map((dc) => (
+                      <div key={dc.name} className="deck-line">
+                        <span className="cmd-star">★</span>
+                        <span className="line-name">{dc.name}<TagChips tags={dc.tags} /></span>
+                        {!readOnly && (
+                          <>
+                            <button
+                              className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
+                              title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
+                              onClick={() => openPrintings(dc.name)}
+                            >
+                              {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
+                            </button>
+                            <button className="x" onClick={() => unsetCommander(dc.name)}>×</button>
+            </>
+          )}
                   </div>
                 ))
               )}
@@ -762,6 +900,8 @@ export function Deckbuilder({
           {total === 0 && !readOnly && <p className="muted">Search above and add cards to build your deck — or ✎ Edit as text and paste a list.</p>}
           {total === 0 && readOnly && !loadError && <p className="muted">Loading the list…</p>}
           {total === 0 && loadError && <p className="db-error">{loadError}</p>}
+            </>
+          )}
         </section>
       </div>
 

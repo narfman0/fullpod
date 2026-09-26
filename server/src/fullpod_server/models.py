@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from fullpod_server.features import llm_enabled
+from fullpod_server.gameplan import MAX_PLAN_CHARS
 
 
 class Body(BaseModel):
@@ -235,6 +236,9 @@ class DeckSave(Body):
     mainboard: list[DeckCardIn] = Field(default_factory=list)
     # Cards being thought about, outside the 100 (`docs/decks.md` "Considering").
     considering: list[DeckCardIn] = Field(default_factory=list)
+    # The plan an AI pilot follows when it plays this deck (`docs/decks.md`
+    # "Gameplan"). Absent = keep what the stored deck has; "" clears it.
+    gameplan: str | None = Field(default=None, max_length=MAX_PLAN_CHARS)
 
 
 # ---- games ----
@@ -261,11 +265,15 @@ class SeatIn(Body):
 
 
 class OpponentIn(Body):
-    """An AI seat: a precon, a registry deck by id, a random registry deck of a
-    bracket (a golden deck first — nothing is generated at request time,
-    docs/golden-decks.md), or `{}` for a random precon; `cpu` = XMage's own AI
-    pilots it (the default, free), `cpu: false` seats an LLM pilot."""
+    """An AI seat: one of your own decks (`deck_id` — the list you built or a
+    variant of it, with the gameplan it carries; `docs/ai-opponents.md` "Your
+    own deck as the opponent's"), a precon, a registry deck by id, a random
+    registry deck of a bracket (a golden deck first — nothing is generated at
+    request time, docs/golden-decks.md), or `{}` for a random precon; `cpu` =
+    XMage's own AI pilots it (the default, free), `cpu: false` seats an LLM
+    pilot."""
 
+    deck_id: str | None = None
     precon_id: str | None = None
     ai_deck_id: str | None = None
     bracket: int | None = Field(default=None, ge=1, le=5)
@@ -273,8 +281,8 @@ class OpponentIn(Body):
 
     @model_validator(mode="after")
     def _one_of(self):
-        assert sum(1 for v in (self.precon_id, self.ai_deck_id, self.bracket) if v) <= 1, (
-            "an opponent is a precon, an AI deck or a bracket, not several"
+        assert sum(1 for v in (self.deck_id, self.precon_id, self.ai_deck_id, self.bracket) if v) <= 1, (
+            "an opponent is one of your decks, a precon, an AI deck or a bracket, not several"
         )
         if not llm_enabled():
             self.cpu = True  # no Anthropic key: XMage's AI pilots every opponent

@@ -319,11 +319,18 @@ class GameRegistry:
         game.on_abandoned = lambda: self._abandon(game_id)
 
         if self.driver_factory is not None:
+            # The seats' decks go to a test driver as they go to the engine's
+            # (and as `resume` hands them), so a test can read what a seat was
+            # given: `driver.kw["ai_decks"]`.
             driver = self.driver_factory(
                 stream,
                 router,
                 owner=owner,
                 game_dir=game_dir,
+                human_deck_dck=human_deck_dck,
+                human_deck_name=human_deck_name,
+                ai_decks=list(ai_decks) if ai_decks is not None else [None],
+                player_name=player_name,
                 host_person=host_person,
                 guests=list(guests or []),
                 visibility=game.visibility,
@@ -437,6 +444,7 @@ class GameRegistry:
                 "name": j.get("deck") or seat,
                 "strategy": j.get("strategy", ""),
                 "ai_deck_id": j.get("ai_deck_id"),
+                "deck_id": j.get("deck_id"),
                 "cards": dck.read_text().splitlines() if dck else [],
                 "cpu": was_cpu and seat not in llm_now and opponent != "llm",
                 # The engine username stays the CPU's (the saved board names it).

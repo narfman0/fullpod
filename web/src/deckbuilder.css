@@ -106,3 +106,13 @@ button.tag-chip { cursor: pointer; background: none; line-height: 1.4; min-heigh
 }
 .tile-badge.tile-bad { top: auto; bottom: 4px; left: 4px; background: var(--bad); color: #201; font-size: 0.62rem; }
 .line-bad { color: var(--bad); }
+
+/* Gameplan view (docs/decks.md "Gameplan"): the plan an AI pilot follows when
+   it plays this deck, as text the player owns. */
+.db-plan { display: flex; flex-direction: column; gap: 8px; }
+.db-plan-hint { margin: 0; font-size: 0.9rem; }
+.db-plan-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; }
+.db-plan-stale { color: var(--bad); font-size: 0.85rem; }
+.plan-text { min-height: 52vh; width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; font-size: 0.92rem; line-height: 1.45; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.plan-text[readonly] { opacity: 0.85; }
+.db-plan-meta { font-size: 0.8rem; }

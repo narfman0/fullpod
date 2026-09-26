@@ -12,10 +12,12 @@ from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.brackets import estimate_bracket
 from fullpod_server.card_data import CardIndex
-from fullpod_server.decks import Deck, DeckCard, canonicalize, parse_decklist, validate
+from fullpod_server.decks import Deck, DeckCard, canonicalize, commander_error, parse_decklist, validate
 from fullpod_server.deps import Ident, Svc, check_budget, require_llm
+from fullpod_server.gameplan import GAMEPLAN_VERSION, PLAN_COLLECTION, deck_hash, decklist_hash, get_or_generate
 from fullpod_server.models import DeckParse, DeckSave, MoxfieldLink, StrengthenRequest, TokenArtSet
 from fullpod_server.services import Services
+from fullpod_server.storage import default_store
 from fullpod_server.strengthen import (
     Busy,
     cached_strengthen,
@@ -35,6 +37,18 @@ def own_deck(svc: Services, deck_id: str, ident: Identity) -> Deck:
     if deck is None or (deck.user_id or OWNER_ID) != ident.user_id:
         raise HTTPException(404, "deck not found")
     return deck
+
+
+def deck_view(deck: Deck, svc: Services) -> dict:
+    """A deck as every deck route answers it: the record, its validation, and
+    the hash of the list as it stands — beside `gameplan_hash`, the list the
+    plan was written for, so the builder can say when the plan is for an
+    earlier version of the deck (`docs/decks.md` "Gameplan")."""
+    return {
+        **deck.to_dict(),
+        "validation": validate(deck, svc.cards),
+        "list_hash": decklist_hash(entries_of(deck)),
+    }
 
 
 def _fill_printing_images(deck: Deck, cards: CardIndex) -> None:
@@ -93,7 +107,7 @@ async def list_decks(ident: Ident, svc: Svc) -> S.Decks:
 @router.get("/decks/{deck_id}")
 async def get_deck(deck_id: str, ident: Ident, svc: Svc) -> S.Deck:
     deck = own_deck(svc, deck_id, ident)
-    return {**deck.to_dict(), "validation": validate(deck, svc.cards)}
+    return deck_view(deck, svc)
 
 
 @router.post("/decks/parse")
@@ -153,6 +167,10 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
             name=body.name or record["name"],
             commanders=[DeckCard(record["commander"], 1)],
             mainboard=[DeckCard.from_dict(c) for c in record["cards"] if c["name"] != record["commander"]],
+            # A golden deck's reviewed plan comes with the copy: the clone plays
+            # it as the opponent's until the player rewrites it.
+            gameplan=str(record.get("gameplan") or ""),
+            gameplan_hash=str(record.get("gameplan_hash") or "") if record.get("gameplan") else "",
         )
         await asyncio.to_thread(canonicalize, deck, svc.cards)
     else:
@@ -170,9 +188,48 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
         # brought its own (a paste that is a Moxfield link sets `source`).
         deck.source = deck.source or before.source
         deck.token_art = deck.token_art or before.token_art
+    # The gameplan (`docs/decks.md` "Gameplan"): the body's when it carries one
+    # ("" clears), else the stored deck's. A plan whose text changed is keyed
+    # to the list it was just written for; a plan saved unchanged keeps the
+    # list it was for, so editing the cards leaves "written for an earlier
+    # version of this list" visible instead of quietly re-keying it.
+    if body.gameplan is not None:
+        deck.gameplan = body.gameplan.strip()
+        if not deck.gameplan:
+            deck.gameplan_hash = ""
+        elif before is None or deck.gameplan != before.gameplan:
+            deck.gameplan_hash = decklist_hash(entries_of(deck))
+        else:
+            deck.gameplan_hash = before.gameplan_hash
+    elif before is not None:
+        deck.gameplan, deck.gameplan_hash = before.gameplan, before.gameplan_hash
     deck.user_id = ident.user_id
     svc.decks.save(deck)
-    return {**deck.to_dict(), "validation": validate(deck, svc.cards)}
+    return deck_view(deck, svc)
+
+
+@router.post("/decks/{deck_id}/gameplan")
+async def generate_gameplan(deck_id: str, ident: Ident, svc: Svc) -> S.DeckGameplan:
+    """Write the model's gameplan for this deck onto it (`docs/decks.md`
+    "Gameplan"): the same call and cache an LLM seat uses (`gameplan.get_or_generate`,
+    keyed by the list), so a list that already has a plan costs nothing and a
+    new list is one `gameplan`-tier call charged to the caller. The plan
+    replaces whatever the deck carried — the builder asks first — and is the
+    player's to edit from there. `403` for a free plan, `402` without the
+    credit, `503` with no provider key."""
+    deck = own_deck(svc, deck_id, ident)
+    if why := commander_error(deck):
+        raise HTTPException(422, why)
+    entries = entries_of(deck)
+    cached = default_store().get(PLAN_COLLECTION, deck_hash(entries))
+    if not (cached and cached.get("version") == GAMEPLAN_VERSION and cached.get("plan")):
+        require_llm(ident)
+        check_budget(svc, ident, "gameplan")
+    result = await asyncio.to_thread(get_or_generate, deck.name, entries, svc.cards.get, account=ident.user_id)
+    deck.gameplan = str(result["plan"]).strip()
+    deck.gameplan_hash = decklist_hash(entries)
+    svc.decks.save(deck)
+    return {**deck_view(deck, svc), "cached": bool(result["cached"])}
 
 
 @router.delete("/decks/{deck_id}")
@@ -208,7 +265,7 @@ async def link_moxfield(deck_id: str, body: MoxfieldLink, ident: Ident, svc: Svc
     else:
         deck.source = {}
     svc.decks.save(deck)
-    return {**deck.to_dict(), "validation": validate(deck, svc.cards)}
+    return deck_view(deck, svc)
 
 
 @router.post("/decks/{deck_id}/moxfield/sync")
@@ -224,12 +281,9 @@ async def sync_moxfield(deck_id: str, ident: Ident, svc: Svc) -> S.DeckSync:
     deck.deck_id = before.deck_id
     deck.user_id = ident.user_id
     deck.token_art = before.token_art
+    deck.gameplan, deck.gameplan_hash = before.gameplan, before.gameplan_hash
     svc.decks.save(deck)
-    return {
-        **deck.to_dict(),
-        "validation": validate(deck, svc.cards),
-        "diff": moxfield.diff(before, deck),
-    }
+    return {**deck_view(deck, svc), "diff": moxfield.diff(before, deck)}
 
 
 # ---- precons as decks (the read-only view; the list is in routes/cards.py) ----
@@ -243,7 +297,7 @@ async def get_precon(precon_id: str, svc: Svc) -> S.PreconDeck:
     you clone it."""
     precon, deck = await asyncio.to_thread(precon_deck, svc, precon_id)
     deck.deck_id = precon_id
-    return {**deck.to_dict(), "validation": validate(deck, svc.cards), "strategy": precon["strategy"]}
+    return {**deck_view(deck, svc), "strategy": precon["strategy"]}
 
 
 # ---- opponent decks: the golden registry, and the decks generated before it ----
