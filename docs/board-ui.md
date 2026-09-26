@@ -533,6 +533,41 @@ in, so a damaged Bear peels off the pile of undamaged ones. The pilots
 get all of it in the card's flags ("Dreadmaw 6/6 [p9, 2 damage marked]",
 "Blaze (X=2)" on the stack line).
 
+## Printed power and toughness (2026-09-26)
+
+Two reports in one week (`237c17a7e3`, `d8e85f3b6f`) were a rules-correct
+number read as a bug: a Seeker of Skybreak with a +1/+1 counter showing
+1/2 under an opponent's Gravitational Shift, myriad tokens at the printed
+2/1 beside an original Octavia had set to 8/8. The board had nothing to
+say those numbers weren't printed — `modified` compares the rules text
+alone, so a P/T-only change carried no signal.
+
+The engine sends the printed pair on every creature now (`base_power` /
+`base_toughness`, `pin/2026-09-26b`): a token's as created (what token
+art was already keyed by, `pin/2026-09-19b`), a card's from the card in
+the game (`game.getCard`) — not from the view's `original`, which XMage
+builds only for the permanents the viewer controls, and an opponent's
+pumped creature is the number a player asks about most. That card is the
+wrong answer when the permanent is no longer that card, so the pair is
+left out on a copy (a Clone as Bears would say 0/0), a mutated or
+face-down permanent (a morph's hidden face) and anything no longer
+wearing the card's name (a transformed or flipped card's front); no
+signal beats a wrong one. `PrintedPowerTest` in the seat harness holds
+the copy, the manifest and the opponent's creature, `TokenBasePowerTest`
+a card and a token under an anthem.
+
+`pt.ts` reads the pair against the current one: the `.pt` badge on a
+board card is coloured green when nothing went down, red when nothing went
+up, accent for a mixed change or a pair that isn't a number (a printed
+"*"), and underlined in every case for a reader who can't tell the colours
+apart; its title is "Printed 2/1". The card sheet says the same under the
+current number. A Seeker under Gravitational Shift reads 1/2 in red with
+"Printed 2/1"; a plain 2/1 reads as before. What changed it is not
+listed — the sheet's counters, attachments and current rules, and the
+opponents' boards, are where a player looks next; naming the effects and
+their sources (the engine's layered effects) is a later step, only if
+the printed pair turns out not to be enough.
+
 ## Revealed and looked-at cards, and a public library top (2026-09-18)
 
 Three things `GameView`/`PlayerView` carry that the seat dropped
