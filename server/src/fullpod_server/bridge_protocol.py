@@ -25,6 +25,10 @@ Option id encoding (round-tripped through the client untouched):
                                              now on — for this asking ability, or
                                              for any card asking this question
                                              (docs/board-ui.md "Remembered answers")
+  auto:N       -> {"choice": "N", "remember": "rest"}  trigger order: this one
+                                             first, the rest of the run in the
+                                             engine's order with no further
+                                             question ("Auto-order", one round trip)
 
 Decision kinds (`decision_meta`): what interaction the client should offer.
   priority   choose a card to cast/play/activate, or pass  (tap the card)
@@ -79,10 +83,12 @@ def _choice_label(choice: dict) -> str:
         choice.get("name") or choice.get("description") or choice.get("text") or f"option {choice.get('index')}"
     )
     # "Pick triggered ability" offers one entry per trigger, all named after
-    # their source. Two triggers off the same permanent are then indistinguishable
-    # (and identical ones were already auto-ordered away engine-side), so the rule
-    # text is what makes the choice answerable — for the LLM pilots as much as for
-    # the board UI.
+    # their source. Two triggers off the same permanent are then indistinguishable,
+    # so the rule text is what makes the choice answerable — for the LLM pilots as
+    # much as for the board UI. (The engine orders identical triggers by itself
+    # only when every trigger still waiting reads the same; one different text and
+    # each is a question, the identical ones too — report b1e2a45dc3's fifty-three.
+    # That is what `auto:N` is for.)
     if choice.get("target_type") == "ability":
         text = str(choice.get("text") or "").strip()
         if text and text != label:
@@ -1011,6 +1017,16 @@ def remembered_label(option_id: str, result: dict) -> str:
     return f"{label} (remembered{' for this question' if scope == 'text' else ''})"
 
 
+def auto_order_label(option_id: str, result: dict) -> str:
+    """Log label for "Auto-order" (`auto:N`): the trigger that went first, and
+    that the rest of the run went up in the engine's order — said once, on the
+    one answer given. The triggers the seat then orders itself are its own
+    non-questions and reach no log (docs/board-ui.md "Trigger order: Auto-order")."""
+    choice = f"idx:{option_id.removeprefix('auto:')}"
+    label = next((o.label for o in options_for(result) if o.id == choice), choice)
+    return f"{label} first, the rest auto-ordered"
+
+
 def label_for_choice(option_id: str, names: dict[str, str] | None = None) -> str | None:
     """Log label for client-composed combat answers; `names` (id -> name, the
     defenders) names who is attacked."""
@@ -1056,6 +1072,11 @@ def action_args_for(option_id: str) -> dict:
         # (`always:yes:text`), which covers every card that asks it.
         choice, _, scope = option_id.removeprefix("always:").partition(":")
         return {"choice": choice, "remember": "text" if scope == "text" else "ability"}
+    if option_id.startswith("auto:"):
+        # "Auto-order": this trigger first, and the seat puts the rest of the
+        # run on the stack in the engine's order with no further question
+        # (docs/engine.md "Remembered answers", `rest`).
+        return {"choice": option_id.removeprefix("auto:"), "remember": "rest"}
     if option_id in ("yes", "no"):
         return {"choice": option_id}
     # Raw object id (e.g. "p3") — allowed by the bridge.

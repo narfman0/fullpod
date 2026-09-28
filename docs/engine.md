@@ -343,6 +343,19 @@ engine's own; the seat hands them the keys and stores nothing
   (`TRIGGER_AUTO_ORDER_ABILITY_FIRST`/`LAST` with the chosen ability):
   that ability goes first or last every time it triggers with others.
   Each copy of a card is its own ability, so each is remembered once.
+- **A trigger run** takes `remember: "rest"` (2026-09-28, `pin/2026-09-28c`):
+  the chosen trigger goes first now and the seat puts the rest of the
+  run on the stack itself, in the engine's order (a remembered first/last
+  still honoured), asking nothing more — "Auto-order" as one round trip.
+  Not a memory: the run is the triggers the answered prompt was about
+  (`SeatPlayer.chooseTriggeredAbility`, `TRIGGER_AUTO_ORDER_REST`, the one
+  fork action in `PlayerAction`), and the first batch with a trigger the
+  seat was not asked about is asked as usual. XMage on its own orders
+  identical triggers without asking only when *every* one still waiting
+  reads the same (`HumanPlayer`'s `autoOrderUse`, all-or-nothing on the
+  list): one different text and each is a question, the identical ones
+  too — report `b1e2a45dc3`'s fifty-three landfall triggers of three
+  texts were fifty-three prompts.
 - **The replacement-effect order** is a list question with the engine's
   own "Remember answer" special, published as `remember_text`;
   `remember: "answer"` sends the `#`-prefixed key
@@ -362,7 +375,8 @@ resume. The decision that carried it therefore records
 every game — and `ReplayFeederCollector` applies it from the live
 question before feeding the recorded answer, and into its own record, so
 a resumed game can be resumed again. The `wardens-remembered` golden is
-that game (both replay modes).
+that game (both replay modes), its trigger runs auto-ordered too
+(`--remember` on the recorder).
 
 ## The record
 

@@ -232,6 +232,13 @@ def test_scripted_answer_is_the_harness_policy():
     assert goldens.scripted_answer({"action_type": "GAME_TARGET", "required": True, "choices": [{}]}) == {"choice": "0"}
     assert goldens.scripted_answer({"action_type": "GAME_TARGET", "choices": [{}]}) == {"choice": "0"}
     assert goldens.scripted_answer({"action_type": "GAME_TARGET", "choices": []}) == {"choice": "no"}
+    order = {
+        "action_type": "GAME_TARGET",
+        "required": True,
+        "choices": [{"target_type": "ability"}, {"target_type": "ability"}],
+    }
+    assert goldens.scripted_answer(order) == {"choice": "0"}
+    assert goldens.scripted_answer(order, remember=True) == {"choice": "0", "remember": "rest"}
     assert goldens.scripted_answer({"action_type": "GAME_ASK", "response_type": "boolean"}) == {"choice": "no"}
     assert goldens.scripted_answer({"action_type": "GAME_GET_AMOUNT", "min": 2, "max": 5}) == {"amount": 5}
     x = {"action_type": "GAME_GET_AMOUNT", "message": "Announce the value for {X}", "min": 0, "max": 2147483647}

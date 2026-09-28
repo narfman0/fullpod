@@ -225,7 +225,10 @@ casting), `atk:all` / `atk:p1,p2` — at a pod `atk:p1>P2,p3>P3` /
 `always:yes` / `always:no:text` (answer and let the engine answer every
 repeat of this question, for the asking ability or for the question
 itself; offered where the request carries `auto_answer_text` —
-`board-ui.md` "Remembered answers"), `__undo__:N`.
+`board-ui.md` "Remembered answers"), `auto:N` (a trigger-order prompt:
+that trigger first, the rest of the run in the engine's order with no
+further question — `board-ui.md` "Trigger order: Auto-order"),
+`__undo__:N`.
 
 ## Transcript: host a table, seat a CPU, play to turn 3
 

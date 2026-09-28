@@ -341,8 +341,10 @@ def scripted_answer(result: dict, prefer: tuple[str, ...] = (), remember: bool =
     priority window or a target question offers them (any play but a mana
     tap), which is how a golden is steered into a scenario. `remember` answers
     every yes/no the engine offers a memory for with "yes, always for this
-    ability" (docs/board-ui.md "Remembered answers"), which is how a golden
-    covers a game the engine goes on answering by itself."""
+    ability" and every trigger order with "this one, and the rest of the run
+    auto-ordered" (docs/board-ui.md "Remembered answers", "Trigger order:
+    Auto-order"), which is how a golden covers a game the engine goes on
+    answering by itself."""
     action = result.get("action_type")
     response = result.get("response_type")
     combat = result.get("combat_phase")
@@ -353,6 +355,8 @@ def scripted_answer(result: dict, prefer: tuple[str, ...] = (), remember: bool =
     )
     if remember and action == "GAME_ASK" and can_remember(result):
         return {"choice": "yes", "remember": "ability"}
+    if remember and action == "GAME_TARGET" and choices and all(c.get("target_type") == "ability" for c in choices):
+        return {"choice": "0", "remember": "rest"}
     if action == "GAME_TARGET":
         # A pick-several question ("selected 1 of 5"): one card is enough,
         # and picking the same first card again would only unpick it.
@@ -590,11 +594,12 @@ async def record(
             if seen >= 2:
                 answer = {"choice": "no"}
             # Answer by short id where there is one: a choice's index is its
-            # position in a hash-ordered list, different in another run.
+            # position in a hash-ordered list, different in another run. What
+            # rides beside the choice (a trigger run's `remember: "rest"`) rides on.
             if "choice" in answer and answer["choice"] not in ("yes", "no"):
                 chosen = next((c for c in r.get("choices") or [] if str(c.get("index")) == answer["choice"]), {})
                 if chosen.get("id"):
-                    answer = {"choice": str(chosen["id"])}
+                    answer = {**answer, "choice": str(chosen["id"])}
             a = await client.call("choose_action", {"game_id": game_id, "seat": seat, **answer})
             if not a.get("success") and answer != {"choice": "no"}:
                 answer = {"choice": "no"}
@@ -894,7 +899,9 @@ def main(argv: list[str] | None = None) -> int:
         "--offer-mana-sources", action="store_true", help="the person's view: lands offered as taps at priority"
     )
     rec.add_argument(
-        "--remember", action="store_true", help='answer every "always?" yes/no with yes, remembered for that ability'
+        "--remember",
+        action="store_true",
+        help='answer every "always?" yes/no with yes, remembered for that ability; auto-order every run of triggers',
     )
     rec.add_argument("--note", default="")
     rep = sub.add_parser("replay", help="replay goldens both ways and diff (all by default)")

@@ -5,6 +5,7 @@ import json
 
 from helpers import FakeProvider
 
+from fullpod_server.bridge_protocol import action_args_for
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.pilot import LLMPilot, legal, render_question, render_situation, routine, safe_default
@@ -54,6 +55,19 @@ def test_routine_answers_need_no_model():
     }
     assert routine(start, "AI1-x") == "idx:1"
     assert routine({"action_type": "GAME_PLAY_MANA", "response_type": "boolean"}, "AI1-x") == "no"
+    # Trigger order is never the model's: the engine's own order, the whole
+    # run at once (one round trip, one recorded decision).
+    order = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "message": "Pick triggered ability (goes to the stack first)",
+        "choices": [
+            {"index": 0, "name": "Soul Warden", "target_type": "ability"},
+            {"index": 1, "name": "Soul Warden", "target_type": "ability"},
+        ],
+    }
+    assert routine(order, "AI1-x") == "auto:0"
+    assert action_args_for("auto:0") == {"choice": "0", "remember": "rest"}
     # A mana prompt offering the engine's special payment (delve) is the model's call.
     delve = {
         "action_type": "GAME_PLAY_MANA",

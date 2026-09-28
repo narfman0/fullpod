@@ -18,6 +18,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + Engine: GameOptions.startingPlayer — a d20 roll-off or a random seat instead of the 103.2 prompt
  + Views: controller on stack cards, lands played on players
  + HumanPlayer: response window that survives a slow client
+ + Engine: PlayerAction.TRIGGER_AUTO_ORDER_REST — a seat orders the rest of a trigger run itself (the feeder re-arms it on resume)
  + AI: separates piles evenly, takes the better pile, names a low number
  + AI: a trigger's target options stay within the target limit, at most 30 simulated
  + Mage.Player.Seat                  our module (upstream has no such path)

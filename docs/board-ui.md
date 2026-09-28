@@ -849,7 +849,7 @@ The panel re-renders on every event, so the position lives in the
 settings store, and the live spot during a drag is a ref, not component
 state a re-render would reset.
 
-## Trigger order: Auto-order (2026-09-18)
+## Trigger order: Auto-order (2026-09-18, one answer 2026-09-28)
 
 Playtester feedback: ordering several of your own simultaneously-triggered
 abilities one at a time is several taps for a decision nobody is actually
@@ -865,32 +865,32 @@ without any protocol change.
 options are *all* `ref.kind === "ability"` and there's more than one (a
 single trigger has nothing to order); `ActionBar` then offers an
 "Auto-order" button alongside the trigger buttons themselves. Clicking it
-answers the current prompt with the engine's own first-listed option — the
-same `idx:0` heuristic `pilot.py` already uses for CPU/LLM seats — and an
-effect keeps doing that for every trigger-order prompt that follows,
-purely client-side (one round trip per remaining trigger, same as
-answering by hand), until a decision arrives that isn't one, at which
-point the button and the ordinary trigger buttons are back. Each answer is
-a normal `decision.taken` through `sendDecision`, so the log, replay and
-undo see nothing different from the player clicking each one themselves.
+answers the prompt with the engine's own first-listed option as `auto:N`
+— `{choice: N, remember: "rest"}` on `choose_action` (`engine.md`
+"Remembered answers"): that trigger goes first and the seat puts the rest
+of the run on the stack itself, in the engine's order, asking nothing more.
+One round trip, one `decision.taken` in the log ("… first, the rest
+auto-ordered", `auto_order_label`); the triggers the seat then orders are
+its own non-questions and reach no log, replay or undo — the same shape a
+remembered answer has. The LLM pilots send the same `auto:0`
+(`pilot.routine`), so a pilot's run of fifty triggers is one answer too.
 
-**The run waits through the gap between prompts** (2026-09-28). `pending`
-is derived from the event list (the newest unanswered `decision.requested`
-for the seat), and one prompt's `decision.taken` and the next prompt's
-`decision.requested` are two WebSocket messages, so every answer is
-followed by a render with nothing pending. The first cut read that null as
-"a decision that isn't one" and ended the run there — one answer per
-click, and a player ordering fifteen Avenger of Zendikar triggers pressed
-"Auto-order" fifteen times (report `b1e2a45dc3`). A null `pending` is
-nothing to act on: the effect does nothing on it and keeps the mode, which
-ends only on a decision of another kind, on `game.finished`, or when the
-connection leaves `open` (`useDecision`'s `finished` and `connected`
-inputs, from `GameView`), since no next prompt is coming its way. The
-`request_id` it last answered keeps a re-render of the same prompt from
-answering twice. Known limit: still one round trip per trigger, and the
-engine's remembered order (`docs/engine.md` "Remembered answers") is by
-ability, each copy of a card its own — one answer that orders the whole
-run is `todo/auto-order-one-answer-orders-the-run.md`.
+**Why the engine, not the client** (2026-09-28). The first cut kept a
+client-side mode that answered each prompt of the run as it arrived — one
+round trip per trigger, and a bug on the way (the mode ended on the null
+render between one prompt's `decision.taken` and the next's
+`decision.requested`, so a player ordering fifteen Avenger of Zendikar
+triggers pressed "Auto-order" fifteen times; report `b1e2a45dc3`). The
+report's capture was fifty-three triggers of three rules texts, every one
+a prompt: XMage orders identical triggers by itself only when every
+trigger still waiting reads the same, and a landfall board is never that.
+The run now lives where the question is asked (`SeatPlayer`), so the
+client keeps nothing: a trigger-order prompt that comes back is a new run
+— a trigger the person was not asked about joined it — and the button is
+back with it. Known limit: the order is the engine's (the order the
+triggers were put up in); a person who cares which goes first orders by
+hand, or remembers one first/last (the engine can, `remember: "first" |
+"last"`; the board has no gesture for it yet).
 
 ## Attacking at a pod: who each attacker attacks (2026-09-18)
 
@@ -1779,8 +1779,9 @@ its other policy is.
 Trigger order and the replacement-effect order are remembered by the
 engine too (`remember: "first" | "last" | "answer"` on `choose_action`);
 the board has no gesture for either yet: the trigger prompt's
-"Auto-order" answers one run of prompts and the replacement question is
-rare. Both wait for a report to ask.
+"Auto-order" orders the run in the engine's order (`remember: "rest"`,
+"Trigger order: Auto-order") and the replacement question is rare. Both
+wait for a report to ask.
 
 ## Two-way questions keep their labels (2026-09-16)
 

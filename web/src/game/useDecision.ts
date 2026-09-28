@@ -59,11 +59,10 @@ export interface DecisionControls {
    *  stack next" with more than one still to order — the "Auto-order" button
    *  is worth showing. */
   canAutoOrder: boolean;
-  /** True while a click on "Auto-order" is still answering a run of trigger-order
-   *  prompts (docs/board-ui.md "Trigger order: Auto-order"). */
-  autoOrdering: boolean;
-  /** Answer this and every trigger-order prompt that follows it with the
-   *  engine's own first-listed option, same as the CPU/LLM pilots do. */
+  /** Answer this prompt with the engine's own first-listed trigger and leave
+   *  the rest of the run to the engine, in its order — one round trip, the
+   *  same `auto:0` the LLM pilots send (docs/board-ui.md "Trigger order:
+   *  Auto-order"). */
   autoOrder: () => void;
   /** True on a priority window with more than one thing on the stack — worth
    *  offering "Pass all" (the server's "Pass until the stack resolves" hold,
@@ -122,8 +121,8 @@ export function useDecision({
   /** Board ids glowing for a hovered log mention (useCardReader). */
   highlight: Set<string>;
   sendDecision: (requestId: string, choice: string) => unknown;
-  /** The game is over / the socket is open: the "Auto-order" and "Pass all"
-   *  runs end on either, since no next prompt is coming their way. */
+  /** The game is over / the socket is open: the "Pass all" run ends on
+   *  either, since no next prompt is coming its way. */
   finished?: boolean;
   connected?: boolean;
 }): DecisionControls {
@@ -381,41 +380,23 @@ export function useDecision({
   // Trigger order ("Pick triggered ability"): the engine offers one option
   // per still-unordered trigger, all with ref.kind "ability" — the only
   // place that ref kind is used (bridge_protocol._choice_ref, off
-  // target_type "ability", set only by DecisionRenderer.pickAbility). A run
-  // of these is answered one at a time; "Auto-order" answers the first with
-  // the engine's own listed order (pilot.py's "idx:0" heuristic for CPU/LLM
-  // seats) and keeps doing that for whatever trigger-order prompt follows,
-  // until a decision that isn't one arrives. A null `pending` is not that:
-  // the `decision.taken` for one prompt and the `decision.requested` for the
-  // next are two stream messages, so there is always a render with nothing
-  // pending between them (report b1e2a45dc3 — the mode ended there, one
-  // answer per click). The run waits through it; only a decision of another
-  // kind, the game ending or the connection going away ends it.
+  // target_type "ability", set only by DecisionRenderer.pickAbility). The
+  // engine asks once per trigger still waiting; "Auto-order" is one answer
+  // for the run: the first-listed trigger, sent as `auto:N`, which the seat
+  // takes as "this one first, the rest in my order" and asks nothing more
+  // (docs/engine.md "Remembered answers", `rest`). Nothing to keep client
+  // side: a prompt that comes back is a new run (a trigger the person was
+  // not asked about joined it), and the button is back with it.
   const isTriggerOrder = useCallback(
     (p: DecisionRequest | null) => !!p && p.kind === "target" && p.options.length > 0 && p.options.every((o) => o.ref?.kind === "ability"),
     [],
   );
   const canAutoOrder = isTriggerOrder(pending) && (pending?.options.length ?? 0) > 1;
-  const [autoOrdering, setAutoOrdering] = useState(false);
-  const autoOrderedId = useRef<string | null>(null);
-  useEffect(() => {
-    if (!autoOrdering) return;
-    if (finished || !connected) {
-      setAutoOrdering(false);
-      return;
-    }
-    if (!pending) return;
-    if (!isTriggerOrder(pending)) {
-      setAutoOrdering(false);
-      return;
-    }
-    if (autoOrderedId.current === pending.request_id) return;
-    autoOrderedId.current = pending.request_id;
-    sendDecision(pending.request_id, pending.options[0].id);
-  }, [autoOrdering, pending, finished, connected, isTriggerOrder, sendDecision]);
   const autoOrder = useCallback(() => {
-    if (isTriggerOrder(pending)) setAutoOrdering(true);
-  }, [pending, isTriggerOrder]);
+    if (!pending || !isTriggerOrder(pending)) return;
+    const first = pending.options[0].id;
+    sendDecision(pending.request_id, first.startsWith("idx:") ? `auto:${first.slice(4)}` : first);
+  }, [pending, isTriggerOrder, sendDecision]);
 
   // "Pass all": clear a stack of several items (usually triggers) without a
   // pass per item. should_auto_pass (server) never fires with a non-empty
@@ -618,7 +599,6 @@ export function useDecision({
     nothingCanBlock,
     shortBlocks,
     canAutoOrder,
-    autoOrdering,
     autoOrder,
     canPassAll,
     defenders,

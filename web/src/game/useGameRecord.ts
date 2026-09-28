@@ -214,7 +214,9 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     (e: GameEvent): string[] => {
       if (e.type !== "decision.taken") return [];
       const opts = optionNamesByRequest.get(String(e.data.request_id)) ?? [];
-      const o = opts.find((x) => x.id === e.data.choice);
+      // "Auto-order" answers with the first trigger as `auto:N` — the option was `idx:N`.
+      const id = String(e.data.choice).replace(/^auto:/, "idx:");
+      const o = opts.find((x) => x.id === id);
       return o?.ref?.name ? [o.ref.name] : [];
     },
     [optionNamesByRequest],
