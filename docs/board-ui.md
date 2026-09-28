@@ -861,6 +861,24 @@ point the button and the ordinary trigger buttons are back. Each answer is
 a normal `decision.taken` through `sendDecision`, so the log, replay and
 undo see nothing different from the player clicking each one themselves.
 
+**The run waits through the gap between prompts** (2026-09-28). `pending`
+is derived from the event list (the newest unanswered `decision.requested`
+for the seat), and one prompt's `decision.taken` and the next prompt's
+`decision.requested` are two WebSocket messages, so every answer is
+followed by a render with nothing pending. The first cut read that null as
+"a decision that isn't one" and ended the run there — one answer per
+click, and a player ordering fifteen Avenger of Zendikar triggers pressed
+"Auto-order" fifteen times (report `b1e2a45dc3`). A null `pending` is
+nothing to act on: the effect does nothing on it and keeps the mode, which
+ends only on a decision of another kind, on `game.finished`, or when the
+connection leaves `open` (`useDecision`'s `finished` and `connected`
+inputs, from `GameView`), since no next prompt is coming its way. The
+`request_id` it last answered keeps a re-render of the same prompt from
+answering twice. Known limit: still one round trip per trigger, and the
+engine's remembered order (`docs/engine.md` "Remembered answers") is by
+ability, each copy of a card its own — one answer that orders the whole
+run is `todo/auto-order-one-answer-orders-the-run.md`.
+
 ## Attacking at a pod: who each attacker attacks (2026-09-18)
 
 With two or more opponents the engine asks, after every attacker, which
@@ -972,6 +990,15 @@ with nothing on the stack (Arena's "pass until the opponent acts" is a
 different, larger feature — not this one). No protocol change: every pass
 is a normal `decision.taken`, so the log and replay read as though the
 player clicked through it themselves.
+
+The gap between prompts is the same as Auto-order's (above, 2026-09-28):
+`pending` is null for a render after every pass, and the run waits through
+it rather than ending — it ends on a decision that isn't a priority window
+with a stack it recognises, on an item it did not see when pressed, on the
+stack running out, on `game.finished`, or when the connection leaves
+`open`. `todo/pass-through-the-triggers-resolution-adds.md` moves the run
+to the server's `pass_until: stack_resolves` hold; until then it is this
+client effect.
 
 ## Hold Pass: "Pass until…" a chosen window (2026-09-18)
 

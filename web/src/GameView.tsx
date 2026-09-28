@@ -108,7 +108,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
     stackItems,
     deckId,
   });
-  const d = useDecision({ pending, board, display: labels.display, cards, byId, deckCards, stackItems, highlight, sendDecision });
+  const d = useDecision({ pending, board, display: labels.display, cards, byId, deckCards, stackItems, highlight, sendDecision, finished, connected: connection === "open" });
   const { kind, onBoard, answer, marks, playerTargets } = d;
 
   // A clock that ticks only while someone (me included) has been waiting a while.

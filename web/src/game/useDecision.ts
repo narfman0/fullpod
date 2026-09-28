@@ -105,6 +105,8 @@ export function useDecision({
   stackItems,
   highlight,
   sendDecision,
+  finished = false,
+  connected = true,
 }: {
   pending: DecisionRequest | null;
   board: BoardPlayer[] | null;
@@ -118,6 +120,10 @@ export function useDecision({
   /** Board ids glowing for a hovered log mention (useCardReader). */
   highlight: Set<string>;
   sendDecision: (requestId: string, choice: string) => unknown;
+  /** The game is over / the socket is open: the "Auto-order" and "Pass all"
+   *  runs end on either, since no next prompt is coming their way. */
+  finished?: boolean;
+  connected?: boolean;
 }): DecisionControls {
   // Multi-select state for combat; reset whenever a new decision arrives.
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -373,7 +379,12 @@ export function useDecision({
   // of these is answered one at a time; "Auto-order" answers the first with
   // the engine's own listed order (pilot.py's "idx:0" heuristic for CPU/LLM
   // seats) and keeps doing that for whatever trigger-order prompt follows,
-  // until a decision that isn't one arrives.
+  // until a decision that isn't one arrives. A null `pending` is not that:
+  // the `decision.taken` for one prompt and the `decision.requested` for the
+  // next are two stream messages, so there is always a render with nothing
+  // pending between them (report b1e2a45dc3 — the mode ended there, one
+  // answer per click). The run waits through it; only a decision of another
+  // kind, the game ending or the connection going away ends it.
   const isTriggerOrder = useCallback(
     (p: DecisionRequest | null) => !!p && p.kind === "target" && p.options.length > 0 && p.options.every((o) => o.ref?.kind === "ability"),
     [],
@@ -383,15 +394,19 @@ export function useDecision({
   const autoOrderedId = useRef<string | null>(null);
   useEffect(() => {
     if (!autoOrdering) return;
+    if (finished || !connected) {
+      setAutoOrdering(false);
+      return;
+    }
+    if (!pending) return;
     if (!isTriggerOrder(pending)) {
       setAutoOrdering(false);
       return;
     }
-    const p = pending as DecisionRequest;
-    if (autoOrderedId.current === p.request_id) return;
-    autoOrderedId.current = p.request_id;
-    sendDecision(p.request_id, p.options[0].id);
-  }, [autoOrdering, pending, isTriggerOrder, sendDecision]);
+    if (autoOrderedId.current === pending.request_id) return;
+    autoOrderedId.current = pending.request_id;
+    sendDecision(pending.request_id, pending.options[0].id);
+  }, [autoOrdering, pending, finished, connected, isTriggerOrder, sendDecision]);
   const autoOrder = useCallback(() => {
     if (isTriggerOrder(pending)) setAutoOrdering(true);
   }, [pending, isTriggerOrder]);
@@ -400,7 +415,11 @@ export function useDecision({
   // pass per item. should_auto_pass (server) never fires with a non-empty
   // stack by design — this is the player saying so explicitly, so it must
   // stop the moment anything not already on the stack when pressed shows up
-  // (someone responded), not just when the stack runs out.
+  // (someone responded), not just when the stack runs out. Between one pass
+  // and the next window `pending` is null for a render (see Auto-order
+  // above): the run waits through that rather than ending on it.
+  // todo/pass-through-the-triggers-resolution-adds.md moves this run to the
+  // server's `pass_until: stack_resolves` hold; until then it is this effect.
   const stackKey = (item: string | StackItem): string => (typeof item === "string" ? item : item.id ?? `${item.source_card ?? item.name}:${item.ability_text ?? ""}`);
   const isPriorityWithStack = useCallback((p: DecisionRequest | null) => !!p && p.kind === "priority" && !!p.stack && p.stack.length > 0, []);
   const canPassAll = isPriorityWithStack(pending) && (pending?.stack?.length ?? 0) > 1;
@@ -410,21 +429,23 @@ export function useDecision({
   useEffect(() => {
     if (!passingAll) return;
     const known = passAllKnown.current;
-    if (!known || !isPriorityWithStack(pending)) {
+    const stop = () => {
       setPassingAll(false);
       passAllKnown.current = null;
+    };
+    if (!known || finished || !connected) {
+      stop();
       return;
     }
-    const p = pending as DecisionRequest;
-    if ((p.stack ?? []).some((item) => !known.has(stackKey(item)))) {
-      setPassingAll(false);
-      passAllKnown.current = null;
+    if (!pending) return;
+    if (!isPriorityWithStack(pending) || (pending.stack ?? []).some((item) => !known.has(stackKey(item)))) {
+      stop();
       return;
     }
-    if (passAllAnsweredId.current === p.request_id) return;
-    passAllAnsweredId.current = p.request_id;
+    if (passAllAnsweredId.current === pending.request_id) return;
+    passAllAnsweredId.current = pending.request_id;
     answer("no");
-  }, [passingAll, pending, isPriorityWithStack, answer]);
+  }, [passingAll, pending, finished, connected, isPriorityWithStack, answer]);
   const passAll = useCallback(() => {
     if (!isPriorityWithStack(pending)) return;
     passAllKnown.current = new Set((pending!.stack ?? []).map(stackKey));
