@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CardMarks, NO_MARKS } from "../Board";
 import { keywordsIn } from "../keywords";
 import type { BoardCard, BoardPlayer, Card, DecisionKind, DecisionOption, DecisionRequest, StackItem } from "../types";
+import { type CantBlock, type CantBlockGroup, groupCantBlock } from "./blockReasons";
 import { parseCost, parseMade, parseProduced, type Tally, tally } from "./manaPay";
 import { type DeckLine, type RestCard, restOfDeck } from "./restOfDeck";
 
@@ -46,7 +47,12 @@ export interface DecisionControls {
    *  with why; whether none can block anything; and each attacker that needs
    *  more blockers than it has (menace), which holds the declaration. */
   legalBlocks: Map<string, Set<string>>;
-  cantBlock: { card: BoardCard; reason: string }[];
+  cantBlock: CantBlock[];
+  /** `cantBlock` by reason: what the bar says, one line per reason. */
+  cantBlockGroups: CantBlockGroup[];
+  /** Why the board dims this card right now (a blocker with no legal
+   *  attacker), for the card sheet and the hover peek; undefined otherwise. */
+  whyDimmed: (card: BoardCard) => string | undefined;
   nothingCanBlock: boolean;
   shortBlocks: { id: string; name: string; min: number }[];
   /** True when the pending decision is "which of your triggers goes on the
@@ -258,6 +264,10 @@ export function useDecision({
         })),
     [legalBlocks, byId, refMap],
   );
+  // The bar says each reason once, for however many creatures share it
+  // (`blockReasons.ts`); the per-creature answer is on the card itself.
+  const cantBlockGroups = useMemo(() => groupCantBlock(cantBlock), [cantBlock]);
+  const whyDimmed = useCallback((card: BoardCard) => (card.id ? cantBlock.find((n) => n.card.id === card.id)?.reason : undefined), [cantBlock]);
   const nothingCanBlock = legalBlocks.size > 0 && cantBlock.length === legalBlocks.size;
   // Menace ("can't be blocked except by two or more"): an attacker with some
   // blockers but too few would be discarded by the engine at confirm.
@@ -637,6 +647,8 @@ export function useDecision({
     notTargetable,
     legalBlocks,
     cantBlock,
+    cantBlockGroups,
+    whyDimmed,
     nothingCanBlock,
     shortBlocks,
     canAutoOrder,

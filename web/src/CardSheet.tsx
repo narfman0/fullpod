@@ -30,6 +30,10 @@ interface DetailProps {
   /** Only for a token/copy (`card.token`): its resolved art, read-only here —
    *  the picker (`onSetTokenArt`) is `CardSheet`-only, not the hover peek. */
   tokenArt?: TokenArtInfo;
+  /** Why the board dims this card right now (`useDecision.whyDimmed`: a
+   *  blocker with no legal attacker), so the per-creature answer the bar
+   *  no longer lists is one tap away. */
+  dimmed?: string;
 }
 
 function tokenImage(tokenArt?: TokenArtInfo): string | undefined {
@@ -38,7 +42,7 @@ function tokenImage(tokenArt?: TokenArtInfo): string | undefined {
 
 /** Full card image + oracle text + live board state: the body of the reader
  *  sheet and of the desktop hover peek. */
-export function CardDetail({ card, info, image, lookups, board, tokenArt }: DetailProps) {
+export function CardDetail({ card, info, image, lookups, board, tokenArt, dimmed }: DetailProps) {
   // Battlefield permanents carry the engine's current rules text (which
   // reflects modifications); hand cards fall back to printed oracle text.
   const live = card.rules?.length ? true : false;
@@ -122,6 +126,7 @@ export function CardDetail({ card, info, image, lookups, board, tokenArt }: Deta
             {card.not_playable.ability && <span className="unlit-ability"> ({card.not_playable.ability})</span>}
           </p>
         )}
+        {dimmed && <p className="sheet-unlit">{dimmed.charAt(0).toUpperCase() + dimmed.slice(1)}</p>}
         {card.hints && card.hints.length > 0 && (
           <div className="sheet-hints">
             {card.hints.map((h, i) => (
@@ -195,6 +200,7 @@ export function CardSheet({
   lookups,
   board,
   tokenArt,
+  dimmed,
   canSetDeckArt,
   onSetTokenArt,
   onClose,
@@ -208,7 +214,7 @@ export function CardSheet({
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={card.name}>
         <div className="sheet-grip" />
-        <CardDetail card={card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} />
+        <CardDetail card={card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} dimmed={dimmed} />
         {card.token && tokenArt && onSetTokenArt && <TokenArtPicker tokenArt={tokenArt} canSetDeckArt={canSetDeckArt} onSetTokenArt={onSetTokenArt} />}
         <button className="sheet-close" onClick={onClose}>Close</button>
       </div>
