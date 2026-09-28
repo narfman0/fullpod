@@ -2,6 +2,13 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-28 — 64b78132
+
+Fixed a rare issue where the table could get stuck waiting after cancelling an ability or undoing a turn.
+
+**Fixes**
+- The table no longer hangs if you cancel an ability activation or undo a turn while the server is busy
+
 ## 2026-09-28 — 9732842f
 
 Stack resolution is much faster and smoother, with better support for huge trigger chains and clearer information on your board.
