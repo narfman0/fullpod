@@ -265,6 +265,14 @@
 .cmdr { color: var(--accent-ink); min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .counts .stats { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .l-short { display: none; }
+/* The revealed library top (Courser of Kruphix) beside the counts: a chip
+   the height of the line, art as a thumb when there is one, the name always
+   (text-only mode). A tap reads the card; the head around it focuses. */
+.top-card { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; font: inherit; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 0 5px 0 2px; cursor: pointer; }
+.top-card:hover { border-color: var(--accent); }
+.top-card-thumb { width: 14px; height: 20px; border-radius: 2px; object-fit: cover; object-position: top; flex: none; }
+.top-card-k { color: var(--muted); flex: none; }
+.top-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Commander damage taken, per source, next to life: red like life, filled at 21. */
 .pctr-cdmg { color: #f0a0a0; border-color: #f0a0a0; }
 .pctr-cdmg .cdmg-src { font-weight: 400; opacity: 0.85; }
@@ -445,6 +453,8 @@
   .pctr-cdmg .cdmg-src { display: none; }
   .turn-badge { font-size: 0.7rem; padding: 0 5px; }
   .counts .stats { word-spacing: -0.12em; }  /* "7 hand · 87 lib · 2 gy" fits ~100 px */
+  .top-card { padding: 0 4px 0 2px; gap: 3px; }
+  .top-card-thumb { width: 12px; height: 17px; }
   .seat-body { flex-direction: column; gap: 4px; }
   .seat-body > :first-child { flex: none; width: 100%; }
   .seat-mini { margin-top: 4px; }

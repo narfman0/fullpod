@@ -322,6 +322,21 @@ def test_plays_from_closed_zones_say_where_and_how():
     assert opts[1].label == "Bonecrusher Giant (cast · {2}{R} · from exile)"
 
 
+def test_play_from_a_public_library_top_says_so_and_names_the_card():
+    # Oracle of Mul Daya: the land on top of the library is a play from there.
+    # The card is not on the board, so the ref carries its name for the sheet
+    # (docs/board-ui.md "Revealed and looked-at cards, and a public library top").
+    result = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "choices": [{"index": 0, "id": "p12", "name": "Forest", "action": "land", "from": "library"}],
+    }
+    opts = options_for(result)
+    assert decision_kind(result) == "priority"
+    assert opts[0].label == "Forest (land · from library)"
+    assert opts[0].ref == {"card": "p12", "kind": "land", "name": "Forest"}
+
+
 def test_pod_attackers_carry_defenders_and_name_them_in_answers():
     # A pod: the engine lists who can be attacked; an attacker restricted to
     # some of them (goaded) carries its subset; the label names the defender.
