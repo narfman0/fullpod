@@ -55,7 +55,8 @@ async def test_loop_passes_empty_windows_emits_boards_and_ends(tmp_path):
     result = await human_loop(game, h)
     assert result["game_over"]
     assert [c for c, _ in client.calls] == ["next_decision", "choose_action", "next_decision"]
-    assert client.calls[1][1] == {"game_id": tmp_path.name, "seat": "You-1", "choice": "no"}
+    # A window the driver skips is `held`: nobody was asked, the CPUs' window goes on.
+    assert client.calls[1][1] == {"game_id": tmp_path.name, "seat": "You-1", "choice": "no", "held": True}
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     boards = [e for e in events if e["type"] == "board.state"]
     assert len(boards) == 1 and boards[0]["data"]["game_seq"] == 3
@@ -327,6 +328,9 @@ async def test_pass_until_my_turn_passes_their_stops_as_logged_passes_then_asks_
     assert result["game_over"]
     assert [c for c, _ in client.calls] == ["next_decision", "choose_action"] * 5 + ["next_decision"]
     assert all(args.get("choice") == "no" for c, args in client.calls if c == "choose_action")
+    # The menu pick is the person's own pass; the hold's passes are `held`
+    # (nobody asked), and the window it stops at is answered by the person.
+    assert [args.get("held") for c, args in client.calls if c == "choose_action"] == [None, True, True, True, None]
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     requested = [e for e in events if e["type"] == "decision.requested"]
     assert [e["data"]["context"] for e in requested] == [their_main["context"], my_main["context"]]

@@ -15,6 +15,7 @@ import json
 from typing import TYPE_CHECKING
 
 from fullpod_server.bridge_protocol import (
+    HELD_PASS,
     PASS_UNTIL_REASON,
     action_args_for,
     check_engine_alive,
@@ -233,12 +234,14 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             game.pass_until_by_seat.pop(h.seat, None)
             hold = None
         if is_empty_priority_window(result) or should_auto_pass(result, h.user, game.stops_for(h.seat)):
-            await game.answer(h, {"choice": "no"})
+            await game.answer(h, HELD_PASS)
             result = await game.next_decision(h)
             continue
         # A "Pass until…" hold: pass the windows the fixed stops would have
         # asked at, each an explicit logged pass (this is what the player
         # asked for, unlike the silent skip above), until the chosen window.
+        # Both are `held` to the engine: nobody was asked, so the CPUs' window
+        # ceiling keeps counting across them (report a374dd040c).
         # A question that isn't plain priority is asked and the hold survives
         # it (2026-09-19); only the player's own "Stop holding", the chosen
         # window and an attack on the seat (`PassUntil.reached`) end it.
@@ -247,7 +250,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 await game.stream.append(
                     "decision.taken", {"choice": "no", "label": f"Pass — {hold.label}"}, seat=h.seat
                 )
-                await game.answer(h, {"choice": "no"})
+                await game.answer(h, HELD_PASS)
                 result = await game.next_decision(h)
                 continue
             if hold.kind == "stack_resolves":

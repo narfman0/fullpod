@@ -23,7 +23,7 @@ connection are handled concurrently, so one seat's blocking
 | `snapshot {game_id, now?}` | the saved board's status — `seq`, `bytes`, `ms`, or the `error` that stopped it (also on every `next_decision` reply as `snapshot_error`); `now: true` writes one first if a question is open |
 | `next_decision {game_id, seat, timeout_ms, busy_ms?, busy_known?}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart). With `busy_ms` it also comes back early, `action_pending: false` with `busy`, when a CPU think or a snapshot write has run that long and its `key` isn't `busy_known`, and with `busy: null` when the known one ends. Every reply with a seat (this and `state`) carries the `perf` records since the last one ("Perf records" below). How a game stops is on every seat reply ("The end of a game" below) |
 | `busy {game_id}` | what the table is waiting on right now when it isn't a person: `{seat, kind: cpu_think\|snapshot, since_ms, cap_s?, key}` or null |
-| `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text`; `remember` beside the choice answers and stops the question being asked again ("Remembered answers" below) |
+| `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text`; `remember` beside the choice answers and stops the question being asked again ("Remembered answers" below); `held: true` says nobody was asked — the server answered on the person's behalf — so the CPUs' window keeps counting ("The CPU's think" below) |
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
 | `rollback {game_id, seat, turns}` | undo (`game.rollbackTurns`) |
 | `take_back {game_id, seat}` | XMage's UNDO for the seat: untap the mana it tapped at this priority window (`game.undo`; the window is rendered again over the restored state); a priority window carries `can_take_back` while the engine's bookmark stands (`pin/2026-09-18t`, `game-runtime.md` "Undo") |
@@ -393,12 +393,46 @@ every think and waits on in whole seconds. SeatCpu adds:
   Its copy constructor carries the cap and node limit, which
   ComputerPlayer6's drops (a copy had a 0 s cap). `setMaxDepth` exists for
   a later speed setting (`todo/cpu-speed-setting.md`).
-- **The window ceiling**: a window is the stretch between two questions to
-  a seat (reset when a seat is asked, or the turn changes). Once the CPUs
-  have spent `cpu_window_secs` thinking in it, each think is capped at what
-  is left, at least 1 s, so a 4-player window of three CPUs at a 3 s cap
-  and an 8 s ceiling is at most 3 + 3 + 2 s of thinking.
+- **The window ceiling**: a window is the stretch between two answers a
+  person gave (it ends when a seat's question is *answered*, or the turn
+  changes). Once the CPUs have spent `cpu_window_secs` thinking in it, each
+  think is capped at what is left, at least 1 s, so a 4-player window of
+  three CPUs at a 3 s cap and an 8 s ceiling is at most 3 + 3 + 2 s of
+  thinking. A **held** answer — `choose_action {…, held: true}`, the
+  server passing on the person's behalf with nobody asked: a "Pass until…"
+  hold's pass, a routine window it skips (`seat_loop.py`,
+  `bridge_protocol.HELD_PASS`) — does not end the window, so the person's
+  wait through a run of them is what the ceiling bounds. Until
+  `pin/2026-09-28a` the window reset when a seat was *asked*, and a held
+  pass is an ask and an answer, so a hold through 29 Scute Swarm landfall
+  triggers gave two CPUs a fresh 3 s each per trigger: three minutes
+  (report `a374dd040c`).
+- **The memo** (`pin/2026-09-28a`, the reporter's "query AI for duplicate
+  triggers only once"): a run of identical triggers is the same question
+  each time, and ComputerPlayer7 simulates each from scratch until the
+  clock stops it. So when the CPU passes at a priority whose stack top is
+  an *opponent's* triggered ability, it remembers the question — turn,
+  step, active player, the trigger's controller, rule text and targets,
+  and its own position: hand size, permanents, untapped ones, life,
+  playable count — and the next priority with the same key is passed
+  without a simulation, recorded as a `cpu_think` with `ms: 0, memo:
+  true`. Anything of its own changing, a spell or a different trigger on
+  top, or its own trigger, misses the memo and thinks as before; a think
+  that acted clears it. Keyed conservatively on purpose: an identical
+  drain trigger changes its life and thinks again. (ComputerPlayer6
+  already skips a simulation when the state is the one its last tree
+  foresaw — its "chain" — which is why a run's second trigger often has no
+  `cpu_think` record at all; a pass from the chain memos too.)
 - **Timing** every think and window into the perf records below.
+
+Measured in the harness (`CpuPerfTest`, eight Scute Swarms, the CPU with
+seven instants in hand so a think has a tree to search, a 2 s cap, a 3 s
+ceiling): the held-window fix alone leaves a run of eight triggers at four
+simulations of 550, 270, 280 and 240 ms (every other trigger from the
+chain), the fourth already at the ceiling's 1 s floor — on the reporter's
+board, where every think ran to its cap, that is still a full 1 s think
+per trigger per CPU, two minutes for the second land's sixty triggers. With
+the memo the run is one simulation and seven 0 ms passes.
 
 What it can't change: the simulation pool (5 threads) and the node counter
 are static in the JVM, shared by every game, and the engine's `task.get`
@@ -406,6 +440,13 @@ starts its clock when the think is *submitted*, so a think queued behind
 other games' spends its cap in the queue. The node limit (5,000) is never
 reached on a big board: each node is a full game copy and the clock runs
 out first.
+
+Known limits: an LLM pilot's routine passes (`pilot.py` `routine`) are not
+`held` — a pilot's seat ends the window at every answer, as a person's
+does — and a person's pass at a question they saw is never held, so a run
+of triggers passed by hand still gives each trigger a fresh window (the
+memo still spares the CPUs their thinks there); the memo only covers a trigger on top of the stack, so a spell cast over the
+run thinks, and the trigger under it thinks once more after it resolves.
 
 The product sends skill 1 (depth 4), a 3 s cap and an 8 s ceiling
 (`xmage_game.py` `CPU_SKILL`, `CPU_THINK_SECS`, `CPU_WINDOW_SECS`; recorded
@@ -446,7 +487,10 @@ way it drains `recent_chat`:
 ```json
 {"kind": "cpu_think", "seat": "CPU2-…", "turn": 27, "step": "PRECOMBAT_MAIN", "ms": 3004, "cap_s": 3,
  "timed_out": true, "nodes": 212, "depth": 4, "permanents": 54, "stack": 1, "at": 1789942700123}
+{"kind": "cpu_think", "seat": "CPU2-…", "turn": 27, "step": "PRECOMBAT_MAIN", "ms": 0, "cap_s": 3,
+ "timed_out": false, "memo": true, "depth": 4, "permanents": 55, "stack": 28, "at": 1789942700140}
 {"kind": "cpu_window", "seat": "CPU2-…", "ms": 3150, "thinks": 1}
+{"kind": "table_window", "seat": "You-…", "ms": 9012, "thinks": 6, "held": 3}
 {"kind": "snapshot", "seq": 735, "bytes": 4839120, "ms": 2140, "park_wait_ms": 12}
 {"kind": "snapshot", "seq": 741, "ms": 380, "park_wait_ms": 3, "aborted": true}
 {"kind": "answer_blocked", "seat": "You-…", "ms": 1600, "by": "snapshot"}
@@ -454,9 +498,12 @@ way it drains `recent_chat`:
 
 `timed_out` is a think that ran to its cap (the engine swallows its own
 timeout); `nodes` is the static counter, exact when one think runs at a
-time and an upper bound otherwise. A `cpu_window` is recorded only when it
-had a think. `answer_blocked` is an answer that waited over 100 ms for the
-game lock. `seat` is the engine username; the driver turns it into the
+time and an upper bound otherwise; `memo: true` is a pass from the memo
+(no simulation, no `nodes`). A `cpu_window` is recorded only when it had a
+think. A `table_window` is all the CPUs' thinking between two answers a
+person gave, `held` how many held answers it ran through (absent when
+none). `answer_blocked` is an answer that waited over 100 ms for the game
+lock. `seat` is the engine username; the driver turns it into the
 seat id before the record reaches the stream (`engine.perf`, "The server
 side" below).
 

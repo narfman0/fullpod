@@ -135,9 +135,10 @@ per-file cache makes this cheap) and the pilots' logs
 The XMage CPUs have a clock next to the pilots' now. `health.perf_stats`
 reads a game's `engine.perf` events (`engine.md` "Perf records"; cached
 per file like the pilot logs) and `perf_rollup` sums them: CPU thinks
-(count, p50/p90/max ms, how many ran to their cap), CPU windows (one CPU's
+(count, p50/p90/max ms, how many ran to their cap; `memos`, the passes
+from the CPU's memo, counted apart and not timed), CPU windows (one CPU's
 priority window with a think in it), table windows (all the CPUs'
-thinking between two questions to a seat — what the window ceiling
+thinking between two answers a person gave — what the window ceiling
 bounds; p90 and max), snapshot writes (count, aborted, p50/max ms, max
 MB) and the total time answers waited on the game lock, per seat too.
 `by_model` gets an **`xmage-cpu`** row: calls are thinks (latency = think
