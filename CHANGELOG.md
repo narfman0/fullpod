@@ -2,6 +2,21 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-28 — 9732842f
+
+Stack resolution is much faster and smoother, with better support for huge trigger chains and clearer information on your board.
+
+**Fixes**
+- "Pass all" and "Pass until the stack resolves" now pass through the triggers that resolving the stack adds, and stop only when someone responds
+- A run of identical triggers resolves instantly instead of making the AI think separately for each one—29 Scute Swarms now resolve in seconds instead of minutes
+- Auto-order now handles your entire trigger run at once instead of prompting for each trigger individually
+- Library cards (Oracle of Mul Daya, Courser of Kruphix) now display the revealed top card on your seat and let you tap to read it
+- At declare blockers, the bar now shows a concise summary (like "61 creatures can't block Vilis (flying)") and stays capped so your battlefield stays visible
+
+**Changes**
+- Mirror (your deck against itself) is now a choice on the new-game wizard's Opponents step, beside "Your decks…", rather than a button on the deck card
+- "Auto-order" and "Pass all" no longer reset between prompts, so they stay active until the step ends
+
 ## 2026-09-26 — 318432bb
 
 Creatures now clearly display their printed power and toughness when it differs from their current stats, making it easier to understand why abilities trigger or don't trigger.
