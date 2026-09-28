@@ -181,8 +181,8 @@ export function useDecision({
       if (p.is_you) for (const c of [...(p.graveyard ?? []), ...(p.exile ?? [])]) if (c.id) ids.add(c.id);
       // The command zone's slots are controls too: a commander to cast, an
       // emblem with an ability (docs/board-ui.md "The command zone", "Emblems
-      // and dungeons"). A public library top has no slot yet, so its play
-      // stays a button.
+      // and dungeons"). A public library top is a chip on the seat head that
+      // reads the card and answers nothing, so its play stays a button.
       for (const c of p.commanders ?? []) if (typeof c !== "string" && c.id && (!c.zone || c.zone === "command")) ids.add(c.id);
       for (const o of p.command_zone ?? []) if (o.id) ids.add(o.id);
     }

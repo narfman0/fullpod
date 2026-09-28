@@ -579,7 +579,20 @@ Three things `GameView`/`PlayerView` carry that the seat dropped
   `land` / `cast` choice `from: "library"` — before, it fell into the
   "not in any view" branch and read "Forest (activate)". The option's
   label says "from library" (the commander's says "from command" the
-  same way); the chip on the tile is open.
+  same way). On the table it is a chip on the seat head beside the
+  library count (`TopCardChip`, Board.tsx; since 2026-09-28, report
+  `854183d850` — the field reached the browser for ten days and nothing
+  drew it): "top · Conduit of Worlds" with the art as a thumb when there
+  is one and the name always, so text-only mode reads the same. It is on
+  every seat that carries one — a Courser reveals to the table, so an
+  opponent's tile shows theirs — and changes with every draw, riding
+  `board.state` like the rest of the head. A tap reads the card (the
+  same sheet a log mention opens); the chip is not a control, so the
+  play from the top stays a button in the decision panel, and holding
+  that button opens the live card by id (`useCardReader.playerCards`
+  counts the top card). Making the chip the control, the way a hand
+  card is tap-to-play and hold-to-read, is a later step, only if the
+  button turns out not to be enough.
 - **`revealed`** — the engine's named piles public to everyone (a
   tutor's find, a revealed hand, Fact or Fiction's five, a ninjutsu
   reveal), and **`looked_at`** — what this seat looked at without a

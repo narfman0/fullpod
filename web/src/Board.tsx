@@ -638,12 +638,20 @@ function commanderNames(p: BoardPlayer): string[] {
 
 /**
  * Every card the table shows a face for on a seat: hand, battlefield, the
- * command zone, and the top of each closed pile. The views fetch card data
- * (Scryfall art) for exactly these names; a name not fetched renders as the
- * bordered text fallback, which is what a missing image looks like.
+ * command zone, the top of each closed pile, and the top of the library while
+ * it is public (Courser of Kruphix). The views fetch card data (Scryfall art)
+ * for exactly these names; a name not fetched renders as the bordered text
+ * fallback, which is what a missing image looks like.
  */
 export function faces(p: BoardPlayer): BoardCard[] {
-  return [...commanderCards(p), ...(p.hand ?? []), ...(p.battlefield ?? []), ...(p.graveyard ?? []).slice(0, 1), ...(p.exile ?? []).slice(0, 1)];
+  return [
+    ...commanderCards(p),
+    ...(p.hand ?? []),
+    ...(p.battlefield ?? []),
+    ...(p.graveyard ?? []).slice(0, 1),
+    ...(p.exile ?? []).slice(0, 1),
+    ...(p.top_card ? [p.top_card] : []),
+  ];
 }
 
 /** The commanders the engine sent as cards (older records carry names only, and get no slot). */
@@ -772,6 +780,39 @@ function EmblemSlot({ object, marks, handlers }: { object: CommandObject; marks:
   );
 }
 
+/** The top of a library while it is public — Courser of Kruphix, Oracle of
+ *  Mul Daya, Bolas's Citadel reveal it to the table, so every seat's entry
+ *  can carry one (docs/board-ui.md "Revealed and looked-at cards, and a
+ *  public library top"). A chip beside the library count: the art as a
+ *  thumb when there is one, the name always, so text-only mode reads the
+ *  same. A tap reads the card; it is not a control — a play from the top
+ *  ("Forest (land · from library)") stays a button in the decision panel.
+ *  The head around it is a press target (focus, target, peek), so the
+ *  chip keeps its pointer events to itself. */
+function TopCardChip({ card, owner, images, onInspect }: { card: BoardCard; owner: string; images?: ImageLookup; onInspect?: (card: BoardCard) => void }) {
+  const src = images?.(card, card.owner ?? owner);
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  return (
+    <button
+      type="button"
+      className="top-card"
+      title={`Top of ${owner}'s library, revealed: ${card.name} — tap to read`}
+      aria-label={`Top of ${owner}'s library, revealed: ${card.name}`}
+      onPointerDown={stop}
+      onPointerUp={stop}
+      onContextMenu={stop}
+      onClick={(e) => {
+        e.stopPropagation();
+        onInspect?.(card);
+      }}
+    >
+      {src && <img className="top-card-thumb" src={src} alt="" loading="lazy" />}
+      <span className="top-card-k">top</span>
+      <span className="top-card-name">{card.name}</span>
+    </button>
+  );
+}
+
 function SeatHeader({
   p,
   targetable,
@@ -781,6 +822,8 @@ function SeatHeader({
   focused,
   tick,
   taken,
+  images,
+  onInspect,
 }: {
   p: BoardPlayer;
   /** Life change to flash (motion). */
@@ -797,6 +840,9 @@ function SeatHeader({
    *  on it. */
   onPeek?: (via: "hover" | "hold") => void;
   focused?: boolean;
+  /** For the revealed library top's chip (`TopCardChip`): its art, and the sheet a tap opens. */
+  images?: ImageLookup;
+  onInspect?: (card: BoardCard) => void;
 }) {
   const cmd = commanderNames(p);
   // Player counters (experience, poison, energy) sit next to life on every
@@ -895,6 +941,7 @@ function SeatHeader({
         <span className="stats">
           {p.hand_size ?? p.hand?.length ?? 0} hand · {p.library_size ?? 0} <span className="l-long">library</span><span className="l-short">lib</span> · {p.graveyard?.length ?? 0} gy
         </span>
+        {p.top_card && <TopCardChip card={p.top_card} owner={p.name} images={images} onInspect={onInspect} />}
       </div>
       {onFocus && !focused && !targetable && <span className="seat-zoom" aria-hidden>⤢</span>}
     </div>
@@ -1035,7 +1082,7 @@ function SeatTile({
   const limit = useMiniLimit(mini, ordered, marks, tap);
   return (
     <div className={`seat ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""} ${mat?.className ?? ""}`} style={mat?.style}>
-      <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} onPeek={onPeek} tick={tick} taken={taken} />
+      <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} onFocus={onFocus} onPeek={onPeek} tick={tick} taken={taken} images={images} onInspect={handlers.onHold} />
       <div className="seat-body">
         <div ref={mini} className="seat-mini" data-zone={`battlefield:${p.name}`} onClick={(e) => e.currentTarget === e.target && onFocus()}>
           <CardRow cards={ordered} owner={p.name} images={images} size="mini" marks={marks} handlers={handlers} lookups={lookups} limit={limit} moreAnchor={`battlefield:${p.name}`} />
@@ -1074,7 +1121,7 @@ function FocusBoard({
     <div className={`focus-board ${p.is_active ? "active" : ""} ${targetable ? "targetable" : ""} ${mat?.className ?? ""}`} style={mat?.style}>
       <div className="focus-top">
         <button className="link" onClick={onBack}>← Table</button>
-        <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused taken={taken} />
+        <SeatHeader p={p} targetable={targetable} onTargetPlayer={onTargetPlayer} focused taken={taken} images={images} onInspect={handlers.onHold} />
       </div>
       {(commanderCards(p).length > 0 || (p.command_zone?.length ?? 0) > 0) && (
         <>
@@ -1290,6 +1337,8 @@ export function Table({
             onPeek={(via) => setFocus({ player: you.name, peek: via })}
             tick={lifeTicks?.get(you.name)}
             taken={taken.get(you.name)}
+            images={images}
+            onInspect={handlers.onHold}
           />
           <div className="seat-body">
             <Battlefield cards={you.battlefield ?? []} owner={you.name} mirrored={false} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />

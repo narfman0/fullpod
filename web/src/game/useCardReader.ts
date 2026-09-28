@@ -12,9 +12,12 @@ import type { MentionContext } from "../LogText";
 import type { BoardCard, BoardPlayer, Card, StackItem, TokenArt, TokenArtChoice } from "../types";
 import type { DeckLine } from "./restOfDeck";
 
-/** Every card a player's zones show (the ones a reader can be opened on). */
+/** Every card a player's zones show (the ones a reader can be opened on),
+ *  the revealed library top included: a play from it ("Forest (land · from
+ *  library)") is an option whose card is not on the board, and this is what
+ *  lets it open the live card by id rather than the printed one by name. */
 function playerCards(p: BoardPlayer): BoardCard[] {
-  return [...commanderCards(p), ...(p.hand ?? []), ...(p.battlefield ?? []), ...(p.graveyard ?? []), ...(p.exile ?? [])];
+  return [...commanderCards(p), ...(p.hand ?? []), ...(p.battlefield ?? []), ...(p.graveyard ?? []), ...(p.exile ?? []), ...(p.top_card ? [p.top_card] : [])];
 }
 
 /** A fetch-cache key for a token's signature inputs — not the server's own
