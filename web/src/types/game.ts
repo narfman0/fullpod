@@ -124,6 +124,11 @@ export interface DecisionRequest {
 export interface StackItem {
   id?: string;
   name: string;
+  /** What put it there: a spell cast, an ability activated, or a trigger the
+   *  game added on its own (engine pin/2026-09-28b; absent on older records).
+   *  "Pass until the stack resolves" passes on through new triggers and stops
+   *  at a new spell or activation (docs/board-ui.md "Hold Pass"). */
+  kind?: "spell" | "activated" | "triggered";
   /** For a triggered/activated ability: the card the ability belongs to. */
   source_card?: string;
   ability_text?: string;

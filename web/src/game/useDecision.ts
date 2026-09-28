@@ -66,13 +66,9 @@ export interface DecisionControls {
    *  engine's own first-listed option, same as the CPU/LLM pilots do. */
   autoOrder: () => void;
   /** True on a priority window with more than one thing on the stack — worth
-   *  offering "Pass all" instead of one pass per item. */
+   *  offering "Pass all" (the server's "Pass until the stack resolves" hold,
+   *  docs/board-ui.md "Pass all") instead of one pass per item. */
   canPassAll: boolean;
-  /** True while "Pass all" is still passing through the stack it saw when pressed. */
-  passingAll: boolean;
-  /** Pass this priority window and every one after it, as long as the stack
-   *  keeps shrinking and nothing new joins it. */
-  passAll: () => void;
   /** attackers at a pod (docs/board-ui.md "Attacking at a pod"): the defenders
    *  the engine offers, more than one of which means each attacker names its
    *  target; who each selected-then-assigned creature attacks; and the seat
@@ -423,44 +419,14 @@ export function useDecision({
 
   // "Pass all": clear a stack of several items (usually triggers) without a
   // pass per item. should_auto_pass (server) never fires with a non-empty
-  // stack by design — this is the player saying so explicitly, so it must
-  // stop the moment anything not already on the stack when pressed shows up
-  // (someone responded), not just when the stack runs out. Between one pass
-  // and the next window `pending` is null for a render (see Auto-order
-  // above): the run waits through that rather than ending on it.
-  // todo/pass-through-the-triggers-resolution-adds.md moves this run to the
-  // server's `pass_until: stack_resolves` hold; until then it is this effect.
-  const stackKey = (item: string | StackItem): string => (typeof item === "string" ? item : item.id ?? `${item.source_card ?? item.name}:${item.ability_text ?? ""}`);
-  const isPriorityWithStack = useCallback((p: DecisionRequest | null) => !!p && p.kind === "priority" && !!p.stack && p.stack.length > 0, []);
-  const canPassAll = isPriorityWithStack(pending) && (pending?.stack?.length ?? 0) > 1;
-  const [passingAll, setPassingAll] = useState(false);
-  const passAllKnown = useRef<Set<string> | null>(null);
-  const passAllAnsweredId = useRef<string | null>(null);
-  useEffect(() => {
-    if (!passingAll) return;
-    const known = passAllKnown.current;
-    const stop = () => {
-      setPassingAll(false);
-      passAllKnown.current = null;
-    };
-    if (!known || finished || !connected) {
-      stop();
-      return;
-    }
-    if (!pending) return;
-    if (!isPriorityWithStack(pending) || (pending.stack ?? []).some((item) => !known.has(stackKey(item)))) {
-      stop();
-      return;
-    }
-    if (passAllAnsweredId.current === pending.request_id) return;
-    passAllAnsweredId.current = pending.request_id;
-    answer("no");
-  }, [passingAll, pending, finished, connected, isPriorityWithStack, answer]);
-  const passAll = useCallback(() => {
-    if (!isPriorityWithStack(pending)) return;
-    passAllKnown.current = new Set((pending!.stack ?? []).map(stackKey));
-    setPassingAll(true);
-  }, [pending, isPriorityWithStack]);
+  // stack by design — this is the player saying so explicitly. It is the
+  // server's "Pass until the stack resolves" hold (`pass_until:
+  // stack_resolves`, sent by the panel): one rule for both, every pass on
+  // the stream as a held pass, and the run survives a reload. The first cut
+  // was a client effect answering "no" while the stack stayed a subset of
+  // what it saw when pressed — which ended at every trigger the resolution
+  // itself added (report 4e5cd87f03).
+  const canPassAll = !!pending && pending.kind === "priority" && (pending.stack?.length ?? 0) > 1;
 
   const manaCost = useMemo(() => parseCost(pending?.cost), [pending?.cost]);
   const manaTally = useMemo(
@@ -655,8 +621,6 @@ export function useDecision({
     autoOrdering,
     autoOrder,
     canPassAll,
-    passingAll,
-    passAll,
     defenders,
     assigned,
     assignDefender,

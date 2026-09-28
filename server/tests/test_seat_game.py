@@ -488,14 +488,63 @@ async def test_stop_holding_during_a_question_ends_the_hold(tmp_path):
     assert taken.count("Pass — holding for your turn") == 1  # only the menu's own pass
 
 
-async def test_pass_until_stack_resolves_still_ends_at_a_response(tmp_path):
-    """The one hold a question ends: it was armed against a stack, so a new
-    item on it is the end of its premise (the unchanged-stack rule)."""
+async def test_pass_until_stack_resolves_passes_through_the_triggers_resolution_adds(tmp_path):
+    """Report 4e5cd87f03: armed at two items, the hold keeps passing while
+    the stack it was armed against resolves into triggers — including one
+    that asks the person something, which is asked with the hold still on
+    — and ends only when the stack is empty."""
     ok = {"ok": True, "success": True}
-    armed = _priority("Precombat Main", "You-1", 1, stack=[{"id": "s1", "name": "Cultivate"}])
+    wrath = {"id": "s1", "name": "Wrath of God", "kind": "spell"}
+    ping = {"id": "s2", "name": "Ability", "source_card": "Soul Warden", "kind": "triggered"}
+    meren = {"id": "s3", "name": "Ability", "source_card": "Meren of Clan Nel Toth", "kind": "triggered"}
+    armed = _priority("Precombat Main", "AI1-1", 1, stack=[ping, wrath])
+    after_ping = _priority("Precombat Main", "AI1-1", 2, stack=[wrath])
+    # Wrath resolved: Meren's trigger asks the person for a target, and then
+    # sits on the stack with two more triggers under it.
+    target = {
+        **_priority("Precombat Main", "AI1-1", 3, stack=[ping, ping | {"id": "s4"}]),
+        "action_type": "GAME_TARGET",
+        "message": "Choose target creature card",
+    }
+    three_triggers = _priority("Precombat Main", "AI1-1", 4, stack=[meren, ping, ping | {"id": "s4"}])
+    two_triggers = _priority("Precombat Main", "AI1-1", 5, stack=[ping, ping | {"id": "s4"}])
+    one_trigger = _priority("Precombat Main", "AI1-1", 6, stack=[ping | {"id": "s4"}])
+    empty = _priority("End Turn", "AI1-1", 7)  # reached at their End Turn stop: asked, not passed
+    over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
+    client = FakeClient(
+        [armed, ok, after_ping, ok, target, ok, three_triggers, ok, two_triggers, ok, one_trigger, ok, empty, ok, over]
+    )
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+
+    async def play():
+        for marker in ("__pass_until__:stack_resolves", "0", "no"):
+            await _answer_next(game, marker)
+
+    result, _ = await asyncio.gather(human_loop(game, h), play())
+    assert result["game_over"]
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    requested = [e for e in events if e["type"] == "decision.requested"]
+    assert [e["data"]["context"] for e in requested] == [armed["context"], target["context"], empty["context"]]
+    assert requested[1]["data"]["holding"] == "holding for the stack to resolve"
+    assert "holding" not in requested[2]["data"]
+    taken = [e["data"]["label"] for e in events if e["type"] == "decision.taken"]
+    assert taken.count("Pass — holding for the stack to resolve") == 5  # the marker's own pass and four held
+    assert "You" not in game.pass_until_by_seat
+
+
+async def test_pass_until_stack_resolves_still_ends_at_a_response(tmp_path):
+    """The one hold a question ends: it was armed against a stack, so a
+    seat's response on it — a new spell — is the end of its premise."""
+    ok = {"ok": True, "success": True}
+    armed = _priority("Precombat Main", "You-1", 1, stack=[{"id": "s1", "name": "Cultivate", "kind": "spell"}])
     target = {
         **_priority(
-            "Precombat Main", "You-1", 2, stack=[{"id": "s1", "name": "Cultivate"}, {"id": "s2", "name": "Bolt"}]
+            "Precombat Main",
+            "You-1",
+            2,
+            stack=[{"id": "s2", "name": "Bolt", "kind": "spell"}, {"id": "s1", "name": "Cultivate", "kind": "spell"}],
         ),
         "action_type": "GAME_TARGET",
     }

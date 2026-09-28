@@ -475,7 +475,10 @@ def _stack_item(item: dict) -> dict:
     whose it is, what it targets), nothing bulky. The bridge builds these in
     top-of-stack-first order (BridgeCardFormatter.buildStackItems)."""
     out: dict = {"name": str(item.get("name", "?"))}
-    for key in ("id", "source_card", "ability_text", "owner"):
+    # `kind` (pin/2026-09-28b): what put it there — "spell", "activated" or
+    # "triggered". A hold through the stack reads a new trigger as the stack
+    # resolving and a new spell or activation as a seat responding.
+    for key in ("id", "kind", "source_card", "ability_text", "owner"):
         if item.get(key):
             out[key] = str(item[key])
     if item.get("x") is not None:
@@ -741,10 +744,11 @@ class LoopWatch:
 # "Pass until…" (docs/board-ui.md "Hold Pass"): a hold the player arms from
 # the held Pass button, overriding the seat's fixed stops until a chosen
 # window. Only ever plain priority — never a target, mana, blocks or a
-# question, the "never eat a real decision" rule Pass-all follows
-# client-side. Whether the opponents' new spells count is the hold's own
-# business: a turn-shaped hold passes them (that is what it is for), a
-# stack-shaped one stops when the stack it was armed against grows.
+# question, the "never eat a real decision" rule. Whether the opponents'
+# new spells count is the hold's own business: a turn-shaped hold passes
+# them (that is what it is for), a stack-shaped one stops when a seat
+# responds to the stack it was armed against — and passes on through the
+# triggers that resolving it adds (the client's "Pass all" is this hold).
 PASS_UNTIL_REASON = {
     "my_turn": "holding for your turn",
     "prev_end_step": "holding for the previous seat's end step",
@@ -761,9 +765,8 @@ HELD_PASS: dict = {"choice": "no", "held": True}
 
 
 def _stack_key(item: dict) -> str:
-    """An item's identity for the unchanged-stack check — the client's Pass-all
-    uses the same (`stackKey`, useDecision.ts): the engine id, else source/name
-    plus ability text for the rare item without one."""
+    """An item's identity for the armed-stack check: the engine id, else
+    source/name plus ability text for the rare item without one."""
     if item.get("id"):
         return str(item["id"])
     return f"{item.get('source_card') or item.get('name')}:{item.get('ability_text') or ''}"
@@ -771,6 +774,18 @@ def _stack_key(item: dict) -> str:
 
 def _stack_keys(result: dict) -> frozenset[str]:
     return frozenset(_stack_key(i) for i in (result.get("stack") or []) if isinstance(i, dict))
+
+
+def _responses(result: dict, armed_stack: frozenset[str]) -> list[dict]:
+    """The items on the stack that a seat put there since the hold was armed:
+    a spell cast or an ability activated (`kind`, pin/2026-09-28b), or an
+    item from an engine that does not say — never a triggered ability, which
+    is the stack resolving, not anyone responding."""
+    return [
+        i
+        for i in (result.get("stack") or [])
+        if isinstance(i, dict) and _stack_key(i) not in armed_stack and i.get("kind") != "triggered"
+    ]
 
 
 @dataclass(frozen=True)
@@ -820,11 +835,24 @@ class PassUntil:
         until a turn or step passes whatever the opponents cast on the way
         — on their turn that is nearly every window there is, so stopping at
         each new spell made "Pass until my turn" one pass long. A hold until
-        the stack resolves is about that stack: a response or a new trigger
-        joining it is a different question, asked."""
+        the stack resolves is about that stack: a seat responding to it — a
+        spell or an activated ability that was not there when the hold was
+        armed — is a different question, asked. The triggers that resolving
+        it adds (a creature dies, Meren triggers; a token enters, the Wardens
+        trigger) are the stack resolving, and the hold passes on through
+        them (report 4e5cd87f03: the first cut ended at any new item, so a
+        run was one pass long at every trigger)."""
         if decision_kind(result) != "priority":
             return False
-        return self.kind != "stack_resolves" or _stack_keys(result) <= self.armed_stack
+        return self.kind != "stack_resolves" or not self.responded(result)
+
+    def responded(self, result: dict) -> bool:
+        """A seat has responded to the stack this hold was armed against: a
+        spell or an activated ability is on it that was not there when the
+        hold was armed. Only a stack_resolves hold has such a premise; the
+        loop ends one at a question over a responded-to stack and keeps it
+        through a question a trigger asks."""
+        return self.kind == "stack_resolves" and bool(_responses(result, self.armed_stack))
 
 
 def make_pass_until(kind: str, result: dict, human_user: str, prev_user: str | None) -> PassUntil | None:

@@ -253,10 +253,13 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 await game.answer(h, HELD_PASS)
                 result = await game.next_decision(h)
                 continue
-            if hold.kind == "stack_resolves":
-                # The one hold whose premise a question ends: it was armed
-                # against a stack, and a response or new trigger on it is a
-                # different question (the unchanged-stack rule).
+            if hold.kind == "stack_resolves" and hold.responded(result):
+                # The one hold with a premise a question can end: it was armed
+                # against a stack, and a seat responding to that stack — a
+                # new spell or activation on it — is a different question.
+                # A trigger that asks the person something (a target, a may,
+                # an order) is the stack resolving: asked, and the hold goes
+                # on through the triggers after it (report 4e5cd87f03).
                 game.pass_until_by_seat.pop(h.seat, None)
                 hold = None
             # Anything else keeps holding through the question (XMage's own

@@ -898,22 +898,58 @@ def test_pass_until_prev_end_step_wants_that_seat_and_that_step():
     assert make_pass_until("bogus", _priority("Upkeep", "AI-1"), me, None) is None
 
 
-def test_pass_until_stack_resolves_and_the_unchanged_stack_rule():
+def test_pass_until_stack_resolves_ends_at_a_response_not_a_trigger():
     me = "You-1"
-    armed = _priority("Upkeep", "AI-1", stack=[{"id": "s1", "name": "Wrath of God"}, {"id": "s2", "name": "Ping"}])
+    armed = _priority(
+        "Upkeep",
+        "AI-1",
+        stack=[
+            {"id": "s1", "name": "Wrath of God", "kind": "spell"},
+            {"id": "s2", "name": "Ping", "kind": "triggered"},
+        ],
+    )
     hold = make_pass_until("stack_resolves", armed, me, None)
     assert hold is not None
     # The same stack, or a smaller one: still covered, not yet reached.
     assert hold.covers(armed) and not hold.reached(armed)
-    smaller = _priority("Upkeep", "AI-1", stack=[{"id": "s1", "name": "Wrath of God"}])
+    smaller = _priority("Upkeep", "AI-1", stack=[{"id": "s1", "name": "Wrath of God", "kind": "spell"}])
     assert hold.covers(smaller) and not hold.reached(smaller)
-    # Someone responded: a real decision, never passed for the player.
-    grown = _priority(
-        "Upkeep", "AI-1", stack=[{"id": "s1", "name": "Wrath of God"}, {"id": "s3", "name": "Counterspell"}]
+    # A trigger the resolution added (a creature died, Meren triggers): the
+    # stack resolving, passed on through — however many join, whoever's.
+    wrath_and_meren = _priority(
+        "Upkeep",
+        "AI-1",
+        stack=[
+            {"id": "s3", "name": "Ability", "source_card": "Meren of Clan Nel Toth", "kind": "triggered"},
+            {"id": "s4", "name": "Ability", "source_card": "Soul Warden", "kind": "triggered", "owner": "You"},
+            {"id": "s1", "name": "Wrath of God", "kind": "spell"},
+        ],
     )
-    assert not hold.covers(grown)
+    assert hold.covers(wrath_and_meren) and not hold.responded(wrath_and_meren)
+    # Someone responded: a spell or an activation that wasn't there when
+    # armed is a real decision, never passed for the player.
+    for kind in ("spell", "activated"):
+        grown = _priority(
+            "Upkeep",
+            "AI-1",
+            stack=[
+                {"id": "s5", "name": "Counterspell", "kind": kind},
+                {"id": "s3", "name": "Ability", "source_card": "Meren of Clan Nel Toth", "kind": "triggered"},
+                {"id": "s1", "name": "Wrath of God", "kind": "spell"},
+            ],
+        )
+        assert not hold.covers(grown) and hold.responded(grown)
+    # An engine that doesn't say what an item is (recorded before
+    # pin/2026-09-28b): a new item is a response, as it always was.
+    unknown = _priority(
+        "Upkeep", "AI-1", stack=[{"id": "s6", "name": "Counterspell"}, {"id": "s1", "name": "Wrath of God"}]
+    )
+    assert not hold.covers(unknown)
     # Empty: reached (and an empty stack is a subset — reached wins in the loop).
     assert hold.reached(_priority("Upkeep", "AI-1"))
+    # Only a stack-shaped hold has a stack to be responded to.
+    turn = make_pass_until("my_turn", armed, me, None)
+    assert turn is not None and turn.covers(grown) and not turn.responded(grown)
     # Anything that isn't plain priority is never covered.
     assert not hold.covers({**smaller, "combat_phase": "declare_blockers"})
     assert not hold.covers({**smaller, "action_type": "GAME_TARGET", "response_type": "index"})
