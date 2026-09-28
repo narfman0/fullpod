@@ -1018,7 +1018,7 @@ so the grouping was checked against the report's captured decision by
 hand (61 → one line) and the layout with the real `ActionBar` and
 `Table` mounted on the captured board at desktop and phone widths.
 
-## Pass all: clearing a stack of several items in one tap (2026-09-18)
+## Pass all: clearing a stack of several items in one tap (2026-09-18, reworked 2026-09-28)
 
 Playtester feedback: a priority window with several triggers on the stack
 (five Soul Warden pings, say) meant five separate "respond or pass"
@@ -1029,28 +1029,27 @@ own rule — so this is a different, explicit action: the player saying "I
 have no responses queued for any of these."
 
 `useDecision`'s `canPassAll` is true on a `"priority"` decision whose
-`stack` has more than one item. "Pass all" records the identity of every
-item currently on the stack (`StackItem.id`, or `source_card`/`name` +
-`ability_text` for the rare item without one) and then answers `"no"` on
-this and every following priority prompt — same as tapping "Pass" by hand,
-one round trip per remaining item — for as long as the stack it sees keeps
-being a subset of what it started with. The moment an item shows up that
-wasn't in that starting set (someone responded, or a new trigger joined),
-it stops and hands the prompt back normally; it also stops the instant the
-stack is empty, rather than continuing into an ordinary priority window
-with nothing on the stack (Arena's "pass until the opponent acts" is a
-different, larger feature — not this one). No protocol change: every pass
-is a normal `decision.taken`, so the log and replay read as though the
-player clicked through it themselves.
+`stack` has more than one item, and "Pass all" *is* the held Pass menu's
+"Pass until the stack resolves" (below), one tap from the bar: it sends
+`{"type": "pass_until", "until": "stack_resolves"}` and the driver takes
+it from there — every pass a held `decision.taken` on the stream, the
+waiting bar saying `Passing — holding for the stack to resolve… Stop`,
+a reload showing the same run. One rule, one code path.
 
-The gap between prompts is the same as Auto-order's (above, 2026-09-28):
-`pending` is null for a render after every pass, and the run waits through
-it rather than ending — it ends on a decision that isn't a priority window
-with a stack it recognises, on an item it did not see when pressed, on the
-stack running out, on `game.finished`, or when the connection leaves
-`open`. `todo/pass-through-the-triggers-resolution-adds.md` moves the run
-to the server's `pass_until: stack_resolves` hold; until then it is this
-client effect.
+The first cut (2026-09-18) was a client effect: it recorded the identity
+of every item on the stack when pressed and answered "no" at each
+following priority window while the stack stayed a subset of that set,
+stopping at the first item it had not seen. The rule read a new item as
+"someone responded" — and in a Meren game, or a Scute Swarm one,
+resolving an item is what puts the next ones on (a creature dies, Meren
+triggers; a land drops, every Swarm triggers), so the run was one pass
+long at every step: prompt, CPUs think, prompt with the stack again.
+Report `4e5cd87f03` in the reporter's words: "it only seems to pass on a
+single stack object"; the owner's Meren game the same day: "it should
+just think and block." The hold's rule below — pass through the
+triggers, stop at a response — is the fix, and moving "Pass all" onto
+the hold gave it the rule for free and retired the effect (its
+null-`pending` gap between prompts, its own end conditions).
 
 ## Hold Pass: "Pass until…" a chosen window (2026-09-18)
 
@@ -1118,7 +1117,7 @@ put on the stack — is answered "no" by the loop. Three things end it:
   asked, unless there is nothing castable). The hold *ends* rather than
   staying armed for after combat: being attacked is news the plan behind
   the hold did not have — the premise that ends "until the stack
-  resolves" at a new stack item — and after combat the fixed stops are
+  resolves" at a response — and after combat the fixed stops are
   back, one tap from re-arming. The seam is the priority result's
   `combat` groups (`attackers_on_you`): a group's `defending` is the
   defender's name (the bridge's `CombatGroupView.getDefenderName`, no
@@ -1136,22 +1135,43 @@ put on the stack — is answered "no" by the loop. Three things end it:
 
 Anything that isn't a plain priority window — a target, a mana prompt,
 blocks, a may-ability, a trigger to order, a question — is asked as usual:
-the "never eat a real decision" rule of Pass all, generalised across steps
-and turns. **The hold survives it** (2026-09-19): once the question is
-answered the loop goes back to passing plain priority until the chosen
-window, which is XMage's model — F9 stays armed through blocks and targets
-and only your next turn, or F3, clears it. The first cut dropped the hold
-at such a question, so against an opponent who attacks every turn "Pass
-until my turn" reached blocks and then asked at the End Turn stop after
-them: not what the label promises. The one exception is "Pass until the
-stack resolves", whose premise *is* the stack it was armed against: a
-response or new trigger on it ends the hold as it always did.
+the "never eat a real decision" rule, across steps and turns. **The hold
+survives it** (2026-09-19): once the question is answered the loop goes
+back to passing plain priority until the chosen window, which is XMage's
+model — F9 stays armed through blocks and targets and only your next
+turn, or F3, clears it. The first cut dropped the hold at such a
+question, so against an opponent who attacks every turn "Pass until my
+turn" reached blocks and then asked at the End Turn stop after them: not
+what the label promises. The one hold a question can end is "Pass until
+the stack resolves", and only a question over a stack someone has
+responded to (next paragraph): a trigger that asks *you* something — a
+target for Meren's trigger, a Soul Warden's "may", an order — is asked
+with the hold still on behind it (`Still holding … · Stop`), and the
+passing resumes after the answer.
 
 What the opponents cast on the way is the hold's own business. "Pass
-until the stack resolves" is about the stack it was armed against: a
-response or a new trigger joining it is a different question, so the
-hold stops there like Pass all does (the unchanged-stack rule,
-`_stack_keys`; the same premise that ends that hold at a question).
+until the stack resolves" is about the stack it was armed against, and
+**a response is not a consequence** (2026-09-28, report `4e5cd87f03`; the
+owner's Meren game): a seat responding is a spell cast or an ability
+activated during the run — a decision by a seat, any seat's, since you
+cannot act while held — and the hold ends there, the window asked. A
+triggered ability joining the stack is the stack *resolving* — a creature
+dies and Meren triggers, a token enters and the Wardens trigger, a land
+drops and every Scute Swarm triggers — and the hold passes on through it,
+however many join and whoever's they are, until the stack is empty. The
+seam is `kind` on every stack item (`spell` / `activated` / `triggered`,
+from the engine's `StackAbilityView.getAbilityType`, `pin/2026-09-28b`,
+`engine-ui-surface.md`): `PassUntil.responded` is "an item on the stack
+that was not in `armed_stack` and is not `triggered`" (`_responses`), and
+`covers` is its negation on plain priority. An item with no `kind` (a
+record from before the pin) counts as a response, which is the rule the
+first cut applied to every new item — one pass long at every trigger the
+resolution added, which is what both the report and the owner saw. An
+opponent's own trigger can still be a threat you would have answered, but
+that is true of every trigger on the armed stack too, and arming the
+hold said "nothing here is worth a response"; the lever left is Stop. A
+copy of a spell (storm, Twincast) is a `spell` and ends the hold even
+when a trigger made it: rare, and the cautious reading.
 "Pass until my turn" and "…'s end step" pass those
 windows: on an opponent's turn nearly every window a player sees *is*
 one of their spells (the stops are silent with an empty stack), so the

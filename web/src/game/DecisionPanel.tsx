@@ -241,7 +241,7 @@ function HoldingNote({ holding, stopped, onStop }: { holding: string; stopped?: 
 
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
 export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil, onStopHolding, holdStopped, onTakeBack }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void; onStopHolding?: () => void; holdStopped?: boolean; onTakeBack?: () => void }) {
-  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything, cantBlockGroups, nothingCanBlock, shortBlocks } = d;
+  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything, cantBlockGroups, nothingCanBlock, shortBlocks } = d;
   // A pod's attack (docs/board-ui.md "Attacking at a pod"): with more than one
   // defender each attacker names its target — the selection is sent to a
   // seat head (or a planeswalker) with a tap, and the declaration is the
@@ -399,7 +399,11 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           </button>
         )}
         {canAutoOrder && !autoOrdering && <button onClick={autoOrder}>Auto-order</button>}
-        {canPassAll && !passingAll && !passMenu && <button onClick={passAll}>Pass all</button>}
+        {canPassAll && !passMenu && (
+          // The menu's "Pass until the stack resolves", one tap: a held pass
+          // through every item here and the triggers their resolving adds.
+          <button onClick={() => onPassUntil("stack_resolves")}>Pass all</button>
+        )}
         {passOption && canPassUntil && passMenu && (
           <PassUntilMenu
             board={board}
