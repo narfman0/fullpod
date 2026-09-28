@@ -18,6 +18,7 @@ from fullpod_server.bridge_protocol import (
     HELD_PASS,
     PASS_UNTIL_REASON,
     action_args_for,
+    auto_order_label,
     check_engine_alive,
     decision_meta,
     is_empty_priority_window,
@@ -285,6 +286,8 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 if c.startswith("__pass_until__:")
                 else remembered_label(c, result)
                 if c.startswith("always:")
+                else auto_order_label(c, result)
+                if c.startswith("auto:")
                 else label_for_choice(c, defenders)
             ),
         )

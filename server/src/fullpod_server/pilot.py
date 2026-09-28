@@ -409,7 +409,10 @@ def routine(result: dict, user: str, remembered: dict[str, str] | None = None) -
         and all(c.get("target_type") == "ability" for c in (result.get("choices") or []))
         and result.get("choices")
     ):
-        return "idx:0"  # trigger order: the engine already merged identical ones
+        # Trigger order: the engine's own order, and the rest of the run with
+        # it (one answer, not one per trigger — the engine merges identical
+        # triggers only when every one still waiting reads the same).
+        return "auto:0"
     return None
 
 

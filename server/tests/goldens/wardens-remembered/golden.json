@@ -21,14 +21,14 @@
  "turns": 8,
  "policy": "scripted",
  "ended": "stopped after turn 8",
- "decisions": 136,
- "record_decisions": 138,
- "events": 226,
+ "decisions": 134,
+ "record_decisions": 136,
+ "events": 224,
  "reached_turn": 9,
  "casts": 5,
  "activations": 0,
  "attacks": 2,
  "blocks": 0,
- "recorded_on": "d06f58845adee20c399d5aca2049cf5e30f35d16",
+ "recorded_on": "947e9290bd7506731535d74cad3d66ad19240d22",
  "note": "wardens-triggers answered with a remembered yes: each Attendant's may-gain is answered once and the engine answers every repeat itself, through the resume too"
 }

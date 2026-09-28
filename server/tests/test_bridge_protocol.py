@@ -224,6 +224,7 @@ def test_action_args_round_trip():
     assert action_args_for("atk:all") == {"attackers": "all"}
     assert action_args_for("amt:4") == {"amount": 4}
     assert action_args_for("p7") == {"choice": "p7"}
+    assert action_args_for("auto:2") == {"choice": "2", "remember": "rest"}
 
 
 def test_game_over_flags():
@@ -1374,3 +1375,37 @@ def test_a_remembered_answer_carries_its_keys_and_maps_to_the_engines_remember()
     # A question the engine sent nothing to remember it by offers nothing.
     assert answer_key({"action_type": "GAME_ASK", "response_type": "boolean"}) is None
     assert "auto_answer_text" not in decision_meta({"action_type": "GAME_ASK", "response_type": "boolean"})
+
+
+def test_auto_order_is_one_answer_labelled_once():
+    """ "Auto-order" on a trigger-order prompt: `auto:N` answers with that
+    trigger first and hands the rest of the run to the engine (`remember:
+    "rest"`); the log names the trigger and says the rest was auto-ordered."""
+    from fullpod_server.bridge_protocol import auto_order_label
+
+    result = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "required": True,
+        "choices": [
+            {
+                "index": 0,
+                "id": "p9",
+                "name": "Soul Warden",
+                "target_type": "ability",
+                "text": "Whenever another creature enters, you gain 1 life.",
+            },
+            {
+                "index": 1,
+                "id": "p10",
+                "name": "Soul's Attendant",
+                "target_type": "ability",
+                "text": "Whenever another creature enters, you may gain 1 life.",
+            },
+        ],
+    }
+    assert (
+        auto_order_label("auto:0", result)
+        == "Soul Warden — Whenever another creature enters, you gain 1 life. first, the rest auto-ordered"
+    )
+    assert auto_order_label("auto:7", result) == "idx:7 first, the rest auto-ordered"
