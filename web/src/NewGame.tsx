@@ -266,9 +266,18 @@ export function NewGame({
                     {aiDecks.length > 0 && (
                       <button className={o.kind === "ai_deck" ? "on" : ""} onClick={() => setPicking({ for: "opp", i, what: "ai_deck" })}>Generated…</button>
                     )}
+                    {seat.kind === "deck" && (
+                      <button
+                        className={o.kind === "deck" && o.deck_id === seat.deck_id ? "on" : ""}
+                        title="Your deck against itself — the same list in this seat, piloted by whichever pilot you picked above"
+                        onClick={() => setOpp(i, { kind: "deck", deck_id: seat.deck_id, name: seat.name })}
+                      >
+                        Mirror
+                      </button>
+                    )}
                     {decks.length > 0 && (
                       <button
-                        className={o.kind === "deck" ? "on" : ""}
+                        className={o.kind === "deck" && !(seat.kind === "deck" && o.deck_id === seat.deck_id) ? "on" : ""}
                         title="One of your own decks in this seat — the list as it stands, with the gameplan it carries"
                         onClick={() => setPicking({ for: "opp", i, what: "deck" })}
                       >

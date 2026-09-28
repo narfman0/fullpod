@@ -55,9 +55,13 @@ the registry. `OpponentIn.deck_id` (`POST /api/games`) and a table AI
 seat's `{kind: "deck", deck_id}` (`POST /api/tables/{code}/ai`) are a
 fifth kind beside precon, registry deck, bracket and random; the wizard's
 Opponents step has "Your decks…" and the pod table's host controls a deck
-select for the next AI seat. The lobby's deck card has **Mirror**: the
-deck in both seats, the CPU piloting the copy (free), with the wizard
-open to change either.
+select for the next AI seat. **Mirror** is a choice on that Opponents
+step (owner decision, 2026-09-28): when your seat is one of your decks,
+each opponent seat offers Mirror beside "Your decks…" — the same deck in
+that seat, under whichever pilot the seat has. It was a button on the
+Decks tab's deck card before, which put a game-setup decision on the
+building tab; playing against yourself is a way to set up a game, so it
+lives with the other opponent choices.
 
 - **The seat's path is your seat's.** `routes.games.engine_dck` is the one
   set of checks — unresolved names, engine-unsupported cards, no
