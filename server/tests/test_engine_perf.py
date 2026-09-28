@@ -88,14 +88,17 @@ def test_rollup_and_report_capture():
     records = [
         THINK,
         {**THINK, "ms": 40, "timed_out": False},
+        {**THINK, "ms": 0, "timed_out": False, "memo": True},
         {"kind": "cpu_window", "seat": "AI-1", "ms": 3100, "thinks": 1},
-        {"kind": "table_window", "seat": "You", "ms": 3041, "thinks": 2},
+        {"kind": "table_window", "seat": "You", "ms": 3041, "thinks": 3, "held": 2},
         {"kind": "snapshot", "seq": 7, "bytes": 4_800_000, "ms": 6200, "park_wait_ms": 3},
         {"kind": "snapshot", "seq": 9, "ms": 12, "park_wait_ms": 3, "aborted": True},
         {"kind": "answer_blocked", "seat": "You", "ms": 900, "by": "snapshot"},
     ]
     r = h.perf_rollup(records)
-    assert r["thinks"] == 2 and r["timeouts"] == 1 and r["think_max_ms"] == 3001
+    # The memo's pass is counted apart, not timed: two simulations, one memo.
+    assert r["thinks"] == 2 and r["memos"] == 1 and r["timeouts"] == 1 and r["think_max_ms"] == 3001
+    assert r["think_p50_ms"] == round((3001 + 40) / 2, 1)
     assert r["window_p50_ms"] == 3100 and r["table_window_max_ms"] == 3041
     assert r["snapshots"] == 1 and r["snapshots_aborted"] == 1 and r["snapshot_max_mb"] == 4.8
     assert r["answer_blocked_ms"] == 900

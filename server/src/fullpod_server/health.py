@@ -241,17 +241,25 @@ def perf_records(events) -> list[dict]:
 
 def perf_rollup(records: list[dict]) -> dict:
     """What the engine's perf records say about one game: the CPU thinks
-    (count, p50/p90/max ms, how many ran to their cap), the CPU windows
-    (the CPU seats' decision clock), the table windows (all the CPUs'
-    thinking between two questions to a seat), the snapshot writes (p50/max ms, max
-    MB, aborted) and the time answers waited on the lock; per seat too."""
+    (count, p50/p90/max ms, how many ran to their cap; memo passes counted
+    apart), the CPU windows (the CPU seats' decision clock), the table windows
+    (all the CPUs' thinking between two answers a person gave), the snapshot
+    writes (p50/max ms, max MB, aborted) and the time answers waited on the
+    lock; per seat too."""
 
     def ms_of(kind: str) -> list[float]:
         return [float(r["ms"]) for r in records if r.get("kind") == kind and isinstance(r.get("ms"), int | float)]
 
-    thinks = [r for r in records if r.get("kind") == "cpu_think" and isinstance(r.get("ms"), int | float)]
+    # A think passed from the CPU's memo (the same trigger it just passed on,
+    # `memo: true`, 0 ms) is counted, not timed: the percentiles are the simulations'.
+    memos = sum(1 for r in records if r.get("kind") == "cpu_think" and r.get("memo"))
+    thinks = [
+        r
+        for r in records
+        if r.get("kind") == "cpu_think" and not r.get("memo") and isinstance(r.get("ms"), int | float)
+    ]
     windows = ms_of("cpu_window")
-    # All the CPUs' thinking between two questions to a seat: what the window ceiling bounds.
+    # All the CPUs' thinking between two answers a person gave: what the window ceiling bounds.
     table = ms_of("table_window")
     snaps = [r for r in records if r.get("kind") == "snapshot"]
     written = [r for r in snaps if isinstance(r.get("ms"), int | float) and not r.get("aborted") and not r.get("error")]
@@ -265,6 +273,7 @@ def perf_rollup(records: list[dict]) -> dict:
         b["think_ms"].append(float(r["ms"]))
     return {
         "thinks": len(thinks),
+        "memos": memos,
         "think_ms": think_ms,
         "think_p50_ms": _median(think_ms),
         "think_p90_ms": _p90(think_ms),

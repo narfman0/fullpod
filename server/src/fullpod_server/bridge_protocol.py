@@ -752,6 +752,13 @@ PASS_UNTIL_REASON = {
 }
 PASS_UNTIL_KINDS = frozenset(PASS_UNTIL_REASON)
 
+# The pass the driver gives on the person's behalf with nobody asked — a
+# hold's pass, a routine window it skips. `held` tells the engine so: the
+# CPUs' window ceiling counts across a run of these instead of starting
+# over at each, since the person is still waiting through it (docs/engine.md
+# "The CPU's think"). A pass the person chose is a plain {"choice": "no"}.
+HELD_PASS: dict = {"choice": "no", "held": True}
+
 
 def _stack_key(item: dict) -> str:
     """An item's identity for the unchanged-stack check — the client's Pass-all

@@ -90,11 +90,16 @@ The XMage CPU seat is `SeatCpu` (`engine.md` "The CPU's think"): it thinks
 at its main phases and combat steps, one simulation each, bounded by a cap.
 The product sends **skill 1** (a search 4 actions deep), a **3 s cap** per
 think and an **8 s ceiling** per window — once the CPUs have spent 8 s
-thinking since a person was last asked, each think gets what is left, at
+thinking since a person last answered, each think gets what is left, at
 least 1 s (`xmage_game.py` `CPU_SKILL`, `CPU_THINK_SECS`,
 `CPU_WINDOW_SECS`, recorded on `game.created` as `cpu`). Until then it was
 skill 6: depth 6 and 3 s a point, an 18 s cap, and three CPUs a window.
 Weaker play is accepted: play strength is not the goal (`AGENTS.md`).
+Since 2026-09-28 (report `a374dd040c`) a pass the driver gives for the
+person — a "Pass until…" hold's, a routine window it skips — is `held`
+and doesn't restart the window, and a CPU passes a run of an opponent's
+identical triggers after thinking about the first (`engine.md` "The CPU's
+think": the memo).
 
 Why, measured on a dev box pinned to four cores (`taskset`) with the Fly
 heap (1,536 MB): a 4-player Commander game against three random-precon
