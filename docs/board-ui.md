@@ -949,12 +949,12 @@ attacker itself and the Slug blocked the wrong creature.
   both; LLM pilots see "X can block: …" lines and `blk:` pairs outside
   `can_block` are illegal for them.
 - **The board lights only legal pairs.** A blocker with no legal attacker
-  is dimmed and not tappable, and the bar names it with its reason; with
-  a blocker picked, only the attackers it may block light up and the rest
-  dim. When no creature can block anything the bar says "Nothing you have
-  can block." and No blocks is the one (primary) button — the engine
-  asks, so the person sees why nothing is offered rather than the
-  question being answered for them.
+  is dimmed and not tappable, and the bar says why — once per reason,
+  not once per creature (below); with a blocker picked, only the
+  attackers it may block light up and the rest dim. When no creature can
+  block anything the bar says "Nothing you have can block." and No blocks
+  is the one (primary) button — the engine asks, so the person sees why
+  nothing is offered rather than the question being answered for them.
 - **A batch never strands you.** `blockers=b:a,…` checks every pair first;
   an illegal pair is dropped with a chat line ("Runeclaw Bear can't block
   Wind Drake (flying)"), the legal ones are declared, and the confirm is
@@ -978,6 +978,45 @@ attacker itself and the Slug blocked the wrong creature.
 `BlockLegalityTest` plays the three cases: a flyer against a ground and a
 reach creature, the same with a ground attacker beside it, and a menace
 attacker with one blocker.
+
+### The bar says why, once (2026-09-28)
+
+Report `34777ca4a1`: a landfall board — 24 Beast tokens, 24 Moloids, 10
+Plants and three named creatures — against a flying Vilis, Broker of
+Blood. Every one of the 61 got its own "<name> can't block Vilis, Broker
+of Blood (flying)" in the bar, the bar grew to the text, and the
+battlefield (with the one creature that *could* block) scrolled out from
+under it. "The bar names it with its reason" above was written for a
+handful of creatures.
+
+- **One line per reason** (`blockReasons.ts`: `groupCantBlock`,
+  `NAMED_LIMIT`). The dimmed blockers are grouped by the seat's
+  `block_reason`, in the order the reasons first appear; up to three are
+  named (linked, "Bear, Elf and Ox can't block Wind Drake (flying)"),
+  more are counted ("61 creatures can't block Vilis, Broker of Blood
+  (flying)"). The dimmed cards on the board are the list; the bar's job is
+  the why. Distinct reasons stay distinct lines — a creature that "can't
+  block any attacker" beside the flyer's line — and the attacker's name in
+  the reason is a mention that opens it.
+- **The card still answers for itself.** The reason the bar no longer
+  lists per creature is on the creature: the card sheet (hold /
+  right-click) and the desktop hover peek show "Can't block Vilis, Broker
+  of Blood (flying)" under the rules text (`useDecision.whyDimmed`, the
+  `dimmed` prop of `CardDetail`), the way an unlit hand card shows why
+  it can't be activated.
+- **No message hides the board.** A backstop the bar should have had:
+  `.action-text` stops at three lines (`max-height: 4.2em`) and scrolls
+  inside them, and the button panel's `.decision-message` at six, the
+  same way `.action-buttons` and `.decision-options` were already capped.
+  With the old per-creature text injected, the bar holds at 60px against
+  726px (desktop) / 1350px (phone) of text; the table keeps its height.
+  `shortBlocks` (menace) and "Not targetable" lists are bounded by the
+  board but go under the same cap.
+
+Known limit: the client has no test runner (`todo/web-test-runner.md`),
+so the grouping was checked against the report's captured decision by
+hand (61 → one line) and the layout with the real `ActionBar` and
+`Table` mounted on the captured board at desktop and phone widths.
 
 ## Pass all: clearing a stack of several items in one tap (2026-09-18)
 

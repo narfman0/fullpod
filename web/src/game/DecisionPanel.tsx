@@ -8,6 +8,7 @@ import { ManaText } from "../ManaText";
 import type { BoardCard, BoardPlayer, DecisionOption, DecisionRequest, PassUntilKind, StackItem } from "../types";
 import { useLongPress } from "../useLongPress";
 import type { RestCard } from "./restOfDeck";
+import { NAMED_LIMIT } from "./blockReasons";
 import type { DecisionControls } from "./useDecision";
 
 /** A decision button: one control, one action. Press to answer; read the card
@@ -240,7 +241,7 @@ function HoldingNote({ holding, stopped, onStop }: { holding: string; stopped?: 
 
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
 export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil, onStopHolding, holdStopped, onTakeBack }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void; onStopHolding?: () => void; holdStopped?: boolean; onTakeBack?: () => void }) {
-  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything, cantBlock, nothingCanBlock, shortBlocks } = d;
+  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrdering, autoOrder, canPassAll, passingAll, passAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything, cantBlockGroups, nothingCanBlock, shortBlocks } = d;
   // A pod's attack (docs/board-ui.md "Attacking at a pod"): with more than one
   // defender each attacker names its target — the selection is sent to a
   // seat head (or a planeswalker) with a tap, and the declaration is the
@@ -298,18 +299,27 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
             {shortBlocks.map((s) => `${s.name} needs ${s.min} or more blockers`).join(", ")}
           </span>
         )}
-        {kind === "blockers" && cantBlock.length > 0 && (
-          // Why a creature is dimmed (docs/board-ui.md "Blocking"): the seat's reason.
-          <span className="muted">
-            {" · "}
-            {cantBlock.map((n, i) => (
-              <span key={n.card.id ?? i}>
-                {i > 0 && ", "}
-                <NameLink name={n.card.name} card={n.card} ctx={mentionCtx} /> {n.reason}
-              </span>
-            ))}
-          </span>
-        )}
+        {kind === "blockers" &&
+          // Why creatures are dimmed (docs/board-ui.md "Blocking"): the seat's
+          // reason, once per reason — a few are named, a board of tokens is
+          // counted (the dimmed cards are the list; each card's sheet says why).
+          cantBlockGroups.map((g) => (
+            <span className="muted" key={g.reason}>
+              {" · "}
+              {g.cards.length > NAMED_LIMIT ? (
+                `${g.cards.length} creatures `
+              ) : (
+                g.cards.map((c, i) => (
+                  <span key={c.id ?? i}>
+                    {i > 0 && (i === g.cards.length - 1 ? " and " : ", ")}
+                    <NameLink name={c.name} card={c} ctx={mentionCtx} />
+                    {i === g.cards.length - 1 && " "}
+                  </span>
+                ))
+              )}
+              <NamedText text={g.reason} names={knownNames} ctx={mentionCtx} />
+            </span>
+          ))}
         {kind === "target" && (
           // Dividing damage: what each target takes and what Done does, in
           // place of the engine's "selected 1 of 3, min 1" (docs/board-ui.md "Dividing damage").

@@ -143,6 +143,7 @@ export function CardPeek({
   lookups,
   board,
   tokenArt,
+  dimmed,
   onGone,
 }: {
   peek: PeekState;
@@ -153,6 +154,8 @@ export function CardPeek({
   board?: BoardPlayer[] | null;
   /** This token's resolved art, read-only here — the picker only lives in the sheet. */
   tokenArt?: TokenArtInfo;
+  /** Why the board dims this card right now; see `CardDetail`. */
+  dimmed?: string;
   /** The anchor left the page (the option was answered, the card moved). */
   onGone: () => void;
 }) {
@@ -167,7 +170,7 @@ export function CardPeek({
   }, [peek, info, board, onGone]);
   return (
     <div ref={ref} className="card-peek" role="tooltip" aria-label={peek.card.name} style={pos ?? { left: -9999, top: 0 }}>
-      <CardDetail card={peek.card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} />
+      <CardDetail card={peek.card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} dimmed={dimmed} />
     </div>
   );
 }

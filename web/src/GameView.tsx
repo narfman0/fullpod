@@ -565,7 +565,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         />
       )}
       {peek && !sheet && (
-        <CardPeek peek={peek} info={cards.get(peek.card.name)} image={imageOf(peek.card)} lookups={lookups} board={board} tokenArt={peek.card.token ? tokenArtFor(peek.card) : undefined} onGone={closePeek} />
+        <CardPeek peek={peek} info={cards.get(peek.card.name)} image={imageOf(peek.card)} lookups={lookups} board={board} tokenArt={peek.card.token ? tokenArtFor(peek.card) : undefined} dimmed={d.whyDimmed(peek.card)} onGone={closePeek} />
       )}
       {sheet && (
         <CardSheet
@@ -575,6 +575,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
           lookups={lookups}
           board={board}
           tokenArt={sheet.token ? tokenArtFor(sheet) : undefined}
+          dimmed={d.whyDimmed(sheet)}
           canSetDeckArt={canSetDeckArt}
           onSetTokenArt={setTokenArtOverride}
           onClose={() => setSheet(null)}
