@@ -157,10 +157,50 @@ lobby's "Your decks" — not the hand-run detour it used to be
 - **The server does the fetch** (the browser can't — no CORS), and it is
   rate-limited per account (20 in a minute; `moxfield.check_rate`, 429).
   Nothing syncs on page load: only a button press.
+- **A deployed box can't reach Moxfield** (measured 2026-09-28): the same
+  deck answers a home connection and gets a Cloudflare 403 from `fullpod-dev`
+  on Fly, within a minute of each other. So Sync and "Sync all" work against
+  a server on the owner's machine and fail with the 403 line on a box — the
+  button is there, the deck is left alone, and nothing else is affected.
+  Until that changes, an owner's shelf on a box is brought up to date from
+  the operator's machine with `client.py decks sync` (below), which is the
+  same button with the fetch moved to the side of the 403 that Moxfield
+  answers.
 
 Not in scope, both needing Moxfield's auth: writing back to Moxfield, and
 importing an account's whole collection. `tests/test_moxfield.py` covers the
 lot with the one upstream request mocked.
+
+### The shelf as a CLI (2026-09-28)
+
+Server maintenance is CLI tools (AGENTS.md), and keeping the owner's decks
+current on a box is the second thing done more than once here.
+`python -m fullpod_server.client --base <box> decks …`, one line per deck,
+every template in `client.py` and tested in `tests/test_client_decks.py`:
+
+- `list [--json]` — every deck: `id  name  commander  cards  art  plan
+  moxfield-id`, with the validation warnings indented under a deck that has
+  any. `art` is how many lines carry a chosen printing: a deck imported from
+  a printing-less paste reads with default art, and that is invisible in the
+  lobby until you open it.
+- `sync [DECK_ID …] [--dry-run]` — re-import from Moxfield: the named decks,
+  or every deck on the box carrying a link. The fetch happens on the machine
+  running the CLI and the rendered list is posted through the ordinary import
+  route, so the deck keeps its `deck_id`, its name and its link, and gets the
+  same canonicalize / printing-art / validate pass any import gets. Each line
+  is `unchanged` or `N in, N out` (`moxfield.diff`, the lobby's count). A
+  fetch that fails posts nothing — the stored list is exactly what it was —
+  says why on that deck's line, and the run carries on; the exit code is 1 if
+  any deck failed. One deck at a time, a beat between: their API is not ours
+  to hammer.
+- `add URL [--name …]` — a Moxfield deck as a new deck on the box, then
+  linked. Two steps because `POST /api/decks {paste}` can't carry the link: a
+  paste that *is* a URL is the shape that makes the box fetch, which is the
+  403.
+- `link DECK_ID [URL]` — set the Moxfield deck a list is maintained on; no
+  URL unlinks. This is how a deck imported before linking existed (the
+  one-time `~/workspace/mtg/decks/*.txt` import) becomes syncable.
+- `rm DECK_ID` — delete a deck from the box.
 
 **Precons are playable, readable and clonable.** `GET /api/precons` lists
 the bundled decks (`server/data/precons/*.json`, newest release first); a
