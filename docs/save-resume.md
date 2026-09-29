@@ -550,9 +550,75 @@ every kilobyte it hands down) throws, the temp file is deleted and the
 previous `snapshot.bin` stays. The file is therefore a few stops behind at
 worst, which a resume accepts (it asks the question it was written at). A
 person who answers every question between 1.5 s and the end of a write
-gets no new file at all until one question stays open long enough; the
-cadence rules in [#26](https://github.com/narfman0/fullpod/issues/26) are the rest.
+gets no new file until the staleness bound below.
 Every write and abort is a perf record (`engine.md` "Perf records").
+
+**How often, and how big (2026-09-29, [#26](https://github.com/narfman0/fullpod/issues/26)).**
+On `fullpod-dev` a 4-player game wrote 120 files by turn 25 (a question
+held past 1.5 s is written each time), 1.25 MB between CPU thinks and
+2.65 MB right after one. Three rules in `GameHost` now, and one field in
+the fork:
+
+- **At most one completed write every 20 s** (`snapshot_interval_ms`,
+  wall clock since the last completed write). A resume needs a recent
+  board, not every stop, and each write is CPU a throttled box spends;
+  a question already in the file is never written again.
+- **A bound on staleness.** Once a write has been given up for an answer
+  and the file is **60 s old** (`snapshot_stale_ms`, counted from the
+  last completed write, or the start), the next write is **held**: an
+  answer during it waits for it — an `answer_blocked` record by
+  `snapshot`, the write's record says `held` — instead of aborting it. So
+  a person who always answers mid-write (19 of 20 writes aborted at a
+  25 % CPU quota, `ai-opponents.md` "Think time") gets a file at most a
+  minute and a question behind, at the price of one wait of one write
+  (tens of ms on a free core now; see below) a minute. Writing a copy in
+  the background was set aside: `GameImpl`'s copy constructor leaves out
+  the rollback copies and shares the short-id registry, so a copy is not
+  the game a resume needs, and an abort costs nothing once writes are
+  this small.
+- **A write never starts at an answered question.** The seat's question
+  is cleared only after the answer is sent, so for a moment an answered
+  question still looked open, and a write queued behind another could
+  start with the game thread already moving. Every answer, rollback,
+  take-back, concede and end records the seq it woke the game thread from
+  (`woke()`), and no write starts at that seq or before.
+- **The CPU's search tree is not in the file.** `ComputerPlayer6.root`
+  — the branch of full game copies a CPU keeps between thinks for
+  `getNextAction` — is `transient` on the fork. It was most of every file
+  and all of its growth. A CPU read back from a file has no tree and
+  thinks afresh at its next action, as it does whenever the state has
+  changed since its think, which costs nothing visible. The class keeps
+  the `serialVersionUID` it had before (Java computes it from the field
+  modifiers), so a board written with a tree still reads, and the tree is
+  dropped on read — the foreign-process fixture below reads unchanged.
+
+Measured by the harness's size probe (`SnapshotResumeTest
+#aFourPlayerBoardLeavesTheCpusSearchOut`): a 4-player Commander game —
+a scripted seat on Heavenly Inferno against three CPUs on the precons at
+skill 1 and a 3 s cap, seed 3 — written at the first question of every
+turn and at every question after a CPU had thought, to turn 9 (where the
+scripted seat's game ended), 40 writes on a free core:
+
+| | before (pin `db4a730`) | after |
+|---|---|---|
+| file | 1.02–1.04 MB at 27 writes, 1.15–2.25 MB at the 13 right after a bigger think | 251–262 KB, flat |
+| write | 205–542 ms | 26–32 ms |
+| the CPUs' trees alone (gzip, serialized on their own) | 3.0–6.8 MB | 1.5–2.7 MB (kept in memory, not written) |
+
+A 4× smaller file and an 8–15× faster write; the size no longer tracks
+the last think, so the `fullpod-dev` curve (1.26 → 2.65 → … MB) should
+flatten to its between-thinks floor and below. The probe fails if the
+file names `SimulationNode2`; `-Dfullpod.sizeProbeTurns=N` plays further.
+
+Harness for the cadence (`SnapshotResumeTest`): on a live bears duel
+against the CPU, the harness's write probe (`GameHost.writeProbe`, a
+package-private hook called at every buffer) stalls each write for its
+first 2 s. An answer given mid-write goes through in ~20 ms and the
+previous file stays byte for byte; with the stale limit at 0, the next
+write is held, the answer waits for it (~2 s), the file is that
+question's, and a fresh host resumes at it and plays on. With a 600 s
+interval, 30 questions each held open 150 ms write once; with none,
+every top-level question is written, each once.
 
 Harness (`SnapshotResumeTest`): a bears duel vs the CPU paused at turn 5 —
 82 KB, 19 ms to write — resumes in a fresh host at the same question with

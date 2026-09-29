@@ -127,8 +127,12 @@ quota, shared-cpu-4x's baseline, through a systemd scope):
 The same-turn row is the report's complaint ("pass, 2.5 s → 59.8 s"
 inside the reporter's own main phase): a snapshot write under the answer
 lock at every stop, then up to three 18 s thinks. The throttled box now
-loses snapshot freshness instead of the table's time
-([#26](https://github.com/narfman0/fullpod/issues/26)).
+loses snapshot freshness instead of the table's time — since
+[#26](https://github.com/narfman0/fullpod/issues/26) at most a minute of
+it (a write is held for an answer once the file is that old), and the
+file is a quarter of the size without the CPUs' search trees, 26–32 ms a
+write on a free core (`save-resume.md` "Snapshots": "How often, and how
+big").
 
 What it does not change: a CPU's own turn is several windows (both mains,
 attackers, blockers, and each opponent's response at each), so a round of
