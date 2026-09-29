@@ -1608,7 +1608,19 @@ answered from the queue while the engine still offers the queued
 source under its id; a queued source no longer offered (the rest was
 paid without asking — the engine's own rule — or a pick it refused)
 drops the queue, and the prompt is the person's again with what is
-left of the selection still selected. A prompt that is not part of the
+left of the selection still selected. "Offered" is read from the
+prompt's own options (`manaOffers`: card id → the one option that taps
+it), and so are the tally and Pay itself — never from `refMap`, which
+also needs the card on the board the render happens to hold. The first
+cut looked the queued id up in `refMap`, and a follow-up prompt whose
+first render had a board without that source dropped the queue and the
+selection with it: Pay meant one source, and the person reselected the
+rest a source at a time (report b3319c8e77, 23 Treasures). Checked by
+driving the hook with `react-test-renderer` through Pay → answer → the
+null render → the next prompt: four picks go out as four answers with
+the follow-up's board missing, and a follow-up that no longer offers a
+queued source leaves the rest selected (the old hook sends one answer
+and clears the selection). A prompt that is not part of the
 payment (which colour an any-colour source makes) keeps the queue; the
 next priority window ends it. A source the prompt lists twice (Crystal
 Vein: tap, or tap and sacrifice) is two buttons labelled by ability, not

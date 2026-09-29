@@ -157,7 +157,9 @@ export function useDecision({
   // A mana payment is one decision to the person and several to the engine
   // (one source per prompt). Sources are picked in tap order; Pay sends the
   // first and queues the rest, and each follow-up prompt is answered from
-  // the queue while the engine still offers what was queued. A queued source
+  // the queue while the engine still offers what was queued — looked up in
+  // the prompt's own options by card id, never in the per-render `refMap`,
+  // which also depends on the board (report b3319c8e77). A queued source
   // the engine no longer offers (the rest got paid another way, a pick it
   // refused) drops the queue and the prompt is the person's again, with what
   // is left of the selection still selected (docs/board-ui.md "Paying with
@@ -409,6 +411,17 @@ export function useDecision({
   // itself added (report 4e5cd87f03).
   const canPassAll = !!pending && pending.kind === "priority" && (pending.stack?.length ?? 0) > 1;
 
+  // A mana prompt's sources by the card they tap, from the prompt's own
+  // options and nothing else: the engine keeps a source's id stable from
+  // one prompt to the next, so this is what a queued pick is answered from.
+  // A card offered more than once (two mana abilities) is left out — a pick
+  // can't say which ability.
+  const manaOffers = useMemo(() => {
+    const m = new Map<string, DecisionOption | null>();
+    if (pending?.kind === "mana") for (const o of pending.options) if (o.ref?.card) m.set(o.ref.card, m.has(o.ref.card) ? null : o);
+    for (const [id, o] of m) if (!o) m.delete(id);
+    return m as Map<string, DecisionOption>;
+  }, [pending]);
   const manaCost = useMemo(() => parseCost(pending?.cost), [pending?.cost]);
   const manaTally = useMemo(
     () =>
@@ -417,19 +430,19 @@ export function useDecision({
         // What the engine says the source makes, and only failing that the
         // rules text: a doubler on the board is in the first and can never be
         // in the second (report 3b9a9dfa92).
-        manaSelected.map((id) => parseMade(refMap.get(id)?.produces) ?? parseProduced(refMap.get(id)?.detail)),
+        manaSelected.map((id) => parseMade(manaOffers.get(id)?.produces) ?? parseProduced(manaOffers.get(id)?.detail)),
       ),
-    [kind, manaCost, manaSelected, refMap],
+    [kind, manaCost, manaSelected, manaOffers],
   );
   const payMana = useCallback(() => {
     if (kind !== "mana" || !manaSelected.length) return;
     const [first, ...rest] = manaSelected;
-    const opt = refMap.get(first);
+    const opt = manaOffers.get(first);
     if (!opt) return;
     manaQueue.current = rest;
     setManaSelected([]);
     answer(opt.id);
-  }, [kind, manaSelected, refMap, answer]);
+  }, [kind, manaSelected, manaOffers, answer]);
   // Each new decision: a mana prompt takes the next queued source if it is
   // still offered; a prompt that isn't part of the payment (a colour to make)
   // keeps the queue; the next priority window ends it.
@@ -439,13 +452,13 @@ export function useDecision({
       const queued = manaQueue.current;
       if (!queued.length) return;
       queueAnswered.current = pending.request_id;
-      const opt = refMap.get(queued[0]);
-      if (opt) {
+      const next = manaOffers.get(queued[0]);
+      if (next) {
         manaQueue.current = queued.slice(1);
-        sendDecision(pending.request_id, opt.id);
+        sendDecision(pending.request_id, next.id);
       } else {
         manaQueue.current = [];
-        setManaSelected(queued.filter((id) => refMap.has(id)));
+        setManaSelected(queued.filter((id) => manaOffers.has(id)));
       }
       return;
     }
@@ -453,7 +466,7 @@ export function useDecision({
       manaQueue.current = [];
       setManaSelected((prev) => (prev.length ? [] : prev));
     }
-  }, [pending?.request_id, kind, refMap, sendDecision, pending]);
+  }, [pending?.request_id, kind, manaOffers, sendDecision, pending]);
 
   const onTap = useCallback(
     (card: BoardCard) => {
