@@ -27,7 +27,7 @@ a generated deck you pilot yourself, from a deck view's Play (2026-09-19).
 
 ## Table rules (2026-09-17)
 
-Three rules a table sets, the same control (`TableRules.tsx`) in the
+Four rules a table sets, the same control (`TableRules.tsx`) in the
 wizard's Opponents step next to "who can watch" and on the pod table
 (the host sets them while the table is open, `POST
 /api/tables/{code}/rules`; guests see the choice read-only). They travel
@@ -66,6 +66,14 @@ off `Game.rules` when a message arrives.
   below). Only the pod table offers the toggle: a solo game against AI
   has nobody to turn it off for, so the wizard leaves it on and shows no
   control.
+- **CPU speed** (2026-09-29) — how long each XMage-AI think may run:
+  Quick (2 s, the default), Normal (4 s), Patient (8 s); shown only when
+  a seat is XMage's AI. It reaches the engine as each `cpu` seat's
+  `max_think_secs`, and is the one table rule that changes after the
+  start: the host's game-header control and the waiting bar's "Faster
+  CPUs" (`POST /api/games/{id}/cpu-speed`, recorded as `rules.changed`,
+  which a resume lays over `game.created.rules`). `ai-opponents.md` "CPU
+  speed".
 
 `POST /api/games {seat, opponents[], player_name, visibility}` (`models.GameCreate`;
 the flat pre-wizard aliases were dropped 2026-09-17, nothing sent them). The driver seats

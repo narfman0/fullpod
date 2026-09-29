@@ -94,7 +94,12 @@ def test_table_http_flow_two_people(client):
     code = t["code"]
     assert t["you_are_host"] and t["seats"][0]["name"] == "Alice"
     assert t["visibility"] == "private"  # a code is an invitation, not an announcement
-    assert t["rules"] == {"free_mulligans": 1, "starting_player": "host", "chat": True}  # the defaults
+    assert t["rules"] == {
+        "free_mulligans": 1,
+        "starting_player": "host",
+        "chat": True,
+        "cpu_speed": "quick",
+    }  # defaults
     assert client.get("/api/tables").json()["tables"][0]["code"] == code
 
     # Person B on another browser, another account.
@@ -122,11 +127,15 @@ def test_table_http_flow_two_people(client):
     client.cookies.clear()
     client.cookies.update(a_cookies)
     v = client.post(f"/api/tables/{code}/rules", json={"free_mulligans": 1, "starting_player": "roll"}).json()
-    assert v["rules"] == {"free_mulligans": 1, "starting_player": "roll", "chat": True}
+    assert v["rules"] == {"free_mulligans": 1, "starting_player": "roll", "chat": True, "cpu_speed": "quick"}
     assert client.post(f"/api/tables/{code}/rules", json={"free_mulligans": 3}).status_code == 422
     v = client.post(f"/api/tables/{code}/rules", json={"starting_player": "coin", "chat": False}).json()
-    assert v["rules"] == {"free_mulligans": 0, "starting_player": "host", "chat": False}  # unknown → host
-    v = client.post(f"/api/tables/{code}/rules", json={"free_mulligans": 1, "starting_player": "roll"}).json()
+    # unknown → host
+    assert v["rules"] == {"free_mulligans": 0, "starting_player": "host", "chat": False, "cpu_speed": "quick"}
+    v = client.post(
+        f"/api/tables/{code}/rules", json={"free_mulligans": 1, "starting_player": "roll", "cpu_speed": "normal"}
+    ).json()
+    assert v["rules"]["cpu_speed"] == "normal"
     v = client.post(f"/api/tables/{code}/ai", json={"cpu": True}).json()
     assert v["seats"][2]["kind"] == "cpu" and v["can_start"] == "everyone must be ready"
     assert client.post(f"/api/tables/{code}/start").status_code == 409
@@ -140,6 +149,7 @@ def test_table_http_flow_two_people(client):
         "free_mulligans": 1,
         "starting_player": "roll",
         "chat": True,
+        "cpu_speed": "normal",
     }
     assert client.get(f"/api/games/{started['game_id']}").json()["visibility"] == "private"  # the game follows
     # unknown code

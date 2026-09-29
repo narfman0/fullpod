@@ -26,9 +26,10 @@ TABLE_IDLE_S = 6 * 3600
 
 # The table's rules as the engine plays them unless the host says otherwise
 # (models.TableRules): the London mulligan with one free one (the common
-# multiplayer table rule), the host choosing who goes first, and the table's
-# chat on — a pod is people talking.
-DEFAULT_RULES: dict = {"free_mulligans": 1, "starting_player": "host", "chat": True}
+# multiplayer table rule), the host choosing who goes first, the table's
+# chat on — a pod is people talking — and Quick CPUs (docs/ai-opponents.md
+# "CPU speed").
+DEFAULT_RULES: dict = {"free_mulligans": 1, "starting_player": "host", "chat": True, "cpu_speed": "quick"}
 
 
 def new_code() -> str:

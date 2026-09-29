@@ -33,6 +33,9 @@
 .keys kbd { font-family: ui-monospace, monospace; font-size: 0.85em; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
 .game header { grid-area: header; display: flex; align-items: baseline; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .game header h1 { font-size: 1.1rem; margin: 0; }
+/* The host's CPU speed (GameView, docs/ai-opponents.md "CPU speed"): a link-sized select. */
+.game header .cpu-speed { white-space: nowrap; }
+.game header .cpu-speed select { font: inherit; font-size: 0.85rem; padding: 0 2px; background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 4px; }
 .stops.on { color: var(--accent-ink); }
 .conn { margin-left: auto; font-size: 0.72rem; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); }
 .conn-open { color: var(--good); } .conn-connecting, .conn-reconnecting { color: var(--accent); } .conn-gone { color: var(--bad); }

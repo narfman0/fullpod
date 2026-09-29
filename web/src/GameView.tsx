@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { setGameVisibility, skipSeat, useGameSocket } from "./api";
+import { setCpuSpeed, setGameVisibility, skipSeat, useGameSocket } from "./api";
 import { type Focus, HandDock, ringOrder, Table } from "./Board";
 import { CardMenu } from "./game/CardMenu";
 import { CardPeek } from "./CardPeek";
@@ -10,7 +10,7 @@ import { useBoardMotion } from "./game/useBoardMotion";
 import { useCardReader } from "./game/useCardReader";
 import { useDecision } from "./game/useDecision";
 import { roundAt } from "./game/rounds";
-import { rulesLabel } from "./TableRules";
+import { CPU_SPEEDS, cpuSpeedHint, cpuSpeedOf, rulesLabel } from "./TableRules";
 import { useGameRecord } from "./game/useGameRecord";
 import { passUntilTitleFor } from "./game/passUntil";
 import { LogText } from "./LogText";
@@ -263,6 +263,25 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // its stream. The lines are events, so they are also in the log; the panel
   // is where the conversation is read and written.
   const chatOn = tableRules?.chat !== false;
+  // The CPU speed (docs/ai-opponents.md "CPU speed"): the host's control
+  // while an XMage-AI seat is at the table — one handed to an LLM pilot at a
+  // resume (`game.resumed.cpu_to_llm`) no longer counts.
+  const cpuSpeed = useMemo(() => cpuSpeedOf(events), [events]);
+  const hasCpu = useMemo(() => {
+    const cpus = new Set<string>((events.find((e) => e.type === "game.created")?.data.cpu_seats as string[] | undefined) ?? []);
+    for (const e of events) if (e.type === "game.resumed") for (const s of (e.data.cpu_to_llm as string[] | undefined) ?? []) cpus.delete(s);
+    return cpus.size > 0;
+  }, [events]);
+  const [speedBusy, setSpeedBusy] = useState(false);
+  const changeCpuSpeed = useCallback(
+    (speed: TableRules["cpu_speed"]) => {
+      setSpeedBusy(true);
+      void setCpuSpeed(gameId, speed)
+        .catch(() => {})
+        .finally(() => setSpeedBusy(false));
+    },
+    [gameId],
+  );
   const chatMessages = useMemo(() => events.filter((e) => e.type === "chat.message"), [events]);
   const chatShown = chatOn && chatOpen;
   // Unread is what was said while the panel was closed and you were here: the
@@ -353,6 +372,20 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
           >
             {visibility === "private" ? "Private" : "Public"}
           </button>
+        )}
+        {amHost && hasCpu && !finished && (
+          // How long the XMage-AI seats think, from each one's next think
+          // (docs/ai-opponents.md "CPU speed"); the log says when it changed.
+          <label className="link cpu-speed" title={`CPU speed: ${cpuSpeedHint(cpuSpeed)}. Changes from each CPU's next think.`}>
+            CPUs{" "}
+            <select value={cpuSpeed} disabled={speedBusy} onChange={(e) => changeCpuSpeed(e.target.value as TableRules["cpu_speed"])}>
+              {CPU_SPEEDS.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label} ({o.secs} s)
+                </option>
+              ))}
+            </select>
+          </label>
         )}
         <button
           className={`link stops ${fullControl ? "on" : ""}`}
@@ -495,6 +528,13 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         {!pending && !status && !finished && (
           <div className="waiting-bar muted" title={!replaying && holding ? passUntilTitleFor(holding) : undefined}>
             {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : askingUndo ? "Asking the table to allow the undo…" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : busyText ?? (humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…"))}
+            {!replaying && amHost && busy?.kind === "cpu_think" && cpuSpeed !== "quick" && (
+              // A CPU is thinking and the table isn't at the quickest speed:
+              // one tap to Quick (docs/ai-opponents.md "CPU speed").
+              <button className="link" disabled={speedBusy} title={`Set the CPUs to Quick: ${cpuSpeedHint("quick")}, from each CPU's next think`} onClick={() => changeCpuSpeed("quick")}>
+                Faster CPUs
+              </button>
+            )}
             {!replaying && !spectator && holding && (
               // The hold keeps passing through blocks and targets now, so this
               // is the way out of it (docs/board-ui.md "Hold Pass").

@@ -15,6 +15,26 @@ AI_SEAT = "Haiku Rival"
 # asks the engine what happened. Same idea as the "__undo__:N" marker.
 CONCEDE = "__concede__"
 
+# The table's CPU speed (docs/ai-opponents.md "CPU speed"): how long each
+# XMage-AI think may run, in whole seconds — the engine's `max_think_secs`.
+# Labelled as speed, not difficulty: play strength is not the goal
+# (AGENTS.md). Quick is the default; the engine's window ceiling bounds all
+# three.
+CPU_SPEEDS: dict[str, int] = {"quick": 2, "normal": 4, "patient": 8}
+DEFAULT_CPU_SPEED = "quick"
+
+
+def cpu_speed_of(value) -> str:
+    """A known speed, or the default for anything else (a record from before
+    the setting, a value this server doesn't know)."""
+    v = str(value or "").strip().lower()
+    return v if v in CPU_SPEEDS else DEFAULT_CPU_SPEED
+
+
+def cpu_think_secs(speed) -> int:
+    """The think cap each CPU seat gets at this speed."""
+    return CPU_SPEEDS[cpu_speed_of(speed)]
+
 
 @dataclass
 class AISeat:

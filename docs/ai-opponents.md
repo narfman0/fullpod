@@ -92,12 +92,14 @@ lives with the other opponent choices.
 
 The XMage CPU seat is `SeatCpu` (`engine.md` "The CPU's think"): it thinks
 at its main phases and combat steps, one simulation each, bounded by a cap.
-The product sends **skill 1** (a search 4 actions deep), a **3 s cap** per
-think and an **8 s ceiling** per window — once the CPUs have spent 8 s
-thinking since a person last answered, each think gets what is left, at
-least 1 s (`xmage_game.py` `CPU_SKILL`, `CPU_THINK_SECS`,
-`CPU_WINDOW_SECS`, recorded on `game.created` as `cpu`). Until then it was
-skill 6: depth 6 and 3 s a point, an 18 s cap, and three CPUs a window.
+The product sends **skill 1** (a search 4 actions deep), a cap per think
+that is the table's **CPU speed** (below; Quick's 2 s by default, 3 s
+when these numbers were measured) and an **8 s ceiling** per window —
+once the CPUs have spent 8 s thinking since a person last answered, each
+think gets what is left, at least 1 s (`xmage_game.py` `CPU_SKILL`,
+`CPU_WINDOW_SECS`, `seats.CPU_SPEEDS`, recorded on `game.created` as
+`cpu`). Until then it was skill 6: depth 6 and 3 s a point, an 18 s cap,
+and three CPUs a window.
 Weaker play is accepted: play strength is not the goal (`AGENTS.md`).
 Since 2026-09-28 (report `a374dd040c`) a pass the driver gives for the
 person — a "Pass until…" hold's, a routine window it skips — is `held`
@@ -132,8 +134,62 @@ What it does not change: a CPU's own turn is several windows (both mains,
 attackers, blockers, and each opponent's response at each), so a round of
 three CPU turns late in a game is still up to a minute of thinking on a
 big board, a few seconds per think. The perf records say which seat and
-which step (`engine.md` "Perf records"); a speed setting a table can
-change mid-game is [#8](https://github.com/narfman0/fullpod/issues/8).
+which step (`engine.md` "Perf records"); the CPU speed below is how a
+table that finds that too slow says so, mid-game.
+
+## CPU speed (2026-09-29, [#8](https://github.com/narfman0/fullpod/issues/8))
+
+One setting per table for how long its XMage-AI seats think: **Quick**
+(2 s a think, the default), **Normal** (4 s) or **Patient** (8 s) —
+`seats.CPU_SPEEDS`, `rules.cpu_speed`. It is labelled as speed, not
+difficulty, on purpose: a longer think sometimes finds a better line, but
+play strength is not what the product tunes or promises (`AGENTS.md`), and
+"my opponents take too long" → Quick is the one thing a person needs to
+know. Of the shapes the proposal weighed (the issue has them), this is
+the one people can predict and change; an automatic budget, a per-turn
+budget and difficulty presets were not built.
+
+- **Where it is set.** The wizard's Opponents step and the pod table's
+  rules (the host's, read-only for guests) show a "CPU speed" row
+  whenever a seat is XMage's AI (`TableRules.tsx`); it travels as
+  `GameCreate.rules.cpu_speed` / the table record's rules, like the other
+  table rules (`game-runtime.md` "Table rules"). `create_game` gives each
+  `cpu` seat its `max_think_secs`, and `game.created` records it in
+  `rules` and in `cpu`.
+- **Changed mid-game.** The host (seat "You", the creator, or the owner)
+  has a "CPUs" select in the game header while a CPU seat is at the
+  table, and while a CPU is thinking (`engine.busy`) the waiting bar
+  offers **Faster CPUs** — Quick in one tap — unless the table is already
+  Quick. Both are `POST /api/games/{id}/cpu-speed`: `XMageGame.set_cpu_speed`
+  sends `set {seat, max_think_secs}` for every CPU seat (never an LLM
+  pilot's), then the stream gets `rules.changed {cpu_speed, by}` and a
+  log line ("Jon set the CPUs to Quick (2 s a think)"), so the log and the
+  replay show when it changed. The engine applies it from each CPU's next
+  think; a think already running finishes under the cap it started with.
+  A change before the engine game exists is kept and sent right after
+  `create_game`. Choosing the speed already in force records nothing.
+- **Kept across the game's life.** Rollback and take-back keep the live
+  CPU player, so the cap survives them. A resume reads the rules off the
+  record — `game.created.rules` with each `rules.changed` laid over it
+  (`game.record_rules`) — and hands them to the new driver, whose
+  `create_game` seat specs carry the cap; on a saved-board resume the
+  engine's `adopt` re-applies the spec over the value in the file
+  (`engine.md` "The CPU's think"). The resume passes the table's other
+  rules back too, so a replayed record is replayed under the mulligan and
+  first-player rules it was played with.
+- **What it doesn't do.** The window ceiling (8 s) is not a setting and
+  holds at every speed, so Patient mostly lengthens the first think in a
+  window: a 4-player window at Patient is at most 8 + 1 + 1 s of
+  thinking. The search depth stays skill 1 (`SeatCpu.setMaxDepth` has no
+  socket command). The simulation pool is shared by every game on the
+  box, and time a think waits in its queue counts against the cap, so on
+  a busy box Quick is quicker but not 2 s. A paused game can't be
+  changed (409): it resumes at the speed it had, and the host changes it
+  once it is back. A game with no CPU seat takes the request and records
+  it, telling the engine nothing (`seats: 0`); the controls are not
+  shown there. Whether Quick is enough on the box is what the
+  `table_window` and `cpu_think` perf records say; a per-turn budget in
+  `SeatCpu` is the next step if Quick windows still run long.
 
 ## Gameplans
 

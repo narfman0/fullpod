@@ -27,7 +27,7 @@ connection are handled concurrently, so one seat's blocking
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
 | `rollback {game_id, seat, turns}` | undo (`game.rollbackTurns`) |
 | `take_back {game_id, seat}` | XMage's UNDO for the seat: untap the mana it tapped at this priority window (`game.undo`; the window is rendered again over the restored state); a priority window carries `can_take_back` while the engine's bookmark stands (`pin/2026-09-18t`, `game-runtime.md` "Undo") |
-| `concede`, `set {offer_mana_sources, auto_pay, full_control, forget_answers, max_think_secs, cpu_window_secs}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop"); `forget_answers: true` drops the seat's remembered answers; `max_think_secs` names a CPU seat and sets its think cap from its next think on; `cpu_window_secs` (no seat) the game's window ceiling |
+| `concede`, `set {offer_mana_sources, auto_pay, full_control, forget_answers, max_think_secs, cpu_window_secs}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop"); `forget_answers: true` drops the seat's remembered answers; `max_think_secs` names a CPU seat and sets its think cap, in whole seconds, from its next think on (a think already running keeps its cap; the product's CPU speed); `cpu_window_secs` (no seat) the game's window ceiling |
 | `SeatHost --scan-only` | builds the card DB in `./db` and exits (image builds) |
 
 **The end of a game** (`GameHost.finish`, `pin/2026-09-24a`): a game that
@@ -411,8 +411,11 @@ every think and waits on in whole seconds. SeatCpu adds:
   (from that CPU's next think), re-applied on a snapshot resume so the
   spec wins over the file. Upstream's rule without it: 3 s a skill point.
   Its copy constructor carries the cap and node limit, which
-  ComputerPlayer6's drops (a copy had a 0 s cap). `setMaxDepth` exists for
-  a later speed setting ([#8](https://github.com/narfman0/fullpod/issues/8)).
+  ComputerPlayer6's drops (a copy had a 0 s cap). The product's CPU speed
+  (`ai-opponents.md` "CPU speed") is this cap: `create_game` sends the
+  table's, and the host's change mid-game is one `set {seat,
+  max_think_secs}` per CPU seat. `setMaxDepth` exists, but nothing on the
+  socket reaches it: the speed setting changes the cap only.
 - **The window ceiling**: a window is the stretch between two answers a
   person gave (it ends when a seat's question is *answered*, or the turn
   changes). Once the CPUs have spent `cpu_window_secs` thinking in it, each
@@ -468,10 +471,11 @@ of triggers passed by hand still gives each trigger a fresh window (the
 memo still spares the CPUs their thinks there); the memo only covers a trigger on top of the stack, so a spell cast over the
 run thinks, and the trigger under it thinks once more after it resolves.
 
-The product sends skill 1 (depth 4), a 3 s cap and an 8 s ceiling
-(`xmage_game.py` `CPU_SKILL`, `CPU_THINK_SECS`, `CPU_WINDOW_SECS`; recorded
-on `game.created` as `cpu`); `ai-opponents.md` "Think time" has why and
-the numbers.
+The product sends skill 1 (depth 4), the table's CPU speed as the cap
+(2, 4 or 8 s; Quick's 2 s by default) and an 8 s ceiling (`xmage_game.py`
+`CPU_SKILL`, `CPU_WINDOW_SECS`, `seats.CPU_SPEEDS`; recorded on
+`game.created` as `cpu`, a change as `rules.changed`); `ai-opponents.md`
+"Think time" has why and the numbers, "CPU speed" the setting.
 
 **What a think holds** (2026-09-24, `pin/2026-09-24b`). A think is
 depth-first: each action it tries is one game copy, the best line is kept

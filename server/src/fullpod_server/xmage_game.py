@@ -38,7 +38,7 @@ from fullpod_server.mats import dck_commanders, seat_mat
 from fullpod_server.pilot import PILOT_RULES, LLMPilot
 from fullpod_server.seat_engine import engine_pin, engine_version
 from fullpod_server.seat_loop import human_loops
-from fullpod_server.seats import AI_SEAT, HUMAN_SEAT, AISeat, HumanSeat
+from fullpod_server.seats import AI_SEAT, CPU_SPEEDS, HUMAN_SEAT, AISeat, HumanSeat, cpu_speed_of, cpu_think_secs
 
 logger = logging.getLogger(__name__)
 
@@ -48,13 +48,13 @@ logger = logging.getLogger(__name__)
 DECISION_WAIT_MS = 60_000
 
 # The XMage CPU's think (docs/ai-opponents.md "Think time"). Skill 1 looks
-# four actions deep; each think is capped at CPU_THINK_SECS, and once the
-# CPUs have spent CPU_WINDOW_SECS thinking between two questions to a
-# person, the ones still to act get what is left (at least 1 s), so a
-# 4-player window stays under ten seconds on any board. Play strength is
-# not the goal (AGENTS.md).
+# four actions deep; each think is capped by the table's CPU speed
+# (`seats.CPU_SPEEDS`, `rules.cpu_speed`), and once the CPUs have spent
+# CPU_WINDOW_SECS thinking between two questions to a person, the ones
+# still to act get what is left (at least 1 s), so a 4-player window stays
+# under ten seconds on any board whatever the speed. Play strength is not
+# the goal (AGENTS.md).
 CPU_SKILL = 1
-CPU_THINK_SECS = 3
 CPU_WINDOW_SECS = 8
 # A next_decision comes back early once a CPU think (or a snapshot write)
 # has run this long, so the waiting bar can name who is thinking.
@@ -313,6 +313,7 @@ class XMageGame:
             *plan.guest_seats,
         ]
         seats = [{"name": h.user, "kind": "seat", "deck": str(h.dck)} for h in self.human_seats]
+        speed = cpu_speed_of(self.rules.get("cpu_speed"))
         # LLM pilots sit in seats too — answered by the model instead of a person.
         seats += [
             {"name": a.user, "kind": "seat", "deck": str(a.dck)}
@@ -322,7 +323,10 @@ class XMageGame:
                 "kind": "cpu",
                 "deck": str(a.dck),
                 "skill": CPU_SKILL,
-                "max_think_secs": CPU_THINK_SECS,
+                # The table's speed — on a resume the latest `rules.changed`
+                # (Game.resume), which the engine re-applies over the saved
+                # board's own value.
+                "max_think_secs": CPU_SPEEDS[speed],
             }
             for a in self.ai_seats
         ]
@@ -359,6 +363,9 @@ class XMageGame:
         if not created.get("ok"):
             raise RuntimeError(f"the engine couldn't create the game: {created.get('error')}")
         self.engine_game = True
+        if cpu_speed_of(self.rules.get("cpu_speed")) != speed:
+            # The host changed the speed while the game was being created.
+            await self._send_cpu_speed()
         if self.snapshot_from is not None:
             await self.stream.append(
                 "engine.message", {"text": f"Resumed from the saved board — turn {created.get('turn')}."}
@@ -532,9 +539,16 @@ class XMageGame:
                 "engine": self._engine_info(),
                 "deck_hashes": plan.deck_hashes,
                 "cpu_seats": [a.seat for a in self.ai_seats if a.cpu],
-                # How long the CPUs may think (docs/ai-opponents.md "Think time").
+                # How long the CPUs may think at the start (docs/ai-opponents.md
+                # "Think time"); `rules.changed` says when the speed changed.
                 **(
-                    {"cpu": {"skill": CPU_SKILL, "max_think_secs": CPU_THINK_SECS, "window_secs": CPU_WINDOW_SECS}}
+                    {
+                        "cpu": {
+                            "skill": CPU_SKILL,
+                            "max_think_secs": cpu_think_secs(self.rules.get("cpu_speed")),
+                            "window_secs": CPU_WINDOW_SECS,
+                        }
+                    }
                     if any(a.cpu for a in self.ai_seats)
                     else {}
                 ),
@@ -544,6 +558,7 @@ class XMageGame:
                     "starting_player": str(self.rules.get("starting_player") or "host"),
                     # The engine never sees this one: chat is between the people.
                     "chat": bool(self.rules.get("chat", True)),
+                    "cpu_speed": cpu_speed_of(self.rules.get("cpu_speed")),
                 },
             },
         )
@@ -705,6 +720,25 @@ class XMageGame:
             return False
         await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.user, "forget_answers": True})  # type: ignore[attr-defined]
         return True
+
+    async def set_cpu_speed(self, speed: str) -> int:
+        """The table's CPU speed, live (docs/ai-opponents.md "CPU speed"): one
+        `set {seat, max_think_secs}` per XMage-AI seat, which the engine
+        applies from that CPU's next think — a think already running keeps
+        the cap it started with. Before the engine game exists the rule is
+        only remembered: `create_game` reads it. Returns how many CPU seats
+        the engine was told."""
+        self.rules = {**self.rules, "cpu_speed": cpu_speed_of(speed)}
+        if not self.engine_game or self.client is None:
+            return 0
+        return await self._send_cpu_speed()
+
+    async def _send_cpu_speed(self) -> int:
+        secs = cpu_think_secs(self.rules.get("cpu_speed"))
+        cpus = [a for a in self.ai_seats if a.cpu]
+        for a in cpus:
+            await self.client.call("set", {"game_id": self.game_dir.name, "seat": a.user, "max_think_secs": secs})  # type: ignore[attr-defined]
+        return len(cpus)
 
     async def _engine_full_control(self, h: HumanSeat, on: bool) -> None:
         await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.user, "full_control": on})  # type: ignore[attr-defined]

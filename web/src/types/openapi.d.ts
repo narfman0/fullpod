@@ -809,6 +809,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/games/{game_id}/cpu-speed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Cpu Speed
+         * @description The host changes how long the table's XMage-AI seats think, mid-game
+         *     (docs/ai-opponents.md "CPU speed"): `set {seat, max_think_secs}` on every
+         *     CPU seat, from each one's next think, and `rules.changed` on the stream,
+         *     which a resume re-applies. A live game only: a paused one takes its
+         *     speed from the record and can be changed again once it is back.
+         */
+        post: operations["set_cpu_speed_api_games__game_id__cpu_speed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/games/{game_id}/events": {
         parameters: {
             query?: never;
@@ -2224,6 +2248,18 @@ export interface components {
             seat: string;
         };
         /**
+         * CpuSpeed
+         * @description `POST /api/games/{id}/cpu-speed`: the table's CPU speed, mid-game
+         *     (docs/ai-opponents.md "CPU speed").
+         */
+        CpuSpeed: {
+            /**
+             * Cpu Speed
+             * @enum {string}
+             */
+            cpu_speed: "quick" | "normal" | "patient";
+        };
+        /**
          * CreditAccount
          * @description One account's balance, for the owner's list.
          */
@@ -2663,6 +2699,22 @@ export interface components {
             following: boolean;
             /** User Id */
             user_id: string;
+        };
+        /**
+         * GameCpuSpeed
+         * @description `POST /api/games/{id}/cpu-speed`: the speed now in force and how many
+         *     CPU seats the engine was told (0 at a table without one).
+         */
+        GameCpuSpeed: {
+            /**
+             * Cpu Speed
+             * @enum {string}
+             */
+            cpu_speed: "quick" | "normal" | "patient";
+            /** Game Id */
+            game_id: string;
+            /** Seats */
+            seats: number;
         };
         /**
          * GameCreate
@@ -3881,6 +3933,11 @@ export interface components {
         RulesView: {
             /** Chat */
             chat: boolean;
+            /**
+             * Cpu Speed
+             * @enum {string}
+             */
+            cpu_speed: "quick" | "normal" | "patient";
             /** Free Mulligans */
             free_mulligans: number;
             /**
@@ -4111,7 +4168,9 @@ export interface components {
          *     re-roll, every roll a log line), or a random seat with no prompt. `chat`
          *     is the table's text channel between its people (docs/game-runtime.md
          *     "Player chat"): on unless the host turns it off, and no business of the
-         *     engine's.
+         *     engine's. `cpu_speed` is how long each XMage-AI think may run
+         *     (docs/ai-opponents.md "CPU speed"); the host changes it mid-game too
+         *     (`POST /api/games/{id}/cpu-speed`).
          */
         TableRules: {
             /**
@@ -4119,6 +4178,12 @@ export interface components {
              * @default true
              */
             chat?: boolean;
+            /**
+             * Cpu Speed
+             * @default quick
+             * @enum {string}
+             */
+            cpu_speed?: "quick" | "normal" | "patient";
             /**
              * Free Mulligans
              * @default 0
@@ -5818,6 +5883,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Conceded"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_cpu_speed_api_games__game_id__cpu_speed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CpuSpeed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameCpuSpeed"];
                 };
             };
             /** @description Validation Error */

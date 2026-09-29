@@ -20,7 +20,7 @@ from fullpod_server.bridge_protocol import EngineGameDied
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.oplog import log_event
-from fullpod_server.seats import CONCEDE
+from fullpod_server.seats import CONCEDE, CPU_SPEEDS, cpu_speed_of
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,21 @@ def record_visibility(events, default: str = "private") -> str:
         data = (e.data if hasattr(e, "data") else e.get("data")) or {}
         if t in ("game.created", "game.visibility"):
             out = normalize_visibility(data.get("visibility"), out)
+    return out
+
+
+def record_rules(events) -> dict:
+    """The table's rules as a record left them: `game.created.rules`, with
+    each `rules.changed` since laid over it (the CPU speed the host changed
+    mid-game). `events` are Events or their dicts."""
+    out: dict = {}
+    for e in events:
+        t = e.type if hasattr(e, "type") else e.get("type")
+        data = (e.data if hasattr(e, "data") else e.get("data")) or {}
+        if t == "game.created":
+            out = dict(data.get("rules") or {})
+        elif t == "rules.changed":
+            out.update({k: v for k, v in data.items() if k != "by"})
     return out
 
 
@@ -116,6 +131,26 @@ class Game:
                 self.spectators.clear()
             await self.stream.append("game.visibility", {"visibility": visibility, "by": by})
         return self.visibility
+
+    async def set_cpu_speed(self, speed: str, by: str | None = None, label: str | None = None) -> int:
+        """The table's CPU speed, changed mid-game by the host
+        (docs/ai-opponents.md "CPU speed"): the driver tells the engine, and
+        `rules.changed` records it, so a resume re-applies it and the replay
+        shows when it changed. Returns how many CPU seats the engine was told
+        (0 for a driver without CPUs, or the demo). No event when nothing
+        changed."""
+        speed = cpu_speed_of(speed)
+        if speed == cpu_speed_of(self.rules.get("cpu_speed")):
+            return 0
+        self.rules = {**self.rules, "cpu_speed": speed}
+        setter = getattr(self.driver, "set_cpu_speed", None)
+        told = int(await setter(speed)) if setter is not None else 0
+        await self.stream.append("rules.changed", {"cpu_speed": speed, "by": by})
+        who = label or "The host"
+        await self.stream.append(
+            "engine.message", {"text": f"{who} set the CPUs to {speed.title()} ({CPU_SPEEDS[speed]} s a think)"}
+        )
+        return told
 
     def chat_allowed(self, seat: str, burst: int, window: float) -> bool:
         """True (and remembers the message) when this seat may say one more
@@ -480,7 +515,7 @@ class GameRegistry:
         router = DecisionRouter(stream=stream)
         game = Game(game_id=game_id, stream=stream, router=router, owner=owner)
         game.visibility = record_visibility(events)
-        game.rules = dict(created.get("rules") or {})
+        game.rules = record_rules(events)
         game.seat_people_map = {"You": host_person, **{f"P{i}": g["person"] for i, g in enumerate(guests, start=2)}}
         game.human_seats = list(game.seat_people_map)
         game.abandon_after = self.abandon_after if guests else self.abandon_after_solo
@@ -499,6 +534,7 @@ class GameRegistry:
                 host_person=host_person,
                 guests=guests,
                 ai_decks=ai_decks,
+                rules=dict(game.rules),
                 **resume_kw,
             )  # type: ignore[operator]
         else:
@@ -515,6 +551,11 @@ class GameRegistry:
                 owner=owner,
                 host_person=host_person,
                 guests=guests,
+                # The table's rules as they stood at the pause: the CPU speed
+                # goes back to the engine (the seat spec wins over the saved
+                # board's own cap), and a replayed record is replayed under
+                # the mulligan and first-player rules it was played with.
+                rules=dict(game.rules),
                 **engine_kw,
                 **resume_kw,
             )

@@ -38,7 +38,7 @@ from fullpod_server.history import (
     spend_by_game,
     summarize_game,
 )
-from fullpod_server.models import GameCreate, SkipSeat, Visibility
+from fullpod_server.models import CpuSpeed, GameCreate, SkipSeat, Visibility
 from fullpod_server.routes.decks import own_deck
 from fullpod_server.services import Services
 from fullpod_server.social import hidden_games
@@ -454,6 +454,25 @@ async def set_visibility(game_id: str, body: Visibility, ident: Ident, svc: Svc)
     if table is not None and table.get("visibility") != visibility:
         svc.tables.set_visibility(table, None, visibility)
     return {"game_id": game_id, "visibility": visibility}
+
+
+@router.post("/api/games/{game_id}/cpu-speed")
+async def set_cpu_speed(game_id: str, body: CpuSpeed, ident: Ident, svc: Svc) -> S.GameCpuSpeed:
+    """The host changes how long the table's XMage-AI seats think, mid-game
+    (docs/ai-opponents.md "CPU speed"): `set {seat, max_think_secs}` on every
+    CPU seat, from each one's next think, and `rules.changed` on the stream,
+    which a resume re-applies. A live game only: a paused one takes its
+    speed from the record and can be changed again once it is back."""
+    game = svc.registry.get(game_id)
+    if game is None or not may_see(game, ident):
+        raise HTTPException(404, "unknown game")
+    if not is_host(game, ident):
+        raise HTTPException(403, "only the host changes the CPU speed")
+    if not game.running:
+        raise HTTPException(409, "this game isn't running")
+    labels = next((e.data.get("seat_labels", {}) for e in game.stream.snapshot() if e.type == "game.created"), {})
+    seats = await game.set_cpu_speed(body.cpu_speed, by=ident.user_id, label=labels.get(my_seat(game, ident) or ""))
+    return {"game_id": game_id, "cpu_speed": body.cpu_speed, "seats": seats}
 
 
 @router.post("/api/games/{game_id}/resume")

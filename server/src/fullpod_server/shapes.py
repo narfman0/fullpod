@@ -385,6 +385,8 @@ class ServerVersion(TypedDict):
 EngineState = Literal["ready", "warming", "down", "off"]
 # Who may see a game or table (docs/multiplayer-pods.md "Visibility").
 Visibility = Literal["public", "private"]
+# How long a table's XMage-AI seats may think (docs/ai-opponents.md "CPU speed").
+CpuSpeedName = Literal["quick", "normal", "patient"]
 
 
 class ServerStatus(TypedDict):
@@ -942,6 +944,15 @@ class GameVisibility(TypedDict):
     visibility: Visibility
 
 
+class GameCpuSpeed(TypedDict):
+    """`POST /api/games/{id}/cpu-speed`: the speed now in force and how many
+    CPU seats the engine was told (0 at a table without one)."""
+
+    game_id: str
+    cpu_speed: CpuSpeedName
+    seats: int
+
+
 class GameHidden(TypedDict):
     game_id: str
     hidden: bool
@@ -1052,6 +1063,7 @@ class RulesView(TypedDict):
     free_mulligans: int
     starting_player: Literal["host", "toss", "roll", "random"]
     chat: bool
+    cpu_speed: CpuSpeedName
 
 
 class TableView(TypedDict):

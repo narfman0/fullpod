@@ -411,6 +411,12 @@ export async function setGameVisibility(gameId: string, visibility: Visibility):
   return post(`/api/games/${q(gameId)}/visibility`, { visibility });
 }
 
+/** The host changes how long the table's XMage-AI seats think, mid-game
+ *  (docs/ai-opponents.md "CPU speed"); the stream records it as `rules.changed`. */
+export async function setCpuSpeed(gameId: string, cpu_speed: TableRules["cpu_speed"]): Promise<{ cpu_speed: TableRules["cpu_speed"]; seats: number }> {
+  return post(`/api/games/${q(gameId)}/cpu-speed`, { cpu_speed });
+}
+
 /** The host skips a present-but-idle seat's decision (safe default); the table is told. */
 export async function skipSeat(gameId: string, seat: string): Promise<{ skipped: string[] }> {
   return post(`/api/games/${q(gameId)}/skip`, { seat });

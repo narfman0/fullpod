@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from fullpod_server.features import llm_enabled
 from fullpod_server.gameplan import MAX_PLAN_CHARS
+from fullpod_server.seats import cpu_speed_of
 
 
 class Body(BaseModel):
@@ -188,6 +189,13 @@ class SkipSeat(Body):
     seat: str = ""
 
 
+class CpuSpeed(Body):
+    """`POST /api/games/{id}/cpu-speed`: the table's CPU speed, mid-game
+    (docs/ai-opponents.md "CPU speed")."""
+
+    cpu_speed: Literal["quick", "normal", "patient"]
+
+
 # ---- decks ----
 
 
@@ -306,17 +314,25 @@ class TableRules(Body):
     re-roll, every roll a log line), or a random seat with no prompt. `chat`
     is the table's text channel between its people (docs/game-runtime.md
     "Player chat"): on unless the host turns it off, and no business of the
-    engine's."""
+    engine's. `cpu_speed` is how long each XMage-AI think may run
+    (docs/ai-opponents.md "CPU speed"); the host changes it mid-game too
+    (`POST /api/games/{id}/cpu-speed`)."""
 
     free_mulligans: int = Field(default=0, ge=0, le=1)
     starting_player: Literal["host", "toss", "roll", "random"] = "host"
     chat: bool = True
+    cpu_speed: Literal["quick", "normal", "patient"] = "quick"
 
     @field_validator("starting_player", mode="before")
     @classmethod
     def _known_rule(cls, v):
         v = str(v or "").strip().lower()
         return v if v in ("host", "toss", "roll", "random") else "host"
+
+    @field_validator("cpu_speed", mode="before")
+    @classmethod
+    def _known_speed(cls, v):
+        return cpu_speed_of(v)
 
 
 class GameCreate(Body):

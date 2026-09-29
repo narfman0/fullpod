@@ -231,7 +231,7 @@ export function NewGame({
                 <button className={visibility === "public" ? "on" : ""} title="Anyone signed in may open the game and its replay (hands hidden)" onClick={() => setVisibility("public")}>Public</button>
                 <button className={visibility === "private" ? "on" : ""} title="Only you and the host see this game — in History, replays, everywhere" onClick={() => setVisibility("private")}>Private</button>
               </div>
-              <TableRulesPicker rules={rules} onChange={setRules} />
+              <TableRulesPicker rules={rules} onChange={setRules} cpu={opponents.some((o) => o.cpu)} />
               {opponents.map((o, i) => (
                 <div key={i} className="opp-seat">
                   <div className="zone-label">Seat {i + 1} · {opponentLabel(o, llm)}</div>
