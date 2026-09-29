@@ -2133,8 +2133,10 @@ drops on their turn.
 
 ## Commander damage taken (2026-09-17)
 
-The engine sends damage *dealt* per commander (`damage_dealt`, by victim
-name); the number a player watches is the one on their own head, so the
+The engine sends damage *dealt* per commander (`damage_dealt`, keyed by the
+victim's engine username — the stream's rewrite changes strings, not keys,
+so the client turns it into a seat id through `seat_users`, "Seats are
+ids"); the number a player watches is the one on their own head, so the
 client inverts it (`Board.tsx` `commanderDamageTaken`) into damage *taken*
 per source and shows it on every seat header beside life: one pill per
 source, `⚔ N Name` (the legend's short name, before the comma), red like
@@ -2201,6 +2203,46 @@ room for a `kind`, and the IP burden of an upload is the uploader's, but
 hosting and re-serving one to opponents needs limits, storage and a way to
 remove it. A CC0 texture (ambientCG, Poly Haven) under the tint is the
 cheap upgrade if the gradients look flat.
+
+## Seats are ids (2026-09-29)
+
+A seat is identified by its stream seat id — `You`, `P2`, `AI-1` — never by
+the name a person reads. The board names a player by label (the stream's
+rewrite puts the label where the engine username was), and a label is a
+display string: nothing but `unique_labels` keeps two from being equal, and
+a record from before that (report `fe89b4428f`: two seats called "Skrelv,
+Defector Mite (CPU)") keeps its duplicates forever. So the server carries
+the id beside every name the client has to tell seats apart by:
+
+- `board.state`: each board player gets `seat` (`seat_loop.emit_board`,
+  from `XMageGame.seat_of_user`, engine username → seat id).
+- `decision.requested`: a player target's `ref.seat`, and a player
+  defender's `seat` at a pod's attack (`seat_loop.with_seats`), beside the
+  label in `ref.player` / `name`.
+- `game.created` (and each `game.resumed`, whose usernames are new):
+  `seat_users`, seat id → engine username, for what the engine keys by
+  username and the rewrite cannot reach — `damage_dealt`'s keys.
+
+The client keys on `seatKey(p)` (`web/src/seats.ts`): the ring's and the
+rail's React keys, `focus`, the zone viewer's player, `playerTargets` (the
+map a target or a defender is answered from — it used to keep the *last*
+option with a given label, leaving the other unreachable), the life tick,
+mats (`seatMats`, straight from `seat.joined`'s own seat), commander damage
+taken, and the keyboard's ring (`shortcuts.tsx`). `useGameRecord` no longer
+re-maps board names through `display`: the server already did.
+
+An older record has no `seat` on its boards and options. `seatedBoard`
+gives each player the seat its label belongs to (`seat_labels` inverted),
+and a second player with the same label a key of its own (`AI-1#2`), so
+the replay of a record with duplicate labels shows every board once; the
+second seat's mat is not found by that key and it shows the plain felt.
+Options fall back to the same label → seat join.
+
+Still by label, and not identity: the motion anchors (`data-seat`,
+`data-zone="battlefield:<name>"` — a move or an attack names its player by
+label), the "is this card mine" printing choice (`useCardReader`, a card's
+`owner`), and the stack's owner tag. A collision there misplaces an
+animation or a printing, never an answer.
 
 ## Known gaps
 

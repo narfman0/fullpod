@@ -5,6 +5,7 @@
 import { useCallback, useMemo } from "react";
 import { latestBoard } from "../Board";
 import { seatMats } from "../mats";
+import { seatedBoard, seatIds, seatKey } from "../seats";
 import { TURN_LINE } from "./rounds";
 import type { DecisionOption, DecisionRequest, GameEvent, RevealedPile, StackItem } from "../types";
 
@@ -55,13 +56,16 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     return null;
   }, [events]);
   const seatLabel = useCallback((seat?: string) => (seat ? labels.seats[seat] ?? seat : ""), [labels]);
-  // Each seat's playmat, by display name (docs/board-ui.md "Playmats").
-  const mats = useMemo(() => seatMats(events, labels.seats), [events, labels]);
-  const board = useMemo(
-    () => rawBoard?.map((p) => ({ ...p, name: labels.display[p.name] ?? p.name })) ?? null,
-    [rawBoard, labels],
-  );
-  const youName = board?.find((p) => p.is_you)?.name;
+  // Each seat's playmat, by seat id (docs/board-ui.md "Playmats").
+  const mats = useMemo(() => seatMats(events), [events]);
+  // The board as the server sent it — its names are labels already (the
+  // stream's rewrite, `make_prettifier`) — with a seat id on every player
+  // (`seats.ts`; an older record's board gets one here).
+  const ids = useMemo(() => seatIds(events), [events]);
+  const board = useMemo(() => seatedBoard(rawBoard, ids), [rawBoard, ids]);
+  const you = board?.find((p) => p.is_you);
+  const youName = you?.name;
+  const youSeat = you ? seatKey(you) : undefined;
 
   // The newest unanswered request for this seat. Two can be open at once —
   // the engine's question and a table question laid over it (another
@@ -222,5 +226,5 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     [optionNamesByRequest],
   );
 
-  return { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames };
+  return { rawBoard, labels, ids, seatLabel, mats, board, youName, youSeat, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames };
 }

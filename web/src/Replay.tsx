@@ -7,6 +7,7 @@ import { ReviewSheet } from "./Review";
 import { ShareButton, shareLink } from "./share";
 import { LogText, type MentionContext } from "./LogText";
 import { matLookup, seatMats } from "./mats";
+import { seatedBoard, seatIds } from "./seats";
 import { captureRects, lifeChanges, playMoves, type Move, type Rects } from "./motion";
 import { roundAt } from "./game/rounds";
 import { useMotionEnabled, useSettings } from "./settings";
@@ -133,7 +134,9 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
   const seatLabel = (seat?: string) => (seat ? labels.seats[seat] ?? seat : "");
   // The mats the table had (docs/board-ui.md "Playmats"), as in a live game.
   const { showMats } = useSettings();
-  const matFor = useMemo(() => matLookup(seatMats(events ?? [], labels.seats), showMats), [events, labels, showMats]);
+  const matFor = useMemo(() => matLookup(seatMats(events ?? []), showMats), [events, showMats]);
+  // The joins to a seat id (`seats.ts`): an older record's board has only labels.
+  const ids = useMemo(() => seatIds(events ?? []), [events]);
   // Point of view: any human seat that recorded boards (the host "You", or
   // a guest "P2"… at a table). Defaults to the host; switchable.
   const humanSeats = useMemo(() => {
@@ -224,10 +227,8 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
     if (b) lastShown.current = b;
     return b ?? lastShown.current;
   }, [at, keyframes]);
-  const board = useMemo<BoardPlayer[] | null>(
-    () => rawBoard?.map((p) => ({ ...p, name: labels.display[p.name] ?? p.name })) ?? null,
-    [rawBoard, labels],
-  );
+  // Its names are labels already (the stream's rewrite); every player gets a seat id.
+  const board = useMemo<BoardPlayer[] | null>(() => seatedBoard(rawBoard, ids), [rawBoard, ids]);
   useLayoutEffect(() => {
     const before = rectsRef.current;
     const after = captureRects(rootRef.current);
@@ -438,6 +439,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
           focus={focus}
           setFocus={setFocus}
           matFor={matFor}
+          seatOfUser={ids.ofUser}
         />
       </section>
       <ol className="log replay-log" ref={logRef}>

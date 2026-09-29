@@ -5,6 +5,7 @@ import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
 import { ptChange } from "./pt";
 import { ManaText } from "./ManaText";
 import { artCrop, matVars } from "./mats";
+import { seatKey } from "./seats";
 import { type TapSetting, useSettings } from "./settings";
 import type { BoardCard, BoardPlayer, CommandObject, CommanderCard, GameEvent, MatChoice } from "./types";
 import { isHover, type PeekProps, withPeek } from "./CardPeek";
@@ -68,7 +69,8 @@ export interface Handlers {
  *  the head (the pointer coming up). */
 export type PeekVia = "key" | "hover" | "hold";
 /** What the table is showing: the whole ring, or one player's board up close
- *  — until "← Table" after a tap, or, with `peek`, until its release. */
+ *  — until "← Table" after a tap, or, with `peek`, until its release.
+ *  `player` is the seat id (`seatKey`), never the label. */
 export type Focus = { player: string; peek?: PeekVia } | null;
 
 /** How long the mouse rests on a seat head before its board opens: longer
@@ -668,18 +670,22 @@ export interface DamageTaken {
 }
 
 /**
- * Commander damage *taken* per seat, inverted from the `damage_dealt` (by
- * victim name) each commander carries: the number a player watches is the
- * one on their own head, because 21 from any single commander ends their
- * game. Sources are sorted highest first; seats that took none are absent.
+ * Commander damage *taken* per seat id, inverted from the `damage_dealt`
+ * each commander carries: the number a player watches is the one on their
+ * own head, because 21 from any single commander ends their game. The
+ * engine keys `damage_dealt` by its own username for the victim (the
+ * stream's rewrite leaves keys alone), so `seatOfUser` (`seats.ts`) turns
+ * that into the seat. Sources are sorted highest first; seats that took
+ * none are absent.
  */
-export function commanderDamageTaken(board: BoardPlayer[]): Map<string, DamageTaken[]> {
+export function commanderDamageTaken(board: BoardPlayer[], seatOfUser: Record<string, string> = {}): Map<string, DamageTaken[]> {
   const taken = new Map<string, DamageTaken[]>();
   for (const p of board)
     for (const c of commanderCards(p))
       for (const [who, n] of Object.entries(c.damage_dealt ?? {})) {
         if (!n) continue;
-        taken.set(who, [...(taken.get(who) ?? []), { from: p.name, commander: c.name, n }]);
+        const seat = seatOfUser[who] ?? who;
+        taken.set(seat, [...(taken.get(seat) ?? []), { from: p.name, commander: c.name, n }]);
       }
   for (const list of taken.values()) list.sort((a, b) => b.n - a.n);
   return taken;
@@ -856,7 +862,7 @@ function SeatHeader({
   const poolOpen = !!pool && !p.is_you && !p.is_active;
   // The press is the action (target, else focus); a hold peeks. No
   // right-click peek: its pointerup would close it at once on most desktops.
-  const { onContextMenu: _menu, ...press } = useLongPress(targetable ? () => onTargetPlayer(p.name) : onFocus, onPeek && !targetable ? () => onPeek("hold") : undefined);
+  const { onContextMenu: _menu, ...press } = useLongPress(targetable ? () => onTargetPlayer(seatKey(p)) : onFocus, onPeek && !targetable ? () => onPeek("hold") : undefined);
   const hoverTimer = useRef<number | null>(null);
   const cancelHover = () => {
     if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
@@ -1190,20 +1196,24 @@ export function Table({
   focus,
   setFocus,
   matFor,
+  seatOfUser,
 }: {
   board: BoardPlayer[] | null;
   images: ImageLookup;
   marks?: CardMarks;
   handlers: Handlers;
   lookups?: CardLookups;
+  /** The seats a pending answer can go to, by seat id. */
   targetablePlayers?: Set<string>;
-  onTargetPlayer?: (name: string) => void;
-  /** Life deltas since the previous board, by player (motion: the tick). */
+  onTargetPlayer?: (seat: string) => void;
+  /** Life deltas since the previous board, by seat id (motion: the tick). */
   lifeTicks?: Map<string, number>;
   focus: Focus;
   setFocus: (f: Focus) => void;
   /** Each seat's playmat (docs/board-ui.md "Playmats"); undefined = the plain felt. */
   matFor?: (p: BoardPlayer) => MatChoice | undefined;
+  /** Engine username -> seat id (`SeatIds.ofUser`), for commander damage. */
+  seatOfUser?: Record<string, string>;
 }) {
   const you = useMemo(() => board?.find((p) => p.is_you) ?? null, [board]);
   // A board's mat as CSS: the felt's tokens, plus the commander's art crop
@@ -1218,11 +1228,11 @@ export function Table({
     return { style: matVars(mat, art), className: art ? "has-art" : "" };
   };
   const opponents = useMemo(() => ringOrder(board), [board]);
-  const taken = useMemo(() => commanderDamageTaken(board ?? []), [board]);
-  // Which closed zone is expanded, by seat name (the board is replaced on
-  // every update, so hold the name and re-look-up rather than the player).
+  const taken = useMemo(() => commanderDamageTaken(board ?? [], seatOfUser), [board, seatOfUser]);
+  // Which closed zone is expanded, by seat id (the board is replaced on
+  // every update, so hold the id and re-look-up rather than the player).
   const [zone, setZone] = useState<{ player: string; zone: ZoneKey } | null>(null);
-  const zoneSeat = zone ? board?.find((p) => p.name === zone.player) : undefined;
+  const zoneSeat = zone ? board?.find((p) => seatKey(p) === zone.player) : undefined;
   // What ends a peek (a key's is the keyup, in shortcuts.tsx): a hover's is
   // the mouse leaving the focus view — watched on the window rather than as
   // its pointerleave, since the view appears under a resting pointer and a
@@ -1272,15 +1282,15 @@ export function Table({
     />
   );
 
-  const focused = focus ? board.find((p) => p.name === focus.player) : undefined;
+  const focused = focus ? board.find((p) => seatKey(p) === focus.player) : undefined;
   if (focus && focused) {
     return (
       <div className="table-focus" ref={focusView}>
         <div className="seat-rail">
           {board
-            .filter((p) => p.name !== focused.name)
+            .filter((p) => p !== focused)
             .map((p) => (
-              <button key={p.name} className={`rail-seat ${p.is_active ? "active" : ""}`} onClick={() => setFocus({ player: p.name })}>
+              <button key={seatKey(p)} className={`rail-seat ${p.is_active ? "active" : ""}`} onClick={() => setFocus({ player: seatKey(p) })}>
                 {p.is_you ? "You" : p.name} <span className="life">♥ {p.life}</span>
               </button>
             ))}
@@ -1291,10 +1301,10 @@ export function Table({
           marks={marks}
           handlers={handlers}
           lookups={lookups}
-          targetable={targetablePlayers.has(focused.name)}
+          targetable={targetablePlayers.has(seatKey(focused))}
           onTargetPlayer={onTargetPlayer}
           onBack={() => setFocus(null)}
-          taken={taken.get(focused.name)}
+          taken={taken.get(seatKey(focused))}
           mat={matLook(focused)}
         />
         {zoneViewer}
@@ -1307,42 +1317,42 @@ export function Table({
       <div className={`ring ring-${Math.min(opponents.length, 4)}`}>
         {opponents.map((p) => (
           <SeatTile
-            key={p.name}
+            key={seatKey(p)}
             p={p}
             images={images}
             marks={marks}
             handlers={handlers}
             lookups={lookups}
-            targetable={targetablePlayers.has(p.name)}
+            targetable={targetablePlayers.has(seatKey(p))}
             onTargetPlayer={onTargetPlayer}
-            onFocus={() => setFocus({ player: p.name })}
-            onPeek={(via) => setFocus({ player: p.name, peek: via })}
-            onOpenZone={(z) => setZone({ player: p.name, zone: z })}
-            tick={lifeTicks?.get(p.name)}
-            taken={taken.get(p.name)}
+            onFocus={() => setFocus({ player: seatKey(p) })}
+            onPeek={(via) => setFocus({ player: seatKey(p), peek: via })}
+            onOpenZone={(z) => setZone({ player: seatKey(p), zone: z })}
+            tick={lifeTicks?.get(seatKey(p))}
+            taken={taken.get(seatKey(p))}
             mat={matLook(p)}
           />
         ))}
       </div>
       {you && (
         <div
-          className={`my-board ${you.is_active ? "active" : ""} ${targetablePlayers.has(you.name) ? "targetable" : ""} ${matLook(you)?.className ?? ""}`}
+          className={`my-board ${you.is_active ? "active" : ""} ${targetablePlayers.has(seatKey(you)) ? "targetable" : ""} ${matLook(you)?.className ?? ""}`}
           style={matLook(you)?.style}
         >
           <SeatHeader
             p={you}
-            targetable={targetablePlayers.has(you.name)}
+            targetable={targetablePlayers.has(seatKey(you))}
             onTargetPlayer={onTargetPlayer}
-            onFocus={() => setFocus({ player: you.name })}
-            onPeek={(via) => setFocus({ player: you.name, peek: via })}
-            tick={lifeTicks?.get(you.name)}
-            taken={taken.get(you.name)}
+            onFocus={() => setFocus({ player: seatKey(you) })}
+            onPeek={(via) => setFocus({ player: seatKey(you), peek: via })}
+            tick={lifeTicks?.get(seatKey(you))}
+            taken={taken.get(seatKey(you))}
             images={images}
             onInspect={handlers.onHold}
           />
           <div className="seat-body">
             <Battlefield cards={you.battlefield ?? []} owner={you.name} mirrored={false} images={images} size="normal" marks={marks} handlers={handlers} lookups={lookups} />
-            <ZoneStrip p={you} images={images} marks={marks} handlers={handlers} onOpen={(z) => setZone({ player: you.name, zone: z })} />
+            <ZoneStrip p={you} images={images} marks={marks} handlers={handlers} onOpen={(z) => setZone({ player: seatKey(you), zone: z })} />
           </div>
         </div>
       )}

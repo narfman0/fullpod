@@ -126,6 +126,7 @@ def test_prettifier_rewrites_usernames_everywhere_but_the_maps():
         "board": [{"name": "CPU2-2d5933", "is_you": False, "hand": []}],
         "display": {"You-006-af5a": "Jon"},
         "seat_people": {"You": "abc"},
+        "seat_users": {"You": "You-006-af5a"},
         "winner": "AI1-2d5933x",
         "n": 3,
     }
@@ -134,6 +135,7 @@ def test_prettifier_rewrites_usernames_everywhere_but_the_maps():
     assert out["options"][0]["label"] == "Jon" and out["options"][0]["ref"]["player"] == "Jon"
     assert out["board"][0]["name"] == "Sliver (CPU)"
     assert out["display"] == {"You-006-af5a": "Jon"} and out["seat_people"] == {"You": "abc"}  # maps stay raw
+    assert out["seat_users"] == {"You": "You-006-af5a"}
     assert out["winner"] == "Longer" and out["n"] == 3  # longest match wins; non-strings untouched
     assert make_prettifier({})("x", {"a": "AI1"}) == {"a": "AI1"}
 
@@ -186,6 +188,51 @@ async def test_emit_board_gates_on_content_not_game_seq(tmp_path):
     boards = [e for e in stream.snapshot(0) if e.type == "board.state"]
     assert len(boards) == 3 and boards[-1].data["revealed"][0]["name"] == "Worldly Tutor"
     assert "looked_at" not in boards[-1].data
+
+
+async def test_board_players_and_player_options_carry_their_seat_id(tmp_path):
+    """Issue #24: a seat is keyed by its id on the client, never by its label.
+    The board player gets `seat` beside its (prettified) name; a player
+    target and a player defender get it too, from the engine username — two
+    seats sharing a label still carry two ids."""
+    from fullpod_server.decisions import DecisionOption
+    from fullpod_server.seat_loop import with_seats
+    from fullpod_server.xmage_game import make_prettifier
+
+    game, stream = _game(tmp_path)
+    game.display = {"You-1": "matt", "CPU1-1": "Skrelv (CPU)", "CPU2-1": "Skrelv (CPU)"}
+    game.seat_of_user = {"You-1": "You", "CPU1-1": "AI-1", "CPU2-1": "AI-2"}
+    stream.rewrite = make_prettifier(game.display)
+    h = _seat(tmp_path)
+    board = [{"name": n, "life": 40} for n in ("You-1", "CPU1-1", "CPU2-1", "Nobody")]
+    await emit_board(game, h, {"board": board, "game_seq": 1})
+    (ev,) = [e for e in stream.snapshot(0) if e.type == "board.state"]
+    assert [(p["name"], p.get("seat")) for p in ev.data["board"]] == [
+        ("matt", "You"),
+        ("Skrelv (CPU)", "AI-1"),
+        ("Skrelv (CPU)", "AI-2"),
+        ("Nobody", None),  # a name the game does not know gets no seat, never a guess
+    ]
+    assert "seat" not in board[1]  # the engine's result is not mutated
+
+    options = [
+        DecisionOption("idx:0", "CPU1-1", ref={"player": "CPU1-1", "kind": "target"}),
+        DecisionOption("idx:1", "CPU2-1", ref={"player": "CPU2-1", "kind": "target"}),
+        DecisionOption("idx:2", "Forest", ref={"card": "p1", "kind": "target"}),
+    ]
+    meta = {
+        "defenders": [
+            {"id": "p9", "name": "CPU2-1", "kind": "player"},
+            {"id": "p10", "name": "Jace", "kind": "planeswalker"},
+        ]
+    }
+    seated = with_seats(game, options, meta)
+    assert [o.ref.get("seat") for o in seated] == ["AI-1", "AI-2", None]
+    assert "seat" not in options[0].ref
+    assert meta["defenders"] == [
+        {"id": "p9", "name": "CPU2-1", "kind": "player", "seat": "AI-2"},
+        {"id": "p10", "name": "Jace", "kind": "planeswalker"},
+    ]
 
 
 async def test_turn_one_line_waits_for_the_starting_player(tmp_path):

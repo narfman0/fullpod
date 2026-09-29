@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CardMarks, NO_MARKS } from "../Board";
 import { keywordsIn } from "../keywords";
+import { seatKey } from "../seats";
 import type { BoardCard, BoardPlayer, Card, DecisionKind, DecisionOption, DecisionRequest, StackItem } from "../types";
 import { type CantBlock, type CantBlockGroup, groupCantBlock } from "./blockReasons";
 import { parseCost, parseMade, parseProduced, type Tally, tally } from "./manaPay";
@@ -99,7 +100,7 @@ export interface DecisionControls {
 export function useDecision({
   pending,
   board,
-  display,
+  seatOfLabel,
   cards,
   byId,
   deckCards,
@@ -111,8 +112,9 @@ export function useDecision({
 }: {
   pending: DecisionRequest | null;
   board: BoardPlayer[] | null;
-  /** Engine usernames -> display names (game.created). */
-  display: Record<string, string>;
+  /** Label -> seat id (`SeatIds.ofLabel`): only for an option from before
+   *  options carried their seat (`ref.seat`, `defenders[].seat`). */
+  seatOfLabel: Record<string, string>;
   cards: Map<string, Card>;
   byId: Map<string, BoardCard>;
   /** This seat's decklist (useCardReader), for the rest of a library search. */
@@ -176,7 +178,7 @@ export function useDecision({
     const ids = new Set<string>();
     const players = new Set<string>();
     for (const p of board ?? []) {
-      players.add(p.name);
+      players.add(seatKey(p));
       for (const c of [...(p.hand ?? []), ...(p.battlefield ?? [])]) if (c.id) ids.add(c.id);
       // Your own closed zones: a flashback in the graveyard or an adventure's
       // creature in exile is a play from there — the pile lights and the
@@ -222,22 +224,27 @@ export function useDecision({
   const defenders = useMemo(() => (kind === "attackers" ? pending?.defenders ?? [] : []), [pending, kind]);
   // More than one defender: the person names one per attacker; with one the engine assigns it.
   const chooseDefender = defenders.length > 1;
+  // The seat a player option points at: its own `seat`, else (an option
+  // recorded before it carried one) the seat its label belongs to.
+  const seatOf = useCallback((seat: string | undefined, label: string) => seat ?? seatOfLabel[label] ?? label, [seatOfLabel]);
+  // Seat id -> the option that answers with that seat. Keyed by id, so two
+  // seats sharing a label are two targets rather than the last one winning.
   const playerTargets = useMemo(() => {
     const m = new Map<string, DecisionOption>();
     if (pending && kind === "target")
       for (const o of pending.options) {
-        const shown = o.ref?.player ? display[o.ref.player] ?? o.ref.player : undefined;
-        if (shown && visible.players.has(shown)) m.set(shown, o);
+        const seat = o.ref?.player ? seatOf(o.ref.seat, o.ref.player) : undefined;
+        if (seat && visible.players.has(seat)) m.set(seat, o);
       }
     // A pod's attack with creatures selected (or "Everything" waiting): the
     // seat heads are where the selection is sent.
     if (pending && chooseDefender && (selected.size > 0 || allPending))
       for (const d of defenders) {
-        const shown = d.kind === "player" ? display[d.name] ?? d.name : undefined;
-        if (shown && visible.players.has(shown)) m.set(shown, { id: d.id, label: d.name, ref: { player: d.name, kind: "defender" } });
+        const seat = d.kind === "player" ? seatOf(d.seat, d.name) : undefined;
+        if (seat && visible.players.has(seat)) m.set(seat, { id: d.id, label: d.name, ref: { player: d.name, seat, kind: "defender" } });
       }
     return m;
-  }, [pending, kind, visible, display, chooseDefender, defenders, selected, allPending]);
+  }, [pending, kind, visible, seatOf, chooseDefender, defenders, selected, allPending]);
   const incoming = useMemo(
     () => new Set((pending?.incoming_attackers ?? []).map((a) => a.id).filter((x): x is string => !!x)),
     [pending],
@@ -286,7 +293,7 @@ export function useDecision({
       o.id !== "no" &&
       o.id !== "atk:all" &&
       !(o.ref?.card && refMap.has(o.ref.card)) &&
-      !(o.ref?.player && playerTargets.has(o.ref.player)),
+      !(o.ref?.player && playerTargets.get(seatOf(o.ref.seat, o.ref.player)) === o),
   );
 
   // A search of a zone the board can't see — a library (docs/board-ui.md "The

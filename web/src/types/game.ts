@@ -12,7 +12,10 @@ export interface OptionRef {
   /** Exact card name (abilities: their source card) — the card sheet key for
    *  options whose card isn't on the board (library search, graveyard picks). */
   name?: string;
-  player?: string; // player name (targets)
+  player?: string; // player name (targets): the label, for reading
+  /** The seat a player option points at ("You", "P2", "AI-1"; server:
+   *  `seat_loop.with_seats`) — what the board matches it to, never the label. */
+  seat?: string;
   kind: string; // cast | land | activate | attacker | blocker | target | permanent | card | tap_source | mana_source
   /** Card targets only: the zone this card is being picked from — hand,
    *  battlefield, graveyard, exile, command, stack (a spell being countered or
@@ -65,7 +68,7 @@ export interface DecisionRequest {
   /** attackers, at a pod: who can be attacked — players (engine usernames),
    *  planeswalkers and battles (board ids) — answered as `atk:p1>P2`
    *  (docs/board-ui.md "Attacking at a pod"). */
-  defenders?: { id: string; name: string; kind: string; controller?: string }[];
+  defenders?: { id: string; name: string; kind: string; controller?: string; seat?: string }[];
   /** attackers: everything is attacking and the engine re-asks only to confirm — the `no` option is "Done". */
   confirm?: boolean;
   /** priority: mana was tapped at this window and can be taken back (XMage's UNDO; the socket's `take_back`). */

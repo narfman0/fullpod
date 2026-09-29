@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 from typing import TYPE_CHECKING
 
@@ -85,7 +86,37 @@ async def emit_board(game: XMageGame, h: HumanSeat, data: dict) -> None:
     if sig == h.board_sig and not data.get("moves"):
         return
     h.board_sig = sig
+    board = data.get("board")
+    if isinstance(board, list):
+        data = {**data, "board": [_seated(game, p) for p in board]}
     await game.stream.append("board.state", data, seat=h.seat)
+
+
+def _seated(game: XMageGame, player: object) -> object:
+    """A board player with its stream seat id (`seat`) beside the engine
+    username (`name`, which the stream's rewrite turns into the label): the
+    client keys a seat by the id, since a label is a name a person reads and
+    nothing makes a name unique (docs/board-ui.md "Seats are ids")."""
+    if not isinstance(player, dict):
+        return player
+    seat = game.seat_of_user.get(str(player.get("name")))
+    return {**player, "seat": seat} if seat else player
+
+
+def with_seats(game: XMageGame, options: list[DecisionOption], meta: dict) -> list[DecisionOption]:
+    """The options with the seat a player option points at (`ref.seat`, a
+    target), and `meta`'s player defenders with the seat each is (`seat`, a
+    pod's attack, set in place) — from the engine usernames they carry, the
+    same id `emit_board` puts on the board, so the client matches a seat head
+    to its option without the label."""
+    for d in meta.get("defenders") or []:
+        if d.get("kind") == "player" and (seat := game.seat_of_user.get(d.get("name", ""))):
+            d["seat"] = seat
+    out: list[DecisionOption] = []
+    for o in options:
+        seat = game.seat_of_user.get(o.ref["player"]) if o.ref and o.ref.get("player") else None
+        out.append(dataclasses.replace(o, ref={**o.ref, "seat": seat}) if seat and o.ref else o)
+    return out
 
 
 def board_data(result: dict) -> dict:
@@ -268,11 +299,14 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             # as usual — never eaten — and the request says the hold is still
             # on behind it, so the player can stop before answering.
         defenders = defender_names(result)
+        options = options_for(result)
+        meta = decision_meta(result, holding=hold.label if hold is not None else None)
+        options = with_seats(game, options, meta)
         choice = await game.router.ask(
             h.seat,
             summarize_decision(result),
-            options_for(result),
-            meta=decision_meta(result, holding=hold.label if hold is not None else None),
+            options,
+            meta=meta,
             labeler=lambda c, defenders=defenders, result=result: (
                 "Undo (to the start of this turn)"
                 if c == "__undo__:0"

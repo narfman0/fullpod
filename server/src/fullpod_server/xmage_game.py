@@ -74,7 +74,7 @@ def _pick_decks(rng: random.Random, n: int = 2, lookup=None, store=None) -> list
 
 # Keys whose values are engine usernames on purpose (the client's own map,
 # the seat→person map): never rewrite inside these.
-_RAW_KEYS = frozenset({"display", "seat_people", "user", "username"})
+_RAW_KEYS = frozenset({"display", "seat_people", "seat_users", "user", "username"})
 
 
 def make_prettifier(display: dict[str, str]):
@@ -132,15 +132,15 @@ def unique_labels(labels: Iterable[str]) -> list[str]:
     """The given labels with duplicates numbered, in seat order; the first
     seat with a name keeps it plain.
 
-    A label is a seat's identity everywhere downstream of the engine — the
-    ring's React key, the player a target or an attack is sent to, the mats,
-    commander damage, `goldens.seat_of_label` — because `make_prettifier`
-    replaces the engine username with it in every event, and a board player
-    carries nothing else. Two seats sharing one are therefore one seat
-    (report fe89b4428f: a pod with the same opponent deck twice, both
-    "Skrelv, Defector Mite (CPU)"). Nothing about a commander, a precon or a
-    typed player name is unique, so uniqueness is made here, once, where
-    every label is in hand."""
+    A label is what a person reads, not an identity: the client keys a seat
+    by the `seat` id a board player and a player option carry
+    (`seat_loop.with_seats`). Two seats with one name still read as one
+    person to the people at the table, though (report fe89b4428f: a pod with
+    the same opponent deck twice, both "Skrelv, Defector Mite (CPU)"), and
+    `goldens.seat_of_label` still joins a recorded username to its seat
+    through the label. Nothing about a commander, a precon or a typed player
+    name is unique, so uniqueness is made here, once, where every label is
+    in hand."""
     out: list[str] = []
     taken: set[str] = set()
     for label in labels:
@@ -236,6 +236,10 @@ class XMageGame:
     # True = ask at every priority window. Toggled live from the client.
     full_control: bool = False
     display: dict = field(default_factory=dict)
+    # Engine username -> stream seat id ("You", "P2", "AI-1"): what a board
+    # player and a player option carry as `seat`, so the client keys a seat by
+    # something no label can collide with (`seat_loop.with_seats`).
+    seat_of_user: dict = field(default_factory=dict)
     engine_offset: int = 0
     # Turn 1's turn_change, held until a step names the starting player (engine_record).
     pending_turn: dict | None = None
@@ -441,6 +445,11 @@ class XMageGame:
             **{a.user: a.label for a in self.ai_seats},
         }
         self.stream.rewrite = make_prettifier(self.display)
+        self.seat_of_user = {
+            self.human_user: HUMAN_SEAT,
+            **{h.user: h.seat for h in guest_seats},
+            **{a.user: a.seat for a in self.ai_seats},
+        }
 
         # Use the player's chosen deck if provided, else a random precon.
         if self.human_deck_dck:
@@ -478,6 +487,10 @@ class XMageGame:
             deck_hashes=deck_hashes,
         )
 
+    def _seat_users(self) -> dict[str, str]:
+        """Seat id -> engine username, as recorded on game.created / game.resumed."""
+        return {seat: user for user, seat in self.seat_of_user.items()}
+
     async def _announce_seats(self, plan: _SeatPlan) -> None:
         """`game.created` (or `game.resumed` — same id, same stream, new
         engine usernames mapped to the same labels) and one `seat.joined`
@@ -489,6 +502,7 @@ class XMageGame:
                 {
                     "seat_labels": plan.seat_labels,
                     "display": dict(self.display),
+                    "seat_users": self._seat_users(),
                     "seed": self.seed,
                     "replaying": self.resume_total,
                     "hold_seq": self.resume_hold_seq,
@@ -507,6 +521,9 @@ class XMageGame:
                 "format": "Commander (1v1)" if n_players == 2 else f"Commander ({n_players} players)",
                 "seat_labels": plan.seat_labels,
                 "display": dict(self.display),
+                # Seat id -> engine username, the one join from a seat to what
+                # the engine calls it that does not go through a label.
+                "seat_users": self._seat_users(),
                 "owner": self.owner,
                 "visibility": self.visibility,
                 "seat_people": plan.seat_people,

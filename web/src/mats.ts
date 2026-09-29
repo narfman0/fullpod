@@ -5,6 +5,7 @@
 // match the server's `mats.MATS`; a seat's resolved mat rides on its
 // `seat.joined` event, so every viewer and every replay shows the same table.
 import type { CSSProperties } from "react";
+import { seatKey } from "./seats";
 import type { BoardPlayer, GameEvent, MatChoice } from "./types";
 
 export interface Mat {
@@ -74,15 +75,15 @@ export function artCrop(image: string | undefined): string | undefined {
   return m ? `${m[1]}art_crop${m[3]}` : undefined;
 }
 
-/** Each seat's mat as the record has it, by the player's display name (the
- *  board names players by label): `seat.joined` carries the mat the driver
- *  resolved; a seat without one keeps its mat to itself. */
-export function seatMats(events: GameEvent[], seatLabels: Record<string, string>): Map<string, MatChoice> {
+/** Each seat's mat as the record has it, by seat id (`seats.ts`):
+ *  `seat.joined` carries the mat the driver resolved; a seat without one
+ *  keeps its mat to itself. */
+export function seatMats(events: GameEvent[]): Map<string, MatChoice> {
   const mats = new Map<string, MatChoice>();
   for (const e of events) {
     if (e.type !== "seat.joined" || !e.seat) continue;
     const mat = e.data.mat as MatChoice | undefined;
-    if (mat && typeof mat.style === "string") mats.set(seatLabels[e.seat] ?? e.seat, mat);
+    if (mat && typeof mat.style === "string") mats.set(e.seat, mat);
   }
   return mats;
 }
@@ -90,7 +91,7 @@ export function seatMats(events: GameEvent[], seatLabels: Record<string, string>
 /** The mat a board shows: yours always, an opponent's unless "Show
  *  opponents' mats" is off in Settings (then their plain felt). */
 export function matLookup(mats: Map<string, MatChoice>, showOpponents: boolean): (p: BoardPlayer) => MatChoice | undefined {
-  return (p) => (p.is_you || showOpponents ? mats.get(p.name) : undefined);
+  return (p) => (p.is_you || showOpponents ? mats.get(seatKey(p)) : undefined);
 }
 
 /** The `by_commander` key: the commander's name; partners by both, sorted. */

@@ -92,11 +92,15 @@ async def test_own_deck_a_guest_and_a_registry_deck(tmp_path, monkeypatch):
     assert (a.seat, a.user, a.label, a.cpu) == ("AI-1", "AI1-g-abc1", "Yarok, the Desecrated", False)
     assert plan.llm_seats == [a]
     assert set(plan.deck_hashes) == {"You", "P2", "AI-1"}
+    # Every engine username names its seat id: what a board player and a
+    # player option carry as `seat` (seat_loop.with_seats).
+    assert game.seat_of_user == {"You-g-abc1": "You", "P2-g-abc1": "P2", "AI1-g-abc1": "AI-1"}
 
 
 async def test_the_same_deck_in_two_seats_gets_two_names(tmp_path, monkeypatch):
-    """Report fe89b4428f: a label is a seat's identity everywhere downstream,
-    so a pod that picks one opponent deck twice must still name two seats."""
+    """Report fe89b4428f: the client keys a seat by its id, but two seats
+    with one name still read as one person at the table, so a pod that picks
+    one opponent deck twice names two seats."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     skrelv = {"name": "Mite of the Hammer", "cards": ["59 Plains", "SB: 1 Skrelv, Defector Mite"], "cpu": True}
     game = _game(
@@ -184,6 +188,10 @@ async def test_seat_joined_carries_each_seats_resolved_mat(tmp_path, monkeypatch
     assert "mat" not in joined["P2"]  # private: the plain felt for everyone
     # An AI seat's mat comes from its colour identity, never with art.
     assert joined["AI-1"]["mat"] == {"style": "gold", "art": False}
+    # game.created joins each seat to its engine username without a label,
+    # and the stream's rewrite leaves that map raw.
+    (created,) = [e.data for e in game.stream.snapshot() if e.type == "game.created"]
+    assert created["seat_users"] == {"You": "You-g-abc1", "P2": "P2-g-abc1", "AI-1": "AI1-g-abc1"}
 
 
 async def test_a_seat_that_was_the_cpus_keeps_its_username_at_a_saved_board_resume(tmp_path, monkeypatch):

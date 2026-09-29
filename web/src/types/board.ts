@@ -95,7 +95,12 @@ export interface CommandObject {
 }
 
 export interface BoardPlayer {
+  /** The label people read — never an identity (two records can share one). */
   name: string;
+  /** The stream seat id ("You", "P2", "AI-1"; server: `seat_loop.emit_board`),
+   *  what the client keys a seat by (`seats.ts`). Absent from older records,
+   *  where `seatedBoard` supplies it. */
+  seat?: string;
   life: number;
   is_you?: boolean;
   is_active?: boolean;

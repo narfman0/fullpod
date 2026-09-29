@@ -215,18 +215,23 @@ engine. Users never see them: `game.created` carries `seat_labels` and a
 `display` map, and `EventStream.rewrite` (`make_prettifier`) replaces
 engine usernames in every string of every event (log lines, decision
 messages/options/refs, board player names, results) before it is stored —
-only the `display` / `seat_people` maps keep the raw names. An AI seat is
-labelled by its commander (else deck name), CPU seats get "(CPU)". Test
-oracle: a whole game's stream contains no `-[0-9a-f]{4}` suffix outside
-`display`.
+only the `display` / `seat_people` / `seat_users` maps keep the raw
+names, and so do the keys of a map (a commander's `damage_dealt`), which the
+rewrite does not touch. An AI seat is labelled by its commander (else deck
+name), CPU seats get "(CPU)". Test oracle: a whole game's stream contains
+no `-[0-9a-f]{4}` suffix outside those.
 
-**A label is unique within a game** (`unique_labels`, 2026-09-23), because
-downstream of the rewrite it is not a name but a seat's *identity*: a board
-player carries nothing else, so the client keys the ring on it, sends a
-target or an attack to it, and looks mats and commander damage up by it —
-and `goldens.py` inverts `seat_labels` by it. Nothing about a commander, a
-precon or a typed player name is unique, so `_assemble_seats` numbers the
-duplicates once, with every label in hand: the host keeps the name they
+**A label is unique within a game** (`unique_labels`, 2026-09-23). It was
+made so because downstream of the rewrite a label used to be a seat's
+*identity* — a board player carried nothing else, so the client keyed the
+ring on it, sent a target or an attack to it and looked mats and commander
+damage up by it. The client now keys all of that on the seat id a board
+player and a player option carry (`board-ui.md` "Seats are ids"), so the
+label is only what people read; it stays unique because two seats with one
+name are still one person to the table, and `goldens.py` still inverts
+`seat_labels` by it. Nothing about a commander, a precon or a typed player
+name is unique, so `_assemble_seats` numbers the duplicates once, with
+every label in hand: the host keeps the name they
 typed, then guests, then AI seats, and the second "Skrelv, Defector Mite"
 is "Skrelv, Defector Mite 2 (CPU)". The number goes **before** a trailing
 parenthetical, never after: the client reads the turn line
@@ -237,8 +242,10 @@ Found by report `fe89b4428f` — a pod with the same opponent deck in two
 seats gave both the same label, which is one React key, so every time the
 reporter opened a seat up close the other one's board was stranded in the
 DOM (seven boards on screen). A stream already recorded keeps its labels:
-this makes new games right, and the client not treating a display string
-as identity is [#24](https://github.com/narfman0/fullpod/issues/24).
+this makes new games right, and the client keys seats by id so a label
+collision is only a name again (`board-ui.md` "Seats are ids"). The engine
+host still addresses seats by username
+([#24](https://github.com/narfman0/fullpod/issues/24), the engine half).
 
 ## Pilot error visibility
 

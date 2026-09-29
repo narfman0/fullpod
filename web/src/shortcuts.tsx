@@ -41,10 +41,10 @@ export interface ShortcutState {
   /** A card's tap-menu is open: Esc closes it before it means anything else. */
   menuOpen: boolean;
   undoAvailable: boolean;
-  /** The opponents in ring order (left, far, right — `Board.ringOrder`), and you. */
+  /** The opponents in ring order (left, far, right — `Board.ringOrder`), and you, by seat id (`seats.ts`). */
   ring: string[];
   you: string | null;
-  /** The seat focused up close, if any. */
+  /** The seat focused up close, if any (its seat id). */
   focus: string | null;
 }
 

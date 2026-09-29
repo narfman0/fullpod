@@ -1,3 +1,4 @@
+import { seatKey } from "./seats";
 import type { BoardPlayer } from "./types";
 
 /**
@@ -151,14 +152,14 @@ export function playAttacks(attackers: { id: string; defending?: string }[], roo
   }
 }
 
-/** Life totals that changed between two boards, for the tick animation. */
+/** Life totals that changed between two boards, for the tick animation, by seat id. */
 export function lifeChanges(prev: BoardPlayer[] | null, next: BoardPlayer[] | null): Map<string, number> {
   const out = new Map<string, number>();
   if (!prev || !next) return out;
-  const before = new Map(prev.map((p) => [p.name, p.life]));
+  const before = new Map(prev.map((p) => [seatKey(p), p.life]));
   for (const p of next) {
-    const b = before.get(p.name);
-    if (b !== undefined && b !== p.life) out.set(p.name, p.life - b);
+    const b = before.get(seatKey(p));
+    if (b !== undefined && b !== p.life) out.set(seatKey(p), p.life - b);
   }
   return out;
 }

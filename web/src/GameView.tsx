@@ -15,6 +15,7 @@ import { useGameRecord } from "./game/useGameRecord";
 import { passUntilTitleFor } from "./game/passUntil";
 import { LogText } from "./LogText";
 import { matLookup } from "./mats";
+import { seatKey } from "./seats";
 import { openReport } from "./report";
 import { GlyphButton } from "./glyphs";
 import { ShareButton, shareLink } from "./share";
@@ -77,10 +78,10 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
     if (connection === "open") sendStops(fullControl);
   }, [connection, fullControl, sendStops]);
   const logRef = useRef<HTMLOListElement>(null);
-  // Table focus: null = the whole ring; {player} = that board up close.
+  // Table focus: null = the whole ring; {player} = that board up close (by seat id).
   const [focus, setFocus] = useState<Focus>(null);
 
-  const { rawBoard, labels, seatLabel, mats, board, youName, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames } =
+  const { rawBoard, labels, ids, seatLabel, mats, board, youName, youSeat, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
   // The loop banner, dismissed by its own event seq so the next firing shows again.
   const [loopSeen, setLoopSeen] = useState(-1);
@@ -109,7 +110,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
     stackItems,
     deckId,
   });
-  const d = useDecision({ pending, board, display: labels.display, cards, byId, deckCards, stackItems, highlight, sendDecision, finished, connected: connection === "open" });
+  const d = useDecision({ pending, board, seatOfLabel: ids.ofLabel, cards, byId, deckCards, stackItems, highlight, sendDecision, finished, connected: connection === "open" });
   const { kind, onBoard, answer, marks, playerTargets } = d;
 
   // A clock that ticks only while someone (me included) has been waiting a while.
@@ -220,11 +221,11 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       panelOptions: d.cardMenu ? d.cardMenuOptions : onBoard ? [] : (pending?.options ?? []),
       menuOpen: d.cardMenu !== null,
       undoAvailable,
-      ring: ringOrder(board).map((p) => p.name),
-      you: youName ?? null,
+      ring: ringOrder(board).map(seatKey),
+      you: youSeat ?? null,
       focus: focus?.player ?? null,
     }),
-    [pending, kind, selected, manaSelected, blocks, d.shortBlocks, pendingBlocker, onBoard, undoAvailable, board, youName, focus, d.cardMenu, d.cardMenuOptions],
+    [pending, kind, selected, manaSelected, blocks, d.shortBlocks, pendingBlocker, onBoard, undoAvailable, board, youSeat, focus, d.cardMenu, d.cardMenuOptions],
   );
   const runKey = useCallback(
     (a: ShortcutAction) => {
@@ -442,8 +443,8 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             handlers={handlers}
             lookups={lookups}
             targetablePlayers={new Set(playerTargets.keys())}
-            onTargetPlayer={(name) => {
-              const opt = playerTargets.get(name);
+            onTargetPlayer={(seat) => {
+              const opt = playerTargets.get(seat);
               if (!opt) return;
               // A pod's attack: the seat tapped is who the selection attacks.
               if (opt.ref?.kind === "defender") d.assignDefender(opt.id);
@@ -452,6 +453,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             focus={focus}
             setFocus={setFocus}
             matFor={matFor}
+            seatOfUser={ids.ofUser}
           />
         )}
         {finished && (
