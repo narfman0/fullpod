@@ -117,6 +117,20 @@ def test_parse_arena_and_mtgo_formats():
     assert counts == {"Lightning Bolt": 4, "Sol Ring": 1, "Island": 2}
 
 
+def test_parse_reads_a_collector_number_that_carries_a_mark():
+    """A special or foil-only printing's number is not a word ("184★", "12†",
+    "5φ"). A number the pattern can't match takes the whole printing with it and
+    the line reads as a card named "Ajani, the Greathearted (WAR) 184★" — which no
+    card index knows, so a real deck lost a card on sync (2026-09-28)."""
+    text = "1 Ajani, the Greathearted (WAR) 184★\n1 Cruel Reality (MAR) 12†\n1 Lim-Dûl's Vault (ICE) 63a"
+    printings = [(c.name, c.set_code, c.collector_number) for c in parse_decklist(text).mainboard]
+    assert printings == [
+        ("Ajani, the Greathearted", "WAR", "184★"),
+        ("Cruel Reality", "MAR", "12†"),
+        ("Lim-Dûl's Vault", "ICE", "63a"),
+    ]
+
+
 def test_parse_reads_considering_and_ignores_proxies():
     """`# Considering` (Moxfield's maybeboard) is the considering board, outside
     the 100; `# Proxies` and `Sideboard` are still nothing."""

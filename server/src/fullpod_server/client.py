@@ -38,6 +38,8 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from fullpod_server import moxfield
+from fullpod_server.decks import Deck, parse_decklist
 from fullpod_server.history import TURN_RE
 
 # A policy answers one decision: (request data, events so far) -> option id.
@@ -217,6 +219,31 @@ class FullPod:
 
     async def leave(self, game_id: str) -> None:
         await self._json("DELETE", f"/api/games/{game_id}")
+
+    # decks (the shelf; docs/decks.md)
+    async def decks(self) -> list[dict]:
+        return (await self._json("GET", "/api/decks"))["decks"]
+
+    async def deck(self, deck_id: str) -> dict:
+        return await self._json("GET", f"/api/decks/{deck_id}")
+
+    async def import_deck(self, paste: str, *, name: str | None = None, deck_id: str | None = None) -> dict:
+        """`POST /api/decks {paste}` — a list imported, or re-imported over
+        `deck_id`. The same route the paste box calls, so the deck gets the
+        canonicalize / printing-art / validate pass every import gets."""
+        body: dict = {"paste": paste}
+        if name is not None:
+            body["name"] = name
+        if deck_id is not None:
+            body["deck_id"] = deck_id
+        return await self._json("POST", "/api/decks", json=body)
+
+    async def link_deck(self, deck_id: str, url: str = "") -> dict:
+        """The Moxfield deck this list is maintained on; an empty `url` unlinks."""
+        return await self._json("POST", f"/api/decks/{deck_id}/moxfield", json={"url": url})
+
+    async def delete_deck(self, deck_id: str) -> bool:
+        return bool((await self._json("DELETE", f"/api/decks/{deck_id}"))["deleted"])
 
     # reports (the queue; docs/app-health.md)
     async def reports(self, state: str = "new", limit: int = 50) -> list[dict]:
@@ -732,6 +759,164 @@ async def status_cmd(fp: FullPod, args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- decks: the shelf on a box, refreshed from Moxfield on this side of it ----
+
+# Moxfield answers this machine and turns Fly's egress away with a 403
+# (measured 2026-09-28, both within a minute), so `POST
+# /api/decks/{id}/moxfield/sync` — the lobby's Sync button — cannot work from a
+# deployed box. `decks sync` is that button with the fetch moved to the
+# operator's machine: read the box's links, fetch each deck here, post the
+# rendered list back through the ordinary import route. Nothing about the
+# deck's identity moves — same `deck_id`, same name, same link.
+# A truncated field still leaves a gap before the next one (width 34, at most
+# 32 characters of name), so a long name never runs into the commander.
+DECK_ROW = "{id}  {name:<34.32s} {cmd:<22.20s} {cards:3d} cards {art:>7s} art  {plan:4s} {link}"
+WARN_ROW = "    {warning}"
+SYNC_LINE = "{id}  {name}: {change}"
+UNCHANGED = "unchanged"
+CHANGED = "{added} in, {removed} out"
+ADDED_LINE = "{id}  {name}: added from {link}, {cards} cards"
+LINKED_LINE = "{id}  {name}: linked to {link}"
+UNLINKED_LINE = "{id}  {name}: unlinked"
+DELETED_LINE = "{id}  {name}: deleted"
+NO_LINK_LINE = "{id}  {name}: no Moxfield link (decks link {id} <url>)"
+FAILED_LINE = "{id}  {name}: {error}"
+# Their API is not ours to hammer: one deck at a time, a beat between.
+FETCH_PAUSE_S = 1.5
+
+
+def deck_row(view: dict) -> str:
+    """One deck on a box, one line: what it is, how much of it carries a chosen
+    printing (an import from a printing-less paste reads with default art),
+    whether a gameplan is on it, and where the list is maintained."""
+    lines = [*view["mainboard"], *view["commanders"]]
+    art = sum(1 for c in lines if c.get("set_code"))
+    public_id = (view.get("source") or {}).get("moxfield") or ""
+    return DECK_ROW.format(
+        id=view["deck_id"],
+        name=view["name"],
+        cmd=", ".join(c["name"] for c in view["commanders"]) or "(no commander)",
+        cards=view["validation"]["card_count"],
+        art=f"{art}/{len(lines)}",
+        plan="plan" if view.get("gameplan") else "-",
+        link=public_id or "-",
+    )
+
+
+def deck_change(before: dict, after: dict) -> str:
+    """What a sync did, counted the way the lobby counts it (`moxfield.diff`):
+    nothing, or how many cards came and went."""
+    d = moxfield.diff(Deck.from_dict(before), Deck.from_dict(after))
+    if not d["added"] and not d["removed"]:
+        return UNCHANGED
+    return CHANGED.format(
+        added=sum(c["count"] for c in d["added"]),
+        removed=sum(c["count"] for c in d["removed"]),
+    )
+
+
+def print_deck(view: dict, *, as_json: bool) -> None:
+    """A deck's row, then the validation warnings under it — a list that won't
+    load is the thing an operator most needs to see next to the row."""
+    if as_json:
+        print(json.dumps(view, separators=(",", ":")))
+        return
+    print(deck_row(view))
+    for warning in view["validation"]["warnings"]:
+        print(WARN_ROW.format(warning=warning))
+
+
+async def linked_decks(fp: FullPod, deck_ids: list[str]) -> list[dict]:
+    """The deck views a sync should visit: the ones named, else every deck on
+    the box that carries a Moxfield link. A named deck with no link is
+    returned too, so the run says so about that deck instead of skipping it."""
+    rows = await fp.decks()
+    if deck_ids:
+        known = {r["deck_id"] for r in rows}
+        missing = [d for d in deck_ids if d not in known]
+        if missing:
+            raise SystemExit(f"no such deck on this box: {', '.join(missing)}")
+        wanted = [r for r in rows if r["deck_id"] in set(deck_ids)]
+    else:
+        wanted = [r for r in rows if (r.get("source") or {}).get("moxfield")]
+    return [await fp.deck(r["deck_id"]) for r in wanted]
+
+
+async def sync_one(fp: FullPod, before: dict, *, dry_run: bool) -> int:
+    """One deck brought up to its Moxfield list. A fetch that fails leaves the
+    deck exactly as it was (the route's promise, kept here too, since nothing
+    is posted); its line says why and the run carries on to the next deck."""
+    public_id = (before.get("source") or {}).get("moxfield")
+    if not public_id:
+        print(NO_LINK_LINE.format(id=before["deck_id"], name=before["name"]))
+        return 1
+    try:
+        data = await moxfield.fetch_deck(public_id)
+        _, paste = moxfield.deck_paste(data)
+    except moxfield.MoxfieldError as exc:
+        print(FAILED_LINE.format(id=before["deck_id"], name=before["name"], error=exc))
+        return 1
+    if dry_run:
+        # The list as it would land, diffed without saving: parse it here the
+        # way the route would, so a dry run reports the same change a real one
+        # would print.
+        after = {**before, **parse_decklist(paste, name=before["name"]).to_dict(), "deck_id": before["deck_id"]}
+        print(SYNC_LINE.format(id=before["deck_id"], name=before["name"], change=deck_change(before, after)))
+        return 0
+    # The deck keeps its name: the box's name is the one the owner reads in the
+    # lobby, and a Moxfield title edit is not a reason to rename it here.
+    after = await fp.import_deck(paste, name=before["name"], deck_id=before["deck_id"])
+    print(SYNC_LINE.format(id=after["deck_id"], name=after["name"], change=deck_change(before, after)))
+    for warning in after["validation"]["warnings"]:
+        print(WARN_ROW.format(warning=warning))
+    return 0
+
+
+async def decks_cmd(fp: FullPod, args: argparse.Namespace) -> int:
+    if args.verb == "list":
+        for row in await fp.decks():
+            print_deck(await fp.deck(row["deck_id"]), as_json=args.json)
+        return 0
+    if args.verb == "sync":
+        views = await linked_decks(fp, args.deck)
+        if not views:
+            raise SystemExit("no deck on this box carries a Moxfield link (decks link <id> <url>)")
+        failed = 0
+        for i, before in enumerate(views):
+            if i:
+                await asyncio.sleep(FETCH_PAUSE_S)
+            failed += await sync_one(fp, before, dry_run=args.dry_run)
+        return 1 if failed else 0
+    if args.verb == "add":
+        public_id = moxfield.public_id(args.url)
+        if not public_id:
+            raise SystemExit(f"not a Moxfield deck link: {args.url}")
+        data = await moxfield.fetch_deck(public_id)
+        title, paste = moxfield.deck_paste(data)
+        view = await fp.import_deck(paste, name=args.name or title)
+        # The paste route can't carry the link (a `paste` that is a URL would
+        # make the box fetch, which is the 403): link it as a second step, so
+        # the new deck is as syncable as one added through the lobby.
+        view = await fp.link_deck(view["deck_id"], moxfield.deck_url(public_id))
+        print(
+            ADDED_LINE.format(
+                id=view["deck_id"], name=view["name"], link=public_id, cards=view["validation"]["card_count"]
+            )
+        )
+        for warning in view["validation"]["warnings"]:
+            print(WARN_ROW.format(warning=warning))
+        return 0
+    if args.verb == "link":
+        view = await fp.link_deck(args.deck_id, args.url or "")
+        template = LINKED_LINE if args.url else UNLINKED_LINE
+        print(template.format(id=view["deck_id"], name=view["name"], link=(view.get("source") or {}).get("moxfield")))
+        return 0
+    view = await fp.deck(args.deck_id)  # rm: name the deck in the line, after it is gone
+    await fp.delete_deck(args.deck_id)
+    print(DELETED_LINE.format(id=view["deck_id"], name=view["name"]))
+    return 0
+
+
 # ---- credits: the balance as a CLI (docs/credits.md "Granting") ----
 
 CREDIT_REASONS = ("grant", "purchase", "refund", "adjust")
@@ -900,6 +1085,21 @@ def main(argv: list[str] | None = None) -> int:
         metavar="SECONDS",
         help="poll until no game is running; exit 1 if any still is at the deadline",
     )
+    dk = sub.add_parser("decks", help="the deck shelf on a box, and Moxfield from this side (docs/decks.md)")
+    dks = dk.add_subparsers(dest="verb", required=True)
+    dl = dks.add_parser("list", help="every deck: id  name  commander  cards  art  plan  moxfield id")
+    dl.add_argument("--json", action="store_true", help="one JSON deck per line instead")
+    ds = dks.add_parser("sync", help="re-import linked decks from Moxfield (the fetch happens here, not on the box)")
+    ds.add_argument("deck", nargs="*", help="deck ids; default is every deck carrying a link")
+    ds.add_argument("--dry-run", action="store_true", help="say what would change and save nothing")
+    da = dks.add_parser("add", help="a Moxfield deck as a new deck on the box, linked")
+    da.add_argument("url", help="its moxfield.com/decks/… link, or the bare public id")
+    da.add_argument("--name", help="the name on the box (default: Moxfield's title)")
+    dln = dks.add_parser("link", help="set the Moxfield deck a list is maintained on (no url unlinks)")
+    dln.add_argument("deck_id")
+    dln.add_argument("url", nargs="?")
+    drm = dks.add_parser("rm", help="delete a deck from the box")
+    drm.add_argument("deck_id")
     cr = sub.add_parser("credits", help="balances and grants, owner-only (docs/credits.md)")
     crs = cr.add_subparsers(dest="verb", required=True)
     cl = crs.add_parser("list", help="every account: user_id  name  plan  balance  charged/mo")
@@ -983,6 +1183,8 @@ def main(argv: list[str] | None = None) -> int:
                 return await status_cmd(fp, args)
             if args.cmd == "reports":
                 return await reports_cmd(fp, args)
+            if args.cmd == "decks":
+                return await decks_cmd(fp, args)
             if args.cmd == "credits":
                 return await credits_cmd(fp, args)
             if args.cmd == "notify":

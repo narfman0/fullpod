@@ -31,9 +31,16 @@ COLLECTION = "decks"
 
 # "2 Sol Ring", "2x Sol Ring", "1 Sol Ring (CMM) 391", "1 Sol Ring (CMM) 391 *F*",
 # "SB: 1 [C13:186] Derevi". Moxfield's "(SET) NUM" is kept as the chosen printing.
+# A collector number is whatever the printing is called, not a word: the special
+# and foil-only ones carry a mark ("184★", "12†", "5φ"), and a number the group
+# can't match takes the whole printing with it — the line then reads as a card
+# named "Ajani, the Greathearted (WAR) 184★", which no index knows (found by
+# syncing a real deck, 2026-09-28). Anything but whitespace, a bracket, a tag's
+# `#` or the foil marker's `*`.
 _LINE = re.compile(
     r"^(?:(?P<sb>SB:)\s*)?(?P<count>\d+)x?\s+(?:\[(?P<xset>[^\]:]+):(?P<xnum>[^\]]+)\]\s*)?(?P<name>.+?)"
-    r"(?:\s+\((?P<set>[A-Za-z0-9]{2,6})\)\s*(?P<num>[\w-]+)?)?(?:\s+\*[A-Za-z]\*)?(?P<tags>(?:\s+#[^\s#]+)+)?\s*$"
+    r"(?:\s+\((?P<set>[A-Za-z0-9]{2,6})\)\s*(?P<num>[^\s()\[\]#*]+)?)?(?:\s+\*[A-Za-z]\*)?"
+    r"(?P<tags>(?:\s+#[^\s#]+)+)?\s*$"
 )
 
 

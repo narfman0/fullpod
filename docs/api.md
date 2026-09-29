@@ -299,7 +299,10 @@ CLI: `python -m fullpod_server.client [--base URL] [--cookie C | --email E]
 smoke [--turns N] [--table] [--spawn]` · `play [--game ID] [--config JSON]
 [--policy pass|lands|first|random] [--turns N] [--leave] [--events out.jsonl]`
 · `events GAME [--since N]` · `reports list|show|take|done|close|note`
-(the report queue; `app-health.md` "Working it") · `status [--json]
+(the report queue; `app-health.md` "Working it") · `decks
+list|sync|add|link|rm` (the deck shelf on a box, and Moxfield from the side of
+the 403 that answers; `decks.md` "The shelf as a CLI") · `credits
+list|show|grant` (`credits.md` "Granting") · `status [--json]
 [--wait-quiet SECONDS]` (what is live on a box; same record). Without
 `--cookie`/`--email` it mints the owner cookie locally — except `status`,
 which reads a public route and signs in with nothing. `make smoke` = `smoke --turns 3 --spawn`
