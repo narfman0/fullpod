@@ -23,6 +23,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + AI: a trigger's target options stay within the target limit, at most 30 simulated
  + Engine: Exile's permanent zone has one key in every process; a board saved under another process's key is re-keyed on read
  + AI: ComputerPlayer6.root (the search tree kept between thinks) is transient, so a saved game does not carry it (serialVersionUID kept)
+ + AI: ten "choose a number" cards hint their own pick (Talion to Scrying Glass); Choice of Damnations leaves the caster's choice to the caster
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
@@ -131,13 +132,69 @@ our pilots) read as broken to a player (reports `70288e0552`,
   Then it picks 2 half the time, 1 or 3 otherwise. 2 is the table
   convention: if nobody picks 0, a table of 1s all tie for lowest and
   nobody wheels, and 2 clears them for at most 2 damage. It never picks
-  its own life or more, so at 1 life it keeps its hand. The rest of the
-  "choose a number" cards are [#7](https://github.com/narfman0/fullpod/issues/7).
+  its own life or more, so at 1 life it keeps its hand.
+- **The rest of the family** (2026-09-29, [#7](https://github.com/narfman0/fullpod/issues/7)).
+  Ten more cards carry a hint of the same shape, found by the cards whose
+  `getAmount` is a wide range or a "number" in the prompt, most-played
+  first. Each reads only what the CPU can see — the battlefield,
+  graveyards, life totals, its own hand and library — never an
+  opponent's hand. Where a hint weighs permanents, each counts by its
+  mana value (at least 1), so a big threat of the CPU's own outweighs a
+  handful of an opponent's tokens.
+  - *Talion, the Kindly Lord* (1–10): the mana value most seen among
+    its opponents' nonland permanents and graveyard cards; nothing seen,
+    2 or 3.
+  - *Expel the Interlopers* (0–10): the power threshold with the best
+    trade, opposing creatures destroyed less its own; ties to the
+    narrower sweep; nothing ahead, 10.
+  - *Yusri, Fortune's Flame* (1–5 flips, each half a card against 1
+    expected damage): 2; 1 at 10 life or less; 5 only at 20 or more,
+    10 ahead of every opponent, holding two spells of mana value 4 or
+    more; never more flips than cards in its library.
+  - *Squee's Revenge* (0 or more): 1 or 2, where the expected cards
+    (2n/2ⁿ) peak; never more than half its library.
+  - *Sanctum Prelate* (0 or more): the noncreature mana value its
+    opponents have shown most (permanents, graveyards) less its own
+    noncreature spells at it (hand and library); ties nearest 2.
+  - *Goblin Game* (1 or more): 2 or 3, lowered (to 1 at least) while
+    tying for fewest would kill it — 1 at 3 life or less.
+  - *Squall, Gunblade Duelist* (0 or more): the power or toughness most
+    common among its own creatures (battlefield, Squall, hand), the
+    attackers that trigger it; ties to the higher.
+  - *Void* (0 or more): the mana value with the best battlefield trade,
+    weighed as Expel; nothing ahead, the first of 2, 3, 1, 4, 5, 6 that
+    spares its own artifacts and creatures, for the discard half (which
+    reads a hidden hand, so it doesn't score).
+  - *Menacing Ogre* (0 or more, each player): an opponent 0, so it never
+    loses life; the controller 2 or 3 for the counters, at most half its
+    life.
+  - *Scrying Glass* (1 or more, and a colour): 1 and the colour most
+    seen among that opponent's permanents; nothing coloured, the CPU's
+    own choices.
+
+  The five upstream hints were read once. Choice of Damnations asked
+  `targetPlayer.isComputer()` for the caster's life-or-sacrifice choice
+  as well as the target's number, so a person casting it at a CPU never
+  got to choose; it asks `controller.isComputer()` for that one now.
+  Illicit Auction, Mage's Contest, Pain's Reward and Volcano Hellion are
+  bounded by life and stay. The guessing games (Expert-Level Safe,
+  Holochess) stay a uniform draw, which is right for them. Known gap: the
+  sweep also turns up By Invitation Only (0–13, each player sacrifices
+  that many creatures), which has no hint and takes the generic 0–3.
 
 Tests: `Mage.Tests` `AI/basic/PilesAndNumbersAITest` (the AI under test,
 non-strict choices) and `cards/single/cmr/WheelOfMisfortuneTest` (the
 opponent under AI control through the step the Wheel resolves in,
 `aiPlayStep`; without the hint all six fail on life and hand counts).
+The rest of the family has one class per card in `cards/single/<set>/`
+(`TalionTheKindlyLordTest`, `ExpelTheInterlopersTest`,
+`YusriFortunesFlameTest`, `SqueesRevengeTest`, `SanctumPrelateTest`,
+`GoblinGameTest`, `SquallGunbladeDuelistTest`, `VoidTest`,
+`MenacingOgreTest`, `ScryingGlassTest`, `ChoiceOfDamnationsTest`), the
+CPU seat under `aiPlayStep` while the card resolves (a CPU caster casts
+by command first); a randomised pick gets a range assertion, coin flips
+are set with `setFlipCoinResult` where the count is the point, and a
+library of uncastable cards keeps the CPU from playing what it draws.
 
 **Upstream.** The Wheel commit is upstream PR magefree/mage#16356 (issue
 #16355), and the fork carries the PR's commit itself (`pin/2026-09-22d`,
