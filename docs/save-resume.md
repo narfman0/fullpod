@@ -561,6 +561,44 @@ handed to a second scripted seat; a seat can't become the CPU, and every
 player needs a seat. The whole harness suite passes with the answer lock in
 place.
 
+**The permanent exile survives another process (2026-09-29, report
+`9f057f201a`, [#22](https://github.com/narfman0/fullpod/issues/22)).**
+Upstream's `Exile` keyed its permanent zone by a UUID drawn at random once
+per JVM; the key is serialized with the zone map and the static is not, so
+a snapshot read by the next engine process — every CPU game parked across a
+Fly autostop or a promotion — had its permanent exile under a key nobody
+asked for, `getPermanentExile()` returned null, and the first exile with no
+named zone (a cascade, Swords to Plowshares, a commander sent to exile)
+threw a `NullPointerException` that XMage answered by restoring the start
+of the step. The fork (`Exile`) now keys the zone by a constant UUID, and
+`Exile.readObject` heals a board saved before the constant: when nothing is
+under the key it moves the zone named `Permanent - Exile` there, cards and
+zone order kept, or starts an empty one. The class's serial form is
+unchanged (the new members are private), so a board from the previous pin
+still reads — which matters once a resume across pins is allowed
+([#21](https://github.com/narfman0/fullpod/issues/21)); today the server
+refuses one, so the heal is what old files and the harness fixture rely on.
+No other per-process static id sits in serialized state: the only other
+`static final UUID … = UUID.randomUUID()` in the engine,
+`SaveGameHistoryDataCollector.NO_TABLE_ID`, keys the collector's in-memory
+directory map and is never saved.
+
+Harness (`SnapshotResumeTest`): every other resume there happens in the JVM
+that wrote the file, where the key always matched. A checked-in fixture,
+`src/test/resources/snapshots/foreign_permanent_exile.bin` (82 KB, a
+Paths-and-Plains deck against the bears at turn 2), was written by another
+process with the permanent zone under its own key; the test resumes it with
+both seats scripted, plays to turn 8 while Path to Exile sends bears to the
+permanent exile, and asserts the zone is there and not empty, and that no
+"Auto-restored … due game error" reached the log. A unit case round-trips an
+`Exile` whose zone was moved to a random key, and one with no permanent zone
+at all. The fixture is only as portable as the classes it names (most
+serialized classes declare no `serialVersionUID`), so a pin refresh or a fork
+commit that reshapes one breaks it with a message naming the fix:
+`mvn test -pl Mage.Player.Seat -Dtest=SnapshotResumeTest#recordForeignFixture
+-Dfullpod.recordForeignFixture=true` re-records it, moving the permanent
+zone to a random key before the write so the file still tests the heal.
+
 **Server.** A game with a CPU seat (or one already resumed from a snapshot,
 whose record starts mid-game) is created with `snapshot: true`, recorded on
 `game.created` (`snapshot`). `history.summarize_game` reads whether

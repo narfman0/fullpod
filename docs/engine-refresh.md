@@ -90,6 +90,12 @@ the reading in the run summary and, when a pin PR exists, as a comment
 on it. Re-recording a golden stays a reviewed change (`engine.md`
 "Golden games").
 
+The harness holds one serialized game,
+`SnapshotResumeTest`'s board saved by another process (`save-resume.md`
+"Snapshots"). A refresh that reshapes any class it names fails that test
+with the re-record command in the message; re-recording it is part of the
+refresh, not a regression.
+
 Known limits: no smoke game in stage two (it needs the Scryfall oracle
 bulk for the card index; the goldens boot a seat JVM the server's way, and
 `deploy-dev.yml` plays the real smoke against the box). `main` never

@@ -21,6 +21,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + Engine: PlayerAction.TRIGGER_AUTO_ORDER_REST — a seat orders the rest of a trigger run itself (the feeder re-arms it on resume)
  + AI: separates piles evenly, takes the better pile, names a low number
  + AI: a trigger's target options stay within the target limit, at most 30 simulated
+ + Engine: Exile's permanent zone has one key in every process; a board saved under another process's key is re-keyed on read
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
@@ -54,6 +55,7 @@ changed upstream except `GameImpl`, `PlayerImpl`, `GameState`,
 | ~~H2 open-with-retry, lazy single-card load~~ | **dropped from the fork 2026-09-17** | served several JVMs on one DB file and clients that skipped the scan; neither exists now |
 | **Per-game seed** (`GameOptions.gameSeed`, `MatchOptions`, `GameImpl.resolveGameSeed`, seats sorted by name when seeded) and **a generator per game** (`RandomUtil.bindThread`, 2026-09-17) | **reshape first** — upstream has only the JVM-wide `-Dxmage.game.seed`; a per-game seed is a small improvement for their tests, but ours also carries the name-order seating rule; the thread-bound generator is the part that lets their one server replay a game while others run | plausible, needs a conversation on their Discord |
 | `controllerId` on `CardView`, `landsPlayed` on `PlayerView`, `GameView.getPlayerName` | generic and tiny | could ride along with another PR |
+| **Exile's permanent zone key a constant, healed on read** (`Exile.PERMANENT`, `Exile.readObject`, 2026-09-29) | **PR-ready, small** | a game serialized by one JVM and read by another lost its permanent exile; `save-resume.md` "Snapshots" |
 | `ShortIdRegistry`, `ServerGameEventLogCollector`, `ReplayFeederCollector`/`ReplayScript`, `gameSeq` | **fork-only** | our record format and resume model |
 | Java 21 release / H2 2.4 build | **fork-only** | upstream stays on 8 for the client |
 | `Mage.Player.Seat` | **fork-only for now** — a "headless game host" module might interest them as a test/bot harness; ask before writing a PR | our product's seam |
