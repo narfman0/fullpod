@@ -126,14 +126,14 @@ The same-turn row is the report's complaint ("pass, 2.5 s → 59.8 s"
 inside the reporter's own main phase): a snapshot write under the answer
 lock at every stop, then up to three 18 s thinks. The throttled box now
 loses snapshot freshness instead of the table's time
-(`todo/snapshot-write-stalls-the-table.md`).
+([#26](https://github.com/narfman0/fullpod/issues/26)).
 
 What it does not change: a CPU's own turn is several windows (both mains,
 attackers, blockers, and each opponent's response at each), so a round of
 three CPU turns late in a game is still up to a minute of thinking on a
 big board, a few seconds per think. The perf records say which seat and
 which step (`engine.md` "Perf records"); a speed setting a table can
-change mid-game is `todo/cpu-speed-setting.md`.
+change mid-game is [#8](https://github.com/narfman0/fullpod/issues/8).
 
 ## Gameplans
 
@@ -237,7 +237,7 @@ seats gave both the same label, which is one React key, so every time the
 reporter opened a seat up close the other one's board was stranded in the
 DOM (seven boards on screen). A stream already recorded keeps its labels:
 this makes new games right, and the client not treating a display string
-as identity is `todo/`.
+as identity is [#24](https://github.com/narfman0/fullpod/issues/24).
 
 ## Pilot error visibility
 

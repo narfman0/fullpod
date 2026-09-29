@@ -12,7 +12,7 @@ the engine's built-in AI, or other people at the same table.
 
 **Plan:** https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e01-95875e118beb
 **Working notes:** `AGENTS.md` (decisions in force, conventions; open work is
-one file per task in `todo/`). **Design records:** `docs/README.md`.
+one GitHub issue per task). **Design records:** `docs/README.md`.
 
 ## Layout
 
@@ -25,7 +25,6 @@ server/             FastAPI orchestrator: accounts, event stream, engine driver,
                     LLM pilots, decks, usage ledger, health.
 web/                React client: lobby, deckbuilder, ring-table board, replays.
 docs/               What is built and why (present tense).
-todo/               Open work, one file per task.
 ```
 
 ## Architecture (one paragraph)

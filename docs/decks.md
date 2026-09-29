@@ -371,7 +371,7 @@ link, Delete) is in the editor with it, because the shelf had grown busy.
   printing applies only to your own cards: an opponent's copy of a card
   you run shows the default art (2026-09-17). Limit: an opponent's deck's
   chosen printings are not shown (the client only reads your deck;
-  `todo/board-cards-carry-their-printing.md`).
+  [#6](https://github.com/narfman0/fullpod/issues/6)).
   **The reader shows the same printing the board does** (2026-09-20):
   the card sheet and the hover peek take their image from
   `useCardReader.imageOf` — `imageFor` with the owner found by searching

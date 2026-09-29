@@ -3,7 +3,7 @@
 # long). Here: the host's Skip watched in Playwright's Firefox
 # (server/tests/e2e/skip_in_browser.py) and `make smoke`, a CPU game to turn 3,
 # both against a server this runner spawns on the engine at engine/mage.pin.
-# That closes the gap `todo/followups-headless-client.md` named: a pin bump
+# That closes the gap issue [#15](https://github.com/narfman0/fullpod/issues/15) named: a pin bump
 # used to be proven only once it was promoted (docs/deploy-fly.md §9).
 #
 # Building the engine on a runner is affordable, which is the whole reason

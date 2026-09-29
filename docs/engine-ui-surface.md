@@ -13,10 +13,10 @@ it wouldn't light; the engine was right (no creature card in hand), and
 neither client says so.
 
 Verdicts: **same** — carried and used the same way; **different** — carried
-but presented or answered another way, on purpose unless a `todo/` says
+but presented or answered another way, on purpose unless an issue says
 otherwise; **dropped** — the engine sends it, the seat or bridge doesn't
 forward it; **missing** — nothing on our side. Every dropped/missing row
-either names its `todo/` or says why it stays.
+either names its issue or says why it stays.
 
 ## Questions (`PlayerQueryEvent.QueryType` → `DecisionRenderer` → board kind)
 

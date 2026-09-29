@@ -363,7 +363,7 @@ and the bar keeps the generic line (`engine.md` "The server side").
   with the AI as winner in under a second; a concede at the very first
   question ("Select a starting player", before the game has a priority
   player) ends it as a draw — the engine's pre-start path, noted in
-  `todo/followups-engine.md`. The
+  [#13](https://github.com/narfman0/fullpod/issues/13). The
   question you may have been sitting on is answered with the
   `__concede__` marker (`decision.taken` "Concede" on the stream), so the
   seat loop stops waiting on a browser and asks the engine what happened.
@@ -377,7 +377,7 @@ and the bar keeps the generic line (`engine.md` "The server side").
   session ends there, as before: an AI-only game plays to nobody, and the
   record says who lost. Known limit: the engine keeps the conceding
   seat's stale pending question (`GameHost.concede` doesn't clear it);
-  harmless because nothing answers it, noted in `todo/followups-engine.md`.
+  harmless because nothing answers it, noted in [#13](https://github.com/narfman0/fullpod/issues/13).
 - **Disconnect grace** (`FULLPOD_DISCONNECT_GRACE_S`, 90 s): at a table a
   dropped (or departed) seat's decisions get the safe default until it
   reconnects ("X is away — passing for them until they're back").

@@ -412,7 +412,7 @@ every think and waits on in whole seconds. SeatCpu adds:
   spec wins over the file. Upstream's rule without it: 3 s a skill point.
   Its copy constructor carries the cap and node limit, which
   ComputerPlayer6's drops (a copy had a 0 s cap). `setMaxDepth` exists for
-  a later speed setting (`todo/cpu-speed-setting.md`).
+  a later speed setting ([#8](https://github.com/narfman0/fullpod/issues/8)).
 - **The window ceiling**: a window is the stretch between two answers a
   person gave (it ends when a seat's question is *answered*, or the turn
   changes). Once the CPUs have spent `cpu_window_secs` thinking in it, each
@@ -585,7 +585,7 @@ next XMage release is a rebase (`engine-refresh.md`).
 
 What of XMage's client-facing API the seat, bridge and board carry, and
 what they drop, is `engine-ui-surface.md` (2026-09-18): every query kind,
-option key, view field and `PlayerAction`, with a verdict and the `todo/`
+option key, view field and `PlayerAction`, with a verdict and the issue
 for each gap worth closing.
 
 CI builds the engine at the pin too: `.github/workflows/browser-checks.yml`
@@ -593,7 +593,7 @@ runs `make engine`, then the Skip browser check and `make smoke` against a
 server it spawns, on every change under `engine/` and nightly
 (`deploy-fly.md` §12). `ci.yml` still builds no engine.
 
-Known gaps, in `todo/seat-harness-coverage.md`: harness coverage for
+Known gaps, in issue [#23](https://github.com/narfman0/fullpod/issues/23): harness coverage for
 piles, amounts, modes and X costs.
 
 ## Golden games (2026-09-17)
@@ -678,11 +678,11 @@ only that id) and an empty Fact or Fiction pile diverged a resume on a
 double space — both fixed the same day in `pin/2026-09-17h`, the mode's
 answer now recorded by position and text and replayed by content like an
 ability's, which `charms-duel` proves on every run. Still open in
-`todo/followups-engine.md`: X is announced unbounded, and triggered
+[#13](https://github.com/narfman0/fullpod/issues/13): X is announced unbounded, and triggered
 abilities get their ids in the order of the moment (the compare ignores
 ability ids and indexes for that reason). Without a built engine the engine tests skip (CI never builds one);
 `make goldens` requires it — run it on every pin bump, next to `make
-smoke`. What the first run found is in `todo/followups-engine.md`. A golden deck records its own golden game
+smoke`. What the first run found is in [#13](https://github.com/narfman0/fullpod/issues/13). A golden deck records its own golden game
 the same way — `--deck` takes a golden deck slug as well as a precon one
 (`golden-decks.md`).
 

@@ -150,7 +150,7 @@ gameplan being re-reviewed is the failure this pipeline exists to prevent.
 ## Known limits
 
 - The registry ships empty: the decks themselves are the owner's spend and
-  the owner's review (`todo/golden-opponents.md` is the coverage matrix).
+  the owner's review ([#16](https://github.com/narfman0/fullpod/issues/16) is the coverage matrix).
   Until it has entries, `{bracket}` opponents fall back to the decks
   generated before the decision, and a bracket with neither is a 409.
 - The card-by-card half of the check is not in CI, for the same reason the

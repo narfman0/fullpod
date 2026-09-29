@@ -117,7 +117,7 @@ saved `ai`):
   it, where it used to be pill-height; and Sync all still scatters its
   results across the grid with nothing near the button summarising the
   run, and stale per-card diffs look like fresh ones (left open as the
-  owner's call, `todo/decks-tab-hierarchy-and-copy.md`).
+  owner's call, [#9](https://github.com/narfman0/fullpod/issues/9)).
 - **History** — every game with result, turns, duration, $ from the ledger
   by `game_id`, Delete (`DELETE /api/games/{id}/history`), Replay. Paged,
   searched and filtered since 2026-09-20 (before: the newest 100 and
@@ -820,7 +820,7 @@ else's library or hand looks like), or when a face-down card of yours
 makes every count below it a guess. It is a pure function of plain data
 for that reason: it is the one thing here that could be quietly wrong,
 and it can be read, and tested, on its own the day the client has a test
-runner (`todo/web-test-runner.md`).
+runner ([#28](https://github.com/narfman0/fullpod/issues/28)).
 
 ## The stack (2026-09-15)
 
@@ -1013,7 +1013,7 @@ handful of creatures.
   `shortBlocks` (menace) and "Not targetable" lists are bounded by the
   board but go under the same cap.
 
-Known limit: the client has no test runner (`todo/web-test-runner.md`),
+Known limit: the client has no test runner ([#28](https://github.com/narfman0/fullpod/issues/28)),
 so the grouping was checked against the report's captured decision by
 hand (61 → one line) and the layout with the real `ActionBar` and
 `Table` mounted on the captured board at desktop and phone widths.
@@ -1550,7 +1550,7 @@ hatch after a cast you didn't mean.
 
 Known: on a Commander board a generic pip with mixed basics up is
 ambiguous by this rule, so the prompt is common; a Signet or a filter
-land is never auto-used for a pilot either (`todo/followups-engine.md`).
+land is never auto-used for a pilot either ([#13](https://github.com/narfman0/fullpod/issues/13)).
 
 **Paying with several sources** (2026-09-17): the engine asks for a
 payment one source at a time (`HumanPlayer`'s pay loop: a prompt, a
@@ -1894,7 +1894,7 @@ Known limit: a chosen target can't be taken back. The engine's loop
 treats a re-pick as "remove", but a permanent's `possibleTargets` leaves
 it out and the seat only accepts an answer that is on the list or in
 `possibleTargets`, so there is nothing to tap; the way back is Undo
-(`todo/followups-engine.md`).
+([#13](https://github.com/narfman0/fullpod/issues/13)).
 
 ## Keyboard (2026-09-16)
 

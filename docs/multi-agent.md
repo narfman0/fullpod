@@ -40,16 +40,44 @@ conventions every session follows.
    CI runs on every push to `main`; promotion to the dev box stays a
    separate, owner-only push to `deploy/dev`. A PR is the same recipe
    with review in the middle, used when the owner wants one.
-3. **Open work is one file per task in `todo/`**, not one `TODO.md`. Git
-   merges per file, so two agents on two tasks never conflict on the
-   backlog. `AGENTS.md` holds the decisions in force and the
-   directory's rules; there is no index file; done means the file is
-   deleted in the same commit as the change (kept content becomes a
-   `docs/` record). Rules in `AGENTS.md`.
+3. **Open work is one item per task**, not one `TODO.md`. It was one
+   file per task in `todo/` — git merges per file, so two agents on two
+   tasks never conflict on the backlog — and is a GitHub issue since
+   2026-09-29, for the same reason and one more (below). `AGENTS.md`
+   holds the decisions in force and the rules; there is no index; done
+   means the finishing commit closes the item (kept content becomes a
+   `docs/` record).
 4. **The owner de-conflicts.** Work is assigned in the prompt; there is
-   no claim field and no tracker service. An agent works only the file
-   it was given. (GitHub issues and beads were considered and declined:
-   nothing external, nothing to install.)
+   no claim field. An agent works only the item it was given.
+
+## The backlog is GitHub issues (owner decision, 2026-09-29)
+
+Issues and beads were considered on 2026-09-17 and declined — "nothing
+external, nothing to install". What changed since is that a scheduled
+agent writes to the backlog: the daily triage run (`app-health.md`
+"Being told") could only record a verdict as a file in this repo, so
+every report it took became a branch and a pull request — for a
+paragraph of prose no reviewer gates and no CI can check — which the
+owner had to notice and merge. Three came and went unseen. An issue is
+that paragraph with no commit, no branch and no merge, and it still
+cannot collide with another agent's.
+
+`todo/`'s 23 open files became issues #6–#28 on 2026-09-29, with the
+rules carried over one for one (`AGENTS.md` "Open work"): the `#`
+one-liner is the title, the body is the file, `gh issue list` is the
+index, `Closes #N` in the finishing commit is the deletion, and the
+labels are the whole vocabulary — `feedback`, `triage`, the report
+categories (`rules` `ui` `opponent` `stuck` `idea`) and `engine`, with
+GitHub's stock labels deleted so the list *is* the vocabulary.
+`client.py reports take --issue N` replaced `--todo PATH`, and the
+triage run files an issue instead of opening a PR.
+
+What it costs: the backlog is no longer in the working tree, so reading
+or writing it needs `gh` authenticated and a network (the triage run
+already holds the token it used to open its PRs with); the
+cross-references in `docs/` are issue links rather than greppable slugs;
+and nothing was backfilled — the files deleted before the move stay only
+in git history.
 
 ## Lanes for the singletons
 

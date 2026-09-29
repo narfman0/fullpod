@@ -551,7 +551,7 @@ previous `snapshot.bin` stays. The file is therefore a few stops behind at
 worst, which a resume accepts (it asks the question it was written at). A
 person who answers every question between 1.5 s and the end of a write
 gets no new file at all until one question stays open long enough; the
-cadence rules in `todo/snapshot-write-stalls-the-table.md` are the rest.
+cadence rules in [#26](https://github.com/narfman0/fullpod/issues/26) are the rest.
 Every write and abort is a perf record (`engine.md` "Perf records").
 
 Harness (`SnapshotResumeTest`): a bears duel vs the CPU paused at turn 5 —

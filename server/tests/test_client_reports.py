@@ -26,10 +26,26 @@ def run(base: str, cookie: str, capsys, *argv: str) -> tuple[int, str]:
     return rc, capsys.readouterr().out
 
 
+def test_take_note(monkeypatch):
+    """`take` reads the issue's title and URL from `gh`, so no caller writes
+    any part of the note (AGENTS.md: maintenance is CLI tools)."""
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen["argv"] = argv
+        body = json.dumps({"title": "Keep on the mulligan does nothing", "url": "https://gh/issues/42"})
+        return subprocess.CompletedProcess(argv, 0, body, "")
+
+    monkeypatch.setattr(c.subprocess, "run", fake_run)
+    assert c.take_note("42") == "Taking this as: Keep on the mulligan does nothing. (https://gh/issues/42)"
+    assert seen["argv"][:4] == ["gh", "issue", "view", "42"]
+
+    monkeypatch.setattr(c.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "no issue 9"))
+    with pytest.raises(c.FullPodError):
+        c.take_note("9")
+
+
 def test_templates(tmp_path):
-    todo = tmp_path / "keep-did-nothing.md"
-    todo.write_text("# Keep on the mulligan does nothing\n\nbody\n", encoding="utf-8")
-    assert c.take_note(str(todo)) == f"Taking this as: Keep on the mulligan does nothing. ({todo})"
     assert (
         c.done_note("abc1234", "Keep answers the mulligan.", "https://fullpod-dev.fly.dev")
         == "Done on main in abc1234: Keep answers the mulligan. Reaches fullpod-dev.fly.dev with the next deploy."
@@ -60,7 +76,7 @@ def test_templates(tmp_path):
     assert row == 'r1  new         ui       friend       "one"'
 
 
-def test_list_show_take_done_close(server, capsys, tmp_path):  # noqa: F811
+def test_list_show_take_done_close(server, capsys, tmp_path, monkeypatch):  # noqa: F811
     cookie = c.local_owner_cookie()
     first = file_idea(server, cookie, "older idea")
     second = file_idea(server, cookie, "newer idea")
@@ -74,9 +90,8 @@ def test_list_show_take_done_close(server, capsys, tmp_path):  # noqa: F811
     rc, out = run(server, cookie, capsys, "show", first, "--out", str(dump))
     assert rc == 0 and out.strip() == str(dump) and json.loads(dump.read_text())["note"] == "older idea"
 
-    todo = tmp_path / "older-idea.md"
-    todo.write_text("# Do the older idea\n", encoding="utf-8")
-    rc, out = run(server, cookie, capsys, "take", first, "--todo", str(todo), "--label", "client")
+    monkeypatch.setattr(c, "issue_ref", lambda issue: ("Do the older idea", f"https://gh/issues/{issue}"))
+    rc, out = run(server, cookie, capsys, "take", first, "--issue", "7", "--label", "client")
     assert rc == 0 and out.startswith(f"{first}  in_progress  Taking this as: Do the older idea.")
     rc, out = run(server, cookie, capsys, "list")
     assert [line.split()[0] for line in out.splitlines()] == [second]

@@ -31,6 +31,7 @@ import contextlib
 import json
 import os
 import random
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -545,20 +546,24 @@ REPORT_STATES = ("new", "in_progress", "closed")
 # without reading the body; the body is the caller's, read from stdin when long.
 NOTICE_SUBJECT = "Full Pod: {subject}"
 NOTICE_LINE = "{host}: notice to {to} via {sender} — {subject}"
-TAKE_NOTE = "Taking this as: {title}. ({todo})"
+TAKE_NOTE = "Taking this as: {title}. ({url})"
 DONE_NOTE = "Done on main in {sha}: {what}. Reaches {host} with the next deploy."
 DONE_LABEL = "fixed-on-main"
 
 
-def todo_title(todo: str) -> str:
-    """The `#` one-liner that heads every `todo/` file (AGENTS.md)."""
-    with open(todo, encoding="utf-8") as f:
-        first = f.readline().strip()
-    return first.lstrip("#").strip()
+def issue_ref(issue: str) -> tuple[str, str]:
+    """A backlog issue's title and URL (AGENTS.md "Open work"), read from `gh`
+    so the caller composes no part of the note. `issue` is a number or a URL."""
+    out = subprocess.run(["gh", "issue", "view", str(issue), "--json", "title,url"], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise FullPodError(f"gh issue view {issue}: {out.stderr.strip() or out.returncode}")
+    rec = json.loads(out.stdout)
+    return rec["title"], rec["url"]
 
 
-def take_note(todo: str) -> str:
-    return TAKE_NOTE.format(title=todo_title(todo), todo=todo)
+def take_note(issue: str) -> str:
+    title, url = issue_ref(issue)
+    return TAKE_NOTE.format(title=title, url=url)
 
 
 def host_of(base_url: str) -> str:
@@ -585,8 +590,6 @@ def deployed(status: dict, external_ref: str, repo: str | os.PathLike[str] | Non
 
 
 def _is_ancestor(ref: str, sha: str, repo: str | os.PathLike[str] | None) -> bool:
-    import subprocess
-
     def git(*args: str) -> int:
         try:
             return subprocess.run(["git", "-C", str(repo or "."), *args], capture_output=True).returncode
@@ -627,7 +630,7 @@ async def reports_cmd(fp: FullPod, args: argparse.Namespace) -> int:
     labels = set(rec.get("labels") or [])
     if args.verb == "take":
         labels |= {rec.get("category") or "", *args.label} - {""}
-        await fp.note_report(args.id, take_note(args.todo))
+        await fp.note_report(args.id, take_note(args.issue))
         out = await fp.patch_report(args.id, state="in_progress", labels=sorted(labels))
     elif args.verb == "done":
         await fp.note_report(args.id, done_note(args.sha, args.what, fp.base_url))
@@ -1057,9 +1060,9 @@ def main(argv: list[str] | None = None) -> int:
     rs = rps.add_parser("show", help="one report's full capture as JSON")
     rs.add_argument("id")
     rs.add_argument("--out", help="write it here and print the path (the events window is long)")
-    rt = rps.add_parser("take", help="in_progress, labelled with its category, noted with the todo's title")
+    rt = rps.add_parser("take", help="in_progress, labelled with its category, noted with the issue's title")
     rt.add_argument("id")
-    rt.add_argument("--todo", required=True, help="the todo/<slug>.md that is the diagnosis")
+    rt.add_argument("--issue", required=True, help="the GitHub issue (number or URL) that is the diagnosis")
     rt.add_argument("--label", action="append", default=[])
     rd = rps.add_parser("done", help="record the fixing commit on main; the reporter reads the note")
     rd.add_argument("id")

@@ -1,6 +1,6 @@
 // Reading cards: the printed-card cache (image + oracle text, fetched lazily
 // for whatever is on the board and stack), the chosen printings, token art
-// (todo/token-art.md — a token has no card-index row, so it resolves by
+// (`docs/decks.md` "Token art" — a token has no card-index row, so it resolves by
 // signature instead), the board lookups the badges use, and the three ways
 // to read a card — hover peek, hold / right-click sheet, log mention
 // (docs/board-ui.md "Card reader").
@@ -69,7 +69,7 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
   // on your cards. An opponent's copy of a card you run shows the default:
   // the lookup takes the owner, and only yours (or an unattributed name, as
   // in a motion ghost) gets the chosen printing. The deck record also carries
-  // this deck's token-art overrides (`todo/token-art.md`).
+  // this deck's token-art overrides (`docs/decks.md` "Token art").
   const [chosenArt, setChosenArt] = useState<Map<string, string>>(new Map());
   const [deckTokenArt, setDeckTokenArtMap] = useState<Map<string, TokenArtChoice>>(new Map());
   // The decklist itself: a search of a zone the board can't see subtracts
@@ -100,7 +100,7 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
   useEffect(refreshMe, [refreshMe]);
 
   // Lazily fetch each distinct token's art (system default + every print) by
-  // signature — a token has no card-index row (`todo/token-art.md`).
+  // signature — a token has no card-index row (`docs/decks.md` "Token art").
   const [tokenArt, setTokenArt] = useState<Map<string, TokenArt>>(new Map());
   useEffect(() => {
     if (!board) return;

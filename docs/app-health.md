@@ -312,8 +312,10 @@ tested in `tests/test_client_reports.py`:
   `id  state  category  reporter  "note"`.
 - `show <id> [--out FILE]` — the full capture as JSON (an agent Reads
   the file; the events window is long).
-- `take <id> --todo todo/<slug>.md [--label …]` — in progress, the
-  category as a label, note `Taking this as: <the todo's # line>. (<path>)`.
+- `take <id> --issue N [--label …]` — in progress, the category as a
+  label, note `Taking this as: <the issue's title>. (<its URL>)`. The
+  CLI reads the title and the URL from `gh` itself, so a caller composes
+  no part of the note.
 - `done <id> --sha <sha> --what "…"` — `external_ref` = sha, label
   `fixed-on-main`, note `Done on main in <sha>: <what>. Reaches <host>
   with the next deploy.`
@@ -340,18 +342,22 @@ other consumer (`docs/deploy-fly.md` §10); templates and exit codes are
 tested in `tests/test_client_status.py`.
 
 Who runs it and when is the `next` skill (`.agents/skills/next`): the
-owner asks what's next, the skill lists `todo/` and `reports list` on
-each box, and a report becomes a `todo/` file only when the owner picks
-it. One thing does run on its own — the daily triage below — and it only
-ever writes `todo/` files and notes.
+owner asks what's next, the skill lists the open issues and `reports
+list` on each box, and a report becomes an issue only when the owner
+picks it. One thing does run on its own — the daily triage below — and
+it only ever files issues and writes notes.
 
 ### Being told (2026-09-26)
 
 A scheduled agent cannot reach the owner through the thing it produces.
 The daily triage routine (a cloud Claude Code routine, 11:00 UTC, model
-Fable) opens its pull request with the owner's own GitHub token, and
+Fable) used to open a pull request with the owner's own GitHub token, and
 GitHub notifies nobody of their own action — the owner is also the
 repository's only subscriber, so three triage PRs came and went unseen.
+(Since 2026-09-29 it files an issue and opens no PR at all —
+`multi-agent.md` "The backlog is GitHub issues" — which removes the
+merge, not the need to be told: GitHub says nothing about your own
+issue either.)
 The queue's own mail does not cover it either: `reports close` emails the
 *reporter*, and a triage that takes a report or writes a note sends
 nothing to anyone.
@@ -376,8 +382,8 @@ has to ask which box it is talking to. Tested in
 have been handed).
 
 What the triage sends, and when: one notice per run that found untriaged
-feedback — the `status` line, each report with its verdict, and the PR
-link if it opened one — plus one when it reached the box but could not
+feedback — the `status` line, each report with its verdict, and the
+issue it filed — plus one when it reached the box but could not
 work the queue (a sign-in that failed, a capture it could not fetch). A
 run that finds nothing new sends nothing: silence means an empty queue,
 which is the common case and not worth an interruption.

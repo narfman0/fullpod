@@ -128,7 +128,7 @@ our pilots) read as broken to a player (reports `70288e0552`,
   convention: if nobody picks 0, a table of 1s all tie for lowest and
   nobody wheels, and 2 clears them for at most 2 damage. It never picks
   its own life or more, so at 1 life it keeps its hand. The rest of the
-  "choose a number" cards are `todo/cpu-choose-a-number-cards.md`.
+  "choose a number" cards are [#7](https://github.com/narfman0/fullpod/issues/7).
 
 Tests: `Mage.Tests` `AI/basic/PilesAndNumbersAITest` (the AI under test,
 non-strict choices) and `cards/single/cmr/WheelOfMisfortuneTest` (the

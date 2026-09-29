@@ -2,14 +2,14 @@
 
 Product: rules-enforced Commander vs LLM opponents in the browser.
 Full plan (keep in sync): https://claude.ai/code/artifact/80fb3065-6b99-4c96-8e01-95875e118beb
-Design records for what is built: `docs/README.md`. Open work: one file per
-task in `todo/` (rules below). Nothing here restates what `docs/` records.
+Design records for what is built: `docs/README.md`. Open work: one GitHub
+issue per task (rules below). Nothing here restates what `docs/` records.
 
 ## Decisions in force
 
 - **No prod deploy yet** (owner decision, 2026-09-15): many days of testing
   on `fullpod-dev` first. B1–B6 in `docs/roadmap.md` stay parked; nothing
-  in `todo/` should assume a public host.
+  in the backlog should assume a public host.
 - **Model policy** (owner decision, 2026-09-14): Haiku-only pilots until the
   whole experience works end to end. Opponent quality/stronger models are
   explicitly NOT the current goal — don't spend effort or money on
@@ -42,26 +42,42 @@ task in `todo/` (rules below). Nothing here restates what `docs/` records.
   frontmatter only, no client-specific fields); `.claude/skills` is a
   symlink to `.agents/skills` because Claude Code does not scan the
   shared path yet, and goes away when it does. "What's next?" is the
-  `next` skill: `head -1 todo/*.md` plus `reports list` on every box.
+  `next` skill: `gh issue list` plus `reports list` on every box.
+- **Open work is GitHub issues** (owner decision, 2026-09-29): the daily
+  triage run's only way to record a verdict used to be a file in this
+  repo, so every report it took became a branch and a pull request the
+  owner had to notice and merge — three came and went unseen
+  (`docs/app-health.md` "Being told"). An issue is the same paragraph
+  with no commit, no branch and no merge, and it keeps what one file per
+  task was for: two agents never collide on the backlog. This reverses
+  the 2026-09-17 decision that declined issues (`docs/multi-agent.md`,
+  which records why it changed); `gh` was already how this repo talks to
+  GitHub, and the repository is private, so a player's words filed as an
+  issue stay as private as the report they came from.
 
-## Open work: the `todo/` directory
+## Open work: GitHub issues
 
-- **One file is one thing you would hand to one agent.** Kebab-case slug,
-  no numbers, no dates in the name; the first line is a `#` one-liner, so
-  `head -1 todo/*.md` is the overview. There is no index file — the
-  listing is the index, and an index would be the one file every change
-  touches again.
-- **The owner assigns work** (in the prompt), so there is no claim field.
-  Work only the file you were given.
-- **Done means the file is gone**, deleted in the same commit as the
-  change. Anything worth keeping becomes a `docs/` record (present tense:
+- **One issue is one thing you would hand to one agent.** The title is
+  the one-liner ("what changes, and why" in one sentence); the body is
+  the task. `gh issue list` is the index — there is no index file, and
+  an index would be the one thing every change touches again.
+- **The owner assigns work** (in the prompt), so there is no claim field
+  and the assignee stays empty. Work only the issue you were given.
+- **Done means the issue is closed by the finishing commit**: `Closes
+  #N` in the message, which GitHub acts on when the commit reaches
+  `main`. Anything worth keeping becomes a `docs/` record (present tense:
   how it works, the decisions behind it, known limits); there is no DONE
   section anywhere.
-- **Proposals and investigations are files too**: a new idea is a new
-  file, written and landed like any other change, never an edit to
-  someone else's task.
-- **Splitting is cheap**: when part of a file is handed out, cut that part
-  into its own file first.
+- **Proposals and investigations are issues too**: a new idea is a new
+  issue, filed like any other, never an edit to someone else's.
+- **Splitting is cheap**: when part of an issue is handed out, cut that
+  part into its own issue and link it.
+- **The labels are the whole vocabulary**: `feedback` (born from a
+  problem report on a box; the body quotes the report id and the
+  reporter's words), `triage` (filed by the daily triage run and not yet
+  read by the owner, who drops the label when they read it), the
+  report's own category (`rules` `ui` `opponent` `stuck` `idea`), and
+  `engine` (the serial lane). A new label is a decision, not a habit.
 
 ## Working in parallel (owner decision, 2026-09-17; `docs/multi-agent.md`)
 
@@ -110,4 +126,4 @@ task in `todo/` (rules below). Nothing here restates what `docs/` records.
 - Free smoke test, no API keys: `make server` with `FULLPOD_OWNER_EMAIL` set,
   then "Free practice" (you vs XMage's AI). Env rules: `docs/configuration.md`.
 - Commit messages say what changed and why, in the same voice as `docs/`;
-  a task's finishing commit deletes its `todo/` file.
+  a task's finishing commit closes its issue (`Closes #N`).

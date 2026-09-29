@@ -1,6 +1,6 @@
 ---
 name: next
-description: What to work on next — the open todo/ files and the new problem reports on every deployed box, in one list. Use when the owner asks "what's next", "what's the next todo", "what should I work on", "anything in the queue", or wants to pick up feedback.
+description: What to work on next — the open GitHub issues and the new problem reports on every deployed box, in one list. Use when the owner asks "what's next", "what's the next task", "what should I work on", "anything in the queue", or wants to pick up feedback.
 ---
 
 # What's next
@@ -8,14 +8,15 @@ description: What to work on next — the open todo/ files and the new problem r
 Two sources, merged into one list for the owner to pick from. Never
 start work from this list on your own: the owner assigns (AGENTS.md).
 
-## 1. The backlog: `todo/`
+## 1. The backlog: the open issues
 
 ```
-head -1 todo/*.md
+gh issue list --limit 100
 ```
 
-One `#` line per file is the whole overview. Read a file only when the
-owner picks it.
+One title per issue is the whole overview; `--label triage` is what the
+daily triage run filed and the owner has not read yet. Read an issue's
+body (`gh issue view <n>`) only when the owner picks it.
 
 ## 2. The queues: new reports on each box
 
@@ -54,11 +55,12 @@ diagnosis; one line each.
 
 That is when a report becomes a task, not before:
 
-1. Write `todo/<slug>.md` — the `#` line is the task; the body quotes the
-   report id and the reporter's words. The file is the diagnosis.
-2. `reports take <id> --todo todo/<slug>.md` (it notes the todo's title
-   and moves the report to in progress).
-3. The finishing commit deletes the todo file; then
+1. `gh issue create --label feedback --label <the report's category>` —
+   the title is the task in one line; the body quotes the report id and
+   the reporter's words. The issue is the diagnosis.
+2. `reports take <id> --issue <n>` (it reads the issue's title and URL
+   from `gh` and moves the report to in progress).
+3. The finishing commit closes the issue (`Closes #<n>`); then
    `reports done <id> --sha <sha> --what "<one sentence for the reporter>"`.
 4. Once the owner has promoted `deploy/dev` (or the reporter confirmed):
    `reports close <id>` — it refuses while the sha isn't on the box.
