@@ -289,10 +289,16 @@ damage up by it. The client now keys all of that on the seat id a board
 player and a player option carry (`board-ui.md` "Seats are ids"), so the
 label is only what people read; it stays unique because two seats with one
 name are still one person to the table, and `goldens.py` still inverts
-`seat_labels` by it. Nothing about a commander, a precon or a typed player
-name is unique, so `_assemble_seats` numbers the duplicates once, with
-every label in hand: the host keeps the name they
-typed, then guests, then AI seats, and the second "Skrelv, Defector Mite"
+`seat_labels` by it. One layer down the engine host still addresses a
+seat by its engine username (`GameHost`'s seat and CPU maps, and a
+snapshot's players at resume); a second seat under one name is refused when
+the game is made or resumed rather than overwriting the first in silence.
+Keying the host on the seat id instead is open work
+([#24](https://github.com/narfman0/fullpod/issues/24)): the snapshot records
+only player names, so the resume path is the part to design. Nothing
+about a commander, a precon or a typed player name is unique, so
+`_assemble_seats` numbers the duplicates once, with every label in hand:
+the host keeps the name they typed, then guests, then AI seats, and the second "Skrelv, Defector Mite"
 is "Skrelv, Defector Mite 2 (CPU)". The number goes **before** a trailing
 parenthetical, never after: the client reads the turn line
 `— Turn N (name) —` only as far as the first `)` (`rounds.ts` TURN_LINE),

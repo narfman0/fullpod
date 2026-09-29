@@ -525,7 +525,10 @@ rollback, take-back, concede, end) takes too, so nothing can wake the game
 thread mid-write. A question nested in a cast, a payment or a resolution is
 never a snapshot point (it would resume a half-done action); nor is anything
 before the first turn. Resume (`create_game … snapshot_from`) loads the file,
-seats every player of the snapshot by name — a `seat` spec over a CPU player
+seats every player of the snapshot by name (two specs under one name, or two
+saved players under one, are refused: both would be matched to one saved
+board, and the every-player-has-a-seat check would still pass because the
+player lost was never a key) — a `seat` spec over a CPU player
 takes it over through `SeatPlayer(PlayerImpl)`, the copy constructor that
 keeps the id, cards, life, counters and match player; a `cpu` spec over a seat
 is refused — opens this session's record (`onGameStart`, which `game.start`
