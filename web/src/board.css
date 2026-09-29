@@ -165,6 +165,9 @@
 @keyframes hold-fill { from { width: 0; } to { width: 100%; } }
 .pass-until { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .pass-until button:not(.link) { border-color: var(--accent); }
+/* A menu item's second line: where that hold stops short (game/passUntil.ts). */
+.pass-until-item { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.2; }
+.pass-until-item small { font-size: 0.72rem; opacity: 0.75; }
 .waiting-bar { text-align: center; font-size: 0.85rem; padding: 6px; }
 .decision-message { margin-bottom: 10px; max-height: 6em; overflow-y: auto; overscroll-behavior: contain; }
 /* Long option lists (a library search offers every card) scroll inside the

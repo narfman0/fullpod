@@ -1,7 +1,7 @@
 // How a pending decision is answered: the slim action bar for on-board kinds
 // (the cards are the controls), the button panel for everything else, and
 // the widgets they share (docs/board-ui.md "Decisions").
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { withPeek } from "../CardPeek";
 import { NamedText, NameLink, type MentionContext } from "../LogText";
 import { ManaText } from "../ManaText";
@@ -9,6 +9,7 @@ import type { BoardCard, BoardPlayer, DecisionOption, DecisionRequest, PassUntil
 import { useLongPress } from "../useLongPress";
 import type { RestCard } from "./restOfDeck";
 import { NAMED_LIMIT } from "./blockReasons";
+import { PASS_UNTIL_STOPS, passUntilTitle } from "./passUntil";
 import type { DecisionControls } from "./useDecision";
 
 /** A decision button: one control, one action. Press to answer; read the card
@@ -170,11 +171,23 @@ function PassUntilMenu({ board, stackItems, onPick, onCancel }: { board: BoardPl
     : null;
   return (
     <div className="pass-until" role="menu">
-      <button role="menuitem" onClick={() => onPick("my_turn")}>Pass until my turn</button>
-      {prev && <button role="menuitem" onClick={() => onPick("prev_end_step")}>Pass until {prev.name}'s end step</button>}
-      {stackItems.length > 0 && <button role="menuitem" onClick={() => onPick("stack_resolves")}>Pass until the stack resolves</button>}
+      <PassUntilItem kind="my_turn" onPick={onPick}>Pass until my turn</PassUntilItem>
+      {prev && <PassUntilItem kind="prev_end_step" onPick={onPick}>Pass until {prev.name}'s end step</PassUntilItem>}
+      {stackItems.length > 0 && <PassUntilItem kind="stack_resolves" onPick={onPick}>Pass until the stack resolves</PassUntilItem>}
       <button className="link" onClick={onCancel}>Cancel</button>
     </div>
+  );
+}
+
+/** One held-Pass menu item: where it passes to, and under it the one line
+ *  of where it stops short (`PASS_UNTIL_STOPS`), so "until my turn" ending
+ *  at an attack is on the item, not a surprise (docs/board-ui.md "Pass all"). */
+function PassUntilItem({ kind, onPick, children }: { kind: PassUntilKind; onPick: (until: PassUntilKind) => void; children: ReactNode }) {
+  return (
+    <button role="menuitem" className="pass-until-item" title={passUntilTitle(kind)} onClick={() => onPick(kind)}>
+      {children}
+      <small>{PASS_UNTIL_STOPS[kind]}</small>
+    </button>
   );
 }
 
@@ -402,7 +415,9 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
         {canPassAll && !passMenu && (
           // The menu's "Pass until the stack resolves", one tap: a held pass
           // through every item here and the triggers their resolving adds.
-          <button onClick={() => onPassUntil("stack_resolves")}>Pass all</button>
+          <button title={passUntilTitle("stack_resolves")} onClick={() => onPassUntil("stack_resolves")}>
+            Pass all
+          </button>
         )}
         {passOption && canPassUntil && passMenu && (
           <PassUntilMenu

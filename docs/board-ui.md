@@ -1049,6 +1049,43 @@ triggers, stop at a response — is the fix, and moving "Pass all" onto
 the hold gave it the rule for free and retired the effect (its
 null-`pending` gap between prompts, its own end conditions).
 
+**The wording** (2026-09-29, issue #37, the same report): with the run
+fixed, the reporter still had to ask what "Pass all" does — the button
+named an action, not what it holds for or where it stops. Every hold now
+says both, in one set of words (`web/src/game/passUntil.ts`) so the
+button, the menu, the waiting bar and the log agree:
+
+- *what it holds for* is the driver's own reason,
+  `bridge_protocol.PASS_UNTIL_REASON`, word for word — `holding for your
+  turn` / `… the previous seat's end step` / `… the stack to resolve` —
+  the text the log already puts on every held pass (`Pass — holding for
+  …`) and the waiting bar reads back off it. The client can't reach the
+  server's table (it is not on the API surface), so `PASS_UNTIL_REASON`
+  is mirrored there and the two change together.
+- *where it stops short* is one phrase per hold (`PASS_UNTIL_STOPS`):
+  `stops early if you're attacked` (until my turn), `stops early at your
+  turn or if you're attacked` (the previous seat's end step), `stops
+  early if someone responds` (the stack).
+
+"Pass all" and each menu item carry `Pass — <reason>; <stops>. Blocks,
+targets and choices are still asked.` as their hover title; the waiting
+bar carries the same title while a hold passes (looked up from the
+logged reason, so a reload says it too); and each menu item shows its
+`stops` phrase as a second line under the label — the one place a
+touch player reads it, since a title never shows on a phone. No prose
+on the bar itself: a title on hover and one line in the menu.
+
+**The bound** (owner, 2026-09-29): a hold is never "pass forever" — at
+its widest it is "until my turn", and the words say no more than that.
+The previous seat's end-step hold ends at your turn if that end step
+went by unasked; the turn holds end when you are attacked; the stack
+hold is tighter still — it ends at an empty stack, which it reaches
+inside the step since a stack resolves before its step ends, so it
+never crosses a turn, and it ends at the first response. No hold
+answers a non-priority question (blocks, targets, mana, a may); those
+are asked with the hold on behind them. The wording follows the
+driver's rules below; it changes none of them.
+
 ## Hold Pass: "Pass until…" a chosen window (2026-09-18)
 
 Playtester feedback (a friend of Matt's, relayed 2026-09-18): floating mana

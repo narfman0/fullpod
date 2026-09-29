@@ -12,6 +12,7 @@ import { useDecision } from "./game/useDecision";
 import { roundAt } from "./game/rounds";
 import { rulesLabel } from "./TableRules";
 import { useGameRecord } from "./game/useGameRecord";
+import { passUntilTitleFor } from "./game/passUntil";
 import { LogText } from "./LogText";
 import { matLookup } from "./mats";
 import { openReport } from "./report";
@@ -490,7 +491,7 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
         {pending && onBoard && <ActionBar d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} stackItems={stackItems} board={board} onPassUntil={sendPassUntil} onStopHolding={sendStopHolding} holdStopped={holdStopped} onTakeBack={sendTakeBack} />}
         {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} board={board} onStopHolding={sendStopHolding} holdStopped={holdStopped} />}
         {!pending && !status && !finished && (
-          <div className="waiting-bar muted">
+          <div className="waiting-bar muted" title={!replaying && holding ? passUntilTitleFor(holding) : undefined}>
             {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : askingUndo ? "Asking the table to allow the undo…" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : busyText ?? (humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…"))}
             {!replaying && !spectator && holding && (
               // The hold keeps passing through blocks and targets now, so this
