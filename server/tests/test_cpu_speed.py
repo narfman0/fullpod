@@ -113,6 +113,24 @@ async def test_a_change_mid_game_tells_every_cpu_seat_and_no_pilot(tmp_path, mon
     assert game.rules["cpu_speed"] == "normal"
 
 
+async def test_a_change_the_engine_refuses_is_not_remembered(tmp_path, monkeypatch):
+    """A `set` that fails leaves the rule at the speed the stream says, so
+    the host's retry sends again instead of being a silent no-op."""
+    game, client = await _started(tmp_path, monkeypatch, {"cpu_speed": "quick"})
+
+    async def refuse(cmd, args=None, timeout=None):
+        raise RuntimeError("engine gone")
+
+    client.call = refuse
+    with pytest.raises(RuntimeError):
+        await game.set_cpu_speed("normal")
+    assert game.rules["cpu_speed"] == "quick"
+    client.call = FakeClient.call.__get__(client)
+    client.calls.clear()
+    assert await game.set_cpu_speed("normal") == 1
+    assert game.rules["cpu_speed"] == "normal" and len(client.calls) == 1
+
+
 async def test_a_change_before_the_engine_game_is_only_remembered(tmp_path):
     game = _assembly_game(tmp_path, ai_decks=[{"cpu": True}])
     game.client = FakeClient()

@@ -142,9 +142,12 @@ class Game:
         speed = cpu_speed_of(speed)
         if speed == cpu_speed_of(self.rules.get("cpu_speed")):
             return 0
-        self.rules = {**self.rules, "cpu_speed": speed}
+        # The rule is remembered only once the engine has it: a `set` that
+        # fails leaves the table at the speed the stream says, so the host's
+        # retry is a real change and not a silent no-op.
         setter = getattr(self.driver, "set_cpu_speed", None)
         told = int(await setter(speed)) if setter is not None else 0
+        self.rules = {**self.rules, "cpu_speed": speed}
         await self.stream.append("rules.changed", {"cpu_speed": speed, "by": by})
         who = label or "The host"
         await self.stream.append(

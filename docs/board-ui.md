@@ -1612,10 +1612,15 @@ left of the selection still selected. "Offered" is read from the
 prompt's own options (`manaOffers`: card id → the one option that taps
 it), and so are the tally and Pay itself — never from `refMap`, which
 also needs the card on the board the render happens to hold. The first
-cut looked the queued id up in `refMap`, and a follow-up prompt whose
-first render had a board without that source dropped the queue and the
-selection with it: Pay meant one source, and the person reselected the
-rest a source at a time (report b3319c8e77, 23 Treasures). Checked by
+cut looked the queued id up in `refMap`, so a follow-up prompt rendered
+against a board without that source dropped the queue and the selection
+with it — the one client-side path that drops a queue, and the fix
+(2026-09-29) removes it; whether that is what the reporter's table hit
+(report b3319c8e77, 23 Treasures: Pay meant one source, and the person
+reselected the rest a source at a time) was not confirmed from the
+box's stream, which holds every board the client saw, so the on-box
+check — three basics up, a three-drop, pick all, one Pay, no further
+prompt — is what tells the reporter it is fixed. Checked by
 driving the hook with `react-test-renderer` through Pay → answer → the
 null render → the next prompt: four picks go out as four answers with
 the follow-up's board missing, and a follow-up that no longer offers a

@@ -728,13 +728,18 @@ class XMageGame:
         the cap it started with. Before the engine game exists the rule is
         only remembered: `create_game` reads it. Returns how many CPU seats
         the engine was told."""
-        self.rules = {**self.rules, "cpu_speed": cpu_speed_of(speed)}
+        speed = cpu_speed_of(speed)
         if not self.engine_game or self.client is None:
+            self.rules = {**self.rules, "cpu_speed": speed}
             return 0
-        return await self._send_cpu_speed()
+        # Remembered after every seat has it: a `set` that fails leaves the
+        # rule as it was, so the next attempt sends again.
+        told = await self._send_cpu_speed(speed)
+        self.rules = {**self.rules, "cpu_speed": speed}
+        return told
 
-    async def _send_cpu_speed(self) -> int:
-        secs = cpu_think_secs(self.rules.get("cpu_speed"))
+    async def _send_cpu_speed(self, speed: str | None = None) -> int:
+        secs = cpu_think_secs(speed or self.rules.get("cpu_speed"))
         cpus = [a for a in self.ai_seats if a.cpu]
         for a in cpus:
             await self.client.call("set", {"game_id": self.game_dir.name, "seat": a.user, "max_think_secs": secs})  # type: ignore[attr-defined]
