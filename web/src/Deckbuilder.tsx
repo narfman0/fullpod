@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { deleteDeck, generateGameplan, getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, linkMoxfield, parseDeckText, saveDeck, searchCards, syncMoxfield } from "./api";
+import { deleteDeck, generateGameplan, getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, linkMoxfield, parseDeckText, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
 import { ManaText } from "./ManaText";
 import { StrengthenSheet } from "./Strengthen";
@@ -138,7 +138,7 @@ export function Deckbuilder({
   // Where the list is maintained when it isn't here (docs/decks.md "Moxfield
   // sync"), and the last word from a link or a sync.
   const [origin, setOrigin] = useState<DeckOrigin>({});
-  const [syncNote, setSyncNote] = useState<string | null>(null);
+  const [linkNote, setLinkNote] = useState<string | null>(null);
   // The gameplan an AI pilot follows when it plays this deck (docs/decks.md
   // "Gameplan"): the text, the text as last saved, the list it was written
   // for and the list as stored — unequal when the deck changed since.
@@ -518,9 +518,10 @@ export function Deckbuilder({
     }
   };
 
-  // Moxfield (docs/decks.md "Moxfield sync"): link, sync and unlink live here,
-  // with the deck they are about. A sync replaces the list, so it waits for
-  // unsaved edits to be saved or discarded first.
+  // The Moxfield link (docs/decks.md "The Moxfield link"): a deck can say where
+  // its list is really kept, and this page links out to it. That is the whole
+  // feature — nothing here, or anywhere, reads Moxfield (owner decision,
+  // 2026-09-29). A list comes back by exporting it there and importing it here.
   const linkMox = async () => {
     if (!savedId) return;
     const url = window.prompt("Moxfield deck link (empty to unlink):", origin.moxfield ? MOXFIELD_DECK_URL + origin.moxfield : "");
@@ -529,23 +530,9 @@ export function Deckbuilder({
     try {
       const d = await linkMoxfield(savedId, url.trim());
       setOrigin(d.source ?? {});
-      setSyncNote(d.source?.moxfield ? "Linked — Sync re-reads the list from Moxfield." : "Unlinked.");
+      setLinkNote(d.source?.moxfield ? "Linked — this page now links out to it." : "Unlinked.");
     } catch (e) {
-      setSyncNote(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const syncMox = async () => {
-    if (!savedId) return;
-    setBusy(true);
-    try {
-      const synced = await syncMoxfield(savedId);
-      await fromDeck(synced);
-      const changes = [...synced.diff.added.map((c) => `+${c.count} ${c.name}`), ...synced.diff.removed.map((c) => `−${c.count} ${c.name}`)];
-      setSyncNote(changes.length ? changes.join(", ") : "Already up to date.");
-    } catch (e) {
-      setSyncNote(String(e));
+      setLinkNote(String(e));
     } finally {
       setBusy(false);
     }
@@ -728,23 +715,20 @@ export function Deckbuilder({
                 </button>
                 {origin.moxfield ? (
                   <>
-                    <a href={MOXFIELD_DECK_URL + origin.moxfield} target="_blank" rel="noreferrer">Moxfield ↗</a>
-                    <button
-                      className="link"
-                      disabled={busy || unsaved}
-                      title={unsaved ? "Save or discard your changes first — a sync replaces the list" : "Re-read this list from Moxfield"}
-                      onClick={syncMox}
-                    >
-                      ⟳ Sync
-                    </button>
-                    <button className="link" disabled={busy} title="Stop syncing from Moxfield (the list stays)" onClick={linkMox}>Unlink</button>
+                    <a href={MOXFIELD_DECK_URL + origin.moxfield} target="_blank" rel="noreferrer" title="Open this deck on Moxfield">Moxfield ↗</a>
+                    <button className="link" disabled={busy} title="Forget the link (the list stays exactly as it is)" onClick={linkMox}>Unlink</button>
                   </>
                 ) : (
-                  <button className="link" disabled={busy || !savedId} title={savedId ? "Keep this deck in step with a Moxfield deck" : "Save the deck first"} onClick={linkMox}>
+                  <button
+                    className="link"
+                    disabled={busy || !savedId}
+                    title={savedId ? "Remember where this list is kept, as a link from this page" : "Save the deck first"}
+                    onClick={linkMox}
+                  >
                     Link Moxfield
                   </button>
                 )}
-                {syncNote && <span className="db-sync-note" title={syncNote}>{syncNote}</span>}
+                {linkNote && <span className="db-sync-note" title={linkNote}>{linkNote}</span>}
                 {savedId && (
                   <button className="link" disabled={busy} title="A copy of this deck — list, plan and Considering — to change into a variant" onClick={duplicate}>
                     Duplicate

@@ -31,6 +31,14 @@ from fullpod_server.strengthen import (
 
 router = APIRouter(prefix="/api")
 
+# A Moxfield URL pasted where a decklist belongs. The sentence has to carry
+# the whole answer, because there is no button that would do it for them.
+LINK_IS_NOT_A_LIST = (
+    "That's a link, not a decklist. Open the deck on Moxfield, "
+    "Export → .txt, and paste the list itself — then add the link on the "
+    "deck's own page to keep a way back to it."
+)
+
 
 def own_deck(svc: Services, deck_id: str, ident: Identity) -> Deck:
     deck = svc.decks.get(deck_id)
@@ -65,25 +73,6 @@ def _fill_printing_images(deck: Deck, cards: CardIndex) -> None:
         hit = images.get(((c.set_code or "").upper(), c.collector_number or ""))
         if hit and not c.image:
             c.image, c.image_small = hit
-
-
-async def moxfield_deck(svc: Services, public_id: str, ident: Identity, name: str | None = None) -> Deck:
-    """One public Moxfield deck as a Deck, ready to save: their list rendered
-    as the paste `parse_decklist` reads, then the same canonicalize/art pass
-    any import gets (`docs/decks.md` "Moxfield sync"). Rate-limited per
-    account; a Moxfield that won't answer is an `HTTPException`, so the
-    caller never saves half a list."""
-    try:
-        moxfield.check_rate(ident.user_id)
-        data = await moxfield.fetch_deck(public_id)
-        title, paste = moxfield.deck_paste(data)
-    except moxfield.MoxfieldError as exc:
-        raise HTTPException(exc.status, str(exc)) from exc
-    deck = parse_decklist(paste, name=name or title)
-    await asyncio.to_thread(canonicalize, deck, svc.cards)
-    await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
-    deck.source = {"moxfield": public_id}
-    return deck
 
 
 def precon_deck(svc: Services, precon_id: str, name: str | None = None) -> tuple[dict, Deck]:
@@ -139,19 +128,20 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
     # else's, and what these shapes don't carry is kept below.
     before = own_deck(svc, body.deck_id, ident) if body.deck_id else None
     if body.paste is not None:
-        # A paste that is just a Moxfield deck link is fetched instead of
-        # parsed, and the deck keeps the link so Sync can re-read it.
-        mox = moxfield.public_id(body.paste)
-        if mox:
-            deck = await moxfield_deck(svc, mox, ident, body.name)
-        else:
-            deck = parse_decklist(body.paste, name=body.name or "Imported deck")
-            await asyncio.to_thread(canonicalize, deck, svc.cards)
-            await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
-            if not body.name and deck.commanders:
-                # No name typed: a deck is its commander's, the way players
-                # name them. "Imported deck" is only for a list with none.
-                deck.name = deck.commanders[0].name
+        # A link is not a list. Nothing here reads Moxfield (owner decision,
+        # 2026-09-29), so a paste that is only a deck URL would parse as one
+        # unknown card; say what to paste instead. The client says the same
+        # thing before sending, so this is the floor, not the message a player
+        # normally sees.
+        if moxfield.public_id(body.paste):
+            raise HTTPException(400, LINK_IS_NOT_A_LIST)
+        deck = parse_decklist(body.paste, name=body.name or "Imported deck")
+        await asyncio.to_thread(canonicalize, deck, svc.cards)
+        await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
+        if not body.name and deck.commanders:
+            # No name typed: a deck is its commander's, the way players
+            # name them. "Imported deck" is only for a list with none.
+            deck.name = deck.commanders[0].name
         if body.deck_id:
             deck.deck_id = body.deck_id  # re-import updates in place
     elif body.precon_id:
@@ -184,8 +174,8 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
     if before is not None:
         # A save replaces the whole document, and none of the four shapes carries
         # the Moxfield link or the token-art overrides — so editing a linked deck
-        # in the builder would quietly unlink it. Keep both unless this save
-        # brought its own (a paste that is a Moxfield link sets `source`).
+        # in the builder would quietly unlink it. Keep both: only
+        # `POST /decks/{id}/moxfield` sets the link.
         deck.source = deck.source or before.source
         deck.token_art = deck.token_art or before.token_art
     # The gameplan (`docs/decks.md` "Gameplan"): the body's when it carries one
@@ -248,14 +238,15 @@ async def set_deck_token_art(deck_id: str, body: TokenArtSet, ident: Ident, svc:
     return {"token_art": (deck or Deck(name="")).token_art}
 
 
-# ---- Moxfield (docs/decks.md "Moxfield sync") ----
+# ---- Moxfield (docs/decks.md "The Moxfield link") ----
 
 
 @router.post("/decks/{deck_id}/moxfield")
 async def link_moxfield(deck_id: str, body: MoxfieldLink, ident: Ident, svc: Svc) -> S.Deck:
     """Link this deck to the Moxfield deck it is maintained on (its URL or
-    bare public id), or unlink it with an empty `url`. Nothing is fetched
-    here — Sync does that."""
+    bare public id), or unlink it with an empty `url`. The link is metadata
+    and a hyperlink on the deck's edit page — nothing fetches it, here or
+    anywhere (owner decision, 2026-09-29)."""
     deck = own_deck(svc, deck_id, ident)
     if body.url.strip():
         public_id = moxfield.public_id(body.url)
@@ -266,24 +257,6 @@ async def link_moxfield(deck_id: str, body: MoxfieldLink, ident: Ident, svc: Svc
         deck.source = {}
     svc.decks.save(deck)
     return deck_view(deck, svc)
-
-
-@router.post("/decks/{deck_id}/moxfield/sync")
-async def sync_moxfield(deck_id: str, ident: Ident, svc: Svc) -> S.DeckSync:
-    """Re-read a linked deck from Moxfield and save it over the same
-    `deck_id`, reporting the cards in and out. A Moxfield that won't answer
-    leaves the stored list exactly as it was."""
-    before = own_deck(svc, deck_id, ident)
-    public_id = before.source.get("moxfield")
-    if not public_id:
-        raise HTTPException(400, "This deck isn't linked to Moxfield.")
-    deck = await moxfield_deck(svc, public_id, ident, before.name)
-    deck.deck_id = before.deck_id
-    deck.user_id = ident.user_id
-    deck.token_art = before.token_art
-    deck.gameplan, deck.gameplan_hash = before.gameplan, before.gameplan_hash
-    svc.decks.save(deck)
-    return {**deck_view(deck, svc), "diff": moxfield.diff(before, deck)}
 
 
 # ---- precons as decks (the read-only view; the list is in routes/cards.py) ----

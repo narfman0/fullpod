@@ -199,7 +199,8 @@ class DeckValidation(TypedDict):
 
 class DeckOrigin(TypedDict):
     """Where a deck's list is maintained when it isn't here: the Moxfield deck
-    it syncs from (`docs/decks.md` "Moxfield sync"). Empty = not linked."""
+    it is kept on, as a link to follow and nothing more (`docs/decks.md` "The
+    Moxfield link"). Empty = not linked."""
 
     moxfield: NotRequired[str]
 
@@ -248,25 +249,6 @@ class DeckGameplan(Deck):
     for its list, `cached` when that list already had one (no call, no cost)."""
 
     cached: bool
-
-
-class DeckDiffCard(TypedDict):
-    name: str
-    count: int
-
-
-class DeckDiff(TypedDict):
-    """What a sync changed: cards in and out, copies counted (`moxfield.diff`)."""
-
-    added: list[DeckDiffCard]
-    removed: list[DeckDiffCard]
-
-
-class DeckSync(Deck):
-    """`POST /api/decks/{id}/moxfield/sync`: the deck as it now stands, plus
-    the diff — what the sync reports instead of "synced"."""
-
-    diff: DeckDiff
 
 
 class PreconDeck(Deck):

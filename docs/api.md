@@ -47,11 +47,11 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/cards/search?q=&limit=` | `{cards: [Card]}` |
 | `GET /api/cards/by-name/{name}` | one Card |
 | `GET /api/cards/{oracle_id}/printings` | `{printings}` (Scryfall, cached) |
-| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` to import (a `paste` that is just a Moxfield deck link is fetched from Moxfield and the deck keeps the link), `{precon_id, name?}` or `{ai_deck_id, name?}` to clone a bundled precon or a generated deck (a golden deck's reviewed plan comes with the copy), or `{deck_id?, name, commanders, mainboard, considering?}`; every shape may carry `gameplan` (absent keeps the stored one, `""` clears; 422 over `MAX_PLAN_CHARS`). Responses carry `validation`, `gameplan`, `gameplan_hash` (the list the plan was written for) and `list_hash` (the list as it stands) — `decks.md` "Gameplan" |
+| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` to import (a `paste` that is just a Moxfield deck link is refused 400 — nothing fetches it; export the list and paste that), `{precon_id, name?}` or `{ai_deck_id, name?}` to clone a bundled precon or a generated deck (a golden deck's reviewed plan comes with the copy), or `{deck_id?, name, commanders, mainboard, considering?}`; every shape may carry `gameplan` (absent keeps the stored one, `""` clears; 422 over `MAX_PLAN_CHARS`). Responses carry `validation`, `gameplan`, `gameplan_hash` (the list the plan was written for) and `list_hash` (the list as it stands) — `decks.md` "Gameplan" |
 | `POST /api/decks/{id}/gameplan` | write the model's gameplan for this deck onto it: the same call and cache an AI seat uses, so a list that already has a plan costs nothing (`cached: true`) and a new one is one `gameplan`-tier call charged to you → the deck plus `cached`. Replaces the plan the deck carried. `422` with no commander, `403` for a free plan, `402` past a budget, `503` without a provider key |
 | `POST /api/decks/parse` | `{text}` → `{mainboard, commanders, unknown}` without saving |
 | `GET /api/decks/{id}/strengthen` · `POST /api/decks/{id}/strengthen {bracket?, goal?}` | "make this deck stronger" (`deck-strengthen.md`): the newest report about your deck as it now stands (`GET`, `404` with none — never generates), or one Opus call charged to you → `{assessment, target_bracket, swaps: [{out, in, why}], keep, warnings, model, usd, cached}`. Advice only: every `in` is validated (legal, in identity, not already in the deck, engine-implemented, at or under the bracket) and the deck is never edited. `403` for a free plan, `402` past a budget, `409` while a pass for that deck runs |
-| `POST /api/decks/{id}/moxfield` · `POST /api/decks/{id}/moxfield/sync` | link a deck to the Moxfield deck it's maintained on (`{url}`, empty unlinks), and re-read it over the same `deck_id` → the deck plus `diff: {added, removed}` (`decks.md` "Moxfield sync"). Rate-limited per account (429); a Moxfield that won't answer is a 502 and the stored list is untouched |
+| `POST /api/decks/{id}/moxfield` | set the Moxfield deck this list is maintained on (`{url}`, a link or bare id; empty unlinks), so the deck's page can link out to it. Stores a string and fetches nothing — there is no sync (`decks.md` "The Moxfield link") |
 | `GET /api/precons` · `GET /api/precons/{id}` | bundled decks `[{precon_id, name, …}]`; one of them in the deck shape (mainboard, commanders, `validation`, `strategy`) for the read-only view |
 | `GET /api/ai-decks` · `GET /api/ai-decks/{id}` | opponent decks: the curated golden decks from the repo (`golden: true`) first, then the ones generated before generation left the product (`golden-decks.md`). Read-only: nothing drafts one over HTTP — that is the authoring CLI — and nothing deletes one, because the registry is the repo and an opponent deck is served to everybody |
 
@@ -300,7 +300,8 @@ smoke [--turns N] [--table] [--spawn]` · `play [--game ID] [--config JSON]
 [--policy pass|lands|first|random] [--turns N] [--leave] [--events out.jsonl]`
 · `events GAME [--since N]` · `reports list|show|take|done|close|note`
 (the report queue; `app-health.md` "Working it") · `decks
-list|sync|add|link|rm` (the deck shelf on a box, and Moxfield from the side of
+list|add|link|rm` (the deck shelf on a box; `add FILE --deck-id` replaces a
+deck's list from an export, which is what the removed sync did from the side of
 the 403 that answers; `decks.md` "The shelf as a CLI") · `credits
 list|show|grant` (`credits.md` "Granting") · `status [--json]
 [--wait-quiet SECONDS]` (what is live on a box; same record). Without

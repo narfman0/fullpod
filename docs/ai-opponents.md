@@ -162,8 +162,9 @@ deckbuilder — a list already planned is free, a new list is one Sonnet
 call charged to the account (`credits.ESTIMATE_USD["gameplan"]`, the
 ledger row carries the user) — and the first place a player's own action
 spends a `gameplan` call; the plan gate and budget gate run before it, and
-the per-account rate limit the Moxfield sync has is what it needs before a
-public host (`AGENTS.md`: no prod deploy yet).
+what it still needs before a public host is a per-account rate limit
+(`AGENTS.md`: no prod deploy yet — the Moxfield sync's was the one example of
+one here, and went with it on 2026-09-29).
 
 ## Generated decks by bracket
 

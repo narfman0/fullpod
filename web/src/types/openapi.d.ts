@@ -653,32 +653,11 @@ export interface paths {
         /**
          * Link Moxfield
          * @description Link this deck to the Moxfield deck it is maintained on (its URL or
-         *     bare public id), or unlink it with an empty `url`. Nothing is fetched
-         *     here — Sync does that.
+         *     bare public id), or unlink it with an empty `url`. The link is metadata
+         *     and a hyperlink on the deck's edit page — nothing fetches it, here or
+         *     anywhere (owner decision, 2026-09-29).
          */
         post: operations["link_moxfield_api_decks__deck_id__moxfield_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/decks/{deck_id}/moxfield/sync": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Sync Moxfield
-         * @description Re-read a linked deck from Moxfield and save it over the same
-         *     `deck_id`, reporting the cards in and out. A Moxfield that won't answer
-         *     leaves the stored list exactly as it was.
-         */
-        post: operations["sync_moxfield_api_decks__deck_id__moxfield_sync_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2428,23 +2407,6 @@ export interface components {
             tags?: string[];
         };
         /**
-         * DeckDiff
-         * @description What a sync changed: cards in and out, copies counted (`moxfield.diff`).
-         */
-        DeckDiff: {
-            /** Added */
-            added: components["schemas"]["DeckDiffCard"][];
-            /** Removed */
-            removed: components["schemas"]["DeckDiffCard"][];
-        };
-        /** DeckDiffCard */
-        DeckDiffCard: {
-            /** Count */
-            count: number;
-            /** Name */
-            name: string;
-        };
-        /**
          * DeckGameplan
          * @description `POST /api/decks/{id}/gameplan`: the deck with the plan the model wrote
          *     for its list, `cached` when that list already had one (no call, no cost).
@@ -2482,7 +2444,8 @@ export interface components {
         /**
          * DeckOrigin
          * @description Where a deck's list is maintained when it isn't here: the Moxfield deck
-         *     it syncs from (`docs/decks.md` "Moxfield sync"). Empty = not linked.
+         *     it is kept on, as a link to follow and nothing more (`docs/decks.md` "The
+         *     Moxfield link"). Empty = not linked.
          */
         DeckOrigin: {
             /** Moxfield */
@@ -2503,7 +2466,7 @@ export interface components {
          *     `ai_deck_id` a generated one into your decks (with `name`), otherwise the
          *     structured deck from the builder (`name`, `commanders`, `mainboard`;
          *     `deck_id` to update). A `paste` that is just a Moxfield deck URL is
-         *     fetched from Moxfield and the deck keeps the link (`docs/decks.md`).
+         *     refused: export the list there and paste that (`docs/decks.md`).
          */
         DeckSave: {
             /** Ai Deck Id */
@@ -2543,40 +2506,6 @@ export interface components {
             /** Name */
             name: string;
             source: components["schemas"]["DeckOrigin"];
-        };
-        /**
-         * DeckSync
-         * @description `POST /api/decks/{id}/moxfield/sync`: the deck as it now stands, plus
-         *     the diff — what the sync reports instead of "synced".
-         */
-        DeckSync: {
-            /** Card Count */
-            card_count: number;
-            /** Commanders */
-            commanders: components["schemas"]["DeckCard"][];
-            /** Considering */
-            considering: components["schemas"]["DeckCard"][];
-            /** Deck Id */
-            deck_id: string;
-            diff: components["schemas"]["DeckDiff"];
-            /** Gameplan */
-            gameplan: string;
-            /** Gameplan Hash */
-            gameplan_hash: string;
-            /** List Hash */
-            list_hash: string;
-            /** Mainboard */
-            mainboard: components["schemas"]["DeckCard"][];
-            /** Name */
-            name: string;
-            source: components["schemas"]["DeckOrigin"];
-            /** Token Art */
-            token_art: {
-                [key: string]: components["schemas"]["TokenArtChoice"];
-            };
-            /** User Id */
-            user_id: string | null;
-            validation: components["schemas"]["DeckValidation"];
         };
         /**
          * DeckValidation
@@ -3278,7 +3207,8 @@ export interface components {
         /**
          * MoxfieldLink
          * @description `POST /api/decks/{id}/moxfield`: the Moxfield deck this list is
-         *     maintained on, as its URL or bare public id. An empty `url` unlinks.
+         *     maintained on, as its URL or bare public id — a link to follow, never
+         *     fetched. An empty `url` unlinks.
          */
         MoxfieldLink: {
             /**
@@ -5589,37 +5519,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Deck"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    sync_moxfield_api_decks__deck_id__moxfield_sync_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                deck_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DeckSync"];
                 };
             };
             /** @description Validation Error */

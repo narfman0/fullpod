@@ -9,7 +9,7 @@ is the artifact linked from `../AGENTS.md`.
 
 - `decks.md` — card index, import/validation, bracket estimate,
   deckbuilder (card view, bulk edit, printings), engine-supported cards,
-  Moxfield sync and the shelf as a CLI.
+  the Moxfield link and the shelf as a CLI.
 - `derived-data.md` — what is derived from Scryfall and the engine; the one bulk, the card data image, the printing order
   checkout, the one-derivation-per-artifact rule, staleness and provenance.
 - `ai-opponents.md` — pilots (LLM vs XMage CPU), gameplans, generated

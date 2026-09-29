@@ -11,12 +11,9 @@ export type DeckSummary = S["DeckSummary"];
 export type BracketEstimate = S["BracketEstimate"];
 export type DeckValidation = S["DeckValidation"];
 export type Deck = S["Deck"];
-/** Where a deck's list is maintained when it isn't here (`docs/decks.md "Moxfield sync"`).
+/** Where a deck's list is maintained when it isn't here (`docs/decks.md "The Moxfield link"`).
  *  Not `Deckbuilder.DeckSource`, which is what the builder has open. */
 export type DeckOrigin = S["DeckOrigin"];
-/** What a sync answers with: the deck as it now stands, plus the cards in and out. */
-export type DeckSync = S["DeckSync"];
-export type DeckDiff = S["DeckDiff"];
 export type ParsedDeck = S["ParsedDeck"];
 /** The `POST /api/decks` body: a pasted list, or the builder's structured deck. */
 export type DeckSave = S["DeckSave"];

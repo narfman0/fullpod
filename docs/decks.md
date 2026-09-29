@@ -1,6 +1,6 @@
 # Decks and the deckbuilder — design (as built, 2026-09-15)
 
-Covers the card index, deck import/validation, Moxfield sync, the bracket
+Covers the card index, deck import/validation, the Moxfield link, the bracket
 estimator, the deckbuilder UI, printings, and engine-compatibility checks.
 Server code: `card_data.py`, `decks.py`, `moxfield.py`, `brackets.py`,
 `xmage_cards.py`; client: `Deckbuilder.tsx`, `Lobby.tsx`.
@@ -76,10 +76,7 @@ list has no commander. The lobby's paste box therefore leaves its name
 field blank, with the placeholder "Deck name (your commander's, if left
 blank)"; it used to pre-fill "Pasted deck", a second default for the same
 thing, so every unnamed import landed under a name nobody chose. A typed
-name still wins. A Moxfield link carries its own name, so for one the
-field is disabled and reads "Named by Moxfield" (2026-09-20) — it used to
-unmount, which moved the rest of the box up a row on the keystroke that
-turned a paste into a URL. Known limit: two imports of one commander get one name —
+name still wins. Known limit: two imports of one commander get one name —
 they are separate decks with separate ids, and the editor renames.
 
 ### Considering (2026-09-20)
@@ -94,9 +91,8 @@ export, the game's seat deck, the bracket estimate and the strengthen
 read all ignore it. `canonicalize` and the printing-art fill do cover it,
 so it shows with the same names and art as the deck. The text editor
 writes it as a `Considering` section after the commander, and the parser
-reads that (or Moxfield's `Maybeboard`) back. A Moxfield sync reads their
-maybeboard into it (`moxfield.deck_paste`), but the diff a sync reports
-is the deck's — a card moving on or off Considering is not a change.
+reads that (or Moxfield's `Maybeboard`) back, so a Moxfield `.txt` export
+brings its maybeboard in as Considering.
 
 ### Tags (2026-09-20)
 
@@ -109,97 +105,98 @@ writes them the way Moxfield does, as `#tag` suffixes after the printing
 a re-pasted list keeps its tags. Nothing else reads them: not the engine,
 the pilot, the gameplan or Strengthen.
 
-## Moxfield sync
+## The Moxfield link
 
-A deck whose real home is Moxfield carries the link
-(`Deck.source = {"moxfield": public_id}`) and is re-read from it on demand,
-so swapping a card there and playing the new list is one button in the
-lobby's "Your decks" — not the hand-run detour it used to be
-(`~/workspace/mtg/sync_decks.py`, then a paste back into `POST /api/decks`).
+**There is no Moxfield sync** (owner decision, 2026-09-29: "too flaky,
+remove moxfield sync. just hyperlink from the edit deck menu... there should
+be no scraping or direct moxfield interaction or web requests"). Nothing in
+this repo reaches `moxfield.com` — not the box, not the browser, not the
+operator's CLI. What is left is a link a deck can carry, and a list that
+arrives the way every other list arrives: as text you paste.
 
-- **Linking.** The paste box takes a `moxfield.com/decks/…` URL instead of a
-  list: `POST /api/decks {paste}` recognises it (`moxfield.public_id` — a
-  link or the bare id, never a decklist), fetches it and saves the deck with
-  its Moxfield name and the link. An existing deck links the same way
-  through `POST /api/decks/{id}/moxfield {url}`; an empty `url` unlinks. The
-  link shows on the lobby row (`DeckSummary.source`); Link, Sync and Unlink
-  are in the editor, with the deck they are about (since 2026-09-20 — the
-  row keeps Sync for a linked deck so the whole shelf can be brought up to
-  date without opening each, and "Sync all").
-  The link survives editing: a `POST /api/decks` that names an existing
+### Why it went
+
+There was a sync, built 2026-09-19: `POST /api/decks/{id}/moxfield/sync`
+fetched `api2.moxfield.com/v3/decks/all/{public_id}`, rendered their boards
+as the paste layout, and saved it over the same `deck_id` with a diff of
+what moved. It worked from a laptop and never worked from a box:
+
+```
+POST /api/decks/e1f57320606a/moxfield/sync  (fullpod-dev)
+  -> 502 "Moxfield turned the request away (403) — the deck is unchanged"
+moxfield.fetch_deck("mdyk7Zw6tEuRmAR86ijzPw")  (the owner's machine)
+  -> 200, 82 lines with their printings
+```
+
+Same deck, same public id, same `User-Agent`, both within a minute
+(2026-09-28). Cloudflare turns Fly's egress away and answers a home
+connection. Their API is not public and there is nothing to ask for, so the
+choices were a proxy egress, an operator-only feature, or removal. The
+feature was a button that could not work anywhere the app is deployed, on
+every linked deck and on "Sync all" — eleven of the owner's decks on
+`fullpod-dev` showed it — and the honest version of it is a hyperlink.
+
+### What a link is now
+
+- **`Deck.source = {"moxfield": public_id}`**, set through
+  `POST /api/decks/{id}/moxfield {url}` (a link or a bare id;
+  `moxfield.public_id`), cleared by an empty `url`. The route stores a string
+  and makes no request; `tests/test_moxfield.py::test_linking_fetches_nothing`
+  fails the build if it ever does.
+- **The deck's own page links out to it** — `Moxfield ↗` in the
+  deckbuilder's action row, next to Link / Unlink, which is where the owner
+  asked for it. The lobby row shows the link on the deck card's meta line.
+- **The link survives editing.** A `POST /api/decks` naming an existing
   `deck_id` replaces the whole document, so the route carries the stored
-  deck's `source` (and its token art) forward unless the save brings its own
-  — otherwise saving from the builder, the click right after a link import,
-  would unlink the deck.
-- **Syncing.** `POST /api/decks/{id}/moxfield/sync` fetches
-  `api2.moxfield.com/v3/decks/all/{public_id}`, renders their mainboard,
-  commanders and maybeboard (as `Considering`) as the paste layout
-  `parse_decklist` already reads — keeping
-  each card's `(SET) NUM` so chosen printings survive — and saves it over
-  the same `deck_id` through the same `canonicalize()` + `validate()` any
-  import gets. The deck's token-art overrides are kept; everything else is
-  the new list. The answer carries a **diff** (`moxfield.diff`: cards in and
-  out, copies counted), which is what the UI shows instead of "synced".
-  "Sync all" is the client calling it once per linked deck, one at a time.
-  The line under the card is always in the DOM, empty until there is
-  something to say, and `aria-live="polite"`: the button's label swap to
-  "Syncing…" says a run started but never how it ended, and a live region
-  that appears together with its text is announced by nothing.
-- **Read-only, public decks only.** Moxfield's API is not public and there
-  is no login or OAuth here: the request is a plain GET with a User-Agent,
-  which is what their own site does and what worked when this was built
-  (2026-09-19, against a public deck). An earlier attempt recorded a
-  Cloudflare 403, so every failure — 403, 404, a private deck, a timeout,
-  or a 200 whose body isn't a deck we can read — is a `MoxfieldError` the
-  route turns into a message and **nothing is saved**: the stored list is
-  exactly what it was. A deck that isn't `visibility: public` is refused
-  with that reason.
-- **The server does the fetch** (the browser can't — no CORS), and it is
-  rate-limited per account (20 in a minute; `moxfield.check_rate`, 429).
-  Nothing syncs on page load: only a button press.
-- **A deployed box can't reach Moxfield** (measured 2026-09-28): the same
-  deck answers a home connection and gets a Cloudflare 403 from `fullpod-dev`
-  on Fly, within a minute of each other. So Sync and "Sync all" work against
-  a server on the owner's machine and fail with the 403 line on a box — the
-  button is there, the deck is left alone, and nothing else is affected.
-  Until that changes, an owner's shelf on a box is brought up to date from
-  the operator's machine with `client.py decks sync` (below), which is the
-  same button with the fetch moved to the side of the 403 that Moxfield
-  answers.
+  deck's `source` (and its token art) forward — otherwise a save from the
+  builder would quietly unlink the deck.
+- **`moxfield.py` is two string functions**: `public_id` and `deck_url`. No
+  `httpx`, no rate limit, no error type, no diff.
 
-Not in scope, both needing Moxfield's auth: writing back to Moxfield, and
-importing an account's whole collection. `tests/test_moxfield.py` covers the
-lot with the one upstream request mocked.
+### Getting a list in or out
+
+Export it there, paste it here — the route Moxfield's own `.txt` export was
+already shaped for ("Import, validation, export" above keeps their
+`(SET) NUM` printings, `#tag` suffixes and `Maybeboard` section). A player
+does it in the lobby's paste box; the owner can do it across a box with
+`client.py decks add` (below).
+
+**A pasted link is refused, not fetched and not parsed.** `public_id` says
+yes to a bare id and to any `moxfield.com/decks/…` URL, and such a paste
+would otherwise import as one unknown card, so the route answers 400 with
+`routes/decks.LINK_IS_NOT_A_LIST` and the lobby says the same thing with the
+box still open and the text still in it: *"That's a link, not a decklist.
+Open the deck on Moxfield, Export → .txt, and paste the list itself — then
+add the link on the deck's own page to keep a way back to it."* The guard is
+`public_id`'s "no newline" rule, so a real list is never mistaken for a link.
+
+Also not in scope, and never was: writing back to Moxfield, and importing an
+account's collection — both need their auth.
 
 ### The shelf as a CLI (2026-09-28)
 
 Server maintenance is CLI tools (AGENTS.md), and keeping the owner's decks
 current on a box is the second thing done more than once here.
 `python -m fullpod_server.client --base <box> decks …`, one line per deck,
-every template in `client.py` and tested in `tests/test_client_decks.py`:
+every template in `client.py` and tested in `tests/test_client_decks.py`.
+Nothing here reaches Moxfield either — the sync verb went with the feature
+(2026-09-29), and `add` reads a file instead:
 
 - `list [--json]` — every deck: `id  name  commander  cards  art  plan
-  moxfield-id`, with the validation warnings indented under a deck that has
+  moxfield-link`, with the validation warnings indented under a deck that has
   any. `art` is how many lines carry a chosen printing: a deck imported from
   a printing-less paste reads with default art, and that is invisible in the
   lobby until you open it.
-- `sync [DECK_ID …] [--dry-run]` — re-import from Moxfield: the named decks,
-  or every deck on the box carrying a link. The fetch happens on the machine
-  running the CLI and the rendered list is posted through the ordinary import
-  route, so the deck keeps its `deck_id`, its name and its link, and gets the
-  same canonicalize / printing-art / validate pass any import gets. Each line
-  is `unchanged` or `N in, N out` (`moxfield.diff`, the lobby's count). A
-  fetch that fails posts nothing — the stored list is exactly what it was —
-  says why on that deck's line, and the run carries on; the exit code is 1 if
-  any deck failed. One deck at a time, a beat between: their API is not ours
-  to hammer.
-- `add URL [--name …]` — a Moxfield deck as a new deck on the box, then
-  linked. Two steps because `POST /api/decks {paste}` can't carry the link: a
-  paste that *is* a URL is the shape that makes the box fetch, which is the
-  403.
-- `link DECK_ID [URL]` — set the Moxfield deck a list is maintained on; no
-  URL unlinks. This is how a deck imported before linking existed (the
-  one-time `~/workspace/mtg/decks/*.txt` import) becomes syncable.
+- `add FILE [--name …] [--deck-id …]` — a decklist file as a deck on the
+  box, read on this side and posted through the ordinary import route, so it
+  gets the same canonicalize / printing-art / validate pass any import gets.
+  With `--deck-id` it replaces that deck's list instead of adding a deck: the
+  deck keeps its id, its name (unless `--name` says otherwise) and its link,
+  and only the cards move. That is the old `sync`, with "export it yourself"
+  where the fetch used to be — which is also the whole workflow for a shelf
+  on a box: export each deck, `add --deck-id` each file.
+- `link DECK_ID [URL]` — set the Moxfield deck a list is maintained on, for
+  the deck's page to link out to; no URL unlinks.
 - `rm DECK_ID` — delete a deck from the box.
 
 **Precons are playable, readable and clonable.** `GET /api/precons` lists
@@ -317,8 +314,9 @@ stored estimate stands.
 
 One panel (since 2026-09-20; before that a search column beside the list,
 and two tabs on a phone). The Decks tab's row is Play, Edit and — for a
-linked deck — Sync; everything about one deck (Strengthen, the Moxfield
-link, Delete) is in the editor with it, because the shelf had grown busy.
+linked deck, its Moxfield link on the card's meta line; everything you *do*
+to one deck (Strengthen, Link / Unlink, Delete) is in the editor with it,
+because the shelf had grown busy.
 
 - **Search**: a small field at the top of the list. Typing pops a box of the
   top few hits under it — art, name, cost, type line; ↑/↓ and ↵ or a click
@@ -343,9 +341,8 @@ link, Delete) is in the editor with it, because the shelf had grown busy.
   section. Apply parses via `POST /api/decks/parse`, keeps the chosen art
   for lines that didn't re-specify a printing, and flags unknown names.
 - **Moxfield**: Link Moxfield (a prompt for the link; needs a saved deck),
-  and for a linked deck the link itself, ⟳ Sync (refused while there are
-  unsaved edits — a sync replaces the list; the diff shows beside it) and
-  Unlink. `docs/decks.md` "Moxfield sync".
+  and for a linked deck `Moxfield ↗` — the hyperlink out — and Unlink. That
+  is all of it: nothing fetches. "The Moxfield link" above.
 - **Delete deck**: at the end of the toolbar, behind a confirm; back to the
   Decks tab afterwards.
 - **Printings**: an "art" badge per line opens a grid of thumbnails

@@ -60,17 +60,15 @@ saved `ai`):
   sit right-aligned in the `Your decks` heading row (`.decks-head`) as
   ghosts, + New deck turning primary only at zero decks, and the paste box
   opens *under* that heading rather than above the heading its result
-  lands beneath. "Paste a decklist" is **Import a deck**, because the
-  import most players want is a Moxfield link and only the placeholder and
-  a line below the box mentioned it; one hint now sits above the textarea,
-  where it can be read before the paste, and names both shapes — one card
-  per line, commander last after a blank line, or a Moxfield link that
-  stays linked and syncs. Commander-last is the one rule a plain list
-  breaks silently (`parse_decklist` takes the trailing block as the
-  commander, so a list with the commander first validates with the wrong
-  one). The deck-name field stays mounted and disabled ("Named by
-  Moxfield") for a link instead of unmounting and shifting the box on the
-  keystroke that turns a paste into a URL. The empty state names the free
+  lands beneath. "Paste a decklist" is **Import a deck**; one hint sits
+  above the textarea, where it can be read before the paste, and names the
+  shape — one card per line, commander last after a blank line, which is
+  what a Moxfield `Export → .txt` already writes. Commander-last is the one
+  rule a plain list breaks silently (`parse_decklist` takes the trailing
+  block as the commander, so a list with the commander first validates with
+  the wrong one). A pasted Moxfield *link* is answered with what to paste
+  instead, since nothing fetches it (`decks.md` "The Moxfield link"); the
+  box stays open with the text still in it. The empty state names the free
   paths — + New deck, Import, or any preconstructed deck below, playable
   as it comes and clonable from the view it opens in — since the tab badge
   hides at zero and nothing else said there was content below the fold.

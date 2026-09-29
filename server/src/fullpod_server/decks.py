@@ -119,7 +119,7 @@ class Deck:
     # player's own standing default (`auth.UserStore.set_token_art`).
     token_art: dict[str, dict] = field(default_factory=dict)
     # Where this list is maintained, when it isn't here: `{"moxfield":
-    # public_id}`, the link a sync re-reads (`docs/decks.md "Moxfield sync"`).
+    # public_id}`, a link to follow (`docs/decks.md "The Moxfield link"`).
     source: dict[str, str] = field(default_factory=dict)
     # The gameplan an AI pilot follows when it plays this deck (`docs/decks.md`
     # "Gameplan"): generated into the builder or written by the player, and
@@ -438,7 +438,7 @@ class DeckStore:
                 # Names only, whichever shape the record has (bare names
                 # until commanders carried a printing).
                 "commanders": [c if isinstance(c, str) else c["name"] for c in data.get("commanders", [])],
-                # The Moxfield link, so a lobby row can show it and offer Sync.
+                # The Moxfield link, so a lobby row can link out to it.
                 "source": dict(data.get("source") or {}),
             }
             if index is not None:

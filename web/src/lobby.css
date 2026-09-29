@@ -39,8 +39,6 @@
 /* What the last Moxfield sync changed, under the card's buttons (docs/decks.md).
    Always present as the live region that announces it, so it must take no
    room while it is empty. */
-.deck-sync { font-size: 0.8rem; margin-top: 8px; line-height: 1.4; }
-.deck-sync:empty { margin-top: 0; }
 .account-sheet { overflow-y: auto; }
 .account-sheet h3 { margin: 12px 0 6px; }
 .account-sheet .sheet-actions input { flex: 1; }

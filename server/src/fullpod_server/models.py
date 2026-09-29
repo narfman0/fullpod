@@ -221,7 +221,8 @@ class StrengthenRequest(Body):
 
 class MoxfieldLink(Body):
     """`POST /api/decks/{id}/moxfield`: the Moxfield deck this list is
-    maintained on, as its URL or bare public id. An empty `url` unlinks."""
+    maintained on, as its URL or bare public id — a link to follow, never
+    fetched. An empty `url` unlinks."""
 
     url: str = ""
 
@@ -232,7 +233,7 @@ class DeckSave(Body):
     `ai_deck_id` a generated one into your decks (with `name`), otherwise the
     structured deck from the builder (`name`, `commanders`, `mainboard`;
     `deck_id` to update). A `paste` that is just a Moxfield deck URL is
-    fetched from Moxfield and the deck keeps the link (`docs/decks.md`)."""
+    refused: export the list there and paste that (`docs/decks.md`)."""
 
     deck_id: str | None = None
     name: str | None = None

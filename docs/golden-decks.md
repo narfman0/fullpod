@@ -147,6 +147,11 @@ included), attaches a gameplan draft and writes the candidate.
 One-way and manual on purpose — a list that drifts upstream without its
 gameplan being re-reviewed is the failure this pipeline exists to prevent.
 
+Since 2026-09-29 this is the rule for every deck, not just a golden one: the
+player-facing Moxfield sync was removed and nothing in the repo reaches their
+site (`docs/decks.md` "The Moxfield link"). What was true here first is now
+true everywhere.
+
 ## Known limits
 
 - The registry ships empty: the decks themselves are the owner's spend and
