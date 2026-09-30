@@ -2,6 +2,22 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-09-29 — 1ad4c072
+
+Multi-source payment now works smoothly, and games resume with their exile zones intact. Plus improvements to AI timing controls and better clarity on pass behavior.
+
+**Fixes**
+- Multi-source payment now works in one click — select multiple lands or Treasures, press Pay, and all are tapped at once
+- Games resumed after an engine restart now keep their exile zone intact, so casting from exile and cascade effects work properly
+
+**Changes**
+- Pass holds now show what each one waits for and when they stop (when someone responds, you're attacked, or your turn comes) — no more guessing
+- Set CPU opponent thinking speed (Quick, Normal, or Patient) in the game wizard or table settings, and the host can adjust it mid-game
+- The AI now names sensible numbers on ten more 'choose a number' cards instead of random ones
+- Saved game boards are smaller and update less frequently, so long multiplayer games stay smooth
+- Seats with the same label are now properly distinguished everywhere on the board — targeting, blocks, and commander damage all respect individual seats
+- Linked Moxfield decks keep their hyperlink and sync properly from the owner's machine
+
 ## 2026-09-28 — 64b78132
 
 Fixed a rare issue where the table could get stuck waiting after cancelling an ability or undoing a turn.
