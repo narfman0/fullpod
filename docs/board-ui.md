@@ -2283,6 +2283,16 @@ the replay of a record with duplicate labels shows every board once; the
 second seat's mat is not found by that key and it shows the plain felt.
 Options fall back to the same label → seat join.
 
+The tests hold it against two seats called "Skrelv, Defector Mite (CPU)"
+(`docs/web-tests.md`): `Board.test.tsx` renders two ring tiles with no
+repeated React key, focuses the tile that was tapped, opens the focused
+board with the other on the rail, and puts commander damage on the seat
+whose username took it; `useDecision.test.ts` keeps both player targets;
+`seats.test.ts` seats an older record's labels-only board as three
+players and joins usernames through `seat_users`. On the server,
+`test_xmage_finish.py` holds `seat` on each board player and player
+option, and `test_seat_assembly.py` holds `seat_users` on `game.created`.
+
 Still by label, and not identity: the motion anchors (`data-seat`,
 `data-zone="battlefield:<name>"` — a move or an attack names its player by
 label), the "is this card mine" printing choice (`useCardReader`, a card's

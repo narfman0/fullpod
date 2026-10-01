@@ -1,0 +1,73 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { commanderDamageTaken, type Focus, Table } from "./Board";
+import type { BoardPlayer } from "./types";
+
+const SKRELV = "Skrelv, Defector Mite (CPU)";
+
+// Two seats with one label (report fe89b4428f), told apart only by `seat`;
+// their lives differ so a test can see which board it is looking at.
+const BOARD = [
+  { name: "matt", seat: "You", life: 40, is_you: true, turn_order: 0 },
+  {
+    name: SKRELV,
+    seat: "AI-1",
+    life: 27,
+    turn_order: 1,
+    commanders: [{ name: "Skrelv, Defector Mite", zone: "battlefield", damage_dealt: { "CPU2-1": 5 } }],
+  },
+  { name: SKRELV, seat: "AI-2", life: 33, turn_order: 2 },
+] as BoardPlayer[];
+const USERS = { "You-1": "You", "CPU1-1": "AI-1", "CPU2-1": "AI-2" };
+
+const handlers = { onTap: () => {}, onHold: () => {} };
+
+function table(focus: Focus, setFocus: (f: Focus) => void = () => {}) {
+  return render(<Table board={BOARD} images={() => undefined} handlers={handlers} focus={focus} setFocus={setFocus} seatOfUser={USERS} />);
+}
+
+// React's complaint about a repeated key is how a label-keyed ring went wrong.
+let errors: MockInstance<typeof console.error>;
+beforeEach(() => {
+  errors = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  expect(errors.mock.calls.filter((c) => String(c[0]).includes("same key"))).toEqual([]);
+  errors.mockRestore();
+});
+
+describe("two seats sharing a label", () => {
+  it("are two ring tiles", () => {
+    const { container } = table(null);
+    const tiles = container.querySelectorAll(".ring .seat");
+    expect(tiles).toHaveLength(2);
+    expect([...tiles].map((t) => t.querySelector(".life")?.textContent)).toEqual(["♥ 27", "♥ 33"]);
+  });
+
+  it("focus the seat that was tapped, not the first with its name", () => {
+    const setFocus = vi.fn();
+    const { container } = table(null, setFocus);
+    fireEvent.click(container.querySelectorAll(".ring .seat-mini")[1]);
+    expect(setFocus).toHaveBeenCalledWith({ player: "AI-2" });
+  });
+
+  it("open the right board when one is focused, with the other on the rail", () => {
+    const setFocus = vi.fn();
+    const { container } = table({ player: "AI-2" }, setFocus);
+    expect(container.querySelector(".table-focus .seat-head .life")?.textContent).toBe("♥ 33");
+    const rail = screen.getAllByRole("button").filter((b) => b.classList.contains("rail-seat"));
+    expect(rail.map((b) => b.textContent)).toEqual(["You ♥ 40", `${SKRELV} ♥ 27`]);
+    fireEvent.click(rail[1]);
+    expect(setFocus).toHaveBeenCalledWith({ player: "AI-1" });
+  });
+
+  it("each take their own commander damage, by engine username", () => {
+    const taken = commanderDamageTaken(BOARD, USERS);
+    expect([...taken.keys()]).toEqual(["AI-2"]);
+    expect(taken.get("AI-2")).toEqual([{ from: SKRELV, commander: "Skrelv, Defector Mite", n: 5 }]);
+    const { container } = table(null);
+    const tiles = container.querySelectorAll(".ring .seat");
+    expect(tiles[0].querySelector(".pctr-cdmg")).toBeNull();
+    expect(tiles[1].querySelector(".pctr-cdmg")?.textContent).toContain("5");
+  });
+});
