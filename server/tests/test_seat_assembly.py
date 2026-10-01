@@ -194,6 +194,34 @@ async def test_seat_joined_carries_each_seats_resolved_mat(tmp_path, monkeypatch
     assert created["seat_users"] == {"You": "You-g-abc1", "P2": "P2-g-abc1", "AI-1": "AI1-g-abc1"}
 
 
+async def test_seat_joined_says_which_deck_a_seat_got_and_whether_by_name(tmp_path, monkeypatch):
+    """A rematch reads each seat's deck back from the record: a precon picked by
+    name comes back as that precon, one the driver picked comes back random."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    store = _precons(tmp_path)
+    named = store.get("army")
+    game = _game(
+        tmp_path,
+        human_deck_dck="36 Island\nSB: 1 Derevi, Empyrial Tactician\n",
+        human_deck_name="Evasive Maneuvers",
+        human_deck_ref={"precon_id": "evasive"},
+        ai_decks=[named, None],
+    )
+    plan = await game._assemble_seats(random.Random(3))
+    await game._announce_seats(plan)
+    joined = {e.seat: e.data for e in game.stream.snapshot() if e.type == "seat.joined"}
+    assert joined["You"]["precon_id"] == "evasive" and "random" not in joined["You"]
+    assert joined["AI-1"]["precon_id"] == "army" and "random" not in joined["AI-1"]
+    assert joined["AI-2"]["random"] is True and joined["AI-2"]["precon_id"] in PRECONS
+
+    # With no deck chosen the host's seat is a random precon, and says so.
+    solo = _game(tmp_path, game="g-solo00000", ai_decks=[None])
+    plan = await solo._assemble_seats(random.Random(3))
+    await solo._announce_seats(plan)
+    you = next(e.data for e in solo.stream.snapshot() if e.type == "seat.joined" and e.seat == "You")
+    assert you["random"] is True and you["precon_id"] in PRECONS
+
+
 async def test_a_seat_that_was_the_cpus_keeps_its_username_at_a_saved_board_resume(tmp_path, monkeypatch):
     """docs/save-resume.md "Snapshots": the saved board names the CPU's player
     (CPU1-…). Handed to an LLM pilot at the resume, the seat keeps that name —

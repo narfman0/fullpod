@@ -302,6 +302,9 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
         game = svc.registry.create(
             human_deck_dck=host_dck,
             human_deck_name=host_deck_name,
+            human_deck_ref={
+                k: v for k, v in (host_seat.get("deck") or {}).items() if k in ("deck_id", "precon_id") and v
+            },
             ai_decks=ai_decks,
             player_name=host_seat["name"],
             owner=ident.user_id,

@@ -147,7 +147,18 @@ describe("rematchFrom", () => {
     expect(rematchFrom(record({ winner: MATT }), { seat: "You", remembered })).toBe(remembered);
   });
 
-  it("deals a seat the record does not name (a precon, a random one) at random", () => {
+  it("picks the same precon again when the record names one, and deals a random seat at random", () => {
+    const events = record({ winner: MATT });
+    events[1] = ev("seat.joined", { deck: "Evasive Maneuvers", precon_id: "evasive" }, "You");
+    events[2] = ev("seat.joined", { deck: "Animated Army", precon_id: "army", random: true, cpu: true }, "AI-1");
+    const setup = rematchFrom(events, { seat: "You" });
+    expect(setup.seat).toEqual({ kind: "precon", precon_id: "evasive", name: "Evasive Maneuvers" });
+    expect(setup.opponents).toEqual([{ kind: "random", cpu: true }]);
+    events[2] = ev("seat.joined", { deck: "Animated Army", precon_id: "army", cpu: true }, "AI-1");
+    expect(rematchFrom(events, { seat: "You" }).opponents).toEqual([{ kind: "precon", precon_id: "army", name: "Animated Army", cpu: true }]);
+  });
+
+  it("deals a seat an older record does not name at random", () => {
     const events = record({ winner: MATT });
     events[2] = ev("seat.joined", { deck: "Some Precon", cpu: false }, "AI-1");
     const setup = rematchFrom(events, { seat: "You" });

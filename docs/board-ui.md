@@ -516,12 +516,13 @@ miss on a phone.
   with the same table. If this tab started the game, that is the exact
   setup the wizard sent (`sessionStorage` `fullpod.setup`, kept the same
   way the deck the board was opened with is kept). Otherwise the setup is
-  read back from the record (`rematchFrom`): your deck when the board was
-  opened with one; each AI seat's registry deck (`ai_deck_id`) or own deck
-  (`deck_id`) from its `seat.joined`, with its pilot (CPU or LLM); and the
-  game's visibility and rules. A precon picked by name is not in the
-  record, so on that path it comes back as a random precon. The same is
-  true of your seat when it was not one of your decks.
+  read back from the record (`rematchFrom`): each seat's deck as its
+  `seat.joined` names it — one of your decks (`deck_id`), a registry deck
+  (`ai_deck_id`) or a precon (`precon_id`) — with each AI seat's pilot (CPU
+  or LLM), and the game's visibility and rules. A seat the server dealt at
+  random says so (`random`) and is dealt at random again, not given the
+  precon it happened to get; a record from before seats carried
+  `precon_id` names no precon, so its precon seats come back random too.
 - **Closing it**: ×, Escape, a tap on the backdrop and View board all
   close it. The strip under the table stays as one compact line: the
   headline, ← Lobby, and "Show result", which reopens the popup. Once

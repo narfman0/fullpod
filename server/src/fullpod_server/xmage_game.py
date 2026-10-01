@@ -178,6 +178,7 @@ class _SeatPlan:
     human_dck: Path
     human_name: str
     human_strategy: str
+    human_ref: dict
     human_label: str
     guest_seats: list[HumanSeat]
     llm_seats: list[AISeat]
@@ -194,6 +195,9 @@ class XMageGame:
     engine: object | None = None  # SeatEngine (the app's); None only in tests
     human_deck_dck: str | None = None
     human_deck_name: str | None = None
+    # Where the host's deck came from ({deck_id} | {precon_id} | {ai_deck_id}),
+    # recorded on its `seat.joined` so a rematch can pick the same deck again.
+    human_deck_ref: dict | None = None
     # Card index (oracle text) for gameplan generation; None = pilot plays without a plan.
     card_index: object | None = None
     # Where random precons come from; None = the bundled data/precons (tests pass their own).
@@ -411,7 +415,9 @@ class XMageGame:
             was_cpu = cpu or bool(spec and spec.get("was_cpu"))
             if was_cpu and not cpu:
                 self.cpu_to_llm.append(f"AI-{i}")
-            deck = spec if spec is not None and spec.get("cards") else randoms.pop()
+            # A deck the driver picked says so (`random`), so a rematch picks
+            # at random again rather than the precon this game happened to get.
+            deck = spec if spec is not None and spec.get("cards") else {**randoms.pop(), "random": True}
             self.ai_seats.append(
                 AISeat(
                     seat=f"AI-{i}",
@@ -464,8 +470,10 @@ class XMageGame:
             human_dck = self.game_dir / "human.dck"
             human_dck.write_text(self.human_deck_dck)
             human_strategy = ""
+            human_ref = dict(self.human_deck_ref or {})
         else:
             human_name = human_deck["name"]
+            human_ref = {"precon_id": human_deck.get("precon_id"), "random": True}
             human_dck = _write_dck(self.game_dir, human_deck["name"], human_deck["cards"])
             human_strategy = human_deck.get("strategy", "")
 
@@ -482,6 +490,7 @@ class XMageGame:
             human_dck=human_dck,
             human_name=human_name,
             human_strategy=human_strategy,
+            human_ref=human_ref,
             human_label=human_label,
             guest_seats=guest_seats,
             llm_seats=[a for a in self.ai_seats if not a.cpu],
@@ -577,6 +586,9 @@ class XMageGame:
             {
                 "deck": plan.human_name,
                 "strategy": plan.human_strategy,
+                # Provenance: which deck the seat was given, and whether by name
+                # or at random (docs/api.md "seat.joined").
+                **{k: v for k, v in plan.human_ref.items() if v},
                 **mat(self.host_mats, plan.human_dck.read_text()),
             },
             seat=HUMAN_SEAT,
@@ -599,6 +611,8 @@ class XMageGame:
                     # the plan on `ai.gameplan`), so a deck edited or deleted
                     # afterwards changes nothing about this game.
                     "deck_id": a.deck.get("deck_id"),
+                    "precon_id": a.deck.get("precon_id"),
+                    **({"random": True} if a.deck.get("random") else {}),
                     "cpu": a.cpu,
                     **mat(None, a.dck.read_text()),
                 },

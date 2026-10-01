@@ -1,7 +1,7 @@
 // The end of a game as the viewer reads it (docs/board-ui.md "Game over"):
 // what the popup's headline says, and the setup "Play again" starts from.
 // Both are read off the stream, like everything else on the board.
-import type { GameSetup, OpponentChoice } from "../NewGame";
+import type { GameSetup, OpponentChoice, SeatChoice } from "../NewGame";
 import { DEFAULT_RULES } from "../TableRules";
 import type { GameEvent, TableRules, Visibility } from "../types";
 
@@ -52,6 +52,19 @@ export function gameOverFrom(
  * random precon. `remembered` is the exact setup this tab started the game
  * with, when it did; it wins.
  */
+/** The deck a seat's `seat.joined` says it was given by name — one of the
+ *  player's decks, a registry deck or a precon — or null for a seat the
+ *  driver dealt at random (`random`) or an older record that names none. */
+function picked(d: Record<string, unknown> | undefined): SeatChoice | null {
+  if (!d || d.random) return null;
+  const name = String(d.deck ?? "");
+  const id = (k: string) => (typeof d[k] === "string" && d[k] ? (d[k] as string) : null);
+  if (id("deck_id")) return { kind: "deck", deck_id: id("deck_id")!, name };
+  if (id("ai_deck_id")) return { kind: "ai_deck", deck_id: id("ai_deck_id")!, name };
+  if (id("precon_id")) return { kind: "precon", precon_id: id("precon_id")!, name };
+  return null;
+}
+
 export function rematchFrom(events: GameEvent[], { seat, deckId, remembered }: { seat: string | null; deckId?: string; remembered?: GameSetup | null }): Partial<GameSetup> {
   if (remembered) return remembered;
   const created = events.find((e) => e.type === "game.created")?.data ?? {};
@@ -62,7 +75,7 @@ export function rematchFrom(events: GameEvent[], { seat, deckId, remembered }: {
   const mine = seat ? joined.get(seat) : undefined;
   const setup: Partial<GameSetup> = {
     mode: "single",
-    seat: deckId ? { kind: "deck", deck_id: deckId, name: String(mine?.deck ?? "Your deck") } : { kind: "random" },
+    seat: deckId ? { kind: "deck", deck_id: deckId, name: String(mine?.deck ?? "Your deck") } : (picked(mine) ?? { kind: "random" }),
   };
   const opponents: OpponentChoice[] = [];
   for (const p of (created.players as string[] | undefined) ?? []) {
@@ -70,9 +83,7 @@ export function rematchFrom(events: GameEvent[], { seat, deckId, remembered }: {
     const d = joined.get(p) ?? {};
     const name = String(d.deck ?? "");
     const cpu = !!d.cpu || cpus.has(p);
-    if (typeof d.deck_id === "string" && d.deck_id) opponents.push({ kind: "deck", deck_id: d.deck_id, name, cpu });
-    else if (typeof d.ai_deck_id === "string" && d.ai_deck_id) opponents.push({ kind: "ai_deck", deck_id: d.ai_deck_id, name, cpu });
-    else opponents.push({ kind: "random", cpu });
+    opponents.push({ ...(picked(d) ?? { kind: "random" }), cpu });
   }
   if (opponents.length) setup.opponents = opponents.slice(0, 3);
   const visibility = [...events].reverse().find((e) => (e.type === "game.visibility" || e.type === "game.created") && e.data.visibility)?.data.visibility;

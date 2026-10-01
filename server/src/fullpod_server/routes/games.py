@@ -573,6 +573,11 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
     game = svc.registry.create(
         human_deck_dck=deck_dck,
         human_deck_name=deck_name,
+        human_deck_ref={
+            k: v
+            for k, v in (("deck_id", seat.deck_id), ("precon_id", seat.precon_id), ("ai_deck_id", seat.ai_deck_id))
+            if v
+        },
         ai_decks=ai_decks,
         player_name=cfg.player_name or (ident.name or None),
         owner=ident.user_id,
