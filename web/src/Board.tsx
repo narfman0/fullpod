@@ -8,7 +8,7 @@ import { artCrop, matVars } from "./mats";
 import { seatKey } from "./seats";
 import { type TapSetting, useSettings } from "./settings";
 import type { BoardCard, BoardPlayer, CommandObject, CommanderCard, GameEvent, MatChoice } from "./types";
-import { isHover, type PeekProps, withPeek } from "./CardPeek";
+import { type PeekProps, withPeek } from "./CardPeek";
 import { useLongPress } from "./useLongPress";
 
 // Board card images: mostly name -> image via the card cache the game view
@@ -64,18 +64,15 @@ export interface Handlers {
 }
 
 /** How a momentary focus ("peek") was opened, which decides what closes it:
- *  a held arrow key (its keyup, in shortcuts.tsx), the mouse resting on a ring
- *  tile's head (the pointer leaving the focus view), or a press-and-hold on
- *  the head (the pointer coming up). */
-export type PeekVia = "key" | "hover" | "hold";
+ *  a held arrow key (its keyup, in shortcuts.tsx) or a press-and-hold on the
+ *  head (the pointer coming up). Never a resting mouse: the table changes
+ *  when you tap or hold, not because the pointer stopped (docs/board-ui.md
+ *  "Peek"). */
+export type PeekVia = "key" | "hold";
 /** What the table is showing: the whole ring, or one player's board up close
  *  — until "← Table" after a tap, or, with `peek`, until its release.
  *  `player` is the seat id (`seatKey`), never the label. */
 export type Focus = { player: string; peek?: PeekVia } | null;
-
-/** How long the mouse rests on a seat head before its board opens: longer
- *  than a card's peek, since this swaps the whole table. */
-const SEAT_PEEK_MS = 350;
 
 type Size = "mini" | "small" | "normal";
 
@@ -841,10 +838,8 @@ function SeatHeader({
   /** A tap: this board up close until "← Table". */
   onFocus?: () => void;
   /** A momentary look at this board (docs/board-ui.md "Peek"): a hold on the
-   *  head, or — an opponent's tile only, and never while the seat is a
-   *  target, since the swap would move the tap target — the mouse resting
-   *  on it. */
-  onPeek?: (via: "hover" | "hold") => void;
+   *  head, never while the seat is a target. */
+  onPeek?: (via: "hold") => void;
   focused?: boolean;
   /** For the revealed library top's chip (`TopCardChip`): its art, and the sheet a tap opens. */
   images?: ImageLookup;
@@ -863,34 +858,8 @@ function SeatHeader({
   // The press is the action (target, else focus); a hold peeks. No
   // right-click peek: its pointerup would close it at once on most desktops.
   const { onContextMenu: _menu, ...press } = useLongPress(targetable ? () => onTargetPlayer(seatKey(p)) : onFocus, onPeek && !targetable ? () => onPeek("hold") : undefined);
-  const hoverTimer = useRef<number | null>(null);
-  const cancelHover = () => {
-    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = null;
-  };
-  const hover = onPeek && !targetable && !focused && !p.is_you;
   return (
-    <div
-      className="seat-head"
-      data-seat={p.name}
-      {...press}
-      onPointerEnter={(e) => {
-        if (!hover || !isHover(e)) return;
-        cancelHover();
-        hoverTimer.current = window.setTimeout(() => {
-          hoverTimer.current = null;
-          onPeek("hover");
-        }, SEAT_PEEK_MS);
-      }}
-      onPointerLeave={() => {
-        press.onPointerLeave();
-        cancelHover();
-      }}
-      onPointerDown={(e) => {
-        cancelHover();
-        press.onPointerDown(e);
-      }}
-    >
+    <div className="seat-head" data-seat={p.name} {...press}>
       <div className="seat-line">
         <span className="seat-id">
           <span className="pname">{p.name}{p.is_you ? " (you)" : ""}</span>
@@ -1076,7 +1045,7 @@ function SeatTile({
   targetable: boolean;
   onTargetPlayer: (name: string) => void;
   onFocus: () => void;
-  onPeek: (via: "hover" | "hold") => void;
+  onPeek: (via: "hold") => void;
   onOpenZone: (zone: ZoneKey) => void;
   tick?: number;
   taken?: DamageTaken[];
@@ -1233,30 +1202,9 @@ export function Table({
   // every update, so hold the id and re-look-up rather than the player).
   const [zone, setZone] = useState<{ player: string; zone: ZoneKey } | null>(null);
   const zoneSeat = zone ? board?.find((p) => seatKey(p) === zone.player) : undefined;
-  // What ends a peek (a key's is the keyup, in shortcuts.tsx): a hover's is
-  // the mouse leaving the focus view — watched on the window rather than as
-  // its pointerleave, since the view appears under a resting pointer and a
-  // browser only counts it "entered" on the next move — unless a press
-  // inside made it stay (a card sheet opened from it would otherwise pull
-  // the board out from under itself); a hold's is the pointer coming up,
-  // anywhere: the tile it started on is gone by then.
-  const focusView = useRef<HTMLDivElement>(null);
+  // What ends a peek (a key's is the keyup, in shortcuts.tsx): a hold's is
+  // the pointer coming up, anywhere — the tile it started on is gone by then.
   useEffect(() => {
-    if (focus?.peek === "hover") {
-      const inside = (e: PointerEvent) => focusView.current?.contains(e.target as Node) ?? false;
-      const onMove = (e: PointerEvent) => {
-        if (!inside(e)) setFocus(null);
-      };
-      const onDown = (e: PointerEvent) => {
-        if (inside(e)) setFocus({ player: focus.player });
-      };
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerdown", onDown);
-      return () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerdown", onDown);
-      };
-    }
     if (focus?.peek === "hold") {
       const end = () => setFocus(null);
       window.addEventListener("pointerup", end);
@@ -1285,7 +1233,7 @@ export function Table({
   const focused = focus ? board.find((p) => seatKey(p) === focus.player) : undefined;
   if (focus && focused) {
     return (
-      <div className="table-focus" ref={focusView}>
+      <div className="table-focus">
         <div className="seat-rail">
           {board
             .filter((p) => p !== focused)

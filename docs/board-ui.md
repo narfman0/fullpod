@@ -204,24 +204,28 @@ with 3 opponents at 1440 px.
 
 **Peek** (2026-09-18, report `94e936c39e`: "hot keys to temporarily
 expand an opponent's board … auto-hides when released"): the same focus
-view, momentary. `Focus` carries `peek: "key" | "hover" | "hold"` — how
-it opened decides what closes it, and nothing else about the view
-changes. Hold an arrow key (`←` `↑` `→` the seat in that ring position,
-`↓` your own; the "Keyboard" table) and its release is "← Table"; a tap
-of the arrow (< 250 ms) is a tap of the tile. On a mouse, resting on an
-opponent tile's **head** (name / life strip; 350 ms — longer than a
-card's peek, since this swaps the whole table; not the minis, which have
-their own card peek, and not while the seat is a target, since the swap
-would move the tap target) opens it, and the pointer leaving the focus
-view closes it — watched as `pointermove` on the window rather than the
-view's `pointerleave`, because the view appears under a resting pointer
-and a browser only counts it "entered" on the next move — unless a press
-inside made it stay (a card sheet opened from it would otherwise pull the
-board out from under itself). On touch, a
-hold on the head (`useLongPress`, the card convention) peeks and the
-pointer coming up, anywhere, closes it: the tile it started on is gone
-by then. The head has no right-click peek: its pointerup would close it
-at once on most desktops.
+view, momentary. `Focus` carries `peek: "key" | "hold"` — how it opened
+decides what closes it, and nothing else about the view changes. Hold an
+arrow key (`←` `↑` `→` the seat in that ring position, `↓` your own; the
+"Keyboard" table) and its release is "← Table"; a tap of the arrow
+(< 250 ms) is a tap of the tile. A press-and-hold on a seat's **head**
+(name / life strip; `useLongPress`, the card convention — on a mouse as
+on touch, and not while the seat is a target) peeks, and the pointer
+coming up, anywhere, closes it: the tile it started on is gone by then.
+The head has no right-click peek: its pointerup would close it at once
+on most desktops.
+
+A seat has no hover peek (a card still does). One shipped with the
+arrows — a mouse resting on an opponent's head for 350 ms opened their
+board, and the pointer leaving the focus view closed it — and was removed
+on report `2c69f4224e` ("Hovering over my opponent's name focuses the view on
+their battlefield … it should only focus their battlefield if I click
+their name"). It was the only one of the three that fired without the
+player doing anything deliberate, and a pointer on its way across the
+ring pauses on a name often enough to swap the whole table by accident.
+The rule since: the table changes when you tap or hold, never because
+the mouse stopped. The arrows and `Shift+[1–9]` remain the hands-free
+momentary look `94e936c39e` asked for.
 
 **Shift+[1–9] peeks by seat number** (2026-09-19, the rest of report
 `94e936c39e`, which asked for digits). It sits beside the arrows rather
