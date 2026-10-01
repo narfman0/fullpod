@@ -1925,11 +1925,16 @@ but a four-card delve is four rounds, so it was four trips into the
 graveyard. `GameView` now hands `Table` (and `HandDock`, for its
 whole-hand sheet) a `Continuing` — the seat and zone a several-targets
 prompt picks from, the picks so far, and the button that ends it — when
-the pending decision is a `target` whose `search_zone` is `graveyard`,
-`exile` or `hand`, every offered card sits in that one seat's zone, and
-it asks for several: a pick is already `chosen`, the engine sent its
-`done_text`, or the message has XMage's "(selected N", which it writes
-only for a target whose maximum isn't one (`TargetImpl.getMessage`). A
+the pending decision is a `target` (not a divide) whose `search_zone` is
+`graveyard`, `exile` or `hand` (not `hidden`, the library search), every
+offered card sits in that one seat's zone, and it asks for several: a
+pick is already `chosen`, or the message has XMage's "(selected N",
+which it writes only for a target whose maximum isn't one
+(`TargetImpl.getMessage`). The engine's `done_text` alone does not
+count: `HumanPlayer` labels the right button "Done" on any round whose
+picks meet the minimum, so a one-card "up to one" target carries it
+before its first pick. `continuingFor` (`web/src/game/continuing.ts`)
+is that rule, and its tests hold each case (`docs/web-tests.md`). A
 tap in the sheet that prompt asks from answers and leaves the sheet
 open; the picks show `selected` in it as each next round arrives, and the
 sheet's head carries the count and the action bar's button — "Cancel"

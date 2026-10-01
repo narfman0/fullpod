@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { setCpuSpeed, setGameVisibility, skipSeat, useGameSocket } from "./api";
-import { type Continuing, type Focus, HandDock, ringOrder, Table, type ZoneKey } from "./Board";
+import { type Focus, HandDock, ringOrder, Table } from "./Board";
+import { continuingFor } from "./game/continuing";
 import { CardMenu } from "./game/CardMenu";
 import { CardPeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
@@ -189,25 +190,8 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
   // A several-targets prompt asking from one seat's graveyard, exile or hand
   // (Delve: "Select cards from your graveyard (selected 1 of 4)"): the zone
   // sheet answering it stays open across the rounds (docs/board-ui.md
-  // "Several targets"). Several, not one: a pick already made, the engine's
-  // Done, or its "(selected N" — which XMage writes only for a target whose
-  // maximum isn't one — so a one-card answer (Regrowth) closes as before.
-  const continuing = useMemo<Continuing | null>(() => {
-    if (!pending || kind !== "target" || pending.divide) return null;
-    const zone = pending.search_zone;
-    if (zone !== "graveyard" && zone !== "exile" && zone !== "hand") return null;
-    const chosen = pending.chosen?.length ?? 0;
-    if (!chosen && !pending.done_text && !/\(selected \d+/.test(pending.message)) return null;
-    const ids = new Set(pending.options.map((o) => o.ref?.card).filter((id): id is string => !!id));
-    const owners = (board ?? []).filter((p) => (p[zone as ZoneKey] ?? []).some((c) => c.id && ids.has(c.id)));
-    if (owners.length !== 1) return null;
-    return {
-      seat: seatKey(owners[0]),
-      zone,
-      chosen,
-      finish: passOption ? { label: chosen && pending.done_text ? pending.done_text : "Cancel", onClick: () => answer("no") } : undefined,
-    };
-  }, [pending, kind, board, passOption, answer]);
+  // "Several targets"); a one-card answer (Regrowth) closes as before.
+  const continuing = useMemo(() => continuingFor(pending, board, passOption ? () => answer("no") : undefined), [pending, board, passOption, answer]);
 
   // Report a problem at exactly this step: the newest event shown, the
   // decision we're on, and the cards it names (then the board) as chips.

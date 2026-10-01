@@ -41,13 +41,17 @@ board, the seats helpers, settings — is the real module.
 A guarantee that lives in a pure function is tested as one, with no render
 (`withArtFrom`, the printing picker's merge). Logic that sits inside a
 component's `useMemo` and has a rule worth stating moves out into a named,
-exported function so the rule can be asserted.
+exported function so the rule can be asserted: `continuingFor`
+(`src/game/continuing.ts`), when a zone sheet stays open across a
+several-targets prompt, came out of `GameView` that way, and its first
+test run found a one-card "up to one" target holding the sheet open.
 
 ## What belongs here, and what in the browser checks
 
 - **Here**: a component honouring its own gate or contract, given props and
   `./api` answers — the read-only deck view has no editor controls; the
-  lobby's tab mapping lands an old `#ai` on Decks. Fast, no server, no
+  lobby's tab mapping lands an old `#ai` on Decks; a several-targets
+  prompt keeps its zone sheet open and a one-card one doesn't. Fast, no server, no
   engine, run on every push.
 - **The browser checks** (`.github/workflows/browser-checks.yml`,
   `server/tests/e2e/`): the real app, a spawned server and the engine at
