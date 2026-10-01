@@ -1146,6 +1146,8 @@ class ProblemReportRecord(_ReportFields):
     provenance: dict[str, Any]
     console: list[str]
     history: list[dict[str, Any]]
+    # The last entry of `notes` (`reports.latest_note`), as on a list row.
+    latest_note: ReportNote | None
     # What made the game wait (engine perf records and their rollup); absent
     # on a report from before them or a game without any.
     perf: NotRequired[dict[str, Any]]

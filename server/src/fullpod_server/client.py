@@ -602,11 +602,19 @@ def _is_ancestor(ref: str, sha: str, repo: str | os.PathLike[str] | None) -> boo
     return rc == 0
 
 
+def first_line(text: str | None, width: int = 100) -> str:
+    text = (text or "").strip()
+    return text.splitlines()[0][:width] if text else ""
+
+
 def report_row(r: dict) -> str:
-    note = (r.get("note") or "").strip().splitlines()[0][:100] if (r.get("note") or "").strip() else ""
-    return (
-        f"{r['id']}  {r['state']:11s} {r.get('category') or '-':8s} {r.get('reporter') or '-':12s} {json.dumps(note)}"
-    )
+    """One queue row: who, what they said, and the latest note's first line
+    when there is one — where a `Triaged …` marker shows that a report was
+    already read (docs/app-health.md "Being told")."""
+    note = first_line(r.get("note"))
+    row = f"{r['id']}  {r['state']:11s} {r.get('category') or '-':8s} {r.get('reporter') or '-':12s} {json.dumps(note)}"
+    latest = first_line((r.get("latest_note") or {}).get("text"))
+    return f"{row}  — {latest}" if latest else row
 
 
 async def reports_cmd(fp: FullPod, args: argparse.Namespace) -> int:

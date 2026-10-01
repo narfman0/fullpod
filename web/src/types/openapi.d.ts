@@ -3704,6 +3704,7 @@ export interface components {
             id: string;
             /** Labels */
             labels: string[];
+            latest_note: components["schemas"]["ReportNote"] | null;
             /** Note */
             note: string;
             /** Notes */

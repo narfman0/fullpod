@@ -713,6 +713,15 @@ def test_report_queue_lists_legacy_records(tmp_path, monkeypatch):
         (row,) = rows.json()["reports"]
         assert row["id"] == "89e175786e" and row["events"] == 1 and row["latest_note"] is None
         assert client.get("/api/admin/reports/89e175786e").status_code == 200
+        assert rec["latest_note"] is None
+        # A note is on the queue row as `latest_note`, the field the next triage run reads.
+        assert (
+            client.post("/api/reports/89e175786e/notes", json={"text": "Triaged 2026-10-01: filed as #44"}).status_code
+            == 200
+        )
+        (rec,) = client.get("/api/reports?state=in_progress").json()["reports"]
+        assert rec["latest_note"]["text"] == "Triaged 2026-10-01: filed as #44" and len(rec["notes"]) == 1
+        assert client.get("/api/reports/89e175786e").json()["latest_note"]["text"].startswith("Triaged")
 
 
 def test_report_queue_api(tmp_path, monkeypatch):

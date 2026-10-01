@@ -74,6 +74,11 @@ def test_templates(tmp_path):
     assert not c.deployed({"version": {"sha": "0" * 40}}, fix, repo=repo)  # a box commit this checkout never saw
     row = c.report_row({"id": "r1", "state": "new", "category": "ui", "reporter": "friend", "note": "one\ntwo"})
     assert row == 'r1  new         ui       friend       "one"'
+    latest = {"ts": 1, "author": "o", "text": "Triaged 2026-10-01: filed as #44\nmore"}
+    row = c.report_row(
+        {"id": "r1", "state": "new", "category": "ui", "reporter": "friend", "note": "one", "latest_note": latest}
+    )
+    assert row == 'r1  new         ui       friend       "one"  — Triaged 2026-10-01: filed as #44'
 
 
 def test_list_show_take_done_close(server, capsys, tmp_path, monkeypatch):  # noqa: F811

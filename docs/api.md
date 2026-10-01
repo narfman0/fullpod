@@ -98,9 +98,9 @@ While a game is **running**, `/events`, `/board?at=` and the socket apply the sa
 | `GET /api/users/{id}/games?limit=` | `{user, visibility, games}` — that person's history as you may see it |
 | `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`) |
 | `GET /api/reports/mine` | your reports, newest first, with `state`, `latest_note` |
-| `GET /api/reports/{id}` | one report (yours, or any for the owner) |
+| `GET /api/reports/{id}` | one report (yours, or any for the owner), with `latest_note` |
 | `POST /api/reports/{id}/verify` | `{worked, note?}` — the reporter closes it, or sends it back to `new` with the note |
-| `GET /api/reports?state=new&limit=` | owner: the work queue, oldest first, each with its full capture (`app-health.md` "queue") |
+| `GET /api/reports?state=new&limit=` | owner: the work queue, oldest first, each with its full capture and `latest_note` (the last of `notes`, as on the reporter's list; a `Triaged …` marker is read there — `app-health.md` "Being told") |
 | `PATCH /api/reports/{id}` | owner: `{state?: new\|in_progress\|closed, labels?, external_ref?}`; an unknown state is `409` |
 | `POST /api/reports/{id}/notes` | owner: `{text}` appended to the notes log |
 

@@ -310,7 +310,9 @@ line per item; the note text is a template constant in `client.py`,
 tested in `tests/test_client_reports.py`:
 
 - `list [--state new|in_progress|closed] [--json]` — oldest first,
-  `id  state  category  reporter  "note"`.
+  `id  state  category  reporter  "note"`, then `— <first line of the
+  latest note>` when the report has one (a `Triaged …` marker shows
+  there; `--json` rows carry it as `latest_note`).
 - `show <id> [--out FILE]` — the full capture as JSON (an agent Reads
   the file; the events window is long).
 - `take <id> --issue N [--label …]` — in progress, the category as a

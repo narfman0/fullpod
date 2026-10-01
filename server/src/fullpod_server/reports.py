@@ -253,11 +253,18 @@ def _read(f: Path) -> dict | None:
 _LIST_OMIT = ("events", "pending", "provenance", "console", "user", "perf")
 
 
+def latest_note(rec: dict) -> dict | None:
+    """The last entry of the notes log, or None: what every list row carries
+    so a reader (a triage run looking for its `Triaged` marker) need not
+    walk the log (docs/app-health.md "Being told")."""
+    return (rec.get("notes") or [None])[-1]
+
+
 def summary(rec: dict) -> dict:
     """A list row: everything but the payloads, and never an email."""
     row = {k: v for k, v in rec.items() if k not in _LIST_OMIT}
     row["events"] = len(rec.get("events") or [])
-    row["latest_note"] = (rec.get("notes") or [None])[-1]
+    row["latest_note"] = latest_note(rec)
     return row
 
 
@@ -296,7 +303,7 @@ def queue(data_dir: Path, state: str = "new", limit: int = 50) -> list[dict]:
     for f in _report_files(data_dir):
         rec = _read(f)
         if rec is not None and rec.get("state") == state:
-            rows.append({k: v for k, v in rec.items() if k != "user"})
+            rows.append({**{k: v for k, v in rec.items() if k != "user"}, "latest_note": latest_note(rec)})
     rows.sort(key=lambda r: r.get("ts") or 0)
     return rows[:limit]
 
@@ -312,6 +319,7 @@ def load_report(data_dir: Path, report_id: str, game_id: str | None = None) -> d
             rec = _read(f)
             if rec is not None:
                 rec.pop("user", None)
+                rec["latest_note"] = latest_note(rec)
             return rec
     return None
 
