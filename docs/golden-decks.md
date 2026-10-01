@@ -37,6 +37,8 @@ person's review stale; an edited list does, and then CI says so.
 uv run python -m fullpod_server.deck_gen --commander "Meren of Clan Nel Toth" --bracket 3
 uv run python -m fullpod_server.deck_gen --from list.txt --bracket 3 --provenance "…"
 uv run python -m fullpod_server.deck_gen --check        # re-validate what is committed
+uv run python -m fullpod_server.deck_gen review <slug> --notes "…" \
+    [--swap "Old=New" …] [--plan-replace "old text=new text" …]   # the review, in place
 ```
 
 The first form drafts (Opus, `FULLPOD_DRAFT_MODEL`) and assembles exactly as
@@ -181,7 +183,24 @@ the engine's known misbehaviours (`gh issue list --label engine`) and
 against what a pilot that answers one prompt at a time can actually do, and
 `deck_gen --check`. A card swapped at review keeps the plan when the plan
 never named it, or has the name replaced in the plan too; either way the
-hash is recomputed and the swap is written in the notes. Two drafts did not
+hash is recomputed and the swap is written in the notes.
+
+`deck_gen review <slug>` is that edit, so it is never a scratch script
+(AGENTS.md, 2026-09-18). It rewrites `<slug>.json` in place (a
+`<slug>.candidate` works too): `--notes` replaces the notes whole;
+`--swap "Old=New"` replaces the card on its line, keeping the count and an
+`SB:` place and taking the index's printing of the new card;
+`--plan-replace "old=new"` replaces literal text in the gameplan, every
+occurrence. Then it recomputes `gameplan_hash` from the new list, prints
+one line per change and what `problems()` says with the card index and
+the engine's list, and exits 0 when that is nothing, 1 when it is not.
+It refuses — exit 2, nothing written — a swap without `--notes` (the
+swap is written there), a swap whose old card is not in the list or
+whose new card is unknown or already in it, a `--plan-replace` whose
+text is not in the plan, and a swap whose old card the plan still names
+(as a whole word, any case) after the replacements: recomputing the hash
+over a plan that names a card the deck no longer has would hide exactly
+what the hash is there to catch. Two drafts did not
 survive that read: an Urza list whose whole plan was an infinite Isochron
 Scepter loop (a pilot would run it one engine prompt per iteration, the
 shape of #41) was dropped for Edgar Markov, and Prosper's Gravecrawler — an

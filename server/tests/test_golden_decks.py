@@ -372,3 +372,79 @@ def test_a_draft_whose_name_is_taken_lands_beside_the_committed_deck(tmp_path, m
     report = io.StringIO()
     assert check(out, index, None, report) == 0
     assert report.getvalue().count("an unreviewed draft") == 2
+
+
+# ---- review: notes, a swap with the plan to match, the hash recomputed ------
+
+NAMED = PLAN + "\nRamp with Sol Ring early."
+
+
+def test_a_review_swaps_a_card_and_the_plan_names_the_new_one(index):
+    """The review a golden deck gets before it is committed (docs/golden-decks.md
+    "What is in it"): the line keeps its count, takes the index's printing, the
+    plan is edited to match, and the hash is the new list's."""
+    data = record(gameplan=NAMED)
+    out, said = deck_gen.review(
+        data,
+        index,
+        notes="Grindy. Swapped Sol Ring for Filler 1: a pilot taps it badly.",
+        swaps=[("Sol Ring", "Filler 1")],
+        plan_replace=[("Sol Ring", "Filler 1")],
+    )
+    assert out["cards"][0].startswith("1 [") and out["cards"][0].endswith("] Filler 1")
+    assert out["cards"][1:] == CARDS[1:] and "Filler 1 early" in out["gameplan"]
+    assert out["gameplan_hash"] == decklist_hash(entries_from_dck(out["cards"])) != data["gameplan_hash"]
+    assert out["notes"].startswith("Grindy. Swapped") and data["cards"] == CARDS  # the input is untouched
+    assert said[0] == "swapped Sol Ring -> Filler 1" and said[1] == "plan: 'Sol Ring' -> 'Filler 1' (1x)"
+    assert problems(out, index, None) == []
+    # The plan never named it: the swap keeps the plan as it is.
+    out, _ = deck_gen.review(record(), index, notes="Swapped.", swaps=[("Sol Ring", "Filler 1")])
+    assert out["gameplan"] == PLAN and problems(out) == []
+
+
+@pytest.mark.parametrize(
+    ("kw", "why"),
+    [
+        ({"swaps": [("Sol Ring", "Filler 1")]}, "the plan still names Sol Ring"),
+        ({"swaps": [("Mana Crypt", "Filler 1")]}, "'Mana Crypt' is not in the list"),
+        ({"swaps": [("Sol Ring", "No Such Card")]}, "not a card the index knows"),
+        ({"swaps": [("Sol Ring", "Meren of Clan Nel Toth")]}, "already in the list"),
+        ({"plan_replace": [("Mana Crypt", "x")]}, "the plan does not say 'Mana Crypt'"),
+    ],
+)
+def test_a_review_that_would_leave_the_record_lying_is_refused(index, kw, why):
+    with pytest.raises(deck_gen.ReviewRefused, match=why):
+        deck_gen.review(record(gameplan=NAMED), index, notes="n", **kw)
+    with pytest.raises(deck_gen.ReviewRefused, match="written in the notes"):
+        deck_gen.review(record(), index, swaps=[("Sol Ring", "Filler 1")])
+
+
+def test_the_review_cli_edits_in_place_and_says_what_problems_reports(tmp_path, monkeypatch, capsys, index):
+    monkeypatch.setattr(deck_gen, "CardIndex", lambda *a, **k: index)
+    monkeypatch.setattr(index, "build", lambda *a, **k: None)
+    monkeypatch.setattr(deck_gen, "implemented_cards", lambda: None)
+    out = tmp_path / "golden"
+    out.mkdir()
+    write(out, gameplan=NAMED)
+    path = out / "graveyard-grinders.json"
+    before = path.read_text()
+    base = ["review", "graveyard-grinders", "--dir", str(out), "--notes", "Swapped Sol Ring for Filler 1."]
+
+    assert deck_gen.main([*base, "--swap", "Sol Ring=Filler 1"]) == 2  # the plan still names it
+    assert path.read_text() == before and "refused: the plan still names Sol Ring" in capsys.readouterr().err
+
+    assert deck_gen.main([*base, "--swap", "Sol Ring=Filler 1", "--plan-replace", "Sol Ring=Filler 1"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"reviewed {path}" and lines[1] == "  swapped Sol Ring -> Filler 1"
+    assert lines[-1] == "  problems(): none — commit it"
+    data = json.loads(path.read_text())
+    assert data["notes"] == "Swapped Sol Ring for Filler 1." and problems(data, index, None) == []
+
+    # What problems() says is printed and is the exit code: a review can leave work to do.
+    tutor = ["--swap", "Filler 1=Demonic Tutor", "--plan-replace", "Filler 1=Demonic Tutor", "--notes", "Tutor in."]
+    assert deck_gen.main(["review", "graveyard-grinders", "--dir", str(out), *tutor]) == 1
+    assert "  needs work: " in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        deck_gen.main(["review", "graveyard-grinders", "--dir", str(out)])  # nothing to review
+    with pytest.raises(SystemExit):
+        deck_gen.main(["review", "no-such-deck", "--dir", str(out), "--notes", "x"])

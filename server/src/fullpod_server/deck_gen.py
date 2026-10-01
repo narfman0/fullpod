@@ -9,6 +9,7 @@ person running this module and committing what it wrote
     uv run python -m fullpod_server.deck_gen --commander "Meren of Clan Nel Toth" --bracket 3
     uv run python -m fullpod_server.deck_gen --from list.txt --bracket 3 --provenance "…"
     uv run python -m fullpod_server.deck_gen --check     # re-validate what is committed
+    uv run python -m fullpod_server.deck_gen review <slug> --notes "…" --swap "Old=New" --plan-replace "old=new"
 
 — which writes a candidate into `server/data/golden/<slug>.json` for review,
 in the same standing as `precon_sync` writes `server/data/precons`. The
@@ -41,6 +42,7 @@ import itertools
 import json
 import random
 import re
+import sys
 import time
 import uuid
 from collections import Counter
@@ -58,7 +60,7 @@ from fullpod_server.brackets import (
 from fullpod_server.card_data import CardIndex
 from fullpod_server.decks import Deck, DeckCard, canonicalize, parse_decklist, slugify, to_dck, validate
 from fullpod_server.gameplan import decklist_hash, entries_from_dck, get_or_generate
-from fullpod_server.golden_decks import GOLDEN_DIR
+from fullpod_server.golden_decks import GOLDEN_DIR, slug_ok
 from fullpod_server.golden_decks import check as check_golden
 from fullpod_server.golden_decks import problems as golden_problems
 from fullpod_server.paths import data_path
@@ -661,7 +663,134 @@ def _beside(directory: Path, slug: str) -> Path:
     raise AssertionError("unreachable")
 
 
+# ---- review: the edit a person makes before committing (docs/golden-decks.md) ----
+
+
+class ReviewRefused(ValueError):
+    """A review that would leave the record lying about itself; nothing is written."""
+
+
+def _pair(text: str, what: str) -> tuple[str, str]:
+    old, sep, new = text.partition("=")
+    if not sep or not old.strip() or not new.strip():
+        raise ReviewRefused(f"{what} {text!r} is not OLD=NEW")
+    return old.strip(), new.strip()
+
+
+def review(
+    data: dict,
+    index: CardIndex,
+    *,
+    notes: str | None = None,
+    swaps: list[tuple[str, str]] = (),
+    plan_replace: list[tuple[str, str]] = (),
+) -> tuple[dict, list[str]]:
+    """(the reviewed record, what changed as lines to print). A swap keeps the
+    line's count and its `SB:` place and takes the index's printing of the new
+    card; a plan replacement is literal text, every occurrence. Refused —
+    `ReviewRefused`, nothing changed — when a swapped-out card isn't in the list,
+    the new card isn't a card or is already in it, a plan text isn't in the
+    plan, or the plan still names a swapped-out card once the replacements are
+    made: a plan that names a card the deck no longer has is the failure the
+    hash exists to catch, and recomputing the hash would hide it. A swap is
+    written in the notes, so it needs `notes`. The hash is recomputed from the
+    new list: the review is what makes the plan current for it."""
+    if swaps and not (notes or "").strip():
+        raise ReviewRefused("a swap is written in the notes: say what changed and why (--notes)")
+    out = dict(data)
+    cards = list(data["cards"])
+    plan = data.get("gameplan") or ""
+    said: list[str] = []
+    names = {name.casefold() for _, name in entries_from_dck(cards)}
+    for old, new in swaps:
+        at = [
+            i for i, ln in enumerate(cards) if (entries_from_dck([ln]) or [(0, "")])[0][1].casefold() == old.casefold()
+        ]
+        if not at:
+            raise ReviewRefused(f"{old!r} is not in the list")
+        card = index.get(new)
+        if card is None:
+            raise ReviewRefused(f"{new!r} is not a card the index knows")
+        if card["name"].casefold() in names and "Basic Land" not in (card.get("type_line") or ""):
+            raise ReviewRefused(f"{card['name']} is already in the list")
+        for i in at:
+            line = cards[i]
+            prefix = "SB: " if line.startswith("SB:") else ""
+            count = entries_from_dck([line])[0][0]
+            dck = to_dck(Deck(name="-", mainboard=[DeckCard(card["name"], count)]), index)
+            cards[i] = prefix + dck.splitlines()[1]
+        names = (names - {old.casefold()}) | {card["name"].casefold()}
+        said.append(f"swapped {old} -> {card['name']}")
+    for old, new in plan_replace:
+        n = plan.count(old)
+        if not n:
+            raise ReviewRefused(f"the plan does not say {old!r}")
+        plan = plan.replace(old, new)
+        said.append(f"plan: {old!r} -> {new!r} ({n}x)")
+    still = [old for old, _ in swaps if re.search(rf"(?<!\w){re.escape(old)}(?!\w)", plan, re.IGNORECASE)]
+    if still:
+        raise ReviewRefused(
+            "the plan still names " + ", ".join(still) + ': replace it in the plan too (--plan-replace "old=new")'
+        )
+    if notes is not None and notes.strip():
+        out["notes"] = notes.strip()
+        said.append("notes rewritten")
+    out["cards"] = cards
+    out["gameplan"] = plan
+    out["gameplan_hash"] = decklist_hash(entries_from_dck(cards))
+    if out["gameplan_hash"] != data.get("gameplan_hash"):
+        said.append(f"gameplan_hash {data.get('gameplan_hash') or '-'} -> {out['gameplan_hash']}")
+    return out, said
+
+
+def review_main(argv: list[str]) -> int:
+    """`deck_gen review <slug> …`: one committed (or candidate) record edited in
+    place, then held to `problems()`. Exit 0 = it passes, 1 = it still has
+    problems (printed), 2 = refused (nothing written)."""
+    ap = argparse.ArgumentParser(
+        prog="python -m fullpod_server.deck_gen review",
+        description="Review a golden deck: its notes, a card swap with the plan edited to match, the hash recomputed.",
+    )
+    ap.add_argument("slug", help="the file stem in the registry directory")
+    ap.add_argument("--notes", help="the deck's notes, replaced whole (required with --swap)")
+    ap.add_argument("--swap", action="append", default=[], metavar="OLD=NEW", help="swap a card (repeat)")
+    ap.add_argument(
+        "--plan-replace", action="append", default=[], metavar="OLD=NEW", help="replace text in the gameplan (repeat)"
+    )
+    ap.add_argument("--dir", type=Path, default=GOLDEN_DIR, help="the registry directory")
+    args = ap.parse_args(argv)
+    if not slug_ok(args.slug.removesuffix(".candidate")) or "/" in args.slug:
+        ap.error(f"{args.slug!r} is not a slug")
+    path = args.dir / f"{args.slug}.json"
+    if not path.exists():
+        ap.error(f"{path} does not exist")
+    if not (args.notes or args.swap or args.plan_replace):
+        ap.error("nothing to review: --notes, --swap or --plan-replace")
+    index = CardIndex()
+    index.build()
+    try:
+        swaps = [_pair(s, "--swap") for s in args.swap]
+        replaces = [_pair(s, "--plan-replace") for s in args.plan_replace]
+        data, said = review(json.loads(path.read_text()), index, notes=args.notes, swaps=swaps, plan_replace=replaces)
+    except ReviewRefused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    print(f"reviewed {path}")
+    for line in said:
+        print(f"  {line}")
+    why = golden_problems(data, index, implemented_cards())
+    for line in why:
+        print(f"  needs work: {line}")
+    if not why:
+        print("  problems(): none — commit it")
+    return 1 if why else 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["review"]:
+        return review_main(argv[1:])
     ap = argparse.ArgumentParser(
         prog="python -m fullpod_server.deck_gen",
         description="Write a golden deck candidate into server/data/golden for review.",
