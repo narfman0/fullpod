@@ -345,8 +345,9 @@ tested in `tests/test_client_status.py`.
 Who runs it and when is the `next` skill (`.agents/skills/next`): the
 owner asks what's next, the skill lists the open issues and `reports
 list` on each box, and a report becomes an issue only when the owner
-picks it. One thing does run on its own — the daily triage below — and
-it only ever files issues and writes notes.
+picks it. One thing does run on its own — the daily triage below. Until
+2026-09-30 it only ever filed issues and wrote notes; now it also fixes
+what is in its lane ("Fixing it" below).
 
 ### Being told (2026-09-26)
 
@@ -383,11 +384,34 @@ has to ask which box it is talking to. Tested in
 have been handed).
 
 What the triage sends, and when: one notice per run that found untriaged
-feedback — the `status` line, each report with its verdict, and the
-issue it filed — plus one when it reached the box but could not
-work the queue (a sign-in that failed, a capture it could not fetch). A
-run that finds nothing new sends nothing: silence means an empty queue,
-which is the common case and not worth an interruption.
+feedback — the `status` line, each report with its verdict, the issue it
+filed, and for a server-lane issue the commit that fixed it — plus one
+when it reached the box but could not work the queue (a sign-in that
+failed, a capture it could not fetch). A run that finds nothing new sends
+nothing: silence means an empty queue, which is the common case and not
+worth an interruption.
+
+### Fixing it (2026-09-30)
+
+The owner's wish on 2026-09-30 was a fix whenever a report comes in. The
+2026-09-29 decision had the run stop at the issue, so nothing moved
+until the owner assigned it — three triaged issues sat a day. Now the
+run finishes what is in its lane: an issue whose cause is in `server/`
+or `web/` is fixed in the same run, under the rules every agent works by
+(`AGENTS.md` "Working in parallel": a worktree, `make check`, rebase onto
+`origin/main`, a fast-forward push with `Closes #N`), then `reports done
+<id> --sha <sha> --what "…"` so the reporter reads it, and the notice
+names the commit. Landing on `main` directly rather than as a PR is the
+same reasoning as the issues: GitHub tells the owner nothing about their
+own PR, and `main` is what the owner reads before a promotion
+(`promote` skill) — nothing reaches a box without them.
+
+The engine lane stays the owner's: an issue labelled `engine` (anything
+under `engine/mage`, which means a fork commit, a pin bump and every
+golden re-recorded) is filed with its diagnosis and left to be assigned.
+What the run cannot verify it does not land: a fix it cannot cover with
+a test, or one whose `make check` fails, becomes a comment on the issue
+saying how far it got.
 
 The notice travels through the box, so a box that is *fully* down cannot
 send its own alarm — the run has nowhere to post and fails instead, and

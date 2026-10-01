@@ -234,6 +234,56 @@ in both casts; the Deepglow cast runs out with the grouping fix alone,
 without the cap). The rest of `AI/**` passes unchanged (144 run, 22
 skipped upstream). Not upstream yet; it would go as one PR with the test.
 
+### XMage's CPU: an action that changes nothing, and a helpful Aura (2026-09-30)
+
+Two more choices that read as broken (reports `078b7f4b49` and
+`f8f425be73`, [#41](https://github.com/narfman0/fullpod/issues/41) and
+[#40](https://github.com/narfman0/fullpod/issues/40)), fixed in the AI
+classes, upstream-shaped, with the seat's own backstop:
+
+- **An action that leaves the board as it found it is not an option.**
+  Seeker of Skybreak ({T}: Untap target creature) targeting itself
+  resolves to the board it started from, so it scored the same as
+  passing, and `ComputerPlayer6` takes `PASSIVITY_PENALTY` (5) off a pass
+  at the root: the no-op won, at every priority of an opponent's turn —
+  2,340 activations over 18 minutes, one fresh think each (the
+  repeated-action check looks only within one think's tree). Now when a
+  node's ability has resolved, `addActions` compares the board
+  (`boardValue`: every permanent's value, sorted, with life, hands,
+  graveyards, library sizes, exile and the stack) with its parent's, and
+  a match is `NO_OP_SCORE`, which `simulatePriority` and `minimaxAB`
+  skip — in response to an opponent's spell too, where the stack is not
+  empty afterwards but the same (the harness caught that one). Only an activated ability can be a no-op (a spell at
+  least leaves the hand); a trigger node never is.
+- **The seat's loop guard** (`SeatCpu`, the seat module): an act that
+  repeats the same abilities with the same targets at the same board
+  (`GameState.getValue(true, game)`) for the fourth time in one turn and
+  step becomes a pass, recorded as a `cpu_loop_break` perf record. The
+  search no longer produces the Seeker's loop; this is for the cycles it
+  can't see (two permanents untapping each other).
+- **A helpful Aura is never cast on an opponent's permanent.** The
+  simulation's `optimizeOptions` already keeps only the caster's own
+  permanents as targets when every effect is good (Utopia Sprawl's attach
+  is `AddAbility`). But `simulateOptions` then added an ability whose
+  options had all been removed *bare*, with no target, and casting it
+  asked `ComputerPlayer.chooseTarget`, whose required-target fallback
+  takes an opponent's permanent when the caster has none — Utopia Sprawl
+  on the player's Forest, ramping them, the turn after the CPU destroyed
+  its own Forest with Beast Within. A bare ability is now added only when
+  it had no options to begin with; one whose targets were all filtered
+  away is not an option this think. (Beast Within on its own land is the
+  evaluator's taste — a 3/3 for a Forest — and unchanged.)
+
+Tests: `Mage.Tests` `AI/basic/NoOpActionAITest` (a Seeker and nothing
+else on an opponent's main phase: the step ends — a CPU that still loops
+hangs the run, which `-Dsurefire.timeout` bounds — and the Seeker is never
+activated) and `AI/basic/AuraTargetsAITest` (Utopia Sprawl with no Forest
+of its own stays in hand; with its own, goes on its own); the seat
+harness `CpuPerfTest` plays a CPU with a Seeker to turn 6 with no
+self-untap and nothing for the loop guard to break, and pins the guard's
+counting. Not upstream yet; the search and Aura changes would go as one
+PR with their tests.
+
 ## Building
 
 `make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH

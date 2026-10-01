@@ -447,6 +447,13 @@ every think and waits on in whole seconds. SeatCpu adds:
   foresaw — its "chain" — which is why a run's second trigger often has no
   `cpu_think` record at all; a pass from the chain memos too.)
 - **Timing** every think and window into the perf records below.
+- **The loop guard** (`pin/2026-09-30a`, report `078b7f4b49`): an act
+  that repeats the same abilities with the same targets at the same board
+  for the fourth time in one turn and step is a pass instead, recorded as
+  `cpu_loop_break`. The search itself no longer offers an action that
+  leaves the board as it found it (`engine-fork.md` "XMage's CPU: an
+  action that changes nothing"), which is what Seeker of Skybreak
+  untapping itself was; the guard is for the cycles the search can't see.
 
 Measured in the harness (`CpuPerfTest`, eight Scute Swarms, the CPU with
 seven instants in hand so a think has a tree to search, a 2 s cap, a 3 s
@@ -519,6 +526,7 @@ way it drains `recent_chat`:
 {"kind": "snapshot", "seq": 741, "ms": 380, "park_wait_ms": 3, "aborted": true}
 {"kind": "snapshot", "seq": 802, "held": true, "bytes": 262144, "ms": 31, "park_wait_ms": 2}
 {"kind": "answer_blocked", "seat": "You-…", "ms": 1600, "by": "snapshot"}
+{"kind": "cpu_loop_break", "seat": "CPU2-…", "turn": 16, "step": "PRECOMBAT_MAIN", "action": "untap target creature.", "repeats": 3, "at": 1789942700200}
 ```
 
 `timed_out` is a think that ran to its cap (the engine swallows its own

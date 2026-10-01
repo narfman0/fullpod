@@ -70,7 +70,9 @@ labels are the whole vocabulary — `feedback`, `triage`, the report
 categories (`rules` `ui` `opponent` `stuck` `idea`) and `engine`, with
 GitHub's stock labels deleted so the list *is* the vocabulary.
 `client.py reports take --issue N` replaced `--todo PATH`, and the
-triage run files an issue instead of opening a PR.
+triage run files an issue instead of opening a PR. Since 2026-09-30 it
+also lands the fix for a server-lane issue on `main` in the same run
+(`app-health.md` "Fixing it"); engine-lane issues it only files.
 
 What it costs: the backlog is no longer in the working tree, so reading
 or writing it needs `gh` authenticated and a network (the triage run

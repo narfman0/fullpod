@@ -55,6 +55,16 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   GitHub, and the repository is private, so a player's words filed as an
   issue stay as private as the report they came from.
 
+- **The triage run fixes server-lane issues itself, on `main`** (owner
+  decision, 2026-09-30): an issue it files whose cause is in `server/` or
+  `web/` is worked in the same run — a worktree, `make check`, a rebase,
+  a fast-forward push with `Closes #N`, then `reports done` — and the
+  notice says what landed. Engine-lane issues (`engine`: anything under
+  `engine/mage`, a pin bump) are filed and left for the owner to assign:
+  that lane is serial and every pin bump re-records the goldens. No PR,
+  for the reason the 2026-09-29 decision gives: nothing tells the owner
+  about their own PR (`docs/app-health.md` "Being told").
+
 ## Open work: GitHub issues
 
 - **One issue is one thing you would hand to one agent.** The title is
