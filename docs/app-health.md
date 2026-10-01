@@ -341,7 +341,11 @@ public, so `status` is the one verb that signs in with nothing, and `--json`
 answers in a flat shape (`engine_pin`, not `version.engine_pin`) so a caller
 doesn't track where the route keeps a field. Exit codes are the reading a
 script wants: 0 read it, 3 the box did not answer, and with `--wait-quiet`
-0 the box is quiet / 1 games are still running at the deadline. CD is its
+0 the box is quiet / 1 games are still running at the deadline. With
+`--wait-quiet` every read is a poll, the first included: a miss is a blip
+on a busy box and is asked again, and 3 means no poll answered before the
+deadline. A miss always names its cause — the exception's type
+(`ReadTimeout`) when its text is empty. CD is its
 other consumer (`docs/deploy-fly.md` §10); templates and exit codes are
 tested in `tests/test_client_status.py`.
 

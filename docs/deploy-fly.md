@@ -484,10 +484,15 @@ uv run python -m fullpod_server.client --base https://fullpod-dev.fly.dev status
   how many games will be parked and resumed; `::warning::` is only for the
   pin-moves case below).
 - Games running **and** the pin moves: say so, then `status --wait-quiet 900`
-  — it polls every 30 s for up to 15 minutes for the box to go quiet (a poll
-  that doesn't answer is a blip, not an answer) and exits 0 the moment it is.
-  Still playing at the deadline it exits 1 and the job fails with what is
-  live on the box. The
+  — it polls every 30 s for up to 15 minutes for the box to go quiet and
+  exits 0 the moment it is. Every poll is a poll, the first one included: a
+  poll that doesn't answer (a read timeout while the JVM is busy, say) is a
+  blip, not an answer, and is asked again. Still playing at the deadline it
+  exits 1 and the job fails with what is live on the box. Not one answer in
+  the whole wait is exit 3, which the step reads as the case below — a
+  notice, and the deploy goes ahead — and says so rather than "still
+  running". The miss names its exception (`ReadTimeout`) when the
+  exception's own text is empty. The
   answer to "do it anyway" is a `workflow_dispatch` re-run with
   `over_live_games` — a promotion from a branch push never ends someone's
   game silently.

@@ -121,3 +121,56 @@ def test_a_200_that_is_not_json_is_not_an_answer(capsys):
     rc = asyncio.run(go())
     out, err = capsys.readouterr()
     assert rc == 3 and out == "" and "no answer from /api/status" in err and "not JSON" in err
+
+
+def run_scripted(*answers, wait_quiet) -> tuple[int, int]:
+    """`status_cmd` against a box whose `/api/status` answers from a script:
+    an exception is a poll that didn't answer, a dict is the answer (the last
+    one repeats). Returns the exit code and how many polls were made."""
+    script = list(answers)
+    calls = 0
+
+    def answer(req: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        got = script.pop(0) if len(script) > 1 else script[0]
+        if isinstance(got, BaseException):
+            raise got
+        return httpx.Response(200, json=got)
+
+    async def go() -> int:
+        fp = c.FullPod(base_url="http://box.invalid")
+        await fp._http.aclose()
+        fp._http = httpx.AsyncClient(base_url=fp.base_url, transport=httpx.MockTransport(answer))
+        try:
+            return await c.status_cmd(fp, argparse.Namespace(json=False, wait_quiet=wait_quiet))
+        finally:
+            await fp._http.aclose()
+
+    return asyncio.run(go()), calls
+
+
+def test_wait_quiet_first_poll_is_a_blip_too(capsys, monkeypatch):
+    """With `--wait-quiet` the first read is a poll like the others: a miss
+    (a read timeout on a busy box, whose `str()` is empty) is asked again
+    until the deadline, not reported as "no answer" (the 2026-09-24
+    promotion)."""
+    monkeypatch.setattr(c, "QUIET_POLL_S", 0.01)
+    rc, calls = run_scripted(httpx.ReadTimeout(""), {"games_running": 0}, wait_quiet=5)
+    out, err = capsys.readouterr()
+    assert rc == 0 and calls == 2 and err == ""
+    assert "box.invalid: quiet after 0s — no games running" in out
+
+
+def test_wait_quiet_with_no_answer_at_all_is_exit_3(capsys, monkeypatch):
+    """Only a deadline with no answer at all is "no answer", and the reason is
+    named even when the exception's text is empty."""
+    monkeypatch.setattr(c, "QUIET_POLL_S", 0.01)
+    rc, calls = run_scripted(httpx.ReadTimeout(""), wait_quiet=0.05)
+    out, err = capsys.readouterr()
+    assert rc == 3 and out == "" and calls >= 2
+    assert "box.invalid: no answer from /api/status (ReadTimeout)" in err
+
+    # Without `--wait-quiet` one read is the whole question.
+    rc, calls = run_scripted(httpx.ConnectError(""), wait_quiet=None)
+    assert rc == 3 and calls == 1 and "(ConnectError)" in capsys.readouterr().err

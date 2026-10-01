@@ -766,23 +766,34 @@ def status_row(view: dict) -> str:
     return f"{line}, flags {','.join(view['features']) or '-'}"
 
 
+def no_answer_why(exc: BaseException) -> str:
+    """What went wrong, never blank: an `httpx` timeout's `str()` is empty, so
+    the log says `ReadTimeout` rather than `()`."""
+    return (str(exc) or type(exc).__name__)[:120]
+
+
 async def status_cmd(fp: FullPod, args: argparse.Namespace) -> int:
     """`status [--json] [--wait-quiet S]`. Exit 0 = read (and, with
     `--wait-quiet`, the box is quiet), 1 = games are still running at the
     deadline, 3 = the box did not answer — a caller decides what that means
-    (a deploy goes ahead; `docs/deploy-fly.md` §10)."""
-    try:
-        view = status_view(fp.base_url, await fp.status())
-    except (httpx.HTTPError, FullPodError) as exc:
-        print(NO_ANSWER.format(host=host_of(fp.base_url), why=str(exc)[:120]), file=sys.stderr)
-        return 3
+    (a deploy goes ahead; `docs/deploy-fly.md` §10). With `--wait-quiet`
+    every read is a poll, the first included: a poll that doesn't answer is a
+    blip on a busy box, and only a deadline with no answer at all is exit 3."""
+    host = host_of(fp.base_url)
+    started = time.monotonic()
+    deadline = started + (args.wait_quiet or 0.0)
+    while True:
+        try:
+            view = status_view(fp.base_url, await fp.status())
+            break
+        except (httpx.HTTPError, FullPodError) as exc:
+            if args.wait_quiet is None or time.monotonic() >= deadline:
+                print(NO_ANSWER.format(host=host, why=no_answer_why(exc)), file=sys.stderr)
+                return 3
+        await asyncio.sleep(min(QUIET_POLL_S, max(0.0, deadline - time.monotonic())))
     print(json.dumps(view, separators=(",", ":")) if args.json else status_row(view))
     if args.wait_quiet is None:
         return 0
-    # Waiting for the box to go quiet: a poll that doesn't answer is a blip on
-    # a box that is busy, not an answer — keep asking until the deadline.
-    started = time.monotonic()
-    deadline = started + args.wait_quiet
     running = view["games_running"]
     while running and time.monotonic() < deadline:
         await asyncio.sleep(min(QUIET_POLL_S, max(0.0, deadline - time.monotonic())))

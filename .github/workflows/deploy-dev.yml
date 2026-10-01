@@ -81,7 +81,9 @@ jobs:
       # someone is playing, wait for the box to go quiet rather than ending
       # their game. Re-run with `over_live_games` to say "do it anyway".
       # `status` needs no sign-in (/api/status is public): exit 3 is "the box
-      # didn't answer", exit 1 from `--wait-quiet` is "still playing".
+      # didn't answer", exit 1 from `--wait-quiet` is "still playing". With
+      # `--wait-quiet` a poll that misses is a blip, the first one included;
+      # its exit 3 means no poll answered in the whole wait.
       - name: Live games on the box
         env:
           OVER_LIVE: ${{ inputs.over_live_games }}
@@ -104,9 +106,21 @@ jobs:
             exit 0
           fi
           echo "::warning::$running live game(s) and the engine pin moves — a resume across pins is refused, so those games end. Waiting up to $((WAIT_S / 60)) min for the box to go quiet."
-          if status --wait-quiet "$WAIT_S"; then
+          rc=0
+          status --wait-quiet "$WAIT_S" || rc=$?
+          if [ "$rc" = 0 ]; then
             echo "the box is quiet; deploying"
             exit 0
+          fi
+          # 3: not one poll answered in the whole wait — the same "not knowing"
+          # as the first read above, so the same verdict: deploy without knowing.
+          if [ "$rc" = 3 ]; then
+            echo "::notice::the box stopped answering /api/status for the whole $((WAIT_S / 60)) min wait — deploying without knowing what is live on it"
+            exit 0
+          fi
+          if [ "$rc" != 1 ]; then
+            echo "::error::status --wait-quiet exited $rc (neither quiet, still playing nor no answer) — read the lines above"
+            exit 1
           fi
           if [ "$OVER_LIVE" = "true" ]; then
             echo "::warning::still live game(s) — deploying anyway (over_live_games)"
