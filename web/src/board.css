@@ -186,7 +186,27 @@
 .rest-of-deck > .muted { flex: 1 1 100%; font-size: 0.76rem; }
 .rest-card { background: none; border: 1px dashed var(--line); color: var(--muted); font-size: 0.78rem; padding: 2px 7px; opacity: 0.8; }
 .rest-card:hover { opacity: 1; }
-.finished { color: var(--accent-ink); display: flex; gap: 10px; align-items: center; }
+.finished { color: var(--accent-ink); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
+/* The end of a game (docs/board-ui.md "Game over"): a card centred over the
+   table at every width, above the board and its sheets. */
+.game-over-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.game-over { position: relative; width: min(100%, 420px); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 14px; padding: 22px 20px 18px; text-align: center; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); }
+.game-over.won { border-top-color: var(--accent); }
+.game-over.aborted { border-top-color: var(--bad); }
+.game-over .game-over-x { position: absolute; top: 6px; right: 6px; color: var(--muted); font-size: 1.3rem; line-height: 1; }
+.game-over-kicker { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+.game-over-title { margin: 4px 0 2px; font-size: 1.7rem; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+.game-over.won .game-over-title { color: var(--accent-ink); }
+.game-over.aborted .game-over-title { font-size: 1.15rem; font-weight: 600; }
+.game-over-sub { margin: 0; font-size: 0.85rem; }
+.game-over-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.game-over-actions button { flex: 1 1 calc(50% - 4px); padding: 10px 12px; }
+/* The primary action and the way out each take a full row. */
+.game-over-actions .primary, .game-over-actions .game-over-lobby { flex-basis: 100%; }
+.game-over-backdrop { animation: game-over-fade 0.2s ease-out; }
+.game-over { animation: game-over-rise 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+@keyframes game-over-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes game-over-rise { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
 /* The board picking a parked game back up after a promotion
    (docs/game-runtime.md "A promotion parks live games"): one quiet line
    saying what it is waiting for, where the game is. */

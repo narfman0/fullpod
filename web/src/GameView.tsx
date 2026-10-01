@@ -13,6 +13,10 @@ import { useDecision } from "./game/useDecision";
 import { roundAt } from "./game/rounds";
 import { CPU_SPEEDS, cpuSpeedHint, cpuSpeedOf, rulesLabel } from "./TableRules";
 import { useGameRecord } from "./game/useGameRecord";
+import { GameOverModal } from "./game/GameOver";
+import { gameOverFrom, rematchFrom } from "./game/outcome";
+import type { GameSetup } from "./NewGame";
+import { ReviewSheet } from "./Review";
 import { passUntilTitleFor } from "./game/passUntil";
 import { LogText } from "./LogText";
 import { matLookup } from "./mats";
@@ -63,7 +67,33 @@ function logLine(e: GameEvent, label: (seat?: string) => string, seat: string | 
  *  `useGameRecord` (what the stream says), `useCardReader` (reading cards),
  *  `useDecision` (the pending decision as board controls), `useBoardMotion`
  *  (animation), `DecisionPanel` (how a decision is answered). */
-export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameId: string; deckId?: string; onExit: () => void; onPause?: () => Promise<void>; onConcede?: () => Promise<void> }) {
+export function GameView({
+  gameId,
+  deckId,
+  onExit,
+  onPause,
+  onConcede,
+  onNewGame,
+  onReplay,
+  canReview = false,
+  reviewCostUsd,
+  setup,
+}: {
+  gameId: string;
+  deckId?: string;
+  onExit: () => void;
+  onPause?: () => Promise<void>;
+  onConcede?: () => Promise<void>;
+  /** Play again: the wizard, prefilled (docs/board-ui.md "Game over"). */
+  onNewGame?: (initial: Partial<GameSetup>) => void;
+  /** This game's replay from `pov`'s seat, opened at event `at`. */
+  onReplay?: (pov?: string, at?: number) => void;
+  /** LLM features are on for this account: the paid review is offered. */
+  canReview?: boolean;
+  reviewCostUsd?: number;
+  /** The setup this tab started the game with, when it did. */
+  setup?: GameSetup | null;
+}) {
   const { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, sendForgetAnswers, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
@@ -327,6 +357,32 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
     }
     return on;
   }, [events, seat]);
+  // ---- game over (docs/board-ui.md "Game over") ----
+  const over = useMemo(() => gameOverFrom(events, { seat, seatLabel, ofLabel: ids.ofLabel, youName }), [events, seat, seatLabel, ids.ofLabel, youName]);
+  // Closed once, it stays closed for this game in this tab: the stream says
+  // the game ended; the session remembers that you have read it.
+  const [overClosed, setOverClosed] = useState(() => gameOverSeen(gameId));
+  const [reviewing, setReviewing] = useState(false);
+  const closeOver = useCallback(() => {
+    setOverClosed(true);
+    markGameOverSeen(gameId);
+  }, [gameId]);
+  const played = round > 0;
+  const overActions = {
+    onLobby: onExit,
+    onReplay: onReplay && played ? () => onReplay(seat ?? undefined) : undefined,
+    onPlayAgain: onNewGame && !spectator ? () => onNewGame(rematchFrom(events, { seat, deckId, remembered: setup })) : undefined,
+    onViewBoard: over && !over.aborted && !spectator ? closeOver : undefined,
+    onReview:
+      canReview && over && !over.aborted && !spectator && played
+        ? () => {
+            closeOver();
+            setReviewing(true);
+          }
+        : undefined,
+    reviewCostUsd,
+  };
+
   const concede = useCallback(() => {
     if (!onConcede) return;
     const tail = humanSeats.length > 1 ? "the game goes on without you." : "the game ends now.";
@@ -503,10 +559,16 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
             requestId={pending?.request_id}
           />
         )}
-        {finished && (
+        {over && (
+          // The compact line under the table once the popup is closed.
           <div className="finished">
-            {String(events.find((e) => e.type === "game.finished")?.data.result ?? "Game over")}.{" "}
+            <span>{over.headline}.</span>
             <button onClick={onExit}>← Lobby</button>
+            {overClosed && (
+              <button className="link" onClick={() => setOverClosed(false)}>
+                Show result
+              </button>
+            )}
           </div>
         )}
         {!finished && connection === "gone" && (
@@ -640,8 +702,33 @@ export function GameView({ gameId, deckId, onExit, onPause, onConcede }: { gameI
       )}
       {showSettings && <SettingsSheet inGame onClose={() => setShowSettings(false)} />}
       {showKeys && <ShortcutsSheet onClose={() => setShowKeys(false)} />}
+      {over && !overClosed && <GameOverModal over={over} sub={played ? `${round} round${round === 1 ? "" : "s"}` : undefined} actions={overActions} onClose={closeOver} />}
+      {reviewing && seat && (
+        <ReviewSheet gameId={gameId} seat={seat} onClose={() => setReviewing(false)} onJump={onReplay ? (seq) => onReplay(seat, seq) : undefined} />
+      )}
     </div>
   );
+}
+
+// The games whose end this tab has already shown and had closed: the popup
+// does not come back for them on its own. Session-only, never the stream.
+const SEEN_KEY = "fullpod.gameOverSeen";
+
+function gameOverSeen(gameId: string): boolean {
+  try {
+    return (JSON.parse(sessionStorage.getItem(SEEN_KEY) ?? "[]") as string[]).includes(gameId);
+  } catch {
+    return false;
+  }
+}
+
+function markGameOverSeen(gameId: string): void {
+  try {
+    const seen = (JSON.parse(sessionStorage.getItem(SEEN_KEY) ?? "[]") as string[]).filter((g) => g !== gameId);
+    sessionStorage.setItem(SEEN_KEY, JSON.stringify([...seen.slice(-49), gameId]));
+  } catch {
+    /* a private window: closed for this mount only */
+  }
 }
 
 /** A lined page: the log's icon in the header while it is closed. */

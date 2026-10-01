@@ -160,6 +160,9 @@ link's review (a hands-stripped transcript) is not offered.
   me" on a turn entry opens the replay from your seat scrubbed to that
   decision (`onReplay(gameId, pov, at)` → `#replay/<id>` with `at`, the
   same deep link a problem report uses).
+- **The board**: the game-over popup's `Review` button uses History's
+  gate and opens the same sheet over the final board. "Show me" opens the
+  replay from your seat (`board-ui.md` "Game over").
 - **Replay**: `Review` in the top bar once the game is over (not on a
   share link — a stranger can't ask); "Show me" scrubs in place to the
   stop at or before the cited seq and closes the sheet. The seat

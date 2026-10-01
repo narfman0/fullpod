@@ -23,6 +23,16 @@ type View =
 
 type Wizard = null | { initial?: Partial<GameSetup> };
 
+/** The setup this tab started `gameId` with, if it did (`startGame`). */
+function startedWith(gameId: string): GameSetup | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem("fullpod.setup") ?? "null");
+    return v && v.gameId === gameId ? (v.setup as GameSetup) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [view, setViewState] = useState<View>({ screen: "lobby" });
   // The open game is in the URL (`#game/<id>`, so the address bar is a
@@ -143,6 +153,14 @@ export default function App() {
   const startGame = async (setup: GameSetup) => {
     setError(null);
     const gameId = await createGame({ ...setupToConfig(setup), ...(playerName.trim() ? { player_name: playerName.trim() } : {}) });
+    // The exact choices, for the game-over popup's Play again: the record
+    // names a registry deck but not a precon picked by name (docs/board-ui.md
+    // "Game over"). Per tab, like the deck the board was opened with.
+    try {
+      sessionStorage.setItem("fullpod.setup", JSON.stringify({ gameId, setup }));
+    } catch {
+      /* the record's own reading is the fallback */
+    }
     setWizard(null);
     setView({ screen: "game", gameId, deckId: setup.seat.kind === "deck" ? setup.seat.deck_id : undefined });
   };
@@ -197,6 +215,16 @@ export default function App() {
           onConcede={async () => {
             await concedeGame(view.gameId);
           }}
+          onNewGame={(initial) => {
+            // The wizard only renders on the lobby screen.
+            setWizard({ initial });
+            window.location.hash = "#play";
+            setView({ screen: "lobby" });
+          }}
+          onReplay={(pov, at) => setView({ screen: "replay", gameId: view.gameId, pov, at })}
+          canReview={!!effective.llm}
+          reviewCostUsd={me ? (me.credits?.estimates_usd.review ?? undefined) : undefined}
+          setup={startedWith(view.gameId)}
           onExit={() => {
             // Leave keeps the seat: the game runs on (a table passes for you
             // after the grace; a solo game waits) and History offers Rejoin.

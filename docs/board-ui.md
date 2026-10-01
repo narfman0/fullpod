@@ -486,6 +486,51 @@ A running game is the same viewer with a growing tail — live at the edge,
 scrubbable back — reached from the Spectate tab (`spectate.md`); share
 links are `share-replays.md`; seed-based resume is `save-resume.md`.
 
+## Game over (2026-10-01)
+
+When `game.finished` arrives the board puts a popup in the middle of the
+screen, over the table at every width (`game/GameOver.tsx`, styles in
+`board.css`). The final board stays behind it. Before this the end was one
+line of text under the table, easy to miss on a busy board and easier to
+miss on a phone.
+
+- **The headline is the outcome from the viewer's seat**
+  (`gameOverFrom`, `game/outcome.ts`): "You won" when
+  `game.finished.winner` belongs to your seat, "<label> won" otherwise,
+  and "Draw", "Game over" or the reason when no winner is named. The
+  winner's label is looked up as a seat id (`seat_labels`) and compared
+  with the viewer's seat (when the record has no entry, with the board's
+  `is_you` name). `result` is never parsed. A host-side "You lost" with no
+  winner reads "<host> lost" to anyone but the host. Under the headline
+  is the number of rounds.
+- **The actions**: Play again, View board, Replay, Review and Lobby.
+  Review is the paid game review (`game-review.md`) and opens as its sheet
+  over the board. It is offered under the same gate as History's Review
+  (LLM features on for the account, a finished game that wasn't aborted,
+  at least one turn, a seated player) and shows the review's estimate
+  (`credits.md`). Replay is offered when there was at least one turn.
+  When an abort ends the game, the headline is the reason and the actions
+  are Play again, Replay and Lobby. A spectator sees "<label> won" with
+  Replay and Lobby.
+- **Play again** opens the new-game wizard on its opponents step, filled
+  with the same table. If this tab started the game, that is the exact
+  setup the wizard sent (`sessionStorage` `fullpod.setup`, kept the same
+  way the deck the board was opened with is kept). Otherwise the setup is
+  read back from the record (`rematchFrom`): your deck when the board was
+  opened with one; each AI seat's registry deck (`ai_deck_id`) or own deck
+  (`deck_id`) from its `seat.joined`, with its pilot (CPU or LLM); and the
+  game's visibility and rules. A precon picked by name is not in the
+  record, so on that path it comes back as a random precon. The same is
+  true of your seat when it was not one of your decks.
+- **Closing it**: ×, Escape, a tap on the backdrop and View board all
+  close it. The strip under the table stays as one compact line: the
+  headline, ← Lobby, and "Show result", which reopens the popup. Once
+  closed, the popup does not come back by itself for that game in that
+  tab, even after a reload. The game ids are kept in `sessionStorage`
+  (`fullpod.gameOverSeen`) and never in the stream.
+- It follows the `motion` setting: a short fade and rise, or none when
+  motion is off. It has no images, so text-only mode is unchanged.
+
 ## Board legibility (2026-09-15)
 
 Born from a false bug report ("Cut Down only lets me pick my own creature"
