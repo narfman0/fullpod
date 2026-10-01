@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-01 — bb4b5d9a
+
+Better multiplayer stability and smarter AI opponents. We've fixed several issues that could stall or crash games, and added more reviewed decks for you to play against.
+
+**Fixes**
+- Massive land returns no longer crash your game — the board updates smoothly and play continues
+- AI opponents no longer loop pointless abilities that would stall the table indefinitely
+- AI opponents no longer cast helpful Auras on your permanents instead of their own
+
+**Changes**
+- Nine reviewed decks added to the new-game wizard, with three at each of brackets 2, 3, and 4
+
 ## 2026-09-29 — 1ad4c072
 
 Multi-source payment now works smoothly, and games resume with their exile zones intact. Plus improvements to AI timing controls and better clarity on pass behavior.
