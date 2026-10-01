@@ -386,9 +386,12 @@ Gathering that entry's raw material is the **`promote` skill**
 the user-facing commits, `client.py reports list --state in_progress` for
 the reports this batch fixes (`fixed-on-main`, sha in the range), trimmed
 to the 30-line cap, then `changelog draft`. Like `next`, it directs and
-composes nothing: every call to a box is a CLI subcommand, the entry's
-prose comes from the model inside `draft`, and the commit and push below
-are the owner's — an agent stops at a drafted entry to read.
+composes nothing: every call to a box is a CLI subcommand and the entry's
+prose comes from the model inside `draft`. The commit and push below are
+the agent's when the owner says "promote" — the word, in their own
+message, for that one promotion (owner decision, 2026-10-01; until then
+an agent stopped at a drafted entry and the owner pushed). Anything short
+of the word still gets the drafted entry and no push.
 
 ```sh
 git add CHANGELOG.md && git commit -m "changelog: <date> promotion (<sha>)"

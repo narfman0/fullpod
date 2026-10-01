@@ -1,18 +1,25 @@
 ---
 name: promote
-description: Promote main to fullpod-dev — gather what this batch ships, draft the changelog entry with the CLI, and hand the owner the push. Use when the owner says "promote", "ship to dev", "deploy dev", "patch notes", or asks what would go in the next changelog entry.
+description: Promote main to fullpod-dev — gather what this batch ships, draft the changelog entry with the CLI, commit it, and (on the owner's word "promote") push deploy/dev and watch the deploy. Use when the owner says "promote", "ship to dev", "deploy dev", "patch notes", or asks what would go in the next changelog entry.
 ---
 
 # Promote to `fullpod-dev`
 
-Gather → draft → review → the owner pushes. This skill only says *when to
+Gather → draft → commit → push → watch. This skill only says *when to
 run which command*: the changelog prose is written by the model inside
 `changelog draft` from lines you curate, and every call to a box is a
 `client.py` subcommand (AGENTS.md: maintenance is CLI tools, never curl).
 
-Two things you never do yourself: write the entry by hand into
-`CHANGELOG.md`, and push `deploy/dev` — that branch is the owner's
-(AGENTS.md). You stop at a drafted entry the owner can read.
+**The push needs the word.** You push `deploy/dev` only when the owner's
+own message for this task says "promote" (AGENTS.md, owner decision
+2026-10-01). "Ship to dev", "deploy", "patch notes" or a question about
+the next entry is not the word: run §1–4 and stop at the drafted entry,
+saying that "promote" is what makes you push. The word covers one
+promotion; the next one needs it again.
+
+Never write the entry by hand into `CHANGELOG.md` — `draft` writes it.
+
+Work in your own worktree (AGENTS.md), never the owner's main checkout.
 
 Scratch files (`fixes.txt`, `notes.txt`) go in a temp dir, never the repo.
 
@@ -21,9 +28,13 @@ Scratch files (`fixes.txt`, `notes.txt`) go in a temp dir, never the repo.
 ```
 git fetch origin
 git log origin/deploy/dev..origin/main --oneline
+cd server && uv run python -m fullpod_server.client --base <base> status
 ```
 
-That is everything this promotion would ship. Pick the user-facing
+`status` says what is live on the box; the deploy workflow waits for live
+games itself (`docs/deploy-fly.md` §10), but say what you saw.
+
+The log is everything this promotion would ship. Pick the user-facing
 commits by hand — skip refactors, docs, tests, CI and internal plumbing —
 and write one plain line each, what a player would notice, into
 `notes.txt`. Say what changed, not which module.
@@ -62,21 +73,31 @@ waiting to read.
 cd server && uv run python -m fullpod_server.changelog draft --fixes <dir>/fixes.txt --notes <dir>/notes.txt
 ```
 
-It prepends the entry to `CHANGELOG.md` and prints it. Show the owner the
-printed entry. It commits nothing.
+It prepends the entry to `CHANGELOG.md` and prints it; it commits
+nothing. `draft` needs a model key (`.env`). If the model left out a line
+worth keeping, say which.
 
-## 5. Hand it over
+Without the word, stop here: show the printed entry and say that
+"promote" makes you commit and push it.
 
-The owner approves, or edits `CHANGELOG.md` directly — it is plain
-markdown. Then the two commands that are theirs, given as text:
+## 5. Commit and push
+
+With the word: first one message to the owner — the printed entry, what
+the box has live, and "pushing `main:deploy/dev` now" — then, in your
+worktree, rebased on `origin/main`:
 
 ```
 git add CHANGELOG.md && git commit -m "changelog: <date> promotion (<sha>)"
-git push origin main:deploy/dev
+git push origin HEAD:main
+git push origin HEAD:deploy/dev
 ```
 
-Pushing runs CI and deploys (`docs/deploy-fly.md` §7); the entry the box
-serves is then the one for what is running on it.
+Pushing `deploy/dev` runs CI and deploys (`docs/deploy-fly.md` §7); the
+entry the box serves is then the one for what is running on it. Watch
+the run (`gh run list --branch deploy/dev`, `gh run watch <id>`) and,
+once it is green, read `status` again: the box should report the new
+build and engine pin. A failed or held deploy is reported as it is, with
+the failing step.
 
 ## 6. Afterwards
 

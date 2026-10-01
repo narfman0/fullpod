@@ -65,6 +65,16 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   for the reason the 2026-09-29 decision gives: nothing tells the owner
   about their own PR (`docs/app-health.md` "Being told").
 
+- **An agent promotes when the owner says "promote"** (owner decision,
+  2026-10-01; reverses "the owner pushes `deploy/dev`"): the word
+  itself, in the owner's own message for that task — "ship to dev",
+  "deploy" or a question about the changelog gets the drafted entry and
+  no push. On the word, the agent runs the `promote` skill end to end:
+  drafts the changelog entry, commits it to `main` itself, says in one
+  message what is about to ship and that it is pushing now, then pushes
+  `main:deploy/dev` and watches the deploy. The word covers that one
+  promotion, never the next.
+
 ## Open work: GitHub issues
 
 - **One issue is one thing you would hand to one agent.** The title is
@@ -95,7 +105,8 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   tool's worktree mode); the main checkout is the owner's tree — never
   edit or commit in it.
 - Land your own work on `main`: `git fetch`, rebase onto `origin/main`,
-  `make check`, fast-forward push. Never push to `deploy/dev` (owner-only).
+  `make check`, fast-forward push. Push to `deploy/dev` only on the
+  owner's word "promote" (below).
 - Engine changes are one at a time and take their own `engine/mage` clone.
 
 ## Non-negotiable design rules

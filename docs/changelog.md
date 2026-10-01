@@ -29,8 +29,9 @@ drop the rest, and never invent an item that isn't in the input. Python
 never slices or reorders whatever the model returns.
 
 The entry is prepended to `CHANGELOG.md` and printed to stdout; the CLI
-does **not** commit. Review it, `git add CHANGELOG.md && git commit`,
-*then* promote (`docs/deploy-fly.md` §7).
+does **not** commit. `git add CHANGELOG.md && git commit`, *then* promote
+(`docs/deploy-fly.md` §7) — on the owner's word "promote", the agent
+running the `promote` skill does both (owner decision, 2026-10-01).
 
 Entry format:
 
@@ -80,7 +81,7 @@ pills (`app-health.md`), this is release notes for whoever is playing.
 
 - The sha stamped on an entry is `HEAD` at draft time — normally the
   commit *before* the one that adds the entry, since the CLI writes the
-  file and a human commits it afterward. It's only ever compared against
+  file and the entry is committed afterward. It's only ever compared against
   itself (the previous entry's sha, for "is this newer than what I've
   seen"), so the off-by-one doesn't matter in practice.
 - Nothing enforces that a promotion actually ran `changelog draft` first;

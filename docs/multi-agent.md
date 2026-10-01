@@ -37,8 +37,9 @@ conventions every session follows.
    edits or commits in it.
 2. **Each agent lands on `main` itself, conflict-free.** Finish → `git
    fetch` → rebase onto `origin/main` → `make check` → fast-forward push.
-   CI runs on every push to `main`; promotion to the dev box stays a
-   separate, owner-only push to `deploy/dev`. A PR is the same recipe
+   CI runs on every push to `main`; promotion to the dev box is a
+   separate push to `deploy/dev`, which an agent makes only when the
+   owner says "promote" (AGENTS.md, 2026-10-01). A PR is the same recipe
    with review in the middle, used when the owner wants one.
 3. **Open work is one item per task**, not one `TODO.md`. It was one
    file per task in `todo/` — git merges per file, so two agents on two
@@ -88,8 +89,8 @@ in git history.
   touch `engine/`.
 - *Lockfiles* (`uv.lock`, `package-lock.json`): dependency changes are
   their own tiny commits, landed first.
-- *The dev box*: owner-only `deploy/dev`, serialised by the deploy job's
-  concurrency group.
+- *The dev box*: `deploy/dev`, pushed on the owner's "promote" only,
+  serialised by the deploy job's concurrency group.
 - *API spend*: a worktree server gets no `ANTHROPIC_API_KEY` unless the
   task needs LLM seats; smoke and CPU games are free.
 - *Docs indexes* (`docs/README.md`, `api.md`, `configuration.md`): small,
