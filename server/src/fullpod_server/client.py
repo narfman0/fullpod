@@ -67,6 +67,12 @@ def PLAY_LANDS(req: dict, events: list[dict]) -> str:
         for o in req["options"]:
             if (o.get("ref") or {}).get("kind") == "land":
                 return o["id"]
+    if req.get("kind") == "choice":
+        # A land with another way to use it (cycling, an adventure) asks how:
+        # play it. Cancel would offer the land again, forever.
+        for o in req["options"]:
+            if str(o.get("label") or "").startswith("Play "):
+                return o["id"]
     return PASS(req, events)
 
 

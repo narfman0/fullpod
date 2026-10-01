@@ -104,12 +104,23 @@ async def test_a_table_without_a_speed_plays_quick(tmp_path, monkeypatch):
     assert {s["max_think_secs"] for s in create["seats"] if s["kind"] == "cpu"} == {2}
 
 
+async def test_every_seat_is_created_with_its_stream_id(tmp_path, monkeypatch):
+    """#24: the engine addresses a seat by the stream's seat id, and a saved
+    board records it; the username is only XMage's name for the player."""
+    game, client = await _started(tmp_path, monkeypatch, {})
+    create = next(a for c, a in client.calls if c == "create_game")
+    by_id = {s["id"]: s["name"] for s in create["seats"]}
+    assert by_id == {h.seat: h.user for h in game.human_seats} | {a.seat: a.user for a in game.ai_seats}
+    assert "You" in by_id and all(i != n for i, n in by_id.items())
+
+
 async def test_a_change_mid_game_tells_every_cpu_seat_and_no_pilot(tmp_path, monkeypatch):
     game, client = await _started(tmp_path, monkeypatch, {"cpu_speed": "quick"})
     client.calls.clear()
     assert await game.set_cpu_speed("normal") == 1
-    cpu_users = [a.user for a in game.ai_seats if a.cpu]
-    assert client.calls == [("set", {"game_id": game.game_dir.name, "seat": u, "max_think_secs": 4}) for u in cpu_users]
+    # Addressed by seat id, never the engine username (#24).
+    cpu_seats = [a.seat for a in game.ai_seats if a.cpu]
+    assert client.calls == [("set", {"game_id": game.game_dir.name, "seat": s, "max_think_secs": 4}) for s in cpu_seats]
     assert game.rules["cpu_speed"] == "normal"
 
 

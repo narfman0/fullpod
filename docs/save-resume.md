@@ -532,7 +532,11 @@ rollback, take-back, concede, end) takes too, so nothing can wake the game
 thread mid-write. A question nested in a cast, a payment or a resolution is
 never a snapshot point (it would resume a half-done action); nor is anything
 before the first turn. Resume (`create_game … snapshot_from`) loads the file,
-seats every player of the snapshot by name (two specs under one name, or two
+seats every player of the snapshot by its seat id — the file records each
+player's beside the game (format 2, `pin/2026-10-01e`,
+[#24](https://github.com/narfman0/fullpod/issues/24)); a format-1 file from
+before has none and its players are seated by name, as they were saved,
+then addressed by id like any other (two specs under one id or name, or two
 saved players under one, are refused: both would be matched to one saved
 board, and the every-player-has-a-seat check would still pass because the
 player lost was never a key) — a `seat` spec over a CPU player
@@ -690,8 +694,10 @@ the abandon window and shutdown therefore park a CPU game like any other once
 its first board is saved. `GameRegistry.resume` takes the snapshot route when
 the file is there: the record is rotated aside as for a replay, the driver
 gets `snapshot_from` instead of `replay_from`, `game.resumed` says
-`from_snapshot`, and the engine usernames are the recorded ones (the id's
-first six characters), so the snapshot's players match the specs by name.
+`from_snapshot`, and the seats are the recorded ones: each spec carries its
+stream seat id, which the board recorded with its player (#24), and the
+engine usernames are the recorded ones too (the id's first six
+characters), which is what a board from before ids is matched by.
 `POST /api/games/{id}/resume?opponent=llm` hands each CPU seat to an LLM pilot
 at a snapshot resume: the spec keeps `was_cpu` (the username stays
 `CPU<n>-…`), the label loses "(CPU)", the gameplan is prepared as for a new AI

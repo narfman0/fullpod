@@ -137,7 +137,7 @@ async def watch_out(game: XMageGame, h: HumanSeat) -> dict:
     game ends, and that result is returned like any seat's."""
     while True:
         await asyncio.sleep(2.0)
-        result = await game.client.call("state", {"game_id": game.game_dir.name, "seat": h.user})  # type: ignore[attr-defined]
+        result = await game.client.call("state", {"game_id": game.game_dir.name, "seat": h.seat})  # type: ignore[attr-defined]
         await game.note_perf(result)
         check_engine_alive(result)
         await relay_chat(game, h, result)
@@ -334,7 +334,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             # XMage's UNDO: untap what this seat tapped at this window
             # (docs/game-runtime.md "Undo"). The engine renders the same
             # window again over the restored state; next_decision hands it out.
-            tb = await game.client.call("take_back", {"game_id": game.game_dir.name, "seat": h.user})  # type: ignore[attr-defined]
+            tb = await game.client.call("take_back", {"game_id": game.game_dir.name, "seat": h.seat})  # type: ignore[attr-defined]
             if not tb.get("success"):
                 await game.stream.append(
                     "engine.message",
@@ -359,7 +359,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 # Denied: the question this seat was on is asked again.
                 result = await game.next_decision(h)
                 continue
-            rb = await game.client.call("rollback", {"game_id": game.game_dir.name, "seat": h.user, "turns": turns})  # type: ignore[attr-defined]
+            rb = await game.client.call("rollback", {"game_id": game.game_dir.name, "seat": h.seat, "turns": turns})  # type: ignore[attr-defined]
             if not rb.get("success"):
                 await game.stream.append(
                     "engine.message",

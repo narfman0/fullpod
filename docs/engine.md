@@ -19,7 +19,7 @@ connection are handled concurrently, so one seat's blocking
 
 | command | does |
 |---|---|
-| `create_game {game_id, format, seed, game_log_dir, seats[], offer_mana_sources, replay_from?, hold_through_seq?, snapshot?, snapshot_from?, cpu_window_secs?, snapshot_debounce_ms?, snapshot_interval_ms?, snapshot_stale_ms?}` | creates and starts a game; each seat is `{name, kind: seat\|cpu, deck (.dck path), skill, max_think_secs?}`, and no two seats share a `name` (the host addresses a seat by it, so a second seat under one name is refused, not written over the first — [#24](https://github.com/narfman0/fullpod/issues/24)) — a CPU's `skill` is its search depth (at least 4) and, without `max_think_secs`, its think cap (3 s a point); `cpu_window_secs` (default 8, 0 = none) is the ceiling on CPU thinking per window ("The CPU's think" below). `snapshot: true` keeps `<game_log_dir>/snapshot.bin` current at top-level questions still open `snapshot_debounce_ms` (default 1,500) after they were asked, at most one completed write every `snapshot_interval_ms` (default 20,000), with a write held for an answer once one has been given up and the file is `snapshot_stale_ms` (default 60,000) old; `snapshot_from` loads that file instead of building a game and resumes it — every player in it needs a seat of the same name, and a `seat` over a CPU player takes it over (`save-resume.md` "Snapshots"). The reply says `resumed`, `turn`, `swapped` |
+| `create_game {game_id, format, seed, game_log_dir, seats[], offer_mana_sources, replay_from?, hold_through_seq?, snapshot?, snapshot_from?, cpu_window_secs?, snapshot_debounce_ms?, snapshot_interval_ms?, snapshot_stale_ms?}` | creates and starts a game; each seat is `{name, id?, kind: seat\|cpu, deck (.dck path), skill, max_think_secs?}`: `id` is the product's seat id ("You", "P2", "AI-1"), what every verb's `seat` names the seat by and what every reply's `seat` says, and `name` is the engine username, which XMage prints in its own log and tells players apart by and nothing else; a seat given no `id` is keyed by its `name` (the goldens' P1/P2). No two seats share an `id` or a `name` — a second is refused, not written over the first ([#24](https://github.com/narfman0/fullpod/issues/24)) — a CPU's `skill` is its search depth (at least 4) and, without `max_think_secs`, its think cap (3 s a point); `cpu_window_secs` (default 8, 0 = none) is the ceiling on CPU thinking per window ("The CPU's think" below). `snapshot: true` keeps `<game_log_dir>/snapshot.bin` current at top-level questions still open `snapshot_debounce_ms` (default 1,500) after they were asked, at most one completed write every `snapshot_interval_ms` (default 20,000), with a write held for an answer once one has been given up and the file is `snapshot_stale_ms` (default 60,000) old; `snapshot_from` loads that file instead of building a game and resumes it — every player in it needs a seat with its id (a board records each player's; one from before #24 recorded none and is matched by name), and a `seat` over a CPU player takes it over (`save-resume.md` "Snapshots"). The reply says `resumed`, `turn`, `swapped` |
 | `snapshot {game_id, now?}` | the saved board's status — `seq`, `bytes`, `ms`, or the `error` that stopped it (also on every `next_decision` reply as `snapshot_error`); `now: true` writes one first if a question is open |
 | `next_decision {game_id, seat, timeout_ms, busy_ms?, busy_known?}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart). With `busy_ms` it also comes back early, `action_pending: false` with `busy`, when a CPU think or a snapshot write has run that long and its `key` isn't `busy_known`, and with `busy: null` when the known one ends. Every reply with a seat (this and `state`) carries the `perf` records since the last one ("Perf records" below). How a game stops is on every seat reply ("The end of a game" below) |
 | `busy {game_id}` | what the table is waiting on right now when it isn't a person: `{seat, kind: cpu_think\|snapshot, since_ms, cap_s?, key}` or null |
@@ -541,17 +541,17 @@ drains it onto the next `next_decision` or `state` reply as `perf`, the
 way it drains `recent_chat`:
 
 ```json
-{"kind": "cpu_think", "seat": "CPU2-…", "turn": 27, "step": "PRECOMBAT_MAIN", "ms": 3004, "cap_s": 3,
+{"kind": "cpu_think", "seat": "AI-2", "turn": 27, "step": "PRECOMBAT_MAIN", "ms": 3004, "cap_s": 3,
  "timed_out": true, "nodes": 212, "depth": 4, "permanents": 54, "stack": 1, "at": 1789942700123}
-{"kind": "cpu_think", "seat": "CPU2-…", "turn": 27, "step": "PRECOMBAT_MAIN", "ms": 0, "cap_s": 3,
+{"kind": "cpu_think", "seat": "AI-2", "turn": 27, "step": "PRECOMBAT_MAIN", "ms": 0, "cap_s": 3,
  "timed_out": false, "memo": true, "depth": 4, "permanents": 55, "stack": 28, "at": 1789942700140}
-{"kind": "cpu_window", "seat": "CPU2-…", "ms": 3150, "thinks": 1}
-{"kind": "table_window", "seat": "You-…", "ms": 9012, "thinks": 6, "held": 3}
+{"kind": "cpu_window", "seat": "AI-2", "ms": 3150, "thinks": 1}
+{"kind": "table_window", "seat": "You", "ms": 9012, "thinks": 6, "held": 3}
 {"kind": "snapshot", "seq": 735, "bytes": 4839120, "ms": 2140, "park_wait_ms": 12}
 {"kind": "snapshot", "seq": 741, "ms": 380, "park_wait_ms": 3, "aborted": true}
 {"kind": "snapshot", "seq": 802, "held": true, "bytes": 262144, "ms": 31, "park_wait_ms": 2}
-{"kind": "answer_blocked", "seat": "You-…", "ms": 1600, "by": "snapshot"}
-{"kind": "cpu_loop_break", "seat": "CPU2-…", "turn": 16, "step": "PRECOMBAT_MAIN", "action": "untap target creature.", "repeats": 3, "at": 1789942700200}
+{"kind": "answer_blocked", "seat": "You", "ms": 1600, "by": "snapshot"}
+{"kind": "cpu_loop_break", "seat": "AI-2", "turn": 16, "step": "PRECOMBAT_MAIN", "action": "untap target creature.", "repeats": 3, "at": 1789942700200}
 ```
 
 `timed_out` is a think that ran to its cap (the engine swallows its own
@@ -562,8 +562,7 @@ think. A `table_window` is all the CPUs' thinking between two answers a
 person gave, `held` how many held answers it ran through (absent when
 none). `answer_blocked` is an answer that waited over 100 ms for the game
 lock. A `snapshot` with `held` is a write an answer waited for rather
-than aborted (the staleness bound, `save-resume.md` "Snapshots"). `seat` is the engine username; the driver turns it into the
-seat id before the record reaches the stream (`engine.perf`, "The server
+than aborted (the staleness bound, `save-resume.md` "Snapshots"). `seat` is the seat's id (#24; it was the engine username before), which the driver passes to the stream as it is (`engine.perf`, "The server
 side" below).
 
 The seat JVM also logs now: `seat_engine.py` writes a log4j config next

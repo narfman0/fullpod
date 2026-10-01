@@ -56,7 +56,7 @@ async def test_loop_passes_empty_windows_emits_boards_and_ends(tmp_path):
     assert result["game_over"]
     assert [c for c, _ in client.calls] == ["next_decision", "choose_action", "next_decision"]
     # A window the driver skips is `held`: nobody was asked, the CPUs' window goes on.
-    assert client.calls[1][1] == {"game_id": tmp_path.name, "seat": "You-1", "choice": "no", "held": True}
+    assert client.calls[1][1] == {"game_id": tmp_path.name, "seat": "You", "choice": "no", "held": True}
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     boards = [e for e in events if e["type"] == "board.state"]
     assert len(boards) == 1 and boards[0]["data"]["game_seq"] == 3
@@ -93,7 +93,7 @@ async def test_rejected_answer_is_reported_and_the_question_asked_again(tmp_path
 
     result, _ = await asyncio.gather(human_loop(game, h), answer_when_asked())
     assert result["game_over"]
-    assert client.calls[1] == ("choose_action", {"game_id": tmp_path.name, "seat": "You-1", "choice": "yes"})
+    assert client.calls[1] == ("choose_action", {"game_id": tmp_path.name, "seat": "You", "choice": "yes"})
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     notes = [e for e in events if e["type"] == "engine.message" and "rejected" in e["data"]["text"]]
     assert notes and notes[0]["seat"] == "You"
@@ -260,7 +260,7 @@ async def test_concede_mid_question_drops_it_and_asks_the_engine_what_happened(t
     result, _ = await asyncio.gather(human_loop(game, h), concede_when_asked())
     assert result["game_over"]
     assert [c for c, _ in client.calls] == ["next_decision", "concede", "next_decision"]
-    assert client.calls[1][1] == {"game_id": tmp_path.name, "seat": "You-1"}
+    assert client.calls[1][1] == {"game_id": tmp_path.name, "seat": "You"}
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     taken = [e for e in events if e["type"] == "decision.taken"]
     assert taken and taken[0]["data"]["label"] == "Concede"

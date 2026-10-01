@@ -354,14 +354,18 @@ class XMageGame:
             ),
             *plan.guest_seats,
         ]
-        seats = [{"name": h.user, "kind": "seat", "deck": str(h.dck)} for h in self.human_seats]
+        # `id` is the stream's seat id: what every engine verb names the seat
+        # by (`seat`), and what a saved board records; `name` is the engine
+        # username, which XMage prints in its own log and nothing else (#24).
+        seats = [{"name": h.user, "id": h.seat, "kind": "seat", "deck": str(h.dck)} for h in self.human_seats]
         speed = cpu_speed_of(self.rules.get("cpu_speed"))
         # LLM pilots sit in seats too — answered by the model instead of a person.
         seats += [
-            {"name": a.user, "kind": "seat", "deck": str(a.dck)}
+            {"name": a.user, "id": a.seat, "kind": "seat", "deck": str(a.dck)}
             if not a.cpu
             else {
                 "name": a.user,
+                "id": a.seat,
                 "kind": "cpu",
                 "deck": str(a.dck),
                 "skill": CPU_SKILL,
@@ -421,7 +425,7 @@ class XMageGame:
                 await self._engine_full_control(h, True)
         for a in plan.llm_seats:
             # Pilots keep the auto-tapper: mana sources aren't offered at priority.
-            await self.client.call("set", {"game_id": self.game_dir.name, "seat": a.user, "offer_mana_sources": False})  # type: ignore[attr-defined]
+            await self.client.call("set", {"game_id": self.game_dir.name, "seat": a.seat, "offer_mana_sources": False})  # type: ignore[attr-defined]
             system_prompt = a.prompt_path.read_text() if a.prompt_path else PILOT_RULES
             pilot = LLMPilot(self, a, system_prompt, llm.require())
             self._pilots.append(asyncio.create_task(pilot.run(), name=f"pilot-{a.seat}"))
@@ -776,7 +780,7 @@ class XMageGame:
         h = next((s for s in self.human_seats if s.seat == seat), None)
         if h is None or not self.engine_game or self.client is None:
             return False
-        await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.user, "forget_answers": True})  # type: ignore[attr-defined]
+        await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.seat, "forget_answers": True})  # type: ignore[attr-defined]
         return True
 
     async def set_cpu_speed(self, speed: str) -> int:
@@ -800,11 +804,11 @@ class XMageGame:
         secs = cpu_think_secs(speed or self.rules.get("cpu_speed"))
         cpus = [a for a in self.ai_seats if a.cpu]
         for a in cpus:
-            await self.client.call("set", {"game_id": self.game_dir.name, "seat": a.user, "max_think_secs": secs})  # type: ignore[attr-defined]
+            await self.client.call("set", {"game_id": self.game_dir.name, "seat": a.seat, "max_think_secs": secs})  # type: ignore[attr-defined]
         return len(cpus)
 
     async def _engine_full_control(self, h: HumanSeat, on: bool) -> None:
-        await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.user, "full_control": on})  # type: ignore[attr-defined]
+        await self.client.call("set", {"game_id": self.game_dir.name, "seat": h.seat, "full_control": on})  # type: ignore[attr-defined]
 
     def prev_seat_user(self, seat: str, result: dict | None = None) -> str | None:
         """Engine username of the seat whose turn comes right before this
@@ -832,7 +836,7 @@ class XMageGame:
             "next_decision",
             {
                 "game_id": self.game_dir.name,
-                "seat": h.user,
+                "seat": h.seat,
                 "timeout_ms": DECISION_WAIT_MS,
                 "busy_ms": BUSY_MS,
                 "busy_known": self._busy_key or "",
@@ -853,14 +857,14 @@ class XMageGame:
         return result
 
     def _seat_of(self, user: str | None) -> str | None:
-        """The seat id (`AI-2`, `You`) of an engine username; the stream never
-        carries a username (the prettifier would turn it into a label)."""
-        for a in self.ai_seats:
-            if a.user == user:
-                return a.seat
-        for h in self.human_seats:
-            if h.user == user:
-                return h.seat
+        """The seat id (`AI-2`, `You`) a reply names: the engine addresses
+        seats by id since #24 (perf and busy records say `seat: "AI-2"`), and
+        an engine username — a game's content still names players by it —
+        maps to its seat. The stream never carries a username (the
+        prettifier would turn it into a label)."""
+        for s in (*self.ai_seats, *self.human_seats):
+            if user in (s.seat, s.user):
+                return s.seat
         return None
 
     async def note_perf(self, result: dict) -> None:
@@ -902,7 +906,7 @@ class XMageGame:
         # loop watch can learn that somebody else acted and the other seats'
         # runs are no longer "with nothing between" (bridge_protocol.LoopWatch).
         self.loop_watch.answered(h.seat)
-        return await self.client.call("choose_action", {"game_id": self.game_dir.name, "seat": h.user, **args})  # type: ignore[attr-defined]
+        return await self.client.call("choose_action", {"game_id": self.game_dir.name, "seat": h.seat, **args})  # type: ignore[attr-defined]
 
     async def saved_board(self) -> dict | None:
         """What the engine's last completed write of this game's board saved
@@ -941,7 +945,7 @@ class XMageGame:
         h = next((s for s in self.human_seats if s.seat == seat), None)
         if h is None or self.client is None:
             return False
-        r = await self.client.call("concede", {"game_id": self.game_dir.name, "seat": h.user})  # type: ignore[attr-defined]
+        r = await self.client.call("concede", {"game_id": self.game_dir.name, "seat": h.seat})  # type: ignore[attr-defined]
         return bool(r.get("ok", True))
 
     async def _cleanup(self) -> None:

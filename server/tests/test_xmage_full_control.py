@@ -40,7 +40,7 @@ async def test_full_control_reaches_the_engine_once_the_game_exists(tmp_path):
     game.set_full_control(False, HUMAN_SEAT)
     await asyncio.sleep(0)
     assert game.stops_for(HUMAN_SEAT) is False
-    assert game.client.calls == [("set", {"game_id": tmp_path.name, "seat": "You-1", "full_control": False})]
+    assert game.client.calls == [("set", {"game_id": tmp_path.name, "seat": "You", "full_control": False})]
 
 
 async def test_the_registry_prefers_the_drivers_method(tmp_path):
@@ -50,4 +50,4 @@ async def test_the_registry_prefers_the_drivers_method(tmp_path):
     assert g.set_full_control(True, seat=HUMAN_SEAT) is True
     await asyncio.sleep(0)
     assert game.stops_for(HUMAN_SEAT) is True
-    assert game.client.calls[-1] == ("set", {"game_id": tmp_path.name, "seat": "You-1", "full_control": True})
+    assert game.client.calls[-1] == ("set", {"game_id": tmp_path.name, "seat": "You", "full_control": True})
