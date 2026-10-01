@@ -33,6 +33,11 @@ export interface GameSetup {
   rules?: TableRules;
 }
 
+/** The brackets an opponent seat can be dealt from the registry. Bracket 1 is
+ *  what the precons are, so "Random precon" is that shelf; bracket 5 is out of
+ *  scope for a curated pool that Haiku pilots (#42). */
+export const OFFERED_BRACKETS = [2, 3, 4];
+
 export function setupToConfig(s: GameSetup): GameCreate {
   const seat =
     s.seat.kind === "deck"
@@ -88,8 +93,9 @@ function PreconPicker({ precons, onPick }: { precons: Precon[]; onPick: (p: Prec
 
 /**
  * New game wizard: mode → your deck → opponents → start.
- * Everything is a plain choice object; the server resolves decks and generates
- * a bracket deck when a bracket has none yet.
+ * Everything is a plain choice object; the server resolves decks. A bracket
+ * seat draws from the golden registry (docs/golden-decks.md); nothing is
+ * generated at request time, so a bracket with no deck is simply not offered.
  */
 export function NewGame({
   features = { llm: true },
@@ -147,16 +153,19 @@ export function NewGame({
   const setCpu = (i: number, cpu: boolean) => setOpponents((prev) => prev.map((x, j) => (j === i ? { ...x, cpu } : x)));
 
   // "Match my bracket": picking one of your decks defaults still-random
-  // opponent seats to your deck's estimated bracket, when generated decks
-  // exist at that bracket (otherwise starting would trigger a 2-minute draft).
+  // opponent seats to your deck's estimated bracket, when the registry has
+  // decks there. The wizard offers brackets 2-4 only, so a bracket-1 deck
+  // keeps random precons (the bracket-1 shelf) and a bracket-5 deck gets
+  // the strongest the registry has.
   const [matched, setMatched] = useState<string | null>(null);
   useEffect(() => {
     if (seat.kind !== "deck" || matched === seat.deck_id) return;
     const deckId = seat.deck_id;
     getDeck(deckId)
       .then((d) => {
-        const b = d.validation?.bracket?.bracket;
-        if (!b || !(byBracket.get(b)?.length)) return;
+        const est = d.validation?.bracket?.bracket;
+        const b = est ? Math.min(est, OFFERED_BRACKETS[OFFERED_BRACKETS.length - 1]) : 0;
+        if (!OFFERED_BRACKETS.includes(b) || !byBracket.get(b)?.length) return;
         setOpponents((prev) => prev.map((o) => (o.kind === "random" ? { kind: "bracket", bracket: b, cpu: o.cpu } : o)));
         setMatched(deckId);
       })
@@ -251,15 +260,15 @@ export function NewGame({
                   )}
                   <div className="opp-options">
                     <button className={o.kind === "random" ? "on" : ""} onClick={() => setOpp(i, { kind: "random" })}>Random precon</button>
-                    {[1, 2, 3, 4, 5].map((b) => (
+                    {OFFERED_BRACKETS.map((b) => (
                       <button
                         key={b}
                         className={o.kind === "bracket" && o.bracket === b ? "on" : ""}
-                        disabled={!llm && !byBracket.get(b)?.length}
-                        title={byBracket.get(b)?.length ? `${byBracket.get(b)!.length} generated deck(s) at this bracket` : llm ? "No deck at this bracket yet — one will be generated (Opus, ~2 min)" : "No generated deck at this bracket (generation is off on this server)"}
+                        disabled={!byBracket.get(b)?.length}
+                        title={byBracket.get(b)?.length ? `A random one of the ${byBracket.get(b)!.length} reviewed deck(s) at bracket ${b} · ${BRACKETS[b]}` : `No reviewed deck at bracket ${b} on this server yet`}
                         onClick={() => setOpp(i, { kind: "bracket", bracket: b })}
                       >
-                        B{b}{byBracket.get(b)?.length || !llm ? "" : " ✦"}
+                        B{b}
                       </button>
                     ))}
                     <button className={o.kind === "precon" ? "on" : ""} onClick={() => setPicking({ for: "opp", i, what: "precon" })}>Precon…</button>
@@ -287,7 +296,6 @@ export function NewGame({
                   </div>
                 </div>
               ))}
-              {llm && <div className="muted wizard-hint">✦ = no generated deck at that bracket yet; starting will generate one first.</div>}
             </div>
           )}
           {step === 3 && picking?.for === "opp" && picking.what === "precon" && (

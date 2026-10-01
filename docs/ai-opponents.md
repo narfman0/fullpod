@@ -250,9 +250,10 @@ because nothing should remove a deck everybody is served from a browse list.
 What is left is read-only, and `deck_gen` is the authoring CLI that writes a
 candidate into `server/data/golden` for review. An AI seat's `{bracket}`
 serves a golden deck first and then one of these, and an empty bracket is an
-error rather than a two-minute draft. The decks generated before the decision are still
-listed, still playable, and still the fallback until the golden registry
-fills.
+error rather than a two-minute draft. The registry holds nine reviewed decks
+at brackets 2–4 since 2026-09-30 (`golden-decks.md` "What is in it"); the
+decks generated before the decision are still listed, still playable, and
+the fallback only where a golden bracket is empty.
 
 Known limits: bracket 5 is "bracket 4 with more game changers" (real cEDH
 needs combo knowledge); bracket 3 drafts skew "stapley" (top-200 EDHREC

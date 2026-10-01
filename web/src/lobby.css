@@ -157,7 +157,6 @@
 .opp-options { display: flex; gap: 6px; flex-wrap: wrap; }
 .opp-pilot { align-items: center; margin-bottom: 6px; }
 .opp-options button { padding: 5px 10px; font-size: 0.85rem; }
-.wizard-hint { font-size: 0.78rem; }
 .wizard-foot { display: flex; gap: 10px; align-items: center; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 8px; flex-wrap: wrap; }
 .wizard-summary { flex: 1 1 200px; font-size: 0.85rem; }
 .picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; }

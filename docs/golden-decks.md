@@ -152,12 +152,61 @@ player-facing Moxfield sync was removed and nothing in the repo reaches their
 site (`docs/decks.md` "The Moxfield link"). What was true here first is now
 true everywhere.
 
+## What is in it (2026-09-30)
+
+Nine decks, three per bracket at 2, 3 and 4 — the smaller cut of #16's
+coverage matrix ([#42](https://github.com/narfman0/fullpod/issues/42)), each
+an Opus draft with a Sonnet plan, read and annotated by hand before it was
+committed. The wizard offers exactly these brackets (`OFFERED_BRACKETS` in
+`web/src/NewGame.tsx`): bracket 1 is what the precons are, so "Random
+precon" is that shelf, and bracket 5 is out of scope for a pool Haiku
+pilots. A bracket button is disabled when the box has no deck there — not
+"generate one", which stopped being a thing on 2026-09-16.
+
+| Bracket | Deck | Colours | What it does |
+|---|---|---|---|
+| 2 | Krenko, Mob Boss | R | goblins go wide |
+| 2 | Lathril, Blade of the Elves | BG | elf tribal, tokens, drain |
+| 2 | Trelasarra, Moon Dancer | GW | lifegain and +1/+1 counters |
+| 3 | Meren of Clan Nel Toth | BG | aristocrats, recursion |
+| 3 | Kykar, Wind's Fury | URW | spellslinger, spirit tokens |
+| 3 | Alela, Artful Provocateur | WUB | artifacts and enchantments, faerie flyers |
+| 4 | Yuriko, the Tiger's Shadow | UB | ninjas, top-deck damage |
+| 4 | Prosper, Tome-Bound | BR | exile value, treasure |
+| 4 | Edgar Markov | WBR | vampire aggro, eminence tokens |
+
+The review each got: the `notes` field (playstyle, speed, the line a Haiku
+pilot follows, and what was changed and why), a card-by-card read against
+the engine's known misbehaviours (`gh issue list --label engine`) and
+against what a pilot that answers one prompt at a time can actually do, and
+`deck_gen --check`. A card swapped at review keeps the plan when the plan
+never named it, or has the name replaced in the plan too; either way the
+hash is recomputed and the swap is written in the notes. Two drafts did not
+survive that read: an Urza list whose whole plan was an infinite Isochron
+Scepter loop (a pilot would run it one engine prompt per iteration, the
+shape of #41) was dropped for Edgar Markov, and Prosper's Gravecrawler — an
+accidental three-card loop with Phyrexian Altar and Gray Merchant — became
+Bloodghast. No two-card infinite is a bracket-3 rule; *no loop a pilot has
+to turn by hand* is this registry's rule at every bracket. What each deck has *not* had yet is #16's play test — a CPU game and
+a Haiku game — nor a recorded golden game; both are the open half of #42.
+
+**The drafting cap.** The frontier models think before they write, and the
+thinking is paid for out of `max_tokens`. The first drafts at a 6,000-token
+cap came back with *no text at all* two times in three — six thousand
+tokens of deliberation and a `max_tokens` stop before the first brace —
+which the CLI reported as "draft is not JSON: ''". `DRAFT_MAX_TOKENS` is
+16,000 now (a 100-card list is ~3k tokens; the rest is thinking room), the
+gameplan call went from 2,500 to 8,000 for the same reason, and an empty
+draft is its own assertion naming the cap, not a parse error.
+
 ## Known limits
 
-- The registry ships empty: the decks themselves are the owner's spend and
-  the owner's review ([#16](https://github.com/narfman0/fullpod/issues/16) is the coverage matrix).
-  Until it has entries, `{bracket}` opponents fall back to the decks
-  generated before the decision, and a bracket with neither is a 409.
+- Nine decks is a pool, not a table: with one deck per archetype, "Fill the
+  table at bracket N" with distinct archetypes (#16) still waits, and two
+  seats at the same bracket can be dealt the same deck.
+- `{bracket}` still falls back to the decks generated before the decision
+  when a golden bracket is empty — brackets 1 and 5 on a box with those
+  records — and a bracket with neither is a 409.
 - The card-by-card half of the check is not in CI, for the same reason the
   precon check isn't: it needs the Scryfall-derived data the CI job has no
   copy of. `make golden` on an engine pin bump is the compensating habit.
