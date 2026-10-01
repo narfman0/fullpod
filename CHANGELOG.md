@@ -2,6 +2,20 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-01 — ca7f5425
+
+Gameplay improvements across resuming, targeting, and the game-end flow. Your games are now saved continuously and survive engine updates, and we've streamlined several interactions to be faster and less fiddly.
+
+**Changes**
+- Every game is saved as you play, so a paused or interrupted game comes back in a second, exactly where it was
+- Games survive an engine update without ending — the server replays them to verify they still work
+- When a game ends, a popup offers Play again, View board, Replay, Review, and Lobby options
+- Play again keeps the precon you picked by name instead of dealing a new random one
+- A solo game you walk away from is parked after 10 minutes instead of an hour
+- A zone sheet stays open while you pick several cards from it, so multi-card effects like Delve stay streamlined
+- A target you picked while dividing damage can be taken back
+- Hovering over an opponent's name no longer swaps the table for their board — use arrow keys or press-and-hold to peek instead
+
 ## 2026-10-01 — bb4b5d9a
 
 Better multiplayer stability and smarter AI opponents. We've fixed several issues that could stall or crash games, and added more reviewed decks for you to play against.
