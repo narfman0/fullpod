@@ -49,6 +49,44 @@ log4j.appender.stderr.layout.ConversionPattern=%d{ISO8601} %-5p [%t] %c{1} %m%n
 """
 
 
+ENGINE_LOG = "seat-host.log"
+# What `GET /api/admin/engine-log` hands back at most: a tail, never the file
+# (it is appended to for the life of the volume).
+TAIL_MAX_LINES = 2000
+TAIL_MAX_BYTES = 512 * 1024
+
+
+def engine_log_path() -> Path:
+    """`$FULLPOD_HOME/engine/seat-host.log`, where the app's `SeatEngine` writes."""
+    return data_path("engine", ENGINE_LOG)
+
+
+def tail_log(path: Path, lines: int = 200) -> dict:
+    """The last `lines` lines of `path` (at most TAIL_MAX_LINES, and from at
+    most the last TAIL_MAX_BYTES), with its size and mtime. `cut` = there is
+    more above what came back. A missing file is `exists: False`, not an error."""
+    lines = max(1, min(int(lines), TAIL_MAX_LINES))
+    try:
+        st = path.stat()
+    except OSError:
+        return {"path": str(path), "exists": False, "size": 0, "mtime": None, "lines": [], "cut": False}
+    start = max(0, st.st_size - TAIL_MAX_BYTES)
+    with path.open("rb") as f:
+        f.seek(start)
+        text = f.read(st.st_size - start).decode("utf-8", errors="replace")
+    got = text.splitlines()
+    if start > 0 and got:
+        got = got[1:]  # the first line began before the window
+    return {
+        "path": str(path),
+        "exists": True,
+        "size": st.st_size,
+        "mtime": st.st_mtime,
+        "lines": got[-lines:],
+        "cut": start > 0 or len(got) > lines,
+    }
+
+
 def engine_version() -> str:
     """The XMage version the fork is based on (its root pom)."""
     pom = SEAT_ROOT / "pom.xml"
@@ -233,7 +271,7 @@ class SeatEngine:
             "--port",
             "0",
         ]
-        self._log = (self.data_dir / "seat-host.log").open("ab")
+        self._log = (self.data_dir / ENGINE_LOG).open("ab")
         logger.info("Starting the seat engine (%s)", engine_pin()[:12])
         self._proc = await asyncio.create_subprocess_exec(
             *cmd,

@@ -142,7 +142,12 @@ with its ledger) and `POST /api/admin/credits/{id} {usd, reason, note}`
 (grant, or take back with a negative amount; `credits.md`) — and the health family — `/api/admin/health`,
 `/api/admin/metrics?days=`, `/api/admin/alerts`, `/api/admin/reports`,
 `/api/admin/reports/{id}` (`app-health.md`; the two-segment
-`/{game_id}/{id}` form serves reports filed before 2026-09-16).
+`/{game_id}/{id}` form serves reports filed before 2026-09-16), and
+`GET /api/admin/engine-log?lines=` → `{path, exists, size, mtime, lines,
+cut}`: the last `lines` (default 200, at most 2000, from at most the
+last 512 KiB) of `$FULLPOD_HOME/engine/seat-host.log`; `cut` = there is
+more above; a box with no log yet answers `exists: false`, not 404
+(`client.py engine-log`, `app-health.md` "Reading the engine log").
 
 ## The game websocket: `WS /ws/games/{game_id}?since=<seq>`
 

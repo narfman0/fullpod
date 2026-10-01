@@ -209,6 +209,15 @@ async def admin_alerts(_: Owner, svc: Svc) -> S.Alerts:
     return {"alerts": alerts(h, usage)}
 
 
+@router.get("/engine-log")
+async def admin_engine_log(_: Owner, lines: int = 200) -> S.EngineLog:
+    """The tail of `$FULLPOD_HOME/engine/seat-host.log` (the JVM's stdout and
+    stderr), bounded: `client.py engine-log` reads it instead of `fly ssh`."""
+    from fullpod_server.seat_engine import engine_log_path, tail_log
+
+    return await asyncio.to_thread(tail_log, engine_log_path(), lines)
+
+
 @router.get("/reports")
 async def admin_reports(_: Owner, svc: Svc) -> S.ProblemReports:
     return {"reports": await asyncio.to_thread(rp.list_reports, svc.data_dir)}

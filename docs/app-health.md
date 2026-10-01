@@ -42,7 +42,8 @@ Events emitted (grep `"event":`):
 | `digest.sent` | ops loop | date, sender |
 
 The engine's own log is `$FULLPOD_HOME/engine/seat-host.log` (the JVM's
-stdout and stderr); each game's record is in its game dir.
+stdout and stderr); each game's record is in its game dir. A box's engine
+log is read with `client.py engine-log` ("Reading the engine log" below).
 
 **The pilot log** is the other file per game: every LLM seat appends
 `<game_dir>/<user>_llm.jsonl` as it plays (`pilot.PilotLog`) — a
@@ -350,6 +351,23 @@ list` on each box, and a report becomes an issue only when the owner
 picks it. One thing does run on its own — the daily triage below. Until
 2026-09-30 it only ever filed issues and wrote notes; now it also fixes
 what is in its lane ("Fixing it" below).
+
+### Reading the engine log (2026-10-01)
+
+`python -m fullpod_server.client --base <box> engine-log [--lines N]`
+(owner sign-in, as above) prints one header line — `# <host>: <path>,
+<size> bytes, modified <UTC time>; last <n> line(s)`, with ` (more
+above)` when the log goes on further back — then the log's last lines
+as they are. It reads `GET /api/admin/engine-log` (`api.md` "Owner
+admin"), which serves a bounded tail: at most 2000 lines, taken from at
+most the last 512 KiB of the file, because the log is appended to for
+the life of the volume. A box with no log yet (the engine never started
+there) prints `# <host>: no engine log at <path>` and exits 1. This is
+where an out-of-heap or a CPU "thinks too long" line is found
+(`engine.md` "What a think holds"), with no `fly ssh` session. A line
+older than the window is still only on the volume — the known limit; a
+tail is what an investigation has needed so far.
+Template and bounds are tested in `tests/test_client_engine_log.py`.
 
 ### Being told (2026-09-26)
 

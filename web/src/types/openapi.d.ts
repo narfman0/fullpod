@@ -104,6 +104,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/engine-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Engine Log
+         * @description The tail of `$FULLPOD_HOME/engine/seat-host.log` (the JVM's stdout and
+         *     stderr), bounded: `client.py engine-log` reads it instead of `fly ssh`.
+         */
+        get: operations["admin_engine_log_api_admin_engine_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/flags": {
         parameters: {
             query?: never;
@@ -2641,6 +2662,24 @@ export interface components {
             /** Uptime S */
             uptime_s?: number | null;
         };
+        /**
+         * EngineLog
+         * @description A tail of the engine's own log (`seat_engine.tail_log`).
+         */
+        EngineLog: {
+            /** Cut */
+            cut: boolean;
+            /** Exists */
+            exists: boolean;
+            /** Lines */
+            lines: string[];
+            /** Mtime */
+            mtime: number | null;
+            /** Path */
+            path: string;
+            /** Size */
+            size: number;
+        };
         /** FeatureFlag */
         FeatureFlag: {
             /** Caution */
@@ -4684,6 +4723,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreditAccountView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_engine_log_api_admin_engine_log_get: {
+        parameters: {
+            query?: {
+                lines?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineLog"];
                 };
             };
             /** @description Validation Error */

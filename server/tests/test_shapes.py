@@ -71,6 +71,7 @@ READ_ROUTES = [
     "/api/admin/metrics",
     "/api/admin/alerts",
     "/api/admin/reports",
+    "/api/admin/engine-log",
 ]
 
 

@@ -720,6 +720,17 @@ class LogRecord(TypedDict):
     exc: NotRequired[str]
 
 
+class EngineLog(TypedDict):
+    """A tail of the engine's own log (`seat_engine.tail_log`)."""
+
+    path: str
+    exists: bool
+    size: int
+    mtime: float | None
+    lines: list[str]
+    cut: bool
+
+
 class Notice(TypedDict):
     email: str
     subject: str

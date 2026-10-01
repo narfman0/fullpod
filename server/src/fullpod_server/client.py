@@ -269,6 +269,9 @@ class FullPod:
         return await self._json("POST", f"/api/reports/{report_id}/notes", json={"text": text})
 
     # notices (the owner's mail; docs/app-health.md "Being told")
+    async def engine_log(self, lines: int = 200) -> dict:
+        return await self._json("GET", "/api/admin/engine-log", params={"lines": lines})
+
     async def notice(self, subject: str, text: str) -> dict:
         return await self._json("POST", "/api/admin/notice", json={"subject": subject, "text": text})
 
@@ -680,6 +683,30 @@ async def notify_cmd(fp: FullPod, args: argparse.Namespace) -> int:
 # ---- status: what is live on a box (docs/deploy-fly.md §10) ----
 
 # Subcommands that read a public route and so never mint a sign-in.
+# ---- engine-log: the box's JVM log, without `fly ssh` (docs/app-health.md) ----
+
+ENGINE_LOG_HEAD = "# {host}: {path}, {size} bytes, modified {mtime}; last {n} line(s){cut}"
+ENGINE_LOG_NONE = "# {host}: no engine log at {path}"
+
+
+async def engine_log_cmd(fp: FullPod, args: argparse.Namespace) -> int:
+    """A header line, then the log's last lines as they are. Exit 1 when the
+    box has no log yet (the engine never started there)."""
+    out = await fp.engine_log(args.lines)
+    host = host_of(fp.base_url)
+    if not out["exists"]:
+        print(ENGINE_LOG_NONE.format(host=host, path=out["path"]))
+        return 1
+    mtime = time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime(out["mtime"] or 0))
+    cut = " (more above)" if out["cut"] else ""
+    print(
+        ENGINE_LOG_HEAD.format(host=host, path=out["path"], size=out["size"], mtime=mtime, n=len(out["lines"]), cut=cut)
+    )
+    for line in out["lines"]:
+        print(line)
+    return 0
+
+
 PUBLIC_CMDS = ("status",)
 STATUS_LINE = "{host}: engine {engine}, {games} game(s) running, build {sha}, engine pin {pin}, card data {cards}"
 QUIET_LINE = "{host}: quiet after {waited:.0f}s — no games running"
@@ -1026,6 +1053,8 @@ def main(argv: list[str] | None = None) -> int:
         metavar="SECONDS",
         help="poll until no game is running; exit 1 if any still is at the deadline",
     )
+    el = sub.add_parser("engine-log", help="the tail of the box's engine log (seat-host.log), owner-only")
+    el.add_argument("--lines", type=int, default=200, help="how many lines from the end (the box caps it at 2000)")
     dk = sub.add_parser("decks", help="the deck shelf on a box (docs/decks.md)")
     dks = dk.add_subparsers(dest="verb", required=True)
     dl = dks.add_parser("list", help="every deck: id  name  commander  cards  art  plan  moxfield link")
@@ -1128,6 +1157,8 @@ def main(argv: list[str] | None = None) -> int:
                 return await credits_cmd(fp, args)
             if args.cmd == "notify":
                 return await notify_cmd(fp, args)
+            if args.cmd == "engine-log":
+                return await engine_log_cmd(fp, args)
             if args.cmd == "events":
                 for e in await fp.events(args.game, args.since):
                     print(json.dumps(e, separators=(",", ":")))
