@@ -324,19 +324,38 @@ class SeatEngine:
             self._log.close()
 
 
+# A reply is one line: the whole board of a long game, its stack, and the
+# question's options. asyncio's default line limit is 64 KiB, and a 28-land
+# Aftermath Analyst return built a reply over it (report 11da84c086): the
+# reader raised, and the game was reported as "connection closed" with the
+# engine alive. The same board is megabytes as a snapshot; this is the bound
+# for a line, not a guess at a board.
+LINE_LIMIT = 16 * 1024 * 1024
+CLOSED = "seat host connection closed"
+# What may be asked again on a new socket after a reply the reader could not
+# take: a read of the seat's state. An answer is not — the host has already
+# taken it, and asking twice would answer the next question with it.
+RESEND = frozenset({"next_decision", "state", "ping"})
+
+
 class SeatClient:
     """One connection to the seat host: requests carry an id, responses are
     matched by it, so several seats' blocking next_decision calls share a socket.
 
-    There is nothing to reconnect: the seats are objects inside the one JVM, so
-    a lost connection is a lost engine, not a lost seat. What matters is that
-    every seat waiting on it finds out at once — the game driver turns that into
-    an `error` on the stream (`game._run_driver`) while the ops watchdog
-    restarts the JVM (docs/game-runtime.md "A stalled engine socket")."""
+    A connection the host closed is a lost engine: the seats are objects
+    inside the one JVM, so there is nothing to reconnect to. What matters is
+    that every seat waiting on it finds out at once — the game driver turns
+    that into an `error` on the stream (`game._run_driver`) while the ops
+    watchdog restarts the JVM (docs/game-runtime.md "A stalled engine
+    socket"). A reader that fails on a live socket — a reply over the line
+    limit — is the other case: the JVM and the seats live on, so the next
+    call opens a new socket, and a read that was waiting (`RESEND`) is asked
+    again on it instead of failing the game."""
 
-    def __init__(self, host: str, port: int):
+    def __init__(self, host: str, port: int, limit: int = LINE_LIMIT):
         self.host = host
         self.port = port
+        self.limit = limit
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._pending: dict[int, asyncio.Future] = {}
@@ -345,13 +364,23 @@ class SeatClient:
         # Set when the socket is gone, so a call made after it never waits out
         # its own timeout (a seat's next_decision would sit there 75 s).
         self._gone = False
+        # Why it is gone — what a call made after it is told.
+        self._why = CLOSED
+        # The reader failed on a live socket, so a new one can be opened.
+        self._reconnectable = False
+        self._reconnect_lock = asyncio.Lock()
+        self.reconnects = 0
 
     async def connect(self) -> None:
-        self._reader, self._writer = await asyncio.open_connection(self.host, self.port)
+        self._reader, self._writer = await asyncio.open_connection(self.host, self.port, limit=self.limit)
+        self._gone = False
+        self._reconnectable = False
         self._reader_task = asyncio.create_task(self._read_loop(), name="seat-client-reader")
 
     async def _read_loop(self) -> None:
         assert self._reader is not None
+        why = CLOSED
+        reconnectable = False
         try:
             while True:
                 line = await self._reader.readline()
@@ -365,18 +394,64 @@ class SeatClient:
                 fut = self._pending.pop(int(msg.get("id") or 0), None)
                 if fut is not None and not fut.done():
                     fut.set_result(msg)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # readline raises ValueError for a line over the limit and drops
+            # it; the socket is still the host's. Said as what it is, never
+            # as a closed connection.
+            why = f"seat host reply could not be read ({type(exc).__name__}: {exc})"
+            reconnectable = True
+            log_event(
+                logger, "engine.reader_failed", logging.ERROR, error=f"{type(exc).__name__}: {exc}", limit=self.limit
+            )
         finally:
             self._gone = True
+            self._why = why
+            self._reconnectable = reconnectable
             for fut in self._pending.values():
                 if not fut.done():
-                    fut.set_exception(ConnectionError("seat host connection closed"))
+                    fut.set_exception(ConnectionError(why))
             self._pending.clear()
+
+    async def _reconnect(self) -> bool:
+        """A new socket after the reader failed on a live one. False when the
+        connection is gone for good (closed by the host, or by `close`) or
+        the host does not take a new one; one caller reconnects for all."""
+        async with self._reconnect_lock:
+            if not self._gone:
+                return True
+            if not self._reconnectable:
+                return False
+            old = self._writer
+            try:
+                await self.connect()
+            except OSError as exc:
+                self._why = f"{self._why}; reconnect failed: {exc}"
+                self._reconnectable = False
+                return False
+            self.reconnects += 1
+            log_event(logger, "engine.reconnected", logging.WARNING, reconnects=self.reconnects)
+            if old is not None:
+                old.close()
+            return True
 
     async def call(self, cmd: str, args: dict | None = None, timeout: float = 120.0) -> dict:
         """Send one request; returns the host's response (`ok` false carries `error`)."""
         assert self._writer is not None, "not connected"
-        if self._gone:
-            raise ConnectionError("seat host connection closed")
+        if self._gone and not await self._reconnect():
+            raise ConnectionError(self._why)
+        try:
+            return await self._send(cmd, args, timeout)
+        except ConnectionError:
+            # The reader failed under this call. The host has answered, so a
+            # read is asked again on a new socket; an answer is not (RESEND).
+            if cmd not in RESEND or not await self._reconnect():
+                raise
+            return await self._send(cmd, args, timeout)
+
+    async def _send(self, cmd: str, args: dict | None, timeout: float) -> dict:
+        assert self._writer is not None
         self._next_id += 1
         rid = self._next_id
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
@@ -391,6 +466,7 @@ class SeatClient:
 
     async def close(self) -> None:
         self._gone = True
+        self._reconnectable = False
         if self._reader_task is not None:
             self._reader_task.cancel()
         if self._writer is not None:

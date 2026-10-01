@@ -472,6 +472,22 @@ another is live — cannot arise. What the seat engine can do instead:
   instead of sitting there. Pinned by `test_seat_game.py`
   "a_dead_engine_socket_fails_the_waiting_seat_and_the_next_call_at_once"
   and "…surfaces_on_the_stream_as_an_error".
+- **A reply the reader can't take** (2026-09-30, report `11da84c086`):
+  the socket is alive but its reader raised. The one way seen is the line
+  limit — a `next_decision` reply is one line carrying the whole board,
+  and a 28-land Aftermath Analyst return with two landfall triggers per
+  land built one over asyncio's default 64 KiB, so `readline` raised
+  `ValueError` and the game was abandoned as "seat host connection
+  closed" with the JVM running. The client's limit is now its own
+  (`SeatClient.LINE_LIMIT`, 16 MiB; a snapshot of the same board is
+  megabytes), a reader exception is logged (`engine.reader_failed`) and
+  surfaced as "seat host reply could not be read (…)", and since the
+  seats live on in the JVM the next call opens a new socket
+  (`engine.reconnected`): a read that was waiting — `next_decision`,
+  `state`, `ping` — is asked again on it, an answer is not (the host took
+  it; its error reaches the loop, which asks again). Pinned by
+  `test_seat_game.py` "a_reply_over_64_kib_is_read_whole" and
+  "a_reply_the_reader_cannot_take_is_asked_again_on_a_new_socket".
 
 - **The game thread dies** under a live game while the JVM and the
   socket live on, so none of the above fires. Report `fa5cec13dd` was an

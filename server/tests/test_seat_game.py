@@ -632,3 +632,68 @@ async def test_the_last_person_out_ends_the_session(tmp_path):
     result = await human_loop(game, h)
     assert result["player_dead"] and not result.get("game_over")
     assert [c for c, _ in client.calls] == ["next_decision"]
+
+
+async def test_a_reply_over_64_kib_is_read_whole():
+    """Report 11da84c086: a 28-land Aftermath Analyst return made the seat's
+    next_decision reply longer than asyncio's default 64 KiB line limit; the
+    reader raised, and the game was abandoned as "seat host connection
+    closed" with the engine alive. The client's limit is its own, far above
+    any board."""
+    big = "x" * 200_000
+
+    async def serve(reader, writer):
+        req = json.loads(await reader.readline())
+        writer.write((json.dumps({"id": req["id"], "ok": True, "board": big}) + "\n").encode())
+        await writer.drain()
+        await reader.readline()  # until the client closes
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    client = SeatClient("127.0.0.1", port)
+    await client.connect()
+    reply = await client.call("next_decision")
+    assert reply["board"] == big and client.reconnects == 0
+    await client.close()
+    server.close()
+    await server.wait_closed()
+
+
+async def test_a_reply_the_reader_cannot_take_is_asked_again_on_a_new_socket():
+    """With a limit the test can overrun: the first socket's reply is over
+    it, so the read is asked again over a fresh connection and the seat gets
+    its answer — the JVM and the seats are alive, only the socket's reader
+    failed. An answer is never resent (the host has taken it) and its error
+    says what happened, not that the connection closed; the call after it
+    reconnects again."""
+    connections = 0
+
+    async def serve(reader, writer):
+        nonlocal connections
+        connections += 1
+        mine = connections
+        while line := await reader.readline():
+            req = json.loads(line)
+            if mine == 1 or req["cmd"] == "choose_action":
+                reply = {"id": req["id"], "ok": True, "pad": "x" * 4096}
+            else:
+                reply = {"id": req["id"], "ok": True, "cmd": req["cmd"], "socket": mine}
+            writer.write((json.dumps(reply) + "\n").encode())
+            await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    client = SeatClient("127.0.0.1", port, limit=1024)
+    await client.connect()
+    reply = await client.call("next_decision", {"seat": "You-1"})
+    assert reply["cmd"] == "next_decision" and reply["socket"] == 2 and client.reconnects == 1
+    with pytest.raises(ConnectionError, match="could not be read") as err:
+        await client.call("choose_action", {"choice": "yes"})
+    assert "connection closed" not in str(err.value)
+    reply = await client.call("state")
+    assert reply["socket"] == 3 and client.reconnects == 2
+    await client.close()
+    server.close()
+    await server.wait_closed()

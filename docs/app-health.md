@@ -36,6 +36,7 @@ Events emitted (grep `"event":`):
 | `game.stuck` (ERROR) | ops loop | game_id, quiet_s |
 | `pilot.llm_error` / `pilot.invalid` / `pilot.rejected` (WARN) | `pilot.py` | game_id, seat, n, message / option |
 | `engine.ready` / `engine.exited` (ERROR) / `engine.restarted` / `engine.games_aborted` | engine + watchdog | pid, port, returncode, restarts |
+| `engine.reader_failed` (ERROR) / `engine.reconnected` (WARN) | `SeatClient` | error, limit / reconnects (`game-runtime.md` "A reply the reader can't take") |
 | `budget.refused` (WARN) | `_check_budget` | scope (global / credit / user_daily / user_monthly), user |
 | `report.filed` (WARN) | `POST /api/reports` | game_id, user, report_id, note |
 | `digest.sent` | ops loop | date, sender |
