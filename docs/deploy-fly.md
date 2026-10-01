@@ -173,7 +173,8 @@ mage-bench, Xvfb, a second Python venv — and is gone with it):
    `engine/mage.pin` (`--build-arg MAGE_PIN=` overrides), `mvn install -pl
    Mage.Player.Seat -am` with javac forked out of the Maven JVM (compiling
    `Mage.Sets` in-process ran the remote builder's heap out; ~6 min cold,
-   `~/.m2` as a cache mount), the runtime classpath into
+   `~/.m2` as a cache mount) and given an explicit heap,
+   `-Dmaven.compiler.maxmem=1536m` (below), the runtime classpath into
    `Mage.Player.Seat/target/classpath.txt`, only the jars it names copied
    to `/opt/m2` (reactor jars are swapped for `target/classes` at
    runtime, so the 62 MB `mage-sets.jar` stays out), and the card DB built
@@ -190,6 +191,35 @@ mage-bench, Xvfb, a second Python venv — and is gone with it):
    `FULLPOD_HOME=/data`, `FULLPOD_SEAT_M2=/opt/m2`, expose 8484.
 
 Image: **999 MB** (was 2.0 GB); `run` → engine ready in 5 s.
+
+**The forked javac's heap (2026-10-01).** Without `maxmem` the fork takes
+the JVM default, a quarter of whatever memory the builder presents, and
+that varies: the 2026-09-26 promotion (deploy-dev run 36242792943) ran it
+out of heap on `Mage.Sets` twice, and a plain re-run passed six minutes
+later. What `Mage.Sets` needs, measured on the dev box (JDK 25, the same
+major as the image's `temurin-25`; G1 log per run, the module recompiled
+from empty `target/classes`, 32,711 sources):
+
+| `maxmem` | result | full GCs | live after a full GC |
+|---|---|---|---|
+| 512m | `OutOfMemoryError: Java heap space` in ~9 s | 67 | 508 MB of 512 |
+| 768m | compiles, thrashing | 20 | ~580 MB |
+| 1024m | compiles | 3 | ~600 MB |
+| 1536m | compiles, no slower than unbounded | 4 | ~760–890 MB |
+| 2048m | compiles | 1 | ~570 MB |
+| unbounded (8 GB default on a 32 GB box) | compiles; heap grows to ~3.3 GB | 0 | — |
+
+So the floor is between 512 and 768 MB, and the image asks for **1536m**:
+twice the floor and ~1.7× the largest live set seen. The builder is Fly's
+Depot builder, 8 CPU / 8 GB by Fly's own account (its "Builders" page
+resizes it); 1536m for javac plus the Maven JVM's own default leaves room
+even if a run presents half that, so an over-ask can't turn a heap error
+into an OOM kill. What a given run presented is no longer a guess: the
+step prints `MemTotal`/`MemAvailable` and the cgroup's `memory.max` before
+Maven starts. `maxmem` is megabytes — `-Dmaven.compiler.maxmem=2g` is
+silently ignored (the fork's heap grew past 3 GB under "1g"), so the value
+keeps its `m`. Only a `--no-cache` build recompiles the card sets, so the
+proof on the builder itself is `cold-build.yml` run by hand.
 
 ## 5. 12-factor audit — concrete changes
 

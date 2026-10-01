@@ -41,9 +41,14 @@ WORKDIR /opt/fullpod/engine/mage
 # jars are swapped for target/classes at runtime, so mage-sets.jar stays out),
 # and build the card DB once so the first boot doesn't.
 # javac forked out of the Maven JVM (mage-bench's setting): compiling the 32k
-# card classes in-process ran the remote builder's Maven out of heap.
+# card classes in-process ran the remote builder's Maven out of heap. The fork
+# gets an explicit heap, not the JVM default of a quarter of whatever the
+# builder presents: Mage.Sets fails at 512m and compiles cleanly from 1536m
+# (docs/deploy-fly.md §4). maxmem is megabytes — a `g` suffix is silently
+# ignored. The first lines say what the builder presented, for the log.
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -q -B -DskipTests -Dmaven.build.cache.enabled=false -Dmaven.compiler.fork=true install -pl Mage.Player.Seat -am \
+    grep -E '^Mem(Total|Available):' /proc/meminfo; cat /sys/fs/cgroup/memory.max 2>/dev/null || true; \
+    mvn -q -B -DskipTests -Dmaven.build.cache.enabled=false -Dmaven.compiler.fork=true -Dmaven.compiler.maxmem=1536m install -pl Mage.Player.Seat -am \
  && (cd Mage.Player.Seat && mvn -q -B dependency:build-classpath -Dmdep.outputFile=target/classpath.txt) \
  && mkdir -p /opt/m2 \
  && tr ':' '\n' < Mage.Player.Seat/target/classpath.txt | grep '^/root/.m2/' | grep -v '/org/mage/' | sort -u \
