@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -8,5 +9,12 @@ export default defineConfig({
       "/api": "http://localhost:8484",
       "/ws": { target: "ws://localhost:8484", ws: true },
     },
+  },
+  // `npm run test` (docs/web-tests.md): the build's own config, so a test sees
+  // the module graph the build does. Tests sit next to what they test.
+  test: {
+    environment: "jsdom",
+    include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["src/test/setup.ts"],
   },
 });

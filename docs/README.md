@@ -55,6 +55,8 @@ is the artifact linked from `../AGENTS.md`.
 - `spectate.md` — the Spectate tab (public games live and recent), the
   one viewer that scrubs the past and plays live at the edge, the
   per-seat rule every read of a running game applies.
+- `web-tests.md` — the client's test runner (vitest + jsdom): where tests
+  live, mocking only `./api`, what belongs there versus the browser checks.
 - `server-layout.md` — how the server is put together: services, deps,
   routers, request models, the game driver's steps, the one AI-seat rule.
 - `engine.md` — the engine as built: one JVM, the seat host's socket

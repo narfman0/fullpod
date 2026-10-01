@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web types server dev test lint fmt check smoke goldens golden engine data precons image image-run deploy deploy-prod
+.PHONY: setup web types server dev test lint fmt web-check check smoke goldens golden engine data precons image image-run deploy deploy-prod
 
 engine:           ## clone our XMage fork @ engine/mage.pin and build the seat host
 	engine/setup-engine.sh
@@ -44,7 +44,13 @@ lint:             ## what CI runs: ruff lint + format check (see .github/workflo
 fmt:              ## apply the formatting
 	cd server && uv run ruff format . && uv run ruff check --fix .
 
-check: lint test  ## everything the server job in CI checks
+# The client's half of CI's web job (docs/web-tests.md): the build, which is
+# `tsc -b` over src/ and its tests, then the vitest run. A fresh worktree has
+# no node_modules, so the first run installs them from the lockfile.
+web-check:        ## build the client (type-check included) and run its tests
+	cd web && { [ -d node_modules ] || npm ci; } && npm run build && npm run test
+
+check: lint test web-check  ## everything CI checks: the server job and the web job
 
 # End to end against a live engine (docs/api.md): a CPU game reaches turn 3
 # with no error events. Spawns its own server on a free port (needs a built

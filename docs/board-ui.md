@@ -13,7 +13,7 @@ That is what makes undo, replay and the log the same data. Code:
 Tabs (URL hash `#play|#decks|#history|#people|#spectate` wins, then
 `localStorage` `fullpod.lobbyTab`; back button follows the hash. `#ai` —
 the AI opponents tab Decks absorbed — lands on `#decks`, and so does a
-saved `ai`):
+saved `ai`; `web/src/Lobby.test.tsx` holds the mapping):
 
 - **Play** — your name (sent as `player_name`), the usage/budget pill,
   ▶ New game / Quick game / Free practice, and **Recent games** from

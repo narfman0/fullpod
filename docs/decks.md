@@ -441,7 +441,9 @@ validation warnings, and nothing that changes the list: no search panel,
 no bulk edit, no −/+ or art controls, no Save. A precon is read with `GET
 /api/precons/{id}`, a generated deck with `GET /api/ai-decks/{id}` — whose
 commander is one of `cards` too, so the view lifts it out of the mainboard
-the way `deck_gen.entries_to_deck` does.
+the way `deck_gen.entries_to_deck` does. `web/src/Deckbuilder.test.tsx`
+holds the gate: a precon renders none of those controls and has Clone and
+Play, and one of your decks has them (`docs/web-tests.md`).
 
 The view carries the two things you can do with someone else's list:
 

@@ -108,12 +108,13 @@ make data     # derived data: engine card list, flavor-name aliases, card index
 make smoke    # a CPU game against a live engine, end to end (docs/api.md)
 make test     # server pytest; no engine checkout needed
 make lint     # ruff check + ruff format --check
-make check    # both — this is exactly what CI runs
+make web-check  # build the client (tsc -b) and run its tests (docs/web-tests.md)
+make check    # all three — this is exactly what CI runs
 make deploy   # the dev box on Fly (docs/deploy-fly.md); prod is deliberate
 ```
 
-CI (`.github/workflows/ci.yml`) runs the server checks and builds the client
-with `tsc -b`. It never builds the engine: the tests get their precons from
+CI (`.github/workflows/ci.yml`) runs the server checks, builds the client
+with `tsc -b` and runs its vitest suite. It never builds the engine: the tests get their precons from
 `server/tests/data/mage-root`, so the whole suite runs on a machine that has
 never cloned `engine/mage`. Pushing a vetted SHA to `deploy/dev` promotes it
 to the dev box; `main` never auto-deploys.

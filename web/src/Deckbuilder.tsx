@@ -38,7 +38,7 @@ const HITS = 8;
 
 /** A chosen printing carried over from a previous line of the same name (a bulk
  *  edit that didn't re-specify one, a legendary promoted to commander). */
-function withArtFrom(d: DeckCard, prev: DeckCard | undefined): DeckCard {
+export function withArtFrom(d: DeckCard, prev: DeckCard | undefined): DeckCard {
   if (d.set_code || !prev?.set_code) return d;
   return { ...d, set_code: prev.set_code, collector_number: prev.collector_number, image: prev.image, image_small: prev.image_small };
 }

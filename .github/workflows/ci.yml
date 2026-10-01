@@ -56,3 +56,7 @@ jobs:
       # `npm run build` is `tsc -b && vite build`: type errors fail here.
       - run: npm run build
         working-directory: web
+      # vitest + jsdom: what a component renders, with only ./api mocked
+      # (docs/web-tests.md). The browser checks are a separate workflow.
+      - run: npm run test
+        working-directory: web
