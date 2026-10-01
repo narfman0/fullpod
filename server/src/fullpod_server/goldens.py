@@ -101,12 +101,12 @@ DERIVED_TEXT = frozenset({"auto_answer_text"})
 # asking ability's — a fresh UUID every game (the key a remembered answer is
 # kept under for that game; docs/board-ui.md "Remembered answers").
 VOLATILE_KEYS = frozenset({"uid", "original_id"})
-# Lists the engine builds from hash sets, so their order (and a choice's
-# `index`) changes between runs of the same game; compared as sets by id.
-# A stack or a combat group keeps its order: there it means something.
-SORTED_LISTS = frozenset(
-    {"choices", "targets", "battlefield", "graveyard", "exile", "hand", "your_hand", "commanders", "incoming_attackers"}
-)
+# No list is compared as a set: every list a seat renders or the record
+# writes comes out in the same order every run of the same game — by name and
+# short id, two of one name with no short id yet by the game's own order, two
+# triggers by their source's short id (`pin/2026-10-01b`, issue #33) — so a
+# choice's `index`, a trigger's short id and `ability_index` are compared
+# like everything else, and an index answer replays.
 # A scripted game that asks this often is looping (a cast the engine keeps
 # offering and cancelling); stop recording rather than fill the disk.
 MAX_DECISIONS_PER_SEAT = 3000
@@ -224,26 +224,22 @@ def known_failure(golden_dir: Path, mode: str) -> str | None:
 
 def canon(value):
     """The comparable form of an event or decision: run-specific object refs
-    stripped from every string, volatile keys dropped, hash-ordered lists
-    sorted by id with their `index` dropped (SORTED_LISTS)."""
+    stripped from every string and the volatile keys dropped."""
 
-    def walk(v, key=None):
+    def walk(v):
         if isinstance(v, dict):
-            drop = set(VOLATILE_KEYS)
-            # A triggered ability's short id (and its index among the triggers
-            # offered) is handed out when it is first rendered, in the order the
-            # engine happened to list the triggers; it names nothing a card does.
-            # A mode's short id is handed out at response time and its UUID is
-            # new every game; the record carries its position and text instead.
-            if v.get("target_type") == "ability" or key == "stack" or "ability_index" in v or "mode_index" in v:
-                drop |= {"id", "ability_index"}
-            return {k: walk(x, k) for k, x in v.items() if k not in drop}
+            drop = VOLATILE_KEYS
+            # An ability or a mode is no game object: in a seat's game it is
+            # named when the question renders, but through the feeder nothing
+            # renders and the record names it when it writes the answer, so
+            # the record's response id differs between the two replays. Its
+            # position (`ability_index`, `mode_index`) and text are the answer,
+            # and are compared.
+            if "ability_index" in v or "mode_index" in v:
+                drop = VOLATILE_KEYS | {"id"}
+            return {k: walk(x) for k, x in v.items() if k not in drop}
         if isinstance(v, list):
-            items = [walk(x, key) for x in v]
-            if key in SORTED_LISTS and items and all(isinstance(x, dict) for x in items):
-                items = [{k: x for k, x in item.items() if k != "index"} for item in items]
-                items.sort(key=lambda item: (str(item.get("id", "")), json.dumps(item, sort_keys=True)))
-            return items
+            return [walk(x) for x in v]
         if isinstance(v, str):
             return LOG_REF.sub("", v)
         return v
@@ -593,13 +589,9 @@ async def record(
                 )
             if seen >= 2:
                 answer = {"choice": "no"}
-            # Answer by short id where there is one: a choice's index is its
-            # position in a hash-ordered list, different in another run. What
-            # rides beside the choice (a trigger run's `remember: "rest"`) rides on.
-            if "choice" in answer and answer["choice"] not in ("yes", "no"):
-                chosen = next((c for c in r.get("choices") or [] if str(c.get("index")) == answer["choice"]), {})
-                if chosen.get("id"):
-                    answer = {**answer, "choice": str(chosen["id"])}
+            # Answered by index, the way the board answers: a choice's index is
+            # the same every run of the same game (`pin/2026-10-01b`, issue #33),
+            # so the seat replay proves an index answer replays.
             a = await client.call("choose_action", {"game_id": game_id, "seat": seat, **answer})
             if not a.get("success") and answer != {"choice": "no"}:
                 answer = {"choice": "no"}
@@ -612,7 +604,7 @@ async def record(
             elif "blockers" in answer:
                 counts["blocks"] += 1
             elif answer.get("choice", "no") != "no" and r.get("response_type") == "select":
-                chosen = next((c for c in r.get("choices") or [] if str(c.get("id")) == answer["choice"]), {})
+                chosen = next((c for c in r.get("choices") or [] if str(c.get("index")) == answer["choice"]), {})
                 counts["casts"] += chosen.get("action") == "cast"
                 counts["activations"] += chosen.get("action") == "activate"
 

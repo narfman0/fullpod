@@ -5,14 +5,14 @@
 {"seq":4,"type":"game_action","message":"P2's library is shuffled"}
 {"seq":5,"type":"game_action","message":"P3's library is shuffled"}
 {"seq":6,"type":"game_action","message":"P4's library is shuffled"}
-{"seq":7,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p402","name":"Unknown"},{"id":"p404","name":"Unknown"},{"id":"p403","name":"Unknown"},{"id":"p401","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p401"}}
+{"seq":7,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p401","name":"Unknown"},{"id":"p402","name":"Unknown"},{"id":"p403","name":"Unknown"},{"id":"p404","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p401"}}
 {"seq":8,"type":"game_action","message":"P1 chooses that they take the first turn"}
 {"seq":9,"type":"decision","query_type":"ASK","player":"P1","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":10,"type":"decision","query_type":"ASK","player":"P4","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":11,"type":"decision","query_type":"ASK","player":"P3","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":12,"type":"decision","query_type":"ASK","player":"P2","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
 {"seq":13,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p7","name":"Forest"}}
-{"seq":14,"type":"game_action","message":"P1 puts Forest [ecd] from hand onto the Battlefield"}
+{"seq":14,"type":"game_action","message":"P1 puts Forest [119] from hand onto the Battlefield"}
 {"seq":15,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":16,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":17,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -37,15 +37,15 @@
 {"seq":36,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":37,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":38,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p391","name":"Simic Growth Chamber"}}
-{"seq":39,"type":"game_action","message":"P4 puts Simic Growth Chamber [731] from hand onto the Battlefield"}
+{"seq":39,"type":"game_action","message":"P4 puts Simic Growth Chamber [698] from hand onto the Battlefield"}
 {"seq":40,"type":"turn_change","turn":2,"active_player":"P4"}
 {"seq":41,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P4"}
-{"seq":42,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [731] - When Simic Growth Chamber [731] enters, return a land you control to its owner's hand."}
+{"seq":42,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [698] - When Simic Growth Chamber [698] enters, return a land you control to its owner's hand."}
 {"seq":43,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":44,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":45,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":46,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":47,"type":"game_action","message":"P4 puts Simic Growth Chamber [731] from battlefield into their hand"}
+{"seq":47,"type":"game_action","message":"P4 puts Simic Growth Chamber [698] from battlefield into their hand"}
 {"seq":48,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":49,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":50,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -70,10 +70,10 @@
 {"seq":69,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":70,"type":"game_action","message":"P4 discards down to 7 hand cards"}
 {"seq":71,"type":"phase_change","turn":2,"phase":"END","step":"CLEANUP","active_player":"P4"}
-{"seq":72,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p376","name":"Living Death"},{"id":"p303","name":"Slipstream Eel"},{"id":"p385","name":"Rise from the Grave"},{"id":"p340","name":"Brawn"},{"id":"p332","name":"Acidic Slime"},{"id":"p391","name":"Simic Growth Chamber"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p393","name":"Dimir Signet"}],"required":true},"response":{"type":"uuid","id":"p332","name":"Acidic Slime"}}
-{"seq":73,"type":"game_action","message":"P4 discards Acidic Slime [b04]"}
+{"seq":72,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p303","name":"Slipstream Eel"},{"id":"p332","name":"Acidic Slime"},{"id":"p340","name":"Brawn"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p376","name":"Living Death"},{"id":"p385","name":"Rise from the Grave"},{"id":"p391","name":"Simic Growth Chamber"},{"id":"p393","name":"Dimir Signet"}],"required":true},"response":{"type":"uuid","id":"p332","name":"Acidic Slime"}}
+{"seq":73,"type":"game_action","message":"P4 discards Acidic Slime [005]"}
 {"seq":74,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p246","name":"Plains"}}
-{"seq":75,"type":"game_action","message":"P3 puts Plains [638] from hand onto the Battlefield"}
+{"seq":75,"type":"game_action","message":"P3 puts Plains [4d0] from hand onto the Battlefield"}
 {"seq":76,"type":"turn_change","turn":3,"active_player":"P3"}
 {"seq":77,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P3"}
 {"seq":78,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -99,7 +99,7 @@
 {"seq":98,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":99,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":100,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p119","name":"Forest"}}
-{"seq":101,"type":"game_action","message":"P2 puts Forest [476] from hand onto the Battlefield"}
+{"seq":101,"type":"game_action","message":"P2 puts Forest [20c] from hand onto the Battlefield"}
 {"seq":102,"type":"turn_change","turn":4,"active_player":"P2"}
 {"seq":103,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":104,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -125,26 +125,26 @@
 {"seq":124,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":125,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":126,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p10","name":"Forest"}}
-{"seq":127,"type":"game_action","message":"P1 puts Forest [e19] from hand onto the Battlefield"}
+{"seq":127,"type":"game_action","message":"P1 puts Forest [83d] from hand onto the Battlefield"}
 {"seq":128,"type":"turn_change","turn":5,"active_player":"P1"}
 {"seq":129,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":130,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p55","name":"Selesnya Guildmage"}}
-{"seq":131,"type":"game_action","message":"P1 casts Selesnya Guildmage [b46] from hand"}
+{"seq":131,"type":"game_action","message":"P1 casts Selesnya Guildmage [708] from hand"}
 {"seq":132,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":133,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":134,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":135,"type":"game_action","message":"P1 puts Selesnya Guildmage [b46] from stack onto the Battlefield"}
+{"seq":135,"type":"game_action","message":"P1 puts Selesnya Guildmage [708] from stack onto the Battlefield"}
 {"seq":136,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":137,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":138,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p211","name":"Path to Exile"}}
 {"seq":139,"type":"decision","query_type":"PICK_TARGET","player":"P3","message":"Select a creature","choices":{"targets":[{"id":"p55","name":"Selesnya Guildmage"}],"required":false},"response":{"type":"uuid","id":"p55","name":"Selesnya Guildmage"}}
-{"seq":140,"type":"game_action","message":"P3 casts Path to Exile [89d] targeting Selesnya Guildmage [b46] from hand"}
+{"seq":140,"type":"game_action","message":"P3 casts Path to Exile [3d0] targeting Selesnya Guildmage [708] from hand"}
 {"seq":141,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":142,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":143,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":144,"type":"game_action","message":"P3 moves Selesnya Guildmage [b46] from battlefield to the exile zone (source: Path to Exile [89d])"}
+{"seq":144,"type":"game_action","message":"P3 moves Selesnya Guildmage [708] from battlefield to the exile zone (source: Path to Exile [3d0])"}
 {"seq":145,"type":"decision","query_type":"ASK","player":"P1","message":"Search your library for a basic land card?","choices":{"question":"Search your library for a basic land card?"},"response":{"type":"boolean","value":false}}
-{"seq":146,"type":"game_action","message":"P3 puts Path to Exile [89d] from stack into their graveyard"}
+{"seq":146,"type":"game_action","message":"P3 puts Path to Exile [3d0] from stack into their graveyard"}
 {"seq":147,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":148,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":149,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -168,15 +168,15 @@
 {"seq":167,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":168,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":169,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p391","name":"Simic Growth Chamber"}}
-{"seq":170,"type":"game_action","message":"P4 puts Simic Growth Chamber [731] from hand onto the Battlefield"}
+{"seq":170,"type":"game_action","message":"P4 puts Simic Growth Chamber [698] from hand onto the Battlefield"}
 {"seq":171,"type":"turn_change","turn":6,"active_player":"P4"}
 {"seq":172,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P4"}
-{"seq":173,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [731] - When Simic Growth Chamber [731] enters, return a land you control to its owner's hand."}
+{"seq":173,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [698] - When Simic Growth Chamber [698] enters, return a land you control to its owner's hand."}
 {"seq":174,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":175,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":176,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":177,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":178,"type":"game_action","message":"P4 puts Simic Growth Chamber [731] from battlefield into their hand"}
+{"seq":178,"type":"game_action","message":"P4 puts Simic Growth Chamber [698] from battlefield into their hand"}
 {"seq":179,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":180,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":181,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -201,18 +201,18 @@
 {"seq":200,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":201,"type":"game_action","message":"P4 discards down to 7 hand cards"}
 {"seq":202,"type":"phase_change","turn":6,"phase":"END","step":"CLEANUP","active_player":"P4"}
-{"seq":203,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p376","name":"Living Death"},{"id":"p303","name":"Slipstream Eel"},{"id":"p385","name":"Rise from the Grave"},{"id":"p340","name":"Brawn"},{"id":"p391","name":"Simic Growth Chamber"},{"id":"p308","name":"Vow of Flight"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p393","name":"Dimir Signet"}],"required":true},"response":{"type":"uuid","id":"p340","name":"Brawn"}}
-{"seq":204,"type":"game_action","message":"P4 discards Brawn [580]"}
+{"seq":203,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p303","name":"Slipstream Eel"},{"id":"p308","name":"Vow of Flight"},{"id":"p340","name":"Brawn"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p376","name":"Living Death"},{"id":"p385","name":"Rise from the Grave"},{"id":"p391","name":"Simic Growth Chamber"},{"id":"p393","name":"Dimir Signet"}],"required":true},"response":{"type":"uuid","id":"p340","name":"Brawn"}}
+{"seq":204,"type":"game_action","message":"P4 discards Brawn [d6f]"}
 {"seq":205,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p209","name":"Swamp"}}
-{"seq":206,"type":"game_action","message":"P3 puts Swamp [5e0] from hand onto the Battlefield"}
+{"seq":206,"type":"game_action","message":"P3 puts Swamp [9d6] from hand onto the Battlefield"}
 {"seq":207,"type":"turn_change","turn":7,"active_player":"P3"}
 {"seq":208,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P3"}
 {"seq":209,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p291","name":"Boros Signet"}}
-{"seq":210,"type":"game_action","message":"P3 casts Boros Signet [60b] from hand"}
+{"seq":210,"type":"game_action","message":"P3 casts Boros Signet [cec] from hand"}
 {"seq":211,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":212,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":213,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":214,"type":"game_action","message":"P3 puts Boros Signet [60b] from stack onto the Battlefield"}
+{"seq":214,"type":"game_action","message":"P3 puts Boros Signet [cec] from stack onto the Battlefield"}
 {"seq":215,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":216,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":217,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -236,7 +236,7 @@
 {"seq":235,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":236,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":237,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p165","name":"Opal Palace"}}
-{"seq":238,"type":"game_action","message":"P2 puts Opal Palace [501] from hand onto the Battlefield"}
+{"seq":238,"type":"game_action","message":"P2 puts Opal Palace [53e] from hand onto the Battlefield"}
 {"seq":239,"type":"turn_change","turn":8,"active_player":"P2"}
 {"seq":240,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":241,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -262,21 +262,21 @@
 {"seq":261,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":262,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":263,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p28","name":"Swamp"}}
-{"seq":264,"type":"game_action","message":"P1 puts Swamp [5d5] from hand onto the Battlefield"}
+{"seq":264,"type":"game_action","message":"P1 puts Swamp [db2] from hand onto the Battlefield"}
 {"seq":265,"type":"turn_change","turn":9,"active_player":"P1"}
 {"seq":266,"type":"phase_change","turn":9,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":267,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p90","name":"Selesnya Signet"}}
-{"seq":268,"type":"game_action","message":"P1 casts Selesnya Signet [2e6] from hand"}
+{"seq":268,"type":"game_action","message":"P1 casts Selesnya Signet [46c] from hand"}
 {"seq":269,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":270,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":271,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":272,"type":"game_action","message":"P1 puts Selesnya Signet [2e6] from stack onto the Battlefield"}
+{"seq":272,"type":"game_action","message":"P1 puts Selesnya Signet [46c] from stack onto the Battlefield"}
 {"seq":273,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p93","name":"Soul Snare"}}
-{"seq":274,"type":"game_action","message":"P1 casts Soul Snare [445] from hand"}
+{"seq":274,"type":"game_action","message":"P1 casts Soul Snare [05c] from hand"}
 {"seq":275,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":276,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":277,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":278,"type":"game_action","message":"P1 puts Soul Snare [445] from stack onto the Battlefield"}
+{"seq":278,"type":"game_action","message":"P1 puts Soul Snare [05c] from stack onto the Battlefield"}
 {"seq":279,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":280,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":281,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -300,15 +300,15 @@
 {"seq":299,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":300,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":301,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p391","name":"Simic Growth Chamber"}}
-{"seq":302,"type":"game_action","message":"P4 puts Simic Growth Chamber [731] from hand onto the Battlefield"}
+{"seq":302,"type":"game_action","message":"P4 puts Simic Growth Chamber [698] from hand onto the Battlefield"}
 {"seq":303,"type":"turn_change","turn":10,"active_player":"P4"}
 {"seq":304,"type":"phase_change","turn":10,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P4"}
-{"seq":305,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [731] - When Simic Growth Chamber [731] enters, return a land you control to its owner's hand."}
+{"seq":305,"type":"game_action","message":"P4 - Ability triggers: Simic Growth Chamber [698] - When Simic Growth Chamber [698] enters, return a land you control to its owner's hand."}
 {"seq":306,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":307,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":308,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":309,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":310,"type":"game_action","message":"P4 puts Simic Growth Chamber [731] from battlefield into their hand"}
+{"seq":310,"type":"game_action","message":"P4 puts Simic Growth Chamber [698] from battlefield into their hand"}
 {"seq":311,"type":"decision","query_type":"SELECT","player":"P4","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":312,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":313,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -333,18 +333,18 @@
 {"seq":332,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":333,"type":"game_action","message":"P4 discards down to 7 hand cards"}
 {"seq":334,"type":"phase_change","turn":10,"phase":"END","step":"CLEANUP","active_player":"P4"}
-{"seq":335,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p376","name":"Living Death"},{"id":"p303","name":"Slipstream Eel"},{"id":"p385","name":"Rise from the Grave"},{"id":"p391","name":"Simic Growth Chamber"},{"id":"p308","name":"Vow of Flight"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p393","name":"Dimir Signet"},{"id":"p344","name":"Syphon Mind"}],"required":true},"response":{"type":"uuid","id":"p347","name":"Butcher of Malakir"}}
-{"seq":336,"type":"game_action","message":"P4 discards Butcher of Malakir [7d9]"}
+{"seq":335,"type":"decision","query_type":"PICK_TARGET","player":"P4","message":"Select a card to discard","choices":{"targets":[{"id":"p303","name":"Slipstream Eel"},{"id":"p308","name":"Vow of Flight"},{"id":"p344","name":"Syphon Mind"},{"id":"p347","name":"Butcher of Malakir"},{"id":"p376","name":"Living Death"},{"id":"p385","name":"Rise from the Grave"},{"id":"p391","name":"Simic Growth Chamber"},{"id":"p393","name":"Dimir Signet"}],"required":true},"response":{"type":"uuid","id":"p347","name":"Butcher of Malakir"}}
+{"seq":336,"type":"game_action","message":"P4 discards Butcher of Malakir [41c]"}
 {"seq":337,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p223","name":"Swamp"}}
-{"seq":338,"type":"game_action","message":"P3 puts Swamp [5a5] from hand onto the Battlefield"}
+{"seq":338,"type":"game_action","message":"P3 puts Swamp [959] from hand onto the Battlefield"}
 {"seq":339,"type":"turn_change","turn":11,"active_player":"P3"}
 {"seq":340,"type":"phase_change","turn":11,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P3"}
 {"seq":341,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p300","name":"Kaalia of the Vast"}}
-{"seq":342,"type":"game_action","message":"P3 casts Kaalia of the Vast [1a2] from command"}
+{"seq":342,"type":"game_action","message":"P3 casts Kaalia of the Vast [c7c] from command"}
 {"seq":343,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":344,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":345,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":346,"type":"game_action","message":"P3 puts Kaalia of the Vast [1a2] from stack onto the Battlefield"}
+{"seq":346,"type":"game_action","message":"P3 puts Kaalia of the Vast [c7c] from stack onto the Battlefield"}
 {"seq":347,"type":"decision","query_type":"SELECT","player":"P3","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":348,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":349,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -368,21 +368,21 @@
 {"seq":367,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":368,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":369,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p146","name":"Plains"}}
-{"seq":370,"type":"game_action","message":"P2 puts Plains [fb9] from hand onto the Battlefield"}
+{"seq":370,"type":"game_action","message":"P2 puts Plains [09a] from hand onto the Battlefield"}
 {"seq":371,"type":"turn_change","turn":12,"active_player":"P2"}
 {"seq":372,"type":"phase_change","turn":12,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
 {"seq":373,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p103","name":"Pilgrim's Eye"}}
-{"seq":374,"type":"game_action","message":"P2 casts Pilgrim's Eye [bfc] from hand"}
+{"seq":374,"type":"game_action","message":"P2 casts Pilgrim's Eye [99b] from hand"}
 {"seq":375,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":376,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":377,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":378,"type":"game_action","message":"P2 puts Pilgrim's Eye [bfc] from stack onto the Battlefield"}
-{"seq":379,"type":"game_action","message":"P2 - Ability triggers: Pilgrim's Eye [bfc] - When Pilgrim's Eye [bfc] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle."}
+{"seq":378,"type":"game_action","message":"P2 puts Pilgrim's Eye [99b] from stack onto the Battlefield"}
+{"seq":379,"type":"game_action","message":"P2 - Ability triggers: Pilgrim's Eye [99b] - When Pilgrim's Eye [99b] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle."}
 {"seq":380,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":381,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":382,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":383,"type":"decision","query_type":"SELECT","player":"P3","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":384,"type":"decision","query_type":"ASK","player":"P2","message":"When Pilgrim's Eye [bfc] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle.","choices":{"question":"When Pilgrim's Eye [bfc] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle."},"response":{"type":"boolean","value":false}}
+{"seq":384,"type":"decision","query_type":"ASK","player":"P2","message":"When Pilgrim's Eye [99b] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle.","choices":{"question":"When Pilgrim's Eye [99b] enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle."},"response":{"type":"boolean","value":false}}
 {"seq":385,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":386,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":387,"type":"decision","query_type":"SELECT","player":"P4","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}

@@ -632,8 +632,18 @@ runs `make engine`, then the Skip browser check and `make smoke` against a
 server it spawns, on every change under `engine/` and nightly
 (`deploy-fly.md` §12). `ci.yml` still builds no engine.
 
-Known gaps, in issue [#23](https://github.com/narfman0/fullpod/issues/23): harness coverage for
-piles, amounts, modes and X costs.
+The questions a scripted game never asks have a targeted game each
+(`QuestionKindsTest`, `pin/2026-10-01b`,
+[#23](https://github.com/narfman0/fullpod/issues/23)): a seat with the
+card in hand and the lands for it, against a CPU with nothing to do,
+answers with something other than the default and the effect is
+checked — piles (Fact or Fiction: the CPU separates, the seat takes pile
+2 and draws exactly it), an amount (Harnessed Lightning: 2 of 3 energy
+paid, the Bear dies), modes (Boros Charm: three modes and Cancel, the
+second taken, the Bear indestructible) and an X cost (Blaze: X announced
+with its mana bound, 3 dealt). `TriggerOrderTest` plays one trigger-order
+question twice and asserts the two games list it the same way ("Golden
+games" below).
 
 ## Golden games (2026-09-17)
 
@@ -659,9 +669,25 @@ elsewhere), from a SeatHost JVM of its own:
 
 The compare ignores what differs between two runs of the same game by
 design: the `[abc]` object refs in log lines and a permanent's `uid` (both
-UUID-derived), the order of lists the engine builds from hash sets
-(targets, playables, zones — compared as sets by id, a choice's index
-aside) and card rules text. Ending a game writes who "lost" depending on
+UUID-derived), the short id in the record's answer to an ability or mode
+question (named when the question renders in a seat's game, when the
+answer is written through the feeder; its `ability_index` or
+`mode_index` and text are compared) and card rules text. Every list is
+compared in order, every choice with its `index`, every trigger with its
+short id: two runs of the same game list them the same way
+(`pin/2026-10-01b`, [#33](https://github.com/narfman0/fullpod/issues/33)).
+The engine hands targets, playables and a trigger run over as hash sets
+of random UUIDs; the seat sorts them by name and short id, and two of
+one name with no short id yet — two tokens, two Soul Warden triggers,
+which used to swap ids between re-records — by the offered list's order,
+then the game's own (`Views.gameOrder`: turn order, the battlefield in
+entering order, the stack, hands, graveyards, libraries, exile, the
+command zone); triggers by their source's short id, then the order they
+triggered. The record writes a target question's targets in short-id
+order. Recorded twice on `pin/2026-10-01b`, every golden's decisions and
+record came out the same; until then the compare took choices, targets
+and zones as sets with the index dropped, and ignored ability ids and
+indexes. Ending a game writes who "lost" depending on
 which seat was waiting, so a golden stopped at a turn is trimmed of its
 ending and must be a prefix of the replay's record.
 
@@ -672,7 +698,9 @@ the land drop, a preferred card, whatever casts, attack with everything,
 block with the first pairing, first target, X for the lands it has, one
 card of a pick-several, decline the rest; a question that comes round a
 third time in eight is declined) and writes the golden, answering by
-short id so the record does not depend on list order; `--prefer` names
+index the way the board does (by short id before `pin/2026-10-01b`, when
+an index was a position in a hash-ordered list), so the seat replay
+proves an index answer replays; `--prefer` names
 cards (or an opponent, by seat name) to play or target first whenever
 they are offered, which is how a golden is steered into a scenario;
 `--offer-mana-sources` records the person's view, lands offered as taps
@@ -719,10 +747,10 @@ spell did not resume (the mode's id is new each run, and the record held
 only that id) and an empty Fact or Fiction pile diverged a resume on a
 double space — both fixed the same day in `pin/2026-09-17h`, the mode's
 answer now recorded by position and text and replayed by content like an
-ability's, which `charms-duel` proves on every run. Still open in
-[#13](https://github.com/narfman0/fullpod/issues/13): X is announced unbounded, and triggered
-abilities get their ids in the order of the moment (the compare ignores
-ability ids and indexes for that reason). Without a built engine the engine tests skip (CI never builds one);
+ability's, which `charms-duel` proves on every run. It also found X
+announced unbounded (the seat bounds it by the mana it could make) and
+triggered abilities named in the order of the moment (stable since
+`pin/2026-10-01b`, above). Without a built engine the engine tests skip (CI never builds one);
 `make goldens` requires it — run it on every pin bump, next to `make
 smoke`. What the first run found is in [#13](https://github.com/narfman0/fullpod/issues/13). A golden deck records its own golden game
 the same way — `--deck` takes a golden deck slug as well as a precon one

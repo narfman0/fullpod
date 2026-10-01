@@ -115,7 +115,7 @@ def test_compare_records_reports_the_first_differing_event():
     assert '-    "name": "Bear"' in why and '+    "name": "Unknown"' in why
     short = goldens.compare_records(golden, golden[:2])
     assert short and short.startswith("the replay stopped short: 2 events, the golden has 3")
-    # A mode's short id is handed out at response time; its position and text are the answer.
+    # A mode is named only when the record writes the answer (the feeder renders nothing): position and text are the answer.
     mode = {
         "seq": 9,
         "type": "decision",
@@ -129,10 +129,10 @@ def test_compare_records_reports_the_first_differing_event():
         "response": {**mode["response"], "mode_index": 1, "name": "2. Permanents gain indestructible"},
     }
     assert goldens.compare_records([mode], [other_mode]) is not None
-    # Targets come from a hash set: their order is not a difference.
+    # Targets are written in short-id order (issue #33): their order is a difference.
     two = {**golden[1], "choices": {"targets": [{"id": "p2", "name": "Bear"}, {"id": "p3", "name": "Elf"}]}}
     swapped = {**golden[1], "choices": {"targets": [{"id": "p3", "name": "Elf"}, {"id": "p2", "name": "Bear"}]}}
-    assert goldens.compare_records([two], [swapped]) is None
+    assert goldens.compare_records([two], [swapped]) is not None
 
 
 def test_answered_leaves_out_the_question_the_game_ended_on():
@@ -179,18 +179,19 @@ def test_compare_decision_ignores_request_noise_and_card_text():
         "board": [{"name": "P1", "hand": [{"name": "Bear", "rules": ["new wording"]}]}],
     }
     assert goldens.compare_decision(stored, live) is None
-    # Permanents carry a per-run `uid`; choices are compared as a set by id, index aside.
-    reordered = {
-        **stored,
-        "choices": [{"name": "Bear", "index": 0, "action": "cast", "id": "p9"}, {**stored["choices"][0], "index": 1}],
-        "board": [{"name": "P1", "hand": [{"name": "Bear", "uid": "e3d"}]}],
-    }
+    # Permanents carry a per-run `uid`; the choices' order and indexes are compared (issue #33).
     two = {**stored, "choices": [*stored["choices"], {"name": "Bear", "index": 1, "action": "cast", "id": "p9"}]}
-    assert goldens.compare_decision(two, reordered) is None
+    uid = {**two, "board": [{"name": "P1", "hand": [{"name": "Bear", "uid": "e3d"}]}]}
+    assert goldens.compare_decision(two, uid) is None
+    reordered = {
+        **two,
+        "choices": [{"name": "Bear", "index": 0, "action": "cast", "id": "p9"}, {**stored["choices"][0], "index": 1}],
+    }
+    assert goldens.compare_decision(two, reordered) is not None
     missing = {**stored, "choices": []}
     diff = goldens.compare_decision(stored, missing)
     assert diff and '-   "name": "Forest"' in diff
-    # Triggered abilities get their ids when rendered, in the engine's order of the moment.
+    # Triggered abilities get their ids in a stable order (by source, then the engine's): an id is compared.
     triggers = {
         "action_type": "GAME_TARGET",
         "choices": [{"name": "Soul Warden", "target_type": "ability", "index": 0, "id": "p71", "text": "gain 1 life"}],
@@ -201,7 +202,7 @@ def test_compare_decision_ignores_request_noise_and_card_text():
         "choices": [{**triggers["choices"][0], "id": "p64"}],
         "stack": [{"id": "p78", "name": "Soul's Attendant"}, {"id": "p77", "name": "Soul Warden"}],
     }
-    assert goldens.compare_decision(triggers, renumbered) is None
+    assert goldens.compare_decision(triggers, renumbered) is not None
     reordered_stack = {**triggers, "stack": list(reversed(triggers["stack"]))}
     assert goldens.compare_decision(triggers, reordered_stack) is not None  # the stack's order means something
 
