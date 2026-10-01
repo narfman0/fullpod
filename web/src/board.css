@@ -358,7 +358,9 @@
 .focus-cmd .cmd-slot .cmd-label { font-size: 0.6rem; }
 
 .zone-sheet-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 6px; }
-.zone-sheet-body { overflow-y: auto; min-height: 0; padding: 2px; }
+.zone-sheet-ask { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 8px; padding: 6px 8px; border: 1px solid var(--accent); border-radius: 8px; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.zone-sheet-ask button { flex: none; }
+.zone-sheet-body { overflow-y: auto; min-height: 0; padding: 10px 4px 4px; }
 
 .card-row-mini { gap: 3px; }
 .bcard-mini .card-small { border-radius: 3px; }

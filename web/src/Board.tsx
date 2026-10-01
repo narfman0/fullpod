@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { type CSSProperties, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CardImage } from "./CardImage";
 import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
@@ -61,6 +61,69 @@ export interface Handlers {
   onHold: (card: BoardCard) => void;
   /** Desktop hover reader (`usePeek().bind`); absent where nothing peeks. */
   peek?: (card: BoardCard) => PeekProps;
+  /** Whether a tap on this card opens its menu rather than answering
+   *  (docs/board-ui.md "Several activations on one card"): the zone sheet
+   *  stays open under the menu, which hangs off the card in it. */
+  opensMenu?: (card: BoardCard) => boolean;
+}
+
+/** A several-targets prompt picking from one seat's graveyard, exile or hand
+ *  (Delve, an escape's exile cost): the engine asks one pick per round, so
+ *  the zone sheet stays open across the rounds and carries the count and the
+ *  button that ends the question (docs/board-ui.md "Several targets"). */
+export interface Continuing {
+  /** whose zone, by seat id (`seatKey`) */
+  seat: string;
+  zone: ZoneKey;
+  /** picks so far (the engine's `chosen`) */
+  chosen: number;
+  /** the engine's "Done" once anything is chosen, "Cancel" before; absent
+   *  when the prompt can't be declined */
+  finish?: { label: string; onClick: () => void };
+}
+
+/** How long a sheet that is answering a several-targets prompt waits, with
+ *  no question pending, for the next round before it takes the question as
+ *  over: a round trip to the engine, with room to spare. */
+const NEXT_ROUND_MS = 1500;
+
+/** Keeps a zone sheet open while the question it answers goes on, and
+ *  closes it once that question moves on, so it never hangs over the next
+ *  prompt. `opened` is the sheet's identity (null = closed); `ask` is the
+ *  several-targets prompt asking from it, if any. Returns what the sheet
+ *  calls when a tap answered (or opened a card's menu) and it stayed open. */
+function useSheetHold(opened: unknown, close: () => void, ask: Continuing | undefined, requestId: string | undefined): (rounds: boolean) => void {
+  // The question the open sheet is attached to — it answered from it, or a
+  // several-targets prompt asked from it while open — and whether that is a
+  // run of rounds.
+  const heldFor = useRef<{ id?: string; rounds: boolean } | null>(null);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    heldFor.current = null;
+  }, [opened]);
+  useEffect(() => {
+    if (!opened) return;
+    if (ask) {
+      heldFor.current = { id: requestId, rounds: true };
+      return;
+    }
+    const held = heldFor.current;
+    if (!held || (requestId && requestId === held.id)) return;
+    // Between a pick and the next round nothing is pending: give the engine
+    // its round trip before reading that as the end of the question.
+    if (held.rounds && !requestId) {
+      const t = window.setTimeout(() => closeRef.current(), NEXT_ROUND_MS);
+      return () => window.clearTimeout(t);
+    }
+    closeRef.current();
+  }, [opened, ask, requestId]);
+  return useCallback(
+    (rounds: boolean) => {
+      heldFor.current = { id: requestId, rounds };
+    },
+    [requestId],
+  );
 }
 
 /** How a momentary focus ("peek") was opened, which decides what closes it:
@@ -586,6 +649,8 @@ function ZoneViewer({
   marks,
   handlers,
   lookups,
+  continuing,
+  onAnswered,
   onClose,
 }: {
   p: BoardPlayer;
@@ -594,6 +659,11 @@ function ZoneViewer({
   marks: CardMarks;
   handlers: Handlers;
   lookups?: CardLookups;
+  /** The several-targets prompt this sheet is answering, when it is. */
+  continuing?: Continuing;
+  /** A tap answered (or opened a menu) and the sheet stayed open: the owner
+   *  closes it once the question moves on (`useSheetHold`). */
+  onAnswered: (rounds: boolean) => void;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -602,12 +672,17 @@ function ZoneViewer({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   const cards = (zone === "graveyard" ? p.graveyard : zone === "exile" ? p.exile : p.hand) ?? [];
-  // Answering a decision from in here closes the viewer; holding to read a
-  // card does not (the sheet stacks on top and you come back to the list).
+  // Answering a decision from in here closes the viewer — unless the
+  // question goes on from the same zone (a several-targets round: the next
+  // pick is asked at once), or the tap opened the card's menu, which hangs
+  // off the card in here. Holding to read a card never closes it (the sheet
+  // stacks on top and you come back to the list).
   const zoneHandlers: Handlers = {
     onTap: (c) => {
+      const menu = handlers.opensMenu?.(c) ?? false;
       handlers.onTap(c);
-      onClose();
+      if (continuing || menu) onAnswered(!!continuing);
+      else onClose();
     },
     onHold: handlers.onHold,
     peek: handlers.peek,
@@ -622,6 +697,22 @@ function ZoneViewer({
           </span>
           <span className="sheet-cost">{cards.length} cards{zone === "hand" ? "" : " · sorted by name"}</span>
         </div>
+        {continuing && (
+          <div className="zone-sheet-ask">
+            <span>{continuing.chosen ? `${continuing.chosen} chosen` : "Tap cards to choose them"}</span>
+            {continuing.finish && (
+              <button
+                className={continuing.chosen ? "primary" : undefined}
+                onClick={() => {
+                  continuing.finish!.onClick();
+                  onClose();
+                }}
+              >
+                {continuing.finish.label}
+              </button>
+            )}
+          </div>
+        )}
         <div className="zone-sheet-body">
           <CardRow cards={cards} owner={p.name} images={images} size="small" marks={marks} handlers={zoneHandlers} lookups={lookups} />
         </div>
@@ -1166,6 +1257,8 @@ export function Table({
   setFocus,
   matFor,
   seatOfUser,
+  continuing,
+  requestId,
 }: {
   board: BoardPlayer[] | null;
   images: ImageLookup;
@@ -1183,6 +1276,10 @@ export function Table({
   matFor?: (p: BoardPlayer) => MatChoice | undefined;
   /** Engine username -> seat id (`SeatIds.ofUser`), for commander damage. */
   seatOfUser?: Record<string, string>;
+  /** The pending several-targets prompt in a closed zone, if one is asking. */
+  continuing?: Continuing | null;
+  /** The pending decision's id; absent between a tap and the next question. */
+  requestId?: string;
 }) {
   const you = useMemo(() => board?.find((p) => p.is_you) ?? null, [board]);
   // A board's mat as CSS: the felt's tokens, plus the commander's art crop
@@ -1202,6 +1299,9 @@ export function Table({
   // every update, so hold the id and re-look-up rather than the player).
   const [zone, setZone] = useState<{ player: string; zone: ZoneKey } | null>(null);
   const zoneSeat = zone ? board?.find((p) => seatKey(p) === zone.player) : undefined;
+  // The prompt the open sheet is answering, when it asks from this sheet.
+  const sheetAsk = zone && continuing && continuing.seat === zone.player && continuing.zone === zone.zone ? continuing : undefined;
+  const onAnswered = useSheetHold(zone, () => setZone(null), sheetAsk, requestId);
   // What ends a peek (a key's is the keyup, in shortcuts.tsx): a hold's is
   // the pointer coming up, anywhere — the tile it started on is gone by then.
   useEffect(() => {
@@ -1226,6 +1326,8 @@ export function Table({
       marks={marks}
       handlers={handlers}
       lookups={lookups}
+      continuing={sheetAsk}
+      onAnswered={onAnswered}
       onClose={() => setZone(null)}
     />
   );
@@ -1331,12 +1433,17 @@ export function HandDock({
   marks,
   handlers,
   lookups,
+  continuing,
+  requestId,
 }: {
   you: BoardPlayer | null;
   images: ImageLookup;
   marks: CardMarks;
   handlers: Handlers;
   lookups?: CardLookups;
+  /** As `Table`'s: a several-cards discard keeps the whole-hand sheet open. */
+  continuing?: Continuing | null;
+  requestId?: string;
 }) {
   const hand = you?.hand ?? [];
   const row = useRef<HTMLDivElement>(null);
@@ -1382,6 +1489,8 @@ export function HandDock({
     setLifted(i);
   };
   const [open, setOpen] = useState(false);
+  const handAsk = open && you && continuing?.zone === "hand" && continuing.seat === seatKey(you) ? continuing : undefined;
+  const onAnswered = useSheetHold(open || null, () => setOpen(false), handAsk, requestId);
   const slotKey = slots.map((s) => s.key).join(",");
   useEffect(() => lift(null), [slotKey]);
 
@@ -1550,7 +1659,9 @@ export function HandDock({
       ) : (
         <div className="zone-empty">—</div>
       )}
-      {open && you && <ZoneViewer p={you} zone="hand" images={images} marks={marks} handlers={handlers} lookups={lookups} onClose={() => setOpen(false)} />}
+      {open && you && (
+        <ZoneViewer p={you} zone="hand" images={images} marks={marks} handlers={handlers} lookups={lookups} continuing={handAsk} onAnswered={onAnswered} onClose={() => setOpen(false)} />
+      )}
     </div>
   );
 }

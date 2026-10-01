@@ -1917,6 +1917,37 @@ engine's rule (`HumanPlayer.choose`: picking a chosen target removes it).
 Ids are unchanged: the pilots see "(already chosen: p122; no = Done)" in
 the prompt and answer `no` as before.
 
+**The zone sheet stays open across the rounds** (2026-10-01, report
+`b93415d5ba`: "When paying for a spell with Delve the graveyard closes
+itself each time you select a card from it"). A tap in a zone sheet
+(`ZoneViewer`) used to answer and close it — right for a one-card answer,
+but a four-card delve is four rounds, so it was four trips into the
+graveyard. `GameView` now hands `Table` (and `HandDock`, for its
+whole-hand sheet) a `Continuing` — the seat and zone a several-targets
+prompt picks from, the picks so far, and the button that ends it — when
+the pending decision is a `target` whose `search_zone` is `graveyard`,
+`exile` or `hand`, every offered card sits in that one seat's zone, and
+it asks for several: a pick is already `chosen`, the engine sent its
+`done_text`, or the message has XMage's "(selected N", which it writes
+only for a target whose maximum isn't one (`TargetImpl.getMessage`). A
+tap in the sheet that prompt asks from answers and leaves the sheet
+open; the picks show `selected` in it as each next round arrives, and the
+sheet's head carries the count and the action bar's button — "Cancel"
+before a pick, the engine's "Done" (primary) after — which answers `no`
+and closes it. A one-card answer (Regrowth) still closes on the tap, and
+so does a tap in any other sheet. A tap that opens a card's menu
+(`Handlers.opensMenu`, the same test `useDecision.onTap` makes) never
+closes the sheet, since the menu hangs off the card in it.
+
+The sheet closes itself once the question moves on (`useSheetHold`): a
+different decision arriving closes it at once; nothing pending — which
+is also what the gap between a pick and the next round looks like —
+closes it after `NEXT_ROUND_MS` (1.5 s) unless the next round comes
+first. That covers Done from the action bar or Space, Cancel, and the
+last pick of a delve, after which the engine casts the spell. A sheet
+opened with nothing asked from it is never closed this way: it closes on
+Close, Escape or the backdrop, as before.
+
 ## Dividing damage: what each target takes (2026-09-24)
 
 A divided effect (Inferno Titan's "3 damage divided as you choose among
