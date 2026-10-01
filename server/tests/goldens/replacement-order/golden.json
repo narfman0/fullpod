@@ -1,0 +1,29 @@
+{
+ "name": "replacement-order",
+ "format": "duel",
+ "seed": 1,
+ "seats": [
+  {
+   "name": "P1",
+   "deck": "seat1-llanowar-reborn.dck"
+  },
+  {
+   "name": "P2",
+   "deck": "seat2-wall.dck"
+  }
+ ],
+ "offer_mana_sources": false,
+ "turns": 6,
+ "policy": "scripted",
+ "ended": "stopped after turn 6",
+ "decisions": 72,
+ "record_decisions": 72,
+ "events": 109,
+ "reached_turn": 7,
+ "casts": 0,
+ "activations": 0,
+ "attacks": 0,
+ "blocks": 0,
+ "recorded_on": "a8f13abb248961ba146c1e54bdc5a76873643ccc",
+ "note": "a replacement-effect order every land drop: Llanowar Reborn enters tapped and with a +1/+1 counter, and the seat picks the order; its key is two per-run ids, so the record carries choice_index and the item's text and the feeder answers by those (#49)"
+}

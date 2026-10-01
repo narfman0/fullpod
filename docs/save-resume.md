@@ -850,7 +850,10 @@ pin move the games never touched) and puts it back after:
   replays of Haiku games without such a card (`--hold --replay`) replayed
   53/53 and 50/50. So the cross-pin route did what it is for — tried,
   caught the divergence, parked read-only with the seq — and #49 is the
-  replay bug it surfaced, which every board-less resume shares.
+  replay bug it surfaced, which every board-less resume shared. Fixed on
+  `pin/2026-10-01d`: the record carries a keyed choice's index and text and
+  the feeder answers by them (`docs/engine.md`, the `replacement-order`
+  golden).
 
 A real behaviour change between pins (a card the new commit changes) was
 not staged: it is the same `diverged` park the line above shows.

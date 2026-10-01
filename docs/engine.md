@@ -672,7 +672,9 @@ design: the `[abc]` object refs in log lines and a permanent's `uid` (both
 UUID-derived), the short id in the record's answer to an ability or mode
 question (named when the question renders in a seat's game, when the
 answer is written through the feeder; its `ability_index` or
-`mode_index` and text are compared) and card rules text. Every list is
+`mode_index` and text are compared), the key in the record's answer to a
+keyed choice (its `choice_index` and text are compared; below) and card
+rules text. Every list is
 compared in order, every choice with its `index`, every trigger with its
 short id: two runs of the same game list them the same way
 (`pin/2026-10-01b`, [#33](https://github.com/narfman0/fullpod/issues/33)).
@@ -731,7 +733,22 @@ Attendants see bears enter: the trigger-order question, the may-gain
 question, a stack of triggers) and `wardens-remembered` (the same game
 with the may-gain answered "yes, always for this ability": the questions
 the engine goes on answering by itself, and the resume that has to apply
-the memory to stay in step — `--remember` on the recorder). The rest of what a scripted game happens
+the memory to stay in step — `--remember` on the recorder), and
+`replacement-order` (`pin/2026-10-01d`,
+[#49](https://github.com/narfman0/fullpod/issues/49): a seat of only
+Llanowar Reborn, so every land drop asks which of two replacement effects
+applies first — enters tapped, enters with a counter). That question is a
+keyed choice whose keys are the effect's and ability's ids, new every run,
+so a recorded key never matched a replay and every board-less resume of a
+game that played such a card parked `diverged`. The record now writes a
+keyed choice's items (`choices.items`, their texts in the order offered)
+and the picked one's `choice_index` and text (`response.name`) beside the
+key, and the feeder (`ReplayFeederCollector.liveKey`) answers a key the
+live choice doesn't offer with the live item of that text, refs dropped,
+the index breaking a tie between items of one text (`#`, "remember this
+order", rides along). The offered order needed no change: the engine
+builds it as a `LinkedHashMap` in the order it holds the effects, and five
+replays of the golden asked it the same way. The rest of what a scripted game happens
 to reach is in the three general goldens: `bears-duel` (the harness deck
 against itself, duel: casts, attacks and blocks), `precon-duel` (two
 precons, a library search answered wrongly then declined), `precon-pod`

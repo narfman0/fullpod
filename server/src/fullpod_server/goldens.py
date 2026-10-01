@@ -237,6 +237,11 @@ def canon(value):
             # and are compared.
             if "ability_index" in v or "mode_index" in v:
                 drop = VOLATILE_KEYS | {"id"}
+            # A keyed choice's key can be new every run (a replacement
+            # effect's is its effect and ability ids, #49): its position
+            # (`choice_index`) and text are the answer, and are compared.
+            if "choice_index" in v:
+                drop = VOLATILE_KEYS | {"value"}
             return {k: walk(x) for k, x in v.items() if k not in drop}
         if isinstance(v, list):
             return [walk(x) for x in v]
