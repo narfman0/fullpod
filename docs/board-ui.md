@@ -1582,14 +1582,14 @@ out, a Forest when the dual could be kept up: paid without a word. Forest
 or Island for a generic pip, a rock or a land for {1}, a source with a
 side effect (Ancient Tomb), a mana creature, a Powerstone: the engine's
 mana prompt, the `mana` decision kind, below. The Vein's sacrifice, a
-filter land's cost, a Signet's {1}: never the engine's to pay. Tapping
+filter land's cost, a Signet's {1}: never the engine's to pay for a
+person (a pilot's seat plans a Signet, `engine.md` "SeatPlayer"). Tapping
 sources yourself at priority still comes first, and the prompt never
 appears for a payment the pool already covers. ↶ Undo remains the escape
 hatch after a cast you didn't mean.
 
 Known: on a Commander board a generic pip with mixed basics up is
-ambiguous by this rule, so the prompt is common; a Signet or a filter
-land is never auto-used for a pilot either ([#13](https://github.com/narfman0/fullpod/issues/13)).
+ambiguous by this rule, so the prompt is common.
 
 **Paying with several sources** (2026-09-17): the engine asks for a
 payment one source at a time (`HumanPlayer`'s pay loop: a prompt, a
@@ -1982,11 +1982,13 @@ engine's text, and the LLM pilots get the same line in their question:
 
 Option ids are unchanged (Done is still `no`).
 
-Known limit: a chosen target can't be taken back. The engine's loop
-treats a re-pick as "remove", but a permanent's `possibleTargets` leaves
-it out and the seat only accepts an answer that is on the list or in
-`possibleTargets`, so there is nothing to tap; the way back is Undo
-([#13](https://github.com/narfman0/fullpod/issues/13)).
+A chosen target can be taken back: the engine's loop treats a re-pick
+as "remove", and the seat offers every pick again, flagged `chosen`
+(`pin/2026-10-01a`, [#34](https://github.com/narfman0/fullpod/issues/34);
+a permanent's `possibleTargets` leaves the picked out, and the seat used
+to answer only from that list). The board's tap on a chosen card and
+the pilots' "(chosen — pick again to remove)" label were already there
+for a card search's picks; every several-targets prompt now has them.
 
 ## Keyboard (2026-09-16)
 

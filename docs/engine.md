@@ -27,7 +27,7 @@ connection are handled concurrently, so one seat's blocking
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
 | `rollback {game_id, seat, turns}` | undo (`game.rollbackTurns`) |
 | `take_back {game_id, seat}` | XMage's UNDO for the seat: untap the mana it tapped at this priority window (`game.undo`; the window is rendered again over the restored state); a priority window carries `can_take_back` while the engine's bookmark stands (`pin/2026-09-18t`, `game-runtime.md` "Undo") |
-| `concede`, `set {offer_mana_sources, auto_pay, full_control, forget_answers, max_think_secs, cpu_window_secs}`, `end_game`, `ping` | `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop"); `forget_answers: true` drops the seat's remembered answers; `max_think_secs` names a CPU seat and sets its think cap, in whole seconds, from its next think on (a think already running keeps its cap; the product's CPU speed); `cpu_window_secs` (no seat) the game's window ceiling |
+| `concede`, `set {offer_mana_sources, auto_pay, full_control, forget_answers, max_think_secs, cpu_window_secs}`, `end_game`, `ping` | `concede` drops the seat's open question with it (the next poll never hands it out again) and every result for that seat says `conceded: true` (`pin/2026-10-01a`, [#32](https://github.com/narfman0/fullpod/issues/32)); `full_control` on: the seat is asked right after its own cast too (`game-runtime.md` "Your own cast is not a stop"); `forget_answers: true` drops the seat's remembered answers; `max_think_secs` names a CPU seat and sets its think cap, in whole seconds, from its next think on (a think already running keeps its cap; the product's CPU speed); `cpu_window_secs` (no seat) the game's window ceiling |
 | `SeatHost --scan-only` | builds the card DB in `./db` and exits (image builds) |
 
 **The end of a game** (`GameHost.finish`, `pin/2026-09-24a`): a game that
@@ -43,7 +43,14 @@ this pin a dead thread was `game_over` with `getWinner()`'s draw sentence,
 which the board announced as "Winner: Game is a draw" (report
 `fa5cec13dd`, an out-of-heap crash). The seat harness pins both shapes
 (`GameHostTest` "aDeadGameThreadIsACrashNotADraw", and the concede test's
-named winner).
+named winner). The winner is whoever has won, and an ended game without
+one is a `draw` only once the game thread has finished with it (joined
+for up to a second): a concede while nobody has priority (the starting
+player's question, the mulligans) is processed on the conceding thread,
+which ends the game before the game thread names its winner, and a
+result read in that gap said draw (`pin/2026-10-01a`, #32;
+`GameHostTest` "aConcedeBeforeTheStartingPlayerIsChosenIsALoss" and
+"aConcedeAtTheMulliganWithNoChooserIsALossFromTheFirstPoll").
 
 Inside, per game (`GameHost`): the game is created the way XMage's own
 tests create one — `TwoPlayerDuel` / `CommanderFreeForAll`, players added
@@ -91,10 +98,26 @@ the most kinds of mana up. Which seat is which is the
 `offer_mana_sources` switch (`GameHost.setOfferManaSources`): the
 product's one signal that a person sits here.
 
-Only *tap-only* abilities are ever planned with — a sacrifice, life,
-counter or mana cost (Crystal Vein's second ability, Mana Confluence, a
-Signet) is nobody's to pay but the player — and never conditional mana (a
-Powerstone's; the condition isn't modelled). A source is *clean* when
+Only *tap-only* abilities are planned with for a person — a sacrifice,
+life, counter or mana cost (Crystal Vein's second ability, Mana
+Confluence, a Signet) is nobody's to pay but the player — and never
+conditional mana (a Powerstone's; the condition isn't modelled). A
+pilot's seat also plans an ability whose only costs are {T} and mana (a
+Signet's `{1}`, a filter land's hybrid pip;
+[#31](https://github.com/narfman0/fullpod/issues/31), `pin/2026-10-01a`):
+the cost is more of the same payment, owed by another source tapped for
+it — never the Signet's own mana, which arrives after its cost is paid,
+and never another costly ability, so one level deep. A plan that taps a
+Signet taps it first, with the taps for its cost carried along: the
+engine asks for that cost inside the activation, and the seat answers
+it from the plan rather than planning afresh. If the activation fails
+anyway the payment goes on without costly abilities. A Signet left up
+counts toward a plan's leftovers only while the free sources left up
+could pay for it, and never stands in for a land, so a pilot paying
+{2} from a Signet, a Plains and a Swamp taps a land into the Signet and
+keeps the other land up. Before this a precon with Signets and two
+basics could not cast its four-drop: the pilot's driver cancels every
+mana prompt (Kaalia of the Vast, seen re-recording `precon-pod`). A source is *clean* when
 nothing but the mana happens: no effect beyond it (Ancient Tomb's damage),
 no becomes-tapped trigger (City of Brass), not a creature, no attachment.
 A person's seat plans over clean sources only; an unclean one is theirs
@@ -113,7 +136,9 @@ cancelled while one exists); the prompt carries a `special` choice per
 action and the engine's order as `note` (`pin/2026-09-18g`,
 `board-ui.md` "Convoke and delve").
 `AutoPayTest` is the planner on hand-built boards; `AutoPayGameTest` is
-the rule on the cards themselves, through the engine with cheated boards.
+the rule on the cards themselves, through the engine with cheated boards
+(a pilot's Kaalia off a Boros Signet and three lands; a person's seat
+asked on the same board).
 
 **What the mana prompt offers** (`pin/2026-09-23a`, report `8c560a8728`)
 is the seat's own sources, `SeatPlayer.manaSources`: every object whose
@@ -682,8 +707,11 @@ the memory to stay in step — `--remember` on the recorder). The rest of what a
 to reach is in the three general goldens: `bears-duel` (the harness deck
 against itself, duel: casts, attacks and blocks), `precon-duel` (two
 precons, a library search answered wrongly then declined), `precon-pod`
-(four precon seats: turn order, a removal target, discards, cancelled
-mana prompts). The JVM boots in 2 s; a feeder replay takes under a second
+(four precon seats: turn order, a removal target, discards, a pilot's
+Signet with a land tapped into it — Kaalia of the Vast and Soul Snare,
+whose mana prompts the script cancelled until `pin/2026-10-01a`; no
+golden reaches a mana prompt since, and `AutoPayGameTest` covers it).
+The JVM boots in 2 s; a feeder replay takes under a second
 and a seat replay 2–3 s per golden; the file runs in 20 s.
 
 What the scenario goldens found on their first run: a game with a modal

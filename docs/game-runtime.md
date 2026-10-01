@@ -368,10 +368,13 @@ and the bar keeps the generic line (`engine.md` "The server side").
   engine record), a solo game ends with the AI as the winner (or "You
   lost" when several AIs play on), a table goes on without you. Smoked
   on the real engine 2026-09-17: concede at turn 2 of a CPU game ends it
-  with the AI as winner in under a second; a concede at the very first
-  question ("Select a starting player", before the game has a priority
-  player) ends it as a draw — the engine's pre-start path, noted in
-  [#13](https://github.com/narfman0/fullpod/issues/13). The
+  with the AI as winner in under a second. A concede at the very first
+  question ("Select a starting player") or at a mulligan, before anyone
+  has priority, is a loss too: the engine ends that game on the
+  conceding thread and names the winner a moment later, and a result
+  read in between used to say draw; the seat now reads a draw only once
+  the game thread has settled it (`pin/2026-10-01a`,
+  [#32](https://github.com/narfman0/fullpod/issues/32)). The
   question you may have been sitting on is answered with the
   `__concede__` marker (`decision.taken` "Concede" on the stream), so the
   seat loop stops waiting on a browser and asks the engine what happened.
@@ -383,9 +386,10 @@ and the bar keeps the generic line (`engine.md` "The server side").
   `state` every 2 s, boards to that seat until the engine's game ends —
   so the session ends with the game. When the last person is out the
   session ends there, as before: an AI-only game plays to nobody, and the
-  record says who lost. Known limit: the engine keeps the conceding
-  seat's stale pending question (`GameHost.concede` doesn't clear it);
-  harmless because nothing answers it, noted in [#13](https://github.com/narfman0/fullpod/issues/13).
+  record says who lost. The engine drops the conceding seat's open
+  question with the concede, so the next poll never hands it out again,
+  and every result for that seat says `conceded: true`
+  (`pin/2026-10-01a`).
 - **Disconnect grace** (`FULLPOD_DISCONNECT_GRACE_S`, 90 s): at a table a
   dropped (or departed) seat's decisions get the safe default until it
   reconnects ("X is away — passing for them until they're back").

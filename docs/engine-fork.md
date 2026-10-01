@@ -24,6 +24,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + Engine: Exile's permanent zone has one key in every process; a board saved under another process's key is re-keyed on read
  + AI: ComputerPlayer6.root (the search tree kept between thinks) is transient, so a saved game does not carry it (serialVersionUID kept)
  + AI: ten "choose a number" cards hint their own pick (Talion to Scrying Glass); Choice of Damnations leaves the caster's choice to the caster
+ + AI: By Invitation Only hints its own number too
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
@@ -171,6 +172,12 @@ our pilots) read as broken to a player (reports `70288e0552`,
   - *Scrying Glass* (1 or more, and a colour): 1 and the colour most
     seen among that opponent's permanents; nothing coloured, the CPU's
     own choices.
+  - *By Invitation Only* (0–13, each player sacrifices that many
+    creatures; 2026-10-01, [#38](https://github.com/narfman0/fullpod/issues/38),
+    `pin/2026-10-01a`): each player picks their own, so a number n costs
+    each player their n least valuable creatures, weighed as Expel; the
+    number with the most opposing loss less its own; ties to the
+    smaller; nothing ahead, 0.
 
   The five upstream hints were read once. Choice of Damnations asked
   `targetPlayer.isComputer()` for the caster's life-or-sacrifice choice
@@ -178,9 +185,9 @@ our pilots) read as broken to a player (reports `70288e0552`,
   got to choose; it asks `controller.isComputer()` for that one now.
   Illicit Auction, Mage's Contest, Pain's Reward and Volcano Hellion are
   bounded by life and stay. The guessing games (Expert-Level Safe,
-  Holochess) stay a uniform draw, which is right for them. Known gap: the
-  sweep also turns up By Invitation Only (0–13, each player sacrifices
-  that many creatures), which has no hint and takes the generic 0–3.
+  Holochess) stay a uniform draw, which is right for them. The sweep also
+  turned up By Invitation Only, which had no hint and took the generic
+  0–3; it has one now (above).
 
 Tests: `Mage.Tests` `AI/basic/PilesAndNumbersAITest` (the AI under test,
 non-strict choices) and `cards/single/cmr/WheelOfMisfortuneTest` (the
@@ -190,7 +197,8 @@ The rest of the family has one class per card in `cards/single/<set>/`
 (`TalionTheKindlyLordTest`, `ExpelTheInterlopersTest`,
 `YusriFortunesFlameTest`, `SqueesRevengeTest`, `SanctumPrelateTest`,
 `GoblinGameTest`, `SquallGunbladeDuelistTest`, `VoidTest`,
-`MenacingOgreTest`, `ScryingGlassTest`, `ChoiceOfDamnationsTest`), the
+`MenacingOgreTest`, `ScryingGlassTest`, `ChoiceOfDamnationsTest`,
+`vow/ByInvitationOnlyTest`), the
 CPU seat under `aiPlayStep` while the card resolves (a CPU caster casts
 by command first); a randomised pick gets a range assertion, coin flips
 are set with `setFlipCoinResult` where the count is the point, and a
