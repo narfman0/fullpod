@@ -112,6 +112,9 @@ class Services:
             "features": {**features(), **self.flags.public()},
             "engine": self.engine_state(),
             "games_running": running,
+            # Of those, the ones a promotion that moves the engine pin would
+            # end (docs/deploy-fly.md §10, #21); the rest ride the park.
+            "games_pin_bound": self.registry.pin_bound(),
             # What the JVM itself says it is holding, as of the last ops ping:
             # more than the app knows about means games nobody is playing are
             # still on the engine (docs/app-health.md "Orphans"). None = it has

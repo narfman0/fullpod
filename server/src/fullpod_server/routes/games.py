@@ -509,7 +509,7 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
     if opponent == "llm" and not llm_enabled():
         raise HTTPException(409, "no LLM provider is configured — the CPU keeps its seat")
     try:
-        game = svc.registry.resume(game_id, opponent=opponent)
+        game = svc.registry.resume(game_id, opponent=opponent, engine_pin=svc.engine_pin())
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     except Exception as exc:

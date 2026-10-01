@@ -33,7 +33,7 @@ RESUME_REASONS = {
     "cpu_seat": "Has an XMage-AI seat and no saved board: its moves aren't recorded, so the game can't be recreated.",
     "board_lost": "Was resumed from a saved board that is gone now: its record starts mid-game, so it can't be replayed.",
     "overlapped": "Another game ran on the engine at the same time (before every game had its own generator), so its shuffles can't be reproduced.",
-    "engine_changed": "The engine was updated since this game was played — card behaviour may differ.",
+    "engine_changed": "The engine was updated since this game was saved: its saved board only loads on the engine that wrote it, and its record can't be replayed instead.",
     "diverged": "A resume was tried and the game didn't replay the same way — it can be replayed, not continued.",
 }
 
@@ -41,8 +41,32 @@ RESUME_REASONS = {
 SNAPSHOT_FILE = "snapshot.bin"  # the engine keeps it in the game dir (mage.player.seat.Snapshot)
 
 
+def pin_moved(summary: dict, engine_pin: str | None) -> bool:
+    """The box runs another engine than the game's last session ran on (an
+    unknown pin on either side never invents a move)."""
+    return bool(engine_pin and summary.get("engine_pin") and summary["engine_pin"] != engine_pin)
+
+
+def replayable(summary: dict) -> bool:
+    """Can the record be replayed from the seed — the only route across an
+    engine pin (#21)? Not with an XMage-AI seat (its moves aren't recorded),
+    and not once a session started from a saved board (its record starts
+    mid-game, and the shared generator drew for it)."""
+    return summary.get("seed") is not None and not summary.get("cpu_seats") and not summary.get("snapshot_resumes")
+
+
+def survives_pin_move(summary: dict) -> bool:
+    """Would this game, parked now, still resume on another engine pin? What
+    a promotion that moves the pin waits for (`/api/status.games_pin_bound`,
+    docs/deploy-fly.md §10)."""
+    return resume_state({**summary, "finished": False}, False, "\0another pin")["resumable"]
+
+
 def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
-    """{"state": running|paused|ended, "resumable": bool, "reason": code|None, "why": text}."""
+    """{"state": running|paused|ended, "resumable": bool, "reason": code|None, "why": text}.
+    A pin skew is a try, not a refusal, when the record can be replayed: the
+    replay checks itself against the record and parks `diverged` if it
+    doesn't hold (#21)."""
     if live:
         return {"state": "running", "resumable": False, "reason": None, "why": "In progress."}
     if summary.get("finished"):
@@ -61,10 +85,19 @@ def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
         reason = "diverged"
     elif summary.get("overlapped"):
         reason = "overlapped"
-    elif engine_pin and summary.get("engine_pin") and summary["engine_pin"] != engine_pin:
+    elif pin_moved(summary, engine_pin) and not replayable(summary):
+        # The saved board names the old build's classes; only a replay
+        # crosses a pin.
         reason = "engine_changed"
     if reason:
         return {"state": "paused", "resumable": False, "reason": reason, "why": RESUME_REASONS[reason]}
+    if pin_moved(summary, engine_pin):
+        return {
+            "state": "paused",
+            "resumable": True,
+            "reason": None,
+            "why": "Paused — the engine was updated since; resume replays the game and checks it holds.",
+        }
     return {
         "state": "paused",
         "resumable": True,
@@ -105,6 +138,13 @@ def summarize_game(game_dir: Path) -> dict | None:
     diverged = False
     resumes = 0
     snapshot_resumes = 0
+    # The pin of the session that wrote the current record and board: the
+    # game's, then each resume's (`game.resumed.engine`). A resume that moved
+    # it says where from (`engine_pin_from`); Health counts those, and
+    # whether the replay after one diverged.
+    session_pin: str | None = None
+    pin_crossings = 0
+    crossed = crossed_diverged = False
     # What the last park said the saved board was (`game.parked.saved`); a
     # resume after it starts a new session, so it is cleared there.
     saved: dict | None = None
@@ -120,6 +160,7 @@ def summarize_game(game_dir: Path) -> dict | None:
             data = ev.get("data") or {}
             if t == "game.created" and created is None:  # a resume never re-creates; the first record is the one
                 created = data
+                session_pin = (data.get("engine") or {}).get("pin")
                 started = ev.get("ts")
                 if data.get("visibility") in ("public", "private"):
                     visibility = data["visibility"]
@@ -139,11 +180,15 @@ def summarize_game(game_dir: Path) -> dict | None:
                 resumes += 1
                 if data.get("from_snapshot"):
                     snapshot_resumes += 1
+                session_pin = (data.get("engine") or {}).get("pin") or session_pin
+                crossed = bool(data.get("engine_pin_from"))
+                pin_crossings += int(crossed)
                 saved = None
             elif t == "game.parked":
                 saved = data.get("saved") if isinstance(data.get("saved"), dict) else None
             elif t == "game.resume_failed":
                 diverged = True
+                crossed_diverged = crossed_diverged or crossed
             elif t == "engine.message":
                 m = TURN_RE.match(str(data.get("text", "")))
                 if m:
@@ -177,7 +222,11 @@ def summarize_game(game_dir: Path) -> dict | None:
         "winner": (finished or {}).get("winner"),
         # Provenance for resume (docs/save-resume.md).
         "seed": created.get("seed"),
-        "engine_pin": (created.get("engine") or {}).get("pin"),
+        # The last session's pin: what the record and the saved board were
+        # written on, which is what a resume compares with the box's.
+        "engine_pin": session_pin,
+        "pin_crossings": pin_crossings,
+        "crossed_diverged": crossed_diverged,
         "cpu_seats": sorted(set(cpu_seats) | set(created.get("cpu_seats") or [])),
         "overlapped": overlapped,
         "diverged": diverged,

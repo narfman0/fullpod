@@ -371,6 +371,10 @@ def metrics(
                 "resumed_snapshot": 0,
                 "resumed_replay": 0,
                 "diverged": 0,
+                # Replays across an engine pin (#21), and how many of those
+                # games diverged after one.
+                "resumed_cross_pin": 0,
+                "cross_pin_diverged": 0,
                 "ttfd": [],
                 "usd": 0.0,
                 "llm_calls": 0,
@@ -404,6 +408,9 @@ def metrics(
         b["resumed_replay"] += resumes - from_board
         if g.get("diverged"):
             b["diverged"] += 1
+        b["resumed_cross_pin"] += int(g.get("pin_crossings") or 0)
+        if g.get("crossed_diverged"):
+            b["cross_pin_diverged"] += 1
         if g.get("ttfd") is not None:
             b["ttfd"].append(g["ttfd"])
         b["usd"] += g.get("usd") or 0.0
@@ -513,7 +520,13 @@ def digest_text(m: dict, usage: dict, now_alerts: list[dict] | None = None) -> s
             f"{d['interrupted']} interrupted, {d['stuck']} stuck"
             + (
                 f", {d['resumed']} resumed ({d['resumed_snapshot']} from the saved board, "
-                f"{d['resumed_replay']} replayed, {d['diverged']} diverged)"
+                f"{d['resumed_replay']} replayed, {d['diverged']} diverged"
+                + (
+                    f"; {d['resumed_cross_pin']} across an engine update, {d['cross_pin_diverged']} of them diverged"
+                    if d["resumed_cross_pin"]
+                    else ""
+                )
+                + ")"
                 if d["resumed"] or d["diverged"]
                 else ""
             )

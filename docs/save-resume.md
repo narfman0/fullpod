@@ -11,8 +11,9 @@ seat sees a question at or below the hold; `replay_status.json` reports
 progress and any divergence, which pauses the game read-only with the
 reason. Proven on the one-JVM engine: a game paused at turn 3 resumed
 with 29 decisions replayed and played on with no errors. CPU seats are
-not resumable (their moves are engine-internal and unrecorded); the
-engine pin recorded on `game.created` must match. The rest of this file
+not resumable (their moves are engine-internal and unrecorded). Across an
+engine pin a game is replayed and checks itself as it goes ("Across an
+engine pin", at the end; until 2026-10-01 the pin had to match). The rest of this file
 is the investigation and the phases that got here, on the previous
 engine's plumbing (bridges, an observer) — the mechanism is the same.
 
@@ -478,8 +479,9 @@ game resumes while others run. The client's pause rule
 
 What is still never resumable by replay: a game with an XMage-AI seat (its
 choices are not query events — `cpu_seat`; since 2026-09-20 such a game
-resumes from a snapshot instead, below), a game recorded unseeded, one
-recorded on another engine pin, and one whose replay diverged.
+resumes from a snapshot instead, below), a game recorded unseeded, and one
+whose replay diverged. One recorded on another engine pin was too, until
+2026-10-01 ("Across an engine pin").
 
 ## Snapshots (2026-09-20): games with an XMage-AI seat
 
@@ -654,9 +656,9 @@ of the step. The fork (`Exile`) now keys the zone by a constant UUID, and
 under the key it moves the zone named `Permanent - Exile` there, cards and
 zone order kept, or starts an empty one. The class's serial form is
 unchanged (the new members are private), so a board from the previous pin
-still reads — which matters once a resume across pins is allowed
-([#21](https://github.com/narfman0/fullpod/issues/21)); today the server
-refuses one, so the heal is what old files and the harness fixture rely on.
+still reads. A resume across pins never loads a board (it replays, "Across
+an engine pin"), so the heal is what old files and the harness fixture rely
+on.
 No other per-process static id sits in serialized state: the only other
 `static final UUID … = UUID.randomUUID()` in the engine,
 `SaveGameHistoryDataCollector.NO_TABLE_ID`, keys the collector's in-memory
@@ -782,3 +784,77 @@ deletes the board after the crash to prove the fallback. All three E2E OK:
   ("picks up exactly where it stopped"), 53 decisions replayed in 0.8 s,
   played on to turn 5; the session after a replay resume keeps a board
   too (park `saved: {seq 108, turn 6, 150 KB}`).
+
+## Across an engine pin (2026-10-01, [#21](https://github.com/narfman0/fullpod/issues/21))
+
+A pin skew used to be a refusal: `resume_state` said `engine_changed`
+whenever the record's pin was not the box's, because a replay under changed
+card behaviour *might* diverge. But the replay already detects divergence —
+every recorded answer matched by query type and id, every log line compared,
+a mismatch parked read-only as `diverged` — so the refusal turned "might
+diverge" into "certainly lost". Most pin moves are one fork commit, and a
+game that never touched the changed card replays identically. Now a pin
+skew is a try:
+
+- **Across a pin, only replay.** A saved board is Java serialization against
+  the pin that wrote it and may not even deserialize on another, so
+  `GameRegistry.resume` (given the box's pin by the route) skips it and
+  **deletes** it when the pins differ, and replays the record. Deleted, not
+  kept: the replayed session writes its own board on the new pin, and an old
+  one left behind would be loaded by the resume after it. The lobby's line
+  says "the engine was updated since; resume replays the game and checks it
+  holds."
+- **The residue is `engine_changed`.** A game whose record can't be
+  replayed from the seed has no route across a pin: one with an XMage-AI
+  seat (its moves aren't recorded) and one whose session started from a
+  board (its record starts mid-game, and the shared generator drew for it).
+  With its board on disk it resumes on the same pin as before and is
+  `engine_changed` on any other (`history.replayable`,
+  `history.survives_pin_move`).
+- **The pin compared is the last session's.** `summary.engine_pin` is the
+  pin of `game.created`, then of each `game.resumed` (`engine.pin`): a game
+  replayed onto pin B is a pin-B game, and its board and record are B's.
+- **The record says what happened.** A resume across a pin puts
+  `engine_pin_from` / `engine_pin_to` on `game.resumed`, so "the game went
+  weird after the update" can be read against the pin move. The summary
+  counts them (`pin_crossings`) and whether a replay that failed came after
+  one (`crossed_diverged`); Health's day has `resumed_cross_pin` and
+  `cross_pin_diverged`, and the digest adds "N across an engine update, M of
+  them diverged" when there were any. A cross-pin replay that diverges is
+  the existing `diverged` park; nothing new was built for it.
+- **The deploy waits only for the residue.** `/api/status.games_pin_bound`
+  counts the running games that couldn't cross (each session read once,
+  not on every poll), `client.py status --wait-quiet S --pin-move` waits
+  for that count, and `deploy-dev.yml` waits only when it is non-zero and
+  the pin moves (`deploy-fly.md` §10).
+
+Read-only reasons now, in reporting order: `unseeded`, `cpu_seat` (no
+board), `board_lost` (resumed from a board that is gone), `diverged`,
+`overlapped`, `engine_changed` (another pin, and no replayable record).
+
+**Verified (2026-10-01)** with `resume_survey.py --hold --pin-move`, which
+moves `engine/mage.pin` while each game is parked (one engine build, so a
+pin move the games never touched) and puts it back after:
+
+- `2h0ai@4`, a two-human table: board on disk at the park (T4, 157 KB),
+  lobby "the engine was updated since…", `from_snapshot: false`, 124
+  decisions replayed in 0.5 s with no divergence, played on to turn 13;
+  `game.resumed` said `engine_pin_from: e81980ea…`, `engine_pin_to:
+  survey-moved-e81980ea…`.
+- `1h1cpu@4`, free practice with a board (T6, 191 KB): `engine_changed`,
+  not offered.
+- `1h1ai@4` vs Haiku: replayed 5 of 70 and parked `diverged` — at a
+  replacement-effect order choice (Llanowar Reborn), whose recorded answer
+  is a key of two per-run UUIDs the replay can never match, on any pin
+  ([#49](https://github.com/narfman0/fullpod/issues/49)). Two same-pin
+  replays of Haiku games without such a card (`--hold --replay`) replayed
+  53/53 and 50/50. So the cross-pin route did what it is for — tried,
+  caught the divergence, parked read-only with the seq — and #49 is the
+  replay bug it surfaced, which every board-less resume shares.
+
+A real behaviour change between pins (a card the new commit changes) was
+not staged: it is the same `diverged` park the line above shows.
+
+Not in scope, as #21 said: a true drain — two machines, each game kept on
+the one that owns it, the old one retired when its count hits zero — is
+prod work (B1–B6, `roadmap.md`) and stays parked with the no-prod decision.

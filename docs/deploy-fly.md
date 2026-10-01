@@ -503,10 +503,17 @@ new box is up the board posts its own `resume` and follows the replay. The
 cost of a promotion to someone mid-game is a minute of "waiting for the
 server to come back", not a lost game.
 
-The one case that is still a lost game is an **engine pin move**: a resume
-compares the recorded pin against the box's and refuses across pins
-(`engine_changed`), because a replay under changed card behaviour can
-diverge. So `deploy-dev.yml` looks before it leaps — after the pin-is-on-the-fork
+An **engine pin move** costs more, and since 2026-10-01
+([#21](https://github.com/narfman0/fullpod/issues/21)) it costs only the
+games that can't be replayed. A saved board is Java serialization against
+the pin that wrote it, so across a pin the resume replays the record
+instead, and the replay checks every answer and log line as it goes: a game
+the new engine plays the same way plays on, and one it doesn't parks
+read-only (`diverged`, `docs/save-resume.md` "Across an engine pin"). What
+can't cross is a game whose board is its only route — one with an XMage-AI
+seat, or one already resumed from a board (its record starts mid-game) —
+which ends (`engine_changed`). `/api/status.games_pin_bound` counts those
+among the running games. So `deploy-dev.yml` looks before it leaps — after the pin-is-on-the-fork
 preflight and before `deploy.sh`. It looks through the CLI, not a curl
 (AGENTS.md: maintenance is CLI tools), which is why the server package is
 installed before the box is asked anything rather than after the deploy:
@@ -516,12 +523,21 @@ uv run python -m fullpod_server.client --base https://fullpod-dev.fly.dev status
    → games_running, engine_pin   (public: no sign-in, exit 3 = no answer)
 ```
 
+`games_pin_bound` is new with #21; read from a box that predates it, the
+client counts every running game, which is what a pin move meant there.
+
 - Nobody playing, or the pin is unchanged: deploy (a `::notice::` line says
   how many games will be parked and resumed; `::warning::` is only for the
-  pin-moves case below).
-- Games running **and** the pin moves: say so, then `status --wait-quiet 900`
-  — it polls every 30 s for up to 15 minutes for the box to go quiet and
-  exits 0 the moment it is. Every poll is a poll, the first one included: a
+  pin-bound case below).
+- The pin moves and every running game can be replayed
+  (`games_pin_bound` is 0): deploy, with a notice saying how many games
+  will be replayed on the new engine. LLM games and tables ride the park
+  like a code promotion.
+- The pin moves and a pin-bound game is live: say how many and how many
+  will be replayed, then `status --wait-quiet 900 --pin-move` — it polls
+  every 30 s for up to 15 minutes until no pin-bound game is running (the
+  replayable ones don't hold it up; without `--pin-move` the flag means
+  what it always did, no game running at all) and exits 0 the moment it is. Every poll is a poll, the first one included: a
   poll that doesn't answer (a read timeout while the JVM is busy, say) is a
   blip, not an answer, and is asked again. Still playing at the deadline it
   exits 1 and the job fails with what is live on the box. Not one answer in
@@ -542,10 +558,11 @@ it left (`saved`: seq, turn, size). A free-practice game with no board yet
 can't be resumed (`cpu_seat`: its moves aren't recorded) and a replay that
 diverges parks the game read-only with the reason. Both are the resume
 model's limits (`docs/save-resume.md`), not the deploy's.
-When the pin moves, the outgoing box still writes "picks up where it left
-off" on those streams — it knows only its own pin — and the board gets the
-real `engine_changed` reason when it asks; the stream line is stale, not a
-bug (`docs/game-runtime.md`).
+The outgoing box knows only its own pin, not whether the next one moves
+it, so a pin-bound game hears "the game picks up where it left off, unless
+the update changes the game engine: then it ends here" — true either way —
+and a replayable one the plain line, which is now true across a pin too
+(`docs/game-runtime.md`).
 
 ## 11. A monthly cold build (2026-09-19)
 

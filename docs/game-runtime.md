@@ -565,19 +565,24 @@ aborts, so a game survives a deploy at the cost of a minute.
   of a table poll through one boot the second one gets the rejoin 409 rather
   than starting a second game over the first.
 - **The promotion looks first.** `deploy-dev.yml` reads
-  `/api/status.games_running` and `version.engine_pin` before deploying
-  (`docs/deploy-fly.md` §10).
+  `/api/status.games_running`, `games_pin_bound` and `version.engine_pin`
+  before deploying (`docs/deploy-fly.md` §10).
 
 Known limits, all of them the resume model's (`docs/save-resume.md`):
 
-- **An engine promotion still ends live games.** A resume compares the
-  recorded pin with the box's and refuses across pins (`engine_changed`),
-  because a replay under changed card behaviour can diverge; relaxing that is
-  its own decision, not this one. Those boards get the reason and the lobby.
-  The stream line is the optimistic one in this case — the outgoing process
-  compares against its own pin and cannot know the incoming box's, so the
-  record says "picks up where it left off" on a game the new box refuses.
-  The board shows the real reason, which comes from the resume model.
+- **An engine promotion replays what it can and ends the rest**
+  (2026-10-01, [#21](https://github.com/narfman0/fullpod/issues/21)). The
+  saved board only loads on the pin that wrote it, so across a pin a game
+  comes back by replaying its record, which checks itself and parks
+  `diverged` if the new engine plays it differently (`docs/save-resume.md`
+  "Across an engine pin"). A game whose board is its only route — an
+  XMage-AI seat, or one already resumed from a board — ends
+  (`engine_changed`), and the deploy waits for those
+  (`games_pin_bound`). The outgoing process can't know whether the next
+  one moves the pin, so such a game's line says it picks up where it left
+  off "unless the update changes the game engine: then it ends here"
+  (`SHUTDOWN_PARKED_PIN_BOUND`); a replayable game gets the plain line,
+  true either way.
 - **Every game resumes from the saved board** (`docs/save-resume.md`
   "Snapshots", "Every game"): the engine keeps the whole game on disk at
   a top-level question, so a promotion's park finds it there and says

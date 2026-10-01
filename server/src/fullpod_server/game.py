@@ -36,6 +36,12 @@ VISIBILITIES = ("public", "private")
 SHUTDOWN_REASON = "Server restarting"
 SHUTDOWN_PARKED = "Server update in progress — the game picks up where it left off."
 SHUTDOWN_ENDED = "Server update in progress — this game ends here:"
+# A game only its own engine pin can resume (a saved board and no replayable
+# record, #21): the outgoing process can't know whether the update moves it.
+SHUTDOWN_PARKED_PIN_BOUND = (
+    "Server update in progress — the game picks up where it left off, "
+    "unless the update changes the game engine: then it ends here."
+)
 # What the watchdog says on every game when the engine JVM exits under it
 # (docs/game-runtime.md "The JVM exits"): parked like a promotion, not ended.
 ENGINE_CRASH_REASON = "Game engine crashed"
@@ -320,6 +326,8 @@ class GameRegistry:
     # over for good — not on pause, which keeps the record for a resume. The
     # app uses it to close the table the game was started from.
     on_game_over: Callable[[str, str], None] | None = None
+    # `pin_bound`'s answer per game, keyed to the session (Game) it was read for.
+    _pin_bound: dict[str, tuple[Game, bool]] = field(default_factory=dict)
 
     def _game_over(self, game_id: str, outcome: str) -> None:
         if self.on_game_over is None:
@@ -432,16 +440,19 @@ class GameRegistry:
     def running(self) -> list[Game]:
         return [g for g in self.games.values() if g.running]
 
-    def resume(self, game_id: str, opponent: str | None = None) -> Game:
+    def resume(self, game_id: str, opponent: str | None = None, engine_pin: str | None = None) -> Game:
         """Bring a paused game back (docs/save-resume.md): same id, same event
         stream, a fresh engine game from the recorded seed and decklists, the
         recorded decisions replayed by the engine's feeder — or, when the
         engine kept a saved board (a game with an XMage-AI seat), that board
         loaded as it was. `opponent="llm"` hands each XMage-AI seat to an
         LLM pilot at a saved-board resume (the swap is remembered on
-        `game.resumed`, so a later resume keeps it). The caller has checked
-        `history.resume_state` says resumable."""
-        from fullpod_server.history import SNAPSHOT_FILE, summarize_game
+        `game.resumed`, so a later resume keeps it). `engine_pin` is the
+        box's: when it is not the pin the game was saved on, the board is
+        skipped and removed (it names the old build's classes) and the record
+        is replayed instead, checking itself as it goes (#21). The caller has
+        checked `history.resume_state` says resumable."""
+        from fullpod_server.history import SNAPSHOT_FILE, pin_moved, summarize_game
 
         game_dir = self.data_dir / game_id
         summary = summarize_game(game_dir)
@@ -460,6 +471,11 @@ class GameRegistry:
                 stale.rename(stale.with_name(f"{stale.stem}.{n}.jsonl"))
         hold_seq, total = _record_span(record)
         snapshot = game_dir / SNAPSHOT_FILE
+        pin_from = summary["engine_pin"] if pin_moved(summary, engine_pin) else None
+        if pin_from is not None:
+            # Gone, not kept: the next session writes its own board on the new
+            # pin, and one left behind would be loaded by the resume after it.
+            snapshot.unlink(missing_ok=True)
         from_snapshot = snapshot.exists()
         if from_snapshot:
             hold_seq, total = 0, 0  # nothing to replay: the board comes back whole
@@ -529,6 +545,8 @@ class GameRegistry:
         game.abandon_after = self.abandon_after if guests else self.abandon_after_solo
         game.on_abandoned = lambda: self._abandon(game_id)
         resume_kw: dict = dict(resume_seed=summary.get("seed"), resume_total=total)
+        if pin_from is not None:
+            resume_kw["resume_pin_from"] = pin_from
         if from_snapshot:
             resume_kw["snapshot_from"] = snapshot
         else:
@@ -582,6 +600,7 @@ class GameRegistry:
             hold_seq=hold_seq,
             from_snapshot=from_snapshot,
             opponent=opponent,
+            engine_pin_from=pin_from,
         )
         return game
 
@@ -604,6 +623,36 @@ class GameRegistry:
         await self.pause(
             game_id, reason="Paused — nobody came back", abort_reason="Abandoned — everyone left the table"
         )
+
+    def pin_bound(self) -> int:
+        """Running games an engine pin move would end: parked now, they could
+        not resume on another pin (`history.survives_pin_move`, #21). What
+        decides it (the seed, the seats, how earlier sessions began) is set
+        when a session starts, so each session's record is read once, not
+        on every `/api/status` poll."""
+        from fullpod_server.history import summarize_game, survives_pin_move
+
+        n = 0
+        for game_id, game in self.games.items():
+            if game.task is not None and game.task.done():
+                continue
+            known = self._pin_bound.get(game_id)
+            if known is None or known[0] is not game:
+                summary = summarize_game(self.data_dir / game_id)
+                if summary is None:
+                    n += 1  # no game.created yet: nothing says it would survive
+                    continue
+                known = (game, not survives_pin_move(summary))
+                self._pin_bound[game_id] = known
+            n += known[1]
+        for gone in set(self._pin_bound) - set(self.games):
+            del self._pin_bound[gone]
+        return n
+
+    def _survives_pin_move(self, game_id: str) -> bool:
+        from fullpod_server.history import summarize_game, survives_pin_move
+
+        return survives_pin_move(summarize_game(self.data_dir / game_id) or {})
 
     def _resume_state(self, game_id: str) -> dict:
         """Could this running game be parked and picked up later (history.resume_state)?"""
@@ -681,6 +730,7 @@ class GameRegistry:
         kill_timeout is 60 s)."""
         await self.park_all(
             parked=SHUTDOWN_PARKED,
+            parked_pin_bound=SHUTDOWN_PARKED_PIN_BOUND,
             ended=SHUTDOWN_ENDED,
             reason=SHUTDOWN_REASON,
             abort_reason="Server restarted — this game couldn't be parked",
@@ -712,11 +762,14 @@ class GameRegistry:
         reason: str,
         abort_reason: str,
         crashed_too: bool = False,
+        parked_pin_bound: str | None = None,
         timeout: float = 20.0,
     ) -> int:
         """Park every game in the registry: each live one hears why on its
         stream first (`parked`, or `ended` and why not when its provenance
-        could never be resumed), then `pause` parks it (no game.finished, so
+        could never be resumed; `parked_pin_bound` instead of `parked` for
+        one only the same engine pin can resume — this process can't know
+        whether the next one moves it, #21), then `pause` parks it (no game.finished, so
         the board resumes itself and History offers Resume) or ends it with
         `abort_reason`. One that is already over is left exactly as it ended;
         with `crashed_too`, one whose driver crashed (no game.finished) is
@@ -760,10 +813,10 @@ class GameRegistry:
             # The line goes on the stream before the game stops, so it is in
             # the record every board reads when it reconnects — a promotion
             # closes the sockets long before any of this reaches a browser.
-            await game.stream.append(
-                "engine.message",
-                {"text": parked if state["resumable"] else f"{ended} {state['why']}"},
-            )
+            text = parked if state["resumable"] else f"{ended} {state['why']}"
+            if state["resumable"] and parked_pin_bound is not None and not self._survives_pin_move(game_id):
+                text = parked_pin_bound
+            await game.stream.append("engine.message", {"text": text})
             await self.pause(game_id, reason=reason, abort_reason=f"{abort_reason}: {state['why']}")
 
         async def _all() -> None:

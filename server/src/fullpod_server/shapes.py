@@ -393,6 +393,11 @@ class ServerStatus(TypedDict):
     features: Features
     engine: EngineState
     games_running: int
+    # Of those, the ones an engine pin move would end: parked now, they could
+    # not resume on another pin (a saved board with no replayable record —
+    # an XMage-AI seat, or a session started from a board; #21). What a
+    # promotion that moves the pin waits for (docs/deploy-fly.md §10).
+    games_pin_bound: int
     # The engine's own count of the games it holds, as of the last ops ping;
     # None when it has not answered (docs/app-health.md "Orphans").
     games_on_engine: int | None
@@ -764,6 +769,9 @@ class MetricsDay(TypedDict):
     resumed_snapshot: int
     resumed_replay: int
     diverged: int
+    # Replays across an engine pin (#21), and the games that diverged after one.
+    resumed_cross_pin: int
+    cross_pin_diverged: int
     usd: float
     usd_per_game: float | None
     ttfd_median_s: float | None
@@ -841,6 +849,10 @@ class GameSummary(TypedDict):
     diverged: bool
     resumes: int
     snapshot_resumes: int
+    # Resumes that replayed the record on another engine pin (#21), and
+    # whether a replay after one diverged.
+    pin_crossings: int
+    crossed_diverged: bool
     snapshot: bool
     saved: SavedBoard | None
     human_seats: list[str]

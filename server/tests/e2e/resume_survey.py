@@ -14,7 +14,12 @@ a resume loads it when there is one: `--hold` sits 25 s on the last question
 before pausing so there is (this script otherwise answers too fast for the
 engine to write any, and the survey is of the replay fallback); `--replay`
 deletes it at the pause to survey the replay
-fallback instead. Prints one line per game and writes
+fallback instead. `<humans>h<n>cpu@<turn>` seats XMage's AI instead (free).
+`--pin-move` moves `engine/mage.pin` while each game is parked and puts it
+back after (#21): the same engine build, so it is a pin move the game never
+touched — a replayable game must replay on, its old board skipped and gone
+and `game.resumed` naming the move; a CPU game must be refused
+`engine_changed`. Prints one line per game and writes
 `survey.json` in the directory. Not collected by pytest.
 """
 
@@ -49,10 +54,16 @@ def guest_cookie(email: str) -> str:
     return make_cookie(UserStore().upsert_by_email(email)["user_id"])
 
 
+PIN_FILE = Path(__file__).resolve().parents[3] / "engine" / "mage.pin"
+ORIGINAL_PIN = PIN_FILE.read_text().strip()
+
+
 def parse(spec: str) -> dict:
     left, turn = spec.split("@")
     humans, ai = left.split("h")
-    return {"spec": spec, "humans": int(humans), "ai": int(ai.removesuffix("ai")), "turn": int(turn)}
+    cpu = ai.endswith("cpu")
+    n = int(ai.removesuffix("cpu").removesuffix("ai"))
+    return {"spec": spec, "humans": int(humans), "ai": n, "cpu": cpu, "turn": int(turn)}
 
 
 async def wait_healthy(fp, proc, secs=120):
@@ -80,14 +91,14 @@ async def play_all(players: list[FullPod], gid: str, **kw) -> list:
 async def run_one(host: FullPod, guest: FullPod, sc: dict) -> dict:
     row = {**sc, "game_id": None, "ok": False}
     if sc["humans"] == 1:
-        gid = await host.create_game({"opponents": [{"cpu": False}] * sc["ai"]})
+        gid = await host.create_game({"opponents": [{"cpu": sc["cpu"]}] * sc["ai"]})
         players = [host]
     else:
         t = await host.host_table("Host", sc["humans"] + sc["ai"])
         code = t["code"]
         await guest._json("POST", f"/api/tables/{code}/join", json={"name": "Guest"})
         for _ in range(sc["ai"]):
-            await host.add_ai(code, cpu=False)
+            await host.add_ai(code, cpu=sc["cpu"])
         await host.ready(code, True)
         await guest.ready(code, True)
         gid = await host.start_table(code)
@@ -133,11 +144,31 @@ async def run_one(host: FullPod, guest: FullPod, sc: dict) -> dict:
     row["turn_parked"] = max([int(m.group(1)) for m in turns if m] or [sc["turn"]])
     if "--replay" in sys.argv[2:]:
         (GAMES / gid / "snapshot.bin").unlink(missing_ok=True)  # the fallback route
-    info = await host.game(gid)
-    row["resume_state"] = info["resume"]
-    if not info["resume"]["resumable"]:
-        row["error"] = f"not resumable: {info['resume']}"
-        return row
+    pin_move = "--pin-move" in sys.argv[2:]
+    if pin_move:
+        # The box's engine pin moves while the game is parked (#21): the same
+        # engine build, so this is a pin move the game never touched.
+        row["board_before"] = (GAMES / gid / "snapshot.bin").exists()
+        PIN_FILE.write_text(f"survey-moved-{ORIGINAL_PIN}\n")
+    try:
+        info = await host.game(gid)
+        row["resume_state"] = info["resume"]
+        if not info["resume"]["resumable"]:
+            # Across a pin a CPU game has no route: that refusal is the pass.
+            row["ok"] = pin_move and sc["cpu"] and info["resume"]["reason"] == "engine_changed"
+            if not row["ok"]:
+                row["error"] = f"not resumable: {info['resume']}"
+            return row
+        if pin_move and sc["cpu"]:
+            row["error"] = f"a CPU game was offered across a pin: {info['resume']}"
+            return row
+        return await resume_and_play(host, players, gid, sc, row, last)
+    finally:
+        if pin_move:
+            PIN_FILE.write_text(ORIGINAL_PIN + "\n")
+
+
+async def resume_and_play(host: FullPod, players: list[FullPod], gid: str, sc: dict, row: dict, last: int) -> dict:
     t1 = time.time()
     res = await host._json("POST", f"/api/games/{gid}/resume")
     row["replaying"] = res.get("replaying")
@@ -180,6 +211,21 @@ async def run_one(host: FullPod, guest: FullPod, sc: dict) -> dict:
             row["ok"] = row["ok"] and (row["saved"] or {}).get("turn") == marks.get("board_turn")
         else:
             row["ok"] = bool(status and status.get("done") and not status.get("divergence") and r2.decisions > 0)
+        if "--pin-move" in sys.argv[2:]:
+            # Across a pin (#21): replayed, never the old board, which is gone,
+            # and the record names the move.
+            resumed = [
+                json.loads(ln)
+                for ln in (GAMES / gid / "events.jsonl").read_text().splitlines()
+                if '"game.resumed"' in ln
+            ]
+            row["pin_move"] = {k: resumed[-1]["data"].get(k) for k in ("engine_pin_from", "engine_pin_to")}
+            row["ok"] = (
+                row["ok"]
+                and not row["from_snapshot"]
+                and row["pin_move"]["engine_pin_from"] == ORIGINAL_PIN
+                and str(row["pin_move"]["engine_pin_to"]).startswith("survey-moved-")
+            )
     with contextlib.suppress(Exception):
         await host.leave(gid)
     return row
@@ -223,7 +269,13 @@ async def main():
                     f"paused_at=T{row.get('turn_a')} parked_at=T{row.get('turn_parked')} board={board} "
                     f"from_snapshot={row.get('from_snapshot')} replayed={st.get('fed')}/{st.get('total')} "
                     f"divergence={st.get('divergence')!r} resumed_in={row.get('marks', {}).get('replay_done')}s "
-                    f"continued_to=T{row.get('turn_b')} error={row.get('error')!r}",
+                    f"continued_to=T{row.get('turn_b')} error={row.get('error')!r}"
+                    + (
+                        f" board_before={row.get('board_before')} resume={(row.get('resume_state') or {}).get('reason')} "
+                        f"pin_move={row.get('pin_move')}"
+                        if "--pin-move" in sys.argv[2:]
+                        else ""
+                    ),
                     flush=True,
                 )
                 (out / "survey.json").write_text(json.dumps(rows, indent=1))

@@ -931,10 +931,15 @@ def test_shutdown_parks_the_games_it_can_and_says_so_first(tmp_path, monkeypatch
     monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
     monkeypatch.setattr("fullpod_server.seat_engine.engine_pin", lambda: "abc")
     _paused_game(tmp_path, "park2", decisions=2)
+    # A CPU game on its saved board: it parks, but only this engine pin can
+    # resume it, and the line says so (#21).
+    cpu = _paused_game(tmp_path, "cpu3", cpu=True, decisions=2)
+    (cpu / "snapshot.bin").write_bytes(b"board")
     app = make_app()
     with TestClient(app) as client:
         sign_in(client)
         assert client.post("/api/games/park2/resume").status_code == 200
+        assert client.post("/api/games/cpu3/resume").status_code == 200
         # The scripted driver's game.created carries no seed, so this one can
         # never be resumed — the shutdown ends it instead of lying about it.
         unseeded = client.post("/api/games", json={}).json()["game_id"]
@@ -953,15 +958,25 @@ def test_shutdown_parks_the_games_it_can_and_says_so_first(tmp_path, monkeypatch
                 break
             time.sleep(0.02)
         assert not app.state.registry.games[over_id].running
-        assert {g.game_id for g in app.state.registry.running()} == {"park2", unseeded}
+        assert {g.game_id for g in app.state.registry.running()} == {"park2", "cpu3", unseeded}
+        # What a promotion that moves the pin reads (#21): the replayable game
+        # crosses it; the CPU's board and the unseeded game don't.
+        status = client.get("/api/status").json()
+        assert status["games_running"] == 3 and status["games_pin_bound"] == 2
         finished_before = _stream(tmp_path / over_id)
     # Leaving the block runs the lifespan's shutdown_all.
     parked = _stream(tmp_path / "park2")
     said = next(
         i for i, e in enumerate(parked) if e["type"] == "engine.message" and "Server update" in e["data"]["text"]
     )
-    assert "picks up where it left off" in parked[said]["data"]["text"]
+    assert parked[said]["data"]["text"] == "Server update in progress — the game picks up where it left off."
     assert parked[said + 1]["type"] == "game.parked" and parked[said + 1]["data"]["reason"] == "Server restarting"
+    on_board = _stream(tmp_path / "cpu3")
+    said = next(
+        i for i, e in enumerate(on_board) if e["type"] == "engine.message" and "Server update" in e["data"]["text"]
+    )
+    assert "unless the update changes the game engine" in on_board[said]["data"]["text"]
+    assert on_board[said + 1]["type"] == "game.parked"
     assert not any(e["type"] == "game.finished" for e in parked)
     ended = _stream(tmp_path / unseeded)
     said = next(
@@ -1008,6 +1023,38 @@ def test_pause_parks_when_the_record_is_resumable(tmp_path, monkeypatch):
         row = {g["game_id"]: g for g in client.get("/api/games").json()["games"]}["park1"]
         assert row["resume"] == {"state": "paused", "resumable": True, "reason": None, "why": row["resume"]["why"]}
         assert (d / "events.jsonl").exists()
+
+
+def test_a_resume_across_an_engine_pin_replays_and_drops_the_old_board(tmp_path, monkeypatch):
+    """#21: a game saved on pin A resumes on pin B by replaying its record —
+    the board names A's classes, so it is skipped and removed (the next
+    resume would load it otherwise), and the driver is told the pin it comes
+    from for `game.resumed`. A game whose board was its only route is refused
+    with `engine_changed`."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "pin-B")
+    d = _paused_game(tmp_path, "llm1", pin="pin-A", decisions=3)
+    (d / "snapshot.bin").write_bytes(b"written on pin A")
+    cpu = _paused_game(tmp_path, "cpu1", cpu=True, pin="pin-A", decisions=3)
+    (cpu / "snapshot.bin").write_bytes(b"written on pin A")
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        row = client.get("/api/games/llm1").json()
+        assert row["resume"]["resumable"] and "engine was updated" in row["resume"]["why"]
+        r = client.post("/api/games/llm1/resume")
+        assert r.status_code == 200, r.text
+        assert r.json() == {"game_id": "llm1", "replaying": 3, "from_snapshot": False}
+        kw = app.state.registry.get("llm1").driver.kw
+        assert kw["resume_pin_from"] == "pin-A" and "snapshot_from" not in kw
+        assert kw["resume_from"] == d / "server_game_events.1.jsonl"
+        assert not (d / "snapshot.bin").exists()
+
+        row = client.get("/api/games/cpu1").json()
+        assert row["resume"]["reason"] == "engine_changed"
+        r = client.post("/api/games/cpu1/resume")
+        assert r.status_code == 409 and "engine that wrote it" in r.json()["detail"]
+        assert (cpu / "snapshot.bin").exists()  # a refusal touches nothing
 
 
 def test_a_cpu_game_resumes_from_its_saved_board(tmp_path, monkeypatch):
@@ -1222,8 +1269,10 @@ def test_a_solo_game_parks_ten_minutes_after_its_last_socket_closes(tmp_path, mo
             recv_until(ws, "decision.requested")
             time.sleep(1.2)  # past the window, but connected: nothing happens
             assert app.state.registry.get("solo1") is game
+        # `pause` lets go of the game before the driver's cleanup and the
+        # game.parked line, so wait for the line, not for the registry.
         for _ in range(100):
-            if app.state.registry.get("solo1") is None:
+            if _stream(d)[-1]["type"] == "game.parked":
                 break
             time.sleep(0.05)
         assert app.state.registry.get("solo1") is None

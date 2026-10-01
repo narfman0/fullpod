@@ -284,6 +284,9 @@ class XMageGame:
     resume_hold_seq: int = 0
     resume_seed: int | None = None
     resume_total: int = 0
+    # The engine pin the replayed record was played on, when it isn't this
+    # one (#21): `game.resumed` says engine_pin_from / engine_pin_to.
+    resume_pin_from: str | None = None
     # Resume from the engine's saved board instead (docs/save-resume.md
     # "Snapshots"): the engine loads this file; nothing is replayed.
     snapshot_from: Path | None = None
@@ -561,6 +564,11 @@ class XMageGame:
                     "engine": self._engine_info(),
                     "from_snapshot": self.snapshot_from is not None,
                     "cpu_to_llm": list(self.cpu_to_llm),
+                    **(
+                        {"engine_pin_from": self.resume_pin_from, "engine_pin_to": engine_pin()}
+                        if self.resume_pin_from
+                        else {}
+                    ),
                 },
             )
             return

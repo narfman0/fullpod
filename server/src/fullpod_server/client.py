@@ -711,6 +711,11 @@ PUBLIC_CMDS = ("status",)
 STATUS_LINE = "{host}: engine {engine}, {games} game(s) running, build {sha}, engine pin {pin}, card data {cards}"
 QUIET_LINE = "{host}: quiet after {waited:.0f}s — no games running"
 BUSY_LINE = "{host}: still {games} game(s) running after {waited:.0f}s"
+# `--wait-quiet --pin-move`: only the games an engine pin move would end count.
+QUIET_PIN_LINE = (
+    "{host}: quiet enough to move the engine pin after {waited:.0f}s — every running game replays across it"
+)
+BUSY_PIN_LINE = "{host}: still {games} game(s) after {waited:.0f}s that a new engine pin would end"
 NO_ANSWER = "{host}: no answer from /api/status ({why})"
 # Over this many days the card data is a stale snapshot, not a date (the same
 # reading as the Health panel's heading; docs/derived-data.md "Staleness").
@@ -742,6 +747,10 @@ def status_view(base_url: str, status: dict) -> dict:
         "host": host_of(base_url),
         "engine": status.get("engine") or "?",
         "games_running": status.get("games_running") or 0,
+        # Of those, the ones a promotion that moves the engine pin would end
+        # (#21). A box from before it was counted says nothing, so every
+        # running game counts — what moving the pin meant then.
+        "games_pin_bound": status.get("games_pin_bound", status.get("games_running") or 0),
         # What the engine itself says it holds (docs/app-health.md "Orphans");
         # None when the box couldn't ask it. The line keeps to the app's count;
         # a script comparing the two reads this.
@@ -794,16 +803,20 @@ async def status_cmd(fp: FullPod, args: argparse.Namespace) -> int:
     print(json.dumps(view, separators=(",", ":")) if args.json else status_row(view))
     if args.wait_quiet is None:
         return 0
-    running = view["games_running"]
+    # With --pin-move only the games a new engine pin would end hold it up;
+    # the rest are parked and replayed across the pin (#21).
+    counted = "games_pin_bound" if getattr(args, "pin_move", False) else "games_running"
+    running = view[counted]
     while running and time.monotonic() < deadline:
         await asyncio.sleep(min(QUIET_POLL_S, max(0.0, deadline - time.monotonic())))
         with contextlib.suppress(httpx.HTTPError, FullPodError):
-            running = status_view(fp.base_url, await fp.status())["games_running"]
+            running = status_view(fp.base_url, await fp.status())[counted]
     waited = time.monotonic() - started
+    busy, quiet = (BUSY_PIN_LINE, QUIET_PIN_LINE) if counted == "games_pin_bound" else (BUSY_LINE, QUIET_LINE)
     if running:
-        print(BUSY_LINE.format(host=view["host"], games=running, waited=waited), file=sys.stderr)
+        print(busy.format(host=view["host"], games=running, waited=waited), file=sys.stderr)
         return 1
-    print(QUIET_LINE.format(host=view["host"], waited=waited))
+    print(quiet.format(host=view["host"], waited=waited))
     return 0
 
 
@@ -1063,6 +1076,11 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         metavar="SECONDS",
         help="poll until no game is running; exit 1 if any still is at the deadline",
+    )
+    st.add_argument(
+        "--pin-move",
+        action="store_true",
+        help="with --wait-quiet: wait only for the games a new engine pin would end (games_pin_bound)",
     )
     el = sub.add_parser("engine-log", help="the tail of the box's engine log (seat-host.log), owner-only")
     el.add_argument("--lines", type=int, default=200, help="how many lines from the end (the box caps it at 2000)")

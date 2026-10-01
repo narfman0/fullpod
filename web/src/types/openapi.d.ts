@@ -2070,6 +2070,8 @@ export interface components {
             aborted: boolean;
             /** Cpu Seats */
             cpu_seats: string[];
+            /** Crossed Diverged */
+            crossed_diverged: boolean;
             /** Diverged */
             diverged: boolean;
             /** Duration */
@@ -2098,6 +2100,8 @@ export interface components {
             overlapped: boolean;
             /** Owner */
             owner: string | null;
+            /** Pin Crossings */
+            pin_crossings: number;
             /** Reasons */
             reasons: string[];
             /** Result */
@@ -2902,6 +2906,8 @@ export interface components {
             aborted: boolean;
             /** Cpu Seats */
             cpu_seats: string[];
+            /** Crossed Diverged */
+            crossed_diverged: boolean;
             /** Diverged */
             diverged: boolean;
             /** Duration */
@@ -2930,6 +2936,8 @@ export interface components {
             overlapped: boolean;
             /** Owner */
             owner: string | null;
+            /** Pin Crossings */
+            pin_crossings: number;
             /** Result */
             result: string | null;
             resume?: components["schemas"]["ResumeState"];
@@ -3232,6 +3240,8 @@ export interface components {
             aborted: number;
             /** Actions */
             actions: number;
+            /** Cross Pin Diverged */
+            cross_pin_diverged: number;
             /** Date */
             date: string;
             /** Decision Median Ms */
@@ -3256,6 +3266,8 @@ export interface components {
             llm_errors: number;
             /** Resumed */
             resumed: number;
+            /** Resumed Cross Pin */
+            resumed_cross_pin: number;
             /** Resumed Replay */
             resumed_replay: number;
             /** Resumed Snapshot */
@@ -4074,6 +4086,8 @@ export interface components {
             features: components["schemas"]["Features"];
             /** Games On Engine */
             games_on_engine: number | null;
+            /** Games Pin Bound */
+            games_pin_bound: number;
             /** Games Running */
             games_running: number;
             version: components["schemas"]["ServerVersion"];

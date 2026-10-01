@@ -179,13 +179,82 @@ def test_resume_state_covers_every_case(tmp_path: Path):
     assert resume_state({**seeded, "seed": None}, False, "abc")["reason"] == "unseeded"
     assert resume_state({**seeded, "cpu_seats": ["AI-1"]}, False, "abc")["reason"] == "cpu_seat"
     assert resume_state({**seeded, "overlapped": True}, False, "abc")["reason"] == "overlapped"
-    assert resume_state(seeded, False, "other-pin")["reason"] == "engine_changed"
+    # Another engine pin is a try for a replayable record (#21), not a refusal.
+    moved = resume_state(seeded, False, "other-pin")
+    assert moved["resumable"] and "engine was updated" in moved["why"]
     # Tables resume too (phase 5): every human seat is rebuilt from the record.
     assert resume_state({**seeded, "human_seats": ["You", "P2", "P3"]}, False, "abc")["resumable"]
     # An unknown running engine pin doesn't invent a mismatch.
     assert resume_state(seeded, False, None)["resumable"]
     for r in ("unseeded", "cpu_seat", "overlapped", "engine_changed"):
         assert resume_state({**seeded, "seed": None}, False, "abc")["why"] if r == "unseeded" else True
+
+
+def test_a_pin_move_is_crossed_by_replay_and_only_by_replay():
+    """#21: across an engine pin a game resumes when its record replays from
+    the seed — whatever its saved board — and is `engine_changed` when the
+    board was its only route (an XMage-AI seat, or a session that started
+    from a board). The same pin keeps every case as it was."""
+    from fullpod_server.history import resume_state, survives_pin_move
+
+    base = {"finished": False, "seed": 7, "engine_pin": "abc", "cpu_seats": [], "overlapped": False}
+    cases = {
+        # name: (summary fields, resumable on the same pin, resumable on another)
+        "llm, no board": ({}, True, True),
+        "llm, board": ({"snapshot": True}, True, True),
+        "cpu, board": ({"cpu_seats": ["AI-1"], "snapshot": True}, True, False),
+        "llm resumed from a board, board": ({"snapshot": True, "snapshot_resumes": 1}, True, False),
+        "cpu, no board": ({"cpu_seats": ["AI-1"]}, False, False),
+        "unseeded": ({"seed": None}, False, False),
+    }
+    for name, (extra, same_ok, moved_ok) in cases.items():
+        s = {**base, **extra}
+        assert resume_state(s, False, "abc")["resumable"] is same_ok, name
+        moved = resume_state(s, False, "def")
+        assert moved["resumable"] is moved_ok, name
+        assert survives_pin_move(s) is moved_ok, name
+        if same_ok and not moved_ok:
+            assert moved["reason"] == "engine_changed", name
+    # The replay's own refusals stay first: a diverged record isn't retried.
+    assert resume_state({**base, "diverged": True}, False, "def")["reason"] == "diverged"
+
+
+def test_the_summary_pin_is_the_last_sessions_and_counts_the_crossings(tmp_path: Path):
+    """The record and board a resume compares are the last session's, so a
+    game replayed onto pin B is a pin-B game; `game.resumed.engine_pin_from`
+    is a crossing, and a replay that fails after one is counted with it."""
+    from fullpod_server.history import summarize_game
+
+    def resumed(seq, pin, pin_from=None):
+        data = {"engine": {"pin": pin}, "from_snapshot": False}
+        if pin_from:
+            data |= {"engine_pin_from": pin_from, "engine_pin_to": pin}
+        return {"seq": seq, "ts": 2.0, "type": "game.resumed", "data": data}
+
+    _write(tmp_path / "g", [_created(seed=1, engine={"pin": "A"}), resumed(1, "A"), resumed(2, "B", "A")])
+    s = summarize_game(tmp_path / "g")
+    assert s["engine_pin"] == "B" and s["pin_crossings"] == 1 and s["crossed_diverged"] is False
+    _write(
+        tmp_path / "h",
+        [
+            _created(seed=1, engine={"pin": "A"}),
+            resumed(1, "B", "A"),
+            {"seq": 2, "ts": 3.0, "type": "game.resume_failed", "data": {}},
+        ],
+    )
+    s = summarize_game(tmp_path / "h")
+    assert s["diverged"] and s["crossed_diverged"] and s["pin_crossings"] == 1
+    # A failure after a same-pin resume isn't put on the pin move.
+    _write(
+        tmp_path / "i",
+        [
+            _created(seed=1, engine={"pin": "A"}),
+            resumed(1, "B", "A"),
+            resumed(2, "B"),
+            {"seq": 3, "ts": 3.0, "type": "game.resume_failed", "data": {}},
+        ],
+    )
+    assert summarize_game(tmp_path / "i")["crossed_diverged"] is False
 
 
 def test_summary_records_provenance_and_list_says_why(tmp_path: Path):

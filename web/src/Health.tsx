@@ -188,6 +188,7 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
                   <td className={d.diverged ? "health-bad" : ""} title="From the saved board · by replaying the record">
                     {d.resumed}
                     {d.resumed ? ` (${d.resumed_snapshot} board · ${d.resumed_replay} replay)` : ""}
+                    {d.resumed_cross_pin ? ` (${d.resumed_cross_pin} across an engine update, ${d.cross_pin_diverged} diverged)` : ""}
                     {d.diverged ? ` (${d.diverged} diverged)` : ""}
                   </td>
                   <td>{d.ttfd_median_s == null ? "—" : `${d.ttfd_median_s}s / ${d.ttfd_p90_s}s`}</td>

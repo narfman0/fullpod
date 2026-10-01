@@ -31,6 +31,7 @@ def test_reading_and_its_line():
         "features": {"llm": True, "open_signin": False, "maintenance": True},
         "engine": "ready",
         "games_running": 2,
+        "games_pin_bound": 1,
         "games_on_engine": 3,
         "version": {
             "sha": "abc1234def5678",
@@ -43,6 +44,7 @@ def test_reading_and_its_line():
         "host": "fullpod-dev.fly.dev",
         "engine": "ready",
         "games_running": 2,
+        "games_pin_bound": 1,
         "games_on_engine": 3,  # one the app has let go of: the Health panel alerts, the line doesn't
         "sha": "abc1234def5678",
         "engine_pin": "9876543210fedcba",
@@ -62,6 +64,9 @@ def test_reading_and_its_line():
     assert c.card_data_age({}, now=now) == "no manifest"
     assert c.card_data_age({"cards": {"source_modified": "whenever"}}, now=now) == "whenever"
     assert c.status_row(c.status_view("http://127.0.0.1:8484", {}))  # an answer with nothing in it still prints
+    # A box from before #21 doesn't count the pin-bound games: every running
+    # game is, which is what moving the pin meant there.
+    assert c.status_view("http://x", {"games_running": 4})["games_pin_bound"] == 4
 
 
 def test_status_needs_no_sign_in(server, capsys, monkeypatch):  # noqa: F811
@@ -123,7 +128,7 @@ def test_a_200_that_is_not_json_is_not_an_answer(capsys):
     assert rc == 3 and out == "" and "no answer from /api/status" in err and "not JSON" in err
 
 
-def run_scripted(*answers, wait_quiet) -> tuple[int, int]:
+def run_scripted(*answers, wait_quiet, pin_move=False) -> tuple[int, int]:
     """`status_cmd` against a box whose `/api/status` answers from a script:
     an exception is a poll that didn't answer, a dict is the answer (the last
     one repeats). Returns the exit code and how many polls were made."""
@@ -143,11 +148,35 @@ def run_scripted(*answers, wait_quiet) -> tuple[int, int]:
         await fp._http.aclose()
         fp._http = httpx.AsyncClient(base_url=fp.base_url, transport=httpx.MockTransport(answer))
         try:
-            return await c.status_cmd(fp, argparse.Namespace(json=False, wait_quiet=wait_quiet))
+            return await c.status_cmd(fp, argparse.Namespace(json=False, wait_quiet=wait_quiet, pin_move=pin_move))
         finally:
             await fp._http.aclose()
 
     return asyncio.run(go()), calls
+
+
+def test_wait_quiet_for_a_pin_move_counts_only_the_games_it_would_end(capsys, monkeypatch):
+    """`--wait-quiet --pin-move` (#21): replayable games cross the pin, so a
+    box playing only those is quiet enough; one that can't cross holds it up
+    until it is over, and the line says which kind it waited for."""
+    monkeypatch.setattr(c, "QUIET_POLL_S", 0.01)
+    rc, calls = run_scripted({"games_running": 3, "games_pin_bound": 0}, wait_quiet=5, pin_move=True)
+    out, err = capsys.readouterr()
+    assert rc == 0 and calls == 1 and err == ""
+    assert "box.invalid: quiet enough to move the engine pin after 0s" in out
+
+    busy = {"games_running": 3, "games_pin_bound": 1}
+    rc, calls = run_scripted(busy, busy, {"games_running": 2, "games_pin_bound": 0}, wait_quiet=5, pin_move=True)
+    out, err = capsys.readouterr()
+    assert rc == 0 and calls == 3 and "quiet enough to move the engine pin" in out
+
+    rc, _ = run_scripted(busy, wait_quiet=0.05, pin_move=True)
+    err = capsys.readouterr().err
+    assert rc == 1 and "still 1 game(s) after" in err and "that a new engine pin would end" in err
+
+    # Without --pin-move every running game counts, as before.
+    rc, _ = run_scripted({"games_running": 3, "games_pin_bound": 0}, wait_quiet=0.05)
+    assert rc == 1 and "still 3 game(s) running" in capsys.readouterr().err
 
 
 def test_wait_quiet_first_poll_is_a_blip_too(capsys, monkeypatch):
