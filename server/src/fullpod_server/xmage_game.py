@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import random
 import re
@@ -59,6 +60,35 @@ CPU_WINDOW_SECS = 8
 # A next_decision comes back early once a CPU think (or a snapshot write)
 # has run this long, so the waiting bar can name who is thinking.
 BUSY_MS = 1_500
+
+
+def _record_at(record: Path, seq: int) -> tuple[int | None, int]:
+    """(turn, answers after) at game seq `seq` of an engine record: the last
+    `turn_change` at or before it, and how many answered decisions come after
+    it. The record's seqs are the game's (`ServerGameEventLogCollector`), the
+    numbers the engine's snapshot status gives too. A record that starts
+    mid-game (a saved-board resume) has no turn_change before its first new
+    turn: None, and the caller knows the turn it resumed at."""
+    turn: int | None = None
+    since = 0
+    try:
+        with open(record, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                at = ev.get("seq")
+                if not isinstance(at, int):
+                    continue
+                if at <= seq:
+                    if ev.get("type") == "turn_change" and isinstance(ev.get("turn"), int):
+                        turn = ev["turn"]
+                elif ev.get("type") == "decision" and (ev.get("response") or {}).get("type") != "open":
+                    since += 1
+    except OSError:
+        pass
+    return turn, since
 
 
 def _pick_decks(rng: random.Random, n: int = 2, lookup=None, store=None) -> list[dict]:
@@ -257,6 +287,9 @@ class XMageGame:
     # Resume from the engine's saved board instead (docs/save-resume.md
     # "Snapshots"): the engine loads this file; nothing is replayed.
     snapshot_from: Path | None = None
+    # The turn that saved board was at (the engine's create_game reply): what
+    # `saved_board` says until this session's record has a turn of its own.
+    resumed_turn: int | None = None
     # XMage-AI seats handed to LLM pilots at this resume (`game.resumed`).
     cpu_to_llm: list[str] = field(default_factory=list)
     _snapshot_error_said: str | None = None
@@ -277,10 +310,12 @@ class XMageGame:
 
     @property
     def snapshots(self) -> bool:
-        """Whether the engine keeps a saved board for this game: one with an
-        XMage-AI seat (its moves can't be replayed) or one already resumed
-        from a saved board (its record starts mid-game)."""
-        return any(a.cpu for a in self.ai_seats) or self.snapshot_from is not None
+        """Whether the engine keeps a saved board for this game: every game
+        does (docs/save-resume.md "Snapshots", #25). A resume loads the board
+        whole — instant and exact — and replay is what a record without one
+        falls back to. Always on, so a game already resumed from a saved board
+        (whose record starts mid-game) keeps one too."""
+        return True
 
     async def run(self) -> None:
         specs_preview = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
@@ -371,6 +406,7 @@ class XMageGame:
             # The host changed the speed while the game was being created.
             await self._send_cpu_speed()
         if self.snapshot_from is not None:
+            self.resumed_turn = created.get("turn")
             await self.stream.append(
                 "engine.message", {"text": f"Resumed from the saved board — turn {created.get('turn')}."}
             )
@@ -859,6 +895,35 @@ class XMageGame:
         # runs are no longer "with nothing between" (bridge_protocol.LoopWatch).
         self.loop_watch.answered(h.seat)
         return await self.client.call("choose_action", {"game_id": self.game_dir.name, "seat": h.user, **args})  # type: ignore[attr-defined]
+
+    async def saved_board(self) -> dict | None:
+        """What the engine's last completed write of this game's board saved
+        (docs/save-resume.md "Snapshots"), for `game.parked`: `{seq, turn,
+        bytes, answers_since}` — the game seq of the question it was written
+        at, the turn that question was in (read off this session's record,
+        whose seqs are the game's), the file's size, and how many answers
+        the record has after it (what a resume from the board asks again).
+        None when this session completed no write or the engine doesn't
+        answer. Read-only: a park never writes a board (a question nested
+        in a cast would resume a half-done action); the file it finds is
+        the one the last top-level question left."""
+        if self.client is None or not self.engine_game:
+            return None
+        try:
+            status = await self.client.call("snapshot", {"game_id": self.game_dir.name}, timeout=5)  # type: ignore[attr-defined]
+        except Exception as exc:  # the engine is going down with the game: nothing to say
+            logger.info("game %s: no snapshot status (%s)", self.game_dir.name, exc)
+            return None
+        seq = status.get("seq")
+        if not isinstance(seq, int):
+            return None
+        turn, since = _record_at(self.game_dir / "server_game_events.jsonl", seq)
+        return {
+            "seq": seq,
+            "turn": turn if turn is not None else self.resumed_turn,
+            "bytes": status.get("bytes"),
+            "answers_since": since,
+        }
 
     async def concede(self, seat: str) -> bool:
         """Tell the engine this human seat concedes (`docs/engine.md`). The

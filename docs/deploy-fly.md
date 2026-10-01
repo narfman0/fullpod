@@ -156,7 +156,13 @@ a short ladder while games run. "Running" is the game's own driver task
 being alive — a game ends it by finishing, by Leave/abort, or by being
 parked — and has nothing to do with whether anyone is connected: a closed
 tab keeps a game running until the abandon timers (`game-runtime.md`) or,
-for a solo game against the CPU, indefinitely, which is the point. The route is gated by a secret the process minted
+for a solo game against the CPU with no saved board yet, indefinitely, which is the point. Since
+every game keeps a saved board and a solo game parks 10 minutes after its
+last socket closes (2026-10-01, [#25](https://github.com/narfman0/fullpod/issues/25)),
+a dark phone holds the box up for those minutes, not an hour. The keepalive
+itself is unchanged and **still held while any game runs**: with parking
+this cheap it could become optional (the box autostops, the price is the
+cold boot on return), but that is the owner's call and not made. The route is gated by a secret the process minted
 at boot (anything else is closed 4403), so nobody else can hold the box
 up. `keepalive.held` / `keepalive.released` / `keepalive.dropped` are the
 log lines; on by itself when `FULLPOD_PUBLIC_URL` is https, off for `make
@@ -529,10 +535,13 @@ uv run python -m fullpod_server.client --base https://fullpod-dev.fly.dev status
 - The box doesn't answer (asleep, or coming up): a notice, and the deploy
   goes ahead. Not knowing is not a reason to block a promotion.
 
-Free-practice games against XMage's CPU are never resumable (`cpu_seat`:
-their moves aren't recorded), so a promotion ends those whatever the pin
-does; a replay that diverges parks the game read-only with the reason. Both
-are the resume model's limits (`docs/save-resume.md`), not the deploy's.
+Every game keeps a saved board on the volume (`docs/save-resume.md`
+"Snapshots", "Every game"), which the new machine reattaches, so a code
+promotion resumes a game from it; the park's `game.parked` says which board
+it left (`saved`: seq, turn, size). A free-practice game with no board yet
+can't be resumed (`cpu_seat`: its moves aren't recorded) and a replay that
+diverges parks the game read-only with the reason. Both are the resume
+model's limits (`docs/save-resume.md`), not the deploy's.
 When the pin moves, the outgoing box still writes "picks up where it left
 off" on those streams — it knows only its own pin — and the board gets the
 real `engine_changed` reason when it asks; the stream line is stale, not a

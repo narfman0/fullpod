@@ -365,8 +365,11 @@ def metrics(
                 "interrupted": 0,
                 "stuck": 0,
                 # Resume (docs/save-resume.md phase 6): how often a paused game
-                # came back, and how often the replay diverged instead.
+                # came back — from the engine's saved board or by replaying its
+                # record ("Snapshots") — and how often the replay diverged instead.
                 "resumed": 0,
+                "resumed_snapshot": 0,
+                "resumed_replay": 0,
                 "diverged": 0,
                 "ttfd": [],
                 "usd": 0.0,
@@ -394,7 +397,11 @@ def metrics(
             b["interrupted"] += 1
         if g.get("stuck"):
             b["stuck"] += 1
-        b["resumed"] += int(g.get("resumes") or 0)
+        resumes = int(g.get("resumes") or 0)
+        from_board = min(resumes, int(g.get("snapshot_resumes") or 0))
+        b["resumed"] += resumes
+        b["resumed_snapshot"] += from_board
+        b["resumed_replay"] += resumes - from_board
         if g.get("diverged"):
             b["diverged"] += 1
         if g.get("ttfd") is not None:
@@ -504,7 +511,12 @@ def digest_text(m: dict, usage: dict, now_alerts: list[dict] | None = None) -> s
         lines.append(
             f"{d['date']}: {d['started']} started, {d['finished']} finished, {d['aborted']} aborted, "
             f"{d['interrupted']} interrupted, {d['stuck']} stuck"
-            + (f", {d['resumed']} resumed ({d['diverged']} diverged)" if d["resumed"] or d["diverged"] else "")
+            + (
+                f", {d['resumed']} resumed ({d['resumed_snapshot']} from the saved board, "
+                f"{d['resumed_replay']} replayed, {d['diverged']} diverged)"
+                if d["resumed"] or d["diverged"]
+                else ""
+            )
             + f"; ${d['usd']:.2f}"
             + (f" (${d['usd_per_game']:.2f}/game)" if d["usd_per_game"] is not None else "")
             + (f"; TTFD median {d['ttfd_median_s']}s p90 {d['ttfd_p90_s']}s" if d["ttfd_median_s"] is not None else "")

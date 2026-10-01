@@ -31,6 +31,7 @@ _CACHE: dict[Path, tuple[tuple[int, float], dict]] = {}
 RESUME_REASONS = {
     "unseeded": "Played before games were seeded — it can be replayed, not resumed.",
     "cpu_seat": "Has an XMage-AI seat and no saved board: its moves aren't recorded, so the game can't be recreated.",
+    "board_lost": "Was resumed from a saved board that is gone now: its record starts mid-game, so it can't be replayed.",
     "overlapped": "Another game ran on the engine at the same time (before every game had its own generator), so its shuffles can't be reproduced.",
     "engine_changed": "The engine was updated since this game was played — card behaviour may differ.",
     "diverged": "A resume was tried and the game didn't replay the same way — it can be replayed, not continued.",
@@ -52,6 +53,10 @@ def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
         reason = "unseeded"
     elif summary.get("cpu_seats") and not summary.get("snapshot"):
         reason = "cpu_seat"
+    elif summary.get("snapshot_resumes") and not summary.get("snapshot"):
+        # Replay needs the record from the seed, and a saved-board session's
+        # record starts at the board (docs/save-resume.md "Snapshots").
+        reason = "board_lost"
     elif summary.get("diverged"):
         reason = "diverged"
     elif summary.get("overlapped"):
@@ -99,6 +104,10 @@ def summarize_game(game_dir: Path) -> dict | None:
     overlapped = False
     diverged = False
     resumes = 0
+    snapshot_resumes = 0
+    # What the last park said the saved board was (`game.parked.saved`); a
+    # resume after it starts a new session, so it is cleared there.
+    saved: dict | None = None
     cpu_seats: list[str] = []
     visibility = "private"  # a record from before visibility existed was never readable by strangers
     with path.open(encoding="utf-8") as fh:
@@ -128,6 +137,11 @@ def summarize_game(game_dir: Path) -> dict | None:
                 overlapped = True
             elif t == "game.resumed":
                 resumes += 1
+                if data.get("from_snapshot"):
+                    snapshot_resumes += 1
+                saved = None
+            elif t == "game.parked":
+                saved = data.get("saved") if isinstance(data.get("saved"), dict) else None
             elif t == "game.resume_failed":
                 diverged = True
             elif t == "engine.message":
@@ -168,7 +182,13 @@ def summarize_game(game_dir: Path) -> dict | None:
         "overlapped": overlapped,
         "diverged": diverged,
         "resumes": resumes,
+        # How many of those loaded the engine's saved board (the rest replayed
+        # the record): Health splits `resumed` by it.
+        "snapshot_resumes": snapshot_resumes,
         "snapshot": snapshot,
+        # The board a resume would load, as the last park described it
+        # ({seq, turn, bytes, answers_since}): History's "Resume · turn N".
+        "saved": saved,
         "human_seats": created.get("human_seats") or ["You"],
         "seat_people": created.get("seat_people") or {},
         # Health (docs/app-health.md): the lobby ignores these.

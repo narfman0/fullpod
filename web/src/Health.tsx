@@ -185,7 +185,11 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
                   <td>{d.aborted}</td>
                   <td className={d.interrupted ? "health-bad" : ""}>{d.interrupted}</td>
                   <td className={d.stuck ? "health-bad" : ""}>{d.stuck}</td>
-                  <td className={d.diverged ? "health-bad" : ""}>{d.resumed}{d.diverged ? ` (${d.diverged} diverged)` : ""}</td>
+                  <td className={d.diverged ? "health-bad" : ""} title="From the saved board · by replaying the record">
+                    {d.resumed}
+                    {d.resumed ? ` (${d.resumed_snapshot} board · ${d.resumed_replay} replay)` : ""}
+                    {d.diverged ? ` (${d.diverged} diverged)` : ""}
+                  </td>
                   <td>{d.ttfd_median_s == null ? "—" : `${d.ttfd_median_s}s / ${d.ttfd_p90_s}s`}</td>
                   <td className={d.llm_errors ? "health-bad" : ""}>{d.llm_calls ? `${d.llm_errors} / ${d.llm_calls}` : "—"}</td>
                   <td>{d.invalid_rate == null ? "—" : `${(d.invalid_rate * 100).toFixed(1)}%`}</td>

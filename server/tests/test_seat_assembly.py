@@ -236,8 +236,8 @@ async def test_a_seat_that_was_the_cpus_keeps_its_username_at_a_saved_board_resu
     assert [a.cpu for a in game.ai_seats] == [False, True]
     assert game.cpu_to_llm == ["AI-1"] and plan.llm_seats == [game.ai_seats[0]]
     assert "(CPU)" not in game.ai_seats[0].label and game.ai_seats[1].label.endswith("(CPU)")
-    # A saved board is kept for a game with a CPU seat or one resumed from a board; not otherwise.
+    # Every game keeps a saved board (#25), resumed or not, CPU seat or not.
     assert game.snapshots and game.resuming
     plain = _game(tmp_path, game="g-plain", ai_decks=[None])
     await plain._assemble_seats(random.Random(7))
-    assert not plain.snapshots and not plain.resuming
+    assert plain.snapshots and not plain.resuming

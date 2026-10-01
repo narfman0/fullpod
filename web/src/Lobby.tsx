@@ -903,6 +903,13 @@ async function promptPassword(hasPassword: boolean): Promise<void> {
 export { createGame };
 export { COLORS };
 
+/** "Resume · turn 7" when the last park said which board waits (`game.parked.saved`,
+ *  docs/save-resume.md "Snapshots") and the file is still there; plain "Resume" otherwise. */
+export function resumeLabel(g: Pick<GameSummary, "snapshot" | "saved">): string {
+  const turn = g.snapshot ? g.saved?.turn : null;
+  return turn ? `Resume · turn ${turn}` : "Resume";
+}
+
 function fmtDuration(s: number | null | undefined): string {
   if (!s) return "";
   return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
@@ -996,7 +1003,11 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, ll
             <div className="recent-actions">
               {onWatch && <button className={g.live ? "primary" : "link"} title={g.live ? "Watch it live — scrub back any time" : "Watch the replay"} onClick={() => onWatch(g.game_id)}>Watch</button>}
               {onRejoin && g.live && <button className="primary" onClick={() => onRejoin(g.game_id)}>Rejoin</button>}
-              {onResume && paused && g.resume?.resumable && <button className="primary" title={g.resume.why} onClick={() => void onResume(g.game_id)}>Resume</button>}
+              {onResume && paused && g.resume?.resumable && (
+                <button className="primary" title={g.resume.why} onClick={() => void onResume(g.game_id)}>
+                  {resumeLabel(g)}
+                </button>
+              )}
               {onResume && paused && g.resume?.resumable && llm && (g.cpu_seats?.length ?? 0) > 0 && (
                 <button className="link" title="Continue from the saved board with an AI pilot in the CPU's seat (docs/save-resume.md)" onClick={() => void onResume(g.game_id, "llm")}>Resume vs AI pilot</button>
               )}

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
-import { Lobby } from "./Lobby";
+import { Lobby, resumeLabel } from "./Lobby";
 import { quietApi } from "./test/api";
 
 vi.mock("./api");
@@ -42,5 +42,17 @@ describe("Lobby tab mapping", () => {
     window.history.replaceState(null, "", "/#nowhere");
     openLobby();
     expect(selected()).toEqual(["Play"]);
+  });
+});
+
+// History's Resume names the saved turn when the last park said which board waits (#25).
+describe("resumeLabel", () => {
+  it("says the turn of the saved board", () => {
+    expect(resumeLabel({ snapshot: true, saved: { seq: 812, turn: 7, bytes: 300000 } })).toBe("Resume · turn 7");
+  });
+
+  it("says plain Resume with no board, or no word on one", () => {
+    expect(resumeLabel({ snapshot: false, saved: { seq: 812, turn: 7, bytes: 300000 } })).toBe("Resume");
+    expect(resumeLabel({ snapshot: true, saved: null })).toBe("Resume");
   });
 });

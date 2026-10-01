@@ -9,7 +9,12 @@ Scenarios (default: all): `<humans>h<ai>ai@<turn>` — e.g. `1h1ai@4` is a solo
 game against one Haiku pilot paused at turn 4; `2h0ai@6` is a two-human table
 (free: no LLM, both seats played by this script) paused at turn 6. Every game
 is played with the headless client's PLAY_LANDS policy, paused at the turn,
-resumed, and played two more turns. Prints one line per game and writes
+resumed, and played two more turns. Every game keeps a saved board (#25), so
+a resume loads it when there is one: `--hold` sits 25 s on the last question
+before pausing so there is (this script otherwise answers too fast for the
+engine to write any, and the survey is of the replay fallback); `--replay`
+deletes it at the pause to survey the replay
+fallback instead. Prints one line per game and writes
 `survey.json` in the directory. Not collected by pytest.
 """
 
@@ -17,6 +22,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -104,11 +110,29 @@ async def run_one(host: FullPod, guest: FullPod, sc: dict) -> dict:
     if r1.finished:
         row["error"] = "game ended before the pause turn"
         return row
+    if "--hold" in sys.argv[2:]:
+        # Sit on the last question the way a person does before pressing
+        # Pause, past the engine's 1.5 s debounce and 20 s interval, so the
+        # park finds a board; without it this script answers everything at
+        # once and the engine never writes one (the replay fallback).
+        await asyncio.sleep(25)
     p = await host._json("POST", f"/api/games/{gid}/pause")
     row["parked"] = p.get("parked")
     if not p.get("parked"):
         row["error"] = f"not parked: {p.get('why')}"
         return row
+    # Which board the park left (#25): `game.parked.saved`, and whether the file is there.
+    parked = [json.loads(ln) for ln in (GAMES / gid / "events.jsonl").read_text().splitlines() if '"game.parked"' in ln]
+    row["saved"] = parked[-1]["data"].get("saved") if parked else None
+    # The game may have run on past the pause turn before the pause landed
+    # (the server passes trivial stops for a seat): session B reads from the
+    # end of the record and plays two turns past the last one it shows.
+    recorded = [json.loads(ln) for ln in (GAMES / gid / "events.jsonl").read_text().splitlines()]
+    last = max(last, *(e["seq"] for e in recorded))
+    turns = [re.match(r"— Turn (\d+)", str((e.get("data") or {}).get("text") or "")) for e in recorded]
+    row["turn_parked"] = max([int(m.group(1)) for m in turns if m] or [sc["turn"]])
+    if "--replay" in sys.argv[2:]:
+        (GAMES / gid / "snapshot.bin").unlink(missing_ok=True)  # the fallback route
     info = await host.game(gid)
     row["resume_state"] = info["resume"]
     if not info["resume"]["resumable"]:
@@ -117,19 +141,24 @@ async def run_one(host: FullPod, guest: FullPod, sc: dict) -> dict:
     t1 = time.time()
     res = await host._json("POST", f"/api/games/{gid}/resume")
     row["replaying"] = res.get("replaying")
+    row["from_snapshot"] = res.get("from_snapshot")
     marks: dict[str, float] = {}
 
     def on_event(e):
         txt = str((e.get("data") or {}).get("text") or "")
         if e["type"] == "game.resumed":
             marks.setdefault("resumed_event", round(time.time() - t1, 1))
-        elif txt.startswith("Resumed —"):
+        elif txt.startswith("Resumed —") or txt.startswith("Resumed from the saved board"):
             marks.setdefault("replay_done", round(time.time() - t1, 1))
+            if m := re.search(r"turn (\d+)", txt):
+                marks.setdefault("board_turn", int(m.group(1)))
         elif e["type"] == "game.resume_failed":
             marks.setdefault("resume_failed", round(time.time() - t1, 1))
             raise ResumeFailed(str((e.get("data") or {}).get("why")))
 
-    rs2 = await play_all(players, gid, until_turn=sc["turn"] + 2, timeout=900, since=last + 1, on_event=on_event)
+    rs2 = await play_all(
+        players, gid, until_turn=row["turn_parked"] + 2, timeout=900, since=last + 1, on_event=on_event
+    )
     row["marks"] = marks
     errs = [r for r in rs2 if isinstance(r, Exception)]
     status_path = GAMES / gid / "replay_status.json"
@@ -144,7 +173,13 @@ async def run_one(host: FullPod, guest: FullPod, sc: dict) -> dict:
         row["decisions_b"] = sum(r.decisions for r in rs2)
         row["turn_b"] = r2.stopped_at_turn
         row["seconds_b"] = round(time.time() - t1, 1)
-        row["ok"] = bool(status and status.get("done") and not status.get("divergence") and r2.decisions > 0)
+        if row["from_snapshot"]:
+            # The saved board: no record replayed, so no replay_status; it
+            # came back when the board said so, at the turn the park named.
+            row["ok"] = bool("replay_done" in marks and r2.decisions > 0)
+            row["ok"] = row["ok"] and (row["saved"] or {}).get("turn") == marks.get("board_turn")
+        else:
+            row["ok"] = bool(status and status.get("done") and not status.get("divergence") and r2.decisions > 0)
     with contextlib.suppress(Exception):
         await host.leave(gid)
     return row
@@ -153,7 +188,7 @@ async def run_one(host: FullPod, guest: FullPod, sc: dict) -> dict:
 async def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    specs = [parse(s) for s in (sys.argv[2:] or DEFAULT)]
+    specs = [parse(s) for s in ([a for a in sys.argv[2:] if not a.startswith("--")] or DEFAULT)]
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     log = open(out / "survey-server.log", "wb")  # noqa: SIM115
@@ -179,9 +214,14 @@ async def main():
                     row = {**sc, "ok": False, "error": f"{type(exc).__name__}: {exc}"}
                 rows.append(row)
                 st = row.get("replay_status") or {}
+                saved = row.get("saved") or {}
+                board = (
+                    f"T{saved.get('turn')}/{saved.get('bytes')}B/{saved.get('answers_since')}-since" if saved else None
+                )
                 print(
                     f"[{sc['spec']}] {'OK' if row['ok'] else 'FAIL'} game={row.get('game_id')} "
-                    f"paused_at=T{row.get('turn_a')} replayed={st.get('fed')}/{st.get('total')} "
+                    f"paused_at=T{row.get('turn_a')} parked_at=T{row.get('turn_parked')} board={board} "
+                    f"from_snapshot={row.get('from_snapshot')} replayed={st.get('fed')}/{st.get('total')} "
                     f"divergence={st.get('divergence')!r} resumed_in={row.get('marks', {}).get('replay_done')}s "
                     f"continued_to=T{row.get('turn_b')} error={row.get('error')!r}",
                     flush=True,

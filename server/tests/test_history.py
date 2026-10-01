@@ -364,3 +364,33 @@ def test_a_saved_board_makes_a_cpu_game_resumable(tmp_path: Path):
     assert summarize_game(tmp_path / "cpu")["snapshot"] is False
     (tmp_path / "cpu" / SNAPSHOT_FILE).write_bytes(b"x")
     assert summarize_game(tmp_path / "cpu")["snapshot"] is True
+
+
+def test_the_summary_says_how_each_resume_came_back_and_which_board_waits(tmp_path: Path):
+    """#25: every game keeps a saved board. The summary counts the resumes
+    that loaded it (`snapshot_resumes`, Health's split), keeps the last
+    park's `saved` until a resume starts a new session, and a game whose
+    record starts at a board can't fall back to replay once the file is gone."""
+    from fullpod_server.history import SNAPSHOT_FILE, resume_state
+
+    saved = {"seq": 812, "turn": 7, "bytes": 300000, "answers_since": 2}
+    d = tmp_path / "g"
+    _write(
+        d,
+        [
+            _created(seed=1, engine={"pin": "abc"}),
+            {"seq": 1, "ts": 2.0, "type": "game.parked", "data": {"reason": "P"}},
+            {"seq": 2, "ts": 3.0, "type": "game.resumed", "data": {"replaying": 40, "from_snapshot": False}},
+            {"seq": 3, "ts": 4.0, "type": "game.parked", "data": {"reason": "P", "saved": saved}},
+        ],
+    )
+    s = summarize_game(d)
+    assert s["resumes"] == 1 and s["snapshot_resumes"] == 0 and s["saved"] == saved
+    with (d / "events.jsonl").open("a") as fh:
+        fh.write(json.dumps({"seq": 4, "ts": 5.0, "type": "game.resumed", "data": {"from_snapshot": True}}) + "\n")
+    s = summarize_game(d)
+    assert s["resumes"] == 2 and s["snapshot_resumes"] == 1 and s["saved"] is None
+    # The board that session came from is gone: read-only, not replayed wrong.
+    assert resume_state(s, False, "abc")["reason"] == "board_lost"
+    (d / SNAPSHOT_FILE).write_bytes(b"x")
+    assert resume_state(summarize_game(d), False, "abc")["resumable"]

@@ -2,9 +2,13 @@
 play a Haiku game to turn 3, SIGKILL the server, start a new one, resume the
 game, keep playing to turn 5. Prints E2E OK / FAILED. Run from server/:
 
-    uv run python tests/e2e/resume.py /tmp/some-dir
-    uv run python tests/e2e/resume.py /tmp/some-dir --cpu   # vs XMage's AI: free, resumes from the saved board
+    uv run python tests/e2e/resume.py /tmp/some-dir            # vs Haiku: resumes from the saved board
+    uv run python tests/e2e/resume.py /tmp/some-dir --cpu      # vs XMage's AI: free, the saved board too
+    uv run python tests/e2e/resume.py /tmp/some-dir --replay   # vs Haiku, the board deleted: replays the record
 
+Every game keeps a saved board (#25), so both opponents resume from it;
+`--replay` deletes it after the crash to prove the fallback a missing or
+refused board takes (not with --cpu: the CPU's moves can't be replayed).
 Not collected by pytest (no test_ prefix): it costs a little Haiku money and
 ~4 minutes (nothing, with --cpu). docs/save-resume.md records the runs.
 """
@@ -23,6 +27,7 @@ from pathlib import Path
 from fullpod_server.client import PLAY_LANDS, FullPod, local_owner_cookie
 
 os.environ.setdefault("FULLPOD_OWNER_EMAIL", "narfman0@gmail.com")
+BOARD_WAIT_S = 25  # past the engine's 20 s snapshot interval
 
 
 def free_port():
@@ -72,6 +77,8 @@ async def wait_healthy(fp, proc, secs=120):
 async def main():
     S = Path(sys.argv[1])
     cpu = "--cpu" in sys.argv[2:]
+    replay = "--replay" in sys.argv[2:]
+    assert not (cpu and replay), "a CPU game can't be replayed"
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     log = open(S / "e2e-server-a.log", "wb")  # noqa: SIM115
@@ -88,6 +95,13 @@ async def main():
         f"session A: decisions={r1.decisions} stopped_at_turn={turn} events={len(r1.events)} finished={r1.finished}",
         flush=True,
     )
+    # The engine writes the board at a question still open 1.5 s after it was
+    # asked, at most once every 20 s (docs/save-resume.md "The write never
+    # holds up an answer", "How often"), and this script answers everything at
+    # once: leave the last one open the way a person putting the phone down
+    # does, past the interval (a question asked inside it is written when it
+    # ends, pin/2026-10-01c), so the board is the question it stopped at.
+    await asyncio.sleep(BOARD_WAIT_S)
     # crash: SIGKILL the server (no graceful abort) and every engine process
     os.killpg(os.getpgid(a.pid), signal.SIGKILL)
     a.wait()
@@ -96,6 +110,11 @@ async def main():
     games_dir = Path(os.environ.get("FULLPOD_HOME", "~/.fullpod")).expanduser() / "games"
     info_before = json.loads((games_dir / gid / "events.jsonl").read_text().splitlines()[-1])
     print("last event before restart:", info_before["type"], info_before["seq"], flush=True)
+    board = games_dir / gid / "snapshot.bin"
+    print("saved board after the crash:", board.stat().st_size if board.exists() else None, "bytes", flush=True)
+    assert board.exists(), "every game keeps a saved board (#25)"
+    if replay:
+        board.unlink()  # the fallback: a missing board replays the record
     port2 = free_port()
     base2 = f"http://127.0.0.1:{port2}"
     log2 = open(S / "e2e-server-b.log", "wb")  # noqa: SIM115
@@ -108,7 +127,7 @@ async def main():
     assert info["resume"]["resumable"], info["resume"]
     res = await fp2._json("POST", f"/api/games/{gid}/resume")
     print("resume:", res, flush=True)
-    assert res.get("from_snapshot") is cpu, res
+    assert res.get("from_snapshot") is (not replay), res
     t0 = time.time()
     seen = []
 
@@ -129,17 +148,26 @@ async def main():
         f"session B: decisions={r2.decisions} stopped_at_turn={r2.stopped_at_turn} finished={r2.finished}", flush=True
     )
     games = Path(os.environ.get("FULLPOD_HOME", "~/.fullpod")).expanduser() / "games"
-    if cpu:
-        status = {"done": True, "snapshot_bytes": (games / gid / "snapshot.bin").stat().st_size}
-    else:
+    if replay:
         status = json.loads((games / gid / "replay_status.json").read_text())
+    else:
+        resumed_line = any(txt.startswith("Resumed from the saved board") for _, _, txt in seen)
+        status = {"done": resumed_line, "snapshot_bytes": (games / gid / "snapshot.bin").stat().st_size}
     print("replay_status:", status, flush=True)
-    with contextlib.suppress(Exception):
-        await fp2.leave(gid)
+    # A graceful stop parks the game (the promotion path, `shutdown_all`), and
+    # the park says which board it left (`game.parked.saved`) — this session's
+    # own, once the last question has stayed open long enough to be written.
+    await asyncio.sleep(BOARD_WAIT_S)
     os.killpg(os.getpgid(b.pid), signal.SIGTERM)
     b.wait(timeout=60)
     kill_engine_orphans()
+    parked = [
+        json.loads(line) for line in (games / gid / "events.jsonl").read_text().splitlines() if '"game.parked"' in line
+    ]
+    saved = parked[-1]["data"].get("saved") if parked else None
+    print("parked on SIGTERM:", parked[-1]["data"] if parked else None, flush=True)
     ok = status.get("done") and not status.get("divergence") and r2.decisions > 0
+    ok = ok and bool(saved) and saved.get("turn") is not None and saved["turn"] >= turn
     print("E2E", "OK" if ok else "FAILED", flush=True)
 
 

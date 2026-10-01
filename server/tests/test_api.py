@@ -1084,6 +1084,153 @@ def test_a_swap_is_remembered_by_the_next_resume(tmp_path, monkeypatch):
         assert spec["cpu"] is False and spec["was_cpu"] is True
 
 
+# ---- every game keeps a saved board (#25, docs/save-resume.md "Snapshots") ----
+
+
+def _saying(saved):
+    """A driver's `saved_board`: what the engine's `snapshot` status said."""
+
+    async def saved_board():
+        return saved
+
+    return saved_board
+
+
+def test_a_park_says_which_board_it_left(tmp_path, monkeypatch):
+    """`game.parked.saved` is the engine's word on the board a resume will
+    load ({seq, turn, bytes, answers_since}); History reads the turn off it
+    ("Resume · turn 7"), and a resume clears it."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.seat_engine.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "llm1", decisions=2)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        assert client.post("/api/games/llm1/resume").json()["from_snapshot"] is False  # no board yet: replayed
+        saved = {"seq": 812, "turn": 7, "bytes": 300_000, "answers_since": 2}
+        app.state.registry.get("llm1").driver.saved_board = _saying(saved)
+        (d / "snapshot.bin").write_bytes(b"the engine wrote it")
+        assert client.post("/api/games/llm1/pause").json()["parked"] is True
+        parked = _stream(d)[-1]
+        assert parked["type"] == "game.parked" and parked["data"]["saved"] == saved
+        row = {g["game_id"]: g for g in client.get("/api/games").json()["games"]}["llm1"]
+        assert row["saved"] == saved and row["snapshot"] is True and row["snapshot_resumes"] == 0
+        assert row["resume"]["resumable"] and "saved board" in row["resume"]["why"]
+
+
+def test_a_board_that_wrote_nothing_since_its_resume_keeps_what_the_last_park_said(tmp_path, monkeypatch):
+    """Resumed from the board and parked again before the engine wrote a new
+    one: the engine has no status this session, the file is the same one, so
+    the park repeats the turn and size the park before gave (not its
+    `answers_since`, which counted another record)."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.seat_engine.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "llm2", decisions=2)
+    (d / "snapshot.bin").write_bytes(b"x")
+    with (d / "events.jsonl").open("a") as fh:
+        before = {"seq": 30, "turn": 4, "bytes": 1234, "answers_since": 5}
+        fh.write(json.dumps({"seq": 21, "ts": 3.1, "type": "game.parked", "data": {"reason": "P", "saved": before}}))
+        fh.write("\n")
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        assert client.post("/api/games/llm2/resume").json()["from_snapshot"] is True
+        app.state.registry.get("llm2").driver.saved_board = _saying(None)
+        assert client.post("/api/games/llm2/pause").json()["parked"] is True
+        assert _stream(d)[-1]["data"]["saved"] == {"seq": 30, "turn": 4, "bytes": 1234}
+
+
+def test_a_park_with_no_board_on_disk_says_nothing_about_one(tmp_path, monkeypatch):
+    """No snapshot.bin (the engine never held a question long enough to write
+    one): no `saved`, and the resume replays the record."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.seat_engine.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "llm3", decisions=2)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        client.post("/api/games/llm3/resume")
+        app.state.registry.get("llm3").driver.saved_board = _saying({"seq": 9, "turn": 1, "bytes": 5})
+        assert client.post("/api/games/llm3/pause").json()["parked"] is True
+        assert "saved" not in _stream(d)[-1]["data"]
+        assert {g["game_id"]: g for g in client.get("/api/games").json()["games"]}["llm3"]["saved"] is None
+
+
+def test_the_shutdown_park_says_which_board_it_left(tmp_path, monkeypatch):
+    """A promotion parks through the same `pause`, so its `game.parked` carries
+    `saved` too: the status is asked before the driver's `end_game`."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.seat_engine.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "llm4", decisions=2)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        client.post("/api/games/llm4/resume")
+        (d / "snapshot.bin").write_bytes(b"x")
+        app.state.registry.get("llm4").driver.saved_board = _saying({"seq": 50, "turn": 5, "bytes": 77})
+    parked = _stream(d)[-1]
+    assert parked["type"] == "game.parked" and parked["data"]["reason"] == "Server restarting"
+    assert parked["data"]["saved"] == {"seq": 50, "turn": 5, "bytes": 77}
+
+
+def test_a_game_resumed_from_a_board_that_is_gone_is_not_replayed(tmp_path, monkeypatch):
+    """A saved-board session's record starts at the board, so replaying it
+    from the seed would be a different game: once the file is gone the game
+    is read-only (`board_lost`) rather than resumed wrong."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "llm5", decisions=2)
+    with (d / "events.jsonl").open("a") as fh:
+        fh.write(json.dumps({"seq": 20, "ts": 3.0, "type": "game.resumed", "data": {"from_snapshot": True}}) + "\n")
+        fh.write(json.dumps({"seq": 21, "ts": 3.1, "type": "game.parked", "data": {"reason": "Paused"}}) + "\n")
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        row = client.get("/api/games/llm5").json()
+        assert row["resume"]["resumable"] is False and row["resume"]["reason"] == "board_lost"
+        r = client.post("/api/games/llm5/resume")
+        assert r.status_code == 409 and "saved board" in r.json()["detail"]
+
+
+def test_a_solo_game_parks_ten_minutes_after_its_last_socket_closes(tmp_path, monkeypatch):
+    """Owner decision 2026-10-01 (#25): the solo window is 10 minutes, down
+    from an hour, and it runs from the moment the last socket closed — a
+    game with its person connected never parks, however long it sits."""
+    import time
+
+    from fullpod_server.game import GameRegistry
+
+    monkeypatch.delenv("FULLPOD_ABANDON_SOLO_S", raising=False)
+    assert GameRegistry.__dataclass_fields__["abandon_after_solo"].default == 600.0
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setattr("fullpod_server.seat_engine.engine_pin", lambda: "abc")
+    d = _paused_game(tmp_path, "solo1", decisions=2)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        assert app.state.registry.abandon_after_solo == 600.0
+        app.state.registry.abandon_after_solo = 0.5  # the same rule, at test speed
+        client.post("/api/games/solo1/resume")
+        game = app.state.registry.get("solo1")
+        assert game.solo and game.abandon_after == 0.5
+        with client.websocket_connect("/ws/games/solo1") as ws:
+            recv_until(ws, "decision.requested")
+            time.sleep(1.2)  # past the window, but connected: nothing happens
+            assert app.state.registry.get("solo1") is game
+        for _ in range(100):
+            if app.state.registry.get("solo1") is None:
+                break
+            time.sleep(0.05)
+        assert app.state.registry.get("solo1") is None
+        parked = _stream(d)[-1]
+        assert parked["type"] == "game.parked" and parked["data"]["reason"] == "Paused — nobody came back"
+
+
 # ---- an AI opponent plays one of your own decks (docs/ai-opponents.md) ----
 
 MY_LIST = "1 Sol Ring\n1 Lightning Bolt\n\n1 Dauthi Voidwalker"

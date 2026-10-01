@@ -394,22 +394,32 @@ and the bar keeps the generic line (`engine.md` "The server side").
   dropped (or departed) seat's decisions get the safe default until it
   reconnects ("X is away — passing for them until they're back").
   **Solo games wait** instead (phones background the browser constantly;
-  the AI only moves when you answer, so nothing is spent) and after
-  `FULLPOD_ABANDON_SOLO_S` (60 min) are **parked** if resumable
-  (`docs/save-resume.md`: processes stop, the record stays, History shows
-  Resume). A solo game that can't be parked — one against XMage's CPU
-  before the engine has saved its first board (`docs/save-resume.md`
-  "Snapshots") — is **left waiting** rather than ended
-  (owner decision, 2026-09-17: no clock against the computer); History
-  keeps it live with Rejoin, and it lives until a dev restart or the
-  owner aborts it. On Fly, `auto_stop_machines = "stop"` with
+  the AI only moves when you answer, so nothing is spent) and
+  `FULLPOD_ABANDON_SOLO_S` (**10 min**) after the last socket closed are
+  **parked** if resumable (`docs/save-resume.md`: processes stop, the
+  record and the saved board stay, History shows Resume). The window was
+  an hour until every game kept a saved board; a parked game costs
+  nothing (no pilot, no engine seat) and comes back in a second from the
+  board, so the owner set it to 10 minutes (owner decision, 2026-10-01,
+  [#25](https://github.com/narfman0/fullpod/issues/25)). The clock runs
+  only while no socket is open: a person sitting on a question with the
+  board up is never parked. A solo game that can't be parked — one against
+  XMage's CPU before the engine has saved its first board
+  (`docs/save-resume.md` "Snapshots") — is **left waiting** rather than
+  ended (owner decision, 2026-09-17: no clock against the computer);
+  History keeps it live with Rejoin, and it lives until a dev restart or
+  the owner aborts it. On Fly, `auto_stop_machines = "stop"` with
   `min_machines_running = 0` stops the machine within minutes of zero
   connections, and a game like this dies with it (seen 2026-09-16: phone
   slept, machine autostopped, phone woke into a fresh process; again
   2026-09-19, 38 turns in). So while any game is running the server
   holds a connection to its own public host through the proxy — the
   keepalive, `docs/deploy-fly.md` "Idle → $0" — and a dark phone no
-  longer takes the box down with it.
+  longer takes the box down with it. That is unchanged by the shorter
+  window: the keepalive is still held while a game runs, so a phone gone
+  dark keeps the box up for those 10 minutes and then the park lets it go
+  (whether the keepalive is needed at all now is the owner's open call,
+  #25).
 - **Refusals carry a close code the browser can see**: the socket is
   accepted first and then closed with 4004 / 4401 / 4403. A close before
   accept is an HTTP 403 handshake rejection, which a browser reports as a
@@ -568,11 +578,14 @@ Known limits, all of them the resume model's (`docs/save-resume.md`):
   compares against its own pin and cannot know the incoming box's, so the
   record says "picks up where it left off" on a game the new box refuses.
   The board shows the real reason, which comes from the resume model.
-- **Free practice resumes from the saved board** (`docs/save-resume.md`
-  "Snapshots"): XMage's AI moves are not query events, so they cannot be
-  replayed; the engine keeps a snapshot of the whole game at every
-  top-level question instead, and a promotion parks those games like the
-  others. One that never reached its first question is ended (`cpu_seat`).
+- **Every game resumes from the saved board** (`docs/save-resume.md`
+  "Snapshots", "Every game"): the engine keeps the whole game on disk at
+  a top-level question, so a promotion's park finds it there and says
+  which (`game.parked.saved`: seq, turn, size); the park itself writes
+  nothing. A game with no board yet (none of its questions stayed open
+  long enough to be written) replays its record instead; a free-practice
+  game without one can't (XMage's AI moves are not query events) and is
+  ended (`cpu_seat`).
 - **A replay that diverges parks the game read-only**, as it does anywhere
   else: `game.resume_failed`, reason `diverged`, and the engine's
   `replay_status.json` names the seq and the two log lines.

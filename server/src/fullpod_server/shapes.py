@@ -760,6 +760,9 @@ class MetricsDay(TypedDict):
     interrupted: int
     stuck: int
     resumed: int
+    # `resumed` by mechanism: the engine's saved board loaded, or the record replayed.
+    resumed_snapshot: int
+    resumed_replay: int
     diverged: int
     usd: float
     usd_per_game: float | None
@@ -794,7 +797,7 @@ class ResumeState(TypedDict):
 
     state: Literal["running", "paused", "ended"]
     resumable: bool
-    reason: Literal["unseeded", "cpu_seat", "overlapped", "engine_changed", "diverged"] | None
+    reason: Literal["unseeded", "cpu_seat", "board_lost", "overlapped", "engine_changed", "diverged"] | None
     why: str
 
 
@@ -802,6 +805,18 @@ class GameSeat(TypedDict):
     seat: str
     label: str
     deck: str | None
+
+
+class SavedBoard(TypedDict):
+    """`game.parked.saved`: the engine's last completed write of the board
+    (docs/save-resume.md "Snapshots") — the game seq of the question it was
+    written at, that question's turn, the file's size, and how many answers
+    the record has after it (what a resume from it asks again)."""
+
+    seq: int
+    turn: int | None
+    bytes: int | None
+    answers_since: NotRequired[int]
 
 
 class GameSummary(TypedDict):
@@ -825,7 +840,9 @@ class GameSummary(TypedDict):
     overlapped: bool
     diverged: bool
     resumes: int
+    snapshot_resumes: int
     snapshot: bool
+    saved: SavedBoard | None
     human_seats: list[str]
     seat_people: dict[str, str | None]
     ttfd: float | None

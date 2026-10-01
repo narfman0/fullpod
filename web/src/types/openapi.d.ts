@@ -2105,6 +2105,7 @@ export interface components {
             resume?: components["schemas"]["ResumeState"];
             /** Resumes */
             resumes: number;
+            saved: components["schemas"]["SavedBoard"] | null;
             /** Seat People */
             seat_people: {
                 [key: string]: string | null;
@@ -2115,6 +2116,8 @@ export interface components {
             seed: number | null;
             /** Snapshot */
             snapshot: boolean;
+            /** Snapshot Resumes */
+            snapshot_resumes: number;
             /** Started */
             started: number | null;
             /** Stuck */
@@ -2932,6 +2935,7 @@ export interface components {
             resume?: components["schemas"]["ResumeState"];
             /** Resumes */
             resumes: number;
+            saved: components["schemas"]["SavedBoard"] | null;
             /** Seat People */
             seat_people: {
                 [key: string]: string | null;
@@ -2942,6 +2946,8 @@ export interface components {
             seed: number | null;
             /** Snapshot */
             snapshot: boolean;
+            /** Snapshot Resumes */
+            snapshot_resumes: number;
             /** Started */
             started: number | null;
             /** Stuck */
@@ -3250,6 +3256,10 @@ export interface components {
             llm_errors: number;
             /** Resumed */
             resumed: number;
+            /** Resumed Replay */
+            resumed_replay: number;
+            /** Resumed Snapshot */
+            resumed_snapshot: number;
             /** Started */
             started: number;
             /** Stuck */
@@ -3876,7 +3886,7 @@ export interface components {
          */
         ResumeState: {
             /** Reason */
-            reason: ("unseeded" | "cpu_seat" | "overlapped" | "engine_changed" | "diverged") | null;
+            reason: ("unseeded" | "cpu_seat" | "board_lost" | "overlapped" | "engine_changed" | "diverged") | null;
             /** Resumable */
             resumable: boolean;
             /**
@@ -3985,6 +3995,23 @@ export interface components {
              * @enum {string}
              */
             starting_player: "host" | "toss" | "roll" | "random";
+        };
+        /**
+         * SavedBoard
+         * @description `game.parked.saved`: the engine's last completed write of the board
+         *     (docs/save-resume.md "Snapshots") — the game seq of the question it was
+         *     written at, that question's turn, the file's size, and how many answers
+         *     the record has after it (what a resume from it asks again).
+         */
+        SavedBoard: {
+            /** Answers Since */
+            answers_since?: number;
+            /** Bytes */
+            bytes: number | null;
+            /** Seq */
+            seq: number;
+            /** Turn */
+            turn: number | null;
         };
         /** SeatDeck */
         SeatDeck: {

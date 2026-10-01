@@ -104,14 +104,15 @@ def test_metrics_from_fixture_streams(tmp_path):
         now - 1800,
     )
     _pilot_log(b, "AI1-y", "claude-haiku-4-5", [{"type": "llm_response"}, {"type": "llm_error"}], now - 1800)
-    # Game D: paused and resumed twice today, the second resume diverged.
+    # Game D: paused and resumed twice today — once from the engine's saved
+    # board, once by replaying its record, which diverged.
     d = tmp_path / "gamedddd0004"
     _write_stream(
         d,
         [
             CREATED,
-            ("game.parked", {"reason": "Paused by player"}, None),
-            ("game.resumed", {"replaying": 12}, None),
+            ("game.parked", {"reason": "Paused by player", "saved": {"seq": 40, "turn": 3, "bytes": 90000}}, None),
+            ("game.resumed", {"replaying": 0, "from_snapshot": True}, None),
             ("game.parked", {"reason": "Paused by player"}, None),
             ("game.resumed", {"replaying": 30}, None),
             ("game.resume_failed", {"why": "game log differs at seq 40"}, None),
@@ -134,6 +135,8 @@ def test_metrics_from_fixture_streams(tmp_path):
     today = next(d for d in m["days"] if d["started"] >= 2)
     assert today["finished"] == 1 and today["interrupted"] == 2 and today["aborted"] == 0
     assert today["resumed"] == 2 and today["diverged"] == 1  # docs/save-resume.md phase 6
+    # Split by mechanism (docs/save-resume.md "Snapshots", #25).
+    assert today["resumed_snapshot"] == 1 and today["resumed_replay"] == 1
     assert today["ttfd_median_s"] == 28.5 and today["ttfd_p90_s"] == 45.0
     assert today["usd"] == 0.06 and today["usd_per_game"] == 0.02
     assert today["llm_calls"] == 3 and today["llm_errors"] == 1 and today["llm_error_rate"] == round(1 / 3, 4)
@@ -155,7 +158,7 @@ def test_metrics_from_fixture_streams(tmp_path):
     text = h.digest_text(m, {"today_usd": 0.06, "month_usd": 0.36, "daily_budget_usd": 5.0})
     assert "invalid-action rate 25.0%" in text and b.name in text and "budget $5.00/day" in text
     assert "median decision 1.5s" in text
-    assert "2 resumed (1 diverged)" in text
+    assert "2 resumed (1 from the saved board, 1 replayed, 1 diverged)" in text
 
 
 @dataclass

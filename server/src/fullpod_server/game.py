@@ -312,8 +312,10 @@ class GameRegistry:
     # (after the per-seat auto-pass grace), so a closed tab can't leave pilots
     # spending money on an empty table.
     abandon_after: float = float(__import__("os").environ.get("FULLPOD_ABANDON_S", "600"))
-    # Solo games only pause while you're away; they're freed after this long.
-    abandon_after_solo: float = float(__import__("os").environ.get("FULLPOD_ABANDON_SOLO_S", "3600"))
+    # Solo games wait while you're away and are parked this long after their
+    # last socket closed (owner decision, 2026-10-01: 10 minutes, down from an
+    # hour, now that every game resumes from its saved board — #25).
+    abandon_after_solo: float = float(__import__("os").environ.get("FULLPOD_ABANDON_SOLO_S", "600"))
     # Called with (game_id, outcome ∈ finished|crashed|aborted) when a game is
     # over for good — not on pause, which keeps the record for a resume. The
     # app uses it to close the table the game was started from.
@@ -642,10 +644,34 @@ class GameRegistry:
             return {"parked": False, "why": state["why"]}
         self.games.pop(game_id, None)
         was_running = game.running
+        # What the board on disk is, asked before the driver's cleanup sends
+        # `end_game` (which drops the engine's game and its status with it).
+        saved = await self._saved_board(game) if was_running else None
         await game.shutdown()
         if was_running:
-            await game.stream.append("game.parked", {"reason": reason})
+            await game.stream.append("game.parked", {"reason": reason, **({"saved": saved} if saved else {})})
         return {"parked": True, "why": state["why"]}
+
+    async def _saved_board(self, game: Game) -> dict | None:
+        """`saved` for `game.parked` (docs/save-resume.md "Snapshots"): the
+        engine's word on the board a resume will load — `{seq, turn, bytes,
+        answers_since}` (`XMageGame.saved_board`) — or, for a game resumed
+        from a board that has written none since, what the park before said
+        about that same file. None when there is no file: the resume replays."""
+        from fullpod_server.history import SNAPSHOT_FILE
+
+        if not (self.data_dir / game.game_id / SNAPSHOT_FILE).exists():
+            return None
+        ask = getattr(game.driver, "saved_board", None)
+        saved = None
+        if ask is not None:
+            with contextlib.suppress(Exception):
+                saved = await asyncio.wait_for(ask(), 8)
+        if saved is None and game.from_snapshot:
+            before = [e.data.get("saved") for e in game.stream.snapshot() if e.type == "game.parked"]
+            if before and isinstance(before[-1], dict):
+                saved = {k: v for k, v in before[-1].items() if k != "answers_since"}
+        return saved
 
     async def shutdown_all(self, timeout: float = 20.0) -> None:
         """The process is going away — a promotion replaces the machine

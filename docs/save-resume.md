@@ -16,6 +16,11 @@ engine pin recorded on `game.created` must match. The rest of this file
 is the investigation and the phases that got here, on the previous
 engine's plumbing (bridges, an observer) — the mechanism is the same.
 
+Since 2026-10-01 every game also keeps a saved board, and a resume loads
+it whole when it is there; the replay above is the fallback for a game
+without one, and what goldens, undo and reports use ("Snapshots", "Every
+game"). CPU seats are resumable from the board.
+
 A game whose engine thread dies is paused the same way, never ended: the
 driver stops with the engine's reason on the stream and no
 `game.finished` (`game-runtime.md` "A stalled engine socket", "The game
@@ -565,7 +570,12 @@ the fork:
 - **At most one completed write every 20 s** (`snapshot_interval_ms`,
   wall clock since the last completed write). A resume needs a recent
   board, not every stop, and each write is CPU a throttled box spends;
-  a question already in the file is never written again.
+  a question already in the file is never written again. A question
+  asked inside the interval is not skipped but waits it out like the
+  debounce, and is written when it ends if it is still open
+  (`pin/2026-10-01c`, #25): the question a person walks away from is the
+  board a park leaves, not the one up to 20 s before it. Any answer in
+  the wait lets it go, and the next question waits instead.
 - **A bound on staleness.** Once a write has been given up for an answer
   and the file is **60 s old** (`snapshot_stale_ms`, counted from the
   last completed write, or the start), the next write is **held**: an
@@ -668,9 +678,9 @@ commit that reshapes one breaks it with a message naming the fix:
 -Dfullpod.recordForeignFixture=true` re-records it, moving the permanent
 zone to a random key before the write so the file still tests the heal.
 
-**Server.** A game with a CPU seat (or one already resumed from a snapshot,
-whose record starts mid-game) is created with `snapshot: true`, recorded on
-`game.created` (`snapshot`). `history.summarize_game` reads whether
+**Server.** Every game is created with `snapshot: true` (until 2026-10-01
+only a game with a CPU seat, or one already resumed from a snapshot; "Every
+game" below), recorded on `game.created` (`snapshot`). `history.summarize_game` reads whether
 `snapshot.bin` exists (outside its cache — the file comes and goes without the
 stream changing) and `resume_state` refuses a CPU game only without one
 (`cpu_seat`: "no saved board"); the pause rule in the client mirrors it. Pause,
@@ -698,8 +708,77 @@ that run is what found the non-serializable card classes: the snapshot
 failed silently in the engine log (no appender), which is why a failed write
 now reaches the stream.
 
-Not done: snapshots for games without a CPU seat (replay is proven at scale
-on `fullpod-dev`; a snapshot would make every resume instant, and is one
-config flag away), and the thread-bound generator across a snapshot resume
-(the resumed game draws from the shared generator; a CPU game was never
-replayable, so nothing is lost).
+Not done: the thread-bound generator across a snapshot resume (the resumed
+game draws from the shared generator, so a game's record is reproducible
+from its seed only up to its first saved-board resume; see below).
+
+### Every game (2026-10-01, [#25](https://github.com/narfman0/fullpod/issues/25))
+
+The policy is on for **every** game, not only one with a CPU seat
+(`XMageGame.snapshots` is `True`). `GameRegistry.resume` already took the
+board whenever `snapshot.bin` was there, so a paused LLM game or table now
+comes back in a second, exactly as it was, with nothing replayed — no
+`_record_span`, no hold, no `replay_status.json`, no divergence. **Replay
+is demoted, not deleted**: it is what the goldens, undo to any point and a
+report's reproduction use, and what a resume falls back to when there is no
+board — a game none of whose questions stayed open past the debounce (1.5 s)
+was never written, and a refused board (`snapshot_error`) leaves none.
+`diverged` is therefore a replay-route outcome only, and rare.
+
+- **A record that starts at a board can't be replayed.** After a
+  saved-board resume the session's engine record starts mid-game, and the
+  resumed game draws from the shared generator, so replaying it from the
+  seed would be another game. A game resumed from a board whose file is
+  later gone is read-only (`board_lost`: "Was resumed from a saved board
+  that is gone now…"); `history.summarize_game` counts those resumes
+  (`snapshot_resumes`, from `game.resumed.from_snapshot`).
+- **The park says which board it left.** `pause` — the Pause button, the
+  abandon window and the shutdown/promotion park all go through it — asks
+  the engine's `snapshot` status before the driver's cleanup sends
+  `end_game`, and puts it on `game.parked` as `saved: {seq, turn, bytes,
+  answers_since}`: the game seq of the question the last completed write
+  was taken at, the turn that question was in (read off the session's engine
+  record, whose seqs are the game's — the status itself has no turn, so no
+  engine change was needed), the file's size, and how many answers the
+  record has after it — the ones a resume from that board asks again. A
+  session resumed from a board that has written none since gets the
+  engine's "no write" and repeats what the park before said about the same
+  file (without `answers_since`); no file, no `saved`. The park writes
+  nothing itself: a board saved at a nested question would resume a
+  half-done action, so the one it finds is the last top-level question's.
+  The summary keeps the last park's `saved` until a resume, and History's
+  button reads "Resume · turn 7" from it.
+- **What a board resume can lose** is the answers given after the last
+  completed write: at most the 20 s interval, or the 60 s staleness bound
+  for someone who always answers mid-write (#26, above), and
+  `answers_since` says how many. A replay resume lost none. That is the
+  trade the issue accepted for an instant, exact board.
+- **Health** splits `resumed` by mechanism (`resumed_snapshot`,
+  `resumed_replay` on each day; the digest says "N resumed (a from the
+  saved board, b replayed, c diverged)").
+- **Parking is cheap now, so the solo window is short**: a solo game parks
+  10 minutes after its last socket closes, not an hour after it was
+  abandoned (owner decision 2026-10-01, `game-runtime.md` Lifecycle). The
+  keepalive is unchanged (`deploy-fly.md` "Idle → $0").
+- **Not built**: copying parked game dirs to object storage so any machine
+  on the pin can resume them (#25's step 3) — a prod / second-machine
+  concern, parked with B1–B6 (`roadmap.md`).
+
+**Verified (2026-10-01)** with `server/tests/e2e/resume.py`, which now
+leaves its last question open 25 s before the crash (past the 20 s
+interval; the script answers everything at once, so without it no
+question is held past the debounce and there is no board) and ends with
+a SIGTERM so the shutdown park's `saved` is checked too; `--replay`
+deletes the board after the crash to prove the fallback. All three E2E OK:
+
+- `--cpu`: board 156 KB at the crash; `from_snapshot: true`, "Resumed
+  from the saved board — turn 3." 0.3 s after the resume; played to turn
+  5; the SIGTERM park said `saved: {seq 85, turn 6, 158 KB,
+  answers_since 0}`.
+- vs Haiku: board 162 KB; resumed from it at turn 5 (the question the
+  script left open) in 0.2 s, nothing replayed; park `saved: {seq 100,
+  turn 6, 164 KB, answers_since 0}`.
+- vs Haiku `--replay`: the board deleted, the game still `resumable`
+  ("picks up exactly where it stopped"), 53 decisions replayed in 0.8 s,
+  played on to turn 5; the session after a replay resume keeps a board
+  too (park `saved: {seq 108, turn 6, 150 KB}`).

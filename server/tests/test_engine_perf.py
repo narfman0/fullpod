@@ -139,3 +139,35 @@ def test_health_has_an_xmage_cpu_row_and_perf_anomalies(tmp_path):
     (anomaly,) = m["anomalies"]
     assert "CPU thinks hit the cap 3 times" in anomaly["reasons"]
     assert "snapshot write 7s" in anomaly["reasons"]
+
+
+async def test_the_saved_board_is_the_engines_status_with_its_turn_from_the_record(tmp_path):
+    """`saved_board` (#25, `game.parked.saved`): the engine's `snapshot`
+    status gives the seq and size; the turn and the answers since are read
+    off this session's record, whose seqs are the game's."""
+    game, _ = _game(tmp_path)
+    record = [
+        {"seq": 2, "type": "turn_change", "turn": 1},
+        {"seq": 8, "type": "decision", "response": {"type": "boolean", "value": False}},
+        {"seq": 30, "type": "turn_change", "turn": 2},
+        {"seq": 41, "type": "decision", "response": {"type": "uuid", "id": "p1"}},  # the board's question
+        {"seq": 44, "type": "decision", "response": {"type": "uuid", "id": "p2"}},  # answered since
+        {"seq": 50, "type": "turn_change", "turn": 3},
+        {"seq": 52, "type": "decision", "response": {"type": "open"}},  # asked, never answered
+    ]
+    (tmp_path / "server_game_events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in record))
+    game.engine_game = True
+    game.client = FakeClient([{"path": "x", "seq": 41, "bytes": 123456, "ms": 30, "error": None}])
+    assert await game.saved_board() == {"seq": 41, "turn": 2, "bytes": 123456, "answers_since": 1}
+    assert game.client.calls == [("snapshot", {"game_id": tmp_path.name})]
+    # No completed write this session: nothing to say.
+    game.client = FakeClient([{"path": "x", "seq": None, "bytes": None, "ms": None, "error": None}])
+    assert await game.saved_board() is None
+    # A saved-board session's record starts mid-turn: the turn it resumed at.
+    (tmp_path / "server_game_events.jsonl").write_text(json.dumps({"seq": 60, "type": "decision"}) + "\n")
+    game.resumed_turn = 7
+    game.client = FakeClient([{"seq": 61, "bytes": 9}])
+    assert await game.saved_board() == {"seq": 61, "turn": 7, "bytes": 9, "answers_since": 0}
+    # Every game keeps a board now, not only one with an XMage-AI seat.
+    game.ai_seats = []
+    assert game.snapshots is True
