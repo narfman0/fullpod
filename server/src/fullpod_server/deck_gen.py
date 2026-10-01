@@ -70,6 +70,7 @@ AI_COLLECTION = "ai_decks"
 # Deck building is a one-time, cached call per deck and quality matters most
 # here (user decision 2026-09-15): the `draft` tier is the frontier model
 # (Opus on Anthropic; `FULLPOD_DRAFT_MODEL` overrides). Pilots stay Haiku.
+DRAFT_MAX_TOKENS = 16000  # thinking + a 100-card JSON list, see _default_generate
 NONLAND_TARGET = 63
 LAND_TARGET = 36  # + commander = 100
 MAX_UTILITY_LANDS = 8
@@ -218,8 +219,16 @@ def build_draft_prompt(commander: dict, bracket: int, nonland: list[dict], lands
 def _default_generate(system: str, user: str) -> str:
     from fullpod_server.usage import ledger
 
-    completion = llm.require().complete("draft", system, user, max_tokens=6000, timeout=300)
+    # The frontier models think before they write, and the thinking comes out
+    # of `max_tokens`: at 6000 a draft could spend the whole budget deciding
+    # and hand back no text at all (two of the first five golden drafts did,
+    # 2026-09-30). A 100-card list is ~3k tokens; the rest is room to think.
+    completion = llm.require().complete("draft", system, user, max_tokens=DRAFT_MAX_TOKENS, timeout=600)
     ledger().record_completion("deck_draft", completion)
+    assert completion.text, (
+        f"the draft came back with no text after {completion.usage.output_tokens} output tokens: "
+        f"the model spent its whole budget thinking (DRAFT_MAX_TOKENS={DRAFT_MAX_TOKENS})"
+    )
     return completion.text
 
 

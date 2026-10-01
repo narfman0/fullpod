@@ -140,7 +140,9 @@ def build_prompt(
 def _default_generate(system: str, user: str, *, account: str | None = None) -> str:
     from fullpod_server.usage import ledger
 
-    completion = llm.require().complete("gameplan", system, user, max_tokens=2500, timeout=240)
+    # Thinking counts against `max_tokens` on the current models (deck_gen._default_generate):
+    # a plan is ~1.5k tokens, the rest is room to think before writing it.
+    completion = llm.require().complete("gameplan", system, user, max_tokens=8000, timeout=300)
     # A plan a player asked for from the deckbuilder is theirs on the ledger;
     # one a game generated for its seat has no account (the game is the row).
     ledger().record_completion("gameplan", completion, **({"user": account} if account else {}))
