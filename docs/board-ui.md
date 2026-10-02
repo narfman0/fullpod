@@ -1670,7 +1670,14 @@ with it — the one client-side path that drops a queue, and the fix
 reselected the rest a source at a time) was not confirmed from the
 box's stream, which holds every board the client saw, so the on-box
 check — three basics up, a three-drop, pick all, one Pay, no further
-prompt — is what tells the reporter it is fixed. Checked by
+prompt — is what tells the reporter it is fixed. A second path dropped
+it in a game that had been parked and resumed (#51): the question the
+park left open is never answered, since the resume asks it again under a
+new id, and `pending` (the newest *unanswered* request) fell back to it
+in the gap between each answer and the next prompt. A priority request
+there ends the payment, so every source after the first took its own Pay.
+`pending` now never reaches back past a `game.parked`/`game.resumed`
+(`useGameRecord.test.ts`). Checked by
 driving the hook with `react-test-renderer` through Pay → answer → the
 null render → the next prompt: four picks go out as four answers with
 the follow-up's board missing, and a follow-up that no longer offers a

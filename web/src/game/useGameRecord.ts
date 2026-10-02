@@ -70,12 +70,17 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
   // The newest unanswered request for this seat. Two can be open at once —
   // the engine's question and a table question laid over it (another
   // seat's undo asking for consent, docs/game-runtime.md "Undo") — so an
-  // answered newer one hands the older back rather than hiding it.
+  // answered newer one hands the older back rather than hiding it. A
+  // request from before a park died with the engine that asked it (the
+  // resume asks again under a new id), so the scan stops there: before it
+  // did, the park's last question came back as pending between every
+  // answer and the next prompt, and a priority one ended a several-source
+  // payment after its first source (#51).
   const pending = useMemo<DecisionRequest | null>(() => {
     const answered = new Set(events.filter((e) => e.type === "decision.taken").map((e) => String(e.data.request_id)));
     for (let i = events.length - 1; i >= 0; i--) {
       const e = events[i];
-      if (e.type === "game.finished") return null;
+      if (e.type === "game.finished" || e.type === "game.parked" || e.type === "game.resumed") return null;
       if (e.type === "decision.requested" && e.seat === seat) {
         const req = e.data as unknown as DecisionRequest;
         if (!answered.has(req.request_id)) return req;
