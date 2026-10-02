@@ -21,7 +21,9 @@ from fullpod_server.bridge_protocol import (
     action_args_for,
     auto_order_label,
     check_engine_alive,
+    decision_kind,
     decision_meta,
+    declined_mana_loss,
     is_empty_priority_window,
     label_for_choice,
     make_pass_until,
@@ -242,6 +244,9 @@ def defender_names(result: dict) -> dict[str, str]:
 async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
     """Drive one human seat until the game ends; returns the final result."""
     result = await game.next_decision(h)
+    # The seat said No to "mana … will be lost. Pass anyway?": the next
+    # priority window is theirs to spend it in, never passed for them (#53).
+    spend_window = False
     if h.seat == HUMAN_SEAT:
         elapsed = asyncio.get_running_loop().time() - game.started
         await game.stream.append(
@@ -265,7 +270,11 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
         if hold is not None and hold.reached(result):
             game.pass_until_by_seat.pop(h.seat, None)
             hold = None
-        if is_empty_priority_window(result) or should_auto_pass(result, h.user, game.stops_for(h.seat)):
+        if spend_window and decision_kind(result) == "priority":
+            spend_window = False
+            game.pass_until_by_seat.pop(h.seat, None)
+            hold = None
+        elif is_empty_priority_window(result) or should_auto_pass(result, h.user, game.stops_for(h.seat)):
             await game.answer(h, HELD_PASS)
             result = await game.next_decision(h)
             continue
@@ -380,6 +389,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             result = await game.next_decision(h)
             continue
         await say_loop(game, h, result, args)
+        spend_window = declined_mana_loss(result, args)
         result = await game.next_decision(h)
         if choice.startswith("blk:"):
             lost = unassigned_blocks(choice, result)

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from fullpod_server.bridge_protocol import EngineGameDied
+from fullpod_server.bridge_protocol import EngineGameDied, make_pass_until
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.game import _run_driver
@@ -338,6 +338,70 @@ async def test_pass_until_my_turn_passes_their_stops_as_logged_passes_then_asks_
     # The menu choice, the three held windows, then the ordinary pass: never silent.
     assert taken == ["Pass — holding for your turn"] * 4 + ["Pass / decline"]
     assert "You" not in game.pass_until_by_seat
+
+
+async def test_a_no_to_losing_floating_mana_asks_the_window_it_opens(tmp_path):
+    """#53: the engine asks "mana … will be lost. Pass anyway?" while passing
+    a window for the seat, and a No opens that window. My own Declare
+    Attackers is no stop, so the driver used to pass it again and the
+    question came straight back — nine times with Savage Ventmaw's mana up.
+    After a No the window is the person's; the one after it is passed as usual."""
+    ok = {"ok": True, "success": True}
+    my_attack = _priority("Declare Attackers", "You-1", 2)  # not a stop on my turn: passed, but for the No
+    my_attack_again = _priority("Declare Attackers", "You-1", 3)  # past the No: the usual pass
+    over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
+    client = FakeClient([_LOSE_MANA, ok, my_attack, ok, my_attack_again, ok, over])
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+
+    async def play():
+        await _answer_next(game, "no")  # keep the mana
+        await _answer_next(game, "no")  # the window it opened: pass
+
+    result, _ = await asyncio.gather(human_loop(game, h), play())
+    assert result["game_over"]
+    answers = [args for c, args in client.calls if c == "choose_action"]
+    assert [(a.get("choice"), a.get("held")) for a in answers] == [("no", None), ("no", None), ("no", True)]
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    asked = [e["data"]["context"] for e in events if e["type"] == "decision.requested"]
+    assert asked == [_LOSE_MANA["context"], my_attack["context"]]
+
+
+async def test_a_no_to_losing_floating_mana_drops_the_hold_that_would_pass_its_window(tmp_path):
+    """Holding for my turn with mana floating: each held pass asks the
+    question, and the window a No opens would be the hold's to pass."""
+    ok = {"ok": True, "success": True}
+    their_main = _priority("Precombat Main", "AI1-1", 2)  # the hold covers this, but for the No
+    lose = {**_LOSE_MANA, "context": "T3 Precombat Main/Precombat Main (AI1-1)"}
+    over = {"ok": True, "action_pending": False, "game_over": True, "winner": "You-1"}
+    client = FakeClient([lose, ok, their_main, ok, over])
+    game, _ = _game(tmp_path, client)
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    game.human_seats = [h]
+    hold = make_pass_until("my_turn", their_main, "You-1", "AI1-1")
+    assert hold.covers(their_main) and not hold.reached(their_main) and not hold.reached(lose)
+    game.pass_until_by_seat["You"] = hold
+
+    async def play():
+        await _answer_next(game, "no")
+        await _answer_next(game, "no")
+
+    result, _ = await asyncio.gather(human_loop(game, h), play())
+    assert result["game_over"]
+    assert [args.get("held") for c, args in client.calls if c == "choose_action"] == [None, None]
+    assert "You" not in game.pass_until_by_seat
+
+
+_LOSE_MANA = {
+    "ok": True,
+    "action_pending": True,
+    "action_type": "GAME_ASK",
+    "response_type": "boolean",
+    "message": "You still have mana in your mana pool and it will be lost. Pass anyway?",
+    "context": "T3 Combat/Declare Attackers (You-1)",
+    "game_seq": 1,
+}
 
 
 async def test_take_back_calls_the_engine_and_asks_the_window_again(tmp_path):

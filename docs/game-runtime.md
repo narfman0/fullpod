@@ -217,6 +217,18 @@ note on the AI tab. The owner flips plans on the Admin page
   a model call per combat with an instant in hand is the cost, and the
   after-blocks stop they get. Upkeep is never a stop: a stop there would
   fire every turn, and an upkeep trigger on the stack asks anyway.
+- **"You still have mana in your mana pool and it will be lost. Pass
+  anyway?"** is the engine's question whenever it passes a window for a
+  person's seat with mana floating. It is asked only when passing would
+  really lose some (`SeatPlayer.passWithManaPoolCheck` empties a copy of
+  the pool, every duration and "doesn't empty" effect applied). XMage's own
+  check ignores durations, so Savage Ventmaw's mana, kept until the end
+  phase, was "lost" at every pass of its attack (#53, pin 2026-10-02b).
+  A No opens the window the engine was passing, and the driver asks it
+  instead of passing it again (`declined_mana_loss`); a "Pass until…" hold
+  is dropped with it. Before this, a No at a window that isn't a stop was
+  passed straight back into the same question, nine times in the
+  reporter's game.
 - **Your own cast is not a stop** (owner decision, 2026-09-18;
   `pin/2026-09-18e`). The window right after your own cast or non-mana
   activation — "Play instants and activated abilities" with your own

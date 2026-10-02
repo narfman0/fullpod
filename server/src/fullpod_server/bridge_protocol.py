@@ -623,6 +623,19 @@ def is_empty_priority_window(result: dict) -> bool:
     )
 
 
+_MANA_LOSS_PROMPT = "mana in your mana pool and it will be lost"
+
+
+def declined_mana_loss(result: dict, args: dict) -> bool:
+    """The seat answered "No" to the engine's "You still have mana in your
+    mana pool and it will be lost. Pass anyway?" — it wants to spend the
+    mana. The engine asks that when it is about to pass a window for the
+    seat, and a No opens the window; the driver must then ask it rather than
+    pass it again, or the question comes straight back (#53: nine Nos in a
+    row with Savage Ventmaw's mana floating at declare attackers)."""
+    return str(args.get("choice")) == "no" and _MANA_LOSS_PROMPT in str(result.get("message") or "")
+
+
 # The loop detector (docs/game-runtime.md "Decisions in play"): a seat taking
 # the same action over and over with nothing between it. Four distinct repeats
 # is the threshold — over the nine goldens' 1,691 recorded decisions this key
