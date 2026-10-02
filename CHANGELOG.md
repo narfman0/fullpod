@@ -2,6 +2,19 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-02 — 88c5cdce
+
+We've fixed several mana payment issues that were creating frustrating loops and false warnings when spending mana during a game.
+
+**Fixes**
+- Paying mana with multiple lands selected no longer requires confirming the payment for each one individually
+- Restricted mana (like Mox Jasper's red or Unclaimed Territory's green) now only appears as a pool option when it can actually be spent
+- Mana from Savage Ventmaw and Sakura-Tribe Springcaller now correctly stays in your pool through the end of turn without repeated warnings
+- Declining to pass when mana will be lost now opens the spend window instead of asking the same question again
+
+**Changes**
+- Paused games now display the correct turn number when resuming
+
 ## 2026-10-01 — ca7f5425
 
 Gameplay improvements across resuming, targeting, and the game-end flow. Your games are now saved continuously and survive engine updates, and we've streamlined several interactions to be faster and less fiddly.
