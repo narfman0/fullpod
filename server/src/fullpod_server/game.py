@@ -709,13 +709,15 @@ class GameRegistry:
         about that same file. None when there is no file: the resume replays."""
         from fullpod_server.history import SNAPSHOT_FILE
 
-        if not (self.data_dir / game.game_id / SNAPSHOT_FILE).exists():
-            return None
+        # Asked before the file is looked for: the engine's read stops its
+        # writes (#50), so a first board that lands while it waits is seen.
         ask = getattr(game.driver, "saved_board", None)
         saved = None
         if ask is not None:
             with contextlib.suppress(Exception):
-                saved = await asyncio.wait_for(ask(), 8)
+                saved = await asyncio.wait_for(ask(), 30)
+        if not (self.data_dir / game.game_id / SNAPSHOT_FILE).exists():
+            return None
         if saved is None and game.from_snapshot:
             before = [e.data.get("saved") for e in game.stream.snapshot() if e.type == "game.parked"]
             if before and isinstance(before[-1], dict):

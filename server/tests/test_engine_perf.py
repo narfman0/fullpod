@@ -159,7 +159,11 @@ async def test_the_saved_board_is_the_engines_status_with_its_turn_from_the_reco
     game.engine_game = True
     game.client = FakeClient([{"path": "x", "seq": 41, "bytes": 123456, "ms": 30, "error": None}])
     assert await game.saved_board() == {"seq": 41, "turn": 2, "bytes": 123456, "answers_since": 1}
-    assert game.client.calls == [("snapshot", {"game_id": tmp_path.name})]
+    # `final`: the engine stops writing at this read, so it names the file that stays (#50).
+    assert game.client.calls == [("snapshot", {"game_id": tmp_path.name, "final": True})]
+    # The engine's own turn, taken when it wrote the file, is the one said.
+    game.client = FakeClient([{"seq": 41, "turn": 3, "bytes": 123456}])
+    assert (await game.saved_board())["turn"] == 3
     # No completed write this session: nothing to say.
     game.client = FakeClient([{"path": "x", "seq": None, "bytes": None, "ms": None, "error": None}])
     assert await game.saved_board() is None

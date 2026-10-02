@@ -918,11 +918,18 @@ class XMageGame:
         None when this session completed no write or the engine doesn't
         answer. Read-only: a park never writes a board (a question nested
         in a cast would resume a half-done action); the file it finds is
-        the one the last top-level question left."""
+        the one the last top-level question left.
+
+        `final`: the engine stops writing at this read and waits out a write
+        in progress, so what this says is the file that stays — read without
+        it, a write finishing before `end_game` replaced the board the park
+        had just described (#50). The turn is the engine's, taken when the
+        file was written; the record's is the fallback for an engine that
+        doesn't say."""
         if self.client is None or not self.engine_game:
             return None
         try:
-            status = await self.client.call("snapshot", {"game_id": self.game_dir.name}, timeout=5)  # type: ignore[attr-defined]
+            status = await self.client.call("snapshot", {"game_id": self.game_dir.name, "final": True}, timeout=25)  # type: ignore[attr-defined]
         except Exception as exc:  # the engine is going down with the game: nothing to say
             logger.info("game %s: no snapshot status (%s)", self.game_dir.name, exc)
             return None
@@ -930,6 +937,8 @@ class XMageGame:
         if not isinstance(seq, int):
             return None
         turn, since = _record_at(self.game_dir / "server_game_events.jsonl", seq)
+        if isinstance(status.get("turn"), int):
+            turn = status["turn"]
         return {
             "seq": seq,
             "turn": turn if turn is not None else self.resumed_turn,

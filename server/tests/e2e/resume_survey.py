@@ -238,11 +238,17 @@ async def main():
     port = free_port()
     base = f"http://127.0.0.1:{port}"
     log = open(out / "survey-server.log", "wb")  # noqa: SIM115
+    # The seats' sockets close when a session's play stops; past the grace a
+    # table's "away" pass answers for them once a second, which is under the
+    # engine's write debounce. `--hold` keeps them for the whole hold (#50:
+    # with 5 s the hold never held at a two-human table, and the park found a
+    # board from turns before).
+    grace = "60" if "--hold" in sys.argv[2:] else "5"
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "fullpod_server.app:app", "--host", "127.0.0.1", "--port", str(port)],
         stdout=log,
         stderr=subprocess.STDOUT,
-        env={**os.environ, "FULLPOD_LOG_FORMAT": "text", "FULLPOD_DISCONNECT_GRACE_S": "5"},
+        env={**os.environ, "FULLPOD_LOG_FORMAT": "text", "FULLPOD_DISCONNECT_GRACE_S": grace},
         start_new_session=True,
     )
     rows = []

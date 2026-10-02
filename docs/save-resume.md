@@ -749,10 +749,15 @@ was never written, and a refused board (`snapshot_error`) leaves none.
   the engine's `snapshot` status before the driver's cleanup sends
   `end_game`, and puts it on `game.parked` as `saved: {seq, turn, bytes,
   answers_since}`: the game seq of the question the last completed write
-  was taken at, the turn that question was in (read off the session's engine
-  record, whose seqs are the game's — the status itself has no turn, so no
-  engine change was needed), the file's size, and how many answers the
-  record has after it — the ones a resume from that board asks again. A
+  was taken at, the turn that question was in, the file's size, and how
+  many answers the record has after it — the ones a resume from that board
+  asks again. The read is `final` (#50, pin 2026-10-02c): the engine starts
+  no write after it and waits out one in progress, so what it names is the
+  file that stays. Read without it, the game ran on until `end_game` and a
+  write finishing in that gap replaced the board the park had just
+  described (seq 181 at turn 10 said, turn 11 resumed). The turn is the
+  engine's, taken when the file was written; before that it was read off
+  the session's record, which is now the fallback. A
   session resumed from a board that has written none since gets the
   engine's "no write" and repeats what the park before said about the same
   file (without `answers_since`); no file, no `saved`. The park writes
@@ -794,6 +799,15 @@ deletes the board after the crash to prove the fallback. All three E2E OK:
   ("picks up exactly where it stopped"), 53 decisions replayed in 0.8 s,
   played on to turn 5; the session after a replay resume keeps a board
   too (park `saved: {seq 108, turn 6, 150 KB}`).
+
+`resume_survey.py --hold` at a two-human table never held before #50: the
+seats' sockets close when the script stops playing, and past the survey's
+5 s disconnect grace the table's "away" pass answered for them once a
+second, under the 1.5 s debounce, so the park found a board from turns
+earlier (a run on 2026-10-02: held at turn 4, parked at turn 9 with a
+turn-4 board and 47 answers since). With `--hold` the grace is 60 s now.
+After the fix, `2h0ai@4` and `2h1cpu@4 --hold` both parked at the held
+question (`answers_since` 0) and resumed at the turn the park named.
 
 ## Across an engine pin (2026-10-01, [#21](https://github.com/narfman0/fullpod/issues/21))
 
