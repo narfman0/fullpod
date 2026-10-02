@@ -1692,7 +1692,13 @@ button, one per floating colour that could still pay something: a colour
 an explicit pip names, and — while a generic or twobrid ({2/W}) pip is
 still owed — every other colour in the pool too (pin 2026-09-18a; report a9bddc7747 had {B}
 and {G} floating against {1}{B} and saw only "Black", so the green could
-not be spent and the prompt read as demanding another tap). Spending the
+not be spent and the prompt read as demanding another tap). Only mana
+the pool can spend on *this* payment counts (`SeatPlayer.spendablePool`):
+restricted mana ("spend this only to cast a Dragon spell") gets a button
+only where its condition holds. The view's pool totals count it
+regardless, and a button for mana that can't pay paid nothing and asked
+again until the person gave up (#52: Mox Jasper's red for Nogi, a
+non-Dragon; Unclaimed Territory's green for Cryptolith Rite). Spending the
 float is the person's choice, never forced: the tap-a-source options sit
 beside the buttons. The engine side is pinned by `AutoPayGameTest`
 "aPromptAnsweredWithASourceComesBackForTheRest" (pin 2026-09-17n): the

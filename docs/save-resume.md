@@ -610,6 +610,10 @@ the fork:
   the `serialVersionUID` it had before (Java computes it from the field
   modifiers), so a board written with a tree still reads, and the tree is
   dropped on read — the foreign-process fixture below reads unchanged.
+  `SeatPlayer` pins its id the same way (pin 2026-10-02a, #52). Java
+  computes it from every non-private member, so one public method added
+  for the mana prompt would have stranded every parked game's board. Its
+  new fields are `transient`, set again at every payment.
 
 Measured by the harness's size probe (`SnapshotResumeTest
 #aFourPlayerBoardLeavesTheCpusSearchOut`): a 4-player Commander game —
