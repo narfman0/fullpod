@@ -920,6 +920,12 @@ def _stream(game_dir):
     return [json.loads(line) for line in (game_dir / "events.jsonl").read_text().splitlines()]
 
 
+def _parked(game_dir):
+    """The last `game.parked`: a replay resume's own messages can still land
+    after it (a flake on CI's runner read an `engine.message` as the park)."""
+    return [e for e in _stream(game_dir) if e["type"] == "game.parked"][-1]
+
+
 def test_shutdown_parks_the_games_it_can_and_says_so_first(tmp_path, monkeypatch):
     """A promotion replaces the machine (docs/game-runtime.md "A promotion
     parks live games"): on the way down every live game hears why on its own
@@ -1159,8 +1165,8 @@ def test_a_park_says_which_board_it_left(tmp_path, monkeypatch):
         app.state.registry.get("llm1").driver.saved_board = _saying(saved)
         (d / "snapshot.bin").write_bytes(b"the engine wrote it")
         assert client.post("/api/games/llm1/pause").json()["parked"] is True
-        parked = _stream(d)[-1]
-        assert parked["type"] == "game.parked" and parked["data"]["saved"] == saved
+        parked = _parked(d)
+        assert parked["data"]["saved"] == saved
         row = {g["game_id"]: g for g in client.get("/api/games").json()["games"]}["llm1"]
         assert row["saved"] == saved and row["snapshot"] is True and row["snapshot_resumes"] == 0
         assert row["resume"]["resumable"] and "saved board" in row["resume"]["why"]
@@ -1186,7 +1192,7 @@ def test_a_board_that_wrote_nothing_since_its_resume_keeps_what_the_last_park_sa
         assert client.post("/api/games/llm2/resume").json()["from_snapshot"] is True
         app.state.registry.get("llm2").driver.saved_board = _saying(None)
         assert client.post("/api/games/llm2/pause").json()["parked"] is True
-        assert _stream(d)[-1]["data"]["saved"] == {"seq": 30, "turn": 4, "bytes": 1234}
+        assert _parked(d)["data"]["saved"] == {"seq": 30, "turn": 4, "bytes": 1234}
 
 
 def test_a_park_with_no_board_on_disk_says_nothing_about_one(tmp_path, monkeypatch):
@@ -1202,7 +1208,7 @@ def test_a_park_with_no_board_on_disk_says_nothing_about_one(tmp_path, monkeypat
         client.post("/api/games/llm3/resume")
         app.state.registry.get("llm3").driver.saved_board = _saying({"seq": 9, "turn": 1, "bytes": 5})
         assert client.post("/api/games/llm3/pause").json()["parked"] is True
-        assert "saved" not in _stream(d)[-1]["data"]
+        assert "saved" not in _parked(d)["data"]
         assert {g["game_id"]: g for g in client.get("/api/games").json()["games"]}["llm3"]["saved"] is None
 
 
@@ -1219,8 +1225,8 @@ def test_the_shutdown_park_says_which_board_it_left(tmp_path, monkeypatch):
         client.post("/api/games/llm4/resume")
         (d / "snapshot.bin").write_bytes(b"x")
         app.state.registry.get("llm4").driver.saved_board = _saying({"seq": 50, "turn": 5, "bytes": 77})
-    parked = _stream(d)[-1]
-    assert parked["type"] == "game.parked" and parked["data"]["reason"] == "Server restarting"
+    parked = _parked(d)
+    assert parked["data"]["reason"] == "Server restarting"
     assert parked["data"]["saved"] == {"seq": 50, "turn": 5, "bytes": 77}
 
 
