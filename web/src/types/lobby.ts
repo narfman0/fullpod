@@ -33,6 +33,9 @@ export type Me = S["Me"];
 /** The balance LLM features draw down, and what each one costs (docs/credits.md). */
 export type Credits = S["Credits"];
 export type CreditEntry = S["CreditEntry"];
+/** The plans sheet and one plan on it (docs/plans.md). */
+export type Plans = S["Plans"];
+export type Plan = S["Plan"];
 export type CreditAccount = S["CreditAccount"];
 /** A playmat choice, and an account's mat preferences (docs/board-ui.md "Playmats"). */
 export type MatChoice = S["MatChoice"];

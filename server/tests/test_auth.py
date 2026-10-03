@@ -232,7 +232,7 @@ def test_per_user_budget_blocks_llm_games_only(client, monkeypatch):
     assert client.post("/api/games", json={"opponents": [{"cpu": True}]}).status_code == 503
     assert client.get("/api/status").json()["features"]["maintenance"] is True
     flags = client.get("/api/admin/flags").json()["flags"]
-    assert [f["key"] for f in flags] == ["open_signin", "maintenance", "llm_provider", "llm_owner_only"]
+    assert [f["key"] for f in flags] == ["open_signin", "maintenance", "llm_provider", "llm_owner_only", "ads"]
     assert client.post("/api/admin/flags/nope", json={"enabled": True}).status_code == 404
     # a choice flag: `value` from its choices, 400 otherwise
     llm_flag = next(f for f in flags if f["key"] == "llm_provider")

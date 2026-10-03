@@ -229,7 +229,7 @@ export function PodTable({
             {(features.llm || features.llmLocked) && (
               <button
                 disabled={full || busy !== null || !!features.llmLocked}
-                title={features.llmLocked ? "LLM opponents are part of the paid plan — ask the host" : "Claude Haiku pilot — costs API tokens"}
+                title={features.llmLocked ? "LLM opponents need credit or a paid plan — see Plans on your account" : "Claude Haiku pilot — costs API tokens"}
                 onClick={() => act("ai", () => tables.addAI(code, false, aiDeckSpec))}
               >
                 + LLM pilot seat{features.llmLocked ? " 🔒" : ""}

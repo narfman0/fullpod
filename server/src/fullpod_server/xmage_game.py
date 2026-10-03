@@ -322,14 +322,14 @@ class XMageGame:
 
     async def run(self) -> None:
         specs_preview = list(self.ai_decks) if (self.ai_decks or self.guests) else [self.ai_deck]
-        if any(not (d and d.get("cpu")) for d in specs_preview):
+        if llm_seats := sum(not (d and d.get("cpu")) for d in specs_preview):
             llm.require()  # LLM seats need a provider; the assertion names the switch
             # Pay as you go (docs/credits.md): a game is open-ended, so what a
-            # typical one costs is held against the account that started it
+            # typical one costs, per LLM seat, is held against the account that started it
             # until the game ends. Its own charges eat into the hold as they
             # land; `_cleanup` releases whatever is left.
             if self.owner:
-                credits().reserve(self.owner, "game", self.game_dir.name)
+                credits().reserve(self.owner, "game", self.game_dir.name, llm_seats)
         rng = random.Random()
         try:
             await self._run(rng)

@@ -45,7 +45,19 @@ def owner_email() -> str:
     return os.environ.get("FULLPOD_OWNER_EMAIL", "").strip().lower()
 
 
-PLANS = ("free", "pro")
+PLANS = ("free", "supporter", "pro")  # lowest first: the order is what "the higher plan" means
+
+
+def effective_plan(user: dict) -> str:
+    """The plan an account actually has: the higher of what the owner set by
+    hand and what its linked Patreon pledge is worth (docs/patreon.md), so a
+    lapsed pledge never takes away a plan the owner gave. The owner is pro."""
+    if user.get("role") == "owner":
+        return "pro"
+    held = [p for p in (user.get("plan"), (user.get("patreon") or {}).get("plan")) if p in PLANS]
+    return max(held, key=PLANS.index, default="free")
+
+
 ROLES = ("friend", "tester")  # what the owner can make an account; "owner" is FULLPOD_OWNER_EMAIL's alone
 
 
@@ -55,7 +67,7 @@ class Identity:
     name: str
     role: str  # owner | friend | tester
     email: str = ""
-    plan: str = "pro"  # free = XMage AI only; pro = LLM opponents + generation (within budgets)
+    plan: str = "pro"  # free | supporter | pro (docs/plans.md): what the monthly credit and the ads follow
 
     @property
     def is_owner(self) -> bool:
@@ -68,8 +80,10 @@ class Identity:
 
     @property
     def llm_plan(self) -> bool:
-        """Whether this account's plan includes LLM opponents (server switch aside)."""
-        return self.is_owner or self.plan == "pro"
+        """Whether this account's plan includes LLM features (server switch
+        aside). A free account has them too while it holds credit — that is
+        the balance's question, asked in `deps.llm_allowed`."""
+        return self.is_owner or self.plan != "free"
 
 
 # ---------- signing ----------
@@ -176,6 +190,23 @@ class UserStore:
         if user is None:
             return None
         user["plan"] = plan
+        self.store.put(USERS, user_id, user)
+        return user
+
+    def by_patreon_id(self, patreon_id: str) -> dict | None:
+        return next((u for u in self.store.list(USERS) if (u.get("patreon") or {}).get("id") == patreon_id), None)
+
+    def set_patreon(self, user_id: str, link: dict | None) -> dict | None:
+        """The account's Patreon link (docs/patreon.md): who it is there, what
+        the pledge is worth as a plan, and the refresh token the daily
+        re-check uses. None unlinks."""
+        user = self.get(user_id)
+        if user is None:
+            return None
+        if link is None:
+            user.pop("patreon", None)
+        else:
+            user["patreon"] = link
         self.store.put(USERS, user_id, user)
         return user
 

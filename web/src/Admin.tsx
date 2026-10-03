@@ -162,16 +162,25 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
                   {u.role === "owner" ? (
                     "owner"
                   ) : (
-                    <button
-                      className="link"
-                      title={u.plan === "pro" ? "Pro: LLM opponents + deck generation within budgets. Tap to downgrade." : "Free: XMage AI only. Tap to upgrade."}
-                      onClick={async () => {
-                        await admin.setPlan(u.user_id, u.plan === "pro" ? "free" : "pro");
-                        await refresh();
-                      }}
-                    >
-                      {u.plan === "pro" ? "pro ✓" : "free"}
-                    </button>
+                    <>
+                      <select
+                        value={u.plan}
+                        title="The plan set by hand (docs/plans.md). An account's plan is the higher of this and what its Patreon pledge is worth, so a pledge can hold it above what you pick."
+                        onChange={async (e) => {
+                          await admin.setPlan(u.user_id, e.target.value);
+                          await refresh();
+                        }}
+                      >
+                        <option value="free">free</option>
+                        <option value="supporter">supporter</option>
+                        <option value="pro">pro</option>
+                      </select>
+                      {u.patreon && (
+                        <span className="muted" title={`Patreon: ${u.patreon.name || "linked"} · ${u.patreon.status ?? "no pledge"} · $${(u.patreon.cents / 100).toFixed(2)}/month`}>
+                          {" "}patreon: {u.patreon.plan}
+                        </span>
+                      )}
+                    </>
                   )}
                 </td>
                 <td className="admin-credit">

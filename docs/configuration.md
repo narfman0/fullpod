@@ -80,7 +80,11 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 |---|---|
 | `FULLPOD_DAILY_BUDGET_USD` | global hard cap; new LLM games/generation 402 past it |
 | `FULLPOD_USER_DAILY_BUDGET_USD` / `FULLPOD_USER_MONTHLY_BUDGET_USD` | 2 / 20 per pro user, the safety net over the balance; owner uncapped |
-| `FULLPOD_MONTHLY_CREDIT_USD` / `FULLPOD_SIGNUP_CREDIT_USD` | 20 / 0 — the standing grants a pro account and a new account get (`docs/credits.md`) |
+| `FULLPOD_MONTHLY_CREDIT_USD` / `FULLPOD_SUPPORTER_MONTHLY_CREDIT_USD` / `FULLPOD_SIGNUP_CREDIT_USD` | 5 / 1 / 0 — the standing grants a pro account, a supporter and a new account get (`docs/credits.md`, `docs/plans.md`) |
+| `FULLPOD_PATREON_CLIENT_ID` / `FULLPOD_PATREON_CLIENT_SECRET` | unset — both set switches Patreon linking on (`docs/patreon.md`) |
+| `FULLPOD_PATREON_WEBHOOK_SECRET` | unset — the secret Patreon signs `members:*` webhooks with; without it every webhook is refused |
+| `FULLPOD_PATREON_URL` | unset — the campaign page the plans sheet links to |
+| `FULLPOD_PATREON_SUPPORTER_CENTS` / `FULLPOD_PATREON_PRO_CENTS` | 400 / 1000 — the smallest monthly pledge worth each plan, and the price the sheet shows |
 | `FULLPOD_CREDIT_MARKUP` | 1.0 — what we charge per dollar of API spend |
 | `FULLPOD_CREDIT_OVERRUN_MULTIPLE` | 3 — how far past its reservation a game runs on an empty balance before its pilots go to autopilot |
 | `FULLPOD_ALLOWLIST` | comma-separated emails seeding the owner-managed allowlist |
@@ -88,5 +92,5 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 
 ## Feature flags (Admin page, not env)
 
-`open_signin`, `maintenance`, `llm_provider`, `llm_owner_only` — see
+`open_signin`, `maintenance`, `llm_provider`, `llm_owner_only`, `ads` (`plans.md`) — see
 `soft-launch-auth.md` § Feature flags.

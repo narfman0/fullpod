@@ -65,6 +65,13 @@ FLAGS: tuple[Flag, ...] = (
         "the controls locked, as on the free plan); the owner and the accounts marked tester in People "
         "below keep them. For trying a model or a prompt before anyone else pays for it.",
     ),
+    Flag(
+        "ads",
+        "Ad slots for free accounts",
+        "Accounts on the free plan see the ad slot (in the lobby — never on the board). No ad network "
+        "is connected: the slot shows the house ad, which opens Plans. Supporter and pro accounts, and "
+        "the owner, never see it.",
+    ),
 )
 _BY_KEY = {f.key: f for f in FLAGS}
 

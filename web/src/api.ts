@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckGameplan, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, Games, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckGameplan, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, Games, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, Plans, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -360,6 +360,20 @@ export async function requestStrengthen(deckId: string, goal = "", bracket?: num
 export async function myReviews(): Promise<MyReview[]> {
   return (await get<{ reviews: MyReview[] }>("/api/me/reviews")).reviews;
 }
+
+/** The plans sheet (docs/plans.md): each plan, what it grants, and whether Patreon is set up. */
+export async function getPlans(): Promise<Plans> {
+  return get("/api/plans");
+}
+
+/** The Patreon link (docs/patreon.md): `link` answers with Patreon's consent
+ *  page to send the browser to; the callback lands back on `#account`. */
+export const patreon = {
+  link: async (): Promise<string> => (await post<{ url: string }>("/api/patreon/link", {})).url,
+  unlink: async (): Promise<void> => {
+    await post("/api/patreon/unlink", {});
+  },
+};
 
 /** Your balance and your own credits ledger (docs/credits.md). */
 export async function myCredits(): Promise<{ credits: Credits; entries: CreditEntry[] }> {

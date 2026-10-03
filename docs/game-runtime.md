@@ -168,15 +168,13 @@ and why: `rearch.md`.
 - Owner-toggled feature flags (`flags.py`, Admin page): `maintenance`
   pauses new games; `open_signin` is in `soft-launch-auth.md`.
 
-## Plans: free = XMage AI, pro = LLM within budgets
+## Plans
 
-Per-account `plan` (`free` | `pro`; owner always pro; new accounts free).
-Free: LLM seats, deck generation and table "+ LLM seat" → 403; CPU games
-unlimited. Pro: LLM allowed within the per-user budgets
-(`cost-and-usage.md`). `/api/me` reports `plan` + `llm_allowed`; the client
-shows the LLM option **greyed with a lock** rather than hidden, plus a plan
-note on the AI tab. The owner flips plans on the Admin page
-(`POST /api/admin/users/{id}/plan`).
+Per-account `plan` (`free` | `supporter` | `pro`; owner always pro; new
+accounts free) — `plans.md`. CPU games are unlimited on every plan; LLM
+seats, generation and reviews need a paid plan or a balance, else 403.
+`/api/me` reports `plan`, `llm_allowed` and `ads`; the client shows the LLM
+option **greyed with a lock** rather than hidden.
 
 ## Decisions in play
 

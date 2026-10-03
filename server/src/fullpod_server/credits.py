@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from fullpod_server.auth import OWNER_ID, UserStore
+from fullpod_server.auth import OWNER_ID, UserStore, effective_plan
 from fullpod_server.storage import DocumentStore, default_store
 
 CREDITS_LOG = "credits"
@@ -54,10 +54,15 @@ def signup_credit_usd() -> float:
     return _f("FULLPOD_SIGNUP_CREDIT_USD", "0")
 
 
-def monthly_credit_usd() -> float:
-    """What a pro account is granted each calendar month — the allowance the
-    per-user monthly cap used to be."""
-    return _f("FULLPOD_MONTHLY_CREDIT_USD", "20")
+def monthly_credit_usd(plan: str = "pro") -> float:
+    """What an account on `plan` is granted each calendar month — the
+    allowance the per-user monthly cap used to be. Sized under what the plan
+    costs on Patreon (docs/plans.md); the free plan gets none."""
+    if plan == "pro":
+        return _f("FULLPOD_MONTHLY_CREDIT_USD", "5")
+    if plan == "supporter":
+        return _f("FULLPOD_SUPPORTER_MONTHLY_CREDIT_USD", "1")
+    return 0.0
 
 
 def overrun_multiple() -> float:
@@ -68,15 +73,18 @@ def overrun_multiple() -> float:
 
 # What one LLM action is expected to cost, measured (docs/cost-and-usage.md):
 # reserved before an open-ended one starts, and quoted to the player before
-# they ask for it. A one-call action (a review, a strengthen pass) reserves
+# they ask for it. A game is priced per LLM seat: the measured number is a
+# Haiku 1v1, and a pod with three pilots makes about three times the calls
+# (unmeasured past 1v1 — docs/plans.md "Known limits"). A one-call action (a review, a strengthen pass) reserves
 # nothing — its estimate is the affordability test and the quoted price, and
 # the charge lands when the call does.
 ESTIMATE_USD = {"game": 0.06, "review": 0.10, "strengthen": 0.30, "gameplan": 0.05}
 
 
-def estimate_usd(kind: str) -> float:
-    """What `kind` is expected to cost; an unnamed kind is priced as a game."""
-    return ESTIMATE_USD.get(kind, ESTIMATE_USD["game"])
+def estimate_usd(kind: str, units: int = 1) -> float:
+    """What `units` of `kind` are expected to cost; an unnamed kind is priced
+    as a game. A game's unit is one LLM seat."""
+    return round(ESTIMATE_USD.get(kind, ESTIMATE_USD["game"]) * max(1, units), 6)
 
 
 @dataclass
@@ -165,14 +173,14 @@ class CreditLedger:
 
     # ---- reserve, charge, settle ----
 
-    def reserve(self, user_id: str, kind: str, ref: str) -> Reservation:
-        """Hold what `kind` typically costs against `user_id` until `settle`.
+    def reserve(self, user_id: str, kind: str, ref: str, units: int = 1) -> Reservation:
+        """Hold what `units` of `kind` typically cost against `user_id` until `settle`.
         Reserving the same ref twice keeps the first hold (a resumed game is
         the same game)."""
         with self._lock:
             held = self._reservations.get(ref)
             if held is None:
-                held = self._reservations[ref] = Reservation(ref, user_id, kind, estimate_usd(kind))
+                held = self._reservations[ref] = Reservation(ref, user_id, kind, estimate_usd(kind, units))
             return held
 
     def settle(self, ref: str) -> Reservation | None:
@@ -229,15 +237,17 @@ class CreditLedger:
 
     def ensure_grants(self, user: dict, now: float | None = None) -> list[dict]:
         """The standing grants, posted lazily and exactly once each: the
-        signup credit, and this calendar month's credit for a pro account.
-        Called wherever a balance is read or spent, so there is nothing to
-        schedule — and from several requests at once, so the check and the
-        append happen under one lock."""
+        signup credit, and this calendar month's credit for the account's
+        plan. Called wherever a balance is read or spent, so there is nothing
+        to schedule — and from several requests at once, so the check and the
+        append happen under one lock. A plan that rises mid-month is granted
+        the difference (ref `monthly:<YYYY-MM>:<plan>`), so the month's total
+        is the highest plan's allowance however the account got there."""
         user_id = user["user_id"]
         posted = []
         signup = signup_credit_usd()
-        monthly = monthly_credit_usd()
-        plan = user.get("plan") or ("pro" if user.get("role") == "owner" else "free")
+        plan = effective_plan(user)
+        monthly = monthly_credit_usd(plan)
         month = datetime.fromtimestamp(now or time.time(), UTC).strftime("%Y-%m")
         # One lock over "is it there?" and the append: two requests arriving
         # together at the first touch of a month must not both see it missing
@@ -245,8 +255,11 @@ class CreditLedger:
         with self._lock:
             if signup > 0 and not self.has_ref(user_id, "signup"):
                 posted.append(self._post(user_id, signup, "grant", ref="signup", by="system"))
-            if monthly > 0 and plan == "pro" and not self.has_ref(user_id, f"monthly:{month}"):
-                posted.append(self._post(user_id, monthly, "grant", ref=f"monthly:{month}", by="system"))
+            ref = f"monthly:{month}"
+            mine = [r for r in self.rows(user_id) if r.get("ref") == ref or str(r.get("ref")).startswith(ref + ":")]
+            owed = round(monthly - sum(float(r.get("delta_usd") or 0) for r in mine), 6)
+            if owed > 0:
+                posted.append(self._post(user_id, owed, "grant", ref=f"{ref}:{plan}" if mine else ref, by="system"))
         return posted
 
     # ---- views ----

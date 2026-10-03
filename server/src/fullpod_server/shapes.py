@@ -507,6 +507,47 @@ class CreditAccountView(TypedDict):
     entries: list[CreditEntry]
 
 
+class PatreonLink(TypedDict):
+    """A linked Patreon account as its owner sees it: who, what the pledge is
+    and what plan it is worth here. `status` is Patreon's `patron_status`, or
+    `unlinked` when Patreon stopped honouring the link (link again)."""
+
+    name: str
+    status: str | None
+    cents: int
+    plan: Literal["free", "supporter", "pro"]
+    linked: float
+    checked: float
+
+
+class PatreonAuthorize(TypedDict):
+    url: str
+
+
+class Plan(TypedDict):
+    """One plan on the plans sheet (docs/plans.md)."""
+
+    id: Literal["free", "supporter", "pro"]
+    name: str
+    blurb: str
+    perks: list[str]
+    ads: bool
+    monthly_credit_usd: float
+    price_usd: float | None
+    """The monthly Patreon pledge worth this plan; None for the free plan."""
+
+
+class PatreonInfo(TypedDict):
+    enabled: bool
+    url: str
+
+
+class Plans(TypedDict):
+    plans: list[Plan]
+    estimates_usd: dict[str, float]
+    patreon: PatreonInfo
+
+
 class Me(TypedDict):
     user_id: str
     name: str
@@ -516,8 +557,12 @@ class Me(TypedDict):
     credits: Credits | None
     """The balance LLM features draw down (docs/credits.md); None when the
     server has no LLM provider and nothing can spend."""
-    plan: Literal["free", "pro", "owner"]
+    plan: Literal["free", "supporter", "pro", "owner"]
     llm_allowed: bool
+    ads: bool
+    """Whether this account sees the ad slots (docs/plans.md "Ads")."""
+    patreon: PatreonLink | None
+    """This account's Patreon link, when it has one (docs/patreon.md)."""
     has_password: bool
     history_visibility: Visibility
     report_emails: bool
@@ -634,6 +679,8 @@ class AdminUser(TypedDict):
     month_usd: float
     credits_usd: float
     """This account's credit balance (docs/credits.md)."""
+    patreon: PatreonLink | None
+    """Its Patreon link, when it has one (docs/patreon.md) — never the token."""
 
 
 class AdminUsers(TypedDict):

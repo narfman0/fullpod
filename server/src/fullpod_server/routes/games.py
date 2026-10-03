@@ -537,7 +537,7 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
     # resolve_cpu refuses an LLM seat this account may not have.
     cpu_seats = [resolve_cpu(ident, o.cpu) for o in cfg.opponents]
     if not all(cpu_seats):
-        check_budget(svc, ident)
+        check_budget(svc, ident, units=cpu_seats.count(False))  # priced per LLM seat (docs/credits.md)
     else:
         require_not_maintenance(svc)
 

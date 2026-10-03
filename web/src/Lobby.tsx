@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { admin, createGame, deleteHistory, getChangelog, getSpectate, getStatus, getUsage, listAIDecks, listDecks, listGames, listGamesPage, listPrecons, people as peopleApi, reports, saveDeck, setPassword, tables } from "./api";
 import { AccountSheet, STATE_BADGE, STATE_WORDS } from "./Account";
+import { AdSlot } from "./Plans";
 import { BRACKET_TITLE, BRACKETS } from "./brackets";
 import type { DeckSource } from "./Deckbuilder";
 import { COLORS, Pips } from "./DeckList";
@@ -217,7 +218,14 @@ export function Lobby({
   // Owner-only banner (docs/app-health.md): engine down, pool starved, budget, disk, stuck games.
   const [alerts, setAlerts] = useState<OwnerAlert[]>([]);
   const [showSettings, setShowSettings] = useState(false);
-  const [showAccount, setShowAccount] = useState(false);
+  // `#account` opens the sheet: where the Patreon callback lands, with what
+  // happened in the query (docs/patreon.md). The tab sync below then puts the
+  // tab's own hash back, so a reload does not reopen it.
+  const [showAccount, setShowAccount] = useState(() => splitHash(window.location.hash)[0] === "account");
+  const [patreonOutcome] = useState(() => {
+    const [name, query] = splitHash(window.location.hash);
+    return name === "account" ? new URLSearchParams(query).get("patreon") : null;
+  });
   // Your open problem reports, by game: a History row says where the report it
   // carries got to, and the Account sheet stays the list (docs/app-health.md).
   // A closed report is done for ever and leaves that list, so it leaves the row.
@@ -854,7 +862,7 @@ export function Lobby({
           >
             {me.has_password ? "Change password" : "Set password"}
           </button>
-          <GlyphButton glyph="account" label="Account" title="Account: your reports, reviews and access tokens" onClick={() => setShowAccount(true)} />
+          <GlyphButton glyph="account" label="Account" title="Account: your plan and credit, reports, reviews and access tokens" onClick={() => setShowAccount(true)} />
           <GlyphButton glyph="settings" label="Settings" onClick={() => setShowSettings(true)} />
           <GlyphButton glyph="idea" label="Send an idea" title="Send an idea — or a problem outside a game; same queue as in-game reports" onClick={() => openReport({})} />
           {me.role === "owner" && onAdmin && <button className="link" onClick={onAdmin}>Admin</button>}
@@ -862,7 +870,8 @@ export function Lobby({
         </div>
       )}
       {showSettings && <SettingsSheet onClose={() => setShowSettings(false)} />}
-      {showAccount && <AccountSheet me={me} onClose={() => setShowAccount(false)} onReplay={onReplay} />}
+      {showAccount && <AccountSheet me={me} onClose={() => setShowAccount(false)} onReplay={onReplay} patreonOutcome={patreonOutcome} />}
+      {me?.ads && <AdSlot onPlans={() => setShowAccount(true)} />}
       <footer className="lobby-foot muted">
         Card data and images from{" "}
         <a href="https://scryfall.com" target="_blank" rel="noreferrer">Scryfall</a>. Full Pod is unofficial fan content and is not

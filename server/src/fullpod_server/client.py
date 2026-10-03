@@ -924,7 +924,7 @@ GRANT_NOTE = "{user}: {reason} {sign}${usd:.2f} — balance ${balance:.2f}"
 def account_row(a: dict) -> str:
     """One account, one line: id, name, plan, balance, charged this month."""
     return (
-        f"{a['user_id']:14s} {(a['name'] or '-')[:18]:18s} {a['plan']:5s} "
+        f"{a['user_id']:14s} {(a['name'] or '-')[:18]:18s} {a['plan']:9s} "
         f"${a['balance_usd']:8.2f}  ${a['month_charged_usd']:7.2f}/mo"
     )
 

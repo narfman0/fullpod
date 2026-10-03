@@ -21,7 +21,12 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 | `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
 | `POST /api/auth/logout` | clears the cookie |
 | `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
-| `GET /api/me` | `{user_id, name, role: owner\|friend\|tester, email, plan: owner\|pro\|free, llm_allowed, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, credits: null\|{balance_usd, reserved_usd, month_charged_usd, estimates_usd}, has_password, history_visibility, report_emails, token_art, mats}` |
+| `GET /api/me` | `{user_id, name, role: owner\|friend\|tester, email, plan: owner\|pro\|supporter\|free, llm_allowed, ads, patreon: null\|{name, status, cents, plan, linked, checked}, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, credits: null\|{balance_usd, reserved_usd, month_charged_usd, estimates_usd}, has_password, history_visibility, report_emails, token_art, mats}` |
+| `GET /api/plans` | public — `{plans: [{id, name, blurb, perks, ads, monthly_credit_usd, price_usd}], estimates_usd, patreon: {enabled, url}}` (`plans.md`) |
+| `POST /api/patreon/link` | `{url}` — Patreon's consent page for linking this account; 503 when Patreon is not set up (`patreon.md`) |
+| `GET /auth/patreon/callback` | where Patreon sends the browser back; redirects to `/#account?patreon=linked\|taken\|error` |
+| `POST /api/patreon/unlink` | `{ok}` — forget the link and the plan its pledge was worth |
+| `POST /api/patreon/webhook` | public, signed (`X-Patreon-Signature`) — Patreon's `members:*` events; 401 on a bad signature |
 | `GET /api/me/credits` | `{credits, entries: [{ts, user_id, delta_usd, reason, ref, by}]}` — your balance and your own credits ledger, newest first (`credits.md`) |
 | `POST /api/me` | `{name}` → `{name}` |
 | `POST /api/me/history-visibility` | `{visibility: public\|private}` → `{history_visibility}` — whether your history is listed to others (`share-replays.md`) |

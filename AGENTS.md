@@ -75,6 +75,13 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   `main:deploy/dev` and watches the deploy. The word covers that one
   promotion, never the next.
 
+- **A paid plan is a Patreon pledge, and it never buys the game** (owner
+  decision, 2026-10-03): free / supporter / pro differ only in the ad slot
+  and the monthly credit LLM features draw on; every plan plays unlimited
+  games against XMage's AI. Accounts link Patreon and the pledge's amount is
+  the plan (`docs/plans.md`, `docs/patreon.md`). No ad network and no
+  checkout are connected — both wait for a public host.
+
 ## Open work: GitHub issues
 
 - **One issue is one thing you would hand to one agent.** The title is

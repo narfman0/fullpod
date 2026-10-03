@@ -12,7 +12,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, Response
 from starlette.websockets import WebSocket
 
-from fullpod_server.auth import SESSION_COOKIE, Identity, read_cookie, user_budgets
+from fullpod_server.auth import SESSION_COOKIE, Identity, UserStore, effective_plan, read_cookie, user_budgets
 from fullpod_server.credits import credits, estimate_usd
 from fullpod_server.features import llm_enabled
 from fullpod_server.flags import FlagStore
@@ -53,7 +53,7 @@ def identity_or_none(
         name=user.get("name") or "",
         role=user.get("role", "friend"),
         email=user.get("email", ""),
-        plan=user.get("plan") or ("pro" if user.get("role") == "owner" else "free"),
+        plan=effective_plan(user),
     )
 
 
@@ -83,16 +83,38 @@ def _owner_only_now(ident: Identity) -> bool:
     return not ident.is_tester and FlagStore().enabled("llm_owner_only")
 
 
+def _has_llm_access(ident: Identity) -> bool:
+    """Credit, not the plan, is what unlocks LLM features (docs/plans.md): a
+    paid plan has them (and 402s when its balance runs out), and a free
+    account has them for as long as it holds any credit — a signup grant, a
+    top-up from the owner. The standing grants are posted first, so a new
+    account's signup credit counts on its first request."""
+    if ident.llm_plan:
+        return True
+    user = UserStore().get(ident.user_id)
+    if user is None:
+        return False
+    credits().ensure_grants(user)
+    return credits().balance_usd(ident.user_id) > 0
+
+
 def llm_allowed(ident: Identity) -> bool:
-    """LLM opponents/generation/review for this account: the server switch, the plan, and the owner-only flag."""
-    return llm_enabled() and ident.llm_plan and not _owner_only_now(ident)
+    """LLM opponents/generation/review for this account: the server switch, a plan or a balance, and the owner-only flag."""
+    return llm_enabled() and not _owner_only_now(ident) and _has_llm_access(ident)
+
+
+def shows_ads(ident: Identity) -> bool:
+    """Whether this account sees the ad slots (docs/plans.md "Ads"): the
+    `ads` flag is on and the account is on the free plan. No ad network is
+    wired — the slots carry the house ad — so this is the seam, not the ads."""
+    return ident.plan == "free" and not ident.is_owner and FlagStore().enabled("ads")
 
 
 def require_llm(ident: Identity) -> None:
     if not llm_enabled():
         raise HTTPException(503, "LLM opponents are disabled on this server (no LLM provider key)")
-    if not ident.llm_plan:
-        raise HTTPException(403, "LLM opponents are part of the paid plan — ask the host to upgrade your account")
+    if not _has_llm_access(ident):
+        raise HTTPException(403, "LLM opponents need credit or a paid plan — see Plans on your account")
     if _owner_only_now(ident):
         raise HTTPException(403, "LLM features are switched off for everyone but the host right now")
 
@@ -114,13 +136,14 @@ def require_not_maintenance(svc: Services) -> None:
         raise HTTPException(503, "Full Pod is in maintenance mode — back soon")
 
 
-def check_budget(svc: Services, ident: Identity | None = None, kind: str = "game") -> None:
+def check_budget(svc: Services, ident: Identity | None = None, kind: str = "game", units: int = 1) -> None:
     """Refuse LLM spend the box or the account cannot afford (402), before it
     starts and never mid-game. In order: the box's own daily cap (our money,
     always first), then this account's balance minus what its running work
     already holds (docs/credits.md), then the per-user caps as the safety net
     over the balance. `kind` is what is about to be paid for — a game, a
-    review — and prices the check."""
+    review — and prices the check; `units` is how many of it (a game is priced
+    per LLM seat)."""
     require_not_maintenance(svc)
     if not llm_enabled():
         return  # nothing can spend
@@ -133,7 +156,7 @@ def check_budget(svc: Services, ident: Identity | None = None, kind: str = "game
             "running games finish, new games and generation wait until tomorrow.",
         )
     if ident is not None and not ident.is_owner:
-        check_credit(svc, ident, kind)
+        check_credit(svc, ident, kind, units)
         daily, monthly = user_budgets()
         mine = ledger().user_summary(ident.user_id)
         if daily is not None and mine["today_usd"] >= daily:
@@ -150,14 +173,14 @@ def check_budget(svc: Services, ident: Identity | None = None, kind: str = "game
             )
 
 
-def check_credit(svc: Services, ident: Identity, kind: str = "game") -> None:
+def check_credit(svc: Services, ident: Identity, kind: str = "game", units: int = 1) -> None:
     """The balance gate (docs/credits.md): the standing grants are posted
     first, then what is left after the reservations on this account's running
     work must cover one more `kind`."""
     user = svc.users.get(ident.user_id)
     if user is not None:
         credits().ensure_grants(user)
-    need = estimate_usd(kind)
+    need = estimate_usd(kind, units)
     have = credits().available_usd(ident.user_id)
     if have >= need:
         return
@@ -165,7 +188,7 @@ def check_credit(svc: Services, ident: Identity, kind: str = "game") -> None:
     raise HTTPException(
         402,
         f"Not enough credit: this costs about ${need:.2f} and you have ${max(have, 0):.2f} left. "
-        "Ask the host to top you up; free XMage-AI games still work.",
+        "See Plans on your account, or ask the host to top you up; free XMage-AI games still work.",
     )
 
 

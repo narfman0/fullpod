@@ -1205,6 +1205,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/patreon/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Patreon Link
+         * @description Where to send the browser to link this account: Patreon's consent
+         *     page, carrying a state only this account's callback will accept.
+         */
+        post: operations["patreon_link_api_patreon_link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/patreon/unlink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Patreon Unlink
+         * @description Forget the link, and with it the plan the pledge was worth. The pledge
+         *     itself is Patreon's to cancel.
+         */
+        post: operations["patreon_unlink_api_patreon_unlink_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/patreon/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Patreon Webhook
+         * @description Patreon's `members:*` events (public: the signature is the sign-in).
+         *     A pledge change for a linked account lands at once; one for a patron who
+         *     has not linked is acknowledged and dropped.
+         */
+        post: operations["patreon_webhook_api_patreon_webhook_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people": {
         parameters: {
             query?: never;
@@ -1238,6 +1302,23 @@ export interface paths {
          * @description Accounts by display name (substring, case-insensitive); never yourself.
          */
         get: operations["search_people_api_people_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Plans */
+        get: operations["get_plans_api_plans_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1849,6 +1930,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/patreon/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Patreon Callback
+         * @description Patreon sends the browser back here. Every outcome is a redirect to
+         *     the Account sheet, which says what happened (`#account?patreon=…`).
+         */
+        get: operations["patreon_callback_auth_patreon_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/verify": {
         parameters: {
             query?: never;
@@ -2041,6 +2143,7 @@ export interface components {
             month_usd: number;
             /** Name */
             name: string;
+            patreon: components["schemas"]["PatreonLink"] | null;
             /** Plan */
             plan: string;
             /** Role */
@@ -3199,6 +3302,8 @@ export interface components {
         };
         /** Me */
         Me: {
+            /** Ads */
+            ads: boolean;
             budget: components["schemas"]["Budget"] | null;
             credits: components["schemas"]["Credits"] | null;
             /** Email */
@@ -3215,11 +3320,12 @@ export interface components {
             mats: components["schemas"]["MatPrefs"];
             /** Name */
             name: string;
+            patreon: components["schemas"]["PatreonLink"] | null;
             /**
              * Plan
              * @enum {string}
              */
-            plan: "free" | "pro" | "owner";
+            plan: "free" | "supporter" | "pro" | "owner";
             /** Report Emails */
             report_emails: boolean;
             /**
@@ -3486,6 +3592,41 @@ export interface components {
              */
             password?: string;
         };
+        /** PatreonAuthorize */
+        PatreonAuthorize: {
+            /** Url */
+            url: string;
+        };
+        /** PatreonInfo */
+        PatreonInfo: {
+            /** Enabled */
+            enabled: boolean;
+            /** Url */
+            url: string;
+        };
+        /**
+         * PatreonLink
+         * @description A linked Patreon account as its owner sees it: who, what the pledge is
+         *     and what plan it is worth here. `status` is Patreon's `patron_status`, or
+         *     `unlinked` when Patreon stopped honouring the link (link again).
+         */
+        PatreonLink: {
+            /** Cents */
+            cents: number;
+            /** Checked */
+            checked: number;
+            /** Linked */
+            linked: number;
+            /** Name */
+            name: string;
+            /**
+             * Plan
+             * @enum {string}
+             */
+            plan: "free" | "supporter" | "pro";
+            /** Status */
+            status: string | null;
+        };
         /** PendingLink */
         PendingLink: {
             /** Email */
@@ -3564,6 +3705,29 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * Plan
+         * @description One plan on the plans sheet (docs/plans.md).
+         */
+        Plan: {
+            /** Ads */
+            ads: boolean;
+            /** Blurb */
+            blurb: string;
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "free" | "supporter" | "pro";
+            /** Monthly Credit Usd */
+            monthly_credit_usd: number;
+            /** Name */
+            name: string;
+            /** Perks */
+            perks: string[];
+            /** Price Usd */
+            price_usd: number | null;
+        };
         /** PlanIn */
         PlanIn: {
             /**
@@ -3578,6 +3742,16 @@ export interface components {
             plan: string;
             /** User Id */
             user_id: string;
+        };
+        /** Plans */
+        Plans: {
+            /** Estimates Usd */
+            estimates_usd: {
+                [key: string]: number;
+            };
+            patreon: components["schemas"]["PatreonInfo"];
+            /** Plans */
+            plans: components["schemas"]["Plan"][];
         };
         /**
          * Precon
@@ -6603,6 +6777,66 @@ export interface operations {
             };
         };
     };
+    patreon_link_api_patreon_link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatreonAuthorize"];
+                };
+            };
+        };
+    };
+    patreon_unlink_api_patreon_unlink_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+        };
+    };
+    patreon_webhook_api_patreon_webhook_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+        };
+    };
     people_api_people_get: {
         parameters: {
             query?: never;
@@ -6650,6 +6884,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plans_api_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plans"];
                 };
             };
         };
@@ -7731,6 +7985,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PersonGames"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patreon_callback_auth_patreon_callback_get: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

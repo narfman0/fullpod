@@ -260,8 +260,8 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
         raise HTTPException(409, why)
     humans = [s for s in t["seats"] if s["kind"] == "human"]
     ai_seats = [s for s in t["seats"] if s["kind"] != "human"]
-    if any(s["kind"] == "ai" for s in ai_seats):
-        check_budget(svc, ident)
+    if llm_seats := sum(s["kind"] == "ai" for s in ai_seats):
+        check_budget(svc, ident, units=llm_seats)
     else:
         require_not_maintenance(svc)
     rng = random.Random()

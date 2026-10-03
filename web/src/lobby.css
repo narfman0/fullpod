@@ -303,3 +303,17 @@ button.recent-main > span { display: block; }
 .credit-ledger li span:nth-child(2) { flex: 1; }
 .credit-in { color: var(--good); }
 .credit-out { color: var(--muted); }
+/* Plans on the account sheet (docs/plans.md): one card per plan, yours marked. */
+.plans { list-style: none; padding: 0; margin: 8px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.plan { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface); font-size: 0.85rem; }
+.plan.mine { border-color: var(--accent); }
+.plan-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.plan p { margin: 4px 0; }
+.plan ul { margin: 6px 0 0; padding-left: 1.1em; }
+.plan-mine { display: inline-block; margin-top: 8px; font-size: 0.75rem; color: var(--accent-ink); }
+.plan-note { color: var(--good); }
+a.button { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; color: var(--ink); text-decoration: none; background: var(--surface-2); }
+/* The ad slot (docs/plans.md "Ads"): lobby only, labelled, the house ad until a network is connected. */
+.ad-slot { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 16px 0 0; padding: 10px 14px; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
+.ad-label { font-size: 0.65rem; letter-spacing: 0.1em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.ad-copy { flex: 1 1 240px; }

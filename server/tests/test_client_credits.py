@@ -19,7 +19,7 @@ def run(base: str, cookie: str, capsys, *argv: str) -> tuple[int, str]:
 
 def test_row_templates():
     account = {"user_id": "ab12cd34", "name": "Pat", "plan": "pro", "balance_usd": 4.5, "month_charged_usd": 0.5}
-    assert c.account_row(account) == "ab12cd34       Pat                pro   $    4.50  $   0.50/mo"
+    assert c.account_row(account) == "ab12cd34       Pat                pro       $    4.50  $   0.50/mo"
     entry = {"ts": 0.0, "reason": "grant", "delta_usd": 5.0, "ref": "trying it", "by": "owner@example.com"}
     assert c.entry_row(entry) == "1970-01-01 00:00  grant      +5.0000  trying it                owner@example.com"
     assert c.grant_note(account, "grant", 5.0) == "ab12cd34: grant +$5.00 — balance $4.50"

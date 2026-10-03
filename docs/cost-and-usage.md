@@ -42,7 +42,7 @@ Credits are the allowance, caps are the safety net (`credits.md`).
   first, because no balance lets anyone spend past it. New LLM games and
   generation return 402 once today's spend reaches it; running games finish.
 - Per account: the **balance** (`credits.md`) is what a person may spend —
-  a pro account is granted `FULLPOD_MONTHLY_CREDIT_USD` (20) each month, the
+  a paid plan is granted its monthly credit (`plans.md`: 5 for pro, 1 for supporter), the
   owner grants more by hand, and `check_budget` refuses what the balance
   minus its running games' reservations cannot cover (402, saying what the
   action would have cost). Every usage row with an account behind it posts a
@@ -52,8 +52,8 @@ Credits are the allowance, caps are the safety net (`credits.md`).
   (default 2) and `FULLPOD_USER_MONTHLY_BUDGET_USD` (20) still 402 an
   account whose charges run away inside its balance; the owner is uncapped
   by both.
-- Plans (`game-runtime.md`): free accounts have no balance and cannot spend
-  at all.
+- Plans (`plans.md`): a free account spends only credit it has been given;
+  with none it cannot spend at all.
 
 ## Compute
 

@@ -55,7 +55,7 @@ The measured estimates (`ESTIMATE_USD`):
 
 | kind | USD | what it is |
 |---|---|---|
-| `game` | 0.06 | a Haiku 1v1 (`docs/phase0-metrics.md`) |
+| `game` | 0.06 | per LLM seat: a Haiku 1v1 (`docs/phase0-metrics.md`); a pod's check and hold multiply by its LLM seats (`plans.md`) |
 | `review` | 0.10 | one after-action report (`docs/game-review.md`) |
 | `strengthen` | 0.30 | one strengthen pass over a deck (`docs/deck-strengthen.md`) |
 
@@ -67,8 +67,9 @@ cap (`ledger().over_budget()`, everyone's ceiling) and an overrun past
 an empty balance, which puts that seat's pilot on autopilot (safe defaults)
 with an `error` event saying so, exactly as the budget stop already did.
 
-Free-plan accounts have no balance and no LLM, as before: `require_llm`
-refuses them first.
+A free-plan account with no balance is refused before any of this
+(`require_llm`, 403); one that holds credit — a signup grant, a top-up — has
+LLM features until it is spent (`plans.md`).
 
 ## Granting
 
@@ -78,10 +79,11 @@ their `ref` so they land exactly once — there is nothing scheduled
 
 - **signup** (`FULLPOD_SIGNUP_CREDIT_USD`, default 0 — off until the owner
   wants it), ref `signup`.
-- **monthly**, for pro accounts (`FULLPOD_MONTHLY_CREDIT_USD`, default 20),
-  ref `monthly:<YYYY-MM>`. This is how a pro account gets its $20: the
-  per-user monthly cap is now the safety net over the balance, not the
-  allowance.
+- **monthly**, by plan (`FULLPOD_MONTHLY_CREDIT_USD`, default 5, for pro;
+  `FULLPOD_SUPPORTER_MONTHLY_CREDIT_USD`, default 1, for supporter), ref
+  `monthly:<YYYY-MM>`; a plan that rises mid-month is granted the difference
+  under `monthly:<YYYY-MM>:<plan>` (`plans.md`). The per-user monthly cap is
+  the safety net over the balance, not the allowance.
 
 The rest is the owner's, and it is a CLI first (AGENTS.md: server
 maintenance is CLI tools). `python -m fullpod_server.client --base <box>
@@ -129,9 +131,11 @@ does — so the liability is what has been granted, not what will be.
 ## Payments: the seam, not the feature
 
 A `purchase` row whose `ref` is the provider's payment id is the whole
-integration surface. A webhook handler that posts one is the follow-up,
-after a prod host exists ("no prod deploy yet", AGENTS.md) and the owner
-picks a provider. There is no provider SDK, no checkout and no price list
+integration surface. Subscriptions do not come through here: a paid plan is
+a Patreon pledge (`patreon.md`) and its credit is the monthly grant. What is
+left for a checkout is the one-time credit pack — a webhook handler that
+posts a `purchase` row, after a prod host exists ("no prod deploy yet",
+AGENTS.md) and the owner picks a provider. There is no provider SDK, no checkout and no price list
 here: the account sheet's "Buy credits" button says there is no checkout yet
 and to ask the host, which is enough to walk the flow end to end.
 

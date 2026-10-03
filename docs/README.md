@@ -29,6 +29,11 @@ is the artifact linked from `../AGENTS.md`.
 - `cost-and-usage.md` — cost levers, usage ledger, budgets, compute.
 - `credits.md` — pay as you go: the balance, charging at the usage
   seam, reserve/settle around a game, grants, the payment seam.
+- `plans.md` — free / supporter / pro: what is never sold, the plan an
+  account has, credit (not the plan) unlocking LLM features, the monthly
+  grant, a game priced per LLM seat, the ad slot and what real ads need.
+- `patreon.md` — a paid plan is a Patreon pledge: linking, a pledge's worth
+  by its amount, the webhook and the daily re-check, setting it up.
 - `app-health.md` — structured log, owner health/metrics/alerts, engine
   watchdog, stuck detection, daily digest, problem reports: capture with
   the step and provenance, the report queue and lifecycle, the reporter

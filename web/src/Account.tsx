@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PlansSection } from "./Plans";
 import { myCredits, myReviews, people, reports, tokens } from "./api";
 import { MatSettings } from "./MatPicker";
 import { ReviewSheet } from "./Review";
@@ -30,7 +31,7 @@ export const STATE_BADGE: Record<ReportState, string> = {
   closed: "reported · closed",
 };
 
-export function AccountSheet({ me, onClose, onReplay }: { me: Me | null; onClose: () => void; /** Open a game's replay from a review's row (`at` = the cited decision). */ onReplay?: (gameId: string, pov: string, at?: number) => void }) {
+export function AccountSheet({ me, onClose, onReplay, patreonOutcome }: { me: Me | null; onClose: () => void; /** What the Patreon callback said, when it is what opened the sheet. */ patreonOutcome?: string | null; /** Open a game's replay from a review's row (`at` = the cited decision). */ onReplay?: (gameId: string, pov: string, at?: number) => void }) {
   const [mine, setMine] = useState<ProblemReport[] | null>(null);
   const [paid, setPaid] = useState<MyReview[] | null>(null);
   const [open, setOpen] = useState<MyReview | null>(null);
@@ -85,6 +86,8 @@ export function AccountSheet({ me, onClose, onReplay }: { me: Me | null; onClose
         </div>
         {error && <p className="error">{error}</p>}
 
+        <PlansSection me={me} outcome={patreonOutcome} />
+
         <h3>Your history</h3>
         <p className="muted">
           {history === "public"
@@ -108,7 +111,7 @@ export function AccountSheet({ me, onClose, onReplay }: { me: Me | null; onClose
           <>
             <h3>Credit</h3>
             <p className="muted">
-              AI opponents and reviews draw on your balance — about ${(credit.credits.estimates_usd.game ?? 0).toFixed(2)} a game,
+              AI opponents and reviews draw on your balance — about ${(credit.credits.estimates_usd.game ?? 0).toFixed(2)} per AI opponent in a game,
               ${(credit.credits.estimates_usd.review ?? 0).toFixed(2)} a review. Games you have running hold what they are
               expected to cost until they end; free XMage-AI games cost nothing.
             </p>
@@ -120,7 +123,7 @@ export function AccountSheet({ me, onClose, onReplay }: { me: Me | null; onClose
             <div className="sheet-actions">
               <button onClick={() => setBuying(true)}>Buy credits</button>
             </div>
-            {buying && <p className="muted">Not yet — there is no checkout here. Ask the host to top you up.</p>}
+            {buying && <p className="muted">Not yet — there is no checkout here. A paid plan brings credit each month; for more, ask the host to top you up.</p>}
             {credit.entries.length === 0 ? (
               <p className="muted">Nothing on your ledger yet.</p>
             ) : (

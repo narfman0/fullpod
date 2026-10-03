@@ -106,8 +106,8 @@ export function NewGame({
 }: {
   features?: Features;
   initial?: Partial<GameSetup>;
-  /** What a game with LLM opponents costs the account (docs/credits.md); the
-   *  start button says so before it spends anything. */
+  /** What each LLM opponent in a game costs the account (docs/credits.md);
+   *  the start button says the total before it spends anything. */
   costUsd?: number;
   onStart: (setup: GameSetup) => Promise<void>;
   onClose: () => void;
@@ -341,7 +341,7 @@ export function NewGame({
                     ? "Warming up the engine… your game starts automatically"
                     : "Starting…"
                   : costUsd !== undefined && opponents.some((o) => !o.cpu)
-                    ? `Start game · ~$${costUsd.toFixed(2)}`
+                    ? `Start game · ~$${(costUsd * opponents.filter((o) => !o.cpu).length).toFixed(2)}`
                     : "Start game"}
               </button>
             </>

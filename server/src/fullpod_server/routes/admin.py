@@ -8,9 +8,10 @@ import asyncio
 
 from fastapi import APIRouter, HTTPException
 
+from fullpod_server import patreon
 from fullpod_server import reports as rp
 from fullpod_server import shapes as S
-from fullpod_server.auth import PasteSender, owner_email
+from fullpod_server.auth import PasteSender, effective_plan, owner_email
 from fullpod_server.credits import credits
 from fullpod_server.deps import Owner, Svc
 from fullpod_server.features import llm_enabled
@@ -63,7 +64,7 @@ async def admin_set_plan(user_id: str, body: PlanIn, _: Owner, svc: Svc) -> S.Pl
         raise HTTPException(400, str(exc)) from exc
     if user is None:
         raise HTTPException(404, "unknown user")
-    return {"user_id": user_id, "plan": user["plan"]}
+    return {"user_id": user_id, "plan": effective_plan(user)}
 
 
 @router.post("/users/{user_id}/role")
@@ -86,7 +87,7 @@ def _account(user: dict) -> dict:
         "user_id": user["user_id"],
         "name": user.get("name") or "",
         "email": user.get("email") or "",
-        "plan": user.get("plan") or ("pro" if user.get("role") == "owner" else "free"),
+        "plan": effective_plan(user),
         "balance_usd": round(credits().balance_usd(user["user_id"]), 4),
         "month_charged_usd": round(credits().month_charged_usd(user["user_id"]), 4),
     }
@@ -161,8 +162,9 @@ async def admin_users(_: Owner, svc: Svc) -> S.AdminUsers:
     spend = (await asyncio.to_thread(ledger().summary))["by_user"] if llm_enabled() else {}
     rows = [
         {
-            **{k: v for k, v in u.items() if k != "password"},
-            "plan": u.get("plan") or ("pro" if u.get("role") == "owner" else "free"),
+            **{k: v for k, v in u.items() if k not in ("password", "patreon")},
+            "plan": effective_plan(u),
+            "patreon": patreon.public_link(u),
             "total_usd": spend.get(u["user_id"], 0.0),
             "credits_usd": credits().balance_usd(u["user_id"]),
             **ledger().user_summary(u["user_id"]),

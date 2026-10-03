@@ -9,10 +9,11 @@ import logging
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
+from fullpod_server import patreon
 from fullpod_server import shapes as S
 from fullpod_server.auth import PASSWORD_MIN, SESSION_COOKIE, SESSION_DAYS, check_password, make_cookie, user_budgets
 from fullpod_server.credits import credits
-from fullpod_server.deps import Ident, Svc, identity_or_none, llm_allowed, public_url, set_cookie
+from fullpod_server.deps import Ident, Svc, identity_or_none, llm_allowed, public_url, set_cookie, shows_ads
 from fullpod_server.features import llm_enabled
 from fullpod_server.mats import normalize_prefs
 from fullpod_server.models import (
@@ -41,6 +42,11 @@ async def me(request: Request, svc: Svc) -> S.Me:
         raise HTTPException(401, "sign in required")
     daily, monthly = user_budgets()
     user = svc.users.get(ident.user_id) or {}
+    if user.get("patreon"):
+        # A link last read over a day ago is read again (docs/patreon.md); the
+        # plan the rest of this answer reports is the one that comes back.
+        user = await asyncio.to_thread(patreon.recheck, svc.users, user)
+        ident = identity_or_none(svc, request.cookies, request.headers) or ident
     spend = (
         await asyncio.to_thread(ledger().user_summary, ident.user_id)
         if llm_enabled()
@@ -57,6 +63,8 @@ async def me(request: Request, svc: Svc) -> S.Me:
         "credits": await asyncio.to_thread(credits().view, ident.user_id) if llm_enabled() else None,
         "plan": "owner" if ident.is_owner else ident.plan,
         "llm_allowed": llm_allowed(ident),
+        "ads": shows_ads(ident),
+        "patreon": patreon.public_link(user),
         "has_password": bool(user.get("password")),
         "history_visibility": history_visibility(user),
         "report_emails": report_emails(user),
