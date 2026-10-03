@@ -297,6 +297,7 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
     if not ai_decks and len(humans) < 2:
         raise HTTPException(409, "need at least two seats")
     await svc.await_engine()
+    svc.require_room()
     svc.tables.mark_starting(t)
     try:
         game = svc.registry.create(

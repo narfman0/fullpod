@@ -4264,6 +4264,8 @@ export interface components {
             games_pin_bound: number;
             /** Games Running */
             games_running: number;
+            /** Max Games */
+            max_games: number;
             version: components["schemas"]["ServerVersion"];
         };
         /**

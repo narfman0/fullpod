@@ -458,6 +458,28 @@ and the bar keeps the generic line (`engine.md` "The server side").
 - Engine "Card not found" at seating fails the game in ~2 s with the card
   named (`decks.md`).
 
+## A full box (2026-10-03, #55)
+
+Every game lives in the one engine JVM, so they share its heap: a
+four-player CPU game holds 170–340 MB live and a think up to ~150 MB more
+(`engine.md` "Numbers") under `FULLPOD_JVM_HEAP_SEAT`, and running it out
+ends every game on the box, not the one that asked. So the box counts:
+`FULLPOD_MAX_GAMES` (default 3, sized from those numbers for the 1536m
+heap; 0 = no cap) is the most games running at once, and a start past it
+— `POST /api/games`, a resume, a table's start — is a 503 "Every table is
+taken right now — try again in a few minutes". `Services.require_room`
+is the one check, called with nothing awaited between it and the
+registry's create/resume, so two starts can't both take the last place.
+A refused table stays open; the same click works once a game ends.
+
+- The owner is not exempt: the limit is the heap, not a permission.
+- `/api/status` carries `max_games` beside `games_running`; the lobby
+  shows a pill while the box is full, before anyone clicks.
+- A game that finished stays in the registry but does not count; a parked
+  one has left it.
+- Known limit: the default is arithmetic from one game measured at a
+  time. #56 measures N at once and the default follows it.
+
 ## A stalled engine socket (2026-09-19)
 
 Checked because a bridge-era report (`f4c67e2c56`) had a human seat never

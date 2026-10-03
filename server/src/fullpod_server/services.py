@@ -77,6 +77,9 @@ class Services:
     # A connected seat's unanswered decision is idle after this; the client
     # shows the marker and the host's Skip (sent in the socket's hello).
     idle_seat_s: float = 300.0
+    # Games the box runs at once: every game shares the one JVM's heap, so
+    # one too many ends them all (docs/game-runtime.md "A full box"). 0 = no cap.
+    max_games: int = 0
     # Holds the box up while a game runs (`keepalive.py`); off without a URL.
     keepalive: Keepalive = field(default_factory=lambda: Keepalive(url=""))
 
@@ -105,13 +108,23 @@ class Services:
             return "down"
         return "ready"
 
+    def games_running(self) -> int:
+        return sum(1 for g in self.registry.games.values() if g.task is None or not g.task.done())
+
+    def require_room(self) -> None:
+        """Refuse a game the box has no heap for. Called with nothing awaited
+        between it and the registry's create/resume, so two starts can't both
+        take the last place. The owner is not exempt: the heap is the limit."""
+        if self.max_games and self.games_running() >= self.max_games:
+            raise HTTPException(503, "Every table is taken right now — try again in a few minutes")
+
     def status(self) -> dict:
         """`/api/status`: features, engine state, load, and what is deployed."""
-        running = sum(1 for g in self.registry.games.values() if g.task is None or not g.task.done())
         return {
             "features": {**features(), **self.flags.public()},
             "engine": self.engine_state(),
-            "games_running": running,
+            "games_running": self.games_running(),
+            "max_games": self.max_games,
             # Of those, the ones a promotion that moves the engine pin would
             # end (docs/deploy-fly.md §10, #21); the rest ride the park.
             "games_pin_bound": self.registry.pin_bound(),

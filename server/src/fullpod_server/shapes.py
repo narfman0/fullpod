@@ -393,6 +393,8 @@ class ServerStatus(TypedDict):
     features: Features
     engine: EngineState
     games_running: int
+    # The most the box runs at once; a start past it is a 503 (0 = no cap).
+    max_games: int
     # Of those, the ones an engine pin move would end: parked now, they could
     # not resume on another pin (a saved board with no replayable record —
     # an XMage-AI seat, or a session started from a board; #21). What a

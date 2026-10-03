@@ -878,6 +878,9 @@ export function Lobby({
         affiliated with or endorsed by Wizards of the Coast.
       </footer>
       {features.maintenance && <div className="engine-pill engine-down">Maintenance mode — new games are paused</div>}
+      {!!status?.max_games && status.games_running >= status.max_games && (
+        <div className="engine-pill engine-warming">Every table is taken right now — a new game has to wait for one to finish</div>
+      )}
       {alerts.length > 0 && (
         <button type="button" className="row owner-alerts" onClick={onAdmin} title="Open Admin → Health">
           {alerts.map((a) => (

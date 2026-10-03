@@ -76,6 +76,8 @@ DISCONNECT_GRACE_S = float(os.environ.get("FULLPOD_DISCONNECT_GRACE_S", "90"))
 # the others and the host may Skip it (docs/multiplayer-pods.md). Five minutes:
 # a safe threshold for real play; the browser check sets it to seconds.
 IDLE_SEAT_S = float(os.environ.get("FULLPOD_IDLE_SEAT_S", "300"))
+# Games the box runs at once (docs/game-runtime.md "A full box"); 0 = no cap.
+MAX_GAMES = int(os.environ.get("FULLPOD_MAX_GAMES", "3"))
 
 # Everything under /api/ needs a session or a token, except these.
 # `/api/share/` is a public game's replay, no account required
@@ -147,6 +149,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         report_webhook=REPORT_WEBHOOK,
         disconnect_grace_s=DISCONNECT_GRACE_S,
         idle_seat_s=IDLE_SEAT_S,
+        max_games=MAX_GAMES,
         keepalive=Keepalive(url=keepalive_url(), grace_s=keepalive_grace_s()),
     )
 

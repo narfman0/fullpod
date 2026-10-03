@@ -558,6 +558,40 @@ def test_healthz_is_liveness_not_engine_readiness(tmp_path, monkeypatch):
         reg.xmage_server = None
 
 
+def test_a_full_box_refuses_the_next_game(client):
+    """Every game shares one JVM's heap, so the box says no rather than take
+    one too many — to a start, a resume and a table alike, the owner included
+    (docs/game-runtime.md "A full box")."""
+    svc = client.app.state.services
+    svc.max_games = 2
+    svc.data_dir.mkdir(parents=True, exist_ok=True)
+    _paused_game(svc.data_dir, "waiting", decisions=2)
+    first = client.post("/api/games", json={}).json()["game_id"]
+    assert client.get("/api/status").json() | {"features": 0, "version": 0} == {
+        "features": 0,
+        "version": 0,
+        "engine": "off",
+        "games_running": 1,
+        "max_games": 2,
+        "games_pin_bound": 1,
+        "games_on_engine": None,
+    }
+    assert client.post("/api/games", json={}).status_code == 200
+    for r in (
+        client.post("/api/games", json={}),
+        client.post("/api/games/waiting/resume"),
+    ):
+        assert r.status_code == 503 and "Every table is taken" in r.json()["detail"]
+    code = client.post("/api/tables", json={"name": "Late"}).json()["code"]
+    client.post(f"/api/tables/{code}/ai", json={"cpu": True})
+    client.post(f"/api/tables/{code}/ready", json={"ready": True})
+    r = client.post(f"/api/tables/{code}/start")
+    assert r.status_code == 503
+    # The table is still open: a place frees up and the same click works.
+    assert client.delete(f"/api/games/{first}").status_code == 200
+    assert client.post(f"/api/tables/{code}/start").status_code == 200
+
+
 def test_status_and_llm_off_gating(client, monkeypatch):
     s = client.get("/api/status").json()
     assert s["features"]["llm"] is True and s["engine"] == "off" and s["games_running"] == 0

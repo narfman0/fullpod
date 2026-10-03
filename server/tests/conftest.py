@@ -12,6 +12,8 @@ os.environ.setdefault("ANTHROPIC_API_KEY", "test-key")
 # Auth is always on: the owner account is required to start; cookies are signed with this.
 os.environ.setdefault("FULLPOD_OWNER_EMAIL", "owner@example.com")
 os.environ.setdefault("FULLPOD_SECRET", "test-secret")
+# No cap on concurrent games: the scripted driver holds no heap (the cap has its own test).
+os.environ.setdefault("FULLPOD_MAX_GAMES", "0")
 
 # The implemented-card list derives from the engine checkout (engine/mage, a
 # large gitignored clone). Point the suite at a small fixture tree instead: it
