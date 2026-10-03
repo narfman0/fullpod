@@ -22,7 +22,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fullpod_server import llm
+from fullpod_server import llm, prom
 from fullpod_server.bridge_protocol import LoopWatch, PassUntil, check_engine_alive
 from fullpod_server.credits import credits
 from fullpod_server.decisions import DecisionRouter
@@ -883,6 +883,7 @@ class XMageGame:
                         r["seat"] = self._seat_of(r.get("seat")) or r.get("seat")
                     out.append(r)
             await self.stream.append("engine.perf", {"records": out})
+            prom.note_perf(out)
         if "busy" in result:
             busy = result.get("busy") if isinstance(result.get("busy"), dict) else None
             key = str(busy.get("key")) if busy else None

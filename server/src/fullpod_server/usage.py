@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 from fullpod_server.credits import CreditLedger
 from fullpod_server.credits import credits as credit_ledger
 from fullpod_server.paths import data_path
+from fullpod_server.prom import counters
 from fullpod_server.storage import DocumentStore, default_store
 
 if TYPE_CHECKING:
@@ -132,6 +133,8 @@ class UsageLedger:
         with self._lock:
             self.store.append(USAGE_LOG, row)
         self.credits.charge_for_usage(row)
+        counters.inc("fullpod_llm_calls_total", kind=kind)
+        counters.inc("fullpod_llm_usd_total", row["usd"], kind=kind)
         return row
 
     def record_completion(self, kind: str, completion: Completion, **attrs) -> dict:

@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from fullpod_server import oplog
+from fullpod_server import oplog, prom
 from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore, owner_email
 from fullpod_server.card_data import CardIndex
 from fullpod_server.changelog import ChangelogStore
@@ -208,10 +208,14 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             boot = asyncio.create_task(server.start(), name="engine-boot")
             boot.add_done_callback(lambda t: t.exception() and logger.error("engine boot failed: %r", t.exception()))
         ops = asyncio.create_task(ops_loop(svc, server), name="ops")
+        # Saturation as a time series, on a port of its own (docs/app-health.md).
+        scrape = await prom.serve(svc) if prom.METRICS_PORT else None
         try:
             yield
         finally:
             ops.cancel()
+            if scrape is not None:
+                scrape.close()
             # The box is going down anyway; holding it up now would only
             # leave a task behind for the parking to trip over.
             await svc.keepalive.release()

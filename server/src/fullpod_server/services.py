@@ -25,6 +25,7 @@ from fullpod_server.golden_decks import GoldenDeckStore
 from fullpod_server.health import health as health_view
 from fullpod_server.keepalive import Keepalive
 from fullpod_server.precons import PreconStore
+from fullpod_server.prom import counters
 from fullpod_server.social import FollowStore
 from fullpod_server.tables import TableStore
 from fullpod_server.token_art import TokenArtIndex
@@ -125,9 +126,13 @@ class Services:
         box's: the heap is the limit. `new=False` is a resume, which is not
         a start against the hourly count."""
         if self.max_games and self.games_running() >= self.max_games:
+            counters.inc("fullpod_games_refused_total", reason="full")
             raise HTTPException(503, "Every table is taken right now — try again in a few minutes")
-        if ident.is_owner:
-            return
+        if not ident.is_owner:
+            self._require_share(ident, new)
+        counters.inc("fullpod_games_started_total", how="new" if new else "resume")
+
+    def _require_share(self, ident: Identity, new: bool) -> None:
         if self.user_max_games:
             mine = sum(
                 1
@@ -135,6 +140,7 @@ class Services:
                 if g.owner == ident.user_id and (g.task is None or not g.task.done())
             )
             if mine >= self.user_max_games:
+                counters.inc("fullpod_games_refused_total", reason="share")
                 raise HTTPException(429, f"You already have {mine} games running — finish or leave one first")
         # Last, because asking is what counts a start.
         if (
@@ -142,6 +148,7 @@ class Services:
             and self.user_games_per_hour
             and self.links.limited(f"games:{ident.user_id}", self.user_games_per_hour, 3600)
         ):
+            counters.inc("fullpod_games_refused_total", reason="rate")
             raise HTTPException(429, "That's a lot of new games in an hour — try again in a little while")
 
     def status(self) -> dict:

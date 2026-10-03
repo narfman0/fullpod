@@ -147,6 +147,51 @@ MB) and the total time answers waited on the game lock, per seat too.
 ms), actions are CPU windows (decision = window ms), plus `timeouts`.
 Every row now has `decision_p90_ms` too.
 
+## Saturation: `GET /metrics` (2026-10-03, #57)
+
+Health is a point in time and the owner metrics are finished games; "was
+the box full at nine" needs a time series. `prom.py` serves the Prometheus
+text format on a port of its own (`FULLPOD_METRICS_PORT`, 9091 in both Fly
+configs, off when unset): Fly's `[metrics]` block scrapes it over the
+private network into the managed Prometheus, Grafana is at
+fly-metrics.net, and because the port is in no `[http_service]` the public
+URL never serves it. The listener answers `/metrics` and 404s everything
+else. No dependency — the format is a line a value.
+
+Gauges, read from the live services at scrape time (one not known — no
+engine, no answer yet — is left out, not written as zero):
+
+| | |
+|---|---|
+| `fullpod_games_running`, `fullpod_games_max` | the box against its cap (`game-runtime.md` "A full box") |
+| `fullpod_games_on_engine` | the engine's own count, as of the last ops ping ("Orphans") |
+| `fullpod_games_stuck`, `fullpod_sockets_open` | flagged games; game websockets open |
+| `fullpod_engine_up`, `fullpod_engine_restarts` | ready or not; restarts since the process started |
+| `fullpod_engine_rss_bytes`, `fullpod_engine_heap_max_bytes` | the JVM's resident memory (`/proc/<pid>/status`) against its `-Xmx` |
+| `fullpod_disk_free_bytes`, `fullpod_log_warnings_10m` | the volume; WARN+ records in the buffer's last ten minutes |
+
+Counters, bumped at seams that already existed and held in the process (a
+restart starts them at zero, which a Prometheus counter may do):
+
+| | bumped by |
+|---|---|
+| `fullpod_games_started_total{how}`, `fullpod_games_refused_total{reason}` | `Services.require_room` — `new`/`resume`; `full`/`share`/`rate` |
+| `fullpod_cpu_thinks_total`, `…_think_timeouts_total`, `…_think_seconds_total` | `cpu_think` perf records as they are drained ("Engine perf") |
+| `fullpod_table_waits_total`, `fullpod_table_wait_seconds_total` | `table_window` records: how long a human waited on the CPU seats |
+| `fullpod_snapshot_seconds_total` | `snapshot` records |
+| `fullpod_llm_calls_total{kind}`, `fullpod_llm_usd_total{kind}` | `UsageLedger.record` |
+
+The two to watch for a full box: `games_running / games_max`, and
+`rate(cpu_think_timeouts_total) / rate(cpu_thinks_total)` — thinks running
+to their cap is what CPU starvation looks like before anyone reports it.
+
+Known limits: the heap *in use* is not here — only the JVM knows it, and
+reporting it is an engine change; RSS against the ceiling is the proxy
+(`engine.md` "Numbers": RSS runs to the ceiling + ~0.6 GB under load).
+Labels are low-cardinality on purpose: nothing per game or per person.
+Not yet seen scraped on a box — the first promotion that carries it is
+the check.
+
 ## Watchdog and ops loop
 
 `ops.ops_loop` runs every `FULLPOD_OPS_INTERVAL_S` (5 s) for the life of the

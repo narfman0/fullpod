@@ -16,8 +16,17 @@ kill_timeout = 60
   FULLPOD_JVM_HEAP_SEAT = "1536m"
   # Sign-in is always required; the owner account is this address.
   FULLPOD_OWNER_EMAIL = "narfman0@gmail.com"
+  # Saturation as Prometheus text on a port of its own ([metrics] below).
+  FULLPOD_METRICS_PORT = "9091"
   FULLPOD_PUBLIC_URL = "https://fullpod.fly.dev"   # magic links are built from this; keep in sync with `app`
   # Allowlist is owner-managed from the #admin page; FULLPOD_ALLOWLIST seeds it.
+
+# Fly scrapes this over the private network into its managed Prometheus
+# (fly-metrics.net has the Grafana); the port is in no service, so it is not
+# public (docs/app-health.md "Saturation").
+[metrics]
+  port = 9091
+  path = "/metrics"
 
 [[mounts]]
   source = "fullpod_data"
