@@ -479,8 +479,10 @@ A refused table stays open; the same click works once a game ends.
   shows a pill while the box is full, before anyone clicks.
 - A game that finished stays in the registry but does not count; a parked
   one has left it.
-- Known limit: the default is arithmetic from one game measured at a
-  time. #56 measures N at once and the default follows it.
+- The default against measurement (`engine.md` "Numbers under load",
+  #56): four cores carry four four-player CPU games before the thinks
+  start running to their cap, and the heap held at eight; 3 leaves room
+  for Fly's slower shared CPUs.
 
 ## A stalled engine socket (2026-09-19)
 

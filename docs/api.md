@@ -319,4 +319,7 @@ list|show|grant` (`credits.md` "Granting") · `status [--json]
 [--wait-quiet SECONDS]` (what is live on a box; same record). Without
 `--cookie`/`--email` it mints the owner cookie locally — except `status`,
 which reads a public route and signs in with nothing. `make smoke` = `smoke --turns 3 --spawn`
-(`SMOKE_BASE=http://host` to target a running server).
+(`SMOKE_BASE=http://host` to target a running server). Its sibling
+`python -m fullpod_server.load --games N [--turns T] [--cpus K] [--stagger S]
+[--metrics URL] [--spawn]` runs N CPU games at once and prints what the box
+did under them (`engine.md` "Numbers under load"; `make load GAMES=4`).

@@ -609,6 +609,55 @@ captures it, and the waiting bar reads `engine.busy`
 | per game | a four-player game against three CPUs (random precons, a seat playing at random) to turn 40: live heap 170–340 MB, measured under a 768 MB ceiling (`-Xlog:gc`, G1 remark), and one ran to turn 25 under 320 MB on `pin/2026-09-24b`; one CPU think adds up to ~150 MB, the game's own bookmarks and rollback turns a few MB. With room, G1 lets garbage pile up before collecting — under the box's 1536m the same game's heap swings to ~1.1 GB and the JVM's RSS to 1.9 GB (heap committed 1.3 GB + ~0.6 GB metaspace, code and threads) — so size a box by `FULLPOD_JVM_HEAP_SEAT` plus 0.6 GB, not by the live set (2026-09-24) |
 | image | 999 MB |
 
+## Numbers under load (2026-10-03, #56, pin `b3485dc`)
+
+`python -m fullpod_server.load --games N` (`make load GAMES=4`; `load.py`)
+starts N games together on a server it spawns — uncapped, with a metrics
+port — plays each as one human seat that only plays its lands against
+three XMage CPU seats, to turn 40 or the game's end, and prints one fixed
+table: per game the wait between one question to the human and the next;
+for the box what `/metrics` said (`app-health.md` "Saturation"). Exit 0
+only if every game got there with no `error` event; an `error` ends the
+wait for that game at once. `--base`/`--metrics` point it at a running
+box instead; `--stagger S` spaces the starts.
+
+Dev box, the JVM and uvicorn held to four cores (`taskset -c 0-3`),
+`FULLPOD_JVM_HEAP_SEAT=1536m`, starts a second apart:
+
+| games at once | wait p50 / p90 / max (s) | thinks at their cap | JVM RSS peak | wall |
+|---|---|---|---|---|
+| 1 | 0.1 / 0.5 / 2.2 | 1% | 1.6 GB | 30 s |
+| 2 | 0.1 / 1.2 / 9.9 | 2% | 1.9 GB | 77 s |
+| 3 | 0.2 / 2.1 / 16 | 2% | 2.0 GB | 78 s |
+| 4 | 0.2 / 2.2 / 15 | 2% | 2.1 GB | 85 s |
+| 6 | 0.7 / 5.1 / 65 | 16% | 2.2 GB | 289 s |
+| 8 | 0.7 / 3.9 / 25 | 11% | 2.3 GB | 274 s |
+
+What it says:
+
+- **The CPU gives out before the heap.** No run ran the 1536m heap out,
+  eight games included; RSS levels off at the ceiling + ~0.7 GB, as
+  "Numbers" predicts. What changes between four games and six is the
+  thinks: a CPU seat's search is a thread that wants a core, so with
+  more games than cores the share of thinks that run to their cap goes
+  from 2% to 11–16% and a player's p90 wait doubles. Four cores carry
+  four games.
+- **`FULLPOD_MAX_GAMES` stays 3** (`game-runtime.md` "A full box"): Fly's
+  shared-cpu-4x is slower than four of this box's cores (its engine boot
+  is ~4×), so the measured four is a ceiling, not the setting. The number
+  to move it by is on the box itself: `fullpod_cpu_think_timeouts_total`
+  against `fullpod_cpu_thinks_total`.
+- **Starting in the same instant is its own failure.** With no stagger,
+  the 4- and 8-game runs each lost a game at once to a
+  `ConcurrentModificationException` in `TokenRepository` (#62).
+
+Known limits: one run a row, so the max column is an anecdote. The human
+seat plays lands and nothing else, so it dies around turn 25–40 and the
+boards stay smaller than a real late game — the think that ran a heap out
+(`fa5cec13dd`) was a big board. LLM seats are not measured (model policy);
+they search nothing, so they should cost the box less than a CPU seat,
+which is inference, not a number.
+
 ## Building and testing
 
 `make engine` clones the fork at the pin and builds

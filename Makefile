@@ -3,7 +3,7 @@ HOST ?= 0.0.0.0
 PORT ?= 8484
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: setup web types server dev test lint fmt web-check check smoke goldens golden engine data precons image image-run deploy deploy-prod
+.PHONY: setup web types server dev test lint fmt web-check check smoke load goldens golden engine data precons image image-run deploy deploy-prod
 
 engine:           ## clone our XMage fork @ engine/mage.pin and build the seat host
 	engine/setup-engine.sh
@@ -59,6 +59,14 @@ check: lint test web-check  ## everything CI checks: the server job and the web 
 SMOKE_BASE ?=
 smoke:
 	cd server && uv run python -m fullpod_server.client smoke --turns 3 $(if $(SMOKE_BASE),--base $(SMOKE_BASE),--spawn)
+
+# N CPU games at once on a server it spawns (uncapped, own metrics port),
+# and what the box did under them (docs/engine.md "Numbers under load").
+# Needs what `make smoke` needs. `make load GAMES=4 TURNS=12`.
+GAMES ?= 2
+TURNS ?= 12
+load:
+	cd server && uv run python -m fullpod_server.load --games $(GAMES) --turns $(TURNS) --spawn
 
 # The precon registry from MTGJSON (docs/decks.md "Precons"): writes every
 # clean published list into server/data/precons, prints the held-back ones.
