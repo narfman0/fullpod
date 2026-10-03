@@ -473,6 +473,8 @@ registry's create/resume, so two starts can't both take the last place.
 A refused table stays open; the same click works once a game ends.
 
 - The owner is not exempt: the limit is the heap, not a permission.
+- One person's share of the box is checked in the same place
+  (`soft-launch-auth.md` "Games per person").
 - `/api/status` carries `max_games` beside `games_running`; the lobby
   shows a pill while the box is full, before anyone clicks.
 - A game that finished stays in the registry but does not count; a parked

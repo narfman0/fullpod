@@ -592,6 +592,31 @@ def test_a_full_box_refuses_the_next_game(client):
     assert client.post(f"/api/tables/{code}/start").status_code == 200
 
 
+def test_one_person_takes_only_their_share_of_the_box(client):
+    """Games at once and games an hour, per person (docs/soft-launch-auth.md
+    "Games per person"); the owner is exempt, a resume is not a new start."""
+    svc = client.app.state.services
+    svc.user_max_games, svc.user_games_per_hour = 2, 3
+    for _ in range(4):  # the owner, signed in by the fixture
+        assert client.post("/api/games", json={}).status_code == 200
+    client.cookies.clear()
+    bob = sign_in(client, "bob@example.com")
+    first = client.post("/api/games", json={}).json()["game_id"]
+    second = client.post("/api/games", json={}).json()["game_id"]
+    r = client.post("/api/games", json={})
+    assert r.status_code == 429 and "already have 2 games running" in r.json()["detail"]
+    # A refusal for the share is not a start: the hour still has one left.
+    assert client.delete(f"/api/games/{first}").status_code == 200
+    assert client.post("/api/games", json={}).status_code == 200
+    assert client.delete(f"/api/games/{second}").status_code == 200
+    r = client.post("/api/games", json={})
+    assert r.status_code == 429 and "in an hour" in r.json()["detail"]
+    # A parked game coming back is not a new one.
+    svc.data_dir.mkdir(parents=True, exist_ok=True)
+    _paused_game(svc.data_dir, "bobs", decisions=2, owner=bob)
+    assert client.post("/api/games/bobs/resume").status_code == 200
+
+
 def test_status_and_llm_off_gating(client, monkeypatch):
     s = client.get("/api/status").json()
     assert s["features"]["llm"] is True and s["engine"] == "off" and s["games_running"] == 0
@@ -701,7 +726,7 @@ def test_concurrent_games_are_not_marked_overlapped(tmp_path, monkeypatch):
 
 
 def _paused_game(
-    tmp_path, game_id="paused1", *, seed=77, cpu=False, pin="abc", decisions=3, guests=None, gameplan=None
+    tmp_path, game_id="paused1", *, seed=77, cpu=False, pin="abc", decisions=3, guests=None, gameplan=None, owner=None
 ):
     """A parked game's directory. `guests`: {"P2": person_id, ...} adds table
     seats; `gameplan`: (deck_id, plan, hash) makes AI-1 a registry deck that had
@@ -713,8 +738,8 @@ def _paused_game(
         "players": ["You", *guests, "AI-1"],
         "seat_labels": {"You": "Jon", **{g: f"Guest {g}" for g in guests}, "AI-1": "Rival"},
         "display": {"You-x": "Jon", "AI1-x": "Rival"},
-        "owner": None,
-        "seat_people": {"You": None, **guests},
+        "owner": owner,
+        "seat_people": {"You": owner, **guests},
         "human_seats": ["You", *guests],
         "seed": seed,
         "engine": {"xmage": "1.4.61", "pin": pin},

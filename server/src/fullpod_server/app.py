@@ -78,6 +78,9 @@ DISCONNECT_GRACE_S = float(os.environ.get("FULLPOD_DISCONNECT_GRACE_S", "90"))
 IDLE_SEAT_S = float(os.environ.get("FULLPOD_IDLE_SEAT_S", "300"))
 # Games the box runs at once (docs/game-runtime.md "A full box"); 0 = no cap.
 MAX_GAMES = int(os.environ.get("FULLPOD_MAX_GAMES", "3"))
+# One person's share of it (docs/soft-launch-auth.md "Games per person"); 0 = no limit.
+USER_MAX_GAMES = int(os.environ.get("FULLPOD_USER_MAX_GAMES", "2"))
+USER_GAMES_PER_HOUR = int(os.environ.get("FULLPOD_USER_GAMES_PER_HOUR", "12"))
 
 # Everything under /api/ needs a session or a token, except these.
 # `/api/share/` is a public game's replay, no account required
@@ -150,6 +153,8 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         disconnect_grace_s=DISCONNECT_GRACE_S,
         idle_seat_s=IDLE_SEAT_S,
         max_games=MAX_GAMES,
+        user_max_games=USER_MAX_GAMES,
+        user_games_per_hour=USER_GAMES_PER_HOUR,
         keepalive=Keepalive(url=keepalive_url(), grace_s=keepalive_grace_s()),
     )
 

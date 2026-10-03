@@ -62,6 +62,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_ABANDON_S` / `FULLPOD_ABANDON_SOLO_S` | 600 / 600 — park (or, when it can't be resumed, end) a game this long after its last human socket closed; a solo game that can't be parked waits instead (`game-runtime.md` Lifecycle). Solo was 3600 until 2026-10-01 (#25) |
 | `FULLPOD_STUCK_S` | 300 — a running game quiet this long with no human decision pending is flagged stuck (`app-health.md`) |
 | `FULLPOD_MAX_GAMES` | 3 — games the box runs at once; a start past it is a 503 (`game-runtime.md` "A full box"); 0 = no cap. Size it with `FULLPOD_JVM_HEAP_SEAT` |
+| `FULLPOD_USER_MAX_GAMES` / `FULLPOD_USER_GAMES_PER_HOUR` | 2 / 12 — one person's games at once, and new games an hour; past either is a 429 (`soft-launch-auth.md` Enforcement); 0 = no limit, the owner is exempt |
 | `FULLPOD_OPS_INTERVAL_S` | 5 — watchdog / stuck detector / digest cadence |
 
 ## Observability (`app-health.md`)

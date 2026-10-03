@@ -508,7 +508,7 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
         raise HTTPException(422, "opponent must be llm")
     if opponent == "llm" and not llm_enabled():
         raise HTTPException(409, "no LLM provider is configured — the CPU keeps its seat")
-    svc.require_room()
+    svc.require_room(ident, new=False)
     try:
         game = svc.registry.resume(game_id, opponent=opponent, engine_pin=svc.engine_pin())
     except ValueError as exc:
@@ -571,7 +571,7 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
         for o, cpu in zip(cfg.opponents, cpu_seats, strict=True)
     ]
 
-    svc.require_room()
+    svc.require_room(ident)
     game = svc.registry.create(
         human_deck_dck=deck_dck,
         human_deck_name=deck_name,

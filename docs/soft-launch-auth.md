@@ -96,6 +96,17 @@ Senders (Resend whenever `RESEND_API_KEY` is set, else paste):
   checks the user's caps before the global cap; 80% → warning pill, 100% →
   `402` on `POST /api/games` (LLM seats). CPU-only
   games are free and always allowed. The owner has no cap by default.
+- Games per person (2026-10-03, #60): a budget only prices LLM seats, and
+  a CPU game costs the box heap all the same (`game-runtime.md` "A full
+  box" — a handful of games fills it). So each person hosts at most
+  `FULLPOD_USER_MAX_GAMES` (2) at once and starts at most
+  `FULLPOD_USER_GAMES_PER_HOUR` (12) — `POST /api/games` and a table's
+  start; a resume is held to the first and is not a start against the
+  second. Past either: `429` with the sentence. `Services.require_room`
+  asks, after the box's own cap. The owner is exempt from these two, never
+  from the box's. Known limits: the hourly count is in memory (a restart
+  forgets it), and a guest's seat at someone else's table counts for the
+  host only.
 - Kill switch: the `maintenance` feature flag → lobby loads read-only with a
   banner; game creation returns `503`.
 

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore
+from fullpod_server.auth import AccessTokens, Allowlist, Identity, MagicLinks, UserStore
 from fullpod_server.card_data import CardIndex
 from fullpod_server.changelog import ChangelogStore
 from fullpod_server.deck_gen import AIDeckStore
@@ -80,6 +80,12 @@ class Services:
     # Games the box runs at once: every game shares the one JVM's heap, so
     # one too many ends them all (docs/game-runtime.md "A full box"). 0 = no cap.
     max_games: int = 0
+    # One person's share: games they host at once, and games they start an
+    # hour, so one account or one script can't take the box
+    # (docs/soft-launch-auth.md "Games per person"). 0 = no limit; the owner
+    # is exempt from these two, never from `max_games`.
+    user_max_games: int = 0
+    user_games_per_hour: int = 0
     # Holds the box up while a game runs (`keepalive.py`); off without a URL.
     keepalive: Keepalive = field(default_factory=lambda: Keepalive(url=""))
 
@@ -111,12 +117,32 @@ class Services:
     def games_running(self) -> int:
         return sum(1 for g in self.registry.games.values() if g.task is None or not g.task.done())
 
-    def require_room(self) -> None:
-        """Refuse a game the box has no heap for. Called with nothing awaited
-        between it and the registry's create/resume, so two starts can't both
-        take the last place. The owner is not exempt: the heap is the limit."""
+    def require_room(self, ident: Identity, *, new: bool = True) -> None:
+        """Refuse a game the box has no heap for, or that is more than this
+        person's share. Called with nothing awaited between it and the
+        registry's create/resume, so two starts can't both take the last
+        place. The owner is exempt from the per-person limits, not from the
+        box's: the heap is the limit. `new=False` is a resume, which is not
+        a start against the hourly count."""
         if self.max_games and self.games_running() >= self.max_games:
             raise HTTPException(503, "Every table is taken right now — try again in a few minutes")
+        if ident.is_owner:
+            return
+        if self.user_max_games:
+            mine = sum(
+                1
+                for g in self.registry.games.values()
+                if g.owner == ident.user_id and (g.task is None or not g.task.done())
+            )
+            if mine >= self.user_max_games:
+                raise HTTPException(429, f"You already have {mine} games running — finish or leave one first")
+        # Last, because asking is what counts a start.
+        if (
+            new
+            and self.user_games_per_hour
+            and self.links.limited(f"games:{ident.user_id}", self.user_games_per_hour, 3600)
+        ):
+            raise HTTPException(429, "That's a lot of new games in an hour — try again in a little while")
 
     def status(self) -> dict:
         """`/api/status`: features, engine state, load, and what is deployed."""
