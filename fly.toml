@@ -11,7 +11,9 @@ kill_timeout = 60
 [env]
   FULLPOD_HOME = "/data"
   # LLM pilots switch on by themselves once `fly secrets set ANTHROPIC_API_KEY=…` is done.
-  FULLPOD_WARM_AI_BRIDGES = "1"
+  # The heap fullpod-dev is measured at (fly.dev.toml has the numbers);
+  # FULLPOD_MAX_GAMES' default is sized for it.
+  FULLPOD_JVM_HEAP_SEAT = "1536m"
   # Sign-in is always required; the owner account is this address.
   FULLPOD_OWNER_EMAIL = "narfman0@gmail.com"
   FULLPOD_PUBLIC_URL = "https://fullpod.fly.dev"   # magic links are built from this; keep in sync with `app`
@@ -25,9 +27,11 @@ kill_timeout = 60
 [http_service]
   internal_port = 8484
   force_https = true
-  auto_stop_machines = "stop"   # try "suspend" once it's stable: resumes with the pool warm
+  # One machine stays up (#59): a cold wake is 20-60 s before the engine
+  # answers, which fullpod-dev can afford and a public host cannot.
+  auto_stop_machines = "stop"
   auto_start_machines = true
-  min_machines_running = 0
+  min_machines_running = 1
   [http_service.concurrency]
     type = "connections"
     soft_limit = 50

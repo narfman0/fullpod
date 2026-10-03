@@ -289,6 +289,9 @@ preflight (`fly auth whoami`, dirty-tree warning), `fly deploy -c fly.dev.toml
 asks first. The Dockerfile reads `engine/mage.pin` from the build
 context, so a bare `fly deploy` ships the pinned engine too. Same machine
 shape, volume and checks — the only differences are `app`,
+`min_machines_running` (1 on prod since 2026-10-03, #59: the first player
+after an idle hour would wait 20–60 s on the engine boot, so prod is
+always-on at ~$22/mo and only the dev box idles to $0),
 `FULLPOD_PUBLIC_URL` (magic links are built from it, so it must track the app
 name).
 
