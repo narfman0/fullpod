@@ -2,6 +2,14 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-04 — 6171a356
+
+AI pilots on preconstructed decks now play with auto-generated gameplans that are reviewed for accuracy, making their plays more reliable and consistent with each card's actual rules text.
+
+**Changes**
+- AI pilots use pre-generated gameplans that are reviewed card-by-card, reducing misplays from misread abilities
+- Your first game against a precon deck starts instantly without waiting for gameplan generation
+
 ## 2026-10-04 — 5e12bf3b
 
 This update streamlines how you set up games and manage your account, with clearer plans and easier invites, plus some stability improvements.
