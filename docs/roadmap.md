@@ -51,5 +51,9 @@ the grouped follow-ups.
 | B5 | the invite list (emails) | allowlist | owner only until given |
 | B6 | Resend account + API key (once a domain exists) | real email | paste-link mode |
 
+For prod, B1–B3 are now `production.md`'s decisions (2026-10-04: provider-
+neutral, Postgres first, Fly or GCP after the calculator); B4–B6 are in
+place on `fullpod-dev`.
+
 Nothing in B1–B6 blocks building and locally verifying the code; they
 gate the deploy and the invitations only.

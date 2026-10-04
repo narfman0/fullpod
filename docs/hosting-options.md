@@ -4,6 +4,12 @@
 > The workload today is one JVM, 0.9 GB idle, 20 s cold wake
 > (`engine.md`, `deploy-fly.md` §1); the cost model and the Fly behaviour
 > below still apply, the sizes are smaller.
+>
+> **§3–4 are superseded by `production.md`** (2026-10-04): prod is
+> provider-neutral (containers, Postgres, an S3-compatible bucket, routing
+> in our code), and on GCP it is a Cloud Run front tier and Compute
+> Engine game hosts, not one Cloud Run instance with `max-instances = 1`.
+> The prices here are still the ones that document quotes.
 
 Follow-up to `deploy-fly.md`. Answers three questions: how often Fly would
 actually stop the machine, what a friends-group month really costs, and

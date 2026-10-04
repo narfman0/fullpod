@@ -82,6 +82,15 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   the plan (`docs/plans.md`, `docs/patreon.md`). No ad network and no
   checkout are connected — both wait for a public host.
 
+- **Prod is provider-neutral, and Postgres comes first** (owner decision,
+  2026-10-04): the product depends only on containers, Postgres, an
+  S3-compatible bucket and a private network — routing, placement and
+  draining are our code over Postgres, never a provider feature (no
+  `fly-replay`). Fly is today's host, GCP the preferred destination if
+  costs allow. More than one machine is a stateless front tier proxying
+  to game hosts (JVM + game driver), not web servers beside remote JVMs.
+  The order is in `docs/production.md`; #63 is the umbrella.
+
 ## Open work: GitHub issues
 
 - **One issue is one thing you would hand to one agent.** The title is
