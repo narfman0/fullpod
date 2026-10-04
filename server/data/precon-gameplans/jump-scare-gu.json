@@ -1,0 +1,11 @@
+{
+ "precon_id": "jump-scare-gu",
+ "deck_name": "Jump Scare!",
+ "commanders": [
+  "Zimone, Mystery Unraveler"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "2d44a163ce6c3801",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

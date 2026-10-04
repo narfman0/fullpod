@@ -1,0 +1,11 @@
+{
+ "precon_id": "mutant-menace",
+ "deck_name": "Mutant Menace",
+ "commanders": [
+  "The Wise Mothman"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "aafab39d71b839e6",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

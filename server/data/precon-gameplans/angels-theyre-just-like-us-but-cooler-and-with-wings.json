@@ -1,0 +1,11 @@
+{
+ "precon_id": "angels-theyre-just-like-us-but-cooler-and-with-wings",
+ "deck_name": "Angels: They're Just Like Us but Cooler and with Wings",
+ "commanders": [
+  "Gisela, the Broken Blade"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "957cdc90adfe04af",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

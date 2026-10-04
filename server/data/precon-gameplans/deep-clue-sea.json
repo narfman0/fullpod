@@ -1,0 +1,11 @@
+{
+ "precon_id": "deep-clue-sea",
+ "deck_name": "Deep Clue Sea",
+ "commanders": [
+  "Morska, Undersea Sleuth"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "129a437a28d83c37",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

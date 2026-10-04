@@ -1,0 +1,11 @@
+{
+ "precon_id": "coven-counters-gw",
+ "deck_name": "Coven Counters",
+ "commanders": [
+  "Leinore, Autumn Sovereign"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "798250285c352030",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "forces-of-the-imperium",
+ "deck_name": "Forces of the Imperium",
+ "commanders": [
+  "Inquisitor Greyfax"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "6ab5fe06e84ceb89",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

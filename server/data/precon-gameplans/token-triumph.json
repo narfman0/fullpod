@@ -1,0 +1,11 @@
+{
+ "precon_id": "token-triumph",
+ "deck_name": "Token Triumph",
+ "commanders": [
+  "Emmara, Soul of the Accord"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "5429df87ced12a96",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

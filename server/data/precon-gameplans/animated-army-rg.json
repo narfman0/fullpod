@@ -1,0 +1,11 @@
+{
+ "precon_id": "animated-army-rg",
+ "deck_name": "Animated Army",
+ "commanders": [
+  "Bello, Bard of the Brambles"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "116dccc8f934aa74",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -227,6 +227,9 @@ spelling, which is why the fallback lives in `get` and not in the parser.
 
 ## Precons
 
+Each precon has a reviewed gameplan beside it in
+`server/data/precon-gameplans` (`ai-opponents.md` "Gameplans").
+
 The registry is every published Commander precon whose cards the engine
 has: 143 of MTGJSON's 166 (2026-09-19). `python -m
 fullpod_server.precon_sync` (`make precons`) is the only way a file gets

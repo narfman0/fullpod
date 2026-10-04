@@ -1,0 +1,11 @@
+{
+ "precon_id": "cabaretti-cacophony-rgw",
+ "deck_name": "Cabaretti Cacophony",
+ "commanders": [
+  "Kitt Kanto, Mayhem Diva"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "0c97df47de0c6787",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

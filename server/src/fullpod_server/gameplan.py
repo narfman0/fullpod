@@ -8,8 +8,9 @@ stable, cached prefix — so a cheap model plays its own deck on purpose.
 Cache: ~/.fullpod/gameplans/<hash>.json, keyed by the sorted decklist and
 GAMEPLAN_VERSION (bump when the prompt or structure changes).
 
-CLI (pre-generate, e.g. for precons):
-  uv run python -m fullpod_server.gameplan data/precons/*.json
+CLI (generate into the cache for decklist files; the bundled precons carry
+reviewed plans instead, data/precon-gameplans):
+  uv run python -m fullpod_server.gameplan some-deck.json
 """
 
 from __future__ import annotations

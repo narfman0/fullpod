@@ -1,0 +1,11 @@
+{
+ "precon_id": "draconic-domination",
+ "deck_name": "Draconic Domination",
+ "commanders": [
+  "The Ur-Dragon"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "77b9d186e5db4fe1",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

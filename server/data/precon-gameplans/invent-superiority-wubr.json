@@ -1,0 +1,11 @@
+{
+ "precon_id": "invent-superiority-wubr",
+ "deck_name": "Invent Superiority",
+ "commanders": [
+  "Breya, Etherium Shaper"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "da3eefbfaadbc9a2",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

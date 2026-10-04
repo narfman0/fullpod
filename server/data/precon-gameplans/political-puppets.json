@@ -1,0 +1,11 @@
+{
+ "precon_id": "political-puppets",
+ "deck_name": "Political Puppets",
+ "commanders": [
+  "Zedruu the Greathearted"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "38daac3bcdc59ed3",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

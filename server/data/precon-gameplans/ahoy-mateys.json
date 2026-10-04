@@ -1,0 +1,11 @@
+{
+ "precon_id": "ahoy-mateys",
+ "deck_name": "Ahoy Mateys",
+ "commanders": [
+  "Admiral Brass, Unsinkable"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "02f7d718e674912c",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

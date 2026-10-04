@@ -1,0 +1,11 @@
+{
+ "precon_id": "undead-unleashed-ub",
+ "deck_name": "Undead Unleashed",
+ "commanders": [
+  "Wilhelt, the Rotcleaver"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "9981c5b19b1ab16e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "guided-by-nature",
+ "deck_name": "Guided By Nature",
+ "commanders": [
+  "Freyalise, Llanowar's Fury"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "8829eaf97a03ffae",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

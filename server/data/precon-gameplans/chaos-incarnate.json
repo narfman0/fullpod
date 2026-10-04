@@ -1,0 +1,11 @@
+{
+ "precon_id": "chaos-incarnate",
+ "deck_name": "Chaos Incarnate",
+ "commanders": [
+  "Kardur, Doomscourge"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "f7d08278a5db1732",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "raining-cats-and-dogs",
+ "deck_name": "Raining Cats and Dogs",
+ "commanders": [
+  "Rin and Seri, Inseparable"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "cc8622238815eee8",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

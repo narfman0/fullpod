@@ -1,0 +1,11 @@
+{
+ "precon_id": "grand-larceny-bug",
+ "deck_name": "Grand Larceny",
+ "commanders": [
+  "Gonti, Canny Acquisitor"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "f41035b101049366",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "eternal-might",
+ "deck_name": "Eternal Might",
+ "commanders": [
+  "Temmet, Naktamun's Will"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "e14c00960b5bb048",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

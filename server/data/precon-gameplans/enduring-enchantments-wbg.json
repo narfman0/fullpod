@@ -1,0 +1,11 @@
+{
+ "precon_id": "enduring-enchantments-wbg",
+ "deck_name": "Enduring Enchantments",
+ "commanders": [
+  "Anikthea, Hand of Erebos"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "d92317a0eb012505",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

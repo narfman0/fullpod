@@ -1,0 +1,11 @@
+{
+ "precon_id": "peace-offering-gw",
+ "deck_name": "Peace Offering",
+ "commanders": [
+  "Ms. Bumbleflower"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "c4b048dc857f6c01",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

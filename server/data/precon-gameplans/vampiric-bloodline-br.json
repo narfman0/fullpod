@@ -1,0 +1,11 @@
+{
+ "precon_id": "vampiric-bloodline-br",
+ "deck_name": "Vampiric Bloodline",
+ "commanders": [
+  "Strefan, Maurer Progenitor"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "757225680d389544",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

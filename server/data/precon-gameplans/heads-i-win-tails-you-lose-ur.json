@@ -1,0 +1,12 @@
+{
+ "precon_id": "heads-i-win-tails-you-lose-ur",
+ "deck_name": "Heads I Win, Tails You Lose",
+ "commanders": [
+  "Zndrsplt, Eye of Wisdom",
+  "Okaun, Eye of Chaos"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "a01c774f1811afcf",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

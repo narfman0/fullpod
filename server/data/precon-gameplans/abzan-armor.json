@@ -1,0 +1,11 @@
+{
+ "precon_id": "abzan-armor",
+ "deck_name": "Abzan Armor",
+ "commanders": [
+  "Felothar the Steadfast"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "73275b97b1ad13cf",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

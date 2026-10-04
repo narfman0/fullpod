@@ -1,0 +1,11 @@
+{
+ "precon_id": "sultai-arisen",
+ "deck_name": "Sultai Arisen",
+ "commanders": [
+  "Teval, the Balanced Scale"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "3c697737865ab91b",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

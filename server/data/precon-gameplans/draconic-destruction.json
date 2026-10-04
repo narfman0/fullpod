@@ -1,0 +1,11 @@
+{
+ "precon_id": "draconic-destruction",
+ "deck_name": "Draconic Destruction",
+ "commanders": [
+  "Atarka, World Render"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "143d83a9e39d2b0c",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

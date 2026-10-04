@@ -1,0 +1,11 @@
+{
+ "precon_id": "hail-caesar",
+ "deck_name": "Hail, Caesar",
+ "commanders": [
+  "Caesar, Legion's Emperor"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "dc83493f5f4d01f2",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

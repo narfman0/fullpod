@@ -1,0 +1,11 @@
+{
+ "precon_id": "bedecked-brokers-wug",
+ "deck_name": "Bedecked Brokers",
+ "commanders": [
+  "Perrie, the Pulverizer"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "29cd93480c99e14c",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

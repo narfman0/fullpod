@@ -1,0 +1,11 @@
+{
+ "precon_id": "fae-dominion-ub",
+ "deck_name": "Fae Dominion",
+ "commanders": [
+  "Tegwyll, Duke of Splendor"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "7d2be14d5d9a8f27",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

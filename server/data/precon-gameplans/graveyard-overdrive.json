@@ -1,0 +1,11 @@
+{
+ "precon_id": "graveyard-overdrive",
+ "deck_name": "Graveyard Overdrive",
+ "commanders": [
+  "Disa the Restless"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "60bb1a72b6f80492",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

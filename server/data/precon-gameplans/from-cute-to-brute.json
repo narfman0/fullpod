@@ -1,0 +1,11 @@
+{
+ "precon_id": "from-cute-to-brute",
+ "deck_name": "From Cute to Brute",
+ "commanders": [
+  "Esika, God of the Tree"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "5a3c9321c2f4a5f2",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

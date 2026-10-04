@@ -1,0 +1,11 @@
+{
+ "precon_id": "creative-energy",
+ "deck_name": "Creative Energy",
+ "commanders": [
+  "Satya, Aetherflux Genius"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "7d6c8db0107527f9",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

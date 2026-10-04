@@ -1,0 +1,11 @@
+{
+ "precon_id": "revival-trance-final-fantasy-vi",
+ "deck_name": "Revival Trance (FINAL FANTASY VI)",
+ "commanders": [
+  "Terra, Herald of Hope"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "da706711d6028619",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

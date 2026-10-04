@@ -1,0 +1,11 @@
+{
+ "precon_id": "the-ruinous-powers",
+ "deck_name": "The Ruinous Powers",
+ "commanders": [
+  "Abaddon the Despoiler"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "2de114b78c6ffc4a",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

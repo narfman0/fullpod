@@ -1,0 +1,11 @@
+{
+ "precon_id": "mystic-intellect",
+ "deck_name": "Mystic Intellect",
+ "commanders": [
+  "Sevinne, the Chronoclasm"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "c704369ff025397f",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

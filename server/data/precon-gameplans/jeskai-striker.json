@@ -1,0 +1,11 @@
+{
+ "precon_id": "jeskai-striker",
+ "deck_name": "Jeskai Striker",
+ "commanders": [
+  "Shiko and Narset, Unified"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "647d589e740f21f8",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

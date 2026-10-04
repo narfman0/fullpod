@@ -1,0 +1,11 @@
+{
+ "precon_id": "elven-council",
+ "deck_name": "Elven Council",
+ "commanders": [
+  "Galadriel, Elven-Queen"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "c2c422b414384a06",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "phantom-premonition-uw",
+ "deck_name": "Phantom Premonition",
+ "commanders": [
+  "Ranar the Ever-Watchful"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "3579572b0d44d613",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

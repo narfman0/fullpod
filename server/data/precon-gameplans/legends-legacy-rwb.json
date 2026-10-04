@@ -1,0 +1,11 @@
+{
+ "precon_id": "legends-legacy-rwb",
+ "deck_name": "Legends' Legacy",
+ "commanders": [
+  "Dihada, Binder of Wills"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "699b4a9cb0faf781",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

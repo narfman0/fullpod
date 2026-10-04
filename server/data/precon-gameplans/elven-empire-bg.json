@@ -1,0 +1,11 @@
+{
+ "precon_id": "elven-empire-bg",
+ "deck_name": "Elven Empire",
+ "commanders": [
+  "Lathril, Blade of the Elves"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "fb2e92d46ac27701",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

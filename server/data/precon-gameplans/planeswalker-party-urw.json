@@ -1,0 +1,11 @@
+{
+ "precon_id": "planeswalker-party-urw",
+ "deck_name": "Planeswalker Party",
+ "commanders": [
+  "Commodore Guff"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "caa1e9e6cbecd357",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

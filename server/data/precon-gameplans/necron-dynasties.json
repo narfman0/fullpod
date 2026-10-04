@@ -1,0 +1,11 @@
+{
+ "precon_id": "necron-dynasties",
+ "deck_name": "Necron Dynasties",
+ "commanders": [
+  "Szarekh, the Silent King"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "952e40b70af4c6e8",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

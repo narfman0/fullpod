@@ -1,0 +1,11 @@
+{
+ "precon_id": "party-time",
+ "deck_name": "Party Time",
+ "commanders": [
+  "Nalia de'Arnise"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "83e31b4be9e2028d",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

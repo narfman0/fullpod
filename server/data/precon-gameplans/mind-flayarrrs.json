@@ -1,0 +1,11 @@
+{
+ "precon_id": "mind-flayarrrs",
+ "deck_name": "Mind Flayarrrs",
+ "commanders": [
+  "Captain N'ghathrod"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "98469db82fe89b76",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

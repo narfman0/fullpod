@@ -1,0 +1,11 @@
+{
+ "precon_id": "counter-intelligence",
+ "deck_name": "Counter Intelligence",
+ "commanders": [
+  "Inspirit, Flagship Vessel"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "8598a31204a80776",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

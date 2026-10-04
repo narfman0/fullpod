@@ -1,0 +1,11 @@
+{
+ "precon_id": "most-wanted-rwb",
+ "deck_name": "Most Wanted",
+ "commanders": [
+  "Olivia, Opulent Outlaw"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "fc3f56d89418b956",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

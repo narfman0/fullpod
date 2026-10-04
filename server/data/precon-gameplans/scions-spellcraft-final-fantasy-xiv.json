@@ -1,0 +1,11 @@
+{
+ "precon_id": "scions-spellcraft-final-fantasy-xiv",
+ "deck_name": "Scions & Spellcraft (FINAL FANTASY XIV)",
+ "commanders": [
+  "Y'shtola, Night's Blessed"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "a8944fdc5295531e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

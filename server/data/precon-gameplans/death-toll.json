@@ -1,0 +1,11 @@
+{
+ "precon_id": "death-toll",
+ "deck_name": "Death Toll",
+ "commanders": [
+  "Winter, Cynical Opportunist"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "3c35b595993bef55",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

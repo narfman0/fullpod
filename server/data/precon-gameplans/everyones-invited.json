@@ -1,0 +1,11 @@
+{
+ "precon_id": "everyones-invited",
+ "deck_name": "Everyone's Invited!",
+ "commanders": [
+  "Morophon, the Boundless"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "762102b37137a165",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

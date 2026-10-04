@@ -1,0 +1,11 @@
+{
+ "precon_id": "riveteers-rampage",
+ "deck_name": "Riveteers Rampage",
+ "commanders": [
+  "Henzie \"Toolbox\" Torre"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "b7c057694b5160d3",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

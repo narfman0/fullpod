@@ -1,0 +1,11 @@
+{
+ "precon_id": "veloci-ramp-tor-rgw",
+ "deck_name": "Veloci-Ramp-Tor",
+ "commanders": [
+  "Pantlaza, Sun-Favored"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "146738703dea08d0",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

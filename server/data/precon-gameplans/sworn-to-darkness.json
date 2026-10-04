@@ -1,0 +1,11 @@
+{
+ "precon_id": "sworn-to-darkness",
+ "deck_name": "Sworn To Darkness",
+ "commanders": [
+  "Ob Nixilis of the Black Oath"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "5d851cfa38104790",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

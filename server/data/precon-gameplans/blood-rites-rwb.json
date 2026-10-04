@@ -1,0 +1,11 @@
+{
+ "precon_id": "blood-rites-rwb",
+ "deck_name": "Blood Rites",
+ "commanders": [
+  "Clavileno, First of the Blessed"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "9c7416f605907f23",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

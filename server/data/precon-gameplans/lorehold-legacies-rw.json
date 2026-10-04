@@ -1,0 +1,11 @@
+{
+ "precon_id": "lorehold-legacies-rw",
+ "deck_name": "Lorehold Legacies",
+ "commanders": [
+  "Osgir, the Reconstructor"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "09bcab66d90b92dd",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

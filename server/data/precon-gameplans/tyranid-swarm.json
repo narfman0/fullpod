@@ -1,0 +1,11 @@
+{
+ "precon_id": "tyranid-swarm",
+ "deck_name": "Tyranid Swarm",
+ "commanders": [
+  "The Swarmlord"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "449299a22d04d97b",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

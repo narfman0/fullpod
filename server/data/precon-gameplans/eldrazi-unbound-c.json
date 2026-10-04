@@ -1,0 +1,11 @@
+{
+ "precon_id": "eldrazi-unbound-c",
+ "deck_name": "Eldrazi Unbound",
+ "commanders": [
+  "Zhulodok, Void Gorger"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "8ca9d6506edaae53",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

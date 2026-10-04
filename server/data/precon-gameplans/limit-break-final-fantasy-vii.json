@@ -1,0 +1,11 @@
+{
+ "precon_id": "limit-break-final-fantasy-vii",
+ "deck_name": "Limit Break (FINAL FANTASY VII)",
+ "commanders": [
+  "Cloud, Ex-SOLDIER"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "30dfd584ee0630f8",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

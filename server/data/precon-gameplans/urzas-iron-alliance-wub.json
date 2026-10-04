@@ -1,0 +1,11 @@
+{
+ "precon_id": "urzas-iron-alliance-wub",
+ "deck_name": "Urza's Iron Alliance",
+ "commanders": [
+  "Urza, Chief Artificer"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "4463a968b600c010",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

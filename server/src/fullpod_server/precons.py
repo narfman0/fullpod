@@ -2,7 +2,14 @@
 anyone can pick a specific one — as the opponent's deck or as their own —
 instead of only getting a random one. The files are written by
 `precon_sync` from MTGJSON (`docs/decks.md` "Precons"): 100 cards, the
-commander(s) on `SB:` lines, names spelled the engine's way."""
+commander(s) on `SB:` lines, names spelled the engine's way.
+
+Each precon's reviewed gameplan sits beside it in data/precon-gameplans
+(`<id>.md`, `<id>.json` with the decklist hash it was reviewed against).
+`get` puts it on the record when the hash still matches the list, so an AI
+seat on a precon carries its plan the way a golden deck does and generates
+nothing; a list that changed since falls back to generating one
+(`docs/ai-opponents.md` "Gameplans")."""
 
 from __future__ import annotations
 
@@ -11,6 +18,7 @@ import re
 from pathlib import Path
 
 PRECON_DIR = Path(__file__).resolve().parents[2] / "data" / "precons"
+PLAN_DIR = Path(__file__).resolve().parents[2] / "data" / "precon-gameplans"
 _LINE = re.compile(r"^(?:SB:\s*)?\d+\s+(?:\[[^\]]*\]\s*)?(.+?)\s*$")
 
 
@@ -40,8 +48,9 @@ def _card_names(cards: list[str]) -> list[str]:
 
 
 class PreconStore:
-    def __init__(self, precon_dir: Path = PRECON_DIR):
+    def __init__(self, precon_dir: Path = PRECON_DIR, plan_dir: Path = PLAN_DIR):
         self.precon_dir = precon_dir
+        self.plan_dir = plan_dir
         self._cache: list[dict] | None = None
 
     def _load(self, lookup) -> list[dict]:
@@ -87,7 +96,7 @@ class PreconStore:
             return None
         data = json.loads(path.read_text())
         commanders = _sb_commanders(data["cards"])
-        return {
+        rec = {
             "name": data["name"],
             "strategy": data.get("strategy", ""),
             "cards": list(data["cards"]),
@@ -95,6 +104,22 @@ class PreconStore:
             "commander": commanders[0] if commanders else None,
             "commanders": commanders,
         }
+        if plan := self.plan(precon_id, rec["cards"]):
+            rec["gameplan"], rec["gameplan_hash"] = plan
+        return rec
+
+    def plan(self, precon_id: str, cards: list[str]) -> tuple[str, str] | None:
+        """(plan, hash) of the reviewed gameplan for this precon, or None when
+        there is none or it was reviewed against a different list."""
+        from fullpod_server.gameplan import decklist_hash, entries_from_dck
+
+        md, meta = self.plan_dir / f"{precon_id}.md", self.plan_dir / f"{precon_id}.json"
+        if not (md.exists() and meta.exists()):
+            return None
+        h = json.loads(meta.read_text()).get("gameplan_hash", "")
+        if h != decklist_hash(entries_from_dck(cards)):
+            return None
+        return md.read_text(), h
 
     def ids(self) -> list[str]:
         return [p.stem for p in sorted(self.precon_dir.glob("*.json"))] if self.precon_dir.is_dir() else []

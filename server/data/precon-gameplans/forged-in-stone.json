@@ -1,0 +1,11 @@
+{
+ "precon_id": "forged-in-stone",
+ "deck_name": "Forged In Stone",
+ "commanders": [
+  "Nahiri, the Lithomancer"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "16fcf510a6eee844",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

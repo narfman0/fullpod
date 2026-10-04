@@ -203,7 +203,7 @@ budget and difficulty presets were not built.
 
 `gameplan.py`: one call per decklist (the `gameplan` tier: Sonnet; cached in the gameplans
 store by decklist hash, scoped by `GAMEPLAN_VERSION`, currently 3; a golden
-deck instead carries the plan a person reviewed, and generates nothing)
+deck or a bundled precon instead carries a reviewed plan, and generates nothing)
 produces a ~900-word plan with fixed sections: identity, win conditions,
 key pieces, mulligan guide, sequencing by turn, tutor targets,
 interaction, don'ts. Accuracy rules: cite only listed cards, never claim a
@@ -211,8 +211,33 @@ combo unless every piece is listed and the printed text supports it,
 prefer fewer correct instructions. The driver appends the plan to the
 pilot's default prompt as `--system-prompt`, so it sits in the prompt-cache
 prefix; an `ai.gameplan` event carries it in the stream. Generation
-failure is an `error` event and the game plays on. `make gameplans`
-pre-warms all precons; generated decks get theirs at creation.
+failure is an `error` event and the game plays on. Generated decks get
+theirs at creation.
+
+**Every bundled precon carries a reviewed plan** (2026-10-04):
+`server/data/precon-gameplans/<precon id>.md`, with `<id>.json` beside it
+(deck name, commanders, the model that drafted it, `gameplan_version`,
+and `gameplan_hash` — `decklist_hash` of the list it was reviewed
+against). `PreconStore.get` puts the plan on the record as `gameplan` /
+`gameplan_hash` while that hash matches the precon's current list, so
+every path that seats a precon — a picked one, a random one, a table
+seat — reaches `_prepare_gameplan` with the plan already there. A list
+changed by `precon_sync` drops its plan back to generating, and
+`test_every_bundled_precon_has_its_reviewed_plan` fails until the plan
+is reviewed again; it also fails on a plan with no precon.
+
+How the 143 were made: each was drafted by the `gameplan` tier (Sonnet,
+v3 prompt, cache bypassed), read against the full oracle text of its
+list by three independent reviewers — card accuracy, interactions and
+rules, coherence and usefulness to the pilot — corrected by a fixer that
+checked every finding against the text and applied only those that held,
+then accepted by a fresh verifier that re-checked every claim; a rejected
+plan went back to a fixer with the verifier's list until accepted. The
+review was agents, not a person: a fresh draft averaged ~15 factual
+errors (abilities misread, sorcery-speed cards "held up", combos that
+don't work, live wins written off), and that is the failure the pass
+removed. Plans of the old cache that predate this are still in a box's
+`gameplans` store but no precon seat reads them.
 
 **A plan that comes with the deck wins over the cache** and generates
 nothing: a golden deck's reviewed plan (`golden-decks.md`), a resumed

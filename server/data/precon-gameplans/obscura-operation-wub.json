@@ -1,0 +1,11 @@
+{
+ "precon_id": "obscura-operation-wub",
+ "deck_name": "Obscura Operation",
+ "commanders": [
+  "Kamiz, Obscura Oculus"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "12fa87ccb70eb7a1",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "devour-for-power",
+ "deck_name": "Devour for Power",
+ "commanders": [
+  "The Mimeoplasm"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "59d4f5392fda12be",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

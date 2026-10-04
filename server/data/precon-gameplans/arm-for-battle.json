@@ -1,0 +1,11 @@
+{
+ "precon_id": "arm-for-battle",
+ "deck_name": "Arm for Battle",
+ "commanders": [
+  "Wyleth, Soul of Steel"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "713424354bef9227",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

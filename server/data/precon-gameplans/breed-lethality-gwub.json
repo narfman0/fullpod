@@ -1,0 +1,11 @@
+{
+ "precon_id": "breed-lethality-gwub",
+ "deck_name": "Breed Lethality",
+ "commanders": [
+  "Atraxa, Praetors' Voice"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "9df9291acd7e48c1",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

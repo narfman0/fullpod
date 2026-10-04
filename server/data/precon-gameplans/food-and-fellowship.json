@@ -1,0 +1,12 @@
+{
+ "precon_id": "food-and-fellowship",
+ "deck_name": "Food and Fellowship",
+ "commanders": [
+  "Frodo, Adventurous Hobbit",
+  "Sam, Loyal Attendant"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "9cc3bcf9840081aa",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

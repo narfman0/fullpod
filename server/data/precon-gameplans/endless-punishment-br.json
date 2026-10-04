@@ -1,0 +1,11 @@
+{
+ "precon_id": "endless-punishment-br",
+ "deck_name": "Endless Punishment",
+ "commanders": [
+  "Valgavoth, Harrower of Souls"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "09114a9ab26feefa",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

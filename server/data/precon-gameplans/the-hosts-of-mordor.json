@@ -1,0 +1,11 @@
+{
+ "precon_id": "the-hosts-of-mordor",
+ "deck_name": "The Hosts of Mordor",
+ "commanders": [
+  "Sauron, Lord of the Rings"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "5f05b6eae3f752de",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

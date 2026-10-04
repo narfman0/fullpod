@@ -1,0 +1,11 @@
+{
+ "precon_id": "dungeons-of-death-buw",
+ "deck_name": "Dungeons of Death",
+ "commanders": [
+  "Sefris of the Hidden Ways"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "184766f049f5ac02",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

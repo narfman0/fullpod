@@ -1,0 +1,11 @@
+{
+ "precon_id": "nature-of-the-beast",
+ "deck_name": "Nature of the Beast",
+ "commanders": [
+  "Marath, Will of the Wild"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "a5850c3e5acb1848",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

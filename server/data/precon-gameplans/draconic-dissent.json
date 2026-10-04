@@ -1,0 +1,11 @@
+{
+ "precon_id": "draconic-dissent",
+ "deck_name": "Draconic Dissent",
+ "commanders": [
+  "Firkraag, Cunning Instigator"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "f8256bce3584a21e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

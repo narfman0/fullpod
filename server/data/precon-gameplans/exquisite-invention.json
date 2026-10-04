@@ -1,0 +1,11 @@
+{
+ "precon_id": "exquisite-invention",
+ "deck_name": "Exquisite Invention",
+ "commanders": [
+  "Saheeli, the Gifted"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "6bfb0c5a3d1129bb",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

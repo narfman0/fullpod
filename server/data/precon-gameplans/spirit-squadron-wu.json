@@ -1,0 +1,11 @@
+{
+ "precon_id": "spirit-squadron-wu",
+ "deck_name": "Spirit Squadron",
+ "commanders": [
+  "Millicent, Restless Revenant"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "4d29ce6bdfedba5e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

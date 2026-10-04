@@ -1,0 +1,11 @@
+{
+ "precon_id": "vampiric-bloodlust",
+ "deck_name": "Vampiric Bloodlust",
+ "commanders": [
+  "Edgar Markov"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "f9cc357e6ed20e17",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "draconic-rage-rg",
+ "deck_name": "Draconic Rage",
+ "commanders": [
+  "Vrondiss, Rage of Ancients"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "b3e6d9b61bf13780",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

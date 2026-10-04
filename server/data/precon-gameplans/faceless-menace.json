@@ -1,0 +1,11 @@
+{
+ "precon_id": "faceless-menace",
+ "deck_name": "Faceless Menace",
+ "commanders": [
+  "Kadena, Slinking Sorcerer"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "3ca9b0939022e22e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

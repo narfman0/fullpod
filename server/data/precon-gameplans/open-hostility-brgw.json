@@ -1,0 +1,11 @@
+{
+ "precon_id": "open-hostility-brgw",
+ "deck_name": "Open Hostility",
+ "commanders": [
+  "Saskia the Unyielding"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "811c6c6841df5afc",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

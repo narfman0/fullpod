@@ -1,0 +1,11 @@
+{
+ "precon_id": "swell-the-host-gu",
+ "deck_name": "Swell the Host",
+ "commanders": [
+  "Ezuri, Claw of Progress"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "1b0e9ecb9a949cef",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

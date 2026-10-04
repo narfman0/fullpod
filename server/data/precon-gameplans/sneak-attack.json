@@ -1,0 +1,11 @@
+{
+ "precon_id": "sneak-attack",
+ "deck_name": "Sneak Attack",
+ "commanders": [
+  "Anowon, the Ruin Thief"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "e4220cdb33fb7b4e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

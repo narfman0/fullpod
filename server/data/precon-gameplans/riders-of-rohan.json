@@ -1,0 +1,11 @@
+{
+ "precon_id": "riders-of-rohan",
+ "deck_name": "Riders of Rohan",
+ "commanders": [
+  "Eowyn, Shieldmaiden"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "56f8001beccc5936",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

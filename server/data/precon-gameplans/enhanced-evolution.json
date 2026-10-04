@@ -1,0 +1,11 @@
+{
+ "precon_id": "enhanced-evolution",
+ "deck_name": "Enhanced Evolution",
+ "commanders": [
+  "Otrimi, the Ever-Playful"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "0ec2d9d87abb1a5a",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

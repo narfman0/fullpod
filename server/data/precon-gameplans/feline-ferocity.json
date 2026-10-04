@@ -1,0 +1,11 @@
+{
+ "precon_id": "feline-ferocity",
+ "deck_name": "Feline Ferocity",
+ "commanders": [
+  "Arahbo, Roar of the World"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "f627d6783c45f378",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

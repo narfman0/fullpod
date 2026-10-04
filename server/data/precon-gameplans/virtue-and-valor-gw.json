@@ -1,0 +1,11 @@
+{
+ "precon_id": "virtue-and-valor-gw",
+ "deck_name": "Virtue and Valor",
+ "commanders": [
+  "Ellivere of the Wild Court"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "f2a8be029870c94e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

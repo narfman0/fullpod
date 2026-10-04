@@ -1,0 +1,11 @@
+{
+ "precon_id": "evasive-maneuvers",
+ "deck_name": "Evasive Maneuvers",
+ "commanders": [
+  "Derevi, Empyrial Tactician"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "c1d05609d1907594",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

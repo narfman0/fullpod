@@ -1,0 +1,11 @@
+{
+ "precon_id": "eldrazi-incursion",
+ "deck_name": "Eldrazi Incursion",
+ "commanders": [
+  "Ulalek, Fused Atrocity"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "e71796096ab644f9",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

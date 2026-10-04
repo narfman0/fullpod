@@ -1,0 +1,11 @@
+{
+ "precon_id": "quick-draw-ur",
+ "deck_name": "Quick Draw",
+ "commanders": [
+  "Stella Lee, Wild Card"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "7b4c22e0a9fbcef9",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

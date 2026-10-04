@@ -1,0 +1,11 @@
+{
+ "precon_id": "aura-of-courage-guw",
+ "deck_name": "Aura of Courage",
+ "commanders": [
+  "Galea, Kindler of Hope"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "b61e1172ad462dbc",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

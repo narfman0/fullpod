@@ -1,0 +1,11 @@
+{
+ "precon_id": "miracle-worker",
+ "deck_name": "Miracle Worker",
+ "commanders": [
+  "Aminatou, Veil Piercer"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "bac5422ac8ef7e71",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

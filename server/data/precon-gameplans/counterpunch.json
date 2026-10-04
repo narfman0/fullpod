@@ -1,0 +1,11 @@
+{
+ "precon_id": "counterpunch",
+ "deck_name": "Counterpunch",
+ "commanders": [
+  "Ghave, Guru of Spores"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "ddeaf11504fe16a3",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

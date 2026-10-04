@@ -1,0 +1,11 @@
+{
+ "precon_id": "arcane-maelstrom",
+ "deck_name": "Arcane Maelstrom",
+ "commanders": [
+  "Kalamax, the Stormsire"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "3a6432a1d9df1265",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

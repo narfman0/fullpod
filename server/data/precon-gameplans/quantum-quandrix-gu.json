@@ -1,0 +1,11 @@
+{
+ "precon_id": "quantum-quandrix-gu",
+ "deck_name": "Quantum Quandrix",
+ "commanders": [
+  "Adrix and Nev, Twincasters"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "1e6655a321260101",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

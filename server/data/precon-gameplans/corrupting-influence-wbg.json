@@ -1,0 +1,11 @@
+{
+ "precon_id": "corrupting-influence-wbg",
+ "deck_name": "Corrupting Influence",
+ "commanders": [
+  "Ixhel, Scion of Atraxa"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "af0e58493e33ef4c",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

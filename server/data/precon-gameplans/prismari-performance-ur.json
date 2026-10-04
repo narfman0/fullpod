@@ -1,0 +1,11 @@
+{
+ "precon_id": "prismari-performance-ur",
+ "deck_name": "Prismari Performance",
+ "commanders": [
+  "Zaffai, Thunder Conductor"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "a444b564670c53a8",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

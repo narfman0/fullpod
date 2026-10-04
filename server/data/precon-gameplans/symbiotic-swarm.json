@@ -1,0 +1,11 @@
+{
+ "precon_id": "symbiotic-swarm",
+ "deck_name": "Symbiotic Swarm",
+ "commanders": [
+  "Kathril, Aspect Warper"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "58cba09935054a18",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

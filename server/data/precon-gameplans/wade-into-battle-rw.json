@@ -1,0 +1,11 @@
+{
+ "precon_id": "wade-into-battle-rw",
+ "deck_name": "Wade into Battle",
+ "commanders": [
+  "Kalemne, Disciple of Iroas"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "ba956a8531d08f25",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

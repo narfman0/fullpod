@@ -1,0 +1,11 @@
+{
+ "precon_id": "rebellion-rising-rw",
+ "deck_name": "Rebellion Rising",
+ "commanders": [
+  "Neyali, Suns' Vanguard"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "b7d8935cdbafb4c3",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

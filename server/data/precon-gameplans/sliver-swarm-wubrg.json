@@ -1,0 +1,11 @@
+{
+ "precon_id": "sliver-swarm-wubrg",
+ "deck_name": "Sliver Swarm",
+ "commanders": [
+  "Sliver Gravemother"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "89681481540c71f9",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

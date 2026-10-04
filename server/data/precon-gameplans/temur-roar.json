@@ -1,0 +1,11 @@
+{
+ "precon_id": "temur-roar",
+ "deck_name": "Temur Roar",
+ "commanders": [
+  "Eshki, Temur's Roar"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "4f0703ed227a879f",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

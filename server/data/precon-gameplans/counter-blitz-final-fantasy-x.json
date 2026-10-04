@@ -1,0 +1,11 @@
+{
+ "precon_id": "counter-blitz-final-fantasy-x",
+ "deck_name": "Counter Blitz (FINAL FANTASY X)",
+ "commanders": [
+  "Tidus, Yuna's Guardian"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "d9200e8b1ccd9517",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

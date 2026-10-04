@@ -1,0 +1,11 @@
+{
+ "precon_id": "peer-through-time",
+ "deck_name": "Peer Through Time",
+ "commanders": [
+  "Teferi, Temporal Archmage"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "03f2f01a56f373d5",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

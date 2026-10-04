@@ -1,0 +1,11 @@
+{
+ "precon_id": "merciless-rage",
+ "deck_name": "Merciless Rage",
+ "commanders": [
+  "Anje Falkenrath"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "54371d1300963ba3",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

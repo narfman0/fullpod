@@ -1,0 +1,11 @@
+{
+ "precon_id": "scrappy-survivors",
+ "deck_name": "Scrappy Survivors",
+ "commanders": [
+  "Dogmeat, Ever Loyal"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "a69a1f8d96390a11",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "eternal-bargain",
+ "deck_name": "Eternal Bargain",
+ "commanders": [
+  "Oloro, Ageless Ascetic"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "ef265b47196a4696",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

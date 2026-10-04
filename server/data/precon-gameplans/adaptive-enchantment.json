@@ -1,0 +1,11 @@
+{
+ "precon_id": "adaptive-enchantment",
+ "deck_name": "Adaptive Enchantment",
+ "commanders": [
+  "Estrid, the Masked"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "5a88ce671e87d12c",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

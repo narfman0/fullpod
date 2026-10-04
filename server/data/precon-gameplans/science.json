@@ -1,0 +1,11 @@
+{
+ "precon_id": "science",
+ "deck_name": "Science!",
+ "commanders": [
+  "Dr. Madison Li"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "820188c5d0d0609e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

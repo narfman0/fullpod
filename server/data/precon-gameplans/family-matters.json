@@ -1,0 +1,11 @@
+{
+ "precon_id": "family-matters",
+ "deck_name": "Family Matters",
+ "commanders": [
+  "Zinnia, Valley's Voice"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "768e5131c757d72f",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

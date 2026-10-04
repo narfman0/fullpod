@@ -1,0 +1,11 @@
+{
+ "precon_id": "plunder-the-graves-gb",
+ "deck_name": "Plunder the Graves",
+ "commanders": [
+  "Meren of Clan Nel Toth"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "66ee0f215bcb74d9",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

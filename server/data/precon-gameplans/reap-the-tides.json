@@ -1,0 +1,11 @@
+{
+ "precon_id": "reap-the-tides",
+ "deck_name": "Reap the Tides",
+ "commanders": [
+  "Aesi, Tyrant of Gyre Strait"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "6e7d956af30a23b0",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

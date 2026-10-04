@@ -1,0 +1,11 @@
+{
+ "precon_id": "ruthless-regiment",
+ "deck_name": "Ruthless Regiment",
+ "commanders": [
+  "Jirina Kudro"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "9cd842eaafece4e7",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

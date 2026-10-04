@@ -1,0 +1,11 @@
+{
+ "precon_id": "natures-vengeance",
+ "deck_name": "Nature's Vengeance",
+ "commanders": [
+  "Lord Windgrace"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "b2c5e744079ae971",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

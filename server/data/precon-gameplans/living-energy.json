@@ -1,0 +1,11 @@
+{
+ "precon_id": "living-energy",
+ "deck_name": "Living Energy",
+ "commanders": [
+  "Saheeli, Radiant Creator"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "ed2f1d50225424d2",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

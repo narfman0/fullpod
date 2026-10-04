@@ -1,0 +1,11 @@
+{
+ "precon_id": "silverquill-statement-wb",
+ "deck_name": "Silverquill Statement",
+ "commanders": [
+  "Breena, the Demagogue"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "19951fb650c8fcb3",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

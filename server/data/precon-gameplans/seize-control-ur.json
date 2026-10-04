@@ -1,0 +1,11 @@
+{
+ "precon_id": "seize-control-ur",
+ "deck_name": "Seize Control",
+ "commanders": [
+  "Mizzix of the Izmagnus"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "331e98edec17b143",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

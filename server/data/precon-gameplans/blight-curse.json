@@ -1,0 +1,11 @@
+{
+ "precon_id": "blight-curse",
+ "deck_name": "Blight Curse",
+ "commanders": [
+  "Auntie Ool, Cursewretch"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "d73d9caa776fdee1",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

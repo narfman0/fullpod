@@ -1,0 +1,11 @@
+{
+ "precon_id": "subjective-reality",
+ "deck_name": "Subjective Reality",
+ "commanders": [
+  "Aminatou, the Fateshifter"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "e9ad71d0b28b477b",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

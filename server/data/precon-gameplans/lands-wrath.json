@@ -1,0 +1,11 @@
+{
+ "precon_id": "lands-wrath",
+ "deck_name": "Land's Wrath",
+ "commanders": [
+  "Obuun, Mul Daya Ancestor"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "9f6a477db580de2b",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

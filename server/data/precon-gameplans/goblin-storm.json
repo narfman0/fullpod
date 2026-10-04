@@ -1,0 +1,11 @@
+{
+ "precon_id": "goblin-storm",
+ "deck_name": "Goblin Storm",
+ "commanders": [
+  "Zada, Hedron Grinder"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "02b51dafee8b6769",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

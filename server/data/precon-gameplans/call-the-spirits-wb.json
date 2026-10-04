@@ -1,0 +1,11 @@
+{
+ "precon_id": "call-the-spirits-wb",
+ "deck_name": "Call the Spirits",
+ "commanders": [
+  "Daxos the Returned"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "747f5ef167071138",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

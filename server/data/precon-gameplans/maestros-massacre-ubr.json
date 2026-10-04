@@ -1,0 +1,11 @@
+{
+ "precon_id": "maestros-massacre-ubr",
+ "deck_name": "Maestros Massacre",
+ "commanders": [
+  "Anhelo, the Painter"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "d45c5186629ff66a",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

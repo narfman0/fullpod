@@ -1,0 +1,11 @@
+{
+ "precon_id": "deadly-disguise",
+ "deck_name": "Deadly Disguise",
+ "commanders": [
+  "Kaust, Eyes of the Glade"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "ed30aad50067ad57",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

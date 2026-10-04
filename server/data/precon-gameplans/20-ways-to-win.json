@@ -1,0 +1,11 @@
+{
+ "precon_id": "20-ways-to-win",
+ "deck_name": "20 Ways to Win",
+ "commanders": [
+  "Go-Shintai of Life's Origin"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "0daad65bebf04f0c",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

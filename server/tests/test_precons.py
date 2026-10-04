@@ -6,8 +6,9 @@ import re
 from collections import Counter
 
 from fullpod_server.card_data import fold_name
+from fullpod_server.gameplan import MAX_PLAN_CHARS, decklist_hash, entries_from_dck, validate_plan
 from fullpod_server.precon_sync import deck_lines, engine_name, problems, slugify
-from fullpod_server.precons import PRECON_DIR, PreconStore, _card_names, _count, _sb_commanders
+from fullpod_server.precons import PLAN_DIR, PRECON_DIR, PreconStore, _card_names, _count, _sb_commanders
 
 
 def _write(d, stem, name, cards, strategy="s", **extra):
@@ -201,3 +202,36 @@ def test_slugify():
     assert slugify("Everyone's Invited!") == "everyones-invited"
     assert slugify("Counter Blitz (FINAL FANTASY X)") == "counter-blitz-final-fantasy-x"
     assert slugify("Heads I Win, Tails You Lose") == "heads-i-win-tails-you-lose"
+
+
+def test_reviewed_plan_rides_on_the_record_while_the_list_matches(tmp_path):
+    cards = ["99 [X:1] Island", "SB: 1 [X:2] Derevi, Empyrial Tactician"]
+    _write(tmp_path, "d", "Derevi", cards)
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    (plans / "d.md").write_text("## Deck identity\nplan\n")
+    (plans / "d.json").write_text(json.dumps({"gameplan_hash": decklist_hash(entries_from_dck(cards))}))
+    store = PreconStore(tmp_path, plans)
+    rec = store.get("d")
+    assert rec["gameplan"] == "## Deck identity\nplan\n" and rec["gameplan_hash"] == decklist_hash(
+        entries_from_dck(cards)
+    )
+    # A list edited since the review: no plan, so the seat generates one as before.
+    _write(tmp_path, "d", "Derevi", ["98 [X:1] Island", "1 [X:3] Wonder", "SB: 1 [X:2] Derevi, Empyrial Tactician"])
+    assert "gameplan" not in store.get("d")
+    assert "gameplan" not in PreconStore(tmp_path, tmp_path / "none").get("d")
+
+
+def test_every_bundled_precon_has_its_reviewed_plan():
+    store = PreconStore()
+    stale = []
+    for pid in store.ids():
+        rec = store.get(pid)
+        if "gameplan" not in rec:
+            stale.append(pid)
+            continue
+        assert not validate_plan(rec["gameplan"]), pid
+        assert len(rec["gameplan"]) < MAX_PLAN_CHARS, pid
+    assert not stale, f"no reviewed gameplan, or one reviewed against another list: {stale}"
+    orphans = {p.stem for p in PLAN_DIR.glob("*.md")} - set(store.ids())
+    assert not orphans, f"gameplans for precons that no longer exist: {orphans}"

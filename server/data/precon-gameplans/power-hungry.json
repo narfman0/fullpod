@@ -1,0 +1,11 @@
+{
+ "precon_id": "power-hungry",
+ "deck_name": "Power Hungry",
+ "commanders": [
+  "Prossh, Skyraider of Kher"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "3b0b9a0e7243423f",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

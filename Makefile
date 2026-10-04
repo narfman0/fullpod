@@ -87,11 +87,6 @@ precons:
 golden:
 	cd server && uv run python -m fullpod_server.deck_gen --check
 
-# Pre-generate AI gameplans for all precons (one Haiku call per deck, cached
-# in ~/.fullpod/gameplans; a game generates its own on a cache miss anyway).
-gameplans:
-	cd server && uv run python -m fullpod_server.gameplan data/precons/*.json
-
 # Needs a built engine (README step 1) and FULLPOD_OWNER_EMAIL (your
 # account; the first sign-in link is printed in the log). ANTHROPIC_API_KEY
 # turns LLM opponents on; without it every opponent is XMage's free AI.

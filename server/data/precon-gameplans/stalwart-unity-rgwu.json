@@ -1,0 +1,11 @@
+{
+ "precon_id": "stalwart-unity-rgwu",
+ "deck_name": "Stalwart Unity",
+ "commanders": [
+  "Kynaios and Tiro of Meletis"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "2d1b380717fe46c5",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}
