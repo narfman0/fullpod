@@ -1571,7 +1571,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My Tables */
+        /**
+         * My Tables
+         * @description The tables you sit at, and the open ones you may join without typing
+         *     a code: the host invited you, follows you, or has played with you. The
+         *     relation is the host's — following a host shows you nothing of theirs,
+         *     so a private table is never found by a stranger
+         *     (docs/multiplayer-pods.md "Invite and join without a code").
+         */
         get: operations["my_tables_api_tables_get"];
         put?: never;
         /** Create Table */
@@ -1633,6 +1640,29 @@ export interface paths {
          */
         post: operations["invite_to_table_api_tables__code__invite_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tables/{code}/invite/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite Person
+         * @description The host invites an account — someone they follow or have played
+         *     with, on the table page: the table shows on that person's Play tab and
+         *     they join without the code. No mail is sent and no address is read.
+         */
+        post: operations["invite_person_api_tables__code__invite__user_id__post"];
+        /** Uninvite Person */
+        delete: operations["uninvite_person_api_tables__code__invite__user_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3512,6 +3542,23 @@ export interface components {
             ok: boolean;
         };
         /**
+         * OpenTable
+         * @description `tables.open_view`: an open table the caller may join without the
+         *     code — the host invited them, follows them, or has played with them.
+         */
+        OpenTable: {
+            /** Code */
+            code: string;
+            /** Host Name */
+            host_name: string;
+            /** Invited */
+            invited: boolean;
+            /** Seats */
+            seats: string[];
+            /** Size */
+            size: number;
+        };
+        /**
          * OpponentIn
          * @description An AI seat: one of your own decks (`deck_id` — the list you built or a
          *     variant of it, with the gameplan it carries; `docs/ai-opponents.md` "Your
@@ -4400,6 +4447,13 @@ export interface components {
             /** Visibility */
             visibility?: string | null;
         };
+        /** TableInvitee */
+        TableInvitee: {
+            /** Name */
+            name: string;
+            /** User Id */
+            user_id: string;
+        };
         /** TableJoin */
         TableJoin: {
             /**
@@ -4490,6 +4544,8 @@ export interface components {
             code: string;
             /** Game Id */
             game_id: string;
+            /** Invited */
+            invited: components["schemas"]["TableInvitee"][];
             rules: components["schemas"]["RulesView"];
             /** Seats */
             seats: components["schemas"]["TableSeat"][];
@@ -4512,7 +4568,8 @@ export interface components {
         };
         /**
          * TableView
-         * @description `tables.public_view`: what the join page sees.
+         * @description `tables.public_view`: what the join page sees. `invited` is the
+         *     host's own list (empty for everyone else).
          */
         TableView: {
             /** Can Start */
@@ -4521,6 +4578,8 @@ export interface components {
             code: string;
             /** Game Id */
             game_id: string | null;
+            /** Invited */
+            invited: components["schemas"]["TableInvitee"][];
             rules: components["schemas"]["RulesView"];
             /** Seats */
             seats: components["schemas"]["TableSeat"][];
@@ -4546,8 +4605,13 @@ export interface components {
             /** Game Id */
             game_id: string;
         };
-        /** Tables */
+        /**
+         * Tables
+         * @description The tables you sit at, and the open ones you may join without a code.
+         */
         Tables: {
+            /** Joinable */
+            joinable: components["schemas"]["OpenTable"][];
             /** Tables */
             tables: components["schemas"]["TableView"][];
         };
@@ -7472,6 +7536,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Invited"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_person_api_tables__code__invite__user_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    uninvite_person_api_tables__code__invite__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableView"];
                 };
             };
             /** @description Validation Error */

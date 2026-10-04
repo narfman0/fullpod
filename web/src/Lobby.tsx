@@ -12,7 +12,7 @@ import type { GameSetup } from "./NewGame";
 import { Glyph, GlyphButton } from "./glyphs";
 import { SettingsSheet } from "./Settings";
 import { ShareButton, shareLink } from "./share";
-import type { AIDeckSummary, ChangelogEntry, Deck, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ProblemReport, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
+import type { AIDeckSummary, ChangelogEntry, Deck, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ProblemReport, OpenTable, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
 
 /** Remembers the newest changelog entry a visitor has dismissed, so the "what's
  *  new" pip only shows up after a promotion they haven't seen (docs/changelog.md). */
@@ -244,6 +244,8 @@ export function Lobby({
       }
     : undefined;
   const [myTables, setMyTables] = useState<TableView[]>([]);
+  // Open tables of people who know you: joined from here, no code typed.
+  const [openTables, setOpenTables] = useState<OpenTable[]>([]);
   const [joinCode, setJoinCode] = useState("");
   const [tableError, setTableError] = useState<string | null>(null);
   const llm = features.llm;
@@ -339,7 +341,13 @@ export function Lobby({
       tab === "history" ? loadHistory() : listGames(8).then(setGames).catch(() => {}),
       llm ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
       getStatus().then(setStatus).catch(() => {}),
-      tables.mine().then(setMyTables).catch(() => {}),
+      tables
+        .mine()
+        .then((t) => {
+          setMyTables(t.tables);
+          setOpenTables(t.joinable ?? []);
+        })
+        .catch(() => {}),
       me ? peopleApi.list().then((p) => setFollowing(new Set(p.following.map((f) => f.user_id)))).catch(() => {}) : Promise.resolve(),
       me ? reports.mine().then(setMyReports).catch(() => {}) : Promise.resolve(),
     ]);
@@ -573,6 +581,33 @@ export function Lobby({
             </form>
             {tableError && <span className="gen-error" role="alert">{tableError}</span>}
           </div>
+          {openTables.length > 0 && (
+            <ul className="recent-games">
+              {openTables.map((t) => (
+                <li key={t.code} className="recent-game">
+                  <div className="recent-main">
+                    <span className="recent-seats">{t.host_name}'s table {t.invited && <span className="badge badge-live">invited you</span>}</span>
+                    <span className="recent-meta muted">{t.seats.join(", ")} · {t.seats.length} of {t.size} seats</span>
+                  </div>
+                  <div className="recent-actions">
+                    <button
+                      className="primary"
+                      onClick={async () => {
+                        try {
+                          await tables.join(t.code, playerName);
+                          onTable?.(t.code);
+                        } catch (err) {
+                          setTableError(String(err));
+                        }
+                      }}
+                    >
+                      Join
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
           {myTables.length > 0 && (
             <ul className="recent-games">
               {myTables.map((t) => (

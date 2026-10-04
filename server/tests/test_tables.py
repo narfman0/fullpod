@@ -231,6 +231,108 @@ def test_invite_by_email_lands_on_the_table(client):
     assert client.get("/api/me").json()["email"] == "dana@example.com"
 
 
+def _as(client, email):
+    client.cookies.clear()
+    return sign_in(client, email)
+
+
+def _joinable(client):
+    return client.get("/api/tables").json()["joinable"]
+
+
+def test_an_invited_person_sees_the_table_and_joins_without_the_code(client):
+    host = client.get("/api/me").json()["user_id"]
+    bob = _as(client, "bob@example.com")
+    _as(client, "eve@example.com")
+    _as(client, None)
+    code = client.post("/api/tables", json={"name": "Alice", "seats": 2}).json()["code"]
+    assert client.post(f"/api/tables/{code}/invite/{host}").status_code == 400
+    assert client.post(f"/api/tables/{code}/invite/nobody").status_code == 404
+    v = client.post(f"/api/tables/{code}/invite/{bob}").json()
+    assert [i["user_id"] for i in v["invited"]] == [bob]
+    assert len(client.post(f"/api/tables/{code}/invite/{bob}").json()["invited"]) == 1  # idempotent
+    assert _joinable(client) == []  # the host sits at it already
+
+    # Eve has no relation to the host and no invitation: nothing listed, and
+    # she can neither invite nor read who was invited.
+    _as(client, "eve@example.com")
+    assert _joinable(client) == []
+    assert client.post(f"/api/tables/{code}/invite/{bob}").status_code == 403
+    assert client.delete(f"/api/tables/{code}/invite/{bob}").status_code == 403
+    assert client.get(f"/api/tables/{code}").json()["invited"] == []
+
+    _as(client, "bob@example.com")
+    assert _joinable(client) == [{"code": code, "host_name": "Alice", "seats": ["Alice"], "size": 2, "invited": True}]
+    v = client.post(f"/api/tables/{code}/join", json={"name": "Bob"}).json()
+    assert [s["name"] for s in v["seats"]] == ["Alice", "Bob"]
+    assert _joinable(client) == []  # seated now
+
+    # The host's list drops whoever sat down.
+    _as(client, None)
+    assert client.get(f"/api/tables/{code}").json()["invited"] == []
+
+
+def test_a_withdrawn_invitation_and_a_full_table_are_not_listed(client):
+    bob = _as(client, "bob@example.com")
+    cara = _as(client, "cara@example.com")
+    _as(client, None)
+    code = client.post("/api/tables", json={"name": "Alice", "seats": 2}).json()["code"]
+    client.post(f"/api/tables/{code}/invite/{bob}")
+    client.post(f"/api/tables/{code}/invite/{cara}")
+    assert client.delete(f"/api/tables/{code}/invite/{bob}").json()["invited"] == [{"user_id": cara, "name": "cara"}]
+    _as(client, "bob@example.com")
+    assert _joinable(client) == []
+    client.post(f"/api/tables/{code}/join", json={"name": "Bob"})  # the code still seats him
+    _as(client, "cara@example.com")
+    assert _joinable(client) == []  # no seat left
+
+
+def test_the_hosts_follow_lists_a_table_and_a_followers_does_not(client):
+    """The relation is the host's: following a host shows a stranger nothing
+    of theirs, so a private table is not found by following its host."""
+    host = client.get("/api/me").json()["user_id"]
+    bob = _as(client, "bob@example.com")
+    eve = _as(client, "eve@example.com")
+    assert client.post(f"/api/users/{host}/follow").status_code == 200  # Eve follows the host
+    _as(client, None)
+    client.post(f"/api/users/{bob}/follow")  # the host follows Bob
+    code = client.post("/api/tables", json={"name": "Alice", "seats": 3}).json()["code"]
+    _as(client, "eve@example.com")
+    assert _joinable(client) == []
+    _as(client, "bob@example.com")
+    assert [(t["code"], t["invited"]) for t in _joinable(client)] == [(code, False)]
+    assert eve != bob
+
+
+def test_people_who_played_together_see_each_others_open_tables(client):
+    host = client.get("/api/me").json()["user_id"]
+    bob = _as(client, "bob@example.com")
+    _as(client, "eve@example.com")
+    games = client.app.state.services.data_dir
+    d = games / "g-together"
+    d.mkdir(parents=True)
+    created = {
+        "players": ["You", "P2"],
+        "seat_labels": {"You": "Alice", "P2": "Bob"},
+        "owner": host,
+        "seat_people": {"You": host, "P2": bob},
+        "human_seats": ["You", "P2"],
+        "visibility": "private",
+        "seed": 1,
+    }
+    events = [
+        {"seq": 0, "ts": 100.0, "type": "game.created", "data": created},
+        {"seq": 1, "ts": 200.0, "type": "game.finished", "data": {"result": "over", "winner": "You"}},
+    ]
+    (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    _as(client, None)
+    code = client.post("/api/tables", json={"name": "Alice", "seats": 2}).json()["code"]
+    _as(client, "bob@example.com")
+    assert [t["code"] for t in _joinable(client)] == [code]
+    _as(client, "eve@example.com")
+    assert _joinable(client) == []
+
+
 def test_idle_open_tables_are_swept(tmp_path):
     from fullpod_server.storage import SqliteStore
     from fullpod_server.tables import TableStore

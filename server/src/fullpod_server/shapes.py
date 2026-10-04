@@ -1155,8 +1155,25 @@ class RulesView(TypedDict):
     cpu_speed: CpuSpeedName
 
 
+class TableInvitee(TypedDict):
+    user_id: str
+    name: str
+
+
+class OpenTable(TypedDict):
+    """`tables.open_view`: an open table the caller may join without the
+    code — the host invited them, follows them, or has played with them."""
+
+    code: str
+    host_name: str
+    seats: list[str]
+    size: int
+    invited: bool
+
+
 class TableView(TypedDict):
-    """`tables.public_view`: what the join page sees."""
+    """`tables.public_view`: what the join page sees. `invited` is the
+    host's own list (empty for everyone else)."""
 
     table_id: str
     code: str
@@ -1167,11 +1184,15 @@ class TableView(TypedDict):
     seats: list[TableSeat]
     game_id: str | None
     you_are_host: bool
+    invited: list[TableInvitee]
     can_start: str | None
 
 
 class Tables(TypedDict):
+    """The tables you sit at, and the open ones you may join without a code."""
+
     tables: list[TableView]
+    joinable: list[OpenTable]
 
 
 class TableStarted(TableView):

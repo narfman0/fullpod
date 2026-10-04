@@ -15,6 +15,8 @@ export type GameCreate = S["GameCreate"];
 export type TableRules = S["RulesView"];
 export type TableSeat = S["TableSeat"];
 export type TableView = S["TableView"];
+/** An open table you may join without the code: the host invited you, follows you, or has played with you. */
+export type OpenTable = S["OpenTable"];
 export type GameSummary = S["GameSummary"];
 /** A page of History: rows and the cursor for the next page (null on the last). */
 export type Games = S["Games"];

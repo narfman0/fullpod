@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckGameplan, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, Games, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, Plans, MyReview, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckGameplan, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, Games, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, Plans, MyReview, OpenTable, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -736,7 +736,8 @@ export function useGameSocket(gameId: string | null) {
 
 // ---- tables (pods) ----
 export const tables = {
-  mine: async (): Promise<TableView[]> => (await get<{ tables: TableView[] }>("/api/tables")).tables,
+  /** The tables you sit at, and the open ones you may join without a code. */
+  mine: async (): Promise<{ tables: TableView[]; joinable: OpenTable[] }> => get("/api/tables"),
   create: async (name: string, seats: number, visibility?: Visibility): Promise<TableView> => post("/api/tables", { name, seats, ...(visibility ? { visibility } : {}) }),
   get: async (code: string): Promise<TableView> => get(`/api/tables/${q(code)}`),
   join: async (code: string, name: string): Promise<TableView> => post(`/api/tables/${q(code)}/join`, { name }),
@@ -754,6 +755,9 @@ export const tables = {
   watch: async (code: string): Promise<{ game_id: string }> => post(`/api/tables/${q(code)}/watch`),
   /** Host only: allowlist an email and send it a sign-in link that lands on this table. */
   invite: async (code: string, email: string): Promise<{ invited: string; sent?: string }> => post(`/api/tables/${q(code)}/invite`, { email }),
+  /** Host only: the table shows on this person's Play tab, joinable without the code. */
+  invitePerson: async (code: string, userId: string): Promise<TableView> => post(`/api/tables/${q(code)}/invite/${q(userId)}`),
+  uninvitePerson: async (code: string, userId: string): Promise<TableView> => del(`/api/tables/${q(code)}/invite/${q(userId)}`),
 };
 
 /** Live table view over the table websocket (falls back to polling if it closes). */

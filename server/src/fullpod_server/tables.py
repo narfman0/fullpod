@@ -80,6 +80,19 @@ class TableStore:
             if t.get("status") != "done" and any(s.get("person") == person_id for s in t["seats"])
         ]
 
+    def open_to(self, person_id: str) -> list[dict]:
+        """Open tables with a seat free that this person does not sit at yet —
+        the candidates for the lobby's "join without a code" list. Whether one
+        is shown is the route's question (`routes.tables.my_tables`): the
+        person was invited, or the host knows them."""
+        return [
+            t
+            for t in self.store.list(COLLECTION)
+            if t.get("status") == "open"
+            and len(t["seats"]) < t["size"]
+            and not any(s.get("person") == person_id for s in t["seats"])
+        ]
+
     # ---- mutations (each persists + fans out) ----
     def _save(self, t: dict) -> dict:
         t["updated"] = time.time()
@@ -140,6 +153,22 @@ class TableStore:
                 "ready": False,
             }
         )
+        return self._save(t)
+
+    def invite(self, t: dict, host: str, person: str, name: str) -> dict:
+        """The host invites an account: the table shows on that person's Play
+        tab, joinable without the code. Idempotent; a seated person is not
+        invited again."""
+        assert t["host"] == host, "only the host invites"
+        assert t["status"] == "open", "the game already started"
+        invited = t.setdefault("invited", [])
+        if self._seat_of(t, person) is None and not is_invited(t, person):
+            invited.append({"person": person, "name": name})
+        return self._save(t)
+
+    def uninvite(self, t: dict, host: str, person: str) -> dict:
+        assert t["host"] == host, "only the host invites"
+        t["invited"] = [i for i in t.get("invited") or [] if i["person"] != person]
         return self._save(t)
 
     def leave(self, t: dict, person: str) -> dict:
@@ -275,6 +304,24 @@ class TableStore:
             s["seat"] = f"P{i}"
 
 
+def is_invited(t: dict, person: str) -> bool:
+    return any(i["person"] == person for i in t.get("invited") or [])
+
+
+def open_view(t: dict, person: str) -> dict:
+    """An open table as the lobby lists it to someone who may join it without
+    typing the code: who hosts, who sits, how many seats, and whether the
+    host asked for them by name."""
+    host = next((s["name"] for s in t["seats"] if s.get("person") == t["host"]), "Host")
+    return {
+        "code": t["code"],
+        "host_name": host,
+        "seats": [s["name"] for s in t["seats"]],
+        "size": t["size"],
+        "invited": is_invited(t, person),
+    }
+
+
 def public_view(t: dict, person: str | None = None) -> dict:
     """What the join page sees: no deck contents, and only your own deck choice."""
     seats = []
@@ -303,5 +350,14 @@ def public_view(t: dict, person: str | None = None) -> dict:
         "seats": seats,
         "game_id": t.get("game_id"),
         "you_are_host": person is not None and t["host"] == person,
+        # Who the host invited and who has not sat down yet — the host's own
+        # list; nobody else at the table learns who else was asked.
+        "invited": [
+            {"user_id": i["person"], "name": i["name"]}
+            for i in (t.get("invited") or [])
+            if person is not None
+            and t["host"] == person
+            and not any(s.get("person") == i["person"] for s in t["seats"])
+        ],
         "can_start": TableStore.can_start(t),
     }

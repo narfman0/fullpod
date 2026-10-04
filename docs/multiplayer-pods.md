@@ -220,3 +220,35 @@ or four humans, never a second human on `fullpod-dev`. What landed:
 Still to do by hand: a real game on dev with a friend's phone through
 the QR — the headless pod proves the server and the sockets, not the
 phone's browser.
+
+## Invite and join without a code (2026-10-04, #64)
+
+Until this a person reached a table only out of band — the code read out,
+the link, the QR, an email address. The People tab already knew who you
+follow and who you have played with (`share-replays.md`); now tables use it.
+
+- **The host invites people they know.** The table page lists who the
+  host follows, then who they have played with, as buttons: one press
+  invites (`POST /api/tables/{code}/invite/{user_id}`), a second
+  withdraws (`DELETE`). The invitation is a row on the table document
+  (`invited: [{person, name}]`); no mail is sent and no address is read.
+  The view's `invited` is the host's own list — nobody else at the table
+  learns who was asked — and drops whoever has sat down.
+- **The Play tab lists tables you may join.** `GET /api/tables` carries
+  `joinable` beside `tables`: open tables with a seat free that you do
+  not sit at, where the host invited you, follows you, or has played
+  with you (the last hundred games). Invitations sort first and carry
+  "invited you". **Join** is the same `POST …/join` the code uses.
+- **The relation is the host's** (owner decision, 2026-10-04). Following
+  is one-way with no approval and tables are private by default — "a
+  code is an invitation, not an announcement" — so a table listed to
+  whoever follows its host would let a stranger find a private table by
+  following. It is listed only to people the host chose (followed,
+  invited) or sat down with. Having played together is the same fact
+  from either seat, which is why the route answers it from the caller's
+  own games for every host at once.
+- **Not a gate.** The code still seats anyone who has it; this only
+  decides what is *listed*. Visibility (who may watch) is unchanged.
+- **Limits.** The lobby learns of a new table on its next refresh — no
+  push, no presence, no notification. An invitation to a table that
+  fills or starts simply stops being listed.

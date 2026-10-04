@@ -63,6 +63,9 @@
 .lobby-foot a { color: inherit; }
 .pod-invite { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .pod-invite input { flex: 1 1 260px; }
+.pod-people { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.pod-people .muted { flex-basis: 100%; }
+.pod-people button.on { border-color: var(--accent); color: var(--accent-ink); }
 .idle-seat button.link { padding: 0 6px; color: var(--accent-ink); }
 /* Report rows: the text column must be allowed to shrink and wrap (a flex
    child defaults to min-width:auto, so a long note pushed the buttons off the

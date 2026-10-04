@@ -36,6 +36,17 @@ def _person(svc: Services, user_id: str) -> dict:
     return user
 
 
+async def played_with(svc: Services, user_id: str) -> list[str]:
+    """Everyone who sat at one of this person's last hundred games, newest first."""
+    mine = await asyncio.to_thread(list_games, svc.data_dir, 100, None, user_id)
+    seen: dict[str, None] = {}
+    for g in mine:
+        for pid in (g.get("seat_people") or {}).values():
+            if pid and pid != user_id:
+                seen.setdefault(pid)
+    return list(seen)
+
+
 @router.get("/people")
 async def people(ident: Ident, svc: Svc) -> S.People:
     """Who you follow, and everyone you have sat at a table with (from your
@@ -43,13 +54,8 @@ async def people(ident: Ident, svc: Svc) -> S.People:
     following = [
         person_view(u, ident, svc) for fid in svc.follows.following(ident.user_id) if (u := svc.users.get(fid))
     ]
-    mine = await asyncio.to_thread(list_games, svc.data_dir, 100, None, ident.user_id)
-    seen: dict[str, dict] = {}
-    for g in mine:
-        for pid in (g.get("seat_people") or {}).values():
-            if pid and pid != ident.user_id and pid not in seen and (u := svc.users.get(pid)):
-                seen[pid] = u
-    return {"following": following, "played_with": [person_view(u, ident, svc) for u in seen.values()]}
+    met = [u for pid in await played_with(svc, ident.user_id) if (u := svc.users.get(pid))]
+    return {"following": following, "played_with": [person_view(u, ident, svc) for u in met]}
 
 
 @router.get("/people/search")

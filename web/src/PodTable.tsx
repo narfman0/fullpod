@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { getStatus, listDecks, listPrecons, tables, useTable } from "./api";
+import { getStatus, listDecks, listPrecons, people as peopleApi, tables, useTable } from "./api";
 import { DeckList } from "./DeckList";
 import { ShareButton } from "./share";
 import { TableRulesPicker } from "./TableRules";
 import type { SeatChoice } from "./NewGame";
-import type { DeckSummary, Features, Precon, TableView } from "./types";
+import type { DeckSummary, Features, Person, Precon, TableView } from "./types";
 
 /** The table (pod) screen: code to share, seats, your deck + ready, host controls. */
 export function PodTable({
@@ -78,6 +78,16 @@ export function PodTable({
   }, [table?.status, table?.game_id]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [invited, setInvited] = useState<string | null>(null);
+  // The host's people: who they follow, then who they have played with.
+  const [known, setKnown] = useState<Person[]>([]);
+  const hosting = table?.you_are_host ?? false;
+  useEffect(() => {
+    if (!hosting) return;
+    peopleApi
+      .list()
+      .then((p) => setKnown([...p.following, ...p.played_with.filter((w) => !p.following.some((f) => f.user_id === w.user_id))]))
+      .catch(() => {});
+  }, [hosting]);
 
   const act = async (what: string, fn: () => Promise<TableView | unknown>) => {
     setBusy(what);
@@ -144,6 +154,27 @@ export function PodTable({
           <button type="submit" disabled={busy === "invite" || !inviteEmail.trim()}>Invite</button>
           {invited && <span className="muted"> Sent to {invited}.</span>}
         </form>
+      )}
+
+      {table.status === "open" && table.you_are_host && known.length > 0 && (
+        <div className="pod-people">
+          <span className="muted">Invite someone you know — the table shows on their Play tab:</span>
+          {known.map((p) => {
+            const asked = table.invited.some((i) => i.user_id === p.user_id);
+            return (
+              <button
+                key={p.user_id}
+                className={asked ? "on" : ""}
+                disabled={busy !== null || (full && !asked)}
+                title={asked ? `Withdraw ${p.name}'s invitation` : `Invite ${p.name}`}
+                onClick={() => act("invite-person", () => (asked ? tables.uninvitePerson(code, p.user_id) : tables.invitePerson(code, p.user_id)))}
+              >
+                {p.name}
+                {asked ? " · invited ×" : ""}
+              </button>
+            );
+          })}
+        </div>
       )}
 
       {table.status === "open" && (

@@ -37,8 +37,9 @@ from fullpod_server.models import (
 )
 from fullpod_server.routes.decks import own_deck
 from fullpod_server.routes.games import person, resolve_ai_deck
+from fullpod_server.routes.people import played_with
 from fullpod_server.services import Services
-from fullpod_server.tables import public_view
+from fullpod_server.tables import is_invited, open_view, public_view
 
 router = APIRouter()
 
@@ -97,8 +98,23 @@ def _dck_for_human(svc: Services, deck: dict | None) -> tuple[str | None, str | 
 
 @router.get("/api/tables")
 async def my_tables(ident: Ident, svc: Svc) -> S.Tables:
+    """The tables you sit at, and the open ones you may join without typing
+    a code: the host invited you, follows you, or has played with you. The
+    relation is the host's — following a host shows you nothing of theirs,
+    so a private table is never found by a stranger
+    (docs/multiplayer-pods.md "Invite and join without a code")."""
     me = person(ident)
-    return {"tables": [public_view(t, me) for t in svc.tables.open_for(me)]}
+    open_tables = svc.tables.open_to(me)
+    # Having played together is the same fact from either seat, so the
+    # caller's own games answer it for every host at once.
+    met = set(await played_with(svc, me)) if open_tables else set()
+    joinable = [
+        open_view(t, me)
+        for t in open_tables
+        if is_invited(t, me) or t["host"] in met or svc.follows.is_following(t["host"], me)
+    ]
+    joinable.sort(key=lambda v: not v["invited"])
+    return {"tables": [public_view(t, me) for t in svc.tables.open_for(me)], "joinable": joinable}
 
 
 @router.post("/api/tables")
@@ -248,6 +264,31 @@ async def invite_to_table(code: str, body: EmailIn, request: Request, ident: Ide
         svc.links.request, email, ip, public_url(request), svc.allowlist, next_hash=f"#t/{t['code']}"
     )
     return {"invited": email, **out}
+
+
+@router.post("/api/tables/{code}/invite/{user_id}")
+async def invite_person(code: str, user_id: str, ident: Ident, svc: Svc) -> S.TableView:
+    """The host invites an account — someone they follow or have played
+    with, on the table page: the table shows on that person's Play tab and
+    they join without the code. No mail is sent and no address is read."""
+    t = _table_or_404(svc, code)
+    if t["host"] != person(ident):
+        raise HTTPException(403, "only the host invites")
+    if user_id == person(ident):
+        raise HTTPException(400, "that's you")
+    user = svc.users.get(user_id)
+    if user is None:
+        raise HTTPException(404, "unknown person")
+    name = user.get("name") or user_id
+    return _view(_mutate(svc.tables.invite, t, person(ident), user_id, name), ident)
+
+
+@router.delete("/api/tables/{code}/invite/{user_id}")
+async def uninvite_person(code: str, user_id: str, ident: Ident, svc: Svc) -> S.TableView:
+    t = _table_or_404(svc, code)
+    if t["host"] != person(ident):
+        raise HTTPException(403, "only the host invites")
+    return _view(_mutate(svc.tables.uninvite, t, person(ident), user_id), ident)
 
 
 @router.post("/api/tables/{code}/start")
