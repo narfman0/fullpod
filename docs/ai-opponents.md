@@ -38,7 +38,9 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
   `opponents[].cpu: true`, and it is the default for any seat that doesn't
   say otherwise (LLM pilots are opt-in per seat) — the app
   calls it "Standard" (first and selected, on a random precon) and an LLM
-  pilot "Advanced", and says XMage and LLM only on hover; lobby "Quick
+  pilot "LLM pilot" — a name for what it is, not how well it plays, since
+  only golden decks carry a reviewed gameplan — with XMage and the model
+  named on hover; lobby "Quick
   game" = random precon vs a CPU seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side
   (no callback), so they show as log actions, not `decision.taken` — and
   can't be replayed, so such a game pauses and resumes from the engine's

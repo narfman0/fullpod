@@ -165,7 +165,7 @@ export function PodTable({
                 {s.is_host && <span className="badge">host</span>}
                 {s.you && <span className="badge badge-live">you</span>}
                 {s.kind === "cpu" && <span className="badge" title="XMage's built-in computer player">Standard AI</span>}
-                {s.kind === "ai" && <span className="badge" title="An LLM pilot (Claude Haiku) following a gameplan for its deck">Advanced AI</span>}
+                {s.kind === "ai" && <span className="badge" title="A language model (Claude Haiku) plays this seat, following a gameplan for its deck">LLM pilot</span>}
               </div>
               <div className="recent-meta muted">
                 {s.deck_label ?? (s.kind === "human" ? "no deck yet" : "random precon")}
@@ -229,10 +229,10 @@ export function PodTable({
             {(features.llm || features.llmLocked) && (
               <button
                 disabled={full || busy !== null || !!features.llmLocked}
-                title={features.llmLocked ? "An LLM pilot — needs credit or a paid plan, see Plans on your account" : "An LLM pilot (Claude Haiku) that follows a gameplan written for its deck — slower, and costs API tokens"}
+                title={features.llmLocked ? "A language model plays this seat — needs credit or a paid plan, see Plans on your account" : "A language model (Claude Haiku) plays this seat: it picks among the legal moves and follows a gameplan written for its deck — slower, and costs API tokens"}
                 onClick={() => act("ai", () => tables.addAI(code, false, aiDeckSpec))}
               >
-                + Advanced AI seat{features.llmLocked ? " 🔒" : ""}
+                + LLM pilot seat{features.llmLocked ? " 🔒" : ""}
               </button>
             )}
           </div>

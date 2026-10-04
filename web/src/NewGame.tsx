@@ -68,7 +68,7 @@ function seatLabel(s: SeatChoice): string {
 
 function opponentLabel(o: OpponentChoice, llm = true): string {
   const deck = o.kind === "random" ? "Random precon" : o.kind === "bracket" ? `Bracket ${o.bracket} · ${BRACKETS[o.bracket]}` : o.kind === "deck" ? `${o.name} (your deck)` : o.name;
-  return !o.cpu && llm ? `${deck} (Advanced AI)` : deck;
+  return !o.cpu && llm ? `${deck} (LLM pilot)` : deck;
 }
 
 /** Pick a precon from the list with a filter. */
@@ -232,10 +232,10 @@ export function NewGame({
                       <button
                         className={!o.cpu ? "on" : ""}
                         disabled={llmLocked}
-                        title={llmLocked ? "An LLM pilot — part of the paid plan, ask the host" : "An LLM pilot (Claude Haiku) that follows a gameplan written for its deck — slower, and costs API tokens"}
+                        title={llmLocked ? "A language model plays this seat — part of the paid plan, ask the host" : "A language model (Claude Haiku) plays this seat: it picks among the legal moves and follows a gameplan written for its deck — slower, and costs API tokens"}
                         onClick={() => setCpu(i, false)}
                       >
-                        Advanced{llmLocked ? " 🔒" : ""}
+                        LLM pilot{llmLocked ? " 🔒" : ""}
                       </button>
                     </div>
                   )}
