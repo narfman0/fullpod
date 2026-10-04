@@ -91,7 +91,10 @@ is the artifact linked from `../AGENTS.md`.
   `fullpod-dev` numbers, promotion from `deploy/dev`, the version stamp,
   the post-deploy smoke game and the monthly cold build; prod deploy is
   deferred (see `AGENTS.md`).
-- `roadmap.md` — dependency graph and owner-blocked items.
+- `production.md` — what prod is: one box with an off-box backup, its own
+  deploy path and outside monitoring (stage 1), then the design for more
+  than one box — Postgres, a game index, `fly-replay` routing, a drain
+  (stage 2, parked); the decisions that are the owner's.
 - `multi-agent.md` — several agents on one repo: a worktree per task,
   land on `main` yourself, one issue per task, the owner assigns; the
   lanes that stay serial (engine, lockfiles, the dev box).
