@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-04 — 5e12bf3b
+
+This update streamlines how you set up games and manage your account, with clearer plans and easier invites, plus some stability improvements.
+
+**Changes**
+- Account sheet now clearly shows your plan (free, supporter, or pro) — all let you play unlimited games, plans differ only in monthly LLM credits
+- Invite people directly from the table: you can now invite anyone you follow or have played with in one click
+- The Play tab shows open games you can join: ones you were invited to, or tables hosted by people who follow you or have played with you
+- Picking your own deck no longer changes which precons your opponents face
+- Server is now clearer about capacity — the lobby tells you when it's full, and rejected games show a message instead of slowing things down
+- Simultaneous games after server updates no longer crash — they'll both start properly
+
 ## 2026-10-02 — 88c5cdce
 
 We've fixed several mana payment issues that were creating frustrating loops and false warnings when spending mana during a game.
