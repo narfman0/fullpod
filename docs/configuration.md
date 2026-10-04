@@ -75,7 +75,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_REPORT_KEEP_DAYS` | 90 — closed problem reports (fixed / not a bug / duplicate) are deleted this many days after their last change (0 = keep) |
 | `FULLPOD_REPORT_WEBHOOK` | unset — POST `{report_id, state, game_id}` here on every report state change (a consumer that wants events instead of polling) |
 | `FULLPOD_METRICS_PORT` | unset — the port `GET /metrics` (Prometheus text) listens on; 9091 on Fly, scraped by `[metrics]` (`app-health.md` "Saturation") |
-| `FULLPOD_SENTRY_DSN` | unset — unhandled exceptions to Sentry when `sentry-sdk` is installed |
+| `FULLPOD_SENTRY_DSN` | unset — unhandled exceptions and logged errors to Sentry (`app-health.md` "Sentry") |
 
 ## Money and access
 

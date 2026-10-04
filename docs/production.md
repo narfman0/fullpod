@@ -123,8 +123,8 @@ stage 2's drain.
 Built: the daily digest by email, the owner's lobby pills
 (`app-health.md` "Owner alerts"), `/metrics` scraped by Fly
 (`app-health.md` "Saturation" — not yet seen scraped on a box),
-`FULLPOD_SENTRY_DSN` when `sentry_sdk` is installed (it is not a
-dependency, so on the image it does nothing).
+`FULLPOD_SENTRY_DSN` once a Sentry project exists and the box has the
+secret (`app-health.md` "Sentry").
 
 The gap: **every one of those is the box reporting on itself.** A box
 that is down sends no digest, and a box that is full says so only to an

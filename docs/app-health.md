@@ -221,8 +221,18 @@ app, each step guarded so one failure can't stop the others:
    notices). The last line is `Credit outstanding: $x.xx` — what we owe
    people, next to what we spent (`docs/credits.md`).
 
-`FULLPOD_SENTRY_DSN` initialises `sentry_sdk` when it is installed (not a
-dependency); unhandled exceptions then also go there.
+### Sentry
+
+`FULLPOD_SENTRY_DSN` (a Fly secret) initialises `sentry_sdk`, a dependency
+since 2026-10-04 — before that the image never had it and the variable did
+nothing. Unhandled exceptions in a request go there, and so does every
+`logger.error` / `logger.exception` (the SDK's logging integration), which
+is where the server's own caught failures already speak. Each event
+carries the build's commit as its release and the box's host
+(`FULLPOD_PUBLIC_URL`) as its environment. No tracing; `send_default_pii`
+is left off, so no cookies, addresses or request bodies. Unset, nothing is
+initialised. Not yet seen on a box: no project exists and no box has the
+secret.
 
 ## Owner alerts
 

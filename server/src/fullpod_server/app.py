@@ -11,6 +11,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -50,7 +51,7 @@ from fullpod_server.routes import (
     tables,
 )
 from fullpod_server.seat_engine import engine_pin
-from fullpod_server.services import Services
+from fullpod_server.services import Services, version_stamp
 from fullpod_server.social import FollowStore
 from fullpod_server.sweep import sweep_orphans
 from fullpod_server.tables import TableStore
@@ -105,17 +106,23 @@ PUBLIC_API = (
 
 
 def _init_sentry() -> None:
-    """Optional: unhandled exceptions to Sentry when `FULLPOD_SENTRY_DSN` is set
-    and the (optional) `sentry-sdk` is installed."""
+    """Unhandled exceptions and logged errors to Sentry when `FULLPOD_SENTRY_DSN`
+    is set (docs/app-health.md "Sentry"). The release is the build's commit and
+    the environment the box's host, so an event says which promotion and which
+    box; no tracing, and nothing about the person beyond what the SDK's default
+    (`send_default_pii` off) sends."""
     dsn = os.environ.get("FULLPOD_SENTRY_DSN", "").strip()
     if not dsn:
         return
-    try:
-        import sentry_sdk  # type: ignore[import-not-found]
-    except ImportError:
-        logger.warning("FULLPOD_SENTRY_DSN is set but sentry-sdk is not installed (pip install sentry-sdk)")
-        return
-    sentry_sdk.init(dsn=dsn, traces_sample_rate=0.0)
+    import sentry_sdk
+
+    host = urlparse(os.environ.get("FULLPOD_PUBLIC_URL", "")).hostname
+    sentry_sdk.init(
+        dsn=dsn,
+        release=version_stamp(GIT_SHA)["sha"],
+        environment=host or "local",
+        traces_sample_rate=0.0,
+    )
 
 
 def build_services(*, engine: bool, driver_factory=None) -> Services:
