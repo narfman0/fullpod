@@ -37,7 +37,7 @@ case "$target" in
   dev)  cfg=fly.dev.toml ;;
   prod) cfg=fly.toml
         if [ "$yes" != 1 ] && [ "$cold" != 1 ]; then
-          read -r -p "Deploying PROD (fullpod). TODO.md says 'no prod deploy yet'. Continue? [y/N] " r
+          read -r -p "Deploying PROD (fullpod). AGENTS.md says 'no prod deploy yet'. Continue? [y/N] " r
           [[ "$r" =~ ^[Yy]$ ]] || exit 1
         fi ;;
 esac

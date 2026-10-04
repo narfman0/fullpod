@@ -83,8 +83,8 @@ Not chosen here (owner's): the bucket provider and the S3 client — below.
 
 ### The deploy path (designed, not built)
 
-Built: `./deploy.sh prod` (asks first; its prompt still cites `TODO.md`,
-which is gone), `make deploy-prod`, `fly.toml`.
+Built: `./deploy.sh prod` (asks first, citing the "no prod deploy yet"
+decision in `AGENTS.md`), `make deploy-prod`, `fly.toml`.
 
 Not built, in order:
 
