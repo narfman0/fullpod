@@ -1084,7 +1084,8 @@ def test_pause_parks_when_the_record_is_resumable(tmp_path, monkeypatch):
         r = client.post("/api/games/park1/pause").json()
         assert r == {"game_id": "park1", "parked": True, "why": r["why"]} and "Paused" in r["why"]
         ev = client.get("/api/games/park1/events").json()["events"]
-        assert ev[-1]["type"] == "game.parked" and not any(e["type"] == "game.finished" for e in ev)
+        # Not `ev[-1]`: the resume's own engine.message can land after the park (#65).
+        assert [e["type"] for e in ev if e["type"] in ("game.parked", "game.finished")] == ["game.parked"]
         row = {g["game_id"]: g for g in client.get("/api/games").json()["games"]}["park1"]
         assert row["resume"] == {"state": "paused", "resumable": True, "reason": None, "why": row["resume"]["why"]}
         assert (d / "events.jsonl").exists()
@@ -1337,12 +1338,11 @@ def test_a_solo_game_parks_ten_minutes_after_its_last_socket_closes(tmp_path, mo
         # `pause` lets go of the game before the driver's cleanup and the
         # game.parked line, so wait for the line, not for the registry.
         for _ in range(100):
-            if _stream(d)[-1]["type"] == "game.parked":
+            if any(e["type"] == "game.parked" for e in _stream(d)):
                 break
             time.sleep(0.05)
         assert app.state.registry.get("solo1") is None
-        parked = _stream(d)[-1]
-        assert parked["type"] == "game.parked" and parked["data"]["reason"] == "Paused — nobody came back"
+        assert _parked(d)["data"]["reason"] == "Paused — nobody came back"
 
 
 # ---- an AI opponent plays one of your own decks (docs/ai-opponents.md) ----
