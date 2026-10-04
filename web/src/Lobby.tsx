@@ -537,14 +537,7 @@ export function Lobby({
 
           <div className="lobby-actions">
             <button className="primary" onClick={() => onNewGame()}>▶ New game</button>
-            {llm ? (
-              <>
-                <button className="ghost" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random" }] })}>Quick game</button>
-                <button className="ghost" title="You (random precon) vs XMage's built-in AI — free, no LLM" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Free practice</button>
-              </>
-            ) : (
-              <button className="ghost" title="You (random precon) vs a random precon" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Quick game</button>
-            )}
+            <button className="ghost" title="You (random precon) vs the standard AI on a random precon" onClick={() => onNewGame({ seat: { kind: "random" }, opponents: [{ kind: "random", cpu: true }] })}>Quick game</button>
           </div>
 
           <h2 className="decks-title">Play with friends</h2>

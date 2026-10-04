@@ -16,7 +16,7 @@ the AI opponents tab Decks absorbed — lands on `#decks`, and so does a
 saved `ai`; `web/src/Lobby.test.tsx` holds the mapping):
 
 - **Play** — your name (sent as `player_name`), the usage/budget pill,
-  ▶ New game / Quick game / Free practice, and **Recent games** from
+  ▶ New game / Quick game, and **Recent games** from
   `GET /api/games?limit=` (`history.py` summarises each `events.jsonl`:
   seats, decks, turns, result/winner, live/aborted/interrupted; cached per
   file mtime).

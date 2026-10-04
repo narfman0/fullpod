@@ -21,7 +21,7 @@ export const CPU_SPEEDS: { id: TableRules["cpu_speed"]; label: string; secs: num
 
 export function cpuSpeedHint(id: TableRules["cpu_speed"]): string {
   const s = CPU_SPEEDS.find((o) => o.id === id) ?? CPU_SPEEDS[0];
-  return `XMage AI thinks at most ${s.secs} s a decision${id === "quick" ? " — the shortest waits" : " — longer waits, sometimes a better line"}`;
+  return `The standard AI thinks at most ${s.secs} s a decision${id === "quick" ? " — the shortest waits" : " — longer waits, sometimes a better line"}`;
 }
 
 /** The table's CPU speed as the record says now: `game.created.rules`, then

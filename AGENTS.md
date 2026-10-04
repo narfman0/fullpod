@@ -152,6 +152,6 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   `make engine` (idempotent clone + build); run its harness with
   `cd engine/mage && mvn -Dmaven.repo.local=$HOME/.m2-fullpod-engine/repository test -pl Mage.Player.Seat`.
 - Free smoke test, no API keys: `make server` with `FULLPOD_OWNER_EMAIL` set,
-  then "Free practice" (you vs XMage's AI). Env rules: `docs/configuration.md`.
+  then "Quick game" (you vs XMage's AI). Env rules: `docs/configuration.md`.
 - Commit messages say what changed and why, in the same voice as `docs/`;
   a task's finishing commit closes its issue (`Closes #N`).

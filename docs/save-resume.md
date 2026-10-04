@@ -192,7 +192,7 @@ as pinned today:
 - **CPU seats** (XMage's own AI): their choices never go through a query
   event, so they are not recorded, and `ComputerPlayer` simulations are
   time-bounded, so they would not repeat anyway. Games with a CPU seat
-  ("Free practice") cannot be resumed by route B. LLM seats go through a
+  ("Quick game") cannot be resumed by route B. LLM seats go through a
   bridge, i.e. a `HumanPlayer`, and are recorded in full.
 - **The RNG is one static `Random` per JVM** (unchanged): two games
   overlapping on the shared engine interleave draws. Sequential games (one

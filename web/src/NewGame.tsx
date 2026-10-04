@@ -68,7 +68,7 @@ function seatLabel(s: SeatChoice): string {
 
 function opponentLabel(o: OpponentChoice, llm = true): string {
   const deck = o.kind === "random" ? "Random precon" : o.kind === "bracket" ? `Bracket ${o.bracket} · ${BRACKETS[o.bracket]}` : o.kind === "deck" ? `${o.name} (your deck)` : o.name;
-  return !o.cpu && llm ? `${deck} (LLM)` : deck;
+  return !o.cpu && llm ? `${deck} (Advanced AI)` : deck;
 }
 
 /** Pick a precon from the list with a filter. */
@@ -228,14 +228,14 @@ export function NewGame({
                   {(llm || llmLocked) && (
                     <div className="opp-options opp-pilot">
                       <span className="muted">Pilot:</span>
-                      <button className={o.cpu ? "on" : ""} title="XMage's built-in computer player — free, instant, weaker" onClick={() => setCpu(i, true)}>AI</button>
+                      <button className={o.cpu ? "on" : ""} title="XMage's built-in computer player — free and instant" onClick={() => setCpu(i, true)}>Standard</button>
                       <button
                         className={!o.cpu ? "on" : ""}
                         disabled={llmLocked}
-                        title={llmLocked ? "LLM opponents are part of the paid plan — ask the host" : "Claude Haiku pilot with a per-deck gameplan (costs API tokens)"}
+                        title={llmLocked ? "An LLM pilot — part of the paid plan, ask the host" : "An LLM pilot (Claude Haiku) that follows a gameplan written for its deck — slower, and costs API tokens"}
                         onClick={() => setCpu(i, false)}
                       >
-                        LLM{llmLocked ? " 🔒" : ""}
+                        Advanced{llmLocked ? " 🔒" : ""}
                       </button>
                     </div>
                   )}

@@ -36,10 +36,10 @@ The New game wizard (and table host controls) pick a pilot per AI seat:
 - **XMage AI (free)** — a `ComputerPlayer7` seat (`SeatCpu`, "Think time" below) in the engine with the
   chosen deck: no gameplan, pilot or ledger entry. API:
   `opponents[].cpu: true`, and it is the default for any seat that doesn't
-  say otherwise (LLM pilots are opt-in per seat) — the new-game wizard
-  calls it plain "AI", first and selected, on a random precon, and says
-  XMage only on hover; lobby "Free practice" =
-  random precon vs a CPU seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side
+  say otherwise (LLM pilots are opt-in per seat) — the app
+  calls it "Standard" (first and selected, on a random precon) and an LLM
+  pilot "Advanced", and says XMage and LLM only on hover; lobby "Quick
+  game" = random precon vs a CPU seat. Mixed tables (LLM + CPU) work. The CPU's choices are engine-side
   (no callback), so they show as log actions, not `decision.taken` — and
   can't be replayed, so such a game pauses and resumes from the engine's
   saved board instead (`save-resume.md` "Snapshots"); at that resume the

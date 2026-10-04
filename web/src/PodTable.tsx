@@ -164,8 +164,8 @@ export function PodTable({
                 {s.name}
                 {s.is_host && <span className="badge">host</span>}
                 {s.you && <span className="badge badge-live">you</span>}
-                {s.kind === "cpu" && <span className="badge">XMage AI</span>}
-                {s.kind === "ai" && <span className="badge">LLM pilot</span>}
+                {s.kind === "cpu" && <span className="badge" title="XMage's built-in computer player">Standard AI</span>}
+                {s.kind === "ai" && <span className="badge" title="An LLM pilot (Claude Haiku) following a gameplan for its deck">Advanced AI</span>}
               </div>
               <div className="recent-meta muted">
                 {s.deck_label ?? (s.kind === "human" ? "no deck yet" : "random precon")}
@@ -225,14 +225,14 @@ export function PodTable({
                 </select>
               </label>
             )}
-            <button disabled={full || busy !== null} onClick={() => act("ai", () => tables.addAI(code, true, aiDeckSpec))}>+ XMage AI seat (free)</button>
+            <button disabled={full || busy !== null} title="XMage's built-in computer player — free and instant" onClick={() => act("ai", () => tables.addAI(code, true, aiDeckSpec))}>+ Standard AI seat</button>
             {(features.llm || features.llmLocked) && (
               <button
                 disabled={full || busy !== null || !!features.llmLocked}
-                title={features.llmLocked ? "LLM opponents need credit or a paid plan — see Plans on your account" : "Claude Haiku pilot — costs API tokens"}
+                title={features.llmLocked ? "An LLM pilot — needs credit or a paid plan, see Plans on your account" : "An LLM pilot (Claude Haiku) that follows a gameplan written for its deck — slower, and costs API tokens"}
                 onClick={() => act("ai", () => tables.addAI(code, false, aiDeckSpec))}
               >
-                + LLM pilot seat{features.llmLocked ? " 🔒" : ""}
+                + Advanced AI seat{features.llmLocked ? " 🔒" : ""}
               </button>
             )}
           </div>

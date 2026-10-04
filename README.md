@@ -46,7 +46,7 @@ cached gameplan.
   (Scryfall images at runtime; text-only mode keeps working).
 - **New game**: your deck plus 1–3 opponents — bundled precons, AI-drafted
   decks by bracket 1–5 (generated once, then reused), or a random deck.
-  "Free practice" plays the engine's own AI with no API key at all.
+  "Quick game" plays the engine's own AI with no API key at all.
 - **Opponents**: LLM pilots follow a per-deck gameplan and choose only among
   legal options; each AI seat is named after its commander. Pilot mistakes
   are visible in the log, not hidden.
