@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getDeck, getStatus, listAIDecks, listDecks, listPrecons } from "./api";
+import { getStatus, listAIDecks, listDecks, listPrecons } from "./api";
 import { BRACKETS } from "./brackets";
 import { DeckList, Pips } from "./DeckList";
 import { DEFAULT_RULES, TableRulesPicker } from "./TableRules";
@@ -68,7 +68,7 @@ function seatLabel(s: SeatChoice): string {
 
 function opponentLabel(o: OpponentChoice, llm = true): string {
   const deck = o.kind === "random" ? "Random precon" : o.kind === "bracket" ? `Bracket ${o.bracket} · ${BRACKETS[o.bracket]}` : o.kind === "deck" ? `${o.name} (your deck)` : o.name;
-  return o.cpu && llm ? `${deck} (XMage AI)` : deck;
+  return !o.cpu && llm ? `${deck} (LLM)` : deck;
 }
 
 /** Pick a precon from the list with a filter. */
@@ -117,9 +117,10 @@ export function NewGame({
   const [step, setStep] = useState<1 | 2 | 3>(initial?.seat ? 3 : 1);
   const [mode, setMode] = useState<"single" | "multi">(initial?.mode ?? "single");
   const [seat, setSeat] = useState<SeatChoice>(initial?.seat ?? { kind: "random" });
-  // With LLM opponents off, every seat is XMage's AI (the server coerces this too).
+  // A seat is XMage's AI on a random precon unless someone says otherwise — the
+  // server's own default. With LLM opponents off every seat is (the server coerces this too).
   const [opponents, setOpponents] = useState<OpponentChoice[]>(() =>
-    (initial?.opponents ?? [{ kind: "random" }]).map((o) => (llm ? o : { ...o, cpu: true })),
+    (initial?.opponents ?? [{ kind: "random", cpu: true }]).map((o) => (llm ? o : { ...o, cpu: true })),
   );
   const [visibility, setVisibility] = useState<Visibility>(initial?.visibility ?? "public");
   const [rules, setRules] = useState<TableRules>(initial?.rules ?? DEFAULT_RULES);
@@ -151,26 +152,6 @@ export function NewGame({
 
   const setOpp = (i: number, o: OpponentChoice) => setOpponents((prev) => prev.map((x, j) => (j === i ? { ...o, cpu: x.cpu } : x)));
   const setCpu = (i: number, cpu: boolean) => setOpponents((prev) => prev.map((x, j) => (j === i ? { ...x, cpu } : x)));
-
-  // "Match my bracket": picking one of your decks defaults still-random
-  // opponent seats to your deck's estimated bracket, when the registry has
-  // decks there. The wizard offers brackets 2-4 only, so a bracket-1 deck
-  // keeps random precons (the bracket-1 shelf) and a bracket-5 deck gets
-  // the strongest the registry has.
-  const [matched, setMatched] = useState<string | null>(null);
-  useEffect(() => {
-    if (seat.kind !== "deck" || matched === seat.deck_id) return;
-    const deckId = seat.deck_id;
-    getDeck(deckId)
-      .then((d) => {
-        const est = d.validation?.bracket?.bracket;
-        const b = est ? Math.min(est, OFFERED_BRACKETS[OFFERED_BRACKETS.length - 1]) : 0;
-        if (!OFFERED_BRACKETS.includes(b) || !byBracket.get(b)?.length) return;
-        setOpponents((prev) => prev.map((o) => (o.kind === "random" ? { kind: "bracket", bracket: b, cpu: o.cpu } : o)));
-        setMatched(deckId);
-      })
-      .catch(() => {});
-  }, [seat, matched, byBracket]);
 
   const start = async () => {
     setStarting(true);
@@ -230,7 +211,7 @@ export function NewGame({
               <div className="opp-count">
                 <span className="muted">AI opponents</span>
                 {[1, 2, 3].map((n) => (
-                  <button key={n} className={opponents.length === n ? "on" : ""} onClick={() => setOpponents((prev) => (prev.length >= n ? prev.slice(0, n) : [...prev, ...Array(n - prev.length).fill({ kind: "random", cpu: !llm })]))}>
+                  <button key={n} className={opponents.length === n ? "on" : ""} onClick={() => setOpponents((prev) => (prev.length >= n ? prev.slice(0, n) : [...prev, ...Array(n - prev.length).fill({ kind: "random", cpu: true })]))}>
                     {n}
                   </button>
                 ))}
@@ -247,6 +228,7 @@ export function NewGame({
                   {(llm || llmLocked) && (
                     <div className="opp-options opp-pilot">
                       <span className="muted">Pilot:</span>
+                      <button className={o.cpu ? "on" : ""} title="XMage's built-in computer player — free, instant, weaker" onClick={() => setCpu(i, true)}>AI</button>
                       <button
                         className={!o.cpu ? "on" : ""}
                         disabled={llmLocked}
@@ -255,7 +237,6 @@ export function NewGame({
                       >
                         LLM{llmLocked ? " 🔒" : ""}
                       </button>
-                      <button className={o.cpu ? "on" : ""} title="XMage's built-in computer player — free, instant, weaker" onClick={() => setCpu(i, true)}>XMage AI (free)</button>
                     </div>
                   )}
                   <div className="opp-options">
