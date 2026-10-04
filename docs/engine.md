@@ -647,9 +647,14 @@ What it says:
   is ~4×), so the measured four is a ceiling, not the setting. The number
   to move it by is on the box itself: `fullpod_cpu_think_timeouts_total`
   against `fullpod_cpu_thinks_total`.
-- **Starting in the same instant is its own failure.** With no stagger,
+- **Starting in the same instant was its own failure.** With no stagger,
   the 4- and 8-game runs each lost a game at once to a
-  `ConcurrentModificationException` in `TokenRepository` (#62).
+  `ConcurrentModificationException` in `TokenRepository`: upstream fills
+  it lazily with no lock, one table at a time; here every game thread's
+  init asks it for the helper emblem's image. The fill is synchronized
+  since `pin/2026-10-04a` (#62), and 4 and 8 games started together on a
+  fresh engine all play (five runs). It was also what the first seconds
+  after a promotion looked like, when every parked game resumes at once.
 
 Known limits: one run a row, so the max column is an anecdote. The human
 seat plays lands and nothing else, so it dies around turn 25–40 and the
