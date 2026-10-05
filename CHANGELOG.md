@@ -2,6 +2,15 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-05 — 8b72307f
+
+We've added 17 more Commander precons to the app—including March of the Machine, Foundations, Secrets of Strixhaven, Turtle Power!, and the Hatsune Miku Secret Lair deck. You can now play with or against 160 precons in total.
+
+**Changes**
+- 17 more Commander precons now available: March of the Machine (5), Foundations (5), Secrets of Strixhaven (5), Turtle Power!, and Hatsune Miku Secret Lair
+- Total precon collection now includes 160 decks for you to play with or against
+- All new precons include AI gameplans for computer-controlled pilots
+
 ## 2026-10-05 — 7bf2f24d
 
 The game engine has been updated with support for about 375 additional cards from recent sets including Foundations Commander and Reality Fracture, plus a quality-of-life improvement to how Ichor Elixir works.
