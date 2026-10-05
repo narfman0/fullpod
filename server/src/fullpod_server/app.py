@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from fullpod_server import oplog, prom
-from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore, owner_email
+from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore, owner_email, secret
 from fullpod_server.card_data import CardIndex
 from fullpod_server.changelog import ChangelogStore
 from fullpod_server.deck_gen import AIDeckStore
@@ -187,6 +187,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         raise RuntimeError(
             "FULLPOD_OWNER_EMAIL is required: the owner account (sign in with it first; the magic link is in the log)"
         )
+    secret()  # at start, not on the first sign-in: a network store without FULLPOD_SECRET refuses here
     svc = build_services(engine=engine, driver_factory=driver_factory)
 
     @asynccontextmanager

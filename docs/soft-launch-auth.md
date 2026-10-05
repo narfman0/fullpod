@@ -12,9 +12,15 @@ links remain the account-creation and reset path.
 - `users`: `{user_id, email, name, role: owner|friend|tester, created, last_seen}`
   stored at `$FULLPOD_HOME/users/<user_id>.json` (same pattern as decks).
 - `sessions`: cookie `fp_session = <user_id>.<expiry>.<hmac>` signed with
-  `FULLPOD_SECRET` (required when auth is on; generated + persisted to
-  `$FULLPOD_HOME/secret` on first boot if unset so a restart doesn't log
-  everyone out). HttpOnly, SameSite=Lax, Secure when the request is HTTPS,
+  `FULLPOD_SECRET`. On a SQLite store (the default, or an explicit
+  `sqlite:///` `FULLPOD_DB_URL`) an unset secret is generated + persisted
+  to `$FULLPOD_HOME/secret` on first boot, so a restart doesn't log
+  everyone out — the key sits on the same disk as the accounts it signs
+  for. With a network store (`FULLPOD_DB_URL` anything else, i.e.
+  Postgres) the box refuses to start without `FULLPOD_SECRET`: the
+  accounts outlive any one machine's disk, so a key generated onto it
+  would sign everyone out and void every access token on a restore or on
+  a second machine. There it is a provider secret. HttpOnly, SameSite=Lax, Secure when the request is HTTPS,
   90-day expiry, refreshed on use. No server-side session table needed.
 - Magic link tokens: `secrets.token_urlsafe(32)`, stored **hashed**
   (`sha256`) with `{email, expires (15 min), used}` in

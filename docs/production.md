@@ -73,9 +73,13 @@ are the same work.
 2. **`FULLPOD_SECRET` is a provider secret.** Generated into the volume it
    is one more thing a restore has to carry, and a restore without it
    signs everyone out and voids every access token; stage 2's machines
-   must share it anyway. On `fullpod-dev` the secret takes the current
-   file's value, so nobody is signed out; a box with `FULLPOD_DB_URL` set
-   and no secret refuses to start rather than generate one.
+   must share it anyway. Built: a box whose `FULLPOD_DB_URL` is a network
+   store (anything but `sqlite:///`) and has no `FULLPOD_SECRET` refuses
+   to start rather than generate one (`auth.secret`, checked in
+   `create_app`); on SQLite the generated file stays, since it shares the
+   accounts' disk. Left (#68): on `fullpod-dev` the secret takes the
+   current `/data/secret` value as a Fly secret, so nobody is signed out —
+   before that box moves to Postgres (#67), or it will not start.
 3. **Reports are a collection.** `games/reports/*.json` (and the older
    per-game reports) imported once into a `reports` collection, as the
    other stores' legacy files were; `client.py reports …` unchanged.

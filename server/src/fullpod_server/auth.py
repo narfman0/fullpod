@@ -7,7 +7,8 @@ from the Admin page). `FULLPOD_OWNER_EMAIL` names the owner and is required
 to start.
 
 Everything is stdlib: HMAC-SHA256 signatures with `FULLPOD_SECRET` (generated
-into `$FULLPOD_HOME/secret` when unset), tokens stored hashed in the document
+into `$FULLPOD_HOME/secret` when unset and the store is SQLite; required to
+start when `FULLPOD_DB_URL` is a network store), tokens stored hashed in the document
 store, senders `paste` (link goes to the log + the owner's admin page) or
 `resend` (used whenever `RESEND_API_KEY` is set).
 """
@@ -28,7 +29,7 @@ from dataclasses import dataclass
 
 from fullpod_server.mats import normalize_prefs
 from fullpod_server.paths import home
-from fullpod_server.storage import DocumentStore, default_store
+from fullpod_server.storage import DocumentStore, default_db_url, default_store
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,12 @@ _SECRET_LOCK = threading.Lock()
 
 
 def secret() -> bytes:
+    """The HMAC key: `FULLPOD_SECRET`, or a key generated into
+    `$FULLPOD_HOME/secret` — but only while the document store is a SQLite
+    file on this machine too. With a network store (`FULLPOD_DB_URL` not
+    `sqlite:///`) the accounts outlive any one machine's disk, so a generated
+    key would sign everyone out on a restore or a second machine; that box
+    refuses instead (docs/soft-launch-auth.md "Identity model")."""
     global _SECRET
     if _SECRET is not None:
         return _SECRET
@@ -101,6 +108,12 @@ def secret() -> bytes:
             env = os.environ.get("FULLPOD_SECRET")
             if env:
                 _SECRET = env.encode()
+            elif not default_db_url().startswith("sqlite:///"):
+                raise RuntimeError(
+                    "FULLPOD_SECRET is required when FULLPOD_DB_URL is a network store: the accounts live "
+                    "in that shared database, and a key generated onto this machine's disk would sign "
+                    "everyone out on a restore or a second machine (set it as a provider secret)"
+                )
             else:
                 path = home() / "secret"
                 if not path.exists():

@@ -28,14 +28,14 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `ANTHROPIC_API_KEY` | LLM opponents, deck generation, gameplans through Anthropic (`llm-providers.md`). Env wins; `""` forces off; unset falls back to `.env` at the repo root on a dev box. |
 | `OPENROUTER_API_KEY` | the same through OpenRouter. Keys initialize providers; the `llm_provider` flag (Admin page: `none` / `anthropic` / `openrouter`) says which configured one model calls go through, or none (`llm-providers.md` "Selection"). |
 | `RESEND_API_KEY` | magic links are emailed through Resend instead of couriered from the log/Admin page. `FULLPOD_MAIL_FROM` sets the from-address; it must be on a domain verified in that Resend account (we share grimoire's key and its verified `blastedstudios.com`, sending as `Full Pod <login@blastedstudios.com>`). |
-| `FULLPOD_SECRET` | HMAC secret for cookies/tokens; generated into `$FULLPOD_HOME/secret` when unset. |
+| `FULLPOD_SECRET` | HMAC secret for cookies/tokens. Unset on a SQLite store, it is generated into `$FULLPOD_HOME/secret`; **required to start when `FULLPOD_DB_URL` is a network store** (Postgres), since a key on one machine's disk would sign everyone out on a restore or a second machine (`soft-launch-auth.md` "Identity model"). |
 
 ## Paths and storage
 
 | variable | default | notes |
 |---|---|---|
 | `FULLPOD_HOME` | `~/.fullpod` | the one root for everything persisted (games, decks, gameplans, ai-decks, classpath cache, engine dir, usage ledger, secret) |
-| `FULLPOD_DB_URL` | `sqlite:///$FULLPOD_HOME/fullpod.sqlite3` | the document store (Postgres URL works) |
+| `FULLPOD_DB_URL` | `sqlite:///$FULLPOD_HOME/fullpod.sqlite3` | the document store (Postgres URL works; it needs `FULLPOD_SECRET` set) |
 | `FULLPOD_MAGE_ROOT` | `<repo>/engine/mage` | the engine checkout (narfman0/mage, branch `fullpod`, pinned by `engine/mage.pin`; the image sets it) |
 | `FULLPOD_GOLDENS_MAGE_ROOT` | `<repo>/engine/mage` | the built engine the golden games replay on (`engine.md` "Golden games") — not `FULLPOD_MAGE_ROOT`, which the test suite points at a fixture tree; set it in a worktree that shares the main checkout's build |
 | `FULLPOD_GOLDENS` | unset | `require`: the golden games fail instead of skipping when no engine is built (`make goldens`) |

@@ -265,6 +265,41 @@ def test_owner_email_is_required_to_start(monkeypatch):
         make_app()
 
 
+def test_network_store_without_secret_refuses_to_start(monkeypatch, tmp_path):
+    """A shared database with a key generated onto one machine's disk signs
+    everyone out on a restore or a second machine: refuse instead."""
+    monkeypatch.setenv("FULLPOD_HOME", str(tmp_path))
+    monkeypatch.delenv("FULLPOD_SECRET")
+    monkeypatch.setenv("FULLPOD_DB_URL", "postgresql://fullpod@db.invalid/fullpod")
+    reset_secret_cache()
+    try:
+        with pytest.raises(RuntimeError, match="FULLPOD_SECRET is required when FULLPOD_DB_URL is a network store"):
+            make_app()
+        assert not (tmp_path / "secret").exists()
+    finally:
+        reset_secret_cache()
+
+
+def test_sqlite_store_without_secret_generates_one(monkeypatch, tmp_path):
+    """The default, and an explicit sqlite:/// URL (tests, local dev): the key
+    lives on the same disk as the accounts, so it is generated and kept."""
+    from fullpod_server.auth import secret
+
+    monkeypatch.setenv("FULLPOD_HOME", str(tmp_path))
+    monkeypatch.delenv("FULLPOD_SECRET")
+    try:
+        for url in (None, f"sqlite:///{tmp_path / 'fullpod.sqlite3'}"):
+            if url:
+                monkeypatch.setenv("FULLPOD_DB_URL", url)
+            else:
+                monkeypatch.delenv("FULLPOD_DB_URL")
+            reset_secret_cache()
+            key = secret()
+            assert key and (tmp_path / "secret").read_text().strip().encode() == key
+    finally:
+        reset_secret_cache()
+
+
 def test_expired_link_redirects_to_login(client):
     r = client.get("/auth/verify?token=bogus", follow_redirects=False)
     assert r.status_code == 302 and "error=expired" in r.headers["location"]
