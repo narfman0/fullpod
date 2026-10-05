@@ -20,6 +20,8 @@ from fullpod_server.storage import DocumentStore, default_store
 COLLECTION = "tables"
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I
 MAX_SEATS = 4
+# A table's status is one of these or "done"; the lobby reads the rest by it.
+OPEN_STATUSES = ("open", "starting", "playing")
 # An open table nobody touched for this long is closed by the ops loop.
 TABLE_IDLE_S = 6 * 3600
 
@@ -68,16 +70,14 @@ class TableStore:
 
     def by_code(self, code: str) -> dict | None:
         code = code.strip().upper()
-        return next(
-            (t for t in self.store.list(COLLECTION) if t.get("code") == code and t.get("status") != "done"), None
-        )
+        return next((t for t in self.store.list(COLLECTION, where={"code": code}) if t.get("status") != "done"), None)
 
     def open_for(self, person_id: str) -> list[dict]:
         """Tables this person sits at that haven't finished (lobby "your tables")."""
         return [
             t
-            for t in self.store.list(COLLECTION)
-            if t.get("status") != "done" and any(s.get("person") == person_id for s in t["seats"])
+            for t in self.store.list(COLLECTION, where={"status": OPEN_STATUSES})
+            if any(s.get("person") == person_id for s in t["seats"])
         ]
 
     def open_to(self, person_id: str) -> list[dict]:
@@ -87,10 +87,8 @@ class TableStore:
         person was invited, or the host knows them."""
         return [
             t
-            for t in self.store.list(COLLECTION)
-            if t.get("status") == "open"
-            and len(t["seats"]) < t["size"]
-            and not any(s.get("person") == person_id for s in t["seats"])
+            for t in self.store.list(COLLECTION, where={"status": "open"})
+            if len(t["seats"]) < t["size"] and not any(s.get("person") == person_id for s in t["seats"])
         ]
 
     # ---- mutations (each persists + fans out) ----
@@ -103,7 +101,7 @@ class TableStore:
     def by_game(self, game_id: str) -> dict | None:
         """The table a game was started from, while it is still playing."""
         return next(
-            (t for t in self.store.list(COLLECTION) if t.get("game_id") == game_id and t.get("status") != "done"), None
+            (t for t in self.store.list(COLLECTION, where={"game_id": game_id}) if t.get("status") != "done"), None
         )
 
     def create(self, host: str, host_name: str, seats: int = 2, visibility: str = "private") -> dict:
@@ -270,7 +268,7 @@ class TableStore:
         """The game a table started is over: close the table so it leaves
         everyone's lobby and its code stops answering. A paused game keeps
         its table (Rejoin / Resume live in History either way)."""
-        t = next((t for t in self.store.list(COLLECTION) if t.get("game_id") == game_id), None)
+        t = next(iter(self.store.list(COLLECTION, where={"game_id": game_id})), None)
         if t is None or t.get("status") == "done":
             return None
         return self.mark_done(t)
@@ -281,8 +279,8 @@ class TableStore:
         business (finish_game)."""
         cutoff = (now if now is not None else time.time()) - idle_s
         n = 0
-        for t in self.store.list(COLLECTION):
-            if t.get("status") in ("open", "starting") and float(t.get("updated") or t.get("created") or 0) < cutoff:
+        for t in self.store.list(COLLECTION, where={"status": ("open", "starting")}):
+            if float(t.get("updated") or t.get("created") or 0) < cutoff:
                 self.mark_done(t)
                 n += 1
         return n

@@ -201,7 +201,10 @@ class UsageLedger:
         now = now or time.time()
         day = datetime.fromtimestamp(now, UTC).date()
         today = month = 0.0
-        for r in self.rows():
+        # A filtered read, except for "anon": rows with no user, which
+        # equality cannot ask for.
+        where = {"user": user_id} if user_id != "anon" else None
+        for r in self.store.rows(USAGE_LOG, where=where):
             if (r.get("user") or "anon") != user_id:
                 continue
             d = datetime.fromtimestamp(r["ts"], UTC).date()

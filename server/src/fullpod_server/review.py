@@ -253,7 +253,7 @@ def cached_review(game_id: str, seat: str, model: str, store: DocumentStore | No
 def reviews_by(user_id: str, store: DocumentStore | None = None) -> list[dict]:
     """Every review this account paid for, newest first — what stays with
     the account whatever happens to the game's logs."""
-    rows = [r for r in (store or default_store()).list(REVIEW_COLLECTION) if r.get("by") == user_id]
+    rows = (store or default_store()).list(REVIEW_COLLECTION, where={"by": user_id})
     rows.sort(key=lambda r: -float(r.get("created") or 0))
     return [{**r, "cached": True} for r in rows]
 

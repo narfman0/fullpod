@@ -16,6 +16,23 @@ on:
 jobs:
   server:
     runs-on: ubuntu-latest
+    # The document store's second backend (docs/production.md step 1): with
+    # FULLPOD_TEST_PG_URL set, test_storage.py runs its conformance, retry
+    # and copy tests against a real Postgres as well as sqlite.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fullpod
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FULLPOD_TEST_PG_URL: postgresql://postgres:fullpod@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.1.0  # no moving major tag is published
@@ -23,7 +40,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: server/uv.lock
       # 3.12 is what the image ships (Dockerfile); the dev box runs newer.
-      - run: uv sync --frozen --python 3.12
+      # --extra postgres: the driver and its pool, as the image installs them.
+      - run: uv sync --frozen --python 3.12 --extra postgres
         working-directory: server
       - run: uv run --no-sync ruff check .
         working-directory: server

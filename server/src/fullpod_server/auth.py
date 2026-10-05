@@ -163,7 +163,7 @@ class UserStore:
 
     def by_email(self, email: str) -> dict | None:
         email = email.strip().lower()
-        return next((u for u in self.store.list(USERS) if u.get("email") == email), None)
+        return next(iter(self.store.list(USERS, where={"email": email})), None)
 
     def list(self) -> list[dict]:
         return sorted(self.store.list(USERS), key=lambda u: u.get("created") or 0)
@@ -207,7 +207,7 @@ class UserStore:
         return user
 
     def by_patreon_id(self, patreon_id: str) -> dict | None:
-        return next((u for u in self.store.list(USERS) if (u.get("patreon") or {}).get("id") == patreon_id), None)
+        return next(iter(self.store.list(USERS, where={"patreon.id": patreon_id})), None)
 
     def set_patreon(self, user_id: str, link: dict | None) -> dict | None:
         """The account's Patreon link (docs/patreon.md): who it is there, what
@@ -535,9 +535,7 @@ class AccessTokens:
         return False
 
     def _mine(self, user_id: str) -> list[dict]:
-        return [
-            d for d in self.store.list(AUTH) if d.get("key") and d.get("user_id") == user_id and not d.get("revoked")
-        ]
+        return [d for d in self.store.list(AUTH, where={"user_id": user_id}) if d.get("key") and not d.get("revoked")]
 
     @staticmethod
     def _public(rec: dict) -> dict:

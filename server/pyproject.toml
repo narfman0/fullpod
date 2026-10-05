@@ -32,7 +32,7 @@ build-backend = "hatchling.build"
 packages = ["src/fullpod_server"]
 
 [project.optional-dependencies]
-postgres = ["psycopg[binary]>=3.2"]
+postgres = ["psycopg[binary]>=3.2", "psycopg-pool>=3.2"]
 
 [tool.ruff]
 line-length = 120  # the codebase's own p99; the formatter wraps past it

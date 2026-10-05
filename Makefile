@@ -9,7 +9,7 @@ engine:           ## clone our XMage fork @ engine/mage.pin and build the seat h
 	engine/setup-engine.sh
 
 setup:            ## deps for server + web (engine build is separate, see README)
-	cd server && uv sync
+	cd server && uv sync --extra postgres
 	cd web && npm install
 
 # Derived data, none of it committed (docs/derived-data.md): Scryfall's

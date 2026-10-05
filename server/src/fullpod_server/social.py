@@ -47,7 +47,7 @@ class FollowStore:
 
     def following(self, follower: str) -> list[str]:
         """Who `follower` follows, oldest first."""
-        rows = [r for r in self.store.list(FOLLOWS) if r.get("follower") == follower]
+        rows = self.store.list(FOLLOWS, where={"follower": follower})
         return [r["followee"] for r in sorted(rows, key=lambda r: r.get("created") or 0)]
 
 

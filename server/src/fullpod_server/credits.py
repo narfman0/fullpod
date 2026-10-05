@@ -140,8 +140,7 @@ class CreditLedger:
         return row
 
     def rows(self, user_id: str | None = None) -> list[dict]:
-        rows = self.store.rows(CREDITS_LOG)
-        return [r for r in rows if r.get("user_id") == user_id] if user_id else rows
+        return self.store.rows(CREDITS_LOG, where={"user_id": user_id} if user_id else None)
 
     def recompute(self, user_id: str) -> float:
         """The balance from the rows themselves — the cache is a convenience."""

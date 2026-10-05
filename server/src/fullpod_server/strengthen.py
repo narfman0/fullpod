@@ -194,11 +194,9 @@ def latest_for(deck_id: str, entries: list[tuple[int, str]], store: DocumentStor
     goal it was asked with — what re-opening the sheet shows, for free. A deck
     edited since is a miss: old advice is worse than none."""
     current = list_hash(entries)
-    rows = [
-        r
-        for r in (store or default_store()).list(STRENGTHEN_COLLECTION)
-        if r.get("deck_id") == deck_id and r.get("list_hash") == current and r.get("version") == STRENGTHEN_VERSION
-    ]
+    rows = (store or default_store()).list(
+        STRENGTHEN_COLLECTION, where={"deck_id": deck_id, "list_hash": current, "version": STRENGTHEN_VERSION}
+    )
     rows.sort(key=lambda r: -float(r.get("created") or 0))
     return {**rows[0], "cached": True} if rows else None
 

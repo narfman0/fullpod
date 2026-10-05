@@ -44,7 +44,7 @@ has been handed out has its own issue, linked from it.
 Card data, the engine and the golden decks are in the image, not on the
 volume.
 
-## The volume becomes scratch (designed, not built)
+## The volume becomes scratch (in progress: each step says what is built)
 
 Six steps, in order. Each is worth having on today's one box, none changes
 what a player sees, and after the sixth the disk holds only running games
@@ -52,24 +52,65 @@ and derived data. This is the first half of stage 1 *and* of stage 2:
 the backup that stage 1 needs and the shared state that stage 2 needs
 are the same work.
 
-1. **Postgres is the document store.** `PostgresStore` implements the
-   whole `DocumentStore` protocol on two tables (`documents` as JSONB by
-   `(collection, id)`, `logs` by sequence), and the image already
-   installs the driver (`--extra postgres`), so every collection above
-   moves by setting `FULLPOD_DB_URL`. What it is not yet is exercised: its
-   conformance test runs only when `FULLPOD_TEST_PG_URL` is set and
-   nothing sets it; it holds one connection per thread with no pool and
-   no retry, so a connection the database drops is an exception on the
-   next call; `list` returns a whole collection and several callers
-   filter in Python (a table by its code, a person's reviews) — free on
-   sqlite, a round trip of everything a network away. So: Postgres in
-   CI's test job (a service container), a retry on a dead connection,
-   a filtered read in the protocol for the callers that scan, a one-time
-   copy of a sqlite home into Postgres (a sibling script, tested), then a
-   week of `fullpod-dev` on it. The provider's own backups (point-in-time
-   recovery on any managed Postgres) are the document store's backup from
-   then on; a nightly `pg_dump` to the bucket keeps a copy that does not
-   depend on that provider.
+1. **Postgres is the document store.** Built, but for the switch
+   ([#67](https://github.com/narfman0/fullpod/issues/67)).
+   `PostgresStore` implements the whole `DocumentStore` protocol on two
+   tables (`documents` as JSONB by `(collection, id)`, with a GIN index on
+   the body; `logs` by sequence), and the image installs the driver and
+   its pool (`--extra postgres`), so every collection above moves by
+   setting `FULLPOD_DB_URL`. What makes it more than a second
+   implementation:
+   - **CI runs it.** The server job has a `postgres:16` service container
+     and sets `FULLPOD_TEST_PG_URL`, so `test_storage.py` runs the
+     conformance tests, the retry tests and the copy's round trip on
+     Postgres as well as sqlite on every push.
+   - **A pool, and one retry on a dropped connection.** Every thread
+     shares a `psycopg_pool` pool (at most ten connections; one held
+     open). A call whose connection the database dropped — a Neon
+     suspend, a provider's maintenance restart — has the pool check its
+     idle connections and runs once more; a second failure, or a query
+     error on a live connection, is the caller's. The pool closes a
+     connection idle for four minutes, under Neon's five, so the retry
+     is rare. Known limit: a connection that breaks after an `append`
+     reached the server but before its reply appends that row twice.
+   - **Filtered reads.** `list(collection, where=…)` and `rows(log,
+     where=…)` return only what matches, on both backends: field
+     equality, a dot into a nested object (`{"patreon.id": …}`), a tuple
+     meaning "any of" (`{"status": ("open", "starting")}`), every key
+     ANDed; nothing richer — no "not equal", no range, no null (the
+     `storage.py` docstring). Every caller that read a whole collection
+     to keep a few rows reads by it now: a table by code, by game and by
+     status; a user by email and by Patreon id; a person's tokens,
+     follows, reviews, strengthen reports, credits rows and usage
+     summary; a non-owner's decks. What still reads everything wants
+     everything: the admin's user list and name search, the usage
+     summaries, the AI-deck registry, the owner's decks (the ones with no
+     `user_id` are the owner's, which equality cannot ask for).
+   - **`python -m fullpod_server.dbtool copy --to <url> [--from HOME]`**
+     copies a sqlite home's store into an empty Postgres database in one
+     transaction — documents with their `updated` stamps, log rows in
+     order — refuses a database that already has rows, and reads the
+     counts back; its test is a round trip. `dbtool latency [--url]
+     [--user]` times what every authenticated request asks of the store.
+   - **What a request costs** (`dbtool latency`, 2026-10-05, a copy of a
+     dev home — 129 documents, 1,457 log rows — on this machine; Postgres
+     16 in a local podman container, so loopback, no network): an
+     authenticated call reads the user's row twice (`identity_or_none`,
+     then `touch`), which is **0.01 ms on sqlite and 0.22 ms on Postgres**
+     (p50; p95 0.01 / 0.26 ms). Opening the store is 54 ms on Postgres
+     (the schema, then the pool's first connection). The number that
+     matters — the store a network away, and Neon's first request after
+     it suspends — is measured with the same command when `fullpod-dev`
+     switches. Each of those two reads is a round trip there, so `touch`
+     taking the row `identity_or_none` already has would halve it.
+
+   Left: the owner creates the Neon project (decision 2) and hands over
+   its URL; `fullpod-dev` stops, `dbtool copy` moves its store, the
+   secret is set and `FULLPOD_DB_URL` points at Neon; then a week of play
+   on it. The provider's own backups (point-in-time recovery on any
+   managed Postgres) are the document store's backup from then on; a
+   nightly `pg_dump` to the bucket keeps a copy that does not depend on
+   that provider.
 2. **`FULLPOD_SECRET` is a provider secret.** Generated into the volume it
    is one more thing a restore has to carry, and a restore without it
    signs everyone out and voids every access token; stage 2's machines

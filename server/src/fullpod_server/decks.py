@@ -428,7 +428,10 @@ class DeckStore:
         user_id belong to the implicit owner). With a card index, adds colour
         identity and the bracket estimate (cached per `updated` stamp)."""
         out = []
-        for data in self.store.list(COLLECTION):
+        # Anyone but the owner is a filtered read; the owner's decks include
+        # the ones with no user_id, which equality cannot ask for.
+        where = {"user_id": user_id} if user_id not in (None, "owner") else None
+        for data in self.store.list(COLLECTION, where=where):
             if user_id is not None and (data.get("user_id") or "owner") != user_id:
                 continue
             row = {
