@@ -454,15 +454,28 @@ now and on GCP later.
 
 ## Decisions the owner has to make
 
+Decided items keep their number, because issues cite them by it.
+
 1. **Lift "no prod deploy yet"**, and say what has to be true first —
    the six steps and stage 1 are the proposal.
-2. **Where Postgres lives** for `fullpod-dev` and prod: Neon (any
-   provider, free tier for dev), Cloud SQL, Fly Managed Postgres.
-3. **The bucket**: Cloud Storage, Tigris, R2 — through the S3 API either
-   way — and whether the backup may live with the same provider as the
-   machines.
-4. **The S3 client**: `boto3` (large, the lockfile lane), a small one, or
-   hand-signed SigV4 PUT/GET/LIST over `httpx`, already a dependency.
+2. **Where Postgres lives** — decided for `fullpod-dev` (owner,
+   2026-10-05): **Neon**, on its free tier (0.5 GB, 100 compute-hours a
+   month; the store is 0.8 MB). Not Fly Managed Postgres: its smallest
+   plan is $38/month, more than the box it would serve. Neon runs
+   anywhere, so it does not tie the store to Fly. It suspends after five
+   idle minutes, so the first request after a quiet spell pays a cold
+   start; step 1's latency measurement includes that one. Prod's database
+   is still open and goes with decision 5.
+3. **The bucket** — decided (owner, 2026-10-05): **Tigris**, created
+   with `fly storage create`, which sets the S3 endpoint, keys and
+   `BUCKET_NAME` as the app's secrets. Its storage costs $0.02/GB-month
+   and it charges nothing for egress. The backup lives with the
+   machines' provider for now; moving it is a change of endpoint and
+   keys.
+4. **The S3 client** — decided (owner, 2026-10-05): **`boto3`**, which
+   reads Tigris's `AWS_*` secrets with no configuration of its own. It is
+   large, so adding it is a lockfile change made with step 5, not
+   before.
 5. **Where prod runs first**: Fly (today's tooling, cheapest) or GCP
    (Cloud Run front, Compute Engine host) — after the calculator.
 6. **Invite-only or public** at launch. Invite-only is what the code is;
