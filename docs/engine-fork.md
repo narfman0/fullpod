@@ -75,14 +75,15 @@ test in `Mage.Tests`:
 
 | card | what it needed |
 |---|---|
-| **Ichor Elixir** (MOC) | the engine could only ignore the lowest of several *numerical* rolls; a planar die has no lowest face, so `PlayerImpl.rollDiceInner` now asks the roller which planar results to ignore (AI keeps chaos over planar over blank) |
+| **Ichor Elixir** (MOC) | upstream's since `xmage_1.4.62V1` (2026-10-04). Ours had the card raise the ignore count and asked the roller which planar result to *ignore*; upstream implemented it independently (`6c8260bb1a`) to raise the roll count and ask which single result to *keep*, always prompting, with `FracturedPowerstoneTest`. No resolution passed both tests, so the refresh dropped ours — card hunk, planar-ignore branch, `choosePlanarRollToIgnore`, `IchorElixirTest` — and kept the one unrelated hunk of that commit (the Aminatou draw fix below) as its own commit |
 | **Zinnia, Valley's Voice** (BLC) | offspring granted while casting: printed offspring's "when this creature enters" trigger is a sub-ability of the card and is gone once the card leaves the stack, so `OffspringAbility` grew a delayed-trigger path and `GainOffspringAbilityEffect` grants the keyword |
 | **Winter, Cynical Opportunist** (DSC) | Nethergoyf's "four or more card types among them" target shape, reused for the end-step ability |
 | **Aminatou, Veil Piercer** (DSC) | a zone change clears the abilities continuous effects granted to a card, so a drawn card reached the miracle watcher without its granted miracle; drawing now re-applies continuous effects before the drew-card event |
-| **Ashling, the Limitless** (ECC) | nothing of ours — upstream implemented her after our release tag, so the card, its test, `GainEvokeAbilityEffect` and the evoke delayed trigger are backported unchanged (plus one getter on `CreateTokenCopyTargetEffect`) |
+| **Ashling, the Limitless** (ECC) | nothing of ours — upstream implemented her after our release tag; the backport dropped itself in the `xmage_1.4.62V1` refresh, which carries her (the `CreateTokenCopyTargetEffect` getter stays) |
 
-All but Ashling are also on upstream-ready branches of our fork —
-`upstream/ichor-elixir`, `upstream/zinnia-valleys-voice`,
+Zinnia, Winter and Aminatou are also on upstream-ready branches of our
+fork (`upstream/ichor-elixir` stays as a record of the convention we dropped) —
+`upstream/zinnia-valleys-voice`,
 `upstream/winter-cynical-opportunist`, `upstream/aminatou-veil-piercer`,
 each one card and its test on top of `magefree/master`. Opening them is
 not planned (owner decision, 2026-09-20: no engine work for its own

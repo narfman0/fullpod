@@ -96,6 +96,15 @@ The harness holds one serialized game,
 with the re-record command in the message; re-recording it is part of the
 refresh, not a regression.
 
+Two seams the resolver path leaves to whoever lands it (seen on the
+1.4.62 refresh, 2026-10-05): stage one is what pushes upstream's release
+tag to the fork, so a branch landed from a resolver PR needs the tag
+pushed by hand (`git push origin refs/tags/<tag>`) before stage two can
+name the branch's commits; and this repository does not let Actions open
+pull requests, so stage two pushes `engine-pin/<pin>` and the fork's
+`pin/<pin>` tag and then fails at `gh pr create` — the pin commit is
+landed by rebasing that branch onto `main` and fast-forwarding.
+
 Known limits: no smoke game in stage two (it needs the Scryfall oracle
 bulk for the card index; the goldens boot a seat JVM the server's way, and
 `deploy-dev.yml` plays the real smoke against the box). `main` never
@@ -137,13 +146,13 @@ of the same name.
 What the workflows do, for a conflict the resolver could not finish or a
 box with no Actions:
 
-1. **Pick the tag.** Upstream tags every release (`xmage_1.4.61V1` is
+1. **Pick the tag.** Upstream tags every release (`xmage_1.4.62V1` is
    current; `master` gets daily card churn — pin tags, not `master`).
 2. **Tag the current pin** so old product commits still build after the
    force-push: `git -C engine/mage tag pin/<date>` (already the convention:
    every bump is a `pin/<date>` tag).
 3. **Rebase.** `git -C engine/mage fetch upstream --tags` then
-   `git rebase --onto xmage_1.4.62V1 xmage_1.4.61V1 fullpod`. Only the
+   `git rebase --onto <new tag> xmage_1.4.62V1 fullpod`. Only the
    engine commits can conflict (the module directory is ours alone);
    resolve, keep them one commit each.
 4. **Build and test.** `engine/setup-engine.sh` builds; `mvn test -pl
