@@ -412,7 +412,9 @@ or generated, so the replay and the pilot log are honest about it.
   plan for the *stored* list written onto the deck, `POST
   /api/decks/{id}/gameplan`, the same call and cache a seat uses, so a list
   that already has one is free and a new list is one `gameplan`-tier call
-  charged to you; it replaces the text after a confirm — **Clear**, and a
+  charged to you, ten an hour (`credits.md` "How often"; a refusal shows
+  the server's sentence beside the button); it replaces the text after a
+  confirm — **Clear**, and a
   word count. Generate is refused while card edits are unsaved (the plan is
   for the list as stored). Edits to the text save with Save; an unsaved
   plan counts as unsaved like an unsaved list.

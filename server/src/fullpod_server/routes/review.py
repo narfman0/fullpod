@@ -79,13 +79,15 @@ async def my_reviews(ident: Ident, svc: Svc) -> S.MyReviews:
 async def post_review(game_id: str, body: ReviewRequest, ident: Ident, svc: Svc) -> S.Review:
     """Generate (or return the cached) review: one `review`-tier call, charged
     to the caller; 409 while the game runs, 403 for a watcher or a free plan,
-    402 without the credit to pay for it (docs/credits.md)."""
+    402 without the credit to pay for it (docs/credits.md), 429 past the
+    hourly count of them."""
     summary = _record(svc, game_id, ident)
     which = _seat(summary, ident, body.seat)
     force = body.force and ident.is_owner
     if force or _cached(game_id, which) is None:
         require_llm(ident)
         check_budget(svc, ident, "review")
+        svc.require_generation_room(ident, "review")
     events = await asyncio.to_thread(load_events, svc, game_id)
     return await asyncio.to_thread(
         review_game, game_id, events, which, gameplan=gameplan_for(events, which), user=ident.user_id, force=force

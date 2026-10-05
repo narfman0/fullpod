@@ -117,7 +117,7 @@ sentence with the number.
 | route | |
 |---|---|
 | `GET /api/decks/{id}/strengthen` | the newest report about this deck as it now stands, whatever it was asked with, or `404` — never generates, never spends |
-| `POST /api/decks/{id}/strengthen {bracket?, goal?}` | the cached report, or one generated now: `404` for a deck that isn't yours, `400` for a bracket outside 1–5, `403` for a free plan (`require_llm`), `402` past a budget or balance, `409` while a pass for this deck runs |
+| `POST /api/decks/{id}/strengthen {bracket?, goal?}` | the cached report, or one generated now: `404` for a deck that isn't yours, `400` for a bracket outside 1–5, `403` for a free plan (`require_llm`), `402` past a budget or balance, `429` past the hourly count of passes (`credits.md` "How often"), `409` while a pass for this deck runs |
 
 Your own decks only, both ways: the report is about a list you own and is
 charged to you.

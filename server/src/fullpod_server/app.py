@@ -82,6 +82,8 @@ MAX_GAMES = int(os.environ.get("FULLPOD_MAX_GAMES", "3"))
 # One person's share of it (docs/soft-launch-auth.md "Games per person"); 0 = no limit.
 USER_MAX_GAMES = int(os.environ.get("FULLPOD_USER_MAX_GAMES", "2"))
 USER_GAMES_PER_HOUR = int(os.environ.get("FULLPOD_USER_GAMES_PER_HOUR", "12"))
+# One person's own model calls an hour, per kind (docs/credits.md "How often"); 0 = no limit.
+USER_GENERATIONS_PER_HOUR = int(os.environ.get("FULLPOD_USER_GENERATIONS_PER_HOUR", "10"))
 
 # Everything under /api/ needs a session or a token, except these.
 # `/api/share/` is a public game's replay, no account required
@@ -162,6 +164,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         max_games=MAX_GAMES,
         user_max_games=USER_MAX_GAMES,
         user_games_per_hour=USER_GAMES_PER_HOUR,
+        user_generations_per_hour=USER_GENERATIONS_PER_HOUR,
         keepalive=Keepalive(url=keepalive_url(), grace_s=keepalive_grace_s()),
     )
 

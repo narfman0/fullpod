@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getCardByName, getMe, getStrengthen, requestStrengthen } from "./api";
 import { CardPeek, usePeek } from "./CardPeek";
 import { ManaText } from "./ManaText";
+import { reason } from "./reason";
 import type { Card, Strengthen } from "./types";
 
 /** "Make this deck stronger" (docs/deck-strengthen.md): an LLM read of one of
@@ -54,7 +55,7 @@ export function StrengthenSheet({
   useEffect(() => {
     setReport(undefined);
     setError(null);
-    getStrengthen(deckId).then(setReport).catch((e) => { setReport(null); setError(friendly(e)); });
+    getStrengthen(deckId).then(setReport).catch((e) => { setReport(null); setError(reason(e)); });
   }, [deckId]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -67,7 +68,7 @@ export function StrengthenSheet({
     try {
       setReport(await requestStrengthen(deckId, goal, bracket));
     } catch (e) {
-      setError(friendly(e));
+      setError(reason(e));
     } finally {
       setBusy(false);
     }
@@ -160,18 +161,4 @@ export function StrengthenSheet({
       {peek && <CardPeek peek={peek} info={cards.get(peek.card.name)} onGone={closePeek} />}
     </div>
   );
-}
-
-/** The server's reason in plain words: the plan gate, a budget, a pass already running. */
-function friendly(e: unknown): string {
-  const s = String(e);
-  const m = s.match(/^Error: (\d{3}): (.*)$/s);
-  if (!m) return s;
-  try {
-    const body = JSON.parse(m[2]) as { detail?: string };
-    if (body.detail) return body.detail;
-  } catch {
-    /* not JSON */
-  }
-  return m[2] || s;
 }

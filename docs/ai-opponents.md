@@ -250,10 +250,12 @@ deck. Only `_prepare_gameplan`'s miss path calls the model.
 deckbuilder — a list already planned is free, a new list is one Sonnet
 call charged to the account (`credits.ESTIMATE_USD["gameplan"]`, the
 ledger row carries the user) — and the first place a player's own action
-spends a `gameplan` call; the plan gate and budget gate run before it, and
-what it still needs before a public host is a per-account rate limit
-(`AGENTS.md`: no prod deploy yet — the Moxfield sync's was the one example of
-one here, and went with it on 2026-09-29).
+spends a `gameplan` call. The plan gate and budget gate run before it,
+then the per-account count (2026-10-05, #66): ten new plans in any hour,
+the eleventh a `429` the deckbuilder shows as the sentence ("That's a lot
+of generated gameplans in an hour…"); a list already planned is free and is
+not counted, and the owner is exempt (`FULLPOD_USER_GENERATIONS_PER_HOUR`,
+`credits.md` "How often").
 
 ## Generated decks by bracket
 

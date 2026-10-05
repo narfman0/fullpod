@@ -206,7 +206,7 @@ async def generate_gameplan(deck_id: str, ident: Ident, svc: Svc) -> S.DeckGamep
     new list is one `gameplan`-tier call charged to the caller. The plan
     replaces whatever the deck carried — the builder asks first — and is the
     player's to edit from there. `403` for a free plan, `402` without the
-    credit, `503` with no provider key."""
+    credit, `429` past the hourly count of them, `503` with no provider key."""
     deck = own_deck(svc, deck_id, ident)
     if why := commander_error(deck):
         raise HTTPException(422, why)
@@ -215,6 +215,7 @@ async def generate_gameplan(deck_id: str, ident: Ident, svc: Svc) -> S.DeckGamep
     if not (cached and cached.get("version") == GAMEPLAN_VERSION and cached.get("plan")):
         require_llm(ident)
         check_budget(svc, ident, "gameplan")
+        svc.require_generation_room(ident, "gameplan")
     result = await asyncio.to_thread(get_or_generate, deck.name, entries, svc.cards.get, account=ident.user_id)
     deck.gameplan = str(result["plan"]).strip()
     deck.gameplan_hash = decklist_hash(entries)
@@ -338,12 +339,14 @@ async def post_strengthen(deck_id: str, body: StrengthenRequest, ident: Ident, s
     """The cached report, or one generated now: one `draft`-tier call charged
     to the caller. Advice only — the deck is never edited here; the player
     applies swaps in the builder and saves. `409` while a pass for this deck
-    runs, `403` for a free plan, `402` without the credit (docs/credits.md)."""
+    runs, `403` for a free plan, `402` without the credit (docs/credits.md),
+    `429` past the hourly count of them."""
     deck = own_deck(svc, deck_id, ident)
     bracket, goal, key = _strengthen_args(svc, deck, body.bracket, body.goal)
     if await asyncio.to_thread(cached_strengthen, deck_id, key) is None:
         require_llm(ident)
         check_budget(svc, ident, "strengthen")
+        svc.require_generation_room(ident, "strengthen")
     try:
         with only_one(deck_id):
             return await asyncio.to_thread(

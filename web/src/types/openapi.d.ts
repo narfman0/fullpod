@@ -653,7 +653,7 @@ export interface paths {
          *     new list is one `gameplan`-tier call charged to the caller. The plan
          *     replaces whatever the deck carried — the builder asks first — and is the
          *     player's to edit from there. `403` for a free plan, `402` without the
-         *     credit, `503` with no provider key.
+         *     credit, `429` past the hourly count of them, `503` with no provider key.
          */
         post: operations["generate_gameplan_api_decks__deck_id__gameplan_post"];
         delete?: never;
@@ -705,7 +705,8 @@ export interface paths {
          * @description The cached report, or one generated now: one `draft`-tier call charged
          *     to the caller. Advice only — the deck is never edited here; the player
          *     applies swaps in the builder and saves. `409` while a pass for this deck
-         *     runs, `403` for a free plan, `402` without the credit (docs/credits.md).
+         *     runs, `403` for a free plan, `402` without the credit (docs/credits.md),
+         *     `429` past the hourly count of them.
          */
         post: operations["post_strengthen_api_decks__deck_id__strengthen_post"];
         delete?: never;
@@ -983,7 +984,8 @@ export interface paths {
          * Post Review
          * @description Generate (or return the cached) review: one `review`-tier call, charged
          *     to the caller; 409 while the game runs, 403 for a watcher or a free plan,
-         *     402 without the credit to pay for it (docs/credits.md).
+         *     402 without the credit to pay for it (docs/credits.md), 429 past the
+         *     hourly count of them.
          */
         post: operations["post_review_api_games__game_id__review_post"];
         delete?: never;

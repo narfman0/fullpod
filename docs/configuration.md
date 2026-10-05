@@ -63,6 +63,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_STUCK_S` | 300 — a running game quiet this long with no human decision pending is flagged stuck (`app-health.md`) |
 | `FULLPOD_MAX_GAMES` | 3 — games the box runs at once; a start past it is a 503 (`game-runtime.md` "A full box"); 0 = no cap. Size it with `FULLPOD_JVM_HEAP_SEAT` |
 | `FULLPOD_USER_MAX_GAMES` / `FULLPOD_USER_GAMES_PER_HOUR` | 2 / 12 — one person's games at once, and new games an hour; past either is a 429 (`soft-launch-auth.md` Enforcement); 0 = no limit, the owner is exempt |
+| `FULLPOD_USER_GENERATIONS_PER_HOUR` | 10 — one person's own model calls an hour, per kind (a gameplan, a strengthen pass, a game review), counted on a cache miss only; past it is a 429 (`credits.md` "How often"); 0 = no limit, the owner is exempt |
 | `FULLPOD_OPS_INTERVAL_S` | 5 — watchdog / stuck detector / digest cadence |
 
 ## Observability (`app-health.md`)

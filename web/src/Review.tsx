@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getMe, getReview, requestReview } from "./api";
 import { ManaText } from "./ManaText";
+import { reason } from "./reason";
 import type { Review } from "./types";
 
 /** A game's after-action report for one seat (docs/game-review.md): the
@@ -22,7 +23,7 @@ export function ReviewSheet({ gameId, seat, initial, onClose, onJump }: { gameId
     if (initial) return;
     setReview(undefined);
     setError(null);
-    getReview(gameId, seat).then(setReview).catch((e) => { setReview(null); setError(friendly(e)); });
+    getReview(gameId, seat).then(setReview).catch((e) => { setReview(null); setError(reason(e)); });
   }, [gameId, seat, initial]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -35,7 +36,7 @@ export function ReviewSheet({ gameId, seat, initial, onClose, onJump }: { gameId
     try {
       setReview(await requestReview(gameId, seat));
     } catch (e) {
-      setError(friendly(e));
+      setError(reason(e));
     } finally {
       setBusy(false);
     }
@@ -104,18 +105,4 @@ export function ReviewSheet({ gameId, seat, initial, onClose, onJump }: { gameId
       </div>
     </div>
   );
-}
-
-/** The server's reason in plain words: the plan gate, a budget, a watcher, a running game. */
-function friendly(e: unknown): string {
-  const s = String(e);
-  const m = s.match(/^Error: (\d{3}): (.*)$/s);
-  if (!m) return s;
-  try {
-    const body = JSON.parse(m[2]) as { detail?: string };
-    if (body.detail) return body.detail;
-  } catch {
-    /* not JSON */
-  }
-  return m[2] || s;
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { deleteDeck, generateGameplan, getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, linkMoxfield, parseDeckText, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
 import { ManaText } from "./ManaText";
+import { reason } from "./reason";
 import { StrengthenSheet } from "./Strengthen";
 import type { SeatChoice } from "./NewGame";
 import type { BracketEstimate, Card, Deck, DeckCard, DeckOrigin, Printing } from "./types";
@@ -498,7 +499,7 @@ export function Deckbuilder({
       setListHash(d.list_hash);
       setPlanNote(d.cached ? "This list already had a plan — no model call." : "Written for this list. Edit anything; Save keeps it.");
     } catch (e) {
-      setPlanNote(String(e));
+      setPlanNote(reason(e));
     } finally {
       setBusy(false);
     }

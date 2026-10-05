@@ -8,6 +8,7 @@ import { COLORS, Pips } from "./DeckList";
 import { People, seatOf } from "./People";
 import { ReviewSheet } from "./Review";
 import { openReport } from "./report";
+import { reason } from "./reason";
 import type { GameSetup } from "./NewGame";
 import { Glyph, GlyphButton } from "./glyphs";
 import { SettingsSheet } from "./Settings";
@@ -43,22 +44,6 @@ function importFlash(d: Deck): string {
   const n = d.validation?.warnings?.length ?? 0;
   if (n > 0) return `Imported · check ${n} warning${n === 1 ? "" : "s"}`;
   return `Imported · ${d.card_count} cards`;
-}
-
-/** The server's own line out of a failed fetch (`502: {"detail": "…"}`), so a
- *  Moxfield that won't answer reads as a sentence and not as a status code. */
-function reason(e: unknown): string {
-  const text = e instanceof Error ? e.message : String(e);
-  const body = text.match(/\{[\s\S]*\}$/);
-  if (body) {
-    try {
-      const detail = (JSON.parse(body[0]) as { detail?: unknown }).detail;
-      if (typeof detail === "string") return detail;
-    } catch {
-      /* not JSON — show what came back */
-    }
-  }
-  return text;
 }
 
 type Tab = "play" | "decks" | "history" | "people" | "spectate";

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { Deckbuilder, type DeckSource, withArtFrom } from "./Deckbuilder";
@@ -88,5 +88,19 @@ describe("withArtFrom", () => {
     const line = { name: "Sol Ring", count: 1 };
     expect(withArtFrom(line, undefined)).toBe(line);
     expect(withArtFrom(line, { name: "Sol Ring", count: 1 })).toBe(line);
+  });
+});
+
+// docs/credits.md "How often": a refusal from Generate is the server's
+// sentence, not "Error: 429: {…}".
+describe("Deckbuilder gameplan", () => {
+  it("shows the server's sentence when Generate is refused", async () => {
+    const sentence = "That's a lot of generated gameplans in an hour — try again in a little while, or write this one yourself";
+    vi.mocked(api.generateGameplan).mockRejectedValue(new Error(`429: ${JSON.stringify({ detail: sentence })}`));
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Gameplan/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
   });
 });

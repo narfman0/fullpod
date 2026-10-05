@@ -1490,6 +1490,45 @@ def test_generate_writes_the_models_plan_onto_your_deck(client, monkeypatch):
     assert len(fake.calls) == 1
 
 
+def test_a_persons_own_model_calls_are_counted_by_the_hour(client, monkeypatch):
+    """docs/credits.md "How often": a person's own gameplan calls past the
+    hourly count are a 429 with the sentence; a list already planned is free
+    and doesn't count; each kind is its own count; the owner is exempt."""
+    from helpers import FakeProvider
+
+    from fullpod_server import llm
+    from fullpod_server.auth import Identity, UserStore
+    from fullpod_server.gameplan import SECTIONS
+
+    full_plan = "\n".join(f"## {s}\ntext" for s in SECTIONS)
+    fake = FakeProvider([full_plan] * 4)
+    monkeypatch.setattr(llm, "_all", lambda: [fake])
+    svc = client.app.state.services
+    svc.user_generations_per_hour = 2
+    lists = [f"1 Sol Ring\n1 {c}\n\n1 Dauthi Voidwalker" for c in ("Lightning Bolt", "Shock", "Duress")]
+
+    bob = sign_in(client, "bob@example.com")
+    UserStore().set_plan(bob, "pro")
+    ids = [client.post("/api/decks", json={"paste": p, "name": "Mine"}).json()["deck_id"] for p in lists]
+    assert client.post(f"/api/decks/{ids[0]}/gameplan").status_code == 200
+    assert client.post(f"/api/decks/{ids[1]}/gameplan").status_code == 200
+    r = client.post(f"/api/decks/{ids[2]}/gameplan")
+    assert r.status_code == 429 and "gameplans in an hour" in r.json()["detail"]
+    assert len(fake.calls) == 2
+    # A list already planned is the cache: no call, not counted, not refused.
+    assert client.post(f"/api/decks/{ids[0]}/gameplan").json()["cached"] is True
+    # Another kind has its own count: a review or a strengthen pass still has room.
+    bob_ident = Identity(user_id=bob, name="", role="friend")
+    svc.require_generation_room(bob_ident, "review")
+    svc.require_generation_room(bob_ident, "strengthen")
+
+    # The owner is exempt.
+    sign_in(client)
+    mine = client.post("/api/decks", json={"paste": lists[2], "name": "Mine"}).json()["deck_id"]
+    assert client.post(f"/api/decks/{mine}/gameplan").status_code == 200
+    assert len(fake.calls) == 3
+
+
 def test_cloning_a_golden_deck_brings_its_reviewed_plan(client, tmp_path):
     """The copy of a golden deck carries the plan a person reviewed, keyed to
     that list, so it plays as the opponent's with the plan until rewritten."""

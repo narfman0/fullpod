@@ -223,9 +223,10 @@ from the server log if Resend is not set up yet.
 
 Public is a different product decision, not a flag flip: the game behind
 an email wall is what the Fan Content Policy forbids once there are ads
-(`plans.md` "Ads"), `open_signin` drops proof of the address, and the
-gameplan route wants a per-account rate limit before strangers can call
-it (#66).
+(`plans.md` "Ads"), and `open_signin` drops proof of the address. The
+model calls a player triggers themselves (a gameplan, a strengthen pass, a
+review) are counted per account per hour already (`credits.md` "How
+often", #66), in memory like the games-an-hour count.
 
 ## Stage 2: a front tier and game hosts (designed, not built)
 
@@ -327,7 +328,7 @@ What each need becomes:
 | a parked game resumed twice at once | `UPDATE games SET state = 'running', host = $h WHERE id = $g AND state = 'parked'` — one caller wins; the other reads where it went |
 | the table lobby stays live across fronts | `LISTEN`/`NOTIFY` on the table's channel, where `TableStore.hub` is in-process today |
 | a person's games at once, games an hour | counts over `games` rows, not one process's memory |
-| the link and sign-in rate limits | a counted window in a table (an insert and a count in one statement), not `MagicLinks._rate`; also survives a restart |
+| the link and sign-in rate limits, a person's model calls an hour | a counted window in a table (an insert and a count in one statement), not `MagicLinks._rate`; also survives a restart |
 | the daily digest is sent once | the existing "once per date in `ops`" record as a conditional write |
 
 **The front carries game traffic.** Every connection lands on the front,
@@ -483,8 +484,8 @@ Decided items keep their number, because issues cite them by it.
 5. **Where prod runs first**: Fly (today's tooling, cheapest) or GCP
    (Cloud Run front, Compute Engine host) — after the calculator.
 6. **Invite-only or public** at launch. Invite-only is what the code is;
-   public needs the sign-in wall rethought, a privacy policy and terms,
-   and #66.
+   public needs the sign-in wall rethought and a privacy policy and terms
+   (the per-account count on model calls, #66, is built).
 7. **Who pushes `deploy/prod`**, and on what word.
 8. **A domain**, or the provider's. `FULLPOD_PUBLIC_URL`, magic links,
    the Resend sender domain and Patreon's URLs all hang off it — cheaper

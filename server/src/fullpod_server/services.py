@@ -47,6 +47,15 @@ def version_stamp(raw: str) -> dict:
     return {"sha": stamp[: -len("-dirty")] if dirty else stamp, "dirty": dirty}
 
 
+# What a person past `user_generations_per_hour` is told, by kind: the
+# sentence is the whole answer the deckbuilder or the sheet shows.
+GENERATION_REFUSED = {
+    "gameplan": "That's a lot of generated gameplans in an hour — try again in a little while, or write this one yourself",
+    "strengthen": "That's a lot of strengthen passes in an hour — try again in a little while",
+    "review": "That's a lot of game reviews in an hour — try again in a little while",
+}
+
+
 @dataclass
 class Services:
     registry: GameRegistry
@@ -87,6 +96,11 @@ class Services:
     # is exempt from these two, never from `max_games`.
     user_max_games: int = 0
     user_games_per_hour: int = 0
+    # The model calls a person asks for themselves — a deck's gameplan, a
+    # strengthen pass, a game review — an hour, each kind counted on its own
+    # (docs/credits.md "How often"). Credit bounds what they cost; this bounds
+    # how often. 0 = no limit; the owner is exempt.
+    user_generations_per_hour: int = 0
     # Holds the box up while a game runs (`keepalive.py`); off without a URL.
     keepalive: Keepalive = field(default_factory=lambda: Keepalive(url=""))
 
@@ -150,6 +164,17 @@ class Services:
         ):
             counters.inc("fullpod_games_refused_total", reason="rate")
             raise HTTPException(429, "That's a lot of new games in an hour — try again in a little while")
+
+    def require_generation_room(self, ident: Identity, kind: str) -> None:
+        """Refuse a person's own model call past their hourly count for that
+        kind (429 with the sentence the sheet shows). Asked on the miss path
+        only, after the plan and budget gates — a cached answer is free and a
+        refused one is not a call, so neither counts."""
+        if ident.is_owner or not self.user_generations_per_hour:
+            return
+        if self.links.limited(f"gen:{kind}:{ident.user_id}", self.user_generations_per_hour, 3600):
+            counters.inc("fullpod_generations_refused_total", kind=kind)
+            raise HTTPException(429, GENERATION_REFUSED[kind])
 
     def status(self) -> dict:
         """`/api/status`: features, engine state, load, and what is deployed."""

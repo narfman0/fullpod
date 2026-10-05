@@ -29,6 +29,7 @@ METRICS_PORT = int(os.environ.get("FULLPOD_METRICS_PORT", "0"))
 COUNTERS = {
     "fullpod_games_started_total": "Games started, by how (new, resume)",
     "fullpod_games_refused_total": "Game starts refused, by reason (full, share, rate)",
+    "fullpod_generations_refused_total": "A person's own model calls refused for the hourly count, by kind",
     "fullpod_cpu_thinks_total": "XMage CPU thinks the engine timed",
     "fullpod_cpu_think_timeouts_total": "CPU thinks that ran to their cap",
     "fullpod_cpu_think_seconds_total": "Seconds spent in CPU thinks",

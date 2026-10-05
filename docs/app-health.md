@@ -176,6 +176,7 @@ restart starts them at zero, which a Prometheus counter may do):
 | | bumped by |
 |---|---|
 | `fullpod_games_started_total{how}`, `fullpod_games_refused_total{reason}` | `Services.require_room` — `new`/`resume`; `full`/`share`/`rate` |
+| `fullpod_generations_refused_total{kind}` | `Services.require_generation_room` — a person's own `gameplan`/`strengthen`/`review` past the hourly count (`credits.md` "How often") |
 | `fullpod_cpu_thinks_total`, `…_think_timeouts_total`, `…_think_seconds_total` | `cpu_think` perf records as they are drained ("Engine perf") |
 | `fullpod_table_waits_total`, `fullpod_table_wait_seconds_total` | `table_window` records: how long a human waited on the CPU seats |
 | `fullpod_snapshot_seconds_total` | `snapshot` records |

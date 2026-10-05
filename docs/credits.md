@@ -113,6 +113,27 @@ Credit section: the balance, what running games hold, this month's charges,
 and the ledger (`GET /api/me/credits`). A 402 says "Not enough credit" and
 what the action would have cost.
 
+## How often
+
+A balance bounds what a person's own model calls cost, not how often they
+make them. The calls a player triggers themselves — a deck's gameplan
+(`POST /api/decks/{id}/gameplan`), a strengthen pass
+(`POST /api/decks/{id}/strengthen`), a game review
+(`POST /api/games/{id}/review`) — each count against
+`FULLPOD_USER_GENERATIONS_PER_HOUR` (10) per account per hour, every kind
+on its own count so a run of reviews never blocks a gameplan. Past it, a
+`429` with a sentence that names the kind, which the deckbuilder and the
+two sheets show as it is (`web/src/reason.ts`). The count is asked on the
+miss path only and last, after the plan gate and the budget gate: a cached
+answer is free and does not count, and neither does a request those gates
+refuse. `Services.require_generation_room` is the check, over the same
+in-memory sliding window the games-an-hour limit and sign-in use
+(`MagicLinks.limited`, key `gen:<kind>:<user>`); a refusal bumps
+`fullpod_generations_refused_total{kind}`. The owner is exempt; 0 turns it
+off. Known limits: a restart forgets the count (moving the limiter into the
+store is `production.md` Stage 2), and a call that fails after the check
+still counted.
+
 ## Bounding us
 
 The global daily cap stays and stays first. `GET /api/usage` and the daily
@@ -142,8 +163,8 @@ and to ask the host, which is enough to walk the flow end to end.
 ## Not covered
 
 Refund policy, tax and invoices; per-feature prices that differ from cost
-(that is the markup knob); rate limits — a balance bounds total spend, not
-burst, and a follow-up only if draining $20 in an hour turns out to matter.
+(that is the markup knob). Burst is bounded by count, not by spend ("How
+often"): there is no dollars-an-hour cap beyond the daily ones.
 
 ## Tests
 
