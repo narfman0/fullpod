@@ -1,0 +1,11 @@
+{
+ "precon_id": "growing-threat",
+ "deck_name": "Growing Threat",
+ "commanders": [
+  "Brimaz, Blight of Oreskos"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "807dbb06e374aa98",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

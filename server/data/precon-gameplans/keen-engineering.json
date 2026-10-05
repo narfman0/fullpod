@@ -1,0 +1,11 @@
+{
+ "precon_id": "keen-engineering",
+ "deck_name": "Keen Engineering",
+ "commanders": [
+  "Sai, Master Thopterist"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "8a8fa189d384264e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

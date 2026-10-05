@@ -1,0 +1,11 @@
+{
+ "precon_id": "silverquill-influence",
+ "deck_name": "Silverquill Influence",
+ "commanders": [
+  "Killian, Decisive Mentor"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "cff74bd7c2a19228",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

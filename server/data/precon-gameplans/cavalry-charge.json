@@ -1,0 +1,11 @@
+{
+ "precon_id": "cavalry-charge",
+ "deck_name": "Cavalry Charge",
+ "commanders": [
+  "Sidar Jabari of Zhalfir"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "38a7fa0c7d80a57d",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

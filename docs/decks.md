@@ -231,7 +231,10 @@ Each precon has a reviewed gameplan beside it in
 `server/data/precon-gameplans` (`ai-opponents.md` "Gameplans").
 
 The registry is every published Commander precon whose cards the engine
-has: 143 of MTGJSON's 166 (2026-09-19). `python -m
+has: 160 of MTGJSON's 173 (2026-10-05, engine pin `a0f96ab`, XMage
+1.4.62 — which added the five March of the Machine Commander decks, the
+five Foundations Commander decks, five SOC decks, Turtle Power! and
+Hatsune Miku). `python -m
 fullpod_server.precon_sync` (`make precons`) is the only way a file gets
 there — a local authoring CLI in the same standing as `deck_gen`, which
 writes the golden decks beside them (`golden-decks.md`): it reads MTGJSON's
@@ -247,12 +250,10 @@ engine's way (folded; split cards `A // B`, other multi-face cards by
 their front face). A list lands only when it is 100 cards, has a commander, and
 every card is in the index and implemented by the engine; the rest are
 printed as held back and arrive on their own once a later engine pin
-covers their cards (today: the five MOC decks, each on its own
-"Path of the ..." card — implemented upstream but commented out of the set
-file, because `WillOfThePlaneswalkersEffect` is a stub until planes are
-refactored; the four Doctor Who and five SOC decks on shelved or
-unfinished cards; Exit from Exile, Turtle Power!, Blame Game, Revenant
-Recon, Tricky Terrain; and the Marvel decks, 11–18 cards each). Pin
+covers their cards (today: the four Doctor Who decks on shelved or
+unfinished cards; Exit from Exile, Blame Game, Revenant Recon, Tricky
+Terrain and Multiverse Reforged, one to six cards each; and the four
+Marvel decks, 11–18 cards each). Pin
 `6273b0a` (2026-09-19) unlocked the four decks whose commander was the
 only gap — Family Matters, Death Toll, Miracle Worker and Dance of the
 Elements (`engine-fork.md` "What could go upstream").
@@ -271,7 +272,9 @@ re-sync can't quietly swap one.
 engine list: run it on an engine pin bump, then the sync to pick up what
 the pin unlocked. Re-runs keep a file's slug (found by name — game
 specs, table seats and goldens name precons by it) and its `strategy`,
-the one-line plan the pilot and the lobby show, written by hand once.
+the one-line plan the pilot and the lobby show, written once when the
+deck arrives (the 17 that 1.4.62 added were written from each deck's
+reviewed gameplan).
 **Precons are as printed** (owner decision, 2026-09-17): the sync doesn't
 errata them, so three carry what the box did — Mystic Intellect's
 Dockside Extortionist and Political Puppets' Trade Secrets (banned since

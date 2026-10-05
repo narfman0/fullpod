@@ -226,7 +226,7 @@ changed by `precon_sync` drops its plan back to generating, and
 `test_every_bundled_precon_has_its_reviewed_plan` fails until the plan
 is reviewed again; it also fails on a plan with no precon.
 
-How the 143 were made: each was drafted by the `gameplan` tier (Sonnet,
+How the plans were made (the first 143 on 2026-10-04, the 17 that 1.4.62 unlocked on 2026-10-05): each was drafted by the `gameplan` tier (Sonnet,
 v3 prompt, cache bypassed), read against the full oracle text of its
 list by three independent reviewers — card accuracy, interactions and
 rules, coherence and usefulness to the pilot — corrected by a fixer that

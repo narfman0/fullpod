@@ -1,0 +1,11 @@
+{
+ "precon_id": "prismari-artistry",
+ "deck_name": "Prismari Artistry",
+ "commanders": [
+  "Rootha, Mastering the Moment"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "bec04a0b0ad14c14",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

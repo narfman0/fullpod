@@ -50,7 +50,9 @@ def _fetch(path: str, cache: Path, *, refresh: bool = False) -> dict:
     local = cache / path
     if refresh or not local.exists():
         local.parent.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(f"{MTGJSON}/{path}", timeout=60) as r:
+        # MTGJSON's CDN refuses urllib's default User-Agent with a 403.
+        req = urllib.request.Request(f"{MTGJSON}/{path}", headers={"User-Agent": "fullpod-precon-sync"})
+        with urllib.request.urlopen(req, timeout=60) as r:
             local.write_bytes(r.read())
     return json.loads(local.read_text())["data"]
 

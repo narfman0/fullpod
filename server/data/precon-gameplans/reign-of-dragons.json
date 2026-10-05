@@ -1,0 +1,11 @@
+{
+ "precon_id": "reign-of-dragons",
+ "deck_name": "Reign of Dragons",
+ "commanders": [
+  "Lathliss, Dragon Queen"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "7a4fb156f5d6f6e2",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

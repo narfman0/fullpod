@@ -1,0 +1,11 @@
+{
+ "precon_id": "quandrix-unlimited",
+ "deck_name": "Quandrix Unlimited",
+ "commanders": [
+  "Zimone, Infinite Analyst"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "4883cccb11ddbcae",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

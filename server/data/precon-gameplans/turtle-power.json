@@ -1,0 +1,11 @@
+{
+ "precon_id": "turtle-power",
+ "deck_name": "Turtle Power!",
+ "commanders": [
+  "Heroes in a Half Shell"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "ec40da9508dd1332",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "call-for-backup",
+ "deck_name": "Call for Backup",
+ "commanders": [
+  "Bright-Palm, Soul Awakener"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "fd62a8fa1c74dac3",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

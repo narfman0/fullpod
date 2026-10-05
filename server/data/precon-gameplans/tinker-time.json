@@ -1,0 +1,11 @@
+{
+ "precon_id": "tinker-time",
+ "deck_name": "Tinker Time",
+ "commanders": [
+  "Gimbal, Gremlin Prodigy"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "f2881d792018e79e",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

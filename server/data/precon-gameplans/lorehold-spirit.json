@@ -1,0 +1,11 @@
+{
+ "precon_id": "lorehold-spirit",
+ "deck_name": "Lorehold Spirit",
+ "commanders": [
+  "Quintorius, History Chaser"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "1a0430e269283bd7",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

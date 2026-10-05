@@ -1,0 +1,11 @@
+{
+ "precon_id": "divine-convocation",
+ "deck_name": "Divine Convocation",
+ "commanders": [
+  "Kasla, the Broken Halo"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "009ae7b67a4db41a",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

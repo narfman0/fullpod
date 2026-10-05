@@ -1,0 +1,11 @@
+{
+ "precon_id": "hatsune-miku",
+ "deck_name": "Hatsune Miku",
+ "commanders": [
+  "Trostani, Selesnya's Voice"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "9826264af6275b86",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

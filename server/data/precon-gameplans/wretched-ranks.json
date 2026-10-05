@@ -1,0 +1,11 @@
+{
+ "precon_id": "wretched-ranks",
+ "deck_name": "Wretched Ranks",
+ "commanders": [
+  "Ghoulcaller Gisa"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "8a6af066c79c2151",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}
