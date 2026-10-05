@@ -42,6 +42,67 @@ through the engine, which `POST /api/games/{id}/resume` already does — is
 a rendering: boards are the engine's view at each stop, log lines are the
 engine's prose.
 
+## Why a stream reaches 53–92 MB (measured 2026-10-05, #71)
+
+The largest streams on `fullpod-dev` (240 games, 600 MB of `events.jsonl`
+in all) are four-player games against three CPUs, and in each of them
+boards are the file:
+
+| game | stream | `board.state` | avg / max board | gzip -6 | zstd -3 |
+|---|---|---|---|---|---|
+| `5760aacd02d6` — 497 Scute Swarm tokens on one battlefield | 92 MB | 815 events, 98 % of bytes | 111 / 261 KB | 5.0 MB (18×) | 0.27 MB (337×) |
+| `5a452886bf45` — #41's Seeker of Skybreak loop | 53 MB | 4,768 events, 94 % | 11 / 11 KB | 0.72 MB (74×) | 0.34 MB (158×) |
+| `c1974c78d44f` — 41 Moloid tokens | 15 MB | 512 events, 90 % | 27 / 44 KB | 1.27 MB (12×) | 0.16 MB (95×) |
+
+Everything else is small: `engine.perf` 0.6–4.8 % (2.5 MB in the
+Seeker game, one per engine result), `decision.requested` up to 7 %,
+log lines about 1 %.
+
+The cause is `seat_loop.emit_board`: every result that asks the human
+seat something — the windows `human_loop` auto-passes included
+(board-ui.md "Continuous boards") — appends the engine's whole board as
+one `board.state`: every player, every card, and each card's full
+`rules` text. The board is a full copy each time, never a reference or
+a delta, so what grows a stream is the number of stops times the size
+of the table:
+
+- **Rules text is 40–44 % of board bytes**, repeated per card per board:
+  `5760aacd02d6` carries 40 MB of it made of 118 distinct strings
+  (18 KB). A token copies its source's text, so 497 Scute Swarms are 497
+  copies of the same lines in every board.
+- **Almost all of each board is the board before it.** Keyed by seat,
+  zone and card id, the cards and fields that changed since the seat's
+  previous board are 2.5–8 % of board bytes; in every one of these games
+  most players are unchanged from one board to the next (57–75 %).
+- **The content gate looks one board back.** `emit_board` skips a board
+  identical to the last one it sent, so a loop that flips a card back
+  and forth passes it every time: the Seeker game has 4,768 boards and
+  76 distinct ones, 4,696 of the changes being one Seeker tapping and
+  untapping (2,350 activations, each also a log line and a perf record).
+  That loop is the engine bug #41 fixed, so this stream is a record of
+  it rather than the shape of a played game; the token games are.
+
+What it costs, by reader:
+
+- **Compressed storage, none to speak of — with zstd.** gzip's window
+  is 32 KB, so once a board outgrows it the repeat it should find (the
+  previous board) is out of reach: the 92 MB stream only gets 18×. zstd
+  at level 3 (a window of megabytes, at gzip's speed) gets 95–337× and every one of
+  these streams lands under 0.4 MB; xz and zstd -19 gain little more.
+  The bucket (production.md step 5) compresses with zstd for this
+  reason.
+- **A running game holds its stream in memory** (`EventStream._events`):
+  parsed, the 92 MB stream is 309 MB of Python heap, the 53 MB one 232 MB.
+- **Every read parses the whole file**: `load_events` `json.loads` every
+  line, so one `/board?at=` keyframe while scrubbing `5760aacd02d6` is
+  about a second and a 0.4 GB peak. The keyframe split below fixed
+  first paint, not this.
+
+Storing each board as a per-card delta against the seat's previous one,
+with a full keyframe every 50 boards, re-encodes the three streams to 9.0
+/ 6.1 / 3.1 MB (zstd: 0.24 / 0.31 / 0.15 MB) — the memory and the reads
+drop about tenfold and the bucket does not change. That is #76.
+
 ## Are boards derivable without the engine?
 
 No, not in general, and the notation should not pretend otherwise. A
@@ -120,9 +181,11 @@ below, which the notation sits on top of.
    day the notation is 1:1 with the record's response fields, which is a
    constraint on step 3, not new work.
 
-Not proposed: delta encoding of boards (the keyframe split removes the
-need), a client-side reducer (the engine is the reducer), a notation
-that tries to be board-complete.
+Not proposed: a client-side reducer (the engine is the reducer), a
+notation that tries to be board-complete. Delta encoding of boards was
+on this list while the keyframe split looked like enough; a four-player
+token game showed it is not for memory and reads ("Why a stream reaches
+53–92 MB" above), and it is #76.
 
 ## Numbers to hold it to
 

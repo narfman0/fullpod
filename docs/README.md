@@ -85,8 +85,9 @@ is the artifact linked from `../AGENTS.md`.
   vs a port), what was chosen and what it bought.
 - `replay-notation.md` — what a game record is (seed + ~100 KB of
   decisions; boards are keyframes), why boards aren't derivable without the
-  engine, a game notation (FPN) as a rendering, and the keyframe split
-  that shrinks replays.
+  engine, a game notation (FPN) as a rendering, the keyframe split
+  that shrinks replays, and why a four-player stream reaches 53–92 MB
+  (full boards per stop; zstd, not gzip).
 - `deploy-fly.md`, `hosting-options.md` — hosting design, the measured
   `fullpod-dev` numbers, promotion from `deploy/dev`, the version stamp,
   the post-deploy smoke game and the monthly cold build; prod deploy is

@@ -91,9 +91,13 @@ are the same work.
    spectate lists, the per-person counts behind `require_room`, the
    digest's numbers.
 5. **Finished games go to the bucket.** On `game.finished` the game
-   directory is uploaded under `games/<id>/`, each file gzip-compressed
-   (JSON lines shrink several-fold; a 53 MB stream is the case to size
-   for). An upload that fails is retried by the ops loop — a marker per
+   directory is uploaded under `games/<id>/`, each file zstd-compressed
+   at level 3 (`zstandard`; Python 3.12 has no zstd of its own). Not
+   gzip: its 32 KB window cannot reach the previous board once a board
+   outgrows it, so the 92 MB token-game stream gzips to 5.0 MB and
+   zstds to 0.27 MB; the 53 MB stream is 0.34 MB, and no stream on the
+   box is the case to size for any more (`replay-notation.md` "Why a
+   stream reaches 53–92 MB"). An upload that fails is retried by the ops loop — a marker per
    uploaded directory, the sweep uploads what has none — so a bucket
    outage delays a backup and never fails a game. A read of a finished
    game whose directory is not on this machine (a replay, a share link, a
@@ -111,10 +115,16 @@ boot an app on it, read the game's replay and the deck. A backup nobody
 has restored is not one. `backup list` and `backup now` are its other two
 verbs.
 
-Separately, and before step 5 fixes the bucket's sizes: **why one game's
-`events.jsonl` is 53 MB** (four players, three hours of CPU play) is
-worth an hour — a stream that size is also what every replay of it
-downloads.
+**Why one game's `events.jsonl` is 53 MB** (answered 2026-10-05, #71;
+`replay-notation.md` "Why a stream reaches 53–92 MB"): boards are 90–98 %
+of every large stream, because each stop the human seat is asked —
+auto-passed windows included — appends the engine's whole board with
+every card's rules text. The 53 MB game is 4,768 boards, 76 of them
+distinct, from #41's CPU loop; the largest stream now is 92 MB, a board
+of 497 tokens. A replay does not download it (`?boards=0` and one
+keyframe at a time). What it does cost is memory and reads — a running
+game holds its stream parsed, ~0.3 GB for that one, and every keyframe
+read parses the whole file — which per-card board deltas fix (#76).
 
 ### Does a running game need a persistent disk?
 
@@ -503,7 +513,6 @@ Decided items keep their number, because issues cite them by it.
 - **How often a running game's saved board is uploaded.** Per board
   write, per turn or per minute sets what a crash loses, against an
   upload per game per interval.
-- **Why a game's stream reaches 53 MB**, and what it compresses to.
 - **Latency of the store a network away.** Every authenticated request
   reads the session and the user; on sqlite that is microseconds. Whether
   it needs a short in-process cache is a measurement on the dev box.
