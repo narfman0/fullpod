@@ -29,7 +29,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fullpod_server.history import TURN_RE, list_games, spend_by_game
+from fullpod_server.history import TURN_RE, as_source, list_games, spend_by_game
 from fullpod_server.oplog import recent
 
 
@@ -338,17 +338,20 @@ def _iso_ts(s) -> float | None:
 
 
 def metrics(
-    data_dir: Path, ledger_rows: list[dict], *, live_ids: set[str], days: int = 14, now: float | None = None
+    games_source, ledger_rows: list[dict], *, live_ids: set[str], days: int = 14, now: float | None = None
 ) -> dict:
     """Rollups by UTC day over the last `days` days of games, plus the recent
-    games with anomalies (interrupted, LLM errors, slow start, engine errors)."""
+    games with anomalies (interrupted, LLM errors, slow start, engine errors).
+    The games are the `games` index's rows (or a directory to scan, in a
+    test); the pilots' logs and the engine's perf records are still read
+    from each game's directory."""
     now = now or time.time()
     since = now - days * 86400
     spend = spend_by_game(ledger_rows)
+    source = as_source(games_source)
+    data_dir = source.data_dir
     games = [
-        g
-        for g in list_games(data_dir, limit=10_000, live_ids=live_ids, spend=spend)
-        if (g.get("started") or 0) >= since
+        g for g in list_games(source, limit=10_000, live_ids=live_ids, spend=spend) if (g.get("started") or 0) >= since
     ]
     by_day: dict[str, dict] = {}
     by_model: dict[str, dict] = {}

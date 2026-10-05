@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from helpers import make_app, sign_in
+from helpers import index_games, make_app, sign_in
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -325,6 +325,7 @@ def test_people_who_played_together_see_each_others_open_tables(client):
         {"seq": 1, "ts": 200.0, "type": "game.finished", "data": {"result": "over", "winner": "You"}},
     ]
     (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    index_games(client)
     _as(client, None)
     code = client.post("/api/tables", json={"name": "Alice", "seats": 2}).json()["code"]
     _as(client, "bob@example.com")

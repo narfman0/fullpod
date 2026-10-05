@@ -27,8 +27,10 @@ from fullpod_server.deps import identity_or_none
 from fullpod_server.flags import FlagStore
 from fullpod_server.game import GameRegistry
 from fullpod_server.gameplan import import_legacy_plans
+from fullpod_server.games_index import GamesIndex
 from fullpod_server.golden_decks import GoldenDeckStore
 from fullpod_server.keepalive import Keepalive, keepalive_grace_s, keepalive_url
+from fullpod_server.oplog import log_event
 from fullpod_server.ops import ops_loop
 from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
@@ -131,7 +133,7 @@ def _init_sentry() -> None:
 def build_services(*, engine: bool, driver_factory=None) -> Services:
     """The stores and the game registry, wired once. Module constants are read
     here — at construction — so a test that patches them first sees them."""
-    registry = GameRegistry(data_dir=DATA_DIR)
+    registry = GameRegistry(data_dir=DATA_DIR, index=GamesIndex(DATA_DIR))
     registry.driver_factory = driver_factory
     cards = CardIndex()
     registry.cards = cards
@@ -185,6 +187,17 @@ def _import_legacy(svc: Services) -> None:
         logger.info("Imported legacy files into the document store: %s", n)
 
 
+def _backfill_games(svc: Services) -> dict:
+    """The `games` index learns every game directory it doesn't know, and
+    lets go of rows a dead process left running (games_index.py). The
+    first boot after the index shipped indexes the whole box; every boot
+    after finds nothing to do."""
+    assert svc.registry.index is not None
+    n = svc.registry.index.backfill(svc.registry.live)
+    log_event(logger, "games_index.backfill", **n)
+    return n
+
+
 def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     """`engine=False` + `driver_factory` are for tests: no JVM, a scripted driver."""
     oplog.configure()
@@ -202,6 +215,15 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         await asyncio.to_thread(svc.cards.build)
         await asyncio.to_thread(_import_legacy, svc)
         await asyncio.to_thread(svc.users.ensure_owner)
+        # In the background: the first run reads every stream on the box,
+        # and uvicorn must listen within seconds (the engine boot below).
+        # The test app (no engine) waits for it: its tests read the index at once.
+        backfill = asyncio.create_task(asyncio.to_thread(_backfill_games, svc), name="games-backfill")
+        backfill.add_done_callback(
+            lambda t: t.cancelled() or t.exception() is None or logger.error("games backfill failed: %r", t.exception())
+        )
+        if not engine:
+            await asyncio.wait([backfill])
         with contextlib.suppress(Exception):
             imported = await asyncio.to_thread(svc.decks.import_user_mtg_decks)
             if imported:

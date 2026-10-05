@@ -7,6 +7,7 @@ read by `create_app` at construction and lives here as a value."""
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -150,20 +151,21 @@ class Services:
         counters.inc("fullpod_games_started_total", how="new" if new else "resume")
 
     def _require_share(self, ident: Identity, new: bool) -> None:
+        """Both counts are over the `games` index (games_index.py), not this
+        process's memory: the registry writes a game's row before anything
+        is awaited after this, and a restart forgets nothing."""
+        index = self.registry.index
+        if index is None:
+            return
         if self.user_max_games:
-            mine = sum(
-                1
-                for g in self.registry.games.values()
-                if g.owner == ident.user_id and (g.task is None or not g.task.done())
-            )
+            mine = index.running_owned_by(ident.user_id)
             if mine >= self.user_max_games:
                 counters.inc("fullpod_games_refused_total", reason="share")
                 raise HTTPException(429, f"You already have {mine} games running — finish or leave one first")
-        # Last, because asking is what counts a start.
         if (
             new
             and self.user_games_per_hour
-            and self.links.limited(f"games:{ident.user_id}", self.user_games_per_hour, 3600)
+            and index.started_by_since(ident.user_id, time.time() - 3600) >= self.user_games_per_hour
         ):
             counters.inc("fullpod_games_refused_total", reason="rate")
             raise HTTPException(429, "That's a lot of new games in an hour — try again in a little while")

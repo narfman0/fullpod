@@ -110,9 +110,12 @@ Senders (Resend whenever `RESEND_API_KEY` is set, else paste):
   start; a resume is held to the first and is not a start against the
   second. Past either: `429` with the sentence. `Services.require_room`
   asks, after the box's own cap. The owner is exempt from these two, never
-  from the box's. Known limits: the hourly count is in memory (a restart
-  forgets it), and a guest's seat at someone else's table counts for the
-  host only.
+  from the box's. Both are counts over the `games` index
+  (`production.md` step 4): the games they created that a session holds,
+  and the games they created in the last hour — so a restart forgets
+  neither, and a start refused for either is not a game and does not
+  count. Known limit: a guest's seat at someone else's table counts for
+  the host only.
 - Kill switch: the `maintenance` feature flag → lobby loads read-only with a
   banner; game creation returns `503`.
 

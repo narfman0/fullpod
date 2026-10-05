@@ -5,7 +5,7 @@ search, and the hide switch."""
 import json
 
 import pytest
-from helpers import make_app, sign_in
+from helpers import index_games, make_app, sign_in
 from starlette.testclient import TestClient
 
 from fullpod_server.auth import UserStore
@@ -88,6 +88,7 @@ def test_people_api_follow_history_and_hide(app_env):
         _game(games, "priv1", owner=alice, seat_people={"You": alice}, visibility="private")
         _game(games, "shared", owner=alice, seat_people={"You": alice, "P2": bob}, visibility="private")
         _game(games, "hidden1", owner=alice, seat_people={"You": alice})
+        index_games(c)
 
         # Bob: search, follow (idempotent), unfollow
         sign_in(c, "bob@example.com")

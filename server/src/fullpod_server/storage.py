@@ -23,14 +23,16 @@ on a database a network away. `where` is deliberately small:
 - a value is a string, number or bool, compared for equality, or a
   tuple / list / set of them, meaning "any of" (`{"status": ("open",
   "starting")}`);
+- a field holding an array matches when the array contains the value —
+  membership, which is how "a person's games" is asked of the `games`
+  index (`{"people": user_id}`, `games_index.py`); a field holding an
+  object never matches a scalar;
 - every key must match (AND); there is no "not equal", no range, no null
   (a missing field and a null one are the same thing on sqlite and not on
   Postgres, so `None` is refused rather than meaning two things).
 
-Anything richer stays a Python filter over the narrowed result. Two known
-seams between the backends, neither used by any caller: on sqlite `true`
-equals `1`, and on Postgres a field holding an array matches when the array
-contains the value (JSONB containment).
+Anything richer stays a Python filter over the narrowed result. One known
+seam between the backends, used by no caller: on sqlite `true` equals `1`.
 """
 
 from __future__ import annotations
@@ -122,10 +124,18 @@ class SqliteStore:
 
     @staticmethod
     def _where_sql(where: Where | None) -> tuple[str, list]:
+        """Each clause as `json_extract … IN (…)`, or — when the field holds
+        an array — a `json_each` over it for any element in the values."""
         sql, params = "", []
         for path, values in _clauses(where):
-            sql += f" AND json_extract(body, ?) IN ({','.join('?' * len(values))})"
-            params += ["$." + ".".join(path), *values]
+            marks = ",".join("?" * len(values))
+            sql += (
+                " AND CASE json_type(body, ?)"
+                f" WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(body, ?) AS e WHERE e.value IN ({marks}))"
+                f" ELSE json_extract(body, ?) IN ({marks}) END"
+            )
+            p = "$." + ".".join(path)
+            params += [p, p, *values, p, *values]
         return sql, params
 
     def get(self, collection: str, doc_id: str) -> dict | None:
@@ -265,18 +275,21 @@ class PostgresStore:
     @staticmethod
     def _where_sql(where: Where | None) -> tuple[str, list]:
         """Each clause as JSONB containment (`body @> '{"a": {"b": v}}'`),
-        which the GIN index on `body` serves; "any of" is an OR of them."""
+        which the GIN index on `body` serves; "any of" is an OR of them.
+        Containment does not reach from `{"a": v}` into an array at `a`, so
+        each value is also asked as `{"a": [v]}` — the array holds it."""
         from psycopg.types.json import Jsonb
 
         sql, params = "", []
         for path, values in _clauses(where):
             alts = []
             for v in values:
-                doc: Any = v
-                for part in reversed(path):
-                    doc = {part: doc}
-                alts.append("body @> %s")
-                params.append(Jsonb(doc))
+                for leaf in (v, [v]):
+                    doc: Any = leaf
+                    for part in reversed(path):
+                        doc = {part: doc}
+                    alts.append("body @> %s")
+                    params.append(Jsonb(doc))
             sql += f" AND ({' OR '.join(alts)})"
         return sql, params
 

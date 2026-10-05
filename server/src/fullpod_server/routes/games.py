@@ -277,7 +277,7 @@ async def recent_games(
         match = game_filter(q=q, result=result, format=fmt, since=since, until=until, person=with_person)
         games, next_cursor = await asyncio.to_thread(
             page_games,
-            svc.data_dir,
+            svc.registry.index,
             max(1, min(limit, 100)),
             live,
             person,
@@ -526,7 +526,10 @@ async def delete_history(game_id: str, ident: Ident, svc: Svc) -> S.Deleted:
     # the engine record); it stays until the report is closed.
     if await asyncio.to_thread(svc.reports.has_open, game_id):
         raise HTTPException(409, "this game has an open problem report — its logs are kept until it is closed")
-    return {"deleted": await asyncio.to_thread(delete_game_dir, svc.data_dir, game_id)}
+    deleted = await asyncio.to_thread(delete_game_dir, svc.data_dir, game_id)
+    if deleted and svc.registry.index is not None:
+        await asyncio.to_thread(svc.registry.index.forget, game_id)
+    return {"deleted": deleted}
 
 
 @router.post("/api/games")

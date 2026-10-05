@@ -21,7 +21,8 @@ kept apart").
 [GameSummary]}`:
 
 - **live** — public games the server is running now, newest first
-  (`list_games` over the game dirs, kept to the registry's running ids).
+  (`list_games` over the `games` index, `production.md` step 4, kept to
+  the registry's running ids).
 - **recent** — public games that finished with a result and at least one
   turn played, newest first. A game any participant **hid**
   (`hidden_games`, `share-replays.md`) stays out: it is still readable by

@@ -40,3 +40,17 @@ def _no_reports():
         for doc in store.list(collection):
             store.delete(collection, doc["id"])
     store.delete(*rp.IMPORTED)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_games_index():
+    """Every test's games are its own: the suite shares one document store,
+    and the `games` index in it would otherwise list an earlier test's games
+    (whose directories were another test's tmp_path)."""
+    from fullpod_server.games_index import COLLECTION
+    from fullpod_server.storage import default_store
+
+    store = default_store()
+    for doc in store.list(COLLECTION):
+        store.delete(COLLECTION, doc["game_id"])
+    yield

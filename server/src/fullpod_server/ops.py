@@ -121,7 +121,7 @@ async def _maybe_send_digest(svc: Services) -> None:
     if doc.get("last") == today:
         return
     svc.flags.store.put("ops", "digest", {"last": today, "ts": time.time()})
-    m = await asyncio.to_thread(metrics, svc.data_dir, ledger().rows(), live_ids=set(svc.registry.games), days=2)
+    m = await asyncio.to_thread(metrics, svc.registry.index, ledger().rows(), live_ids=set(svc.registry.games), days=2)
     usage = await asyncio.to_thread(ledger().summary)
     health = await asyncio.to_thread(svc.health)
     text = digest_text(m, usage, alerts(health, usage))

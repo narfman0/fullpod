@@ -1,9 +1,11 @@
 """Recent games for the lobby: a cheap summary of each persisted event stream.
 
-Every game leaves `<data_dir>/<game_id>/events.jsonl`; this reads only the
-handful of event types the lobby needs (created, seats, turn markers, the
-finish) and caches the summary per file (path, size, mtime), so listing
-stays cheap even with hundreds of games and multi-megabyte streams.
+Every game leaves `<data_dir>/<game_id>/events.jsonl`; `summarize_game`
+reads only the handful of event types the lobby needs (created, seats, turn
+markers, the finish) and caches the summary per file (path, size, mtime).
+The summary is what the `games` index stores per game (`games_index.py`),
+and the index is what every listing reads; the paging and filters here run
+over either it or a scan of the directories (`DirScan`).
 """
 
 from __future__ import annotations
@@ -266,11 +268,40 @@ def is_participant(summary: dict, person: str) -> bool:
 
 
 # ---- paging and filters (docs/api.md `GET /api/games`) ----
-# The listing is ordered by directory mtime desc, then game id desc — a total
-# order — and a page cursor is the last row's (mtime, game_id); the next page
-# starts strictly after it. A game whose directory is touched between two
-# pages (it finished, it was resumed) moves above the cursor and drops out of
-# the paged view until the next fresh load; accepted.
+# A listing comes from a source — the `games` index (`games_index.py`), which
+# every reader uses, or `DirScan`, the scan of the game directories it
+# replaced, kept for the index's backfill, its check and these functions'
+# own tests. Both give (order, game_id, summary) newest first: the index's
+# order is when the row was last written, the scan's the directory's mtime.
+# The listing is ordered by that, then game id desc — a total order — and a
+# page cursor is the last row's (order, game_id); the next page starts
+# strictly after it. A game written between two pages (it finished, it was
+# resumed) moves above the cursor and drops out of the paged view until the
+# next fresh load; accepted.
+
+
+class DirScan:
+    """Every game directory under `data_dir`, newest mtime first."""
+
+    def __init__(self, data_dir: Path):
+        self.data_dir = Path(data_dir)
+
+    def listing(
+        self, person: str | None = None, live_ids: set[str] | None = None
+    ) -> list[tuple[float, str, Callable[[], dict | None]]]:
+        if not self.data_dir.exists():
+            return []
+        return sorted(
+            ((d.stat().st_mtime, d.name, lambda d=d: summarize_game(d)) for d in self.data_dir.iterdir() if d.is_dir()),
+            key=lambda t: (t[0], t[1]),
+            reverse=True,
+        )
+
+
+def as_source(source):
+    """A games source: the index, or a directory (scanned)."""
+    return DirScan(source) if isinstance(source, Path) else source
+
 
 RESULTS = ("won", "lost", "done", "aborted", "paused", "live")
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -369,7 +400,7 @@ def _has_result(s: dict, result: str, viewer: str | None) -> bool:
 
 
 def page_games(
-    data_dir: Path,
+    source,
     limit: int = 20,
     live_ids: set[str] | None = None,
     person: str | None = None,
@@ -383,27 +414,20 @@ def page_games(
     viewer: str | None = None,
 ) -> tuple[list[dict], str | None]:
     """One page of `list_games`, newest first, and the cursor of the next page
-    (None on the last). `cursor` is a previous call's; `match` (`game_filter`)
-    is judged on the finished row with `viewer` — the requesting account —
-    for won/lost. The walk stops as soon as the page is full and one more
-    matching game is known to exist; `summarize_game` is cached per events
-    file, so a search over the whole box costs one pass the first time and
-    stat calls after."""
-    if not data_dir.exists():
-        return [], None
+    (None on the last). `source` is the `games` index or a directory to
+    scan (`as_source`). `cursor` is a previous call's; `match`
+    (`game_filter`) is judged on the finished row with `viewer` — the
+    requesting account — for won/lost. The walk stops as soon as the page
+    is full and one more matching game is known to exist."""
     after = decode_cursor(cursor) if cursor else None
-    dirs = sorted(
-        ((d.stat().st_mtime, d.name, d) for d in data_dir.iterdir() if d.is_dir()),
-        key=lambda t: (t[0], t[1]),
-        reverse=True,
-    )
+    rows = as_source(source).listing(person, live_ids)
     out: list[dict] = []
-    for mtime, name, d in dirs:
+    for mtime, name, summary in rows:
         if len(out) > limit:
             break
         if after is not None and (mtime, name) >= after:
             continue
-        s = summarize_game(d)
+        s = summary()
         if s is None or (person is not None and not is_participant(s, person)) or (keep is not None and not keep(s)):
             continue
         if hidden is not None:
@@ -426,7 +450,7 @@ def page_games(
 
 
 def list_games(
-    data_dir: Path,
+    source,
     limit: int = 20,
     live_ids: set[str] | None = None,
     person: str | None = None,
@@ -442,8 +466,9 @@ def list_games(
     filter on the summary (a viewer's visibility rule, `social.listed_for`).
     `spend` (game_id -> USD, from the usage ledger) adds a `usd` per row;
     `engine_pin` is the running engine's; `hidden` marks the games `person`
-    hid from their public history. The first page of `page_games`."""
-    return page_games(data_dir, limit, live_ids, person, spend, engine_pin, keep, hidden)[0]
+    hid from their public history. `source` is the `games` index or a
+    directory to scan. The first page of `page_games`."""
+    return page_games(source, limit, live_ids, person, spend, engine_pin, keep, hidden)[0]
 
 
 def delete_game_dir(data_dir: Path, game_id: str) -> bool:

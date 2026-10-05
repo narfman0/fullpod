@@ -38,7 +38,7 @@ def _person(svc: Services, user_id: str) -> dict:
 
 async def played_with(svc: Services, user_id: str) -> list[str]:
     """Everyone who sat at one of this person's last hundred games, newest first."""
-    mine = await asyncio.to_thread(list_games, svc.data_dir, 100, None, user_id)
+    mine = await asyncio.to_thread(list_games, svc.registry.index, 100, None, user_id)
     seen: dict[str, None] = {}
     for g in mine:
         for pid in (g.get("seat_people") or {}).values():
@@ -93,7 +93,7 @@ async def person_games(user_id: str, ident: Ident, svc: Svc, limit: int = 20) ->
     spend = spend_by_game(ledger().rows()) if llm_enabled() and own else {}
     games = await asyncio.to_thread(
         list_games,
-        svc.data_dir,
+        svc.registry.index,
         max(1, min(limit, 100)),
         live,
         user_id,

@@ -34,7 +34,7 @@ has been handed out has its own issue, linked from it.
 | what | size | where it goes |
 |---|---|---|
 | `fullpod.sqlite3` — users, sessions, links, tokens, allowlist, decks, AI decks, gameplans, reviews, strengthen, tables, follows, flags, `ops`; the `usage`, `credits` and `access_requests` logs (`storage.py`) | 0.8 MB | Postgres (step 1) |
-| `games/<id>/` — `events.jsonl` (the stream: history, replay, share, review), the engine record `server_game_events.jsonl`, the seats' `.dck` files, `snapshot.bin` (the saved board a resume loads) | **636 MB, 225 games**; the largest three 39–54 MB, almost all of it `events.jsonl` | the bucket (steps 5, 6); an index row in Postgres (step 4). **The lobby's history is a scan of these directories today** (`history.py` `summarize_game`, cached per file) |
+| `games/<id>/` — `events.jsonl` (the stream: history, replay, share, review), the engine record `server_game_events.jsonl`, the seats' `.dck` files, `snapshot.bin` (the saved board a resume loads) | **636 MB, 225 games**; the largest three 39–54 MB, almost all of it `events.jsonl` | the bucket (steps 5, 6); a row in the `games` index (step 4, built: history, Spectate and the per-person counts read it, not these directories) |
 | `games/reports/*.json` (and the older `games/<id>/reports/`) | 36 reports, 9 MB | the `reports` and `report_captures` collections (step 3, built; the files are imported once and then unread) |
 | `secret` — the cookie/token HMAC key, generated when `FULLPOD_SECRET` is unset | 4 KB | a provider secret (step 2) |
 | `engine/seat-host.log` | 2 MB | stays; diagnostics, losing it on a new machine is tolerable |
@@ -76,9 +76,10 @@ are the same work.
    - **Filtered reads.** `list(collection, where=…)` and `rows(log,
      where=…)` return only what matches, on both backends: field
      equality, a dot into a nested object (`{"patreon.id": …}`), a tuple
-     meaning "any of" (`{"status": ("open", "starting")}`), every key
-     ANDed; nothing richer — no "not equal", no range, no null (the
-     `storage.py` docstring). Every caller that read a whole collection
+     meaning "any of" (`{"status": ("open", "starting")}`), a field
+     holding an array matching when it holds the value (`{"people":
+     user_id}`, step 4), every key ANDed; nothing richer — no "not
+     equal", no range, no null (the `storage.py` docstring). Every caller that read a whole collection
      to keep a few rows reads by it now: a table by code, by game and by
      status; a user by email and by Patreon id; a person's tokens,
      follows, reviews, strengthen reports, credits rows and usage
@@ -136,13 +137,62 @@ are the same work.
    kept and nothing reads them. A report's `links` still point at its
    game, whose directory moves with step 5. `client.py reports …` is
    unchanged, its tests too.
-4. **A `games` index.** One document per game — id, state (running /
-   parked / finished), engine pin, seats and their people, visibility,
-   the summary `summarize_game` computes, and (stage 2) the host —
-   written at create, park, resume and finish. First written beside the
-   directory scan and compared, then read instead of it: history,
-   spectate lists, the per-person counts behind `require_room`, the
-   digest's numbers.
+4. **A `games` index.** Built ([#70](https://github.com/narfman0/fullpod/issues/70);
+   `games_index.py`). One document per game in the `games` collection:
+   `game_id`; `state` — `finished` once the stream says so, else
+   `running` while a session holds it, else `parked`; `owner`;
+   `people`, the creator and every seated person as a list, so "a
+   person's games" is `where={"people": user_id}` (a field holding an
+   array matches when it holds the value — the one thing `where` gained
+   for this, on both backends); `visibility`; `engine_pin`; `started`;
+   `touched`, when the row was last written, which is the listing's
+   order; `host`, stage 2's, None on one box; and `summary`, exactly
+   what `history.summarize_game` computes from `events.jsonl`.
+   - **Written** by the registry: a stub at create (owner, seats'
+     people, visibility — before the driver records anything) and the
+     state at a resume, both before anything is awaited, so the
+     per-person counts see the game at once; then a rewrite from the
+     stream on each lifecycle event (`game.created`, `seat.joined`,
+     `game.visibility`, `game.resumed`, `game.resume_failed`,
+     `game.parked`, `game.finished`), at the end of a park and an abort,
+     and when a driver stops on its own. A rewrite re-reads the stream
+     off the event loop under a lock per game, so the last writer wrote
+     the newest state; `summarize_game`'s per-file cache makes a second
+     write of an unchanged stream a stat. Deleting a game's history
+     deletes its row.
+   - **Read** instead of the scan by the lobby's history
+     (`GET /api/games`), Spectate's two lists, a person's games and
+     "played with" (and the open tables that follows from), Health's
+     metrics and the daily digest, and `require_room`: a person's
+     running games are `state = running` rows they own, their games an
+     hour are rows they own started in the last hour — no longer this
+     process's memory, so a restart forgets neither. What still reads a
+     directory: a running game's row is refreshed from its own stream
+     when listed (its turn count moves every turn and no lifecycle event
+     marks it; the game is on this box by definition), one game's page —
+     a replay, a review, a hide — reads `summarize_game` because what
+     follows reads the directory anyway, and Health's per-game pilot and
+     perf numbers come from the pilots' logs. Those are step 5's.
+   - **The backfill** runs at every boot, in the background (the test
+     app waits for it): every game directory with no row is indexed with
+     the directory's mtime as `touched` — the scan's order, kept — and
+     every row left `running` that no session holds (a process that died
+     without parking) is rewritten from its stream. Idempotent; only the
+     first boot after this shipped has work, and it logs
+     `games_index.backfill dirs=… indexed=… backfilled=… reconciled=…`.
+   - **The check.** `python -m fullpod_server.dbtool games [--url]
+     [--home]` compares the index with a fresh scan of `HOME/games/` and
+     exits 1 on any disagreement: a directory with no row, a row with no
+     directory, a row whose summary, state, people or pin differs from
+     what its stream says now (`running` rows are listed, not compared).
+     A test plays games through the app — created, left, parked,
+     resumed, deleted — and asserts both agree and both page the same
+     rows. Left: after the next promotion, `fullpod-dev`'s boot log line
+     says the 225 games were backfilled, and `fly ssh console -a
+     fullpod-dev -C "/opt/fullpod/server/.venv/bin/python -m
+     fullpod_server.dbtool games"` says `agree yes`.
+   - **Stage 2 needs** the `host` field written (placement, below) and
+     the reconcile kept to the booting host's own rows.
 5. **Finished games go to the bucket.** On `game.finished` the game
    directory is uploaded under `games/<id>/`, each file zstd-compressed
    at level 3 (`zstandard`; Python 3.12 has no zstd of its own). Not
@@ -289,7 +339,8 @@ an email wall is what the Fan Content Policy forbids once there are ads
 (`plans.md` "Ads"), and `open_signin` drops proof of the address. The
 model calls a player triggers themselves (a gameplan, a strengthen pass, a
 review) are counted per account per hour already (`credits.md` "How
-often", #66), in memory like the games-an-hour count.
+often", #66), in memory; the games-an-hour count is over the `games`
+index (step 4), so a restart forgets that one no longer.
 
 ## Stage 2: a front tier and game hosts (designed, not built)
 
@@ -390,7 +441,7 @@ What each need becomes:
 | a new game goes where there is room | one statement: `UPDATE hosts SET seats_used = seats_used + $k WHERE id = (SELECT id FROM hosts WHERE heartbeat > now() - interval '15 s' AND NOT draining AND seats_used + $k <= cap ORDER BY seats_used LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, address` — two fronts never overbook one host; none returned is today's "every table is taken" |
 | a parked game resumed twice at once | `UPDATE games SET state = 'running', host = $h WHERE id = $g AND state = 'parked'` — one caller wins; the other reads where it went |
 | the table lobby stays live across fronts | `LISTEN`/`NOTIFY` on the table's channel, where `TableStore.hub` is in-process today |
-| a person's games at once, games an hour | counts over `games` rows, not one process's memory |
+| a person's games at once, games an hour | counts over `games` rows, not one process's memory (built in step 4) |
 | the link and sign-in rate limits, a person's model calls an hour | a counted window in a table (an insert and a count in one statement), not `MagicLinks._rate`; also survives a restart |
 | the daily digest is sent once | the existing "once per date in `ops`" record as a conditional write |
 

@@ -77,3 +77,9 @@ class FakeProvider(Provider):
 
     async def acomplete(self, tier, system, user, *, max_tokens, timeout, tool=None, cache_system=False):
         return self._next(tier, system, user, tool, cache_system)
+
+
+def index_games(client) -> None:
+    """Games a test wrote straight to disk reach the `games` index the way a
+    box's existing games do: the backfill the app runs at boot."""
+    client.app.state.services.registry.index.backfill()

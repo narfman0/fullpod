@@ -6,7 +6,7 @@ import json
 import time
 
 import pytest
-from helpers import make_app, sign_in
+from helpers import index_games, make_app, sign_in
 from starlette.testclient import TestClient
 
 from fullpod_server.auth import UserStore
@@ -78,6 +78,7 @@ def test_recent_lists_public_finished_games_only(app_env):
         _game(games, "empty1", owner=alice, seat_people={"You": alice}, turns=0)
         _game(games, "paused1", owner=alice, seat_people={"You": alice}, finished=False)
         _game(games, "hid1", owner=alice, seat_people={"You": alice, "P2": bob})
+        index_games(c)
 
         # Bob hid the pod game from his listing: it stays off the front page too
         sign_in(c, "bob@example.com")

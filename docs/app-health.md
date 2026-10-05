@@ -106,8 +106,8 @@ from the engine is no comparison, not zero orphans.
 
 ## `GET /api/admin/metrics?days=14` (owner)
 
-`health.metrics()` walks `history.list_games()` for the window (its
-per-file cache makes this cheap) and the pilots' logs
+`health.metrics()` walks `history.list_games()` over the `games` index
+(`production.md` step 4) for the window and the pilots' logs
 (`health.pilot_stats`, cached the same way), and rolls up by UTC day:
 
 - games started / finished / aborted / interrupted (unfinished and not

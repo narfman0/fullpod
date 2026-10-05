@@ -52,8 +52,8 @@ def spectate_lists(svc: Services, limit: int) -> tuple[list[dict], list[dict]]:
 
     pin = svc.engine_pin()
     return (
-        list_games(svc.data_dir, limit, live, None, None, pin, is_live),
-        list_games(svc.data_dir, limit, live, None, None, pin, is_recent),
+        list_games(svc.registry.index, limit, live, None, None, pin, is_live),
+        list_games(svc.registry.index, limit, live, None, None, pin, is_recent),
     )
 
 

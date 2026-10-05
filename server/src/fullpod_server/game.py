@@ -19,6 +19,7 @@ from pathlib import Path
 from fullpod_server.bridge_protocol import EngineGameDied
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
+from fullpod_server.games_index import INDEXED_EVENTS, GamesIndex
 from fullpod_server.oplog import log_event
 from fullpod_server.seats import CONCEDE, CPU_SPEEDS, cpu_speed_of
 
@@ -328,6 +329,52 @@ class GameRegistry:
     on_game_over: Callable[[str, str], None] | None = None
     # `pin_bound`'s answer per game, keyed to the session (Game) it was read for.
     _pin_bound: dict[str, tuple[Game, bool]] = field(default_factory=dict)
+    # The `games` index (games_index.py): written at create, resume, park and
+    # finish, read by every listing. None = not kept (a registry built bare
+    # in a test).
+    index: GamesIndex | None = None
+    # Index writes started from a sync callback (a driver that stopped on its
+    # own), kept referenced until done.
+    _index_tasks: set[asyncio.Task] = field(default_factory=set)
+
+    def live(self, game_id: str) -> bool:
+        """A session holds this game now (what the index calls `running`)."""
+        game = self.games.get(game_id)
+        return game is not None and (game.task is None or not game.task.done())
+
+    async def reindex(self, game_id: str) -> None:
+        """Rewrite the game's index row from its stream, off the event loop
+        (`GamesIndex.update`; a failure is logged, never the game's)."""
+        if self.index is None:
+            return
+        try:
+            await asyncio.to_thread(self.index.update, game_id, self.live)
+        except Exception:
+            logger.exception("games index: couldn't write %s", game_id)
+
+    def _watch(self, game_id: str, stream: EventStream) -> None:
+        """Rewrite the index row on the stream's lifecycle events."""
+        if self.index is None:
+            return
+
+        async def on_event(event) -> None:
+            if event.type in INDEXED_EVENTS:
+                await self.reindex(game_id)
+
+        stream.on_event = on_event
+
+    def _stopped(self, game_id: str, t: asyncio.Task, *, report: bool = True) -> None:
+        """The driver task is done. A cancel is a pause or an abort (each
+        writes the index and reports itself); otherwise it finished or
+        crashed, and the index row stops saying running."""
+        if t.cancelled():
+            return
+        if self.index is not None:
+            task = asyncio.get_running_loop().create_task(self.reindex(game_id))
+            self._index_tasks.add(task)
+            task.add_done_callback(self._index_tasks.discard)
+        if report:
+            self._game_over(game_id, "crashed" if t.exception() else "finished")
 
     def _game_over(self, game_id: str, outcome: str) -> None:
         if self.on_game_over is None:
@@ -414,10 +461,16 @@ class GameRegistry:
         # carry `game.overlapped` and stay read-only; nothing writes it now.
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
         # A cancelled task is a pause or an abort (abort reports itself below).
-        game.task.add_done_callback(
-            lambda t: None if t.cancelled() else self._game_over(game_id, "crashed" if t.exception() else "finished")
-        )
+        game.task.add_done_callback(lambda t: self._stopped(game_id, t))
         self.games[game_id] = game
+        self._watch(game_id, stream)
+        if self.index is not None:
+            # Before anything is awaited: `require_room` counts this game from
+            # the index, so the next start sees it.
+            try:
+                self.index.stub(game_id, owner=owner, seat_people=game.seat_people_map, visibility=game.visibility)
+            except Exception:
+                logger.exception("games index: couldn't write %s", game_id)
         log_event(
             logger,
             "game.create",
@@ -589,7 +642,14 @@ class GameRegistry:
         game.resume_total = total
         game.from_snapshot = from_snapshot
         game.task = asyncio.create_task(_run_driver(driver, stream), name=f"game-{game_id}")
+        game.task.add_done_callback(lambda t: self._stopped(game_id, t, report=False))
         self.games[game_id] = game
+        self._watch(game_id, stream)
+        if self.index is not None:
+            try:
+                self.index.mark_running(game_id)
+            except Exception:
+                logger.exception("games index: couldn't write %s", game_id)
         log_event(
             logger,
             "game.resume",
@@ -675,6 +735,7 @@ class GameRegistry:
         from fullpod_server.history import SNAPSHOT_FILE
 
         (self.data_dir / game_id / SNAPSHOT_FILE).unlink(missing_ok=True)  # a left game has no board to come back to
+        await self.reindex(game_id)
         self._game_over(game_id, "aborted")
         return True
 
@@ -699,6 +760,8 @@ class GameRegistry:
         await game.shutdown()
         if was_running:
             await game.stream.append("game.parked", {"reason": reason, **({"saved": saved} if saved else {})})
+        else:
+            await self.reindex(game_id)  # it stopped on its own before this: no event says so
         return {"parked": True, "why": state["why"]}
 
     async def _saved_board(self, game: Game) -> dict | None:
@@ -795,6 +858,7 @@ class GameRegistry:
                 crashed = crashed_too and _driver_crashed(game)
                 await game.shutdown()
                 self.games.pop(game_id, None)
+                await self.reindex(game_id)
                 if crashed:
                     n += 1
                     # Stopped by what `parked` is about, with no game.finished:

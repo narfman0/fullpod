@@ -16,7 +16,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -51,6 +51,10 @@ class EventStream:
     # XMage driver uses it to replace engine usernames with display names, so
     # nothing downstream — client, replay, history — ever sees `AI1-2d59…`).
     rewrite: Callable[[str, dict], dict] | None = None
+    # Awaited after an event is persisted and fanned out, outside the append
+    # lock: the registry's hook that rewrites the game's `games` index row on
+    # the lifecycle events (`games_index.INDEXED_EVENTS`).
+    on_event: Callable[[Event], Awaitable[None]] | None = None
     _events: list[Event] = field(default_factory=list)
     _subscribers: list[asyncio.Queue] = field(default_factory=list)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -113,7 +117,12 @@ class EventStream:
                 await asyncio.to_thread(self._append_line, line)
             for queue in self._subscribers:
                 queue.put_nowait(event)
-            return event
+        if self.on_event is not None:
+            try:
+                await self.on_event(event)
+            except Exception:
+                logger.exception("on_event failed (game %s, %s)", self.game_id, type)
+        return event
 
     def _append_line(self, line: str) -> None:
         with open(self.jsonl_path, "a") as f:

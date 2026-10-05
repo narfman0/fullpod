@@ -17,9 +17,9 @@ saved `ai`; `web/src/Lobby.test.tsx` holds the mapping):
 
 - **Play** — your name (sent as `player_name`), the usage/budget pill,
   ▶ New game / Quick game, and **Recent games** from
-  `GET /api/games?limit=` (`history.py` summarises each `events.jsonl`:
-  seats, decks, turns, result/winner, live/aborted/interrupted; cached per
-  file mtime).
+  `GET /api/games?limit=` (the `games` index's rows, each the summary
+  `history.py` makes of a game's `events.jsonl`: seats, decks, turns,
+  result/winner, live/aborted/interrupted; `production.md` step 4).
 - **Decks** — every deck you can play, in one panel (2026-09-19, owner
   ask): **Your decks**, the grid (Play / Edit / Sync) with commander,
   count, colour pips and bracket estimate, with + New deck / Import a deck

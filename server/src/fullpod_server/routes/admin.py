@@ -198,7 +198,7 @@ async def admin_health(_: Owner, svc: Svc) -> S.HealthView:
 async def admin_metrics(_: Owner, svc: Svc, days: int = 14) -> S.MetricsView:
     rows = ledger().rows()
     return await asyncio.to_thread(
-        metrics, svc.data_dir, rows, live_ids=set(svc.registry.games), days=max(1, min(days, 90))
+        metrics, svc.registry.index, rows, live_ids=set(svc.registry.games), days=max(1, min(days, 90))
     )
 
 

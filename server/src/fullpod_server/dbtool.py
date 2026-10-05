@@ -1,5 +1,5 @@
-"""`python -m fullpod_server.dbtool`: the document store's two maintenance
-verbs (docs/production.md, step 1).
+"""`python -m fullpod_server.dbtool`: the document store's maintenance verbs
+(docs/production.md, steps 1 and 4).
 
 - `copy --to postgresql://… [--from HOME]` copies a sqlite home's store
   (`HOME/fullpod.sqlite3`, or a `.sqlite3` file named directly; default
@@ -16,6 +16,15 @@ verbs (docs/production.md, step 1).
   opening the store took, the first read after it — on a database that
   suspends when idle (Neon), the cold start — and the median, p95 and
   worst of the rest.
+- `games [--url URL] [--home HOME]` checks the `games` index against the
+  scan of `HOME/games/` it replaced (`GamesIndex.compare`): how many game
+  directories and rows there are, which rows are running (listed, not
+  compared), and every game missing from the index, every row with no
+  directory, and every row whose fields differ from what its stream says
+  now. Exits 0 when they agree, 1 when they don't. Read-only: the boot
+  backfill is what fills the index. On a box, over `fly ssh console -C`:
+  `/opt/fullpod/server/.venv/bin/python -m fullpod_server.dbtool games`
+  (docs/production.md step 4).
 
 Fixed input, fixed output; a password in a URL is never printed.
 """
@@ -150,6 +159,33 @@ def latency(url: str, user_id: str = "owner", n: int = 200, out=sys.stdout) -> i
     return 0
 
 
+def games(url: str, games_dir: Path, out=sys.stdout) -> int:
+    from fullpod_server.games_index import GamesIndex
+
+    store = open_store(url)
+    try:
+        r = GamesIndex(games_dir, store).compare()
+    finally:
+        store.close()
+    running = " ".join(r["running"])
+    print(f"store    {redact(url)}", file=out)
+    print(f"games    {games_dir}", file=out)
+    print(f"dirs     {r['dirs']}", file=out)
+    print(f"rows     {r['rows']}", file=out)
+    print(f"running  {len(r['running'])} (not compared){': ' + running if running else ''}", file=out)
+    print(f"missing  {len(r['missing'])}", file=out)
+    print(f"extra    {len(r['extra'])}", file=out)
+    print(f"differ   {len(r['differ'])}", file=out)
+    for gid in r["missing"]:
+        print(f"  missing {gid}", file=out)
+    for gid in r["extra"]:
+        print(f"  extra   {gid}", file=out)
+    for gid, fields in sorted(r["differ"].items()):
+        print(f"  differ  {gid}: {', '.join(fields)}", file=out)
+    print(f"agree    {'yes' if r['agree'] else 'no'}", file=out)
+    return 0 if r["agree"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="fullpod-dbtool", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="verb", required=True)
@@ -162,9 +198,14 @@ def main(argv: list[str] | None = None) -> int:
     lat.add_argument("--url", default=None, help="the store to time (default FULLPOD_DB_URL, else the home's sqlite)")
     lat.add_argument("--user", default="owner", help="an account in that store (default owner)")
     lat.add_argument("--n", type=int, default=200, help="timed reads after the first (default 200)")
+    g = sub.add_parser("games", help="check the games index against a scan of the game directories")
+    g.add_argument("--url", default=None, help="the store (default FULLPOD_DB_URL, else the home's sqlite)")
+    g.add_argument("--home", default=None, help="the FULLPOD_HOME whose games/ to scan (default $FULLPOD_HOME)")
     a = p.parse_args(argv)
     if a.verb == "copy":
         return copy(a.source or home(), a.to)
+    if a.verb == "games":
+        return games(a.url or default_db_url(), Path(a.home or home()) / "games")
     return latency(a.url or default_db_url(), a.user, a.n)
 
 

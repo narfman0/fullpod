@@ -63,6 +63,16 @@ def test_filtered_reads_conformance(tmp_path):
         assert [d["status"] for d in s.list("t", where={"on": False})] == ["playing"], name
         assert s.list("t", where={"code": "ZZ"}) == [] and s.list("t", where={"nope.deeper": "x"}) == [], name
         assert len(s.list("t", where={})) == 3, name
+        # an array field matches when it holds the value (membership: the
+        # games index's "a person's games"); an object field never does
+        s.put("g", "1", {"people": ["ann", "7bob"], "seat": {"You": "ann"}, "n": [1, 2]})
+        s.put("g", "2", {"people": ["7bob"], "seat": {"You": "7bob"}, "n": [3]})
+        s.put("g", "3", {"people": "ann", "n": 2})  # a scalar still compares as itself
+        assert [d["n"] for d in s.list("g", where={"people": "ann"})] == [[1, 2], 2], name
+        assert len(s.list("g", where={"people": "7bob"})) == 2, name
+        assert len(s.list("g", where={"people": ("ann", "7bob")})) == 3, name
+        assert [d["people"] for d in s.list("g", where={"n": 2})] == [["ann", "7bob"], "ann"], name
+        assert s.list("g", where={"seat": "ann"}) == [] and s.list("g", where={"people": "cy"}) == [], name
         for i, user in enumerate(["a", "b", "a"]):
             s.append("credits", {"user_id": user, "i": i})
         assert [r["i"] for r in s.rows("credits", where={"user_id": "a"})] == [0, 2], name
