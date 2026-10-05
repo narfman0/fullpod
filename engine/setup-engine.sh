@@ -44,6 +44,13 @@ fi
 [ -f "$ROOT/.env" ] || echo "NOTE: put ANTHROPIC_API_KEY=... in $ROOT/.env for LLM opponents"
 [ "${1:-}" = "--no-build" ] && exit 0
 cd "$MAGE"
+# Our seat module names XMage's version as its parent; a refresh that moves
+# upstream to a new version and leaves ours behind still builds — against
+# whatever old org.mage jars the Maven repo holds — and fails only at runtime
+# (the 1.4.62 refresh, 2026-10-05). Refuse that here.
+root_v="$(sed -n 's#^    <version>\(.*\)</version>#\1#p' pom.xml | head -1)"
+seat_v="$(sed -n 's#^        <version>\(.*\)</version>#\1#p' Mage.Player.Seat/pom.xml | head -1)"
+[ "$root_v" = "$seat_v" ] || { echo "Mage.Player.Seat's parent is $seat_v but XMage is $root_v: bump it in the fork"; exit 1; }
 mvn -q -B -Dmaven.repo.local="$M2" -DskipTests -Dmaven.build.cache.enabled=false install -pl Mage.Player.Seat -am
 (cd Mage.Player.Seat && mvn -q -B -Dmaven.repo.local="$M2" dependency:build-classpath -Dmdep.outputFile=target/classpath.txt)
 # The card DB (15 s once) so the first `make server` is quick.

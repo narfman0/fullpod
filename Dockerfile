@@ -46,6 +46,11 @@ WORKDIR /opt/fullpod/engine/mage
 # builder presents: Mage.Sets fails at 512m and compiles cleanly from 1536m
 # (docs/deploy-fly.md §4). maxmem is megabytes — a `g` suffix is silently
 # ignored. The first lines say what the builder presented, for the log.
+# A seat module whose parent version lags XMage's builds against stale cached
+# jars and dies at runtime (engine/setup-engine.sh says more): refuse it.
+RUN root_v="$(sed -n 's#^    <version>\(.*\)</version>#\1#p' pom.xml | head -1)" \
+ && seat_v="$(sed -n 's#^        <version>\(.*\)</version>#\1#p' Mage.Player.Seat/pom.xml | head -1)" \
+ && [ "$root_v" = "$seat_v" ] || { echo "Mage.Player.Seat's parent is $seat_v but XMage is $root_v"; exit 1; }
 RUN --mount=type=cache,target=/root/.m2 \
     grep -E '^Mem(Total|Available):' /proc/meminfo; cat /sys/fs/cgroup/memory.max 2>/dev/null || true; \
     mvn -q -B -DskipTests -Dmaven.build.cache.enabled=false -Dmaven.compiler.fork=true -Dmaven.compiler.maxmem=1536m install -pl Mage.Player.Seat -am \
