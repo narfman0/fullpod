@@ -58,7 +58,9 @@ def _flavor_aliases(path: Path = FLAVOR_NAMES_JSON) -> dict[str, dict]:
 # modifier-letter colon of "Ratonhnhaké꞉ton", which the engine drops with the
 # accent. Neither survives NFKD, so they are folded by hand — without this a
 # deck holding one of those three cards is refused as unimplemented.
-_FOLD_LITERALS = ((" . . .", "..."), ("\ua789", ""))
+# Scryfall's spaced ellipsis, then the engine's own spacing of the plain one
+# ("Not a ..." for Scryfall's "Not a . . ."), then the modifier-letter colon.
+_FOLD_LITERALS = ((" . . .", "..."), (" ...", "..."), ("\ua789", ""))
 
 
 def fold_name(name: str) -> str:

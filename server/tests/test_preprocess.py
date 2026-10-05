@@ -347,6 +347,28 @@ def test_off_scryfall_cards_are_xmages_own_and_arena_only_sets(tmp_path, monkeyp
     assert off_scryfall_cards() == frozenset({"Boba Fett", "Tin Street Cadet"})  # Sol Ring is in a real set too
 
 
+def test_a_set_scryfall_carries_as_arena_only_is_excused_by_its_code(tmp_path, monkeypatch):
+    """XMage types Mystery Booster Commander Edition as a paper set; Scryfall's
+    MBC is Arena-only, so a card printed only there and in Alchemy (Case of the
+    Lost Witness, xmage_1.4.62V1) resolves nowhere and is not a gap."""
+    from fullpod_server.xmage_cards import off_scryfall_cards
+
+    sets = dict(COVERAGE_SETS)
+    sets["MysteryBoosterCommanderEdition.java"] = """package mage.sets;
+    public final class MysteryBoosterCommanderEdition extends ExpansionSet {
+        private MysteryBoosterCommanderEdition() {
+            super("Mystery Booster Commander Edition", "MBC", ExpansionSet.buildDate(2027, 10, 1), SetType.SUPPLEMENTAL);
+            cards.add(new SetCardInfo("Case of the Lost Witness", 62, Rarity.UNCOMMON, mage.cards.c.CaseOfTheLostWitness.class));
+            cards.add(new SetCardInfo("Sol Ring", 63, Rarity.UNCOMMON, mage.cards.s.SolRing.class));
+        }
+    }
+    """
+    _coverage_tree(tmp_path, listed=[], sets=sets)
+    monkeypatch.setenv("FULLPOD_MAGE_ROOT", str(tmp_path))
+    off = off_scryfall_cards()
+    assert "Case of the Lost Witness" in off and "Sol Ring" not in off
+
+
 def test_a_settype_in_a_comment_is_not_the_sets_type(tmp_path, monkeypatch):
     """Unfinity says `SetType.SUPPLEMENTAL` in the constructor and mentions
     `SetType.SUPPLEMENTAL` again in a comment; a set could as easily mention

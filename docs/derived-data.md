@@ -172,6 +172,14 @@ which the engine writes as `...` and drops entirely. `fold_name` folds both
 now, the way it already folds diacritics; until it did, a deck holding one of
 those three was refused as a card the engine doesn't have.
 
+The 1.4.62 pin (2026-10-05) found two more, and failed its first deploy on
+them: `I'm a Doctor, Not a ...`, where the engine puts a space before its
+own ellipsis (`fold_name` drops it), and Case of the Lost Witness, printed
+only in Alchemy and in Mystery Booster Commander Edition — a paper
+`SUPPLEMENTAL` set in XMage, an Arena-only one on Scryfall. The allowlist
+gained one set code for that (`xmage_cards.OFF_SCRYFALL_SET_CODES`), for
+a set the two upstreams disagree is paper.
+
 The counts ride on the engine card list's own manifest (`coverage`:
 implemented, resolved, off_scryfall, checked_at), so `/api/status.version.data`
 carries them and the Admin Health "Now" heading shows `cards 31,672/32,059`

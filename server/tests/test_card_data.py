@@ -173,6 +173,8 @@ def test_the_marks_xmage_drops_fold_away_too(tmp_path):
     idx = CardIndex(db_path=tmp_path / "cards.sqlite3", bulk=bulk, flavor_names=tmp_path / "nope.json")
     idx.build()
     assert fold_name("With Great Power . . .") == "With Great Power..."
+    # the engine sometimes spaces its own ellipsis (Scryfall "I'm a Doctor, Not a . . .")
+    assert fold_name("I'm a Doctor, Not a ...") == fold_name("I'm a Doctor, Not a . . .")
     assert fold_name("Ratonhnhaké\ua789ton") == "Ratonhnhaketon"
     # the engine's spelling, which is what a board event and the card list carry
     assert idx.get("With Great Power...")["name"] == "With Great Power . . ."

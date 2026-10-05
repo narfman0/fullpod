@@ -37,6 +37,14 @@ _SET_TYPE = re.compile(r"SetType\.([A-Z_]+)")
 # decks — Scryfall has them, the index drops `games` without paper or mtgo;
 # `card_data._keep_printing`).
 OFF_SCRYFALL_SET_TYPES = frozenset({"CUSTOM_SET", "MAGIC_ARENA"})
+# Sets XMage types as paper that Scryfall carries as Arena-only, by the set code
+# in the constructor: Mystery Booster Commander Edition is `SUPPLEMENTAL` in
+# XMage and a digital `draft_innovation` set on Scryfall, so a card printed
+# only there and in Alchemy (Case of the Lost Witness) has no printing the
+# index keeps. Same reason as MAGIC_ARENA, one set at a time.
+OFF_SCRYFALL_SET_CODES = frozenset({"MBC"})
+# The set code, the constructor's second string argument.
+_SET_CODE = re.compile(r'super\(\s*"[^"]*"\s*,\s*"([^"]+)"')
 
 
 def _sets_dir() -> Path:
@@ -78,8 +86,10 @@ def off_scryfall_cards() -> frozenset[str] | None:
     on: set[str] = set()
     for path in sets_dir.glob("*.java"):
         java = path.read_text(errors="replace")
-        m = _SET_TYPE.search(_live(java))
-        (off if m and m.group(1) in OFF_SCRYFALL_SET_TYPES else on).update(set_cards(java))
+        live = _live(java)
+        m, code = _SET_TYPE.search(live), _SET_CODE.search(live)
+        excused = (m and m.group(1) in OFF_SCRYFALL_SET_TYPES) or (code and code.group(1) in OFF_SCRYFALL_SET_CODES)
+        (off if excused else on).update(set_cards(java))
     return frozenset(fold_name(n) for n in off - on)
 
 
