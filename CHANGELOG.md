@@ -2,6 +2,14 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-05 — 7bf2f24d
+
+The game engine has been updated with support for about 375 additional cards from recent sets including Foundations Commander and Reality Fracture, plus a quality-of-life improvement to how Ichor Elixir works.
+
+**Changes**
+- About 375 new cards added, including many from Foundations Commander, Reality Fracture, and other recent Commander sets
+- Ichor Elixir now lets you choose which planar die result to keep instead of which one to ignore
+
 ## 2026-10-04 — 6171a356
 
 AI pilots on preconstructed decks now play with auto-generated gameplans that are reviewed for accuracy, making their plays more reliable and consistent with each card's actual rules text.
