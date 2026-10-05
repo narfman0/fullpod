@@ -4,7 +4,7 @@ working under its FULLPOD_HOME (docs/multi-agent.md)."""
 import os
 from pathlib import Path
 
-from fullpod_server.sweep import find_orphans
+from fullpod_server.sweep import find_orphans, sweep_leftovers
 
 ENGINE = "java -cp x mage.player.seat.SeatHost --port 0"
 
@@ -40,3 +40,23 @@ def test_a_process_whose_cwd_cannot_be_read_is_left_alone(tmp_path):
     _proc(proc, 100, ENGINE, 1, mine / "engine" / "seat")
     os.remove(proc / "100" / "cwd")
     assert find_orphans(proc, me=42, own_home=mine) == []
+
+
+def test_the_five_jvm_engines_leftovers_go_and_the_live_engines_files_stay(tmp_path):
+    engine = tmp_path / "engine"
+    (engine / "warm" / "cache").mkdir(parents=True)
+    (engine / "warm" / "cache" / "x.bin").write_bytes(b"x")
+    for name in ("xmage-server.log", "xvfb.log", "server_config.xml"):
+        (engine / name).write_text("old")
+    keep = [engine / "seat-host.log", engine / "seat" / "db" / "cards.h2.db", tmp_path / "classpath" / "a.jar"]
+    for path in keep:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("live")
+
+    assert sorted(sweep_leftovers(tmp_path)) == ["server_config.xml", "warm", "xmage-server.log", "xvfb.log"]
+    assert sorted(p.name for p in engine.iterdir()) == ["seat", "seat-host.log"]
+    assert all(path.read_text() == "live" for path in keep)
+    # Once gone, every later boot finds nothing to do — and a home with no
+    # engine directory at all is no error either.
+    assert sweep_leftovers(tmp_path) == []
+    assert sweep_leftovers(tmp_path / "fresh") == []

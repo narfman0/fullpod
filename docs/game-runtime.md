@@ -454,7 +454,11 @@ and the bar keeps the generic line (`engine.md` "The server side").
 - **Orphan sweep** (`sweep.py`) at startup kills stale engine JVMs
   (`SeatHost`) from a crashed server — only its own: the engine works in
   `$FULLPOD_HOME/engine/seat`, and a JVM working under another home is
-  another server's on the same box (`multi-agent.md`).
+  another server's on the same box (`multi-agent.md`). The same boot
+  removes the five-JVM engine's leftovers from `$FULLPOD_HOME/engine`
+  (`warm/`, `xmage-server.log`, `xvfb.log`, `server_config.xml`) by exact
+  name, logging what it removed; `seat/` and `seat-host.log` are the live
+  engine's and stay.
 - Engine "Card not found" at seating fails the game in ~2 s with the card
   named (`decks.md`).
 

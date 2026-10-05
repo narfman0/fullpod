@@ -53,7 +53,7 @@ from fullpod_server.routes import (
 from fullpod_server.seat_engine import engine_pin
 from fullpod_server.services import Services, version_stamp
 from fullpod_server.social import FollowStore
-from fullpod_server.sweep import sweep_orphans
+from fullpod_server.sweep import sweep_leftovers, sweep_orphans
 from fullpod_server.tables import TableStore
 from fullpod_server.token_art import TokenArtIndex
 from fullpod_server.usage import ledger
@@ -205,6 +205,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             from fullpod_server.seat_engine import SeatEngine
 
             await asyncio.to_thread(sweep_orphans)
+            await asyncio.to_thread(sweep_leftovers)
             server = SeatEngine(data_dir=data_path("engine"))
             svc.registry.xmage_server = server
             # Boot the engine in the background: uvicorn must listen within a

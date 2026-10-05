@@ -39,7 +39,7 @@ has been handed out has its own issue, linked from it.
 | `secret` — the cookie/token HMAC key, generated when `FULLPOD_SECRET` is unset | 4 KB | a provider secret (step 2) |
 | `engine/seat-host.log` | 2 MB | stays; diagnostics, losing it on a new machine is tolerable |
 | `engine/seat/db` (card DB), `classpath/` | 50 MB | derived: rebuilt on boot or shipped in the image |
-| `engine/warm`, `engine/xmage-server.log`, `engine/xvfb.log` | 9 MB | nothing: left by the five-JVM engine replaced 2026-09-16; deleted |
+| `engine/warm`, `engine/xmage-server.log`, `engine/xvfb.log`, `engine/server_config.xml` | 9 MB | nothing: left by the five-JVM engine replaced 2026-09-16, which nothing reads; the boot sweep removes them (`sweep.py` `sweep_leftovers`) |
 
 Card data, the engine and the golden decks are in the image, not on the
 volume.

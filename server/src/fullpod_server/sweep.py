@@ -6,13 +6,18 @@ re-parented and still match by command line.
 Only this server's own orphans: the engine JVM runs with
 `$FULLPOD_HOME/engine/seat` as its working directory, so a process whose
 cwd is not under this server's home belongs to another server on the box
-(a worktree's, the owner's) and is left alone (docs/multi-agent.md)."""
+(a worktree's, the owner's) and is left alone (docs/multi-agent.md).
+
+The same boot also removes what the five-JVM engine (replaced 2026-09-16)
+left under `$FULLPOD_HOME/engine`: nothing reads it, and a volume that
+carries it forward would carry it into prod (docs/production.md)."""
 
 from __future__ import annotations
 
 import contextlib
 import logging
 import os
+import shutil
 import signal
 from pathlib import Path
 
@@ -21,6 +26,10 @@ from fullpod_server.paths import home
 logger = logging.getLogger(__name__)
 
 MARKERS = ("mage.player.seat.SeatHost",)
+
+# Under `<home>/engine`; exactly these names, never a pattern — the live
+# engine's `seat/` and `seat-host.log` sit beside them.
+LEFTOVERS = ("warm", "xmage-server.log", "xvfb.log", "server_config.xml")
 
 
 def _under(path: Path, root: Path) -> bool:
@@ -72,3 +81,26 @@ def sweep_orphans(own_home: Path | None = None) -> int:
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
     return len(orphans)
+
+
+def sweep_leftovers(own_home: Path | None = None) -> list[str]:
+    """Remove the five-JVM engine's files from this home; quiet when they are
+    already gone. Returns the names removed."""
+    engine = (home() if own_home is None else own_home) / "engine"
+    removed: list[str] = []
+    for name in LEFTOVERS:
+        path = engine / name
+        try:
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            logger.warning("could not remove the old engine's %s: %r", path, e)
+            continue
+        removed.append(name)
+    if removed:
+        logger.info("removed the five-JVM engine's leftovers from %s: %s", engine, ", ".join(removed))
+    return removed
