@@ -26,12 +26,12 @@
  "ended": "stopped after turn 12",
  "decisions": 309,
  "record_decisions": 309,
- "events": 407,
+ "events": 452,
  "reached_turn": 13,
  "casts": 7,
  "activations": 0,
  "attacks": 0,
  "blocks": 0,
- "recorded_on": "2ea96038327d68e062f41d1b7426b2740b6d4d8e",
+ "recorded_on": "a0f96ab0d1b8131579cd73f2452ae6e0dc9698ff",
  "note": "a four-seat pod of precons: turn order, a removal spell with a target, discards, Kaalia of the Vast cast from the command zone and Soul Snare off a Signet with a land tapped into it (the casts whose mana prompts the script cancelled before pin dc2c288)"
 }

@@ -5,149 +5,176 @@
 {"seq":4,"type":"game_action","message":"P2's library is shuffled"}
 {"seq":5,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select a starting player","choices":{"targets":[{"id":"p57","name":"Unknown"},{"id":"p58","name":"Unknown"}],"required":true},"response":{"type":"uuid","id":"p57"}}
 {"seq":6,"type":"game_action","message":"P1 chooses that they take the first turn"}
-{"seq":7,"type":"decision","query_type":"ASK","player":"P1","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
-{"seq":8,"type":"decision","query_type":"ASK","player":"P2","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
-{"seq":9,"type":"game_action","message":"P1 skips Draw step"}
-{"seq":10,"type":"phase_change","turn":1,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
-{"seq":11,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p1","name":"Island"}}
-{"seq":12,"type":"game_action","message":"P1 puts Island [22f] from hand onto the Battlefield"}
-{"seq":13,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":14,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":15,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":16,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":17,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":18,"type":"game_action","message":"P1 skip attack"}
-{"seq":19,"type":"phase_change","turn":1,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
-{"seq":20,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":21,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":22,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":23,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":24,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":25,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":26,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p27","name":"Mountain"}}
-{"seq":27,"type":"game_action","message":"P2 puts Mountain [90d] from hand onto the Battlefield"}
-{"seq":28,"type":"turn_change","turn":2,"active_player":"P2"}
-{"seq":29,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":30,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":31,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":32,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":33,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":34,"type":"game_action","message":"P2 skip attack"}
-{"seq":35,"type":"phase_change","turn":2,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
-{"seq":36,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":37,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":7,"type":"game_action","message":"P1 draws seven cards"}
+{"seq":8,"type":"game_action","message":"P2 draws seven cards"}
+{"seq":9,"type":"decision","query_type":"ASK","player":"P1","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
+{"seq":10,"type":"game_action","message":"P1 keeps hand"}
+{"seq":11,"type":"decision","query_type":"ASK","player":"P2","message":"Mulligan down to 6 cards?","choices":{"question":"Mulligan down to 6 cards?"},"response":{"type":"boolean","value":false}}
+{"seq":12,"type":"game_action","message":"P2 keeps hand"}
+{"seq":13,"type":"game_action","message":"P1 skips Draw step"}
+{"seq":14,"type":"phase_change","turn":1,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
+{"seq":15,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p1","name":"Island"}}
+{"seq":16,"type":"game_action","message":"P1 puts Island [718] from hand onto the Battlefield"}
+{"seq":17,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
+{"seq":18,"type":"game_action","message":"P1 plays Island [718]"}
+{"seq":19,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":20,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":21,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":22,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":23,"type":"game_action","message":"P1 skips attack"}
+{"seq":24,"type":"phase_change","turn":1,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
+{"seq":25,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":26,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":27,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":28,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":29,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":30,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":31,"type":"game_action","message":"P2 draws a card"}
+{"seq":32,"type":"turn_change","turn":2,"active_player":"P2"}
+{"seq":33,"type":"phase_change","turn":2,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
+{"seq":34,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p27","name":"Mountain"}}
+{"seq":35,"type":"game_action","message":"P2 puts Mountain [755] from hand onto the Battlefield"}
+{"seq":36,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
+{"seq":37,"type":"game_action","message":"P2 plays Mountain [755]"}
 {"seq":38,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":39,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":40,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":41,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":42,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p3","name":"Island"}}
-{"seq":43,"type":"game_action","message":"P1 puts Island [1da] from hand onto the Battlefield"}
-{"seq":44,"type":"turn_change","turn":3,"active_player":"P1"}
-{"seq":45,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":46,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":47,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":48,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":49,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":50,"type":"game_action","message":"P1 skip attack"}
-{"seq":51,"type":"phase_change","turn":3,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
-{"seq":52,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":53,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":54,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":55,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":56,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":57,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":58,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p29","name":"Mountain"}}
-{"seq":59,"type":"game_action","message":"P2 puts Mountain [4ba] from hand onto the Battlefield"}
-{"seq":60,"type":"turn_change","turn":4,"active_player":"P2"}
-{"seq":61,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":62,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":42,"type":"game_action","message":"P2 skips attack"}
+{"seq":43,"type":"phase_change","turn":2,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
+{"seq":44,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":45,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":46,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":47,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":48,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":49,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":50,"type":"game_action","message":"P1 draws a card"}
+{"seq":51,"type":"turn_change","turn":3,"active_player":"P1"}
+{"seq":52,"type":"phase_change","turn":3,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
+{"seq":53,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p3","name":"Island"}}
+{"seq":54,"type":"game_action","message":"P1 puts Island [292] from hand onto the Battlefield"}
+{"seq":55,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
+{"seq":56,"type":"game_action","message":"P1 plays Island [292]"}
+{"seq":57,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":58,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":59,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":60,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":61,"type":"game_action","message":"P1 skips attack"}
+{"seq":62,"type":"phase_change","turn":3,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
 {"seq":63,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":64,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":65,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":66,"type":"game_action","message":"P2 skip attack"}
-{"seq":67,"type":"phase_change","turn":4,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
+{"seq":65,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":66,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":67,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":68,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":69,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":70,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":71,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":72,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":73,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":74,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p4","name":"Island"}}
-{"seq":75,"type":"game_action","message":"P1 puts Island [975] from hand onto the Battlefield"}
-{"seq":76,"type":"turn_change","turn":5,"active_player":"P1"}
-{"seq":77,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":78,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":79,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":80,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":81,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":82,"type":"game_action","message":"P1 skip attack"}
-{"seq":83,"type":"phase_change","turn":5,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
-{"seq":84,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":85,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":86,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":87,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":88,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":89,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":90,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p30","name":"Mountain"}}
-{"seq":91,"type":"game_action","message":"P2 puts Mountain [2ef] from hand onto the Battlefield"}
-{"seq":92,"type":"turn_change","turn":6,"active_player":"P2"}
-{"seq":93,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":94,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":95,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":69,"type":"game_action","message":"P2 draws a card"}
+{"seq":70,"type":"turn_change","turn":4,"active_player":"P2"}
+{"seq":71,"type":"phase_change","turn":4,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
+{"seq":72,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p29","name":"Mountain"}}
+{"seq":73,"type":"game_action","message":"P2 puts Mountain [d7e] from hand onto the Battlefield"}
+{"seq":74,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
+{"seq":75,"type":"game_action","message":"P2 plays Mountain [d7e]"}
+{"seq":76,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":77,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":78,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":79,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":80,"type":"game_action","message":"P2 skips attack"}
+{"seq":81,"type":"phase_change","turn":4,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
+{"seq":82,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":83,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":84,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":85,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":86,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":87,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":88,"type":"game_action","message":"P1 draws a card"}
+{"seq":89,"type":"turn_change","turn":5,"active_player":"P1"}
+{"seq":90,"type":"phase_change","turn":5,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
+{"seq":91,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p4","name":"Island"}}
+{"seq":92,"type":"game_action","message":"P1 puts Island [ce1] from hand onto the Battlefield"}
+{"seq":93,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
+{"seq":94,"type":"game_action","message":"P1 plays Island [ce1]"}
+{"seq":95,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":96,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":97,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":98,"type":"game_action","message":"P2 skip attack"}
-{"seq":99,"type":"phase_change","turn":6,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
-{"seq":100,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":98,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":99,"type":"game_action","message":"P1 skips attack"}
+{"seq":100,"type":"phase_change","turn":5,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
 {"seq":101,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":102,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":103,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":102,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":103,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":104,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":105,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":106,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p6","name":"Island"}}
-{"seq":107,"type":"game_action","message":"P1 puts Island [f76] from hand onto the Battlefield"}
-{"seq":108,"type":"turn_change","turn":7,"active_player":"P1"}
-{"seq":109,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":110,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p21","name":"Fact or Fiction"}}
-{"seq":111,"type":"game_action","message":"P1 casts Fact or Fiction [9db] from hand"}
-{"seq":112,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":113,"type":"game_action","message":"P1 reveals Island, Island, Fact or Fiction, Fact or Fiction, Fact or Fiction (source: Fact or Fiction [9db])"}
-{"seq":114,"type":"decision","query_type":"PICK_TARGET","player":"P2","message":"Select cards to put in the first pile (selected 0 of 5)","choices":{"required":false},"response":{"type":"uuid","id":"p19","name":"Fact or Fiction"}}
-{"seq":115,"type":"decision","query_type":"PICK_TARGET","player":"P2","message":"Select cards to put in the first pile (selected 1 of 5)","choices":{"required":false},"response":{"type":"boolean","value":false}}
-{"seq":116,"type":"decision","query_type":"CHOOSE_PILE","player":"P1","message":"Choose a pile to put into hand.","choices":{"pile1":[{"name":"Fact or Fiction"}],"pile2":[{"name":"Island"},{"name":"Island"},{"name":"Fact or Fiction"},{"name":"Fact or Fiction"}]},"response":{"type":"boolean","value":true}}
-{"seq":117,"type":"game_action","message":"Pile 1, going to HAND: Fact or Fiction"}
-{"seq":118,"type":"game_action","message":"P1 puts a card from library into their hand"}
-{"seq":119,"type":"game_action","message":"Pile 2, going to GRAVEYARD: Island, Island, Fact or Fiction, Fact or Fiction"}
-{"seq":120,"type":"game_action","message":"P1 puts Island [878] from library into their graveyard (source: Fact or Fiction [9db])"}
-{"seq":121,"type":"game_action","message":"P1 puts Island [da3] from library into their graveyard (source: Fact or Fiction [9db])"}
-{"seq":122,"type":"game_action","message":"P1 puts Fact or Fiction [53e] from library into their graveyard (source: Fact or Fiction [9db])"}
-{"seq":123,"type":"game_action","message":"P1 puts Fact or Fiction [432] from library into their graveyard (source: Fact or Fiction [9db])"}
-{"seq":124,"type":"game_action","message":"P1 puts Fact or Fiction [9db] from stack into their graveyard"}
-{"seq":125,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":126,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":127,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":128,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":129,"type":"game_action","message":"P1 skip attack"}
-{"seq":130,"type":"phase_change","turn":7,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
-{"seq":131,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":132,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":133,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":134,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":135,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":136,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":137,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p31","name":"Mountain"}}
-{"seq":138,"type":"game_action","message":"P2 puts Mountain [d30] from hand onto the Battlefield"}
-{"seq":139,"type":"turn_change","turn":8,"active_player":"P2"}
-{"seq":140,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":141,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":142,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":143,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":144,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":145,"type":"game_action","message":"P2 skip attack"}
-{"seq":146,"type":"phase_change","turn":8,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
-{"seq":147,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":148,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":149,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":106,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":107,"type":"game_action","message":"P2 draws a card"}
+{"seq":108,"type":"turn_change","turn":6,"active_player":"P2"}
+{"seq":109,"type":"phase_change","turn":6,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
+{"seq":110,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p30","name":"Mountain"}}
+{"seq":111,"type":"game_action","message":"P2 puts Mountain [c07] from hand onto the Battlefield"}
+{"seq":112,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
+{"seq":113,"type":"game_action","message":"P2 plays Mountain [c07]"}
+{"seq":114,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":115,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":116,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":117,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":118,"type":"game_action","message":"P2 skips attack"}
+{"seq":119,"type":"phase_change","turn":6,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
+{"seq":120,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":121,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":122,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":123,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":124,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":125,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":126,"type":"game_action","message":"P1 draws a card"}
+{"seq":127,"type":"turn_change","turn":7,"active_player":"P1"}
+{"seq":128,"type":"phase_change","turn":7,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
+{"seq":129,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p6","name":"Island"}}
+{"seq":130,"type":"game_action","message":"P1 puts Island [f25] from hand onto the Battlefield"}
+{"seq":131,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
+{"seq":132,"type":"game_action","message":"P1 plays Island [f25]"}
+{"seq":133,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p21","name":"Fact or Fiction"}}
+{"seq":134,"type":"game_action","message":"P1 casts Fact or Fiction [712] from hand"}
+{"seq":135,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":136,"type":"game_action","message":"P1 reveals Island, Island, Fact or Fiction, Fact or Fiction, Fact or Fiction (source: Fact or Fiction [712])"}
+{"seq":137,"type":"decision","query_type":"PICK_TARGET","player":"P2","message":"Select cards to put in the first pile (selected 0 of 5)","choices":{"required":false},"response":{"type":"uuid","id":"p19","name":"Fact or Fiction"}}
+{"seq":138,"type":"decision","query_type":"PICK_TARGET","player":"P2","message":"Select cards to put in the first pile (selected 1 of 5)","choices":{"required":false},"response":{"type":"boolean","value":false}}
+{"seq":139,"type":"decision","query_type":"CHOOSE_PILE","player":"P1","message":"Choose a pile to put into hand.","choices":{"pile1":[{"name":"Fact or Fiction"}],"pile2":[{"name":"Island"},{"name":"Island"},{"name":"Fact or Fiction"},{"name":"Fact or Fiction"}]},"response":{"type":"boolean","value":true}}
+{"seq":140,"type":"game_action","message":"Pile 1, going to HAND: Fact or Fiction"}
+{"seq":141,"type":"game_action","message":"P1 puts a card from library into their hand"}
+{"seq":142,"type":"game_action","message":"Pile 2, going to GRAVEYARD: Island, Island, Fact or Fiction, Fact or Fiction"}
+{"seq":143,"type":"game_action","message":"P1 puts Island [e30] from library into their graveyard (source: Fact or Fiction [712])"}
+{"seq":144,"type":"game_action","message":"P1 puts Island [582] from library into their graveyard (source: Fact or Fiction [712])"}
+{"seq":145,"type":"game_action","message":"P1 puts Fact or Fiction [a18] from library into their graveyard (source: Fact or Fiction [712])"}
+{"seq":146,"type":"game_action","message":"P1 puts Fact or Fiction [e7c] from library into their graveyard (source: Fact or Fiction [712])"}
+{"seq":147,"type":"game_action","message":"P1 puts Fact or Fiction [712] from stack into their graveyard"}
+{"seq":148,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":149,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":150,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":151,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":152,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":152,"type":"game_action","message":"P1 skips attack"}
+{"seq":153,"type":"phase_change","turn":7,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
+{"seq":154,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":155,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":156,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":157,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":158,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":159,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":160,"type":"game_action","message":"P2 draws a card"}
+{"seq":161,"type":"turn_change","turn":8,"active_player":"P2"}
+{"seq":162,"type":"phase_change","turn":8,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
+{"seq":163,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p31","name":"Mountain"}}
+{"seq":164,"type":"game_action","message":"P2 puts Mountain [876] from hand onto the Battlefield"}
+{"seq":165,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
+{"seq":166,"type":"game_action","message":"P2 plays Mountain [876]"}
+{"seq":167,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":168,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":169,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":170,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":171,"type":"game_action","message":"P2 skips attack"}
+{"seq":172,"type":"phase_change","turn":8,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P2"}
+{"seq":173,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":174,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":175,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":176,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":177,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":178,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
+{"seq":179,"type":"game_action","message":"P1 draws a card"}

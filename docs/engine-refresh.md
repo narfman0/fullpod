@@ -105,6 +105,18 @@ pull requests, so stage two pushes `engine-pin/<pin>` and the fork's
 `pin/<pin>` tag and then fails at `gh pr create` — the pin commit is
 landed by rebasing that branch onto `main` and fast-forwarding.
 
+A third, the one that shipped broken: our `Mage.Player.Seat/pom.xml` names
+XMage's version as its parent, and a release that bumps upstream's version
+leaves ours behind. Nothing fails at build time — Maven resolves the old
+`org.mage` jars from any cache that holds them, so the harness and the
+goldens pass against the *previous* release — and a box, which ships no
+such jars, cannot load the engine. The 1.4.62 refresh deployed that way
+(#75). `engine/setup-engine.sh` and the `Dockerfile` now refuse a seat
+parent that differs from XMage's version; bumping it is part of every
+refresh that changes the version. The same refresh changed
+`GameImpl.resume()`'s turn notice into a logged line, which broke a resumed
+game's seq continuity; the fork tells the table without logging it.
+
 Known limits: no smoke game in stage two (it needs the Scryfall oracle
 bulk for the card index; the goldens boot a seat JVM the server's way, and
 `deploy-dev.yml` plays the real smoke against the box). `main` never
