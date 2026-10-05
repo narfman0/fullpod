@@ -9,7 +9,6 @@ import asyncio
 from fastapi import APIRouter, HTTPException
 
 from fullpod_server import patreon
-from fullpod_server import reports as rp
 from fullpod_server import shapes as S
 from fullpod_server.auth import PasteSender, effective_plan, owner_email
 from fullpod_server.credits import credits
@@ -222,12 +221,12 @@ async def admin_engine_log(_: Owner, lines: int = 200) -> S.EngineLog:
 
 @router.get("/reports")
 async def admin_reports(_: Owner, svc: Svc) -> S.ProblemReports:
-    return {"reports": await asyncio.to_thread(rp.list_reports, svc.data_dir)}
+    return {"reports": await asyncio.to_thread(svc.reports.list)}
 
 
 @router.get("/reports/{report_id}")
 async def admin_report(report_id: str, _: Owner, svc: Svc) -> S.ProblemReportRecord:
-    rec = await asyncio.to_thread(rp.load_report, svc.data_dir, report_id)
+    rec = await asyncio.to_thread(svc.reports.load, report_id)
     if rec is None:
         raise HTTPException(404, "unknown report")
     return rec
@@ -235,8 +234,9 @@ async def admin_report(report_id: str, _: Owner, svc: Svc) -> S.ProblemReportRec
 
 @router.get("/reports/{game_id}/{report_id}")
 async def admin_report_legacy(game_id: str, report_id: str, _: Owner, svc: Svc) -> S.ProblemReportRecord:
-    """Reports filed before 2026-09-16 live under their game's dir."""
-    rec = await asyncio.to_thread(rp.load_report, svc.data_dir, report_id, game_id)
-    if rec is None:
+    """The address reports filed before 2026-09-16 had (they lived under
+    their game's dir); kept so an old link still opens the report."""
+    rec = await asyncio.to_thread(svc.reports.load, report_id)
+    if rec is None or rec.get("game_id") != game_id:
         raise HTTPException(404, "unknown report")
     return rec

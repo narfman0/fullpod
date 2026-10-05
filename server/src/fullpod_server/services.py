@@ -26,6 +26,7 @@ from fullpod_server.health import health as health_view
 from fullpod_server.keepalive import Keepalive
 from fullpod_server.precons import PreconStore
 from fullpod_server.prom import counters
+from fullpod_server.reports import ReportStore
 from fullpod_server.social import FollowStore
 from fullpod_server.tables import TableStore
 from fullpod_server.token_art import TokenArtIndex
@@ -73,6 +74,8 @@ class Services:
     tables: TableStore
     follows: FollowStore
     flags: FlagStore
+    # Problem reports and their captures (docs/app-health.md).
+    reports: ReportStore
     # `engine=False` is the test/CI app: no JVM, a scripted driver.
     engine: bool = True
     engine_pin: Callable[[], str] = field(default=lambda: "unknown")

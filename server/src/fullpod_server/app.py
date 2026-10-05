@@ -33,6 +33,7 @@ from fullpod_server.ops import ops_loop
 from fullpod_server.paths import data_path
 from fullpod_server.precons import PreconStore
 from fullpod_server.preprocess import provenance
+from fullpod_server.reports import ReportStore
 from fullpod_server.review import import_legacy_reviews
 from fullpod_server.routes import (
     admin,
@@ -153,6 +154,7 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         tables=tables,
         follows=FollowStore(),
         flags=FlagStore(),
+        reports=ReportStore(),
         engine=engine,
         engine_pin=engine_pin,
         git_sha=GIT_SHA,
@@ -177,6 +179,7 @@ def _import_legacy(svc: Services) -> None:
         "gameplans": import_legacy_plans(),
         "reviews": import_legacy_reviews(DATA_DIR),
         "usage": ledger().import_legacy_file(),
+        "reports": svc.reports.import_legacy_files(DATA_DIR),
     }
     if any(n.values()):
         logger.info("Imported legacy files into the document store: %s", n)

@@ -15,8 +15,8 @@ Three views, all owner-only in `app.py`:
                       cache hit rate; plus the recent games with anomalies.
   - `alerts()`      — the handful of conditions the owner wants a banner for.
 
-Reports ("Report a problem") live next to the game they are about:
-`<game_dir>/reports/<id>.json` with the last events and the pending decision.
+Reports ("Report a problem") are documents in the store, apart from the
+game they are about (`reports.py`).
 """
 
 from __future__ import annotations

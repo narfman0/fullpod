@@ -280,15 +280,53 @@ for how long and what the snapshot cost; `engine.perf` / `engine.busy` stay
 out of the 50-event window). No game → an idea with none of that. Only a
 participant (or the owner) may report a game.
 
-Stored as `<data_root>/reports/<id>.json` so a report **outlives the
-game's logs** (`reports.py`); `sweep_reports` deletes *closed* ones
-(`fixed` / `not_a_bug` / `duplicate`, and lifecycle-less legacy files)
-`FULLPOD_REPORT_KEEP_DAYS` (90; 0 = keep) after their last change, from
-the ops loop once a day; open reports stay. Reports filed before this
-under `<game_dir>/reports/` are still listed and readable. The record
-carries `user_id` and a `reporter` display name — never an email. `GET /api/admin/reports` (newest first, without events /
-provenance / console), `GET /api/admin/reports/{id}` (everything; the
-old `/{game_id}/{id}` route still serves the legacy files).
+**Stored in the document store** (`reports.py` `ReportStore`, 2026-10-05,
+#69), apart from the game, so a report **outlives the game's logs** and
+the volume: on whatever `FULLPOD_DB_URL` names, any machine reads it. A
+report is two documents under its id:
+
+- the **record**, in `reports` — everything above but the payloads, plus
+  `event_count`, the lifecycle (below) and `links`, which still point at
+  the game (its replay, its stream, its directory);
+- the **capture**, in `report_captures` — `events`, `pending`,
+  `provenance`, `perf`, `console`.
+
+Why two: the capture is almost all of a report's weight. The events
+window carries whole boards, so on `fullpod-dev` (36 reports, measured
+2026-10-05) the captures are 8.9 MB — 0.22 MB median, 0.78 MB the
+largest — and the records 82 KB, 2.3 KB each. Every list (the Admin
+rows, a person's own reports behind the Account sheet and the History
+badges) and every lifecycle write needs only the record, so it reads and
+writes 2 KB, not half a megabyte; only one report's read and the queue
+(which hands a consumer the full capture on purpose) fetch captures. The
+capture stays a document rather than a file because it is the
+reproduction — a file would leave the one part that matters on the
+volume this step takes reports off.
+
+Every query reads by field (the store's filtered `list`): the lists by
+`state` (open = `new` or `in_progress`) and by `user_id`, the open
+reports by `game_id` — a reported game's directory is the reproduction,
+so `DELETE /api/games/{id}/history` is refused while an open report
+points at it (a closed one no longer holds it). `ReportStore.sweep`
+deletes *closed* reports, record and capture, `FULLPOD_REPORT_KEEP_DAYS`
+(90; 0 = keep) after their last change, from the ops loop once a day;
+open reports stay, and a record with no lifecycle at all counts as
+closed by age since filing.
+
+Reports used to be files — `games/reports/<id>.json`, and before
+2026-09-16 `games/<game>/reports/<id>.json`. Boot imports both layouts
+once (`import_legacy_files`, beside the other stores' legacy imports in
+`app.py`): per id, so an interrupted import resumes and the root's copy
+of a report wins over a per-game one; normalized on the way in (today's
+three states, the legacy `user` email turned into `reporter` and
+dropped), so queries can filter on the stored fields; then a marker
+(`ops/reports_imported`), so it never runs again — not even once the
+sweep has emptied the collection, which would otherwise bring swept
+reports back from their files. The files are kept and nothing reads
+them. The record carries `user_id` and a `reporter` display name —
+never an email. `GET /api/admin/reports` (newest first, without the
+capture), `GET /api/admin/reports/{id}` (everything; the old
+`/{game_id}/{id}` address still opens a report about that game).
 
 **Replay at step**: `#replay/<game_id>?at=<event_seq>&pov=<seat>` opens
 the replay scrubbed to the last board at or before that event, from the
@@ -314,8 +352,8 @@ answers on purpose), and the sweep deletes it `FULLPOD_REPORT_KEEP_DAYS`
 after its last change. The first lifecycle's eight states are read as
 these three (`triaged` → no status; `approved` / `on_dev` → in progress;
 `fixed` / `not_a_bug` / `duplicate` → closed). Records are read through
-one place, `reports._read`, which defaults every field a later form
-added (category, expected, cards, step, client, pending, provenance,
+one place, `reports._normalize` (also what the import stores), which
+defaults every field a later form added (category, expected, cards, step, client, pending, provenance,
 console, and the lifecycle fields): the response models require them,
 and one old record short of a field was a 500 for the whole list
 (2026-09-17, report `89e175786e`). The record also carries
@@ -534,7 +572,10 @@ dead socket dropped, the next tick reconnecting); the ops loop flags a stuck
 game exactly once and it shows in `/health` and `/alerts`; the structured log for a full
 scripted game (`game.create` → `game.created` → `game.finished`, with
 `game_id`); formatter shapes; alerts; reports live and from History,
-visibility, owner-only routes. `tests/test_pilot.py` covers the log a pilot
+visibility, owner-only routes; the report store — both file layouts
+imported once, record and capture apart, the reads by state, reporter
+and game, the sweep (`tests/test_health.py`; `ReportStore` is plain
+`DocumentStore` calls, which `test_storage.py` runs on Postgres too). `tests/test_pilot.py` covers the log a pilot
 writes: both clocks on an answered decision, no `llm_ms` on a routine one,
 and a rejected answer landing in the invalid-action rate.
 
@@ -551,6 +592,10 @@ and a rejected answer landing in the invalid-action rate.
   cap queued.
 - No cache-hit rate, per day or rolling (dropped 2026-09-20; it was noise
   at Haiku scale and its alert a false alarm — `cost-and-usage.md`).
+- A report's read-modify-write (a note, a label, a state) holds a lock
+  in one process. Two processes changing the same report at once — only
+  possible with more than one front (stage 2, `production.md`) — can
+  lose one of the two changes; the store has no compare-and-set yet.
 - No paging. The digest and the banner are the alerting; a real pager can
   hang off `FULLPOD_SENTRY_DSN` or a future webhook.
 - Orphans are a count, not a list: the engine's `ping` says how many games

@@ -13,7 +13,6 @@ import random
 
 from fastapi import APIRouter, HTTPException, Query
 
-from fullpod_server import reports as rp
 from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.deck_gen import as_engine_deck
@@ -525,7 +524,7 @@ async def delete_history(game_id: str, ident: Ident, svc: Svc) -> S.Deleted:
     history_visible(svc, game_id, ident)
     # A reported game's directory is the reproduction (the full stream,
     # the engine record); it stays until the report is closed.
-    if game_id in await asyncio.to_thread(rp.open_report_games, svc.data_dir):
+    if await asyncio.to_thread(svc.reports.has_open, game_id):
         raise HTTPException(409, "this game has an open problem report — its logs are kept until it is closed")
     return {"deleted": await asyncio.to_thread(delete_game_dir, svc.data_dir, game_id)}
 

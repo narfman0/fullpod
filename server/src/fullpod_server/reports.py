@@ -1,13 +1,23 @@
 """Problem reports: capture, storage, and a lifecycle the app keeps but never
-drives (docs/app-health.md "Report a problem", TODO "Feedback queue").
+drives (docs/app-health.md "Report a problem", "The report queue").
 
-A report is a JSON file at `<data_root>/reports/<id>.json`: what the reporter
-said, where they were (the step), the events window, the pending decision and
-the game's provenance — plus `state`, `labels`, `external_ref`, a `notes[]`
-log and a `history[]` of state changes. Something outside the app (an agent
-workflow, a person with curl) works the queue through the API; the app
-validates transitions, timestamps them, and tells the reporter. Nothing here
-interprets a note or decides what a report means.
+A report is two documents in the store (`storage.py`), both by its id: the
+**record** in `reports` — what the reporter said, where they were (the
+step), `links` to its game, `state`, `labels`, `external_ref`, a `notes[]`
+log and a `history[]` of state changes — and its **capture** in
+`report_captures`: the events window, the pending decision, the game's
+provenance, the perf records and the console tail. The capture is 95 % of
+a report's weight (the window's events carry whole boards: 0.2 MB median,
+0.7 MB the largest on `fullpod-dev`), and only a reader of one report — or
+the queue, which hands a consumer everything — wants it, so the lists and
+every lifecycle write touch the record alone. Something outside the app
+(an agent workflow, a person with the CLI) works the queue through the
+API; the app validates transitions, timestamps them, and tells the
+reporter. Nothing here interprets a note or decides what a report means.
+
+Reports used to be JSON files, `games/reports/<id>.json` and before that
+`games/<game>/reports/<id>.json`; `ReportStore.import_legacy_files` brings
+both in once (the files are kept, nothing reads them after).
 """
 
 from __future__ import annotations
@@ -22,8 +32,15 @@ from pathlib import Path
 
 from fullpod_server.health import perf_records, perf_rollup
 from fullpod_server.oplog import log_event
+from fullpod_server.storage import DocumentStore, default_store
 
 logger = logging.getLogger(__name__)
+
+COLLECTION = "reports"
+CAPTURES = "report_captures"
+# The one-time import of the files is recorded here, so it runs once even
+# after the sweep has emptied the collection (`import_legacy_files`).
+IMPORTED = ("ops", "reports_imported")
 
 REPORT_CATEGORIES = ("rules", "ui", "opponent", "stuck", "idea")
 REPORT_ID_RE = re.compile(r"[0-9a-f]{10}")
@@ -34,6 +51,7 @@ REPORT_ID_RE = re.compile(r"[0-9a-f]{10}")
 # change is allowed (it is a dropdown); the notes log is "what was done".
 STATES = ("new", "in_progress", "closed")
 CLOSED = frozenset({"closed"})
+OPEN = ("new", "in_progress")
 # States from the first version of the lifecycle, read as today's three.
 _LEGACY_STATES = {
     "triaged": "new",
@@ -46,68 +64,13 @@ _LEGACY_STATES = {
 # States the reporter hears about (an email, when mail is configured).
 NOTIFY_REPORTER = frozenset({"closed"})
 
-_lock = threading.Lock()
+# The capture: the fields that live in `report_captures`, with what a record
+# from before each of them reads as. `perf` is absent when there was none.
+_CAPTURE_DEFAULTS: dict[str, object] = {"events": [], "pending": [], "provenance": {}, "console": []}
+CAPTURE_FIELDS = (*_CAPTURE_DEFAULTS, "perf")
 
 
 # ---- capture ----
-
-
-def save_report(
-    data_dir: Path,
-    *,
-    game_id: str | None,
-    user_id: str,
-    reporter: str,
-    seat: str | None,
-    note: str,
-    events: list[dict],
-    pending: list[dict],
-    client: str,
-    expected: str = "",
-    category: str = "",
-    cards: list[str] | None = None,
-    step: dict | None = None,
-    provenance: dict | None = None,
-    console: list[str] | None = None,
-    perf: dict | None = None,
-) -> dict:
-    """Persist one report at the data root, where it outlives the game's logs.
-
-    `step` is where the reporter was (event seq, pending request, turn/phase)
-    — the replay-at-step link every reader opens first; `provenance` is what
-    a reproduction needs (seed, engine pin, decklists). `reporter` is a
-    display name: the record never carries an email."""
-    rid = uuid.uuid4().hex[:10]
-    now = time.time()
-    rec = {
-        "id": rid,
-        "ts": now,
-        "game_id": game_id,
-        "links": report_links(game_id, seat, step or {}),
-        "user_id": user_id,
-        "reporter": reporter,
-        "seat": seat,
-        "category": category if category in REPORT_CATEGORIES else "",
-        "note": note[:2000],
-        "expected": expected[:2000],
-        "cards": [str(c)[:80] for c in (cards or [])][:20],
-        "step": step or {},
-        "client": client[:300],
-        "console": [str(line)[:500] for line in (console or [])][-40:],
-        "pending": pending,
-        "events": events,
-        "provenance": provenance or {},
-        **({"perf": perf} if perf else {}),
-        "state": "new",
-        "ship": False,
-        "labels": [],
-        "external_ref": "",
-        "notes": [],
-        "history": [{"ts": now, "by": user_id, "from": None, "to": "new"}],
-        "updated": now,
-    }
-    _write(data_dir, rec)
-    return rec
 
 
 def report_links(game_id: str | None, seat: str | None, step: dict) -> dict:
@@ -126,17 +89,6 @@ def report_links(game_id: str | None, seat: str | None, step: dict) -> dict:
         "game_dir": f"<data_root>/{game_id}",
         "engine_record": f"<data_root>/{game_id}/server_game_events.jsonl",
     }
-
-
-def open_report_games(data_dir: Path) -> set[str]:
-    """Games an open report points at: their directories are what a
-    reproduction needs, so they are kept until the report closes."""
-    out: set[str] = set()
-    for f in _report_files(data_dir):
-        rec = _read(f)
-        if rec is not None and rec.get("game_id") and rec.get("state") not in ("fixed", "not_a_bug", "duplicate"):
-            out.add(str(rec["game_id"]))
-    return out
 
 
 def report_step(payload: dict) -> dict:
@@ -196,35 +148,15 @@ def report_perf(events: list[dict]) -> dict | None:
     return {"records": records[-100:], "rollup": rollup, **({"busy": busy} if busy else {})}
 
 
-# ---- storage ----
+# ---- reading ----
 
 
-def _path(data_dir: Path, report_id: str) -> Path:
-    return data_dir / "reports" / f"{report_id}.json"
-
-
-def _write(data_dir: Path, rec: dict) -> None:
-    d = data_dir / "reports"
-    d.mkdir(parents=True, exist_ok=True)
-    tmp = d / f".{rec['id']}.tmp"
-    tmp.write_text(json.dumps(rec, separators=(",", ":")), encoding="utf-8")
-    tmp.replace(d / f"{rec['id']}.json")
-
-
-def _report_files(data_dir: Path) -> list[Path]:
-    # Reports at the root, plus the ones older versions kept under the game.
-    return [*data_dir.glob("reports/*.json"), *data_dir.glob("*/reports/*.json")]
-
-
-def _read(f: Path) -> dict | None:
-    try:
-        rec = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    # Records from before the lifecycle existed read as new, unlabelled; the
-    # first lifecycle's eight states read as today's three. Every field the
-    # response models require is defaulted here: one legacy record short of a
-    # field is otherwise a 500 for the whole list (`ResponseValidationError`).
+def _normalize(rec: dict) -> dict:
+    """Every field the response models require, defaulted: records from
+    before the lifecycle existed read as new and unlabelled, the first
+    lifecycle's eight states as today's three, and a legacy `user` (an
+    email) becomes the safe `reporter` and goes. One record short of a field
+    is otherwise a 500 for the whole list (`ResponseValidationError`)."""
     rec["state"] = _LEGACY_STATES.get(rec.get("state") or "new", rec.get("state") or "new")
     rec.setdefault("labels", [])
     rec.setdefault("external_ref", "")
@@ -240,17 +172,20 @@ def _read(f: Path) -> dict | None:
     rec.setdefault("cards", [])
     rec.setdefault("step", {})
     rec.setdefault("client", "")
-    rec.setdefault("events", [])
-    rec.setdefault("pending", [])
-    rec.setdefault("provenance", {})
-    rec.setdefault("console", [])
     if "reporter" not in rec:
         # Legacy: `user` held the email; show what is safe.
         rec["reporter"] = str(rec.get("user") or "").split("@")[0]
+    rec.pop("user", None)
     return rec
 
 
-_LIST_OMIT = ("events", "pending", "provenance", "console", "user", "perf")
+def _split(rec: dict) -> tuple[dict, dict]:
+    """A full report as (record, capture): the payloads go to the capture,
+    the record keeps how many events the window holds for the list rows."""
+    record = {k: v for k, v in rec.items() if k not in CAPTURE_FIELDS}
+    record["event_count"] = len(rec.get("events") or [])
+    capture = {"id": rec["id"], **{k: rec[k] for k in CAPTURE_FIELDS if k in rec}}
+    return record, capture
 
 
 def latest_note(rec: dict) -> dict | None:
@@ -261,89 +196,12 @@ def latest_note(rec: dict) -> dict | None:
 
 
 def summary(rec: dict) -> dict:
-    """A list row: everything but the payloads, and never an email."""
-    row = {k: v for k, v in rec.items() if k not in _LIST_OMIT}
-    row["events"] = len(rec.get("events") or [])
+    """A list row: everything but the payloads, and never an email. `rec` is
+    a record (events counted on it) or a full report (events listed)."""
+    row = {k: v for k, v in rec.items() if k not in (*CAPTURE_FIELDS, "event_count", "user")}
+    row["events"] = int(rec["event_count"]) if "event_count" in rec else len(rec.get("events") or [])
     row["latest_note"] = latest_note(rec)
     return row
-
-
-def list_reports(
-    data_dir: Path,
-    limit: int = 100,
-    *,
-    state: str | None = None,
-    user_id: str | None = None,
-    include_closed: bool = False,
-) -> list[dict]:
-    """Newest first without the payloads; `state` / `user_id` filter. Closed
-    reports are done for ever and stay out unless asked for."""
-    rows: list[dict] = []
-    if not data_dir.exists():
-        return rows
-    for f in _report_files(data_dir):
-        rec = _read(f)
-        if rec is None:
-            continue
-        if state and rec.get("state") != state:
-            continue
-        if not include_closed and not state and rec.get("state") in CLOSED:
-            continue
-        if user_id and rec.get("user_id") != user_id:
-            continue
-        rows.append(summary(rec))
-    rows.sort(key=lambda r: r.get("ts") or 0, reverse=True)
-    return rows[:limit]
-
-
-def queue(data_dir: Path, state: str = "new", limit: int = 50) -> list[dict]:
-    """The work queue for a consumer: oldest first, full capture, so one call
-    is enough to decide (docs/app-health.md). Emails never appear."""
-    rows: list[dict] = []
-    for f in _report_files(data_dir):
-        rec = _read(f)
-        if rec is not None and rec.get("state") == state:
-            rows.append({**{k: v for k, v in rec.items() if k != "user"}, "latest_note": latest_note(rec)})
-    rows.sort(key=lambda r: r.get("ts") or 0)
-    return rows[:limit]
-
-
-def load_report(data_dir: Path, report_id: str, game_id: str | None = None) -> dict | None:
-    if not REPORT_ID_RE.fullmatch(report_id):
-        return None
-    candidates = [_path(data_dir, report_id)]
-    if game_id and re.fullmatch(r"[0-9a-f]{12}", game_id):
-        candidates.append(data_dir / game_id / "reports" / f"{report_id}.json")
-    for f in candidates:
-        if f.is_file():
-            rec = _read(f)
-            if rec is not None:
-                rec.pop("user", None)
-                rec["latest_note"] = latest_note(rec)
-            return rec
-    return None
-
-
-def sweep_reports(data_dir: Path, keep_days: int, now: float | None = None) -> int:
-    """Delete closed reports `keep_days` after their last change; open ones
-    stay. Legacy records with no lifecycle count as closed by age since
-    filing. Returns how many went."""
-    if keep_days <= 0:
-        return 0
-    cutoff = (now if now is not None else time.time()) - keep_days * 86400
-    removed = 0
-    for f in _report_files(data_dir):
-        rec = _read(f)
-        if rec is None:
-            continue
-        closed = rec.get("state") in CLOSED or not rec.get("history")
-        if closed and float(rec.get("updated") or rec.get("ts") or f.stat().st_mtime) < cutoff:
-            try:
-                f.unlink()
-                removed += 1
-            except OSError:
-                continue
-    return removed
 
 
 # ---- lifecycle ----
@@ -353,92 +211,257 @@ class Transition(ValueError):
     """A state change the lifecycle doesn't allow."""
 
 
-def _mutate(data_dir: Path, report_id: str, fn) -> dict | None:
-    """Read-modify-write one report under the module lock; None = unknown.
-    A report filed before the lifecycle (under its game dir) is migrated to
-    the root on its first change, so it can be worked like the others."""
-    if not REPORT_ID_RE.fullmatch(report_id):
-        return None
-    with _lock:
-        f = _path(data_dir, report_id)
-        legacy = None
-        if not f.is_file():
-            legacy = next((p for p in data_dir.glob(f"*/reports/{report_id}.json")), None)
-            if legacy is None:
-                return None
-            f = legacy
-        rec = _read(f)
-        if rec is None:
-            return None
-        rec.pop("user", None)
-        fn(rec)
-        rec["updated"] = time.time()
-        _write(data_dir, rec)
-        if legacy is not None:
-            legacy.unlink(missing_ok=True)
+class ReportStore:
+    """The `reports` and `report_captures` collections. Every query reads by
+    field (`state`, `user_id`, `game_id`) rather than the whole collection;
+    a read-modify-write of one record holds a process lock, which is enough
+    for one box (a second writer is stage 2's)."""
+
+    def __init__(self, store: DocumentStore | None = None):
+        self.store = store or default_store()
+        self._lock = threading.Lock()
+
+    # ---- writing a new one ----
+
+    def save(
+        self,
+        *,
+        game_id: str | None,
+        user_id: str,
+        reporter: str,
+        seat: str | None,
+        note: str,
+        events: list[dict],
+        pending: list[dict],
+        client: str,
+        expected: str = "",
+        category: str = "",
+        cards: list[str] | None = None,
+        step: dict | None = None,
+        provenance: dict | None = None,
+        console: list[str] | None = None,
+        perf: dict | None = None,
+    ) -> dict:
+        """Persist one report, apart from its game, so it outlives the
+        game's logs. Returns the full report.
+
+        `step` is where the reporter was (event seq, pending request,
+        turn/phase) — the replay-at-step link every reader opens first;
+        `provenance` is what a reproduction needs (seed, engine pin,
+        decklists). `reporter` is a display name: the record never carries
+        an email."""
+        rid = uuid.uuid4().hex[:10]
+        now = time.time()
+        rec = {
+            "id": rid,
+            "ts": now,
+            "game_id": game_id,
+            "links": report_links(game_id, seat, step or {}),
+            "user_id": user_id,
+            "reporter": reporter,
+            "seat": seat,
+            "category": category if category in REPORT_CATEGORIES else "",
+            "note": note[:2000],
+            "expected": expected[:2000],
+            "cards": [str(c)[:80] for c in (cards or [])][:20],
+            "step": step or {},
+            "client": client[:300],
+            "console": [str(line)[:500] for line in (console or [])][-40:],
+            "pending": pending,
+            "events": events,
+            "provenance": provenance or {},
+            **({"perf": perf} if perf else {}),
+            "state": "new",
+            "ship": False,
+            "labels": [],
+            "external_ref": "",
+            "notes": [],
+            "history": [{"ts": now, "by": user_id, "from": None, "to": "new"}],
+            "updated": now,
+        }
+        self._put(rec)
         return rec
 
+    def _put(self, rec: dict) -> None:
+        # The capture first: a record is never listed without one.
+        record, capture = _split(rec)
+        self.store.put(CAPTURES, rec["id"], capture)
+        self.store.put(COLLECTION, rec["id"], record)
 
-def set_state(data_dir: Path, report_id: str, state: str, *, by: str) -> dict | None:
-    """Set the dropdown; any change between the three is allowed. Raises
-    Transition for a state that isn't one of them."""
-    state = _LEGACY_STATES.get(state, state)
-    if state not in STATES:
-        raise Transition(f"unknown state {state!r}")
+    # ---- reading ----
 
-    def fn(rec: dict) -> None:
-        cur = rec["state"]
-        if state == cur:
-            return
-        rec["history"].append({"ts": time.time(), "by": by, "from": cur, "to": state})
-        rec["state"] = state
-        log_event(logger, "report.state", report_id=rec["id"], state=state, by=by)
+    def _record(self, report_id: str) -> dict | None:
+        if not REPORT_ID_RE.fullmatch(report_id):
+            return None
+        rec = self.store.get(COLLECTION, report_id)
+        return _normalize(rec) if rec is not None else None
 
-    return _mutate(data_dir, report_id, fn)
+    def _full(self, rec: dict) -> dict:
+        """The record with its capture: what one reader, or the queue, gets."""
+        cap = self.store.get(CAPTURES, rec["id"]) or {}
+        out = {k: v for k, v in rec.items() if k != "event_count"}
+        for k, default in _CAPTURE_DEFAULTS.items():
+            out[k] = cap.get(k, default)
+        if cap.get("perf"):
+            out["perf"] = cap["perf"]
+        out["latest_note"] = latest_note(rec)
+        return out
 
+    def load(self, report_id: str) -> dict | None:
+        """One report with its capture, or None."""
+        rec = self._record(report_id)
+        return self._full(rec) if rec is not None else None
 
-def patch(
-    data_dir: Path, report_id: str, *, labels: list[str] | None = None, external_ref: str | None = None
-) -> dict | None:
-    def fn(rec: dict) -> None:
-        if labels is not None:
-            rec["labels"] = sorted({str(x).strip()[:40] for x in labels if str(x).strip()})[:20]
-        if external_ref is not None:
-            rec["external_ref"] = str(external_ref)[:300]
+    def list(
+        self,
+        limit: int = 100,
+        *,
+        state: str | None = None,
+        user_id: str | None = None,
+        include_closed: bool = False,
+    ) -> list[dict]:
+        """Newest first without the payloads; `state` / `user_id` filter. Closed
+        reports are done for ever and stay out unless asked for."""
+        where: dict = {}
+        if state:
+            where["state"] = state
+        elif not include_closed:
+            where["state"] = OPEN
+        if user_id:
+            where["user_id"] = user_id
+        rows = [summary(_normalize(r)) for r in self.store.list(COLLECTION, where=where)]
+        rows.sort(key=lambda r: r.get("ts") or 0, reverse=True)
+        return rows[:limit]
 
-    return _mutate(data_dir, report_id, fn)
+    def queue(self, state: str = "new", limit: int = 50) -> list[dict]:
+        """The work queue for a consumer: oldest first, full capture, so one call
+        is enough to decide (docs/app-health.md). Emails never appear."""
+        recs = [_normalize(r) for r in self.store.list(COLLECTION, where={"state": state})]
+        recs.sort(key=lambda r: r.get("ts") or 0)
+        return [self._full(r) for r in recs[:limit]]
 
+    def has_open(self, game_id: str) -> bool:
+        """Whether an open report points at this game: its directory is what a
+        reproduction needs, so it is kept until the report closes."""
+        return bool(self.store.list(COLLECTION, where={"game_id": game_id, "state": OPEN}))
 
-def add_note(data_dir: Path, report_id: str, *, author: str, text: str) -> dict | None:
-    """Append to the notes log (the consumer's TL;DR, "test this", a reason).
-    The app never interprets the text."""
-    text = text.strip()[:4000]
-    if not text:
-        return None
+    def sweep(self, keep_days: int, now: float | None = None) -> int:
+        """Delete closed reports `keep_days` after their last change; open ones
+        stay. Imported records with no lifecycle count as closed by age since
+        filing. Returns how many went."""
+        if keep_days <= 0:
+            return 0
+        cutoff = (now if now is not None else time.time()) - keep_days * 86400
+        removed = 0
+        # Every record, not `state=closed`: a lifecycle-less one may read as new.
+        for rec in self.store.list(COLLECTION):
+            rec = _normalize(rec)
+            closed = rec["state"] in CLOSED or not rec["history"]
+            if closed and float(rec.get("updated") or rec.get("ts") or 0) < cutoff:
+                self.store.delete(COLLECTION, rec["id"])
+                self.store.delete(CAPTURES, rec["id"])
+                removed += 1
+        return removed
 
-    def fn(rec: dict) -> None:
-        rec["notes"].append({"ts": time.time(), "author": author, "text": text})
+    # ---- changing one ----
 
-    return _mutate(data_dir, report_id, fn)
+    def _mutate(self, report_id: str, fn) -> dict | None:
+        """Read-modify-write one record under the lock; None = unknown. The
+        capture is never rewritten. Returns the record (no payloads)."""
+        with self._lock:
+            rec = self._record(report_id)
+            if rec is None:
+                return None
+            fn(rec)
+            rec["updated"] = time.time()
+            self.store.put(COLLECTION, report_id, rec)
+            return rec
 
+    def set_state(self, report_id: str, state: str, *, by: str) -> dict | None:
+        """Set the dropdown; any change between the three is allowed. Raises
+        Transition for a state that isn't one of them."""
+        state = _LEGACY_STATES.get(state, state)
+        if state not in STATES:
+            raise Transition(f"unknown state {state!r}")
 
-def verify(data_dir: Path, report_id: str, *, worked: bool, by: str, note: str = "") -> dict | None:
-    """The reporter's answer once something was done: closes it, or sets it
-    back to no status with the note attached so the reason is on record."""
-    target = "closed" if worked else "new"
+        def fn(rec: dict) -> None:
+            cur = rec["state"]
+            if state == cur:
+                return
+            rec["history"].append({"ts": time.time(), "by": by, "from": cur, "to": state})
+            rec["state"] = state
+            log_event(logger, "report.state", report_id=rec["id"], state=state, by=by)
 
-    def fn(rec: dict) -> None:
-        cur = rec["state"]
-        if cur == "new" and target == "new":
-            raise Transition("nothing to verify yet")
-        if note.strip():
-            rec["notes"].append({"ts": time.time(), "author": by, "text": note.strip()[:4000]})
-        if cur != target:
-            rec["history"].append({"ts": time.time(), "by": by, "from": cur, "to": target, "verify": worked})
-            rec["state"] = target
-            log_event(logger, "report.state", report_id=rec["id"], state=target, by=by, verify=worked)
+        return self._mutate(report_id, fn)
 
-    return _mutate(data_dir, report_id, fn)
+    def patch(self, report_id: str, *, labels: list[str] | None = None, external_ref: str | None = None) -> dict | None:
+        def fn(rec: dict) -> None:
+            if labels is not None:
+                rec["labels"] = sorted({str(x).strip()[:40] for x in labels if str(x).strip()})[:20]
+            if external_ref is not None:
+                rec["external_ref"] = str(external_ref)[:300]
+
+        return self._mutate(report_id, fn)
+
+    def add_note(self, report_id: str, *, author: str, text: str) -> dict | None:
+        """Append to the notes log (the consumer's TL;DR, "test this", a reason).
+        The app never interprets the text."""
+        text = text.strip()[:4000]
+        if not text:
+            return None
+
+        def fn(rec: dict) -> None:
+            rec["notes"].append({"ts": time.time(), "author": author, "text": text})
+
+        return self._mutate(report_id, fn)
+
+    def verify(self, report_id: str, *, worked: bool, by: str, note: str = "") -> dict | None:
+        """The reporter's answer once something was done: closes it, or sets it
+        back to no status with the note attached so the reason is on record."""
+        target = "closed" if worked else "new"
+
+        def fn(rec: dict) -> None:
+            cur = rec["state"]
+            if cur == "new" and target == "new":
+                raise Transition("nothing to verify yet")
+            if note.strip():
+                rec["notes"].append({"ts": time.time(), "author": by, "text": note.strip()[:4000]})
+            if cur != target:
+                rec["history"].append({"ts": time.time(), "by": by, "from": cur, "to": target, "verify": worked})
+                rec["state"] = target
+                log_event(logger, "report.state", report_id=rec["id"], state=target, by=by, verify=worked)
+
+        return self._mutate(report_id, fn)
+
+    # ---- the files reports used to be ----
+
+    def import_legacy_files(self, data_dir: Path) -> int:
+        """One-time import of `<data_dir>/reports/*.json` and the older
+        `<data_dir>/<game>/reports/*.json` (files are kept). Each is
+        normalized on the way in — today's states, no email — so every
+        query can filter on the stored fields. Per id, so an interrupted
+        import resumes and the root file wins over a per-game copy of the
+        same report; then a marker, so the import never runs again (not
+        even once the sweep has emptied the collection, which would bring
+        swept reports back from their files)."""
+        if self.store.get(*IMPORTED) is not None:
+            return 0
+        n = 0
+        files = [*sorted(data_dir.glob("reports/*.json")), *sorted(data_dir.glob("*/reports/*.json"))]
+        for f in files:
+            try:
+                rec = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            rid = str(rec.get("id") or "") if isinstance(rec, dict) else ""
+            if not REPORT_ID_RE.fullmatch(rid) or self.store.get(COLLECTION, rid) is not None:
+                continue
+            if not rec.get("updated"):
+                rec["updated"] = rec.get("ts") or f.stat().st_mtime
+            self._put(_normalize(rec))
+            n += 1
+        self.store.put(*IMPORTED, {"ts": time.time(), "imported": n})
+        return n
 
 
 # ---- telling the world ----

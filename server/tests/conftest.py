@@ -2,6 +2,8 @@ import os
 import tempfile
 from pathlib import Path
 
+import pytest
+
 # Tests never boot the real XMage engine JVM (create_app(engine=False) with the
 # scripted driver) and never touch the developer's real ~/.fullpod.
 _HOME = tempfile.mkdtemp(prefix="fullpod-tests-")
@@ -23,3 +25,18 @@ os.environ.setdefault("FULLPOD_USER_GAMES_PER_HOUR", "0")
 # runs on a machine that has never built the engine (CI), and it doesn't drift
 # when the checkout changes.
 os.environ.setdefault("FULLPOD_MAGE_ROOT", str(Path(__file__).parent / "data" / "mage-root"))
+
+
+@pytest.fixture(autouse=True)
+def _no_reports():
+    """Problem reports are documents in the one store every test shares, and
+    their tests count rows: each test starts with none, and with the
+    one-time import of the old report files not yet done."""
+    from fullpod_server import reports as rp
+    from fullpod_server.storage import default_store
+
+    store = default_store()
+    for collection in (rp.COLLECTION, rp.CAPTURES):
+        for doc in store.list(collection):
+            store.delete(collection, doc["id"])
+    store.delete(*rp.IMPORTED)

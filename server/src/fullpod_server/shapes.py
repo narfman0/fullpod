@@ -1249,7 +1249,7 @@ class ProblemReport(_ReportFields):
 
 
 class ProblemReportRecord(_ReportFields):
-    """The full record (`reports.save_report`): the capture that reproduces the problem."""
+    """The full record (`ReportStore.load`): the record and the capture that reproduces the problem."""
 
     events: list[dict[str, Any]]
     pending: list[dict[str, Any]]

@@ -261,7 +261,8 @@ export interface paths {
         };
         /**
          * Admin Report Legacy
-         * @description Reports filed before 2026-09-16 live under their game's dir.
+         * @description The address reports filed before 2026-09-16 had (they lived under
+         *     their game's dir); kept so an old link still opens the report.
          */
         get: operations["admin_report_legacy_api_admin_reports__game_id___report_id__get"];
         put?: never;
@@ -3959,7 +3960,7 @@ export interface components {
         };
         /**
          * ProblemReportRecord
-         * @description The full record (`reports.save_report`): the capture that reproduces the problem.
+         * @description The full record (`ReportStore.load`): the record and the capture that reproduces the problem.
          */
         ProblemReportRecord: {
             /** Cards */

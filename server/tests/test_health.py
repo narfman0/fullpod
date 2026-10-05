@@ -21,6 +21,7 @@ from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.game import GameRegistry
 from fullpod_server.oplog import JsonFormatter, log_event
+from fullpod_server.storage import SqliteStore, default_store
 
 
 def _write_stream(game_dir, events: list[tuple[str, dict, str | None]], start: float) -> None:
@@ -550,8 +551,13 @@ def test_report_problem_live_and_from_history(tmp_path, monkeypatch):
         assert full["links"]["events"] == f"/api/games/{gid}/events" and full["links"]["engine_record"].endswith(
             "server_game_events.jsonl"
         )
-        # Stored at the data root, not under the game: it outlives the game's logs.
-        assert (tmp_path / "reports" / f"{rid}.json").exists()
+        # A document in the store, not a file under the games: it outlives the
+        # game's logs. The list row comes from the record alone; the window is
+        # in the capture.
+        store = default_store()
+        assert store.get(rp.COLLECTION, rid)["event_count"] == len(full["events"])
+        assert "events" not in store.get(rp.COLLECTION, rid) and store.get(rp.CAPTURES, rid)["events"] == full["events"]
+        assert not (tmp_path / "reports").exists()
         client.delete(f"/api/games/{gid}")
         # The reported game's logs are the reproduction: no deleting them while the report is open.
         assert client.delete(f"/api/games/{gid}/history").status_code == 409
@@ -573,111 +579,119 @@ def test_report_problem_live_and_from_history(tmp_path, monkeypatch):
         assert client.get("/api/admin/health").status_code == 403
 
 
-def test_reports_legacy_location_and_sweep(tmp_path):
-    # A report filed before 2026-09-16 sits under its game; it is still listed,
-    # readable at the old two-segment route, and swept by age like the rest.
-    old = tmp_path / "abc123abc123" / "reports"
-    old.mkdir(parents=True)
-    (old / "0123456789").with_suffix(".json").write_text(
-        json.dumps(
-            {
-                "id": "0123456789",
-                "ts": 1_000_000,
-                "game_id": "abc123abc123",
-                "user": "a@b.c",
-                "note": "old",
-                "events": [],
-            }
-        )
-    )
-    fresh = rp.save_report(
-        tmp_path,
+def _legacy(path, rid: str, **fields) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    rec = {"id": rid, "ts": 1_000_000, "game_id": "abc123abc123", "user": "a@b.c", "events": [], **fields}
+    (path / f"{rid}.json").write_text(json.dumps(rec))
+
+
+def test_reports_import_both_file_layouts_once(tmp_path):
+    """The files reports used to be — `games/reports/<id>.json` and the older
+    `games/<game>/reports/<id>.json` — come into the store once, normalized,
+    and are never read again."""
+    reports = rp.ReportStore(SqliteStore(tmp_path / "db.sqlite3"))
+    games = tmp_path / "games"
+    _legacy(games / "reports", "0a0a0a0a0a", note="at the root", state="on_dev", events=[{"seq": 1}] * 3)
+    _legacy(games / "abc123abc123" / "reports", "0123456789", note="under its game")
+    # The same report in both places (a migration that stopped half way): the root's copy wins.
+    _legacy(games / "abc123abc123" / "reports", "0a0a0a0a0a", note="stale copy")
+    (games / "reports" / "broken.json").write_text("{not json")
+    assert reports.import_legacy_files(games) == 2
+    assert {r["id"] for r in reports.list()} == {"0a0a0a0a0a", "0123456789"}
+    root = reports.load("0a0a0a0a0a")
+    assert root["note"] == "at the root" and root["state"] == "in_progress" and len(root["events"]) == 3
+    # Stored normalized — today's states, no email anywhere — so queries filter on the stored fields.
+    stored = reports.store.get(rp.COLLECTION, "0123456789")
+    assert stored["state"] == "new" and stored["reporter"] == "a" and "user" not in stored
+    assert stored["updated"] == 1_000_000 and stored["event_count"] == 0
+    assert "user" not in reports.store.get(rp.CAPTURES, "0123456789")
+    assert reports.store.get(rp.COLLECTION, "0a0a0a0a0a")["event_count"] == 3
+    # Once: nothing more on a second boot, nor after the sweep has emptied the collection.
+    assert reports.import_legacy_files(games) == 0
+    assert reports.sweep(keep_days=30, now=1_000_000 + 31 * 86400) == 2  # lifecycle-less: closed by age
+    assert reports.list(include_closed=True) == [] and reports.import_legacy_files(games) == 0
+    # The files are kept; the store is what is read.
+    assert (games / "reports" / "0a0a0a0a0a.json").exists()
+
+
+def test_report_store_reads_and_sweep(tmp_path):
+    reports = rp.ReportStore(SqliteStore(tmp_path / "db.sqlite3"))
+    _legacy(tmp_path / "abc123abc123" / "reports", "0123456789", note="old")
+    reports.import_legacy_files(tmp_path)
+    fresh = reports.save(
         game_id=None,
         user_id="u1",
         reporter="Ann",
         seat=None,
         note="new",
-        events=[],
+        events=[{"seq": 0, "type": "x", "data": {}}],
         pending=[],
         client="",
         category="idea",
+        console=["boom"],
     )
-    rows = rp.list_reports(tmp_path)
+    rows = reports.list()
     assert [r["id"] for r in rows] == [fresh["id"], "0123456789"]
-    # Legacy rows read as new and show the email's local part, never the email.
-    assert rows[1]["state"] == "new" and rows[1]["reporter"] == "a" and "user" not in rows[1]
-    assert rp.load_report(tmp_path, "0123456789") is None  # not at the root
-    assert rp.load_report(tmp_path, "0123456789", "abc123abc123")["note"] == "old"
-    assert rp.load_report(tmp_path, fresh["id"])["category"] == "idea"
-    assert rp.load_report(tmp_path, "../etc") is None
-    # Sweep: closed (or lifecycle-less legacy) reports go by age; open ones stay.
-    assert rp.sweep_reports(tmp_path, keep_days=30, now=1_000_000 + 31 * 86400) == 1
-    assert [r["id"] for r in rp.list_reports(tmp_path)] == [fresh["id"]]
-    assert rp.sweep_reports(tmp_path, keep_days=1, now=fresh["ts"] + 10 * 86400) == 0  # still open
-    rp.set_state(tmp_path, fresh["id"], "not_a_bug", by="owner")
-    assert rp.sweep_reports(tmp_path, keep_days=1, now=time.time() + 10 * 86400) == 1
-    assert rp.sweep_reports(tmp_path, keep_days=0) == 0
-    # Working a legacy report migrates it to the root (the old file goes away) and it is then open, not swept.
-    (old / "abcdefabcd.json").write_text(
-        json.dumps(
-            {
-                "id": "abcdefabcd",
-                "ts": 1_000_000,
-                "game_id": "abc123abc123",
-                "user": "a@b.c",
-                "note": "older",
-                "events": [],
-            }
-        )
-    )
-    moved = rp.set_state(tmp_path, "abcdefabcd", "in_progress", by="consumer")
-    assert moved["state"] == "in_progress" and "user" not in moved
-    assert not (old / "abcdefabcd.json").exists() and rp.load_report(tmp_path, "abcdefabcd")["note"] == "older"
-    assert [r["id"] for r in rp.list_reports(tmp_path)].count("abcdefabcd") == 1
-    assert rp.sweep_reports(tmp_path, keep_days=30, now=time.time() + 31 * 86400) == 0
+    assert rows[0]["events"] == 1 and "console" not in rows[0] and "event_count" not in rows[0]
+    # The capture is its own document; the record carries no payload.
+    assert reports.store.get(rp.CAPTURES, fresh["id"])["console"] == ["boom"]
+    assert "console" not in reports.store.get(rp.COLLECTION, fresh["id"])
+    full = reports.load(fresh["id"])
+    assert full["console"] == ["boom"] and full["category"] == "idea" and "event_count" not in full
+    assert reports.load("0123456789")["note"] == "old" and reports.load("../etc") is None
+    # By reporter, and by game: an open report keeps its game's logs.
+    assert [r["id"] for r in reports.list(user_id="u1")] == [fresh["id"]]
+    assert reports.has_open("abc123abc123") and not reports.has_open("ffffffffffff")
+    # Sweep: closed (or lifecycle-less imported) reports go by age; open ones stay.
+    assert reports.sweep(keep_days=30, now=1_000_000 + 31 * 86400) == 1
+    assert [r["id"] for r in reports.list()] == [fresh["id"]] and not reports.has_open("abc123abc123")
+    assert reports.store.get(rp.CAPTURES, "0123456789") is None  # the capture goes with it
+    assert reports.sweep(keep_days=1, now=fresh["ts"] + 10 * 86400) == 0  # still open
+    reports.set_state(fresh["id"], "not_a_bug", by="owner")
+    assert reports.sweep(keep_days=1, now=time.time() + 10 * 86400) == 1
+    assert reports.sweep(keep_days=0) == 0
 
 
 def test_report_lifecycle(tmp_path):
-    rec = rp.save_report(
-        tmp_path, game_id=None, user_id="u1", reporter="Ann", seat=None, note="x", events=[], pending=[], client=""
+    reports = rp.ReportStore(SqliteStore(tmp_path / "db.sqlite3"))
+    rec = reports.save(
+        game_id=None, user_id="u1", reporter="Ann", seat=None, note="x", events=[], pending=[], client=""
     )
     rid = rec["id"]
     assert rec["state"] == "new" and rec["history"][0]["to"] == "new"
     with pytest.raises(rp.Transition):
-        rp.set_state(tmp_path, rid, "bogus", by="c")
+        reports.set_state(rid, "bogus", by="c")
     # A dropdown: any of the three, in any order.
-    assert rp.set_state(tmp_path, rid, "in_progress", by="owner")["state"] == "in_progress"
-    assert rp.add_note(tmp_path, rid, author="owner", text="fixed the refMap collapse")["notes"][0]["author"] == "owner"
-    assert rp.add_note(tmp_path, rid, author="owner", text="   ") is None
-    assert rp.patch(tmp_path, rid, labels=["client", " ui ", "client"], external_ref="https://x/pr/1")["labels"] == [
+    assert reports.set_state(rid, "in_progress", by="owner")["state"] == "in_progress"
+    assert reports.add_note(rid, author="owner", text="fixed the refMap collapse")["notes"][0]["author"] == "owner"
+    assert reports.add_note(rid, author="owner", text="   ") is None
+    assert reports.patch(rid, labels=["client", " ui ", "client"], external_ref="https://x/pr/1")["labels"] == [
         "client",
         "ui",
     ]
-    r = rp.set_state(tmp_path, rid, "closed", by="owner")
+    r = reports.set_state(rid, "closed", by="owner")
     assert [h["to"] for h in r["history"]] == ["new", "in_progress", "closed"]
     # Closed is done for ever: out of every list unless asked for; the reporter is told what was done.
-    assert rp.list_reports(tmp_path) == [] and [x["id"] for x in rp.list_reports(tmp_path, include_closed=True)] == [
-        rid
-    ]
-    assert rp.queue(tmp_path, "closed")[0]["id"] == rid and rp.queue(tmp_path, "new") == []
-    subject, body = rp.reporter_message(rp.load_report(tmp_path, rid), "https://h")
+    assert reports.list() == [] and [x["id"] for x in reports.list(include_closed=True)] == [rid]
+    assert reports.queue("closed")[0]["id"] == rid and reports.queue("new") == []
+    subject, body = rp.reporter_message(reports.load(rid), "https://h")
     assert subject.startswith("Full Pod: your report is closed") and "fixed the refMap collapse" in body
     assert "turns them off" in body and "https://h" in body  # the email says how to stop these
-    assert rp.reporter_message(rp.set_state(tmp_path, rid, "new", by="owner"), "https://h") is None
+    assert rp.reporter_message(reports.set_state(rid, "new", by="owner"), "https://h") is None
     assert rp.report_emails(None) and rp.report_emails({}) and not rp.report_emails({"report_emails": False})
     # The first lifecycle's states read as today's three.
-    assert rp.set_state(tmp_path, rid, "triaged", by="c")["state"] == "new"
-    assert rp.set_state(tmp_path, rid, "on_dev", by="c")["state"] == "in_progress"
-    assert rp.set_state(tmp_path, rid, "not_a_bug", by="c")["state"] == "closed"
+    assert reports.set_state(rid, "triaged", by="c")["state"] == "new"
+    assert reports.set_state(rid, "on_dev", by="c")["state"] == "in_progress"
+    assert reports.set_state(rid, "not_a_bug", by="c")["state"] == "closed"
     # Verify: the reporter closes it, or sends it back to no status with why.
-    r = rp.verify(tmp_path, rid, worked=False, by="u1", note="still happens")
+    r = reports.verify(rid, worked=False, by="u1", note="still happens")
     assert r["state"] == "new" and r["notes"][-1]["text"] == "still happens" and r["history"][-1]["verify"] is False
     with pytest.raises(rp.Transition):
-        rp.verify(tmp_path, rid, worked=False, by="u1")  # nothing to send back while new
-    rp.set_state(tmp_path, rid, "in_progress", by="c")
-    assert rp.verify(tmp_path, rid, worked=True, by="u1")["state"] == "closed"
-    assert rp.set_state(tmp_path, "0000000000", "new", by="c") is None
-    assert rp.summary(rp.load_report(tmp_path, rid))["latest_note"]["text"] == "still happens"
+        reports.verify(rid, worked=False, by="u1")  # nothing to send back while new
+    reports.set_state(rid, "in_progress", by="c")
+    assert reports.verify(rid, worked=True, by="u1")["state"] == "closed"
+    assert reports.set_state("0000000000", "new", by="c") is None
+    assert rp.summary(reports.load(rid))["latest_note"]["text"] == "still happens"
 
 
 def test_report_queue_lists_legacy_records(tmp_path, monkeypatch):

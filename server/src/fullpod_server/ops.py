@@ -13,7 +13,6 @@ import os
 import time
 from datetime import UTC, datetime
 
-from fullpod_server import reports as rp
 from fullpod_server.auth import owner_email
 from fullpod_server.health import alerts, digest_text, metrics, stuck_seconds
 from fullpod_server.oplog import log_event
@@ -60,7 +59,7 @@ async def ops_loop(svc: Services, server) -> None:
             today = datetime.now(UTC).date().isoformat()
             if swept_day != today:
                 swept_day = today
-                n = await asyncio.to_thread(rp.sweep_reports, svc.data_dir, svc.report_keep_days)
+                n = await asyncio.to_thread(svc.reports.sweep, svc.report_keep_days)
                 if n:
                     log_event(logger, "reports.swept", removed=n, keep_days=svc.report_keep_days)
         except asyncio.CancelledError:

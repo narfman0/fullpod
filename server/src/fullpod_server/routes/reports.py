@@ -48,19 +48,19 @@ async def report_queue(_: Owner, svc: Svc, state: str = "new", limit: int = 50) 
     """The work queue, oldest first, each item with its full capture."""
     if state not in rp.STATES:
         raise HTTPException(400, f"state must be one of {', '.join(rp.STATES)}")
-    rows = await asyncio.to_thread(rp.queue, svc.data_dir, state, max(1, min(limit, 200)))
+    rows = await asyncio.to_thread(svc.reports.queue, state, max(1, min(limit, 200)))
     return {"reports": rows}
 
 
 @router.get("/mine")
 async def my_reports(ident: Ident, svc: Svc) -> S.ProblemReports:
-    rows = await asyncio.to_thread(rp.list_reports, svc.data_dir, 100, user_id=ident.user_id)
+    rows = await asyncio.to_thread(svc.reports.list, 100, user_id=ident.user_id)
     return {"reports": rows}
 
 
 @router.get("/{report_id}")
 async def get_report(report_id: str, ident: Ident, svc: Svc) -> S.ProblemReportRecord:
-    rec = _or_404(await asyncio.to_thread(rp.load_report, svc.data_dir, report_id))
+    rec = _or_404(await asyncio.to_thread(svc.reports.load, report_id))
     if not ident.is_owner and rec.get("user_id") != ident.user_id:
         raise HTTPException(404, "unknown report")
     return rec
@@ -73,18 +73,16 @@ async def patch_report(report_id: str, body: ReportPatch, request: Request, iden
     rec = None
     if body.labels is not None or body.external_ref is not None:
         rec = _or_404(
-            await asyncio.to_thread(
-                rp.patch, svc.data_dir, report_id, labels=body.labels, external_ref=body.external_ref
-            )
+            await asyncio.to_thread(svc.reports.patch, report_id, labels=body.labels, external_ref=body.external_ref)
         )
     if body.state is not None:
         try:
-            rec = _or_404(await asyncio.to_thread(rp.set_state, svc.data_dir, report_id, body.state, by=ident.user_id))
+            rec = _or_404(await asyncio.to_thread(svc.reports.set_state, report_id, body.state, by=ident.user_id))
         except rp.Transition as e:
             raise HTTPException(409, str(e)) from e
         await _after_state_change(svc, rec, request)
     if rec is None:
-        rec = _or_404(await asyncio.to_thread(rp.load_report, svc.data_dir, report_id))
+        rec = _or_404(await asyncio.to_thread(svc.reports.load, report_id))
     return rp.summary(rec)
 
 
@@ -92,21 +90,19 @@ async def patch_report(report_id: str, body: ReportPatch, request: Request, iden
 async def add_report_note(report_id: str, body: NoteIn, ident: Owner, svc: Svc) -> S.ProblemReport:
     if not body.text.strip():
         raise HTTPException(400, "text required")
-    rec = _or_404(await asyncio.to_thread(rp.add_note, svc.data_dir, report_id, author=ident.user_id, text=body.text))
+    rec = _or_404(await asyncio.to_thread(svc.reports.add_note, report_id, author=ident.user_id, text=body.text))
     return rp.summary(rec)
 
 
 @router.post("/{report_id}/verify")
 async def verify_report(report_id: str, body: Verify, request: Request, ident: Ident, svc: Svc) -> S.ProblemReport:
     """The reporter's answer once something was done: closed, or back to no status with why."""
-    rec = _or_404(await asyncio.to_thread(rp.load_report, svc.data_dir, report_id))
+    rec = _or_404(await asyncio.to_thread(svc.reports.load, report_id))
     if not ident.is_owner and rec.get("user_id") != ident.user_id:
         raise HTTPException(404, "unknown report")
     try:
         rec = _or_404(
-            await asyncio.to_thread(
-                rp.verify, svc.data_dir, report_id, worked=body.worked, by=ident.user_id, note=body.note
-            )
+            await asyncio.to_thread(svc.reports.verify, report_id, worked=body.worked, by=ident.user_id, note=body.note)
         )
     except rp.Transition as e:
         raise HTTPException(409, str(e)) from e
@@ -148,8 +144,7 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
     # The engine's timings ride in their own field; the window is what happened.
     events = [e for e in scoped if e.get("type") not in rp.PERF_TYPES][-50:]
     rec = await asyncio.to_thread(
-        rp.save_report,
-        svc.data_dir,
+        svc.reports.save,
         game_id=game_id,
         user_id=ident.user_id,
         reporter=ident.name or (ident.email or "").split("@")[0] or ident.user_id,

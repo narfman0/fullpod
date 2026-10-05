@@ -35,7 +35,7 @@ has been handed out has its own issue, linked from it.
 |---|---|---|
 | `fullpod.sqlite3` — users, sessions, links, tokens, allowlist, decks, AI decks, gameplans, reviews, strengthen, tables, follows, flags, `ops`; the `usage`, `credits` and `access_requests` logs (`storage.py`) | 0.8 MB | Postgres (step 1) |
 | `games/<id>/` — `events.jsonl` (the stream: history, replay, share, review), the engine record `server_game_events.jsonl`, the seats' `.dck` files, `snapshot.bin` (the saved board a resume loads) | **636 MB, 225 games**; the largest three 39–54 MB, almost all of it `events.jsonl` | the bucket (steps 5, 6); an index row in Postgres (step 4). **The lobby's history is a scan of these directories today** (`history.py` `summarize_game`, cached per file) |
-| `games/reports/*.json` (and the older `games/<id>/reports/`) | 36 reports | a `reports` collection (step 3) |
+| `games/reports/*.json` (and the older `games/<id>/reports/`) | 36 reports, 9 MB | the `reports` and `report_captures` collections (step 3, built; the files are imported once and then unread) |
 | `secret` — the cookie/token HMAC key, generated when `FULLPOD_SECRET` is unset | 4 KB | a provider secret (step 2) |
 | `engine/seat-host.log` | 2 MB | stays; diagnostics, losing it on a new machine is tolerable |
 | `engine/seat/db` (card DB), `classpath/` | 50 MB | derived: rebuilt on boot or shipped in the image |
@@ -82,7 +82,8 @@ are the same work.
      to keep a few rows reads by it now: a table by code, by game and by
      status; a user by email and by Patreon id; a person's tokens,
      follows, reviews, strengthen reports, credits rows and usage
-     summary; a non-owner's decks. What still reads everything wants
+     summary; a non-owner's decks; the problem reports by state, by
+     reporter and by game (step 3). What still reads everything wants
      everything: the admin's user list and name search, the usage
      summaries, the AI-deck registry, the owner's decks (the ones with no
      `user_id` are the owner's, which equality cannot ask for).
@@ -121,9 +122,20 @@ are the same work.
    accounts' disk. Left (#68): on `fullpod-dev` the secret takes the
    current `/data/secret` value as a Fly secret, so nobody is signed out —
    before that box moves to Postgres (#67), or it will not start.
-3. **Reports are a collection.** `games/reports/*.json` (and the older
-   per-game reports) imported once into a `reports` collection, as the
-   other stores' legacy files were; `client.py reports …` unchanged.
+3. **Reports are a collection.** Built
+   ([#69](https://github.com/narfman0/fullpod/issues/69); `app-health.md`
+   "Report a problem"). A report is a record in `reports` and its capture
+   — the events window, pending decision, provenance, perf, console — in
+   `report_captures`, both by its id: on `fullpod-dev` the captures are
+   8.9 MB of the 9 MB (the window's events carry whole boards), and every
+   list and lifecycle write needs only the 2 KB record. Every read is by
+   field — state, reporter, game. `games/reports/*.json` and the older
+   `games/<id>/reports/*.json` are imported once at boot, beside the
+   other stores' legacy files, normalized and then marked done so the
+   sweep emptying the collection never brings them back; the files are
+   kept and nothing reads them. A report's `links` still point at its
+   game, whose directory moves with step 5. `client.py reports …` is
+   unchanged, its tests too.
 4. **A `games` index.** One document per game — id, state (running /
    parked / finished), engine pin, seats and their people, visibility,
    the summary `summarize_game` computes, and (stage 2) the host —
