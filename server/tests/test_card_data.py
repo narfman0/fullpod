@@ -322,6 +322,13 @@ def test_face_names_resolve_to_their_card(tmp_path):
     assert ice["image"] == "fireice.jpg" and ice["mana_cost"] == "{1}{U}"
     assert index.get("Fire // Ice")["name"] == "Fire // Ice"  # full name still exact
     assert index.get("Nope") is None
+    # One face is not the whole card (board_text, #78).
+    assert not any(index.one_faced(n) for n in ("Murkwater Pathway", "Fire // Ice", "ice", "Nope"))
+
+
+def test_one_faced_is_a_name_whose_text_is_the_whole_card(index):
+    assert index.one_faced("Sol Ring") and index.one_faced("sol ring")
+    assert index.one_faced("Lorien Revealed")  # the engine's spelling, without the mark
 
 
 # ---- printings: every English paper printing, one ordering rule ----

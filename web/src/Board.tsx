@@ -261,8 +261,11 @@ function markSignature(card: BoardCard, marks: CardMarks): string {
 /** A permanent's full rendered state — name, tapped, counters, P/T, current
  *  rules (granted keywords ride on these) — or `null` when it can never
  *  stack: an attachment, or a host wearing one (`.host-group` already
- *  groups those, and a pile can't peek an aura out from behind itself). */
-function pileSignature(card: BoardCard): string | null {
+ *  groups those, and a pile can't peek an aura out from behind itself).
+ *  `rules` is there only when the server kept it (#78: a card that is its
+ *  printed self comes without), so identical plain cards still share an
+ *  empty text, and `modified` keeps a changed one out of their pile. */
+export function pileSignature(card: BoardCard): string | null {
   if (!card.id || card.attached_to || (card.attachments && card.attachments.length)) return null;
   return JSON.stringify([
     card.name,

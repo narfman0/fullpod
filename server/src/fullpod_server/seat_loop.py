@@ -15,6 +15,7 @@ import dataclasses
 import json
 from typing import TYPE_CHECKING
 
+from fullpod_server.board_text import strip_printed
 from fullpod_server.bridge_protocol import (
     HELD_PASS,
     PASS_UNTIL_REASON,
@@ -88,6 +89,9 @@ async def emit_board(game: XMageGame, h: HumanSeat, data: dict) -> None:
     if sig == h.board_sig and not data.get("moves"):
         return
     h.board_sig = sig
+    # Printed text the card index supplies stays out of the stream (#78,
+    # `board_text`); a copy, so the engine's result the pilots read keeps it.
+    data = strip_printed(data, game.card_index)
     board = data.get("board")
     if isinstance(board, list):
         data = {**data, "board": [_seated(game, p) for p in board]}

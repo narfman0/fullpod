@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { commanderDamageTaken, type Focus, Table } from "./Board";
-import type { BoardPlayer } from "./types";
+import { commanderDamageTaken, type Focus, pileSignature, Table } from "./Board";
+import type { BoardCard, BoardPlayer } from "./types";
 
 const SKRELV = "Skrelv, Defector Mite (CPU)";
 
@@ -69,5 +69,22 @@ describe("two seats sharing a label", () => {
     const tiles = container.querySelectorAll(".ring .seat");
     expect(tiles[0].querySelector(".pctr-cdmg")).toBeNull();
     expect(tiles[1].querySelector(".pctr-cdmg")?.textContent).toContain("5");
+  });
+});
+
+// #78: the server keeps `rules` only where the printed card can't stand in.
+describe("battlefield stacking without printed text", () => {
+  const forest = (id: string, extra: Partial<BoardCard> = {}): BoardCard => ({ id, name: "Forest", types: ["Land"], tapped: false, ...extra });
+  it("stacks identical plain cards that came without rules", () => {
+    expect(pileSignature(forest("p1"))).toBe(pileSignature(forest("p2")));
+  });
+  it("keeps a modified card out of the plain cards' pile, and with its own kind", () => {
+    const urborged = (id: string) => forest(id, { modified: true, rules: ["{T}: Add {G}.", "{T}: Add {B}."] });
+    expect(pileSignature(urborged("p3"))).not.toBe(pileSignature(forest("p1")));
+    expect(pileSignature(urborged("p3"))).toBe(pileSignature(urborged("p4")));
+  });
+  it("keeps cards whose kept rules differ apart", () => {
+    const plain = forest("p5", { rules: ["{T}: Add {G}."] });
+    expect(pileSignature(plain)).not.toBe(pileSignature(forest("p6", { rules: ["{T}: Add {G}.", "{T}: Add {B}."] })));
   });
 });

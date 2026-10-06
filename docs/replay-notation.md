@@ -69,7 +69,8 @@ of the table:
 - **Rules text is 40–44 % of board bytes**, repeated per card per board:
   `5760aacd02d6` carries 40 MB of it made of 118 distinct strings
   (18 KB). A token copies its source's text, so 497 Scute Swarms are 497
-  copies of the same lines in every board.
+  copies of the same lines in every board. Since #78 most of it stays
+  out ("Printed text stays out of the stream" below).
 - **Almost all of each board is the board before it.** Keyed by seat,
   zone and card id, the cards and fields that changed since the seat's
   previous board are 2.5–8 % of board bytes; in every one of these games
@@ -102,6 +103,55 @@ Storing each board as a per-card delta against the seat's previous one,
 with a full keyframe every 50 boards, re-encodes the three streams to 9.0
 / 6.1 / 3.1 MB (zstd: 0.24 / 0.31 / 0.15 MB) — the memory and the reads
 drop about tenfold and the bucket does not change. That is #76.
+
+### Printed text stays out of the stream (#78, 2026-10-06)
+
+Nobody decided the stream should carry every card's text, and for a card
+that is its printed self it is only XMage's rendering of what the client
+already looks up by name (`/api/cards/by-name/`). `emit_board` now drops
+`rules` from a copy of the board before the append (`board_text.py`; the
+engine's result, which the pilots read, keeps them); `hints` always stay.
+
+The bridge's `modified` flag decides less than it looks: XMage builds the
+`original` it compares against only for a token or a permanent the viewer
+controls, so an opponent's permanent is never flagged — unknown, not
+unmodified (Urborg makes their Forest tap for {B}, and only `rules` says
+so). The rule is therefore:
+
+- **Battlefield:** drop when the name resolves to a one-faced card and the
+  permanent is vouched for — the viewer's own, not `modified`, not a
+  token, copy or face down, not someone else's aura shown on the viewer's
+  side — or its rules equal a vouched permanent's of the same name on the
+  same board (a Scute Swarm token beside the Scute Swarm, an opponent's
+  Sol Ring beside yours). Everything else keeps them.
+- **Hand, graveyard, exile, commanders, a public library top, revealed
+  and looked-at piles:** drop when the name resolves to a one-faced card.
+  The known limit: an ability granted to a card outside the battlefield
+  (Snapcaster Mage's flashback) reads as printed text on the sheet.
+- **Resolves** is `CardIndex.one_faced`: `get(name)` succeeds, the case-
+  and diacritic-folding the client's lookup has, and the card has one
+  face. A face name (`Murkwater Pathway`, `Stomp`) or a multi-face card's
+  full name (`Fire // Ice`, whose row carries the first face's text) keeps
+  its text. A generated token keeps its own (the index has no tokens, and
+  `Treasure`, `Spirit` or `Blood` resolve to unrelated cards); a copy
+  token drops it only by equalling a vouched card. Command-zone objects
+  (emblems, dungeons, planes) are never touched. Cached per name, so a
+  board costs about 0.5 ms.
+
+Re-encoded through it with the real card index (compact JSON, as the
+stream writes it):
+
+| game | boards before → after | stream before → after | the issue's rule (`modified` or unresolved) |
+|---|---|---|---|
+| `5760aacd02d6` | 90.2 → 51.7 MB (−43 %) | 91.9 → 53.3 MB | −46 % |
+| `5a452886bf45` | 49.6 → 36.7 MB (−26 %) | 53.2 → 40.3 MB | −44 % |
+| `c1974c78d44f` | 13.8 → 8.7 MB (−37 %) | 15.3 → 10.3 MB | −46 % |
+
+The gap to the literal rule is opponents' permanents: a third of the
+Seeker game's rules bytes are on CPU battlefields nobody vouched for. It
+closes when the bridge compares every face-up permanent with its card
+(it already reads that card from the game for `base_power`), an engine
+change. #76's delta numbers above were measured before this cut.
 
 ## Are boards derivable without the engine?
 

@@ -517,6 +517,19 @@ class CardIndex:
         )
         return card
 
+    def one_faced(self, name: str) -> bool:
+        """True when `get(name)` is the whole card: the name resolves, and to
+        a card with a single face. A face name (`Murkwater Pathway`, `Ice`,
+        an adventure's creature) and a multi-face card's full name (`Fire //
+        Ice`, whose row carries the first face's text) are one face of
+        something larger, so a reader of the card's text needs more than the
+        index's answer (`board_text`, #78)."""
+        card = self.get(name)
+        if card is None or card.get("full_name"):
+            return False
+        row = self.conn.execute("SELECT 1 FROM faces WHERE oracle_id = ? LIMIT 1", (card["oracle_id"],)).fetchone()
+        return row is None
+
     def search(self, query: str, limit: int = 30) -> list[dict]:
         query = query.strip()
         if not query:

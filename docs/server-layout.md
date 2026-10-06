@@ -96,6 +96,8 @@ the DecisionRouter, answer, relay what the engine said) and
 `forward_engine_event`, `watch_replay`, `emit_finished_from_host`: the
 engine's own record into the stream). `seats.py` holds `HumanSeat`,
 `AISeat` and the seat constants the three files and the pilot share.
+`board_text.py` is what `emit_board` takes out of a board before the
+append: the printed rules text the card index supplies (#78).
 What those modules read and write on the game is plain state (`display`,
 `finished`, `engine_offset`, `replay_failed`, `started`), and the two
 socket calls the seat loop and the pilot both make are `next_decision`

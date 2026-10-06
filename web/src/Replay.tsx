@@ -337,12 +337,17 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
     [cards],
   );
   const { peek, bind: peekFor, close: closePeek } = usePeek(ensureCard);
+  // The sheet reads the card index for any card the board sends without
+  // `rules` (#78: printed text stays out of the stream), so opening it
+  // fetches a name nothing prefetched — a graveyard card under the top one,
+  // a revealed or looked-at card.
   const openSheet = useCallback(
     (c: BoardCard) => {
       closePeek();
       setSheet(c);
+      void ensureCard(c.name);
     },
-    [closePeek],
+    [closePeek, ensureCard],
   );
   const mentionCtx = useMemo<MentionContext>(
     () => ({ card: (name) => cards.get(name), ensure: ensureCard, byUid, open: openSheet, peek: peekFor }),

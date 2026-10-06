@@ -1547,6 +1547,13 @@ rules for both so the three render sites can't drift.
   hand/graveyard/exile all carry `rules` from the engine and the sheet
   already preferred them over printed oracle text — it just never said so,
   which is the whole point for a card with counters and granted abilities.
+  Since #78 (2026-10-06) the stream carries `rules` only where the card
+  index can't stand in for them (`board_text`; replay-notation.md "Printed
+  text stays out of the stream"), so a card that is its printed self reads
+  "Printed text" from the index: the live game's `cards` map and the
+  replay's, which opening a sheet fills for a name nothing prefetched (a
+  graveyard card under the top one, a revealed card). Text-only mode reads
+  the same entry; it never needed the art.
 
 Since 2026-09-17 the command zone carries **commander damage dealt** per player (`damage_dealt`; the slot shows the highest as ⚔N). Before that it was not sent, so not shown: **commander damage** (per-player,
 per-commander) — the obvious sibling and a fork change when it matters.

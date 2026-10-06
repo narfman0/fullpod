@@ -43,8 +43,10 @@ function tokenImage(tokenArt?: TokenArtInfo): string | undefined {
 /** Full card image + oracle text + live board state: the body of the reader
  *  sheet and of the desktop hover peek. */
 export function CardDetail({ card, info, image, lookups, board, tokenArt, dimmed }: DetailProps) {
-  // Battlefield permanents carry the engine's current rules text (which
-  // reflects modifications); hand cards fall back to printed oracle text.
+  // A card carries the engine's current rules text only where it differs
+  // from the printed card or the index can't name it (a modified permanent,
+  // an opponent's nobody vouched for, a token, a split card: `board_text`,
+  // #78); everything else reads the printed text from the card index.
   const live = card.rules?.length ? true : false;
   const rules = card.rules?.length ? card.rules : info?.oracle_text ? info.oracle_text.split("\n") : [];
   const counters = counterList(card.counters);

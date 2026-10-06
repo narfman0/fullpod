@@ -225,12 +225,17 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
   // The sheet replaces any peek, and nothing peeks while a sheet is up (its
   // backdrop takes the pointer).
   const { peek, bind: peekFor, close: closePeek } = usePeek(ensureCard);
+  // The sheet reads the card index for any card the board sends without
+  // `rules` (#78: printed text stays out of the stream), so opening it
+  // fetches a name nothing prefetched — a graveyard card under the top one,
+  // a revealed or looked-at card.
   const openSheet = useCallback(
     (c: BoardCard) => {
       closePeek();
       setSheet(c);
+      void ensureCard(c.name);
     },
-    [closePeek],
+    [closePeek, ensureCard],
   );
   // Hovering/holding a log mention glows the matching board permanent.
   const [mentionUid, setMentionUid] = useState<string | null>(null);
