@@ -28,6 +28,17 @@ os.environ.setdefault("FULLPOD_MAGE_ROOT", str(Path(__file__).parent / "data" / 
 
 
 @pytest.fixture(autouse=True)
+def _own_bucket(tmp_path_factory, monkeypatch):
+    """Every test's bucket is a directory of its own (blobs.py), never a real
+    one: a game id one test uploads is not another test's game. The nightly
+    store dump is off unless a test turns it on."""
+    for var in ("BUCKET_NAME", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("FULLPOD_BLOB_DIR", str(tmp_path_factory.mktemp("bucket")))
+    monkeypatch.setenv("FULLPOD_STORE_DUMP_HOUR", "")
+
+
+@pytest.fixture(autouse=True)
 def _no_reports():
     """Problem reports are documents in the one store every test shares, and
     their tests count rows: each test starts with none, and with the
@@ -47,10 +58,11 @@ def _fresh_games_index():
     """Every test's games are its own: the suite shares one document store,
     and the `games` index in it would otherwise list an earlier test's games
     (whose directories were another test's tmp_path)."""
-    from fullpod_server.games_index import COLLECTION
+    from fullpod_server.games_index import COLLECTION, STATS
     from fullpod_server.storage import default_store
 
     store = default_store()
-    for doc in store.list(COLLECTION):
-        store.delete(COLLECTION, doc["game_id"])
+    for collection in (COLLECTION, STATS):
+        for doc in store.list(collection):
+            store.delete(collection, doc["game_id"])
     yield

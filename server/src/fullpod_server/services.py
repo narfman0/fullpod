@@ -112,6 +112,12 @@ class Services:
     def data_dir(self) -> Path:
         return self.registry.data_dir
 
+    def game_dir(self, game_id: str) -> Path:
+        """A game's directory for a reader, fetched from the bucket when it is
+        not on this machine (`GameArchive.game_dir`). Blocks on a fetch: an
+        async route calls it through `asyncio.to_thread`."""
+        return self.registry.game_dir(game_id)
+
     def ai_deck(self, deck_id: str) -> dict | None:
         """One opponent deck from the registries by id: the golden decks in
         the repo first (by slug), then the decks generated before generation

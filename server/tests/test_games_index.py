@@ -7,13 +7,14 @@ is set."""
 import io
 import json
 import os
+import shutil
 import time
 
 from helpers import make_app, sign_in
 from starlette.testclient import TestClient
 from test_api import _paused_game, client  # noqa: F401 — the app fixture
 
-from fullpod_server import dbtool
+from fullpod_server import backup, dbtool
 from fullpod_server.games_index import COLLECTION, GamesIndex
 from fullpod_server.history import DirScan, page_games
 from fullpod_server.storage import SqliteStore
@@ -104,6 +105,9 @@ def test_the_index_and_the_scan_agree_and_the_check_says_where_they_dont(tmp_pat
         "missing": [],
         "extra": [],
         "differ": {},
+        "stored": 0,
+        "pending": [],
+        "orphaned": [],
         "agree": True,
     }
     # The same pages, row for row, from either source.
@@ -123,8 +127,24 @@ def test_the_index_and_the_scan_agree_and_the_check_says_where_they_dont(tmp_pat
     idx.backfill()
     idx.update("g3")
     idx.forget("gone")
+    url = f"sqlite:///{tmp_path / 's.sqlite3'}"
+    # The index and the directories agree; the bucket has none of it yet.
+    assert idx.compare()["agree"]
     out = io.StringIO()
-    assert dbtool.main(["games", "--url", f"sqlite:///{tmp_path / 's.sqlite3'}", "--home", str(tmp_path)]) == 0
+    assert dbtool.games(url, games, out=out) == 1
+    assert "pending  4" in out.getvalue() and "stored   0" in out.getvalue()
+    assert backup.main(["now", "--home", str(tmp_path), "--url", url]) == 0
+    assert dbtool.main(["games", "--url", url, "--home", str(tmp_path)]) == 0
+    # A game whose directory is gone from this machine is still agreed on:
+    # its row and its manifest say where it is.
+    shutil.rmtree(games / "g1")
+    out = io.StringIO()
+    assert dbtool.games(url, games, out=out) == 0, out.getvalue()
+    assert "dirs     3" in out.getvalue() and "stored   4" in out.getvalue()
+    # A manifest with no row is orphaned.
+    idx.forget("g2")
+    out = io.StringIO()
+    assert dbtool.games(url, games, out=out) == 1 and "  orphaned g2" in out.getvalue()
 
 
 def test_every_lifecycle_write_keeps_the_index_and_the_scan_in_step(client, monkeypatch):  # noqa: F811

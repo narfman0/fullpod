@@ -17,14 +17,16 @@
   suspends when idle (Neon), the cold start — and the median, p95 and
   worst of the rest.
 - `games [--url URL] [--home HOME]` checks the `games` index against the
-  scan of `HOME/games/` it replaced (`GamesIndex.compare`): how many game
-  directories and rows there are, which rows are running (listed, not
-  compared), and every game missing from the index, every row with no
-  directory, and every row whose fields differ from what its stream says
-  now. Exits 0 when they agree, 1 when they don't. Read-only: the boot
-  backfill is what fills the index. On a box, over `fly ssh console -C`:
+  bucket's manifests and the games on this machine (`GamesIndex.compare`):
+  how many game directories, manifests and rows there are, which rows are
+  running (listed, not compared), every local game missing from the
+  index, every row that is neither local nor stored, every row whose
+  fields differ from what its local stream says now, every row whose
+  current gen is not the bucket's (`pending`) and every manifest with no
+  row (`orphaned`). Exits 0 when they agree, 1 when they don't. Read-only:
+  the boot backfill fills the index, `backup now` the bucket. On a box:
   `/opt/fullpod/server/.venv/bin/python -m fullpod_server.dbtool games`
-  (docs/production.md step 4).
+  (docs/production.md steps 4 and 5).
 - `recompact [--home HOME] [--url URL] [--game ID]… [--dry-run]` rewrites
   each finished game's `events.jsonl` from full boards into the current
   format — printed text stripped under the rule its engine pin supports,
@@ -36,9 +38,17 @@
   game, `id  before  after  boards  ok|skipped|failed: reason`, then the
   totals; exits 1 when any game failed (it is left as it was). `--dry-run`
   does everything but the rename. The card index is `FULLPOD_CARD_DB`,
-  else `HOME/cards.sqlite3`. `recompact --drop-originals` is to remove the
-  `.orig` files once the bucket holds the converted streams (#72); until
-  that layer can say so it refuses.
+  else `HOME/cards.sqlite3`. `recompact --drop-originals [--game ID]…`
+  removes the `.orig` files once the bucket holds the converted streams
+  (#72): per game, only when `GameArchive.stored_is_current` says the
+  bucket's copy is exactly what is on the disk; a game whose copy is
+  missing or older keeps its `.orig` and is listed.
+- `dump [--url URL] [--file PATH]` writes the nightly store dump now
+  (`store_dump.py`): to the bucket as `store/<today>.jsonl.zst`, keeping
+  the last `FULLPOD_STORE_DUMPS_KEEP`, or to a file.
+- `restore SOURCE [--to URL]` loads a dump — a bucket key or a file — into
+  an empty store (sqlite or Postgres) in one transaction, refuses a store
+  that has rows, and reads the counts back.
 
 Fixed input, fixed output; a password in a URL is never printed.
 """
@@ -175,29 +185,42 @@ def latency(url: str, user_id: str = "owner", n: int = 200, out=sys.stdout) -> i
     return 0
 
 
-def games(url: str, games_dir: Path, out=sys.stdout) -> int:
+def games(url: str, games_dir: Path, out=sys.stdout, blobs=None) -> int:
+    from fullpod_server import blobs as blob_mod
+    from fullpod_server.archive import GameArchive
     from fullpod_server.games_index import GamesIndex
 
+    bucket = blobs or blob_mod.from_env()
     store = open_store(url)
     try:
-        r = GamesIndex(games_dir, store).compare()
+        index = GamesIndex(games_dir, store)
+        manifests = GameArchive(games_dir, index, bucket).manifests()
+        r = index.compare(manifests)
     finally:
         store.close()
     running = " ".join(r["running"])
     print(f"store    {redact(url)}", file=out)
+    print(f"bucket   {bucket.where}", file=out)
     print(f"games    {games_dir}", file=out)
     print(f"dirs     {r['dirs']}", file=out)
+    print(f"stored   {r['stored']}", file=out)
     print(f"rows     {r['rows']}", file=out)
     print(f"running  {len(r['running'])} (not compared){': ' + running if running else ''}", file=out)
     print(f"missing  {len(r['missing'])}", file=out)
     print(f"extra    {len(r['extra'])}", file=out)
     print(f"differ   {len(r['differ'])}", file=out)
+    print(f"pending  {len(r['pending'])}", file=out)
+    print(f"orphaned {len(r['orphaned'])}", file=out)
     for gid in r["missing"]:
         print(f"  missing {gid}", file=out)
     for gid in r["extra"]:
         print(f"  extra   {gid}", file=out)
     for gid, fields in sorted(r["differ"].items()):
         print(f"  differ  {gid}: {', '.join(fields)}", file=out)
+    for gid in r["pending"]:
+        print(f"  pending {gid}", file=out)
+    for gid in r["orphaned"]:
+        print(f"  orphaned {gid}", file=out)
     print(f"agree    {'yes' if r['agree'] else 'no'}", file=out)
     return 0 if r["agree"] else 1
 
@@ -217,7 +240,7 @@ def recompact(
     out=sys.stdout,
 ) -> int:
     from fullpod_server.card_data import CardIndex
-    from fullpod_server.games_index import COLLECTION
+    from fullpod_server.games_index import COLLECTION, GamesIndex
     from fullpod_server.history import summarize_game
     from fullpod_server.recompact import Result, recompact_game
 
@@ -258,6 +281,11 @@ def recompact(
                 res.reason = "parked"
             else:
                 res = recompact_game(d, index, dry_run=dry_run)
+                if res.status == "ok" and not dry_run and row:
+                    # A write to the game: its row's gen moves on (its place
+                    # in the listings doesn't), so the bucket's copy is
+                    # uploaded again in the new form (archive.py).
+                    GamesIndex(games_dir, store).update(d.name, touched=row.get("touched"))
             results.append(res)
             dash = lambda v: "-" if v is None else v  # noqa: E731
             print(
@@ -285,15 +313,124 @@ def recompact(
     return 1 if failed else 0
 
 
-def drop_originals(games_dir: Path, out=sys.stdout) -> int:
+def drop_originals(games_dir: Path, url: str, game_ids: list[str] | None = None, out=sys.stdout, blobs=None) -> int:
+    """Remove each game's `events.jsonl.orig`, but only where the bucket's
+    copy is exactly the converted directory (`GameArchive.stored_is_current`);
+    a game whose copy is missing or older keeps its original and is listed."""
+    from fullpod_server import blobs as blob_mod
+    from fullpod_server.archive import GameArchive
+    from fullpod_server.games_index import GamesIndex
+
     origs = sorted(games_dir.glob("*/events.jsonl.orig")) if games_dir.is_dir() else []
+    if game_ids:
+        origs = [p for p in origs if p.parent.name in set(game_ids)]
+    bucket = blobs or blob_mod.from_env()
+    print(f"bucket     {bucket.where}", file=out)
     print(f"originals  {len(origs)} ({sum(p.stat().st_size for p in origs)} bytes)", file=out)
+    dropped = freed = 0
+    kept: list[str] = []
+    store = open_store(url)
+    try:
+        archive = GameArchive(games_dir, GamesIndex(games_dir, store), bucket)
+        for p in origs:
+            gid = p.parent.name
+            if archive.stored_is_current(gid):
+                size = p.stat().st_size
+                p.unlink()
+                dropped += 1
+                freed += size
+                print(f"{gid}  dropped  {size}", file=out)
+            else:
+                kept.append(gid)
+                print(f"{gid}  kept: the bucket's copy is missing or older than the stream here", file=out)
+    finally:
+        store.close()
+    print(f"dropped    {dropped} ({freed} bytes)", file=out)
+    print(f"kept       {len(kept)}" + (" — `backup now` uploads them, then run this again" if kept else ""), file=out)
+    return 1 if kept else 0
+
+
+def dump(url: str, file: Path | None = None, out=sys.stdout, blobs=None) -> int:
+    """The nightly store dump, now: to the bucket under today's key, or to `file`."""
+    from datetime import UTC, datetime
+
+    from fullpod_server import blobs as blob_mod
+    from fullpod_server import store_dump
+
+    store = open_store(url)
+    try:
+        if file is not None:
+            data, counts = store_dump.encode(store)
+            Path(file).write_bytes(data)
+            r = {"key": str(file), **counts, "bytes": len(data), "removed": []}
+        else:
+            bucket = blobs or blob_mod.from_env()
+            r = store_dump.write(store, bucket, datetime.now(UTC).date().isoformat())
+            print(f"bucket   {bucket.where}", file=out)
+    finally:
+        store.close()
+    print(f"store    {redact(url)}", file=out)
+    print(f"wrote    {r['key']}", file=out)
+    print(f"docs     {r['documents']}", file=out)
+    print(f"logs     {r['logs']}", file=out)
+    print(f"bytes    {r['bytes']}", file=out)
+    for k in r["removed"]:
+        print(f"  removed {k}", file=out)
+    return 0
+
+
+def restore(source: str, target_url: str, out=sys.stdout, blobs=None) -> int:
+    """Load a store dump — a bucket key (`store/<date>.jsonl.zst`) or a local
+    file — into an empty store, and read the counts back."""
+    from fullpod_server import blobs as blob_mod
+    from fullpod_server import store_dump
+
+    path = Path(source).expanduser()
+    if path.is_file():
+        data = path.read_bytes()
+        where = str(path)
+    else:
+        bucket = blobs or blob_mod.from_env()
+        try:
+            data = bucket.get(source)
+        except (KeyError, ValueError):
+            print(f"no dump {source} in {bucket.where} (and no such file)", file=out)
+            return 2
+        where = f"{bucket.where}/{source}"
+    try:
+        docs, logs = store_dump.decode(data)
+    except ValueError as exc:
+        print(f"refused: {exc}", file=out)
+        return 2
+    collections, log_counts = _tally(d[0] for d in docs), _tally(r[0] for r in logs)
+    print(f"from {where}", file=out)
+    print(f"to   {redact(target_url)}", file=out)
+    target = open_store(target_url)
+    try:
+        try:
+            target.load(docs, logs)  # type: ignore[attr-defined]
+        except ValueError as exc:
+            print(f"refused: {exc}; nothing was restored", file=out)
+            return 1
+        bad = 0
+        for kind, counts, read in (
+            ("collection", collections, target.count),
+            ("log", log_counts, lambda name: len(target.rows(name))),
+        ):
+            for name, n in counts.items():
+                got = read(name)
+                bad += got != n
+                print(
+                    f"{kind:<10}  {name:<24} {n:>7}" + ("" if got == n else f"  MISMATCH: target has {got}"), file=out
+                )
+    finally:
+        target.close()
     print(
-        "refused: dropping an original waits for #72's bucket layer, which is what can say a game's "
-        "bucket copy is the converted stream; every events.jsonl.orig stays",
+        f"restored {len(docs)} documents and {len(logs)} log rows"
+        + ("; the target reads back the same counts" if not bad else f"; {bad} counts differ"),
         file=out,
     )
-    return 1
+    return 1 if bad else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -308,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
     lat.add_argument("--url", default=None, help="the store to time (default FULLPOD_DB_URL, else the home's sqlite)")
     lat.add_argument("--user", default="owner", help="an account in that store (default owner)")
     lat.add_argument("--n", type=int, default=200, help="timed reads after the first (default 200)")
-    g = sub.add_parser("games", help="check the games index against a scan of the game directories")
+    g = sub.add_parser("games", help="check the games index against the bucket's manifests and the local games")
     g.add_argument("--url", default=None, help="the store (default FULLPOD_DB_URL, else the home's sqlite)")
     g.add_argument("--home", default=None, help="the FULLPOD_HOME whose games/ to scan (default $FULLPOD_HOME)")
     r = sub.add_parser("recompact", help="rewrite finished games' streams into the current board format")
@@ -316,7 +453,19 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--url", default=None, help="the store (default FULLPOD_DB_URL, else HOME's sqlite)")
     r.add_argument("--game", action="append", default=None, help="only this game id (repeatable)")
     r.add_argument("--dry-run", action="store_true", help="convert and verify, replace nothing")
-    r.add_argument("--drop-originals", action="store_true", help="remove the kept .orig files (waits for #72)")
+    r.add_argument(
+        "--drop-originals",
+        action="store_true",
+        help="remove the kept .orig files whose game the bucket holds as converted",
+    )
+    d = sub.add_parser("dump", help="dump the store to the bucket (store/<today>.jsonl.zst) or a file, now")
+    d.add_argument("--url", default=None, help="the store (default FULLPOD_DB_URL, else the home's sqlite)")
+    d.add_argument("--file", default=None, help="write here instead of the bucket")
+    rs = sub.add_parser("restore", help="load a store dump into an empty store")
+    rs.add_argument("source", help="a bucket key (store/<date>.jsonl.zst) or a local file")
+    rs.add_argument(
+        "--to", default=None, help="the empty target store (default FULLPOD_DB_URL, else the home's sqlite)"
+    )
     a = p.parse_args(argv)
     if a.verb == "copy":
         return copy(a.source or home(), a.to)
@@ -324,10 +473,14 @@ def main(argv: list[str] | None = None) -> int:
         return games(a.url or default_db_url(), Path(a.home or home()) / "games")
     if a.verb == "recompact":
         root = Path(a.home).expanduser() if a.home else home()
-        if a.drop_originals:
-            return drop_originals(root / "games")
         url = a.url or os.environ.get("FULLPOD_DB_URL") or f"sqlite:///{root / 'fullpod.sqlite3'}"
+        if a.drop_originals:
+            return drop_originals(root / "games", url, a.game)
         return recompact(root / "games", url, cards_db(root), a.game, a.dry_run)
+    if a.verb == "dump":
+        return dump(a.url or default_db_url(), Path(a.file) if a.file else None)
+    if a.verb == "restore":
+        return restore(a.source, a.to or default_db_url())
     return latency(a.url or default_db_url(), a.user, a.n)
 
 

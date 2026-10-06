@@ -1,0 +1,456 @@
+"""Every game in the bucket, the local directory a read-through cache
+(docs/production.md step 5).
+
+**The layout.** A game is `games/<id>/<file>.zst` — each regular file of
+its directory, zstd level 3 (`blobs.compress`), subdirectories as key
+paths — plus `games/<id>/manifest.json`:
+
+    {"version": 1, "game_id", "gen", "stored_at",
+     "files": {"<relative path>": {"size", "sha256", "mtime", "stored"}}}
+
+`stored` is the compressed size. What is not uploaded
+(`games_index.local_files`): symlinks (the five-JVM engine's log links
+point outside the directory), dotfiles (the cache's own `.read` mark) and
+a rewrite's working copies (`*.orig`, `*.new`, `*.tmp` — `dbtool
+recompact` keeps `events.jsonl.orig` beside the new stream).
+
+**`gen` and `stored_gen`.** The game's row in the `games` index carries
+both (`games_index.py`): a rewrite of the row that finds the game stopped
+and its files changed since the row last said (`fingerprint`: each file's
+name, size and mtime) moves `gen` on — a game ending, parking, a
+visibility change on a finished game, a recompacted stream — and an
+upload records the gen it read as `stored_gen`. The row is the marker, not a file on the disk. An
+upload reads the gen first and the files after, so a write that lands
+while it runs is uploaded again on the next pass. The manifest is
+written last: until it is, the bucket's copy is the previous one.
+
+**When.** The registry uploads a game when its session stops (finished,
+aborted, parked; `GameRegistry.reindex`), off the game's task; the ops
+loop uploads every game whose `gen` is newer than its `stored_gen`
+(`pending`), so a bucket outage delays a backup and never fails a game.
+Rows from before this shipped have no `gen`; `python -m
+fullpod_server.backup now` uploads those (the one-time backfill).
+
+**Reads.** `game_dir(id)` is every reader's way to a game's directory:
+the local one when it is there, else the bucket's copy fetched into it —
+verified file by file against the manifest — when the row says the game
+is stored. A fetch failure raises `FetchFailed`.
+
+**The cache is the prune.** `prune` evicts finished games whose bucket
+copy is current (`stored_gen == gen`, and the manifest says so) by age
+since last read (`FULLPOD_CACHE_DAYS`, default 7) and then, oldest first,
+while the cached finished games total more than `FULLPOD_CACHE_MB`
+(default 2048). A running or parked game is never evicted.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from fullpod_server import blobs as blob_mod
+from fullpod_server.blobs import Blobs
+from fullpod_server.games_index import GamesIndex, local_files
+from fullpod_server.oplog import log_event
+
+logger = logging.getLogger(__name__)
+
+PREFIX = "games/"
+MANIFEST = "manifest.json"
+READ_MARK = ".read"
+FETCHING = ".fetching"
+# A read stamps the cache's `.read` mark at most this often.
+READ_MARK_EVERY_S = 600
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+class FetchFailed(RuntimeError):
+    """The game is stored, but its copy could not be read from the bucket."""
+
+
+def valid_id(game_id: str) -> bool:
+    return bool(_ID.fullmatch(game_id or ""))
+
+
+def manifest_key(game_id: str) -> str:
+    return f"{PREFIX}{game_id}/{MANIFEST}"
+
+
+def file_key(game_id: str, rel: str) -> str:
+    return f"{PREFIX}{game_id}/{rel}.zst"
+
+
+def cache_days() -> float:
+    return float(os.environ.get("FULLPOD_CACHE_DAYS", "7"))
+
+
+def cache_bytes() -> int:
+    return int(float(os.environ.get("FULLPOD_CACHE_MB", "2048")) * (1 << 20))
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def dir_bytes(d: Path) -> int:
+    total = 0
+    for dirpath, _dirs, files in os.walk(d):
+        for name in files:
+            with contextlib.suppress(OSError):
+                total += Path(dirpath, name).lstat().st_size
+    return total
+
+
+def last_used(d: Path) -> float:
+    """When the cache last served or wrote this game: its read mark or its stream."""
+    out = 0.0
+    for p in (d / READ_MARK, d / "events.jsonl"):
+        with contextlib.suppress(OSError):
+            out = max(out, p.stat().st_mtime)
+    return out
+
+
+class GameArchive:
+    def __init__(self, data_dir: Path, index: GamesIndex, blobs: Blobs):
+        self.data_dir = Path(data_dir)
+        self.index = index
+        self.blobs = blobs
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_lock = threading.Lock()
+
+    @classmethod
+    def from_env(cls, home: Path | None = None, store=None) -> GameArchive:
+        """The archive a CLI works on: `HOME/games` (default `$FULLPOD_HOME`),
+        the configured store's index and the configured bucket."""
+        from fullpod_server.paths import home as default_home
+
+        games = Path(home or default_home()) / "games"
+        return cls(games, GamesIndex(games, store), blob_mod.from_env())
+
+    def _lock(self, game_id: str) -> threading.Lock:
+        with self._locks_lock:
+            return self._locks.setdefault(game_id, threading.Lock())
+
+    # ---- the bucket's side ----
+
+    def manifest(self, game_id: str) -> dict | None:
+        try:
+            return json.loads(self.blobs.get(manifest_key(game_id)))
+        except KeyError:
+            return None
+
+    def stored_ids(self) -> list[str]:
+        """Every game the bucket has a manifest for (one listing)."""
+        n = len(PREFIX)
+        return sorted(k[n:].split("/", 1)[0] for k in self.blobs.list(PREFIX) if k.endswith("/" + MANIFEST))
+
+    def manifests(self) -> dict[str, int]:
+        """{game_id: gen} for every stored game (`GamesIndex.compare`)."""
+        out = {}
+        for gid in self.stored_ids():
+            m = self.manifest(gid)
+            if m is not None:
+                out[gid] = int(m.get("gen") or 0)
+        return out
+
+    # ---- upload ----
+
+    def upload(self, game_id: str) -> dict:
+        """Put the game's directory in the bucket as its row's current gen.
+        {"game_id", "status": stored|current|running|missing|unknown,
+        "gen", "files", "sent", "bytes", "stored"}: `sent` how many files
+        changed since the last copy (the rest are already there), `bytes`
+        their size here, `stored` the whole copy's size in the bucket."""
+        out: dict = {"game_id": game_id, "status": "unknown", "gen": None, "files": 0, "sent": 0}
+        if not valid_id(game_id):
+            return out
+        with self._lock(game_id):
+            row = self.index.get(game_id)
+            if row is None:
+                return out
+            if row.get("state") == "running":
+                return {**out, "status": "running"}
+            gen = int(row.get("gen") or 1)
+            out["gen"] = gen
+            d = self.data_dir / game_id
+            if not (d / "events.jsonl").is_file():
+                return {**out, "status": "missing"}
+            prev = self.manifest(game_id)
+            prev_files = (prev or {}).get("files") or {}
+            files: dict[str, dict] = {}
+            sent = sent_bytes = 0
+            for rel, path in local_files(d):
+                st = path.stat()
+                sha = sha256_file(path)
+                before = prev_files.get(rel)
+                if before and before.get("sha256") == sha and before.get("size") == st.st_size:
+                    files[rel] = {**before, "mtime": st.st_mtime}
+                    continue
+                data = blob_mod.compress_file(path)
+                self.blobs.put(file_key(game_id, rel), data)
+                files[rel] = {"size": st.st_size, "sha256": sha, "mtime": st.st_mtime, "stored": len(data)}
+                sent += 1
+                sent_bytes += st.st_size
+            if prev is not None and int(prev.get("gen") or 0) == gen and prev_files == files:
+                self.index.mark_stored(game_id, gen, prev.get("stored_at"))
+                return {**out, "status": "current", "files": len(files), "stored": _stored(files)}
+            now = time.time()
+            manifest = {"version": 1, "game_id": game_id, "gen": gen, "stored_at": now, "files": files}
+            self.blobs.put(manifest_key(game_id), json.dumps(manifest, sort_keys=True).encode())
+            for rel in set(prev_files) - set(files):
+                self.blobs.delete(file_key(game_id, rel))
+            self.index.mark_stored(game_id, gen, now)
+        log_event(logger, "game.stored", game_id=game_id, gen=gen, files=len(files), sent=sent, bytes=sent_bytes)
+        return {
+            **out,
+            "status": "stored",
+            "files": len(files),
+            "sent": sent,
+            "bytes": sent_bytes,
+            "stored": _stored(files),
+        }
+
+    def pending(self, *, legacy: bool = False, live: Callable[[str], bool] = lambda _gid: False) -> list[str]:
+        """Games whose current gen is not in the bucket, oldest row first:
+        every finished or parked row with a `gen` newer than its
+        `stored_gen` — and, with `legacy`, the rows from before `gen`
+        existed (`backup now`; the ops loop leaves those to it)."""
+        rows = self.index.rows({"state": ("finished", "parked")})
+        out = []
+        for r in sorted(rows, key=lambda r: (float(r.get("touched") or 0), r["game_id"])):
+            gen, stored = r.get("gen"), r.get("stored_gen")
+            if r.get("summary") is None or live(r["game_id"]):
+                continue
+            if gen is None and not legacy:
+                continue
+            if stored is None or int(stored) < int(gen or 1):
+                out.append(r["game_id"])
+        return out
+
+    def stored_is_current(self, game_id: str) -> bool:
+        """Is the bucket's copy of this game exactly what is on this disk?
+        The row's `gen` is its `stored_gen`, the manifest is that gen, and
+        every local file is in it with the same size and sha256 (and none
+        is missing). What a tool that drops a local file needs to know
+        first (`dbtool recompact --drop-originals`, #80)."""
+        if not valid_id(game_id):
+            return False
+        row = self.index.get(game_id)
+        if row is None or row.get("stored_gen") is None or row.get("stored_gen") != row.get("gen"):
+            return False
+        m = self.manifest(game_id)
+        if m is None or m.get("gen") != row.get("gen"):
+            return False
+        d = self.data_dir / game_id
+        if not d.is_dir():
+            return True  # nothing here to differ: the bucket's is the copy
+        here = dict(local_files(d))
+        want = m.get("files") or {}
+        if set(here) != set(want):
+            return False
+        return all(
+            p.stat().st_size == want[rel].get("size") and sha256_file(p) == want[rel].get("sha256")
+            for rel, p in here.items()
+        )
+
+    # ---- reads ----
+
+    def game_dir(self, game_id: str) -> Path:
+        """The game's local directory, fetched from the bucket first when it
+        is not here and its row says it is stored. A path that does not
+        exist is "no such game" to the caller, as it always was."""
+        d = self.data_dir / game_id
+        if not valid_id(game_id):
+            return d
+        if (d / "events.jsonl").is_file():
+            self._mark_read(d)
+            return d
+        row = self.index.get(game_id)
+        if row is None or row.get("stored_gen") is None:
+            return d
+        self.fetch(game_id)
+        return d
+
+    def _mark_read(self, d: Path) -> None:
+        mark = d / READ_MARK
+        try:
+            if time.time() - mark.stat().st_mtime < READ_MARK_EVERY_S:
+                return
+        except OSError:
+            pass
+        with contextlib.suppress(OSError):
+            mark.touch()
+
+    def fetch(self, game_id: str, into: Path | None = None) -> dict:
+        """Copy a stored game from the bucket into `into/<id>` (default this
+        machine's games directory), every file checked against the manifest's
+        size and sha256 and given its mtime back. Files already there are
+        kept. {"game_id", "status": fetched|exists|absent, "files", "bytes"};
+        a bucket that fails or a file that does not match raises FetchFailed."""
+        root = Path(into) if into is not None else self.data_dir
+        target = root / game_id
+        if not valid_id(game_id):
+            return {"game_id": game_id, "status": "absent", "files": 0, "bytes": 0}
+        with self._lock(game_id):
+            if (target / "events.jsonl").is_file():
+                return {"game_id": game_id, "status": "exists", "files": 0, "bytes": 0}
+            t0 = time.monotonic()
+            try:
+                m = self.manifest(game_id)
+            except Exception as exc:
+                raise FetchFailed(f"{game_id}: manifest: {exc}") from exc
+            if m is None:
+                return {"game_id": game_id, "status": "absent", "files": 0, "bytes": 0}
+            (root / FETCHING).mkdir(parents=True, exist_ok=True)
+            tmp = Path(tempfile.mkdtemp(prefix=f"{game_id}-", dir=root / FETCHING))
+            total = 0
+            try:
+                for rel, meta in sorted((m.get("files") or {}).items()):
+                    try:
+                        blob_mod.check_key(rel)
+                    except ValueError:
+                        raise FetchFailed(f"{game_id}: bad path in manifest: {rel!r}") from None
+                    dest = tmp.joinpath(*rel.split("/"))
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        data = self.blobs.get(file_key(game_id, rel))
+                    except KeyError:
+                        raise FetchFailed(f"{game_id}: {rel} is in the manifest and not in the bucket") from None
+                    with dest.open("wb") as f:
+                        blob_mod.copy_decompressed(data, f)
+                    if dest.stat().st_size != meta.get("size") or sha256_file(dest) != meta.get("sha256"):
+                        raise FetchFailed(f"{game_id}: {rel} does not match its manifest")
+                    if meta.get("mtime"):
+                        os.utime(dest, (meta["mtime"], meta["mtime"]))
+                    total += int(meta.get("size") or 0)
+                if not (tmp / "events.jsonl").is_file():
+                    raise FetchFailed(f"{game_id}: the stored copy has no events.jsonl")
+                if target.exists():
+                    # A directory without a stream (half a delete, a stray file): fill it in.
+                    for rel, _meta in (m.get("files") or {}).items():
+                        dest = target.joinpath(*rel.split("/"))
+                        if not dest.exists():
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            os.replace(tmp.joinpath(*rel.split("/")), dest)
+                else:
+                    os.replace(tmp, target)
+            except FetchFailed:
+                raise
+            except Exception as exc:
+                raise FetchFailed(f"{game_id}: {exc}") from exc
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                (target / READ_MARK).touch()
+        log_event(
+            logger,
+            "game.fetched",
+            game_id=game_id,
+            files=len(m.get("files") or {}),
+            bytes=total,
+            ms=round((time.monotonic() - t0) * 1000),
+        )
+        return {"game_id": game_id, "status": "fetched", "files": len(m.get("files") or {}), "bytes": total}
+
+    # ---- delete and prune ----
+
+    def delete(self, game_id: str) -> bool:
+        """Remove a game everywhere: its bucket objects, its local directory
+        and its index row. True when there was anything to remove."""
+        if not valid_id(game_id):
+            return False
+        from fullpod_server.history import delete_game_dir
+
+        with self._lock(game_id):
+            keys = self.blobs.list(f"{PREFIX}{game_id}/")
+            # The manifest first: a copy without it is no copy, never half of one.
+            for k in sorted(keys, key=lambda k: not k.endswith("/" + MANIFEST)):
+                self.blobs.delete(k)
+            local = delete_game_dir(self.data_dir, game_id)
+            had_row = self.index.get(game_id) is not None
+            self.index.forget(game_id)
+        return bool(keys) or local or had_row
+
+    def _evict(self, game_id: str) -> int:
+        """Drop a finished game's local copy when the bucket's is current. Bytes freed, 0 if kept."""
+        from fullpod_server import board_delta
+        from fullpod_server.history import forget_summary
+
+        d = self.data_dir / game_id
+        with self._lock(game_id):
+            row = self.index.get(game_id)
+            if (
+                row is None
+                or row.get("state") != "finished"
+                or row.get("stored_gen") is None
+                or row.get("stored_gen") != row.get("gen")
+            ):
+                return 0
+            m = self.manifest(game_id)
+            if m is None or m.get("gen") != row.get("gen"):
+                return 0
+            size = dir_bytes(d)
+            shutil.rmtree(d, ignore_errors=True)
+            forget_summary(d)
+            board_delta.forget(game_id)
+        return size
+
+    def prune(
+        self,
+        held: Callable[[str], bool] = lambda _gid: False,
+        *,
+        days: float | None = None,
+        max_bytes: int | None = None,
+        now: float | None = None,
+    ) -> dict:
+        """The cache's retention (module docstring); `held` says which games
+        a session of this process still holds (never evicted, finished or
+        not). {"cached", "evicted", "freed", "kept_bytes"}."""
+        days = cache_days() if days is None else days
+        max_bytes = cache_bytes() if max_bytes is None else max_bytes
+        now = now or time.time()
+        cached = []
+        for r in self.index.rows({"state": "finished"}):
+            gid = r["game_id"]
+            if held(gid) or r.get("stored_gen") is None or r.get("stored_gen") != r.get("gen"):
+                continue
+            d = self.data_dir / gid
+            if not d.is_dir():
+                continue
+            cached.append((last_used(d), gid, dir_bytes(d)))
+        cached.sort()
+        evicted = freed = 0
+        total = sum(size for _, _, size in cached)
+        for used, gid, size in cached:
+            if used >= now - days * 86400 and total <= max_bytes:
+                break
+            got = self._evict(gid)
+            if got or not (self.data_dir / gid).exists():
+                evicted += 1
+                freed += got
+                total -= size
+        return {"cached": len(cached), "evicted": evicted, "freed": freed, "kept_bytes": total}
+
+
+def _stored(files: dict[str, dict]) -> int:
+    return sum(int(f.get("stored") or 0) for f in files.values())
+
+
+def stored_is_current(game_id: str, home: Path | None = None, store=None) -> bool:
+    """`GameArchive.stored_is_current` for a CLI, on `HOME` (default
+    `$FULLPOD_HOME`), the configured store and the configured bucket."""
+    return GameArchive.from_env(home, store).stored_is_current(game_id)

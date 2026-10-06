@@ -8,6 +8,7 @@ import asyncio
 from fastapi import APIRouter, HTTPException, Query
 
 from fullpod_server import shapes as S
+from fullpod_server.archive import FetchFailed
 from fullpod_server.auth import Identity
 from fullpod_server.deps import Ident, Svc
 from fullpod_server.features import llm_enabled
@@ -121,7 +122,10 @@ async def hide_game(game_id: str, body: Hidden, ident: Ident, svc: Svc) -> S.Gam
     """Hide one game you sat at from your public history (or return it).
     Your own History still lists it, marked; other participants' histories
     are theirs."""
-    s = summarize_game(svc.data_dir / game_id)
+    try:
+        s = await asyncio.to_thread(lambda: summarize_game(svc.game_dir(game_id)))
+    except FetchFailed:
+        raise HTTPException(503, "This game's record is in storage that isn't answering — try again shortly") from None
     if s is None or not is_participant(s, ident.user_id):
         raise HTTPException(404, "unknown game")
     svc.users.set_hidden(ident.user_id, game_id, body.hidden)

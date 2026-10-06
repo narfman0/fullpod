@@ -1,9 +1,11 @@
 """Background housekeeping (docs/app-health.md), one loop the lifespan runs
 beside the app: the engine watchdog, the keepalive that holds the box up
 while a game runs, the stuck-game detector, the daily digest, the
-idle-table sweep and the report sweep. Every step is guarded so
-one failure can't stop the others. Its knobs are read here
-(`FULLPOD_DIGEST_HOUR`, `FULLPOD_OPS_INTERVAL_S`; docs/configuration.md)."""
+idle-table sweep, the report sweep, and the bucket's three (docs/production.md
+step 5): the uploads a game's own stop didn't finish, the cache's prune and
+the nightly store dump. Every step is guarded so one failure can't stop the
+others. Its knobs are read here (`FULLPOD_DIGEST_HOUR`,
+`FULLPOD_OPS_INTERVAL_S`, `FULLPOD_BACKUP_INTERVAL_S`; docs/configuration.md)."""
 
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ import os
 import time
 from datetime import UTC, datetime
 
+from fullpod_server import store_dump
 from fullpod_server.auth import owner_email
 from fullpod_server.health import alerts, digest_text, metrics, stuck_seconds
 from fullpod_server.oplog import log_event
@@ -23,14 +26,23 @@ logger = logging.getLogger("fullpod_server.app")
 
 DIGEST_HOUR = os.environ.get("FULLPOD_DIGEST_HOUR", "8")
 OPS_INTERVAL_S = float(os.environ.get("FULLPOD_OPS_INTERVAL_S", "5"))
+# The bucket (archive.py): how often the loop looks for games whose copy is
+# behind, how many uploads run at once, and how often the cache is pruned.
+BACKUP_INTERVAL_S = float(os.environ.get("FULLPOD_BACKUP_INTERVAL_S", "60"))
+BACKUP_AT_ONCE = 2
+PRUNE_INTERVAL_S = 3600.0
 
 
 async def ops_loop(svc: Services, server) -> None:
     """Background housekeeping (docs/app-health.md): the engine watchdog,
-    the stuck-game detector, the daily digest, the report sweep. Every step
-    is guarded so one failure can't stop the others."""
+    the stuck-game detector, the daily digest, the report sweep, the
+    bucket's retries, the cache's prune and the nightly store dump. Every
+    step is guarded so one failure can't stop the others."""
     restart_failures = 0
     swept_day = ""
+    last_backup = 0.0
+    # The first prune an hour after boot: a boot is busy enough.
+    last_prune = time.monotonic()
     while True:
         try:
             if server is not None and server.exited and not server.starting:
@@ -62,6 +74,13 @@ async def ops_loop(svc: Services, server) -> None:
                 n = await asyncio.to_thread(svc.reports.sweep, svc.report_keep_days)
                 if n:
                     log_event(logger, "reports.swept", removed=n, keep_days=svc.report_keep_days)
+            if time.monotonic() - last_backup >= BACKUP_INTERVAL_S:
+                last_backup = time.monotonic()
+                await _upload_pending(svc)
+            if time.monotonic() - last_prune >= PRUNE_INTERVAL_S:
+                last_prune = time.monotonic()
+                await _prune_cache(svc)
+            await _maybe_dump_store(svc)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -108,6 +127,62 @@ async def _flag_stuck_games(svc: Services) -> None:
                 "stuck": True,
             },
         )
+
+
+async def _upload_pending(svc: Services) -> None:
+    """The bucket's retry (archive.py): every stopped game whose `gen` is
+    newer than its `stored_gen`, a couple at a time, each in a task of its
+    own (`GameRegistry.upload_soon`). Rows from before the bucket have no
+    `gen` and are `backup now`'s."""
+    reg = svc.registry
+    if reg.archive is None:
+        return
+    todo = await asyncio.to_thread(reg.archive.pending, live=reg.live)
+    room = BACKUP_AT_ONCE - len(reg._uploading)
+    for gid in todo:
+        if room <= 0:
+            break
+        if gid in reg._uploading:
+            continue
+        reg.upload_soon(gid)
+        room -= 1
+
+
+async def _prune_cache(svc: Services) -> None:
+    """The cache's retention (`GameArchive.prune`): finished games whose
+    bucket copy is current, by age since last read and the size cap."""
+    reg = svc.registry
+    if reg.archive is None:
+        return
+    # Not a game this process still holds, even finished: its readers use
+    # the session's stream and its directory as they are.
+    r = await asyncio.to_thread(reg.archive.prune, lambda gid: gid in reg.games)
+    if r["evicted"]:
+        log_event(logger, "games.pruned", **r)
+
+
+async def _maybe_dump_store(svc: Services) -> None:
+    """The nightly store dump (store_dump.py), once a UTC day from its hour."""
+    hour = store_dump.dump_hour()
+    reg = svc.registry
+    if hour is None or reg.archive is None:
+        return
+    now = datetime.now(UTC)
+    if now.hour < hour:
+        return
+    today = now.date().isoformat()
+    store = svc.flags.store
+    doc = store.get("ops", "store_dump") or {}
+    if doc.get("last") == today:
+        return
+    store.put("ops", "store_dump", {"last": today, "ts": time.time()})
+    try:
+        r = await asyncio.to_thread(store_dump.write, store, reg.archive.blobs, today)
+    except Exception as exc:
+        # Tried again tomorrow; the digest's day line is where a gap shows.
+        log_event(logger, "store.dump_failed", logging.WARNING, date=today, error=repr(exc))
+        return
+    log_event(logger, "store.dumped", key=r["key"], documents=r["documents"], logs=r["logs"], bytes=r["bytes"])
 
 
 async def _maybe_send_digest(svc: Services) -> None:

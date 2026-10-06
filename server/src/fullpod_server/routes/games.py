@@ -9,12 +9,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import random
 
 from fastapi import APIRouter, HTTPException, Query
 
 from fullpod_server import board_delta
 from fullpod_server import shapes as S
+from fullpod_server.archive import FetchFailed
 from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.deck_gen import as_engine_deck
 from fullpod_server.decks import Deck, commander_error, to_dck, validate
@@ -30,7 +32,6 @@ from fullpod_server.features import llm_enabled
 from fullpod_server.game import normalize_visibility
 from fullpod_server.history import (
     TURN_RE,
-    delete_game_dir,
     game_filter,
     is_participant,
     page_games,
@@ -39,11 +40,13 @@ from fullpod_server.history import (
     summarize_game,
 )
 from fullpod_server.models import CpuSpeed, GameCreate, SkipSeat, Visibility
+from fullpod_server.oplog import log_event
 from fullpod_server.routes.decks import own_deck
 from fullpod_server.services import Services
 from fullpod_server.social import hidden_games
 from fullpod_server.usage import ledger
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -139,8 +142,16 @@ def history_visible(svc: Services, game_id: str, ident: Identity | None) -> dict
     who sat at it (a table's guests need their paused game), and — when it
     is public — anyone at all, signed in or not. A private game a stranger
     (or a signed-out viewer) asks for is 404, not 403: the id is not theirs
-    to confirm."""
-    s = summarize_game(svc.data_dir / game_id)
+    to confirm.
+
+    The record is read through `svc.game_dir`, so a finished game that is
+    only in the bucket is fetched here, for whatever the caller reads next;
+    it blocks on that fetch, so an async route asks `visible_record`."""
+    try:
+        s = summarize_game(svc.game_dir(game_id))
+    except FetchFailed as exc:
+        log_event(logger, "game.fetch_failed", logging.WARNING, game_id=game_id, error=str(exc))
+        raise HTTPException(503, "This game's record is in storage that isn't answering — try again shortly") from None
     if s is None:
         raise HTTPException(404, "unknown game")
     if s.get("visibility") == "public":
@@ -150,14 +161,20 @@ def history_visible(svc: Services, game_id: str, ident: Identity | None) -> dict
     return s
 
 
+async def visible_record(svc: Services, game_id: str, ident: Identity | None) -> dict:
+    """`history_visible` off the event loop (it may fetch from the bucket)."""
+    return await asyncio.to_thread(history_visible, svc, game_id, ident)
+
+
 def record_host(summary: dict, ident: Identity | None) -> bool:
     """`is_host` for a game that is on disk only."""
     return ident is not None and (ident.is_owner or (summary.get("owner") or OWNER_ID) == ident.user_id)
 
 
 def load_events(svc: Services, game_id: str, since: int = 0) -> list[dict]:
-    """A persisted stream from disk (events with seq >= since)."""
-    path = svc.data_dir / game_id / "events.jsonl"
+    """A persisted stream (events with seq >= since), from the game's
+    directory (`svc.game_dir`: fetched from the bucket when it is not here)."""
+    path = svc.game_dir(game_id) / "events.jsonl"
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         with contextlib.suppress(ValueError):
@@ -329,7 +346,7 @@ async def _events_for(svc: Services, game_id: str, ident: Identity | None, since
             seat, humans = my_seat(game, ident), list(game.human_seats)
             events = [r for e in events if (r := redact(e, seat, humans)) is not None]
         return events
-    history_visible(svc, game_id, ident)
+    await visible_record(svc, game_id, ident)
     return await asyncio.to_thread(load_events, svc, game_id, max(0, since))
 
 
@@ -362,8 +379,8 @@ async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Se
             raise HTTPException(404, "unknown game")
         hit = board_delta.index_for_stream(game_id, game.stream).board_at(at)
     else:
-        history_visible(svc, game_id, ident)
-        path = svc.data_dir / game_id / "events.jsonl"
+        await visible_record(svc, game_id, ident)
+        path = await asyncio.to_thread(lambda: svc.game_dir(game_id) / "events.jsonl")
         index = await asyncio.to_thread(board_delta.index_for_file, game_id, path)
         hit = index.board_at(at)
     if hit is None:
@@ -425,7 +442,7 @@ async def game_info_data(game_id: str, ident: Identity | None, svc: Services) ->
             "result": (finished or {}).get("result"),
             "winner": (finished or {}).get("winner"),
         }
-    s = history_visible(svc, game_id, ident)
+    s = await visible_record(svc, game_id, ident)
     events = await asyncio.to_thread(load_events, svc, game_id)
     created = next((e["data"] for e in events if e["type"] == "game.created"), {})
     people = created.get("seat_people") or {}
@@ -473,12 +490,16 @@ async def set_visibility(game_id: str, body: Visibility, ident: Ident, svc: Svc)
             raise HTTPException(403, "only the host changes who can watch")
         await game.set_visibility(visibility, by=ident.user_id)
     else:
-        s = history_visible(svc, game_id, ident)
+        s = await visible_record(svc, game_id, ident)
         if not record_host(s, ident):
             raise HTTPException(403, "only the host changes who can watch")
         if s["visibility"] != visibility:
-            stream = await asyncio.to_thread(EventStream.load, svc.data_dir / game_id / "events.jsonl")
+            # A write to a stopped game: its row is rewritten (a new gen)
+            # and the bucket's copy uploaded again.
+            path = await asyncio.to_thread(lambda: svc.game_dir(game_id) / "events.jsonl")
+            stream = await asyncio.to_thread(EventStream.load, path)
             await stream.append("game.visibility", {"visibility": visibility, "by": ident.user_id})
+            await svc.registry.reindex(game_id)
     table = svc.tables.by_game(game_id)
     if table is not None and table.get("visibility") != visibility:
         svc.tables.set_visibility(table, None, visibility)
@@ -524,7 +545,8 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
         if not state["resumable"]:
             raise HTTPException(409, state["why"])
 
-    refuse_unless_resumable()
+    # Off the loop the first time: the record may come from the bucket.
+    await asyncio.to_thread(refuse_unless_resumable)
     # Warming is a wait, down is a 503 with the reason; either way the
     # registry's "the engine is not running" assertion never becomes a 500.
     await svc.await_engine()
@@ -551,14 +573,13 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
 async def delete_history(game_id: str, ident: Ident, svc: Svc) -> S.Deleted:
     if svc.registry.get(game_id) is not None:
         raise HTTPException(409, "game is still running — leave it first")
-    history_visible(svc, game_id, ident)
+    await visible_record(svc, game_id, ident)
     # A reported game's directory is the reproduction (the full stream,
     # the engine record); it stays until the report is closed.
     if await asyncio.to_thread(svc.reports.has_open, game_id):
         raise HTTPException(409, "this game has an open problem report — its logs are kept until it is closed")
-    deleted = await asyncio.to_thread(delete_game_dir, svc.data_dir, game_id)
-    if deleted and svc.registry.index is not None:
-        await asyncio.to_thread(svc.registry.index.forget, game_id)
+    # Everywhere: the bucket's copy, this machine's and the index row.
+    deleted = await asyncio.to_thread(svc.registry.delete, game_id)
     return {"deleted": deleted}
 
 

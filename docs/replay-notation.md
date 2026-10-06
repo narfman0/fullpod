@@ -359,9 +359,13 @@ writer makes today (`recompact.py`):
 - **Streamed**: a line at a time, holding only each seat's current board;
   the 92 MB record peaks at 46 MB of memory and takes 5 s.
 - **The originals.** The `.orig` files stay until the bucket holds the
-  converted streams: `recompact --drop-originals` is to remove them only
-  where a game's bucket copy is the converted one (#72), and refuses
-  until that layer exists, so the volume shrinks only then.
+  converted streams. A conversion rewrites the game's index row, whose
+  `gen` moves on, so the converted game is uploaded again (the bucket
+  never carries an `.orig`: `production.md` step 5). `recompact
+  --drop-originals [--game ID]…` then removes an `.orig` only where
+  `GameArchive.stored_is_current` says the bucket's copy is exactly the
+  directory here; a game whose copy is missing or older keeps it and is
+  listed `kept`, and the command exits 1 until none is.
 
 Output is one line per game — `id  before  after  boards  ok|skipped|
 failed: reason` — and the totals; exit 1 when any game failed. On the

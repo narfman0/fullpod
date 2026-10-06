@@ -34,7 +34,7 @@ has been handed out has its own issue, linked from it.
 | what | size | where it goes |
 |---|---|---|
 | `fullpod.sqlite3` — users, sessions, links, tokens, allowlist, decks, AI decks, gameplans, reviews, strengthen, tables, follows, flags, `ops`; the `usage`, `credits` and `access_requests` logs (`storage.py`) | 0.8 MB | Postgres (step 1) |
-| `games/<id>/` — `events.jsonl` (the stream: history, replay, share, review), the engine record `server_game_events.jsonl`, the seats' `.dck` files, `snapshot.bin` (the saved board a resume loads) | **636 MB, 225 games**; the largest three 39–54 MB, almost all of it `events.jsonl` | the bucket (steps 5, 6); a row in the `games` index (step 4, built: history, Spectate and the per-person counts read it, not these directories) |
+| `games/<id>/` — `events.jsonl` (the stream: history, replay, share, review), the engine record `server_game_events.jsonl`, the seats' `.dck` files, `snapshot.bin` (the saved board a resume loads) | **636 MB, 225 games**; the largest three 39–54 MB, almost all of it `events.jsonl` | the bucket, zstd per file (step 5, built: every stopped game is uploaded, and this directory is a cache of it pruned by age and size; on `fullpod-dev` the backfill of the games from before is pending); a row in the `games` index (step 4, built: history, Spectate, the per-person counts, Health and the digest read it, not these directories); a parked game's upload at park and a resume's fetch are step 6 |
 | `games/reports/*.json` (and the older `games/<id>/reports/`) | 36 reports, 9 MB | the `reports` and `report_captures` collections (step 3, built; the files are imported once and then unread) |
 | `secret` — the cookie/token HMAC key, generated when `FULLPOD_SECRET` is unset | 4 KB | a provider secret (step 2) |
 | `engine/seat-host.log` | 2 MB | stays, appended across boots; its WARN+ lines also go to stdout (`fly logs`) since #81, and a copy to the bucket on an engine crash and at park waits for the blob layer (#72) |
@@ -127,10 +127,10 @@ are the same work.
    its own pool), neither printed. The owner had `/data/fullpod.sqlite3`
    deleted the same day, so there is no way back to SQLite on that box:
    unsetting `FULLPOD_DB_URL` would boot it on a new, empty store. Left:
-   a week of play on it. The provider's own backups (Neon's
-   point-in-time restore) are the document store's only backup until a
-   nightly `pg_dump` to the bucket (step 5) keeps a copy that does not
-   depend on that provider.
+   a week of play on it. Besides the provider's own backups (Neon's
+   point-in-time restore), the ops loop dumps both tables to the bucket
+   nightly (step 5, "The nightly store dump"), a copy that does not depend
+   on that provider.
 2. **`FULLPOD_SECRET` is a provider secret.** Generated into the volume it
    is one more thing a restore has to carry, and a restore without it
    signs everyone out and voids every access token; stage 2's machines
@@ -156,7 +156,8 @@ are the same work.
    other stores' legacy files, normalized and then marked done so the
    sweep emptying the collection never brings them back; the files are
    kept and nothing reads them. A report's `links` still point at its
-   game, whose directory moves with step 5. `client.py reports …` is
+   game, which a report filed from History fetches from the bucket when
+   it is not on the box (step 5). `client.py reports …` is
    unchanged, its tests too.
 4. **A `games` index.** Built ([#70](https://github.com/narfman0/fullpod/issues/70);
    `games_index.py`). One document per game in the `games` collection:
@@ -191,9 +192,10 @@ are the same work.
      directory: a running game's row is refreshed from its own stream
      when listed (its turn count moves every turn and no lifecycle event
      marks it; the game is on this box by definition), one game's page —
-     a replay, a review, a hide — reads `summarize_game` because what
-     follows reads the directory anyway, and Health's per-game pilot and
-     perf numbers come from the pilots' logs. Those are step 5's.
+     a replay, a review, a hide — reads `summarize_game` through
+     `game_dir` (step 5) because what follows reads the directory
+     anyway. Health's per-game pilot and perf numbers are a `game_stats`
+     row per game, written when it stops (step 5).
    - **The backfill** runs at every boot, in the background (the test
      app waits for it): every game directory with no row is indexed with
      the directory's mtime as `touched` — the scan's order, kept — and
@@ -202,10 +204,12 @@ are the same work.
      first boot after this shipped has work, and it logs
      `games_index.backfill dirs=… indexed=… backfilled=… reconciled=…`.
    - **The check.** `python -m fullpod_server.dbtool games [--url]
-     [--home]` compares the index with a fresh scan of `HOME/games/` and
-     exits 1 on any disagreement: a directory with no row, a row with no
-     directory, a row whose summary, state, people or pin differs from
-     what its stream says now (`running` rows are listed, not compared).
+     [--home]` compares the index with a fresh scan of `HOME/games/` and,
+     since step 5, the bucket's manifests, and exits 1 on any
+     disagreement: a directory with no row, a row that is neither here
+     nor in the bucket, a row whose summary, state, people or pin differs
+     from what its local stream says now (`running` rows are listed, not
+     compared), and the bucket's own (step 5).
      A test plays games through the app — created, left, parked,
      resumed, deleted — and asserts both agree and both page the same
      rows. Left: after the next promotion, `fullpod-dev`'s boot log line
@@ -214,30 +218,127 @@ are the same work.
      fullpod_server.dbtool games"` says `agree yes`.
    - **Stage 2 needs** the `host` field written (placement, below) and
      the reconcile kept to the booting host's own rows.
-5. **Finished games go to the bucket.** On `game.finished` the game
-   directory is uploaded under `games/<id>/`, each file zstd-compressed
-   at level 3 (`zstandard`; Python 3.12 has no zstd of its own). Not
-   gzip: its 32 KB window cannot reach the previous board once a board
-   outgrows it, so the 92 MB token-game stream gzips to 5.0 MB and
-   zstds to 0.27 MB; the 53 MB stream is 0.34 MB, and no stream on the
-   box is the case to size for any more (`replay-notation.md` "Why a
-   stream reaches 53–92 MB"). An upload that fails is retried by the ops loop — a marker per
-   uploaded directory, the sweep uploads what has none — so a bucket
-   outage delays a backup and never fails a game. A read of a finished
-   game whose directory is not on this machine (a replay, a share link, a
-   review) fetches it into scratch and serves it from there; scratch is a
-   cache swept by age, which is also the volume's prune.
+5. **Every game is in the bucket; the disk is a cache.** Built
+   ([#72](https://github.com/narfman0/fullpod/issues/72); `blobs.py`,
+   `archive.py`, `backup.py`, `store_dump.py`); on `fullpod-dev` the
+   backfill of the games from before it (`backup now`) is pending.
+   - **The blob layer** (`blobs.py`): `put / get / exists / list /
+     delete` of byte strings by key, on two backends — an S3-compatible
+     bucket through `boto3` when `BUCKET_NAME` is set (credentials,
+     endpoint and region from the standard `AWS_*` variables, which
+     `fly storage create` sets for Tigris and any other provider's S3
+     API takes), else a directory, `FULLPOD_BLOB_DIR` (default
+     `$FULLPOD_HOME/bucket`): tests, a dev box, a box without a bucket.
+     Nothing in the product names a provider. Every object is zstd level
+     3 (`zstandard`; Python 3.12 has no zstd of its own). Not gzip: its
+     32 KB window cannot reach the previous board once a board outgrows
+     it, so the 92 MB token-game stream gzips to 5.0 MB and zstds to
+     0.27 MB; the 53 MB stream is 0.34 MB (`replay-notation.md` "Why a
+     stream reaches 53–92 MB").
+   - **The layout**: `games/<id>/<file>.zst` per regular file of the
+     directory, and `games/<id>/manifest.json` — every file's size,
+     sha256, mtime and stored size, and the `gen` it is. Symlinks,
+     dotfiles and a rewrite's working copies (`*.orig`, `*.new`,
+     `*.tmp`: `dbtool recompact` keeps `events.jsonl.orig`, #80) are
+     not uploaded. The manifest is written last, so until it is the
+     bucket's copy is the one before; a file unchanged since that copy
+     (same sha256) is not sent again.
+   - **When.** The game's index row is the marker, not a file on the
+     disk: `gen` moves on whenever a rewrite of the row finds the game
+     stopped and its files changed (a fingerprint of their names, sizes
+     and mtimes) — a game ending, aborting, parking, and **a finished
+     game's later writes**: a visibility change appends
+     `game.visibility` to its stream and rewrites its row, a recompacted
+     stream does too. The registry uploads the game when its session
+     stops, in a task of its own off the game's; an upload records the
+     gen it read first as `stored_gen`. The ops loop uploads, two at a
+     time every `FULLPOD_BACKUP_INTERVAL_S` (60 s), every finished or
+     parked row whose `gen` is newer than its `stored_gen` — so a bucket
+     outage delays a backup and never fails or slows a game, and a later
+     change never stays only on the disk. A shutdown's parks are not
+     uploaded on the way down; the ops loop does it after the boot.
+     Rows from before step 5 have no `gen` and are `backup now`'s.
+   - **Every reader goes through `game_dir(id)`** (`GameArchive.game_dir`,
+     `Services.game_dir`): the local directory when it is there, else —
+     when the row says the game is stored — the bucket's copy fetched
+     into it, every file checked against the manifest's size and sha256
+     and given back its mtime. That is `history_visible` (the gate of
+     `/events`, `/board?at=`, a game's info, a share link, a review,
+     filing a report and its `.dck` copy, a visibility change, a hide),
+     `load_events`, a resume, and `goldens import <id>`. A bucket that
+     fails is a 503 that says so, not "unknown game"; a malformed id
+     asks the bucket nothing. The listings, `/me/reviews` and the
+     per-person counts read rows and fetch nothing.
+   - **Health and the digest** read the index's rows and, per game, a
+     `game_stats` document (the pilots' calls, errors, invalid actions
+     and latencies; the engine's perf rollup) written when the game
+     stops — no scan of every game's `*_llm.jsonl` and `events.jsonl`.
+     Only a running game's are read from its directory. The boot
+     backfill writes the stats of every stopped game that has none.
+   - **Delete-history** removes the bucket's objects, the local
+     directory and the index row.
+   - **The index without a directory.** A rewrite of a game whose
+     directory is not here keeps its row's summary, and the boot
+     backfill's reconcile of a dead process's `running` rows no longer
+     reads "no local directory" as "no game".
+   - **The cache is the prune**, the first retention the volume has
+     had: every hour the ops loop evicts finished games whose bucket
+     copy is current (`stored_gen == gen`, and the manifest says that
+     gen) by age since last read (`FULLPOD_CACHE_DAYS`, 7) and then
+     oldest-read first while those games total more than
+     `FULLPOD_CACHE_MB` (2048). A running or parked game, or one this
+     process still holds, is never evicted.
+   - **`dbtool games`** compares the index with the bucket's manifests
+     as well as the local games: `pending` is a row whose current gen
+     is not the bucket's, `orphaned` a manifest with no row, and a row
+     is `extra` only when it is neither here nor stored.
+   - **For #80's `recompact --drop-originals`**:
+     `GameArchive.stored_is_current(id)` (and `archive.stored_is_current`
+     for a CLI) says whether the bucket's copy is exactly the directory
+     here — row gen = stored gen = manifest gen, every file's size and
+     sha256 the manifest's. `--drop-originals` removes an `.orig` only
+     where it does.
+   - **The nightly store dump.** Once a UTC day, from
+     `FULLPOD_STORE_DUMP_HOUR` (3), the ops loop writes the store's two
+     tables, `documents` and `logs`, as zstd JSON lines to
+     `store/<date>.jsonl.zst` and keeps the last
+     `FULLPOD_STORE_DUMPS_KEEP` (14) — a copy of the accounts, decks,
+     reports and index that does not depend on Neon's point-in-time
+     restore, with no extra binary in the image (owner decision
+     2026-10-06: it replaces the planned `pg_dump`). `dbtool dump` writes
+     one now; `dbtool restore <key or file> [--to URL]` loads one into
+     an empty store, sqlite or Postgres, and reads the counts back. Its
+     test is a round trip through the bucket.
+   - **Left on `fullpod-dev`**, after the promotion: `python -m
+     fullpod_server.backup now` on the box (the one-time backfill of its
+     ~252 games — after #80's recompact, so the small form is what is
+     uploaded), then `backup list` (its stored count = the index's rows
+     not running) and `dbtool games` (`agree yes`).
 6. **Parked games go to the bucket.** A park uploads the directory,
    `snapshot.bin` included, and a resume fetches it when it is not local
-   — the copy a resume on another machine (stage 2) starts from.
+   — the copy a resume on another machine (stage 2) starts from
+   ([#73](https://github.com/narfman0/fullpod/issues/73)). Already true
+   from step 5: a parked game is uploaded by the ops loop's pass after
+   its park, and never evicted; the upload within the park's bound and
+   the fetch at resume are step 6's.
 
-A **tested restore** goes with step 5: `python -m fullpod_server.backup
-restore --to <home> [--game ID]` (a sibling script like `load`, fixed
-input and output), whose test is a round trip — play a game in the test
-app, back up to a bucket that is a directory, restore into an empty home,
-boot an app on it, read the game's replay and the deck. A backup nobody
-has restored is not one. `backup list` and `backup now` are its other two
-verbs.
+**The tested restore** (built with step 5): `python -m
+fullpod_server.backup` (a sibling script like `load`, fixed input and
+output) has three verbs. `now [--home] [--url]` uploads every game whose
+row has no `stored_gen` or an older one, or whose manifest is missing,
+leaving running games to their session — one line per game, then the
+totals, exit 1 on a failure. `list` prints every stored game (gen, files,
+stored size), the count beside the index's, and the store dumps.
+`restore --to <home> [--game ID]` copies stored games into
+`<home>/games/`, each file checked against its manifest, leaving a game
+that is already there; an app booted on that home indexes them at its
+boot backfill, and `dbtool restore` brings the accounts back. Its test is
+the round trip: play a game in the test app, back it up to a bucket that
+is a directory, restore into an empty home, boot an app on it, and read
+the replay, the game's info, the listing and — through a report's
+capture — the deck. Another plays a game, evicts it from the cache and
+reads it back through each reader in turn; the S3 backend runs the same
+tests against `moto`. A backup nobody has restored is not one.
 
 **Why one game's `events.jsonl` is 53 MB** (answered 2026-10-05, #71;
 `replay-notation.md` "Why a stream reaches 53–92 MB"): boards are 90–98 %
@@ -614,9 +715,9 @@ Decided items keep their number, because issues cite them by it.
    machines' provider for now; moving it is a change of endpoint and
    keys.
 4. **The S3 client** — decided (owner, 2026-10-05): **`boto3`**, which
-   reads Tigris's `AWS_*` secrets with no configuration of its own. It is
-   large, so adding it is a lockfile change made with step 5, not
-   before.
+   reads Tigris's `AWS_*` secrets with no configuration of its own. In
+   the lockfile since step 5 (#72), with `zstandard`; the image installs
+   both from it.
 5. **Where prod runs first**: Fly (today's tooling, cheapest) or GCP
    (Cloud Run front, Compute Engine host) — after the calculator.
 6. **Invite-only or public** at launch. Invite-only is what the code is;

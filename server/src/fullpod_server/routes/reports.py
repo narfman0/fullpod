@@ -15,7 +15,7 @@ from fullpod_server import shapes as S
 from fullpod_server.deps import Ident, Owner, Svc, public_url
 from fullpod_server.models import NoteIn, ReportIn, ReportPatch, Verify
 from fullpod_server.oplog import log_event
-from fullpod_server.routes.games import history_visible, load_events
+from fullpod_server.routes.games import load_events, visible_record
 from fullpod_server.services import Services
 
 logger = logging.getLogger("fullpod_server.app")
@@ -133,8 +133,10 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
         ]
         game_dir = svc.data_dir / game_id
     elif game_id:
-        history_visible(svc, game_id, ident)
-        game_dir = svc.data_dir / game_id
+        # A finished game only in the bucket is fetched here: the capture
+        # copies its stream's window and its .dck files.
+        await visible_record(svc, game_id, ident)
+        game_dir = await asyncio.to_thread(svc.game_dir, game_id)
         all_events = await asyncio.to_thread(load_events, svc, game_id)
     # The window ends at the step the reporter was looking at (a replay
     # scrubbed back, a report filed after the fact), else at the end.

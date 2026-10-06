@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from fullpod_server.archive import GameArchive
 from fullpod_server.bridge_protocol import EngineGameDied
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
@@ -334,23 +335,86 @@ class GameRegistry:
     # in a test).
     index: GamesIndex | None = None
     # Index writes started from a sync callback (a driver that stopped on its
-    # own), kept referenced until done.
+    # own), kept referenced until done; and the uploads they start.
     _index_tasks: set[asyncio.Task] = field(default_factory=set)
+    # The bucket's copy of every game and the local cache (archive.py). None
+    # = no bucket at all (a registry built bare in a test): every game is
+    # its local directory.
+    archive: GameArchive | None = None
+    _uploading: dict[str, asyncio.Task] = field(default_factory=dict)
+    _upload_again: set[str] = field(default_factory=set)
+    _closing: bool = False
 
     def live(self, game_id: str) -> bool:
         """A session holds this game now (what the index calls `running`)."""
         game = self.games.get(game_id)
         return game is not None and (game.task is None or not game.task.done())
 
+    def game_dir(self, game_id: str) -> Path:
+        """Every reader's way to a game's directory (`GameArchive.game_dir`):
+        the local one, fetched from the bucket when it is not here. Blocks
+        on a fetch — call it off the event loop."""
+        if self.archive is None:
+            return self.data_dir / game_id
+        return self.archive.game_dir(game_id)
+
     async def reindex(self, game_id: str) -> None:
         """Rewrite the game's index row from its stream, off the event loop
-        (`GamesIndex.update`; a failure is logged, never the game's)."""
+        (`GamesIndex.update`; a failure is logged, never the game's). A row
+        that says the game stopped is a write to it: the bucket's copy is
+        uploaded again, in a task of its own (`upload_soon`)."""
         if self.index is None:
             return
         try:
-            await asyncio.to_thread(self.index.update, game_id, self.live)
+            doc = await asyncio.to_thread(self.index.update, game_id, self.live)
         except Exception:
             logger.exception("games index: couldn't write %s", game_id)
+            return
+        if doc is not None and doc.get("state") != "running" and not self.live(game_id):
+            self.upload_soon(game_id)
+
+    def upload_soon(self, game_id: str) -> None:
+        """Upload the game off every game's task; one upload per game at a
+        time, and a write during one runs it once more after. A failure is
+        logged and left to the ops loop's next pass (`GameArchive.pending`)."""
+        if self.archive is None or self._closing:
+            return
+        if game_id in self._uploading:
+            self._upload_again.add(game_id)
+            return
+
+        async def run() -> None:
+            try:
+                while True:
+                    self._upload_again.discard(game_id)
+                    try:
+                        await asyncio.to_thread(self.archive.upload, game_id)  # type: ignore[union-attr]
+                    except Exception as exc:
+                        log_event(logger, "game.store_failed", logging.WARNING, game_id=game_id, error=repr(exc))
+                        return
+                    if game_id not in self._upload_again:
+                        return
+            finally:
+                self._uploading.pop(game_id, None)
+
+        task = asyncio.get_running_loop().create_task(run(), name=f"upload-{game_id}")
+        self._uploading[game_id] = task
+
+    async def settle(self) -> None:
+        """Wait for the index writes and uploads in flight (tests, shutdown)."""
+        while self._index_tasks or self._uploading:
+            await asyncio.gather(*self._index_tasks, *self._uploading.values(), return_exceptions=True)
+
+    def delete(self, game_id: str) -> bool:
+        """A game's history gone: its bucket copy, its directory, its row."""
+        if self.archive is not None:
+            return self.archive.delete(game_id)
+        from fullpod_server.history import delete_game_dir
+
+        deleted = delete_game_dir(self.data_dir, game_id)
+        if deleted and self.index is not None:
+            self.index.forget(game_id)
+        return deleted
 
     def _watch(self, game_id: str, stream: EventStream) -> None:
         """Rewrite the index row on the stream's lifecycle events."""
@@ -507,7 +571,9 @@ class GameRegistry:
         checked `history.resume_state` says resumable."""
         from fullpod_server.history import SNAPSHOT_FILE, pin_moved, summarize_game
 
-        game_dir = self.data_dir / game_id
+        # The route's visibility check has already fetched it if it was only
+        # in the bucket (a parked game is never evicted, #73 uploads them).
+        game_dir = self.game_dir(game_id)
         summary = summarize_game(game_dir)
         assert summary is not None, "no such game"
         stream = EventStream.load(game_dir / "events.jsonl")
@@ -792,7 +858,9 @@ class GameRegistry:
         (docs/deploy-fly.md), or a dev restart. Park what can be picked up
         again instead of ending it (`park_all`). Bounded: a wedged driver
         must not hold the process past the host's kill grace (Fly's
-        kill_timeout is 60 s)."""
+        kill_timeout is 60 s). The parked games are not uploaded on the way
+        down: their rows' gen says what the ops loop uploads after the boot."""
+        self._closing = True
         await self.park_all(
             parked=SHUTDOWN_PARKED,
             parked_pin_bound=SHUTDOWN_PARKED_PIN_BOUND,

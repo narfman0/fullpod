@@ -343,16 +343,18 @@ def metrics(
     """Rollups by UTC day over the last `days` days of games, plus the recent
     games with anomalies (interrupted, LLM errors, slow start, engine errors).
     The games are the `games` index's rows (or a directory to scan, in a
-    test); the pilots' logs and the engine's perf records are still read
-    from each game's directory."""
+    test), and each game's pilot and perf numbers the stats row written
+    beside it when it stopped (`GamesIndex.stats`); only a running game's
+    are read from its directory. No game is fetched from the bucket."""
     now = now or time.time()
     since = now - days * 86400
     spend = spend_by_game(ledger_rows)
     source = as_source(games_source)
-    data_dir = source.data_dir
     games = [
         g for g in list_games(source, limit=10_000, live_ids=live_ids, spend=spend) if (g.get("started") or 0) >= since
     ]
+    stats = source.stats({g["game_id"] for g in games}, live_ids)
+    no_stats = {"pilot": {"models": {}}, "perf": perf_rollup([])}
     by_day: dict[str, dict] = {}
     by_model: dict[str, dict] = {}
     anomalies: list[dict] = []
@@ -417,7 +419,7 @@ def metrics(
         if g.get("ttfd") is not None:
             b["ttfd"].append(g["ttfd"])
         b["usd"] += g.get("usd") or 0.0
-        ps = pilot_stats(data_dir / g["game_id"])
+        ps = stats.get(g["game_id"], no_stats)["pilot"]
         for model, m in ps["models"].items():
             b["llm_calls"] += m["calls"]
             b["llm_errors"] += m["errors"]
@@ -434,7 +436,7 @@ def metrics(
             bm["decision_ms"] += m["decision_ms"]
         # The XMage CPUs' clock, next to the pilots' (docs/app-health.md
         # "Engine perf"): a think is a call, a window is a decision.
-        perf = perf_stats(data_dir / g["game_id"])
+        perf = stats.get(g["game_id"], no_stats)["perf"]
         if perf["thinks"] or perf["window_ms"]:
             bm = by_model.setdefault(
                 "xmage-cpu",

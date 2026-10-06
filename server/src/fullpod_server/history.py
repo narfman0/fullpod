@@ -299,6 +299,15 @@ class DirScan:
             reverse=True,
         )
 
+    def stats(self, game_ids: set[str], live_ids: set[str] | None = None) -> dict[str, dict]:
+        """`GamesIndex.stats`, read from each directory."""
+        from fullpod_server.health import perf_stats, pilot_stats
+
+        return {
+            gid: {"pilot": pilot_stats(self.data_dir / gid), "perf": perf_stats(self.data_dir / gid)}
+            for gid in game_ids
+        }
+
 
 def as_source(source):
     """A games source: the index, or a directory (scanned)."""
@@ -481,5 +490,10 @@ def delete_game_dir(data_dir: Path, game_id: str) -> bool:
     if not d.is_dir() or not (d / "events.jsonl").exists():
         return False
     shutil.rmtree(d)
-    _CACHE.pop(d / "events.jsonl", None)
+    forget_summary(d)
     return True
+
+
+def forget_summary(game_dir: Path) -> None:
+    """Drop the cached summary of a directory that is gone (deleted, evicted)."""
+    _CACHE.pop(game_dir / "events.jsonl", None)

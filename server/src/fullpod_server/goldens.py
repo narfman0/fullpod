@@ -818,6 +818,17 @@ async def replay_seats(client: SeatClient, golden_dir: Path, work_dir: Path, roo
 # ---- import a real game ----------------------------------------------------
 
 
+def played_game_dir(arg: Path) -> Path:
+    """`goldens import`'s argument: a directory as given, or a game id on
+    `$FULLPOD_HOME`, read through the archive (`GameArchive.game_dir`), so
+    a game that is only in the bucket is fetched first."""
+    if arg.is_dir() or len(arg.parts) != 1:
+        return arg
+    from fullpod_server.archive import GameArchive
+
+    return GameArchive.from_env().game_dir(str(arg))
+
+
 def import_game(game_dir: Path, name: str, out_dir: Path = GOLDENS_DIR, note: str = "") -> Path:
     """A played game's directory (`$FULLPOD_HOME/games/<id>`) as a golden:
     its engine record and decks, the seed from `game.created`, each engine
@@ -903,14 +914,14 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--note", default="")
     rep = sub.add_parser("replay", help="replay goldens both ways and diff (all by default)")
     rep.add_argument("names", nargs="*")
-    imp = sub.add_parser("import", help="a played game's directory as a golden")
+    imp = sub.add_parser("import", help="a played game (its directory, or its id on this home) as a golden")
     imp.add_argument("game_dir", type=Path)
     imp.add_argument("name")
     imp.add_argument("--note", default="")
     args = ap.parse_args(argv)
 
     if args.cmd == "import":
-        out = import_game(args.game_dir, args.name, note=args.note)
+        out = import_game(played_game_dir(args.game_dir), args.name, note=args.note)
         print(f"wrote {out} — replay it: python -m fullpod_server.goldens replay {args.name}", file=sys.stderr)
         return 0
 

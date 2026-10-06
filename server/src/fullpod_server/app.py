@@ -17,7 +17,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from fullpod_server import oplog, prom
+from fullpod_server import blobs, oplog, prom
+from fullpod_server.archive import GameArchive
 from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore, owner_email, secret
 from fullpod_server.card_data import CardIndex
 from fullpod_server.changelog import ChangelogStore
@@ -133,7 +134,9 @@ def _init_sentry() -> None:
 def build_services(*, engine: bool, driver_factory=None) -> Services:
     """The stores and the game registry, wired once. Module constants are read
     here — at construction — so a test that patches them first sees them."""
-    registry = GameRegistry(data_dir=DATA_DIR, index=GamesIndex(DATA_DIR))
+    index = GamesIndex(DATA_DIR)
+    # The bucket (BUCKET_NAME) or its directory stand-in (blobs.py).
+    registry = GameRegistry(data_dir=DATA_DIR, index=index, archive=GameArchive(DATA_DIR, index, blobs.from_env()))
     registry.driver_factory = driver_factory
     cards = CardIndex()
     registry.cards = cards

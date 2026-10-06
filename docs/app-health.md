@@ -40,6 +40,10 @@ Events emitted (grep `"event":`):
 | `budget.refused` (WARN) | `_check_budget` | scope (global / credit / user_daily / user_monthly), user |
 | `report.filed` (WARN) | `POST /api/reports` | game_id, user, report_id, note |
 | `digest.sent` | ops loop | date, sender |
+| `game.stored` / `game.store_failed` (WARN) | `GameArchive.upload` (`production.md` step 5) | game_id, gen, files, sent, bytes / error |
+| `game.fetched` / `game.fetch_failed` (WARN) | `GameArchive.fetch`, a reader | game_id, files, bytes, ms / error |
+| `games.pruned` | ops loop, hourly | cached, evicted, freed, kept_bytes |
+| `store.dumped` / `store.dump_failed` (WARN) | ops loop, nightly | key, documents, logs, bytes / date, error |
 
 The engine's own log is `$FULLPOD_HOME/engine/seat-host.log` (the JVM's
 stdout and stderr); each game's record is in its game dir. A box's engine
@@ -55,7 +59,8 @@ most 30 a minute and the rest one `engine.log_suppressed` (`engine.md`
 `game_start` line naming the model, an `llm_response` (with `llm_ms`) or
 `llm_error` per model call, and a `tool_call` per answered question carrying
 the option, what the engine said about it, and both clocks. It is what
-`health.pilot_stats` rolls up, and it is best effort: a log that can't be
+`health.pilot_stats` rolls up — once, when the game stops, into the
+game's `game_stats` row the digest and Health read — and it is best effort: a log that can't be
 written never stops a game.
 
 `oplog.recent` keeps the last 50 WARN+ records in memory for the health

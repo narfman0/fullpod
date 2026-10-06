@@ -93,7 +93,7 @@ def _run(home: Path, *args: str) -> tuple[int, str]:
     url = f"sqlite:///{home / 'fullpod.sqlite3'}"
     games, cards = home / "games", dbtool.cards_db(home)
     if "--drop-originals" in args:
-        return dbtool.drop_originals(games, out=out), out.getvalue()
+        return dbtool.drop_originals(games, url, out=out), out.getvalue()
     ids = [args[i + 1] for i, a in enumerate(args) if a == "--game"] or None
     return dbtool.recompact(games, url, cards, ids, "--dry-run" in args, out=out), out.getvalue()
 
@@ -328,12 +328,31 @@ def test_without_a_card_index_nothing_is_converted(home, recorded, monkeypatch, 
     assert sorted(p.name for p in d.iterdir()) == ["events.jsonl"]
 
 
-def test_dropping_originals_waits_for_the_bucket(home, recorded):
-    d = _game(home, "g1", recorded)
+def test_an_original_is_dropped_only_once_the_bucket_holds_the_converted_game(home, recorded):
+    """`--drop-originals` asks the archive, per game, whether the bucket's
+    copy is exactly the directory here (`GameArchive.stored_is_current`):
+    nothing stored keeps the original, a stored copy of the converted
+    stream lets it go, and a copy older than the stream here keeps it."""
+    from fullpod_server import backup
+    from fullpod_server.blobs import from_env
+    from fullpod_server.games_index import GamesIndex
+
+    url = f"sqlite:///{home / 'fullpod.sqlite3'}"
+    a, b = _game(home, "g1", recorded), _game(home, "g2", recorded)
+    GamesIndex(home / "games", SqliteStore(home / "fullpod.sqlite3")).backfill()
     assert _run(home)[0] == 0
     code, text = _run(home, "--drop-originals")
-    assert code == 1 and "originals  1" in text and "refused" in text
-    assert (d / "events.jsonl.orig").exists()
+    assert code == 1 and "originals  2" in text and "kept       2" in text, text
+    assert (a / "events.jsonl.orig").exists() and (b / "events.jsonl.orig").exists()
+    # The bucket gets both converted games, never their originals.
+    assert backup.now(home, url, out=io.StringIO()) == 0
+    assert not [k for k in from_env().list("games/") if ".orig" in k]
+    # g2 changes after its upload (the owner hid it): its copy is older now.
+    with (b / "events.jsonl").open("a") as f:
+        f.write(json.dumps({"seq": 10**6, "ts": 1.0, "type": "engine.message", "data": {"text": "late"}}) + "\n")
+    code, text = _run(home, "--drop-originals")
+    assert code == 1 and "g1  dropped" in text and "g2  kept" in text, text
+    assert not (a / "events.jsonl.orig").exists() and (b / "events.jsonl.orig").exists()
 
 
 def test_the_cli_parses_its_verb(home, recorded):

@@ -13,22 +13,23 @@ from fastapi import APIRouter, HTTPException
 
 from fullpod_server import llm
 from fullpod_server import shapes as S
+from fullpod_server.archive import FetchFailed
 from fullpod_server.auth import Identity
 from fullpod_server.deps import Ident, Svc, check_budget, require_llm
 from fullpod_server.history import is_participant, summarize_game
 from fullpod_server.models import ReviewRequest
 from fullpod_server.review import cached_review, gameplan_for, review_game, reviews_by
-from fullpod_server.routes.games import history_visible, load_events
+from fullpod_server.routes.games import load_events, visible_record
 from fullpod_server.services import Services
 
 router = APIRouter(prefix="/api")
 
 
-def _record(svc: Services, game_id: str, ident: Identity) -> dict:
+async def _record(svc: Services, game_id: str, ident: Identity) -> dict:
     game = svc.registry.get(game_id)
     if game is not None and game.running:
         raise HTTPException(409, "the game is still running — review it when it's over")
-    summary = history_visible(svc, game_id, ident)
+    summary = await visible_record(svc, game_id, ident)
     if not ident.is_owner and not is_participant(summary, ident.user_id):
         raise HTTPException(403, "only the people who played this game can review it")
     return summary
@@ -56,7 +57,7 @@ def _cached(game_id: str, seat: str) -> dict | None:
 @router.get("/games/{game_id}/review")
 async def get_review(game_id: str, ident: Ident, svc: Svc, seat: str | None = None) -> S.Review:
     """The stored review for a seat, or 404 — never generates."""
-    summary = _record(svc, game_id, ident)
+    summary = await _record(svc, game_id, ident)
     data = _cached(game_id, _seat(summary, ident, seat))
     if data is None:
         raise HTTPException(404, "no review yet")
@@ -66,13 +67,25 @@ async def get_review(game_id: str, ident: Ident, svc: Svc, seat: str | None = No
 @router.get("/me/reviews")
 async def my_reviews(ident: Ident, svc: Svc) -> S.MyReviews:
     """Every review you paid for, newest first, each with its game's row
-    while the game's logs exist (a deleted game leaves the review)."""
+    while the game exists (a deleted game leaves the review): the index's
+    summary, so a list of reviews fetches nothing from the bucket; a game
+    the index doesn't know is read from its directory, as before it."""
     rows = await asyncio.to_thread(reviews_by, ident.user_id)
     out = []
     for r in rows:
-        game = await asyncio.to_thread(summarize_game, svc.data_dir / r["game_id"])
+        game = await asyncio.to_thread(_game_row, svc, r["game_id"])
         out.append({"review": r, "game": game})
     return {"reviews": out}
+
+
+def _game_row(svc: Services, game_id: str) -> dict | None:
+    row = svc.registry.index.get(game_id) if svc.registry.index is not None else None
+    if row is not None and row.get("summary") is not None and not svc.registry.live(game_id):
+        return dict(row["summary"])
+    try:
+        return summarize_game(svc.game_dir(game_id))
+    except FetchFailed:
+        return None
 
 
 @router.post("/games/{game_id}/review")
@@ -81,7 +94,7 @@ async def post_review(game_id: str, body: ReviewRequest, ident: Ident, svc: Svc)
     to the caller; 409 while the game runs, 403 for a watcher or a free plan,
     402 without the credit to pay for it (docs/credits.md), 429 past the
     hourly count of them."""
-    summary = _record(svc, game_id, ident)
+    summary = await _record(svc, game_id, ident)
     which = _seat(summary, ident, body.seat)
     force = body.force and ident.is_owner
     if force or _cached(game_id, which) is None:

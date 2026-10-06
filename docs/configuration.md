@@ -34,9 +34,14 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 
 | variable | default | notes |
 |---|---|---|
-| `FULLPOD_HOME` | `~/.fullpod` | the one root for everything persisted (games, decks, gameplans, ai-decks, classpath cache, engine dir, usage ledger, secret) |
+| `FULLPOD_HOME` | `~/.fullpod` | the one root for everything persisted (games, decks, gameplans, ai-decks, classpath cache, engine dir, usage ledger, secret); `games/` is running games plus a cache of the bucket's |
 | `FULLPOD_DB_URL` | `sqlite:///$FULLPOD_HOME/fullpod.sqlite3` | the document store; a `postgresql://` URL puts it on Postgres (the `postgres` extra, which the image and `make setup` install; `production.md` step 1) and needs `FULLPOD_SECRET` set. `python -m fullpod_server.dbtool copy --to <url>` moves a sqlite home's rows into an empty one |
 | `FULLPOD_TEST_PG_URL` | unset | tests only: a Postgres database `test_storage.py` may empty and run the store's conformance, retry and copy tests against. CI's server job always sets it (a service container); locally, `podman run -d --rm -p 5432:5432 -e POSTGRES_PASSWORD=pw docker.io/library/postgres:18` and `postgresql://postgres:pw@localhost:5432/postgres` |
+| `BUCKET_NAME` | unset | the S3-compatible bucket every game and the nightly store dump go to (`production.md` step 5, `server/src/fullpod_server/blobs.py`), through `boto3` with the standard `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3` (unset = AWS itself) and `AWS_REGION` — what a provider's bucket sets on an app (Tigris on Fly: `fly storage create`). Unset: the directory below stands in for it |
+| `FULLPOD_BLOB_DIR` | `$FULLPOD_HOME/bucket` | the bucket as a directory, one file per object, when `BUCKET_NAME` is unset: tests (each gets its own), a dev box, any box without a bucket |
+| `FULLPOD_CACHE_DAYS` / `FULLPOD_CACHE_MB` | 7 / 2048 | the local game cache's retention: a finished game whose bucket copy is current is evicted from `$FULLPOD_HOME/games` this many days after it was last read, and then oldest-read first while those games total more than this; running and parked games never are (`production.md` step 5) |
+| `FULLPOD_BACKUP_INTERVAL_S` | 60 | how often the ops loop uploads the stopped games whose bucket copy is behind their row (two at a time) |
+| `FULLPOD_STORE_DUMP_HOUR` / `FULLPOD_STORE_DUMPS_KEEP` | 3 / 14 | the nightly dump of the document store to `store/<date>.jsonl.zst` in the bucket: the UTC hour from which the day's goes out (empty disables), and how many are kept (`dbtool dump`, `dbtool restore`) |
 | `FULLPOD_MAGE_ROOT` | `<repo>/engine/mage` | the engine checkout (narfman0/mage, branch `fullpod`, pinned by `engine/mage.pin`; the image sets it) |
 | `FULLPOD_GOLDENS_MAGE_ROOT` | `<repo>/engine/mage` | the built engine the golden games replay on (`engine.md` "Golden games") — not `FULLPOD_MAGE_ROOT`, which the test suite points at a fixture tree; set it in a worktree that shares the main checkout's build |
 | `FULLPOD_GOLDENS` | unset | `require`: the golden games fail instead of skipping when no engine is built (`make goldens`) |

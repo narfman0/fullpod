@@ -10,7 +10,9 @@ ledger, users, tables, …) is written against the protocol, so switching a
 deployment from files-on-a-volume to a managed database is a URL change, and
 `python -m fullpod_server.dbtool copy` moves a sqlite home's rows across.
 Per-game event streams and engine logs are *not* documents; they stay files
-under `$FULLPOD_HOME/games/<id>/` (append-heavy, MBs).
+under `$FULLPOD_HOME/games/<id>/` (append-heavy, MBs), and a stopped game's
+directory is copied to the bucket (`archive.py`). The two tables themselves
+go to the bucket nightly (`store_dump.py`).
 
 **Filtered reads.** `list(collection, where=…)` and `rows(log, where=…)`
 return only the documents / log rows whose fields equal the given values, so
@@ -182,6 +184,42 @@ class SqliteStore:
         rows = self._conn().execute(f"SELECT body FROM logs WHERE log=?{sql} ORDER BY seq", (log, *params)).fetchall()
         return [json.loads(r[0]) for r in rows]
 
+    def export(self) -> tuple[list[tuple[str, str, dict, float]], list[tuple[str, dict]]]:
+        """Every document (collection, id, body, updated) and log row (log,
+        body), in id and sequence order: the nightly dump (`store_dump.py`)."""
+        conn = self._conn()
+        docs = [
+            (c, i, json.loads(b), float(u))
+            for c, i, b, u in conn.execute(
+                "SELECT collection, id, body, updated FROM documents ORDER BY collection, id"
+            )
+        ]
+        logs = [(lg, json.loads(b)) for lg, b in conn.execute("SELECT log, body FROM logs ORDER BY seq")]
+        return docs, logs
+
+    def load(
+        self,
+        documents: Iterable[tuple[str, str, dict, float]],
+        logs: Iterable[tuple[str, dict]],
+    ) -> None:
+        """`PostgresStore.load` on sqlite: into an empty store only, all or nothing."""
+        with self._write_lock:
+            conn = self._conn()
+            conn.execute("BEGIN")
+            try:
+                n = conn.execute("SELECT (SELECT COUNT(*) FROM documents) + (SELECT COUNT(*) FROM logs)").fetchone()[0]
+                if n:
+                    raise ValueError("the target store already has documents or log rows")
+                conn.executemany(
+                    "INSERT INTO documents(collection, id, body, updated) VALUES (?,?,?,?)",
+                    [(c, i, json.dumps(b), u) for c, i, b, u in documents],
+                )
+                conn.executemany("INSERT INTO logs(log, body) VALUES (?,?)", [(lg, json.dumps(r)) for lg, r in logs])
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+
     def close(self) -> None:
         conn = getattr(self._local, "conn", None)
         if conn is not None:
@@ -349,6 +387,18 @@ class PostgresStore:
 
         return self._run(q)
 
+    def export(self) -> tuple[list[tuple[str, str, dict, float]], list[tuple[str, dict]]]:
+        """Every document (collection, id, body, updated) and log row (log,
+        body), in id and sequence order: the nightly dump (`store_dump.py`)."""
+
+        def q(cur):
+            cur.execute("SELECT collection, id, body, updated FROM documents ORDER BY collection, id")
+            docs = [(c, i, b, float(u)) for c, i, b, u in cur.fetchall()]
+            cur.execute("SELECT log, body FROM logs ORDER BY seq")
+            return docs, [(lg, b) for lg, b in cur.fetchall()]
+
+        return self._run(q)
+
     def load(
         self,
         documents: Iterable[tuple[str, str, dict, float]],
@@ -356,7 +406,8 @@ class PostgresStore:
     ) -> None:
         """Bulk-load (collection, id, body, updated) documents and (log, row)
         log rows in one transaction, into an empty database only — what
-        `dbtool copy` does. Either all of it lands or none of it does."""
+        `dbtool copy` and `dbtool restore` do. Either all of it lands or
+        none of it does."""
         from psycopg.types.json import Jsonb
 
         with self._pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
