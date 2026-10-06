@@ -125,9 +125,11 @@ are the same work.
    store (anything but `sqlite:///`) and has no `FULLPOD_SECRET` refuses
    to start rather than generate one (`auth.secret`, checked in
    `create_app`); on SQLite the generated file stays, since it shares the
-   accounts' disk. Left (#68): on `fullpod-dev` the secret takes the
-   current `/data/secret` value as a Fly secret, so nobody is signed out —
-   before that box moves to Postgres (#67), or it will not start.
+   accounts' disk. On `fullpod-dev`, `FULLPOD_SECRET` is a Fly secret
+   holding the `/data/secret` value it had generated (set 2026-10-05,
+   read on the box and fed to `fly secrets import`, never printed), so
+   nobody was signed out; the file stays on the volume, unread while the
+   variable is set.
 3. **Reports are a collection.** Built
    ([#69](https://github.com/narfman0/fullpod/issues/69); `app-health.md`
    "Report a problem"). A report is a record in `reports` and its capture
