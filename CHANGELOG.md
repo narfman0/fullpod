@@ -2,6 +2,20 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-06 — 86769c56
+
+A major performance overhaul makes replays nearly instant and keeps big token boards smooth, while fixing spectator privacy and improving how you see card details.
+
+**Fixes**
+- Spectators can no longer see cards you're looking at when you scry or peek at the top of your library
+
+**Changes**
+- Replays now load instantly by rebuilding the board from a small download instead of fetching every position
+- Live games send only board changes after each decision, keeping token-heavy games fast
+- Game records are dramatically smaller — a 92 MB four-player game now takes about 2.5 MB
+- Opponent abilities (like Swiftfoot Boots or Urborg effects) now display as badges, matching how yours appear
+- Card detail sheets show printed text from the database, even for cards in graveyards and other hidden piles
+
 ## 2026-10-06 — 6a88da58
 
 We've improved performance and messaging across the app, plus fixed a data cleanup issue.
