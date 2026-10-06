@@ -614,8 +614,33 @@ a server error. At most 30 lines a minute are forwarded; the rest are one
 `engine.log_suppressed` (`lines`) when the next minute starts or the
 engine stops. A multi-line message is prefixed on its first line only, so
 its later lines land in the file twice; the JVM's own stderr (an
-`OutOfMemoryError`, an uncaught exception's trace) is not log4j and stays
-in the file only.
+`OutOfMemoryError`, an uncaught exception's trace) is not log4j and
+reaches stdout never — which is what the bucket copy is for.
+
+**Each boot's part of the log goes to the bucket** (`blobs.py`, the same
+one as the games, or its directory stand-in) as
+`engine/logs/<boot-ts>.log.zst` — the boot's UTC start, `20261006T120000Z`
+— zstd-compressed, holding the lines from where that boot began appending
+to where the file ended when it was taken (`SeatEngine.log_segment`,
+`upload_log`). Twice:
+
+- **On an engine crash.** The watchdog takes the dead boot's segment the
+  moment it sees the exit, then starts the upload as a task beside the
+  park (`ops._upload_crash_log`), not before it: the park and the restart
+  never wait on it, and the restart's new boot starts a new key. This is
+  the copy with the `OutOfMemoryError` in it.
+- **At park**, when the process goes away (a promotion, a restart): after
+  `shutdown_all` and the JVM's stop, so the park's own lines are in it,
+  and outside the park's 20 s bound.
+
+Each upload runs off the event loop and is bounded (10 s, then the caller
+goes on without it). A failed one is `engine.log_upload_failed` (`why`,
+`error`) and is dropped, not retried: the lines are still in the local
+file, and the next upload of the same boot (the park after a crash's
+boot) writes the longer segment over the key. A done one is
+`engine.log_uploaded` (`why`, `key`, `bytes`, `where`). Nothing reads the
+copies yet — `client.py engine-log` tails the local file — and nothing
+deletes them: one log a boot, tens of KB compressed.
 
 ## The server side
 

@@ -1,16 +1,21 @@
 """What the engine needs on disk comes from the image on every boot, not
 from whatever an earlier boot left on the volume (#81, docs/engine.md
 "The engine's files"): the card DB, the classpath file, and the log's
-WARN+ lines on stdout."""
+WARN+ lines on stdout — and its log goes to the bucket on a crash and at
+park."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import time
+from types import SimpleNamespace
 
 import pytest
 
-from fullpod_server import seat_engine
+from fullpod_server import ops, seat_engine
+from fullpod_server.blobs import DirBlobs, decompress
 from fullpod_server.seat_engine import FORWARD_PER_MIN, LOG4J_CONFIG, LOG_PREFIX, SeatEngine, seed_card_db
 
 
@@ -136,4 +141,96 @@ def test_forwarding_is_bounded_per_minute(tmp_path, caplog):
     [said] = [r for r in caplog.records if r.getMessage() == "engine.log_suppressed"]
     assert said.fullpod_fields["lines"] == 5
     assert caplog.records[-1].fullpod_fields["line"] == "[game] next minute"
+    engine._log.close()
+
+
+# ---------- the log in the bucket ----------
+
+
+def _booted(tmp_path, bucket) -> SeatEngine:
+    """An engine as `_start` leaves it, with no JVM: an earlier boot's lines
+    in the file, then this boot's."""
+    log = tmp_path / seat_engine.ENGINE_LOG
+    log.write_bytes(b"an earlier boot\n")
+    engine = SeatEngine(tmp_path, blobs=bucket)
+    engine._log_start = log.stat().st_size
+    engine.boot_ts = "20261006T120000Z"
+    engine._log = log.open("ab")
+    engine._log.write(b"SEATHOST_PORT=4242\nTerminating due to java.lang.OutOfMemoryError: Java heap space\n")
+    return engine
+
+
+def test_the_log_upload_is_this_boots_part_compressed(tmp_path):
+    bucket = DirBlobs(tmp_path / "bucket")
+    engine = _booted(tmp_path, bucket)
+    assert asyncio.run(engine.upload_log("park"))
+    key = "engine/logs/20261006T120000Z.log.zst"
+    assert bucket.list("engine/logs/") == [key]
+    assert decompress(bucket.get(key)) == (
+        b"SEATHOST_PORT=4242\nTerminating due to java.lang.OutOfMemoryError: Java heap space\n"
+    )
+    engine._log.close()
+
+
+def test_a_failed_upload_is_logged_and_never_raises(tmp_path, caplog):
+    class Broken:
+        where = "broken:"
+
+        def put(self, key, data):
+            raise OSError("bucket unreachable")
+
+    engine = _booted(tmp_path, Broken())
+    assert asyncio.run(engine.upload_log("park")) is False
+    assert [r.fullpod_fields["why"] for r in caplog.records if r.getMessage() == "engine.log_upload_failed"] == ["park"]
+
+    class Slow:
+        where = "slow:"
+
+        def put(self, key, data):
+            time.sleep(0.5)
+
+    engine.blobs = Slow()
+
+    async def bounded():
+        t0 = time.monotonic()
+        assert await engine.upload_log("park", timeout=0.05) is False  # the park doesn't wait it out
+        return time.monotonic() - t0
+
+    assert asyncio.run(bounded()) < 0.4
+    assert SeatEngine(tmp_path).blobs is None and asyncio.run(SeatEngine(tmp_path).upload_log("park")) is False
+    engine._log.close()
+
+
+async def test_the_watchdog_uploads_the_dead_boots_log_as_it_parks(tmp_path, monkeypatch):
+    monkeypatch.setattr(ops, "OPS_INTERVAL_S", 0.01)
+    bucket = DirBlobs(tmp_path / "bucket")
+    engine = _booted(tmp_path, bucket)
+    engine._proc = SimpleNamespace(returncode=3, pid=1)  # -XX:+ExitOnOutOfMemoryError
+    parked = []
+
+    async def restart():
+        # The next boot: a new key and a new start in the file, which must
+        # not change what the crash's upload says.
+        engine.boot_ts, engine._log_start = "20261006T120100Z", engine.log_segment()[2]
+        engine._log.write(b"the next boot\n")
+        engine._proc = SimpleNamespace(returncode=None, pid=2)
+
+    async def engine_crashed():
+        parked.append(True)
+        return 1
+
+    engine.start = restart
+    svc = SimpleNamespace(registry=SimpleNamespace(engine_crashed=engine_crashed))
+    loop = asyncio.create_task(ops.ops_loop(svc, engine))  # past the watchdog, the stub fails each step; guarded
+    key = "engine/logs/20261006T120000Z.log.zst"
+    for _ in range(200):
+        if bucket.exists(key):
+            break
+        await asyncio.sleep(0.01)
+    loop.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await loop
+    assert parked == [True]
+    assert decompress(bucket.get(key)).endswith(b"OutOfMemoryError: Java heap space\n")
+    assert b"the next boot" not in decompress(bucket.get(key))
     engine._log.close()

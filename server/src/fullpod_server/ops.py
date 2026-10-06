@@ -39,6 +39,7 @@ async def ops_loop(svc: Services, server) -> None:
     bucket's retries, the cache's prune and the nightly store dump. Every
     step is guarded so one failure can't stop the others."""
     restart_failures = 0
+    uploads: set[asyncio.Task] = set()
     swept_day = ""
     last_backup = 0.0
     # The first prune an hour after boot: a boot is busy enough.
@@ -47,6 +48,7 @@ async def ops_loop(svc: Services, server) -> None:
         try:
             if server is not None and server.exited and not server.starting:
                 log_event(logger, "engine.exited", logging.ERROR, returncode=server.info()["returncode"])
+                _upload_crash_log(server, uploads)
                 n = await svc.registry.engine_crashed()
                 if n:
                     log_event(logger, "engine.games_parked", logging.WARNING, games=n)
@@ -86,6 +88,18 @@ async def ops_loop(svc: Services, server) -> None:
         except Exception:
             logger.exception("ops loop step failed")
         await asyncio.sleep(OPS_INTERVAL_S)
+
+
+def _upload_crash_log(server, uploads: set[asyncio.Task]) -> None:
+    """The dead JVM's part of the engine log to the bucket, beside the park
+    rather than before it (`SeatEngine.upload_log`, bounded, never raises).
+    The segment is taken now: the restart below starts the next boot's."""
+    segment = getattr(server, "log_segment", None)
+    if segment is None:
+        return
+    task = asyncio.create_task(server.upload_log("crash", segment()), name="engine-log-upload")
+    uploads.add(task)
+    task.add_done_callback(uploads.discard)
 
 
 async def _ping_engine(svc: Services, server) -> None:

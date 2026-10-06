@@ -19,8 +19,10 @@ import re
 import shutil
 import subprocess
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
+from fullpod_server.blobs import Blobs, compress
 from fullpod_server.oplog import log_event
 from fullpod_server.paths import data_path, mage_root, repo_root
 
@@ -64,6 +66,12 @@ FORWARD_PER_MIN = 30
 
 
 ENGINE_LOG = "seat-host.log"
+# One boot's part of the log in the bucket (`SeatEngine.upload_log`): on an
+# engine crash (the watchdog) and at park, so what only the file has — an
+# OutOfMemoryError, an uncaught exception's trace — outlives the disk.
+LOG_KEY = "engine/logs/{boot}.log.zst"
+# How long a park waits on that upload; past it the park goes on without it.
+LOG_UPLOAD_TIMEOUT_S = 10.0
 # What `GET /api/admin/engine-log` hands back at most: a tail, never the file
 # (it is appended to for the life of the volume).
 TAIL_MAX_LINES = 2000
@@ -235,8 +243,14 @@ class SeatEngine:
     Same surface as XMageServer where the app looks: running / exited /
     starting / info() / start() / stop(); `pool` is None (seating is a call)."""
 
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, blobs: Blobs | None = None):
         self.data_dir = data_dir
+        # Where this boot's log goes on a crash and at park (None: nowhere).
+        self.blobs = blobs
+        # This boot: its UTC start (the log's key) and where its lines begin
+        # in the file, which every boot appends to.
+        self.boot_ts: str | None = None
+        self._log_start = 0
         self.host = "127.0.0.1"
         self.port = 0
         self.pool = None
@@ -330,7 +344,10 @@ class SeatEngine:
             "--port",
             "0",
         ]
-        self._log = (self.data_dir / ENGINE_LOG).open("ab")
+        log_path = self.data_dir / ENGINE_LOG
+        self._log_start = log_path.stat().st_size if log_path.exists() else 0
+        self.boot_ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        self._log = log_path.open("ab")
         logger.info("Starting the seat engine (%s)", engine_pin()[:12])
         self._proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -405,6 +422,55 @@ class SeatEngine:
                 logger, "engine.log_suppressed", lines=self._fwd_dropped, per_min=FORWARD_PER_MIN, file=ENGINE_LOG
             )
             self._fwd_dropped = 0
+
+    def log_segment(self) -> tuple[str, int, int] | None:
+        """(key, start, end) of this boot's lines in the log, as of now: taken
+        before a restart moves `boot_ts` on, read by `upload_log` later."""
+        if self.boot_ts is None:
+            return None
+        if self._log is not None and not self._log.closed:
+            self._log.flush()
+        path = self.data_dir / ENGINE_LOG
+        end = path.stat().st_size if path.exists() else 0
+        return LOG_KEY.format(boot=self.boot_ts), self._log_start, end
+
+    def _put_segment(self, key: str, start: int, end: int) -> int:
+        assert self.blobs is not None
+        with (self.data_dir / ENGINE_LOG).open("rb") as f:
+            f.seek(start)
+            data = f.read(max(0, end - start))
+        self.blobs.put(key, compress(data))
+        return len(data)
+
+    async def upload_log(
+        self, why: str, segment: tuple[str, int, int] | None = None, timeout: float = LOG_UPLOAD_TIMEOUT_S
+    ) -> bool:
+        """Put this boot's part of the log (or `segment`, taken earlier) in
+        the bucket as `engine/logs/<boot-ts>.log.zst`, off the event loop and
+        bounded by `timeout`. Never raises: a park must not fail on it. A
+        failed upload is logged (`engine.log_upload_failed`) and dropped —
+        the lines are still in the local file, which `client.py engine-log`
+        reads; a later upload of the same boot (a crash, then the park)
+        overwrites the key with the longer segment."""
+        if self.blobs is None:
+            return False
+        try:
+            segment = segment or self.log_segment()
+            if segment is None or segment[2] <= segment[1]:
+                return False
+            key = segment[0]
+            n = await asyncio.wait_for(asyncio.to_thread(self._put_segment, *segment), timeout)
+        except Exception as exc:
+            log_event(
+                logger,
+                "engine.log_upload_failed",
+                logging.WARNING,
+                why=why,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            return False
+        log_event(logger, "engine.log_uploaded", why=why, key=key, bytes=n, where=self.blobs.where)
+        return True
 
     async def ping(self) -> int | None:
         """How many games the JVM still holds. The engine's own count, over one

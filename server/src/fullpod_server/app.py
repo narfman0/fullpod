@@ -239,7 +239,9 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
 
             await asyncio.to_thread(sweep_orphans)
             await asyncio.to_thread(sweep_leftovers)
-            server = SeatEngine(data_dir=data_path("engine"))
+            # The engine's log goes to the same bucket as the games.
+            archive = svc.registry.archive
+            server = SeatEngine(data_dir=data_path("engine"), blobs=archive.blobs if archive else blobs.from_env())
             svc.registry.xmage_server = server
             # Boot the engine in the background: uvicorn must listen within a
             # couple of seconds (Fly's proxy gives up on a cold machine after
@@ -267,6 +269,9 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             await svc.registry.shutdown_all()
             if server is not None:
                 await server.stop()
+                # After the park, not inside its bound: the log then has the
+                # park's lines too, and the upload has a bound of its own.
+                await server.upload_log("park")
 
     app = FastAPI(title="Full Pod", lifespan=lifespan)
     app.state.services = svc

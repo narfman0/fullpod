@@ -52,7 +52,9 @@ Its WARN and above are also `engine.log` records on stdout (`engine_level`,
 `line`; at INFO, so they count toward none of the app's WARN+ numbers), at
 most 30 a minute and the rest one `engine.log_suppressed` (`engine.md`
 "The engine's files"); `engine.card_db` is each boot's card DB copy and
-`engine.ready` carries `boot_s`.
+`engine.ready` carries `boot_s`. On a crash and at park the boot's part
+of the log goes to the bucket (`engine.log_uploaded`, or
+`engine.log_upload_failed` and dropped; `engine.md` "The engine's files").
 
 **The pilot log** is the other file per game: every LLM seat appends
 `<game_dir>/<user>_llm.jsonl` as it plays (`pilot.PilotLog`) — a
