@@ -31,12 +31,12 @@ def ws_services(ws: WebSocket) -> Services:
     return ws.app.state.services
 
 
-def identity_or_none(
-    svc: Services, cookies: Mapping[str, str], headers: Mapping[str, str] | None = None
-) -> Identity | None:
-    """None = not signed in. A personal access token (`Authorization: Bearer
-    fp_…`, docs/soft-launch-auth.md) is the user exactly as the cookie would
-    be; it wins when both are present and a bad one never falls back."""
+def user_or_none(svc: Services, cookies: Mapping[str, str], headers: Mapping[str, str] | None = None) -> dict | None:
+    """The signed-in person's row, else None. A personal access token
+    (`Authorization: Bearer fp_…`, docs/soft-launch-auth.md) is the user
+    exactly as the cookie would be; it wins when both are present and a bad
+    one never falls back. One read of the row (a store round trip on
+    Postgres); `touch` reuses it."""
     auth = (headers or {}).get("authorization") or ""
     if auth.lower().startswith("bearer "):
         user_id = svc.tokens.resolve(auth[7:].strip())
@@ -45,9 +45,12 @@ def identity_or_none(
     else:
         user_id = read_cookie(cookies.get(SESSION_COOKIE))
     user = svc.users.get(user_id) if user_id else None
-    if user is None:
-        return None
-    svc.users.touch(user_id)
+    if user is not None:
+        svc.users.touch(user)
+    return user
+
+
+def identity_of(user: dict) -> Identity:
     return Identity(
         user_id=user["user_id"],
         name=user.get("name") or "",
@@ -57,11 +60,27 @@ def identity_or_none(
     )
 
 
+def identity_or_none(
+    svc: Services, cookies: Mapping[str, str], headers: Mapping[str, str] | None = None
+) -> Identity | None:
+    """None = not signed in; for the websockets and public paths the session
+    middleware does not guard. An HTTP route under it takes `Ident`."""
+    user = user_or_none(svc, cookies, headers)
+    return identity_of(user) if user is not None else None
+
+
+def request_user(request: Request, svc: Services) -> dict | None:
+    """The row the session middleware (app.py) already read for this request,
+    so a guarded route never reads it again; resolved here otherwise."""
+    user = getattr(request.state, "user", None)
+    return user if user is not None else user_or_none(svc, request.cookies, request.headers)
+
+
 def identity(request: Request, svc: Services = Depends(services)) -> Identity:
-    ident = identity_or_none(svc, request.cookies, request.headers)
-    if ident is None:
+    user = request_user(request, svc)
+    if user is None:
         raise HTTPException(401, "sign in required")
-    return ident
+    return identity_of(user)
 
 
 def owner_only(ident: Identity = Depends(identity)) -> Identity:

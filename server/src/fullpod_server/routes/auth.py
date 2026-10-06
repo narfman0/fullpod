@@ -13,7 +13,7 @@ from fullpod_server import patreon
 from fullpod_server import shapes as S
 from fullpod_server.auth import PASSWORD_MIN, SESSION_COOKIE, SESSION_DAYS, check_password, make_cookie, user_budgets
 from fullpod_server.credits import credits
-from fullpod_server.deps import Ident, Svc, identity_or_none, llm_allowed, public_url, set_cookie, shows_ads
+from fullpod_server.deps import Ident, Svc, identity_of, llm_allowed, public_url, request_user, set_cookie, shows_ads
 from fullpod_server.features import llm_enabled
 from fullpod_server.mats import normalize_prefs
 from fullpod_server.models import (
@@ -37,16 +37,16 @@ router = APIRouter()
 
 @router.get("/api/me")
 async def me(request: Request, svc: Svc) -> S.Me:
-    ident = identity_or_none(svc, request.cookies, request.headers)
-    if ident is None:
+    user = request_user(request, svc)
+    if user is None:
         raise HTTPException(401, "sign in required")
+    ident = identity_of(user)
     daily, monthly = user_budgets()
-    user = svc.users.get(ident.user_id) or {}
     if user.get("patreon"):
         # A link last read over a day ago is read again (docs/patreon.md); the
         # plan the rest of this answer reports is the one that comes back.
         user = await asyncio.to_thread(patreon.recheck, svc.users, user)
-        ident = identity_or_none(svc, request.cookies, request.headers) or ident
+        ident = identity_of(user)
     spend = (
         await asyncio.to_thread(ledger().user_summary, ident.user_id)
         if llm_enabled()
@@ -153,7 +153,7 @@ async def auth_password(body: PasswordSignIn, request: Request, response: Respon
     user = await asyncio.to_thread(svc.users.by_email, email)
     if user is None or not await asyncio.to_thread(check_password, body.password, user.get("password")):
         raise HTTPException(401, "wrong email or password")
-    svc.users.touch(user["user_id"])
+    svc.users.touch(user)
     set_cookie(response, SESSION_COOKIE, make_cookie(user["user_id"]), request, SESSION_DAYS)
     return {"ok": True, "signed_in": True}
 

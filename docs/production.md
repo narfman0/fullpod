@@ -97,14 +97,18 @@ are the same work.
    - **What a request costs** (`dbtool latency`, 2026-10-05, a copy of a
      dev home — 129 documents, 1,457 log rows — on this machine; Postgres
      16 in a local podman container, so loopback, no network): an
-     authenticated call reads the user's row twice (`identity_or_none`,
-     then `touch`), which is **0.01 ms on sqlite and 0.22 ms on Postgres**
-     (p50; p95 0.01 / 0.26 ms). Opening the store is 54 ms on Postgres
-     (the schema, then the pool's first connection). The number that
-     matters — the store a network away, and Neon's first request after
-     it suspends — is measured with the same command when `fullpod-dev`
-     switches. Each of those two reads is a round trip there, so `touch`
-     taking the row `identity_or_none` already has would halve it.
+     authenticated call reads the user's row **once**: the session
+     middleware reads it, `touch` stamps that same row, and the route's
+     `Ident` (and `/api/me`) take it from `request.state` (#77; it was
+     four reads — the middleware and the route each resolved the person,
+     and `touch` read the row again each time). That one read is **0.01
+     ms on sqlite and 0.11 ms on Postgres** (p50; p95 0.01 / 0.13 ms;
+     two reads measured 0.22 ms before #77). A bearer token adds one read
+     of the token. Opening the store is 54 ms on Postgres (the schema,
+     then the pool's first connection). The number that matters — the
+     store a network away, and Neon's first request after it suspends —
+     is measured with the same command when `fullpod-dev` switches;
+     `test_one_read_of_the_person_per_request` keeps the count at one.
 
    Left: the owner creates the Neon project (decision 2) and hands over
    its URL; `fullpod-dev` stops, `dbtool copy` moves its store, the

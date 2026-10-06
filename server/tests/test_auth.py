@@ -313,7 +313,7 @@ def test_owner_row_and_touch(tmp_path, monkeypatch):
     o = users.ensure_owner()
     assert o["user_id"] == "owner" and o["role"] == "owner"
     t0 = time.time()
-    users.touch("owner")
+    users.touch(users.get("owner"))
     assert (users.get("owner").get("last_seen") or 0) >= t0 - 1
     reset_secret_cache()
 
@@ -462,3 +462,27 @@ def test_personal_access_tokens(tmp_path, monkeypatch):
         assert client.get("/api/auth/tokens").json()["tokens"] == []
         assert TestClient(client.app).get("/api/me", headers=h).status_code == 401
         assert client.delete(f"/api/auth/tokens/{tid}").status_code == 404
+
+
+def test_one_read_of_the_person_per_request(tmp_path, monkeypatch):
+    """The session middleware's read of the user row is the one the route's
+    `Ident` (and `/api/me`) uses: on a store a network away every read is a
+    round trip (#77). A bearer token is one read of the token, too."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    with TestClient(make_app()) as client:
+        sign_in(client)
+        raw = client.post("/api/auth/tokens", json={"label": "count"}).json()["token"]
+        svc = client.app.state.services
+        reads: list[str] = []
+        for store in {id(svc.users.store): svc.users.store, id(svc.tokens.store): svc.tokens.store}.values():
+            real = store.get
+            monkeypatch.setattr(store, "get", lambda c, k, real=real: reads.append(c) or real(c, k))
+
+        for path in ("/api/decks", "/api/me"):
+            reads.clear()
+            assert client.get(path).status_code == 200
+            assert reads.count("users") == 1, (path, reads)
+        reads.clear()
+        bearer = TestClient(client.app).get("/api/decks", headers={"Authorization": f"Bearer {raw}"})
+        assert bearer.status_code == 200
+        assert reads.count("users") == 1 and reads.count("auth") == 1, reads

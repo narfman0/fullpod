@@ -330,11 +330,12 @@ class UserStore:
         self.store.put(USERS, user_id, user)
         return user
 
-    def touch(self, user_id: str) -> None:
-        user = self.get(user_id)
-        if user and time.time() - float(user.get("last_seen") or 0) > 600:
+    def touch(self, user: dict) -> None:
+        """Stamp `last_seen` on a row the caller already read, at most every
+        ten minutes; no read of its own."""
+        if time.time() - float(user.get("last_seen") or 0) > 600:
             user["last_seen"] = time.time()
-            self.store.put(USERS, user_id, user)
+            self.store.put(USERS, user["user_id"], user)
 
 
 # ---------- passwords ----------

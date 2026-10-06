@@ -10,8 +10,8 @@
   the target and exits 1 if any differs. Stop the server first: a write
   after the copy stays behind in the sqlite file.
 - `latency [--url URL] [--user ID] [--n N]` times what every authenticated
-  request asks of the store (`deps.identity_or_none`: the user read, then
-  `touch`'s read of the same row) against the configured store or `--url`,
+  request asks of the store (`deps.user_or_none`: one read of the user's
+  row, which `touch` reuses) against the configured store or `--url`,
   for an account that exists there (default `owner`). It prints how long
   opening the store took, the first read after it — on a database that
   suspends when idle (Neon), the cold start — and the median, p95 and
@@ -133,11 +133,12 @@ def latency(url: str, user_id: str = "owner", n: int = 200, out=sys.stdout) -> i
         users = UserStore(store)
 
         def identity_read() -> float:
-            # deps.identity_or_none: the user row, then touch() reads it again
-            # (and writes it at most every ten minutes).
+            # deps.user_or_none: one read of the user row; touch() stamps it
+            # (a write at most every ten minutes, no read of its own).
             t = time.perf_counter()
-            users.get(user_id)
-            users.touch(user_id)
+            user = users.get(user_id)
+            if user is not None:
+                users.touch(user)
             return time.perf_counter() - t
 
         first = identity_read()

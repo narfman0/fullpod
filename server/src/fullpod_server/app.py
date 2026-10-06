@@ -23,7 +23,7 @@ from fullpod_server.card_data import CardIndex
 from fullpod_server.changelog import ChangelogStore
 from fullpod_server.deck_gen import AIDeckStore
 from fullpod_server.decks import DeckStore
-from fullpod_server.deps import identity_or_none
+from fullpod_server.deps import user_or_none
 from fullpod_server.flags import FlagStore
 from fullpod_server.game import GameRegistry
 from fullpod_server.gameplan import import_legacy_plans
@@ -274,12 +274,13 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
     @app.middleware("http")
     async def require_session(request: Request, call_next):
         path = request.url.path
-        if (
-            path.startswith("/api/")
-            and not path.startswith(PUBLIC_API)
-            and identity_or_none(svc, request.cookies, request.headers) is None
-        ):
-            return JSONResponse({"detail": "sign in required"}, status_code=401)
+        if path.startswith("/api/") and not path.startswith(PUBLIC_API):
+            user = user_or_none(svc, request.cookies, request.headers)
+            if user is None:
+                return JSONResponse({"detail": "sign in required"}, status_code=401)
+            # The route's `Ident` reads it from here (deps.request_user): one
+            # read of the person's row per request, not one per check.
+            request.state.user = user
         return await call_next(request)
 
     for r in (
