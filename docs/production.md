@@ -60,8 +60,9 @@ are the same work.
    its pool (`--extra postgres`), so every collection above moves by
    setting `FULLPOD_DB_URL`. What makes it more than a second
    implementation:
-   - **CI runs it.** The server job has a `postgres:16` service container
-     and sets `FULLPOD_TEST_PG_URL`, so `test_storage.py` runs the
+   - **CI runs it.** The server job has a `postgres:18` service container
+     (the major version `fullpod-dev`'s Neon project runs) and sets
+     `FULLPOD_TEST_PG_URL`, so `test_storage.py` runs the
      conformance tests, the retry tests and the copy's round trip on
      Postgres as well as sqlite on every push.
    - **A pool, and one retry on a dropped connection.** Every thread
