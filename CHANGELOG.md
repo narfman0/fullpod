@@ -2,6 +2,13 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-06 — 81fbfb6b
+
+Infrastructure improvements for better reliability and data safety.
+
+**Changes**
+- All your account data and game records are now stored in the cloud, ensuring nothing is lost during server maintenance or updates
+
 ## 2026-10-06 — fce55f95
 
 You can now see the full text of your foretold cards without giving away secrets to other players.
