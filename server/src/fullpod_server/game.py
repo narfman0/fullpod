@@ -21,6 +21,7 @@ from fullpod_server.bridge_protocol import EngineGameDied
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
 from fullpod_server.games_index import INDEXED_EVENTS, GamesIndex
+from fullpod_server.history import TURN_RE
 from fullpod_server.oplog import log_event
 from fullpod_server.seats import CONCEDE, CPU_SPEEDS, cpu_speed_of
 
@@ -343,6 +344,10 @@ class GameRegistry:
     archive: GameArchive | None = None
     _uploading: dict[str, asyncio.Task] = field(default_factory=dict)
     _upload_again: set[str] = field(default_factory=set)
+    # A running game's checkpoint in flight, and the turn the next one is for
+    # (`checkpoint_soon`): a turn line during one runs it once more after.
+    _checkpointing: dict[str, asyncio.Task] = field(default_factory=dict)
+    _checkpoint_turn: dict[str, int | None] = field(default_factory=dict)
     _closing: bool = False
 
     def live(self, game_id: str) -> bool:
@@ -373,11 +378,18 @@ class GameRegistry:
         if doc is not None and doc.get("state") != "running" and not self.live(game_id):
             self.upload_soon(game_id)
 
-    def upload_soon(self, game_id: str) -> None:
+    async def _in_bucket_thread(self, fn, *args):
+        """`fn(*args)` on the archive's own threads (`GameArchive.executor`)."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(self.archive.executor, fn, *args)  # type: ignore[union-attr]
+
+    def upload_soon(self, game_id: str, *, closing_too: bool = False) -> None:
         """Upload the game off every game's task; one upload per game at a
         time, and a write during one runs it once more after. A failure is
-        logged and left to the ops loop's next pass (`GameArchive.pending`)."""
-        if self.archive is None or self._closing:
+        logged and left to the ops loop's next pass (`GameArchive.pending`).
+        Not once the process is going down, except for the park's own
+        (`closing_too`, `store_now`)."""
+        if self.archive is None or (self._closing and not closing_too):
             return
         if game_id in self._uploading:
             self._upload_again.add(game_id)
@@ -388,7 +400,7 @@ class GameRegistry:
                 while True:
                     self._upload_again.discard(game_id)
                     try:
-                        await asyncio.to_thread(self.archive.upload, game_id)  # type: ignore[union-attr]
+                        await self._in_bucket_thread(self.archive.upload, game_id)  # type: ignore[union-attr]
                     except Exception as exc:
                         log_event(logger, "game.store_failed", logging.WARNING, game_id=game_id, error=repr(exc))
                         return
@@ -400,10 +412,56 @@ class GameRegistry:
         task = asyncio.get_running_loop().create_task(run(), name=f"upload-{game_id}")
         self._uploading[game_id] = task
 
+    async def store_now(self, game_id: str) -> None:
+        """Upload the stopped game and wait for it: a shutdown's park, whose
+        bound (`park_all`) is this wait's too."""
+        if self.archive is None:
+            return
+        self.upload_soon(game_id, closing_too=True)
+        task = self._uploading.get(game_id)
+        if task is not None:
+            await task
+
+    def checkpoint_soon(self, game_id: str, turn: int | None = None) -> None:
+        """A running game's checkpoint (`GameArchive.checkpoint`), at each
+        turn line: in a task of its own on the archive's threads, so neither
+        the game's task nor its stream ever waits on the bucket. One per
+        game at a time; the turn lines that arrive while one runs make one
+        more after it, for the newest of them — a slow bucket checkpoints
+        less often, never later and later. A failure is logged and the next
+        turn tries again."""
+        if self.archive is None or self._closing:
+            return
+        self._checkpoint_turn[game_id] = turn
+        if game_id in self._checkpointing:
+            return
+
+        async def run() -> None:
+            try:
+                while game_id in self._checkpoint_turn and self.live(game_id) and not self._closing:
+                    at = self._checkpoint_turn.pop(game_id)
+                    try:
+                        r = await self._in_bucket_thread(self.archive.checkpoint, game_id, at)  # type: ignore[union-attr]
+                    except Exception as exc:
+                        log_event(logger, "game.checkpoint_failed", logging.WARNING, game_id=game_id, error=repr(exc))
+                        continue
+                    if r.get("status") == "checkpointed" and self.index is not None:
+                        # The row says what the copy is (its turn, its saved
+                        # board): what History offers if this process dies.
+                        with contextlib.suppress(Exception):
+                            await asyncio.to_thread(self.index.update, game_id, self.live)
+            finally:
+                self._checkpointing.pop(game_id, None)
+                self._checkpoint_turn.pop(game_id, None)
+
+        self._checkpointing[game_id] = asyncio.get_running_loop().create_task(run(), name=f"checkpoint-{game_id}")
+
     async def settle(self) -> None:
-        """Wait for the index writes and uploads in flight (tests, shutdown)."""
-        while self._index_tasks or self._uploading:
-            await asyncio.gather(*self._index_tasks, *self._uploading.values(), return_exceptions=True)
+        """Wait for the index writes, uploads and checkpoints in flight (tests, shutdown)."""
+        while self._index_tasks or self._uploading or self._checkpointing:
+            await asyncio.gather(
+                *self._index_tasks, *self._uploading.values(), *self._checkpointing.values(), return_exceptions=True
+            )
 
     def delete(self, game_id: str) -> bool:
         """A game's history gone: its bucket copy, its directory, its row."""
@@ -417,13 +475,16 @@ class GameRegistry:
         return deleted
 
     def _watch(self, game_id: str, stream: EventStream) -> None:
-        """Rewrite the index row on the stream's lifecycle events."""
-        if self.index is None:
+        """Rewrite the index row on the stream's lifecycle events, and
+        checkpoint the game at each turn line (`checkpoint_soon`)."""
+        if self.index is None and self.archive is None:
             return
 
         async def on_event(event) -> None:
             if event.type in INDEXED_EVENTS:
                 await self.reindex(game_id)
+            elif event.type == "engine.message" and (m := TURN_RE.match(str(event.data.get("text", "")))):
+                self.checkpoint_soon(game_id, int(m.group(1)))
 
         stream.on_event = on_event
 
@@ -858,8 +919,11 @@ class GameRegistry:
         (docs/deploy-fly.md), or a dev restart. Park what can be picked up
         again instead of ending it (`park_all`). Bounded: a wedged driver
         must not hold the process past the host's kill grace (Fly's
-        kill_timeout is 60 s). The parked games are not uploaded on the way
-        down: their rows' gen says what the ops loop uploads after the boot."""
+        kill_timeout is 60 s). Each game is uploaded as soon as it is parked,
+        inside the same bound (`store`): the copy the next machine resumes
+        from when this one's disk goes with it. An upload the bound cuts
+        short leaves the game parked here, its row's gen newer than its
+        `stored_gen`, and the ops loop uploads it after the boot."""
         self._closing = True
         await self.park_all(
             parked=SHUTDOWN_PARKED,
@@ -867,6 +931,7 @@ class GameRegistry:
             ended=SHUTDOWN_ENDED,
             reason=SHUTDOWN_REASON,
             abort_reason="Server restarted — this game couldn't be parked",
+            store=True,
             timeout=timeout,
         )
 
@@ -896,6 +961,7 @@ class GameRegistry:
         abort_reason: str,
         crashed_too: bool = False,
         parked_pin_bound: str | None = None,
+        store: bool = False,
         timeout: float = 20.0,
     ) -> int:
         """Park every game in the registry: each live one hears why on its
@@ -909,10 +975,20 @@ class GameRegistry:
         told `parked` when it can be resumed, and ended like the others when
         it can't. Games are parked together, not
         one after another, so a table's worth of them fits in `timeout`.
+        With `store`, each game is uploaded right after it stops
+        (`store_now`), inside the same `timeout`: a game parked early is
+        uploading while a slow one is still parking.
         Returns how many games it parked or ended (not the ones already over)."""
         n = 0
+        stored: set[str] = set()
 
         async def _park(game_id: str) -> None:
+            await _stop(game_id)
+            if store and game_id not in self.games:
+                await self.store_now(game_id)
+                stored.add(game_id)
+
+        async def _stop(game_id: str) -> None:
             nonlocal n
             game = self.games.get(game_id)
             if game is None:
@@ -956,10 +1032,16 @@ class GameRegistry:
         async def _all() -> None:
             await asyncio.gather(*(_park(game_id) for game_id in list(self.games)))
 
+        games = list(self.games)
         try:
             await asyncio.wait_for(_all(), timeout)
         except TimeoutError:
             logger.warning("park_all: %d game(s) still open after %.0fs; leaving them", len(self.games), timeout)
+            if store:
+                late = sorted(g for g in games if g not in self.games and g not in stored)
+                if late:
+                    # Parked here; the ops loop's pass after the boot uploads them.
+                    log_event(logger, "games.park_upload_late", logging.WARNING, games=late, timeout_s=timeout)
         return n
 
 

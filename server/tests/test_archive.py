@@ -324,7 +324,8 @@ def test_a_parked_game_is_uploaded_and_never_evicted(tmp_path):
     import shutil
 
     shutil.rmtree(games / "park1")
-    a.blobs.put(ar.file_key("park1", "events.jsonl"), blobs.compress(b"tampered\n"))
+    key = a.manifest("park1")["files"]["events.jsonl"]["key"]
+    a.blobs.put(key, blobs.compress(b"tampered\n"))
     with pytest.raises(ar.FetchFailed):
         a.fetch("park1")
     assert not (games / "park1").exists() and not list((games / ar.FETCHING).iterdir())
@@ -346,7 +347,9 @@ def test_the_archive_works_the_same_on_s3(tmp_path):
         out = io.StringIO()
         assert backup.now(tmp_path, f"sqlite:///{tmp_path / 's.sqlite3'}", out=out, blobs=a.blobs) == 0
         assert "  g1  stored" in out.getvalue()
-        assert a.blobs.list("games/g1/") == ["games/g1/events.jsonl.zst", "games/g1/manifest.json"]
+        key = a.manifest("g1")["files"]["events.jsonl"]["key"]
+        assert a.blobs.list("games/g1/") == [key, "games/g1/manifest.json"]
+        assert key.startswith("games/g1/events.jsonl.") and key.endswith(".zst")
         assert a.prune(days=0)["evicted"] == 1 and not (games / "g1").exists()
         assert (a.game_dir("g1") / "events.jsonl").is_file() and a.stored_is_current("g1")
         out = io.StringIO()

@@ -582,7 +582,12 @@ aborts, so a game survives a deploy at the cost of a minute.
   before any of this is written, which is exactly why it is on the stream:
   the board reads it out of the record when it reconnects. The games are
   parked together rather than one after another, so a table's worth of them
-  fits in the 20 s bound (Fly's `kill_timeout` is 60 s). Only *live* games
+  fits in the 20 s bound (Fly's `kill_timeout` is 60 s), and each is
+  uploaded to the bucket the moment it is parked, inside the same bound
+  (`park_all(store=True)`, `docs/production.md` step 6): the copy the next
+  machine resumes from if this one's disk does not come back. One the
+  bound cuts short is parked here all the same and the ops loop uploads it
+  after the boot. Only *live* games
   hear it: the registry also holds every game that finished or crashed since
   the box booted (only `abort` and `pause` drop one), and a closed record is
   left exactly as it ended — a line after its `game.finished` would be a lie
@@ -594,7 +599,9 @@ aborts, so a game survives a deploy at the cost of a minute.
   replay's own progress lines ("Replaying decisions… n/N") take over the
   waiting bar. Already running: another seat resumed it first and this is a
   rejoin — the route's 409 needs no reading, because the standing already
-  said "running". Not resumable, or gone: the existing "The server no longer
+  said "running". A game whose directory is not on the new machine is
+  fetched from the bucket by the resume (`game_dir`) and resumed exactly
+  as from the local disk. Not resumable, or gone: the existing "The server no longer
   has this game — Back to lobby" board, with the reason the resume model
   gives. It keeps asking through the box's restart and the engine's boot
   (~45–90 s there) instead of giving up, and says which of those it is
@@ -636,6 +643,23 @@ Known limits, all of them the resume model's (`docs/save-resume.md`):
 - **A replay that diverges parks the game read-only**, as it does anywhere
   else: `game.resume_failed`, reason `diverged`, and the engine's
   `replay_status.json` names the seq and the two log lines.
+
+## A running game checkpoints every turn (2026-10-06, #73)
+
+A crash parks nothing — an out-of-memory kill of uvicorn, a host that
+fails — so on a disk that does not come back the bucket's copy is all there
+is. At each turn line (`— Turn N (name) —`) the registry checkpoints the
+game (`GameRegistry.checkpoint_soon` → `GameArchive.checkpoint`): the saved
+board, the engine record and the stream, whichever changed, in a task of
+its own on the archive's own threads, so the game's task and its stream
+never wait on the bucket. One runs per game at a time; turn lines that
+arrive meanwhile make one more after it, for the newest. Each checkpoint
+also rewrites the game's index row from its stream (turns, saved board),
+so after a crash the boot backfill turns the row `parked` with the summary
+of the copy, History offers Resume, and the resume fetches that copy and
+starts from it — the board from turn N−1's last top-level question, at
+most the turn in progress lost. What it costs and how a copy is stored:
+`docs/production.md` step 6.
 
 ## Connection honesty (client)
 

@@ -562,7 +562,13 @@ client counts every running game, which is what a pin move meant there.
 Every game keeps a saved board on the volume (`docs/save-resume.md`
 "Snapshots", "Every game"), which the new machine reattaches, so a code
 promotion resumes a game from it; the park's `game.parked` says which board
-it left (`saved`: seq, turn, size). A free-practice game with no board yet
+it left (`saved`: seq, turn, size). The park also uploads each game to the
+bucket inside its 20 s bound (`docs/production.md` step 6), so a machine
+that comes up without the volume fetches the game at its resume; the
+engine log's upload (#81) follows the JVM's stop with its own 10 s, and
+the whole shutdown stays inside the 60 s `kill_timeout`. A park whose
+upload the bound cut short says so in the log (`games.park_upload_late`)
+and is finished by the next boot's ops loop. A free-practice game with no board yet
 can't be resumed (`cpu_seat`: its moves aren't recorded) and a replay that
 diverges parks the game read-only with the reason. Both are the resume
 model's limits (`docs/save-resume.md`), not the deploy's.

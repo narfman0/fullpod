@@ -266,7 +266,10 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
                 boot.cancel()
                 with contextlib.suppress(BaseException):
                     await boot
+            # Parks every game and uploads each one, all inside its 20 s bound.
             await svc.registry.shutdown_all()
+            if svc.registry.archive is not None:
+                svc.registry.archive.close()
             if server is not None:
                 await server.stop()
                 # After the park, not inside its bound: the log then has the

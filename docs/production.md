@@ -34,7 +34,7 @@ has been handed out has its own issue, linked from it.
 | what | size | where it goes |
 |---|---|---|
 | `fullpod.sqlite3` — users, sessions, links, tokens, allowlist, decks, AI decks, gameplans, reviews, strengthen, tables, follows, flags, `ops`; the `usage`, `credits` and `access_requests` logs (`storage.py`) | 0.8 MB | Postgres (step 1) |
-| `games/<id>/` — `events.jsonl` (the stream: history, replay, share, review), the engine record `server_game_events.jsonl`, the seats' `.dck` files, `snapshot.bin` (the saved board a resume loads) | **636 MB, 225 games**; the largest three 39–54 MB, almost all of it `events.jsonl` | the bucket, zstd per file (step 5, built: every stopped game is uploaded, and this directory is a cache of it pruned by age and size; on `fullpod-dev` the backfill of the games from before is pending); a row in the `games` index (step 4, built: history, Spectate, the per-person counts, Health and the digest read it, not these directories); a parked game's upload at park and a resume's fetch are step 6 |
+| `games/<id>/` — `events.jsonl` (the stream: history, replay, share, review), the engine record `server_game_events.jsonl`, the seats' `.dck` files, `snapshot.bin` (the saved board a resume loads) | **636 MB, 225 games**; the largest three 39–54 MB, almost all of it `events.jsonl` | the bucket, zstd per file (step 5, built: every stopped game is uploaded, and this directory is a cache of it pruned by age and size; on `fullpod-dev` the backfill of the games from before is pending); a row in the `games` index (step 4, built: history, Spectate, the per-person counts, Health and the digest read it, not these directories); a park uploads the game inside its bound, a running game is checkpointed every turn, and a resume fetches a game that is not here (step 6, built) |
 | `games/reports/*.json` (and the older `games/<id>/reports/`) | 36 reports, 9 MB | the `reports` and `report_captures` collections (step 3, built; the files are imported once and then unread) |
 | `secret` — the cookie/token HMAC key, generated when `FULLPOD_SECRET` is unset | 4 KB | a provider secret (step 2) |
 | `engine/seat-host.log` | 2 MB | stays, appended across boots; its WARN+ lines also go to stdout (`fly logs`) since #81, and each boot's part goes to the bucket as `engine/logs/<boot-ts>.log.zst` on an engine crash and at park |
@@ -235,9 +235,11 @@ are the same work.
      it, so the 92 MB token-game stream gzips to 5.0 MB and zstds to
      0.27 MB; the 53 MB stream is 0.34 MB (`replay-notation.md` "Why a
      stream reaches 53–92 MB").
-   - **The layout**: `games/<id>/<file>.zst` per regular file of the
-     directory, and `games/<id>/manifest.json` — every file's size,
-     sha256, mtime and stored size, and the `gen` it is. Symlinks,
+   - **The layout**: one object per regular file of the directory
+     (`games/<id>/<file>.<sha256 prefix>.zst` since step 6,
+     `games/<id>/<file>.zst` before it), and `games/<id>/manifest.json` —
+     every file's size, sha256, mtime, stored size and key, and the
+     `gen` it is. Symlinks,
      dotfiles and a rewrite's working copies (`*.orig`, `*.new`,
      `*.tmp`: `dbtool recompact` keeps `events.jsonl.orig`, #80) are
      not uploaded. The manifest is written last, so until it is the
@@ -255,9 +257,10 @@ are the same work.
      time every `FULLPOD_BACKUP_INTERVAL_S` (60 s), every finished or
      parked row whose `gen` is newer than its `stored_gen` — so a bucket
      outage delays a backup and never fails or slows a game, and a later
-     change never stays only on the disk. A shutdown's parks are not
-     uploaded on the way down; the ops loop does it after the boot.
-     Rows from before step 5 have no `gen` and are `backup now`'s.
+     change never stays only on the disk. A shutdown's parks are
+     uploaded inside the park's bound (step 6); one the bound cuts short
+     is the ops loop's after the boot. Rows from before step 5 have no
+     `gen` and are `backup now`'s.
    - **Every reader goes through `game_dir(id)`** (`GameArchive.game_dir`,
      `Services.game_dir`): the local directory when it is there, else —
      when the row says the game is stored — the bucket's copy fetched
@@ -314,13 +317,79 @@ are the same work.
      ~252 games — after #80's recompact, so the small form is what is
      uploaded), then `backup list` (its stored count = the index's rows
      not running) and `dbtool games` (`agree yes`).
-6. **Parked games go to the bucket.** A park uploads the directory,
-   `snapshot.bin` included, and a resume fetches it when it is not local
-   — the copy a resume on another machine (stage 2) starts from
-   ([#73](https://github.com/narfman0/fullpod/issues/73)). Already true
-   from step 5: a parked game is uploaded by the ops loop's pass after
-   its park, and never evicted; the upload within the park's bound and
-   the fetch at resume are step 6's.
+6. **Parked games go to the bucket, and running games checkpoint every
+   turn.** Built ([#73](https://github.com/narfman0/fullpod/issues/73);
+   `archive.py` "Checkpoints", `GameRegistry.checkpoint_soon`,
+   `park_all`); the box check — a deploy mid-game parks to the bucket
+   and the game resumes — is left for after the promotion.
+   - **A park uploads the whole directory** — the saved board, the
+     stream, the engine record and the ones earlier resumes rotated
+     aside, the seats' decks, the pilots' logs and prompts — inside the
+     park's own 20 s bound: each game is uploaded the moment it is
+     parked, so one that parks early uploads while a slow one is still
+     parking. An upload the bound cuts short leaves the game parked on
+     the local disk with its row's `gen` newer than its `stored_gen`,
+     logged as `games.park_upload_late`, and the ops loop's first pass
+     after the boot finishes it (on Fly the volume is still there). The
+     engine log's upload (#81) comes after the JVM's stop, with its own
+     10 s, so the two never share a bound: 20 s + the JVM's stop + 10 s,
+     inside Fly's `kill_timeout` of 60 s.
+   - **A resume fetches the directory through `game_dir`** when it is
+     not local, then resumes exactly as before — the saved board on a
+     matching pin, a replay of the record across a pin move. What the
+     resume rotates (the record to `server_game_events.<n>.jsonl`, a
+     `*-state.jsonl`) or deletes (`snapshot.bin` after a pin move) is in
+     the bucket's manifest from the game's first checkpoint on, and
+     always at its next park: every copy's manifest is the directory as
+     it is.
+   - **A running game checkpoints at each turn line** (owner decision,
+     2026-10-06: once per turn, plus on park) — the `— Turn N —` line
+     the stream records from the engine's `turn_change`. The checkpoint
+     uploads what a resume reads that changed since the last copy: the
+     saved board first, then the engine record, the stream last, each
+     cut at its last complete line (the engine and the stream are still
+     appending), so the stream has every event up to the board it is
+     beside. The pilots' logs keep the last full copy's until the park.
+     It runs in a task of its own on the archive's own four threads, never
+     the game's and never the default pool the stream's writes go
+     through, so a bucket that hangs slows no game; one checkpoint per
+     game at a time, and the turns that pass while one runs make one
+     more after it, for the newest turn. The board uploaded at turn N's
+     line is the last one the engine wrote, at turn N−1's last top-level
+     question, so a crash loses at most the turn in progress.
+   - **An appended stream is uploaded whole**, not as parts. Measured on
+     the largest stream on hand (a 20.9 MB game from before #76,
+     re-encoded to its 4.5 MB changeset form): a checkpoint at each of
+     its 16 turns compresses the whole stream in at most 6 ms to at most
+     259 KB, 2.0 MB over the game, against 254 KB for the tails alone. A
+     four-player CPU game played through the engine (you and three CPUs,
+     twelve turns, 2026-10-06, the directory backend): a checkpoint is
+     5–15 KB compressed when the board has not moved (the stream and the
+     record, both whole) and 285–296 KB when it has (the saved board, a
+     gzip of the Java game, is ~280 KB and does not compress further),
+     in 1–4 ms of work on the archive's thread; the engine wrote a new
+     board at 5 of the 12 turn lines, so about 1.5 MB over the game. The
+     park's upload sent 390 KB, and the next boot fetched the 399 KB
+     directory into an empty disk and resumed from the turn-12 board in
+     0.12 s. The time to a real bucket is those bytes plus three or four
+     requests; `game.checkpoint` logs `ms` on the box. The saved board is
+     most of every checkpoint either way, and one object per file keeps
+     the fetch, the manifest and every reader as they were.
+   - **Objects are named by their content** (`games/<id>/<file>.<sha256
+     prefix>.zst`, the manifest's `key`): a checkpoint every turn makes a
+     write cut short far likelier than an upload at a stop, and an
+     object written over in place would leave the manifest in the bucket
+     naming bytes that don't match it. A copy is whole until the next
+     manifest lands; the objects only the old one named are deleted
+     after. Objects written before #73 keep their `<file>.zst` keys.
+   - **After a crash** that parked nothing — an OOM kill of uvicorn, a
+     host failure — the row says `running` and no session holds it. The
+     checkpoint wrote the row's summary as of its turn (its turn count,
+     its saved board) and `stored_gen`, so the boot backfill's reconcile
+     makes it `parked` from that summary even with no directory here,
+     History offers Resume, and the resume fetches the last checkpoint
+     and starts from it as from a park. A game never stopped before has
+     no `gen`; its first checkpoint is gen 1, and its first stop gen 2.
 
 **The tested restore** (built with step 5): `python -m
 fullpod_server.backup` (a sibling script like `load`, fixed input and
@@ -354,15 +423,13 @@ before: that game's stream re-encodes to 2.5 MB and 18 MB parsed
 
 ### Does a running game need a persistent disk?
 
-Not once step 6 exists. A deploy parks every game first and a park
-uploads it. What a persistent disk still buys is a crash — an
-out-of-memory kill, a host failure — on a machine that comes back with
-the same disk: the saved board on it is the way back. On an ephemeral
-disk the same protection is an upload of the saved board while the game
-runs, and its interval is what a crash can lose (an open question below).
-One box on Fly keeps its volume as scratch, which costs nothing; game
-hosts in stage 2, on any provider, run on ephemeral disk with that
-periodic upload.
+No, since step 6. A deploy parks every game first and the park uploads
+it. A crash — an out-of-memory kill, a host failure — loses at most the
+turn in progress: each turn's checkpoint is in the bucket, and a disk
+that comes back (Fly's volume) only means the resume reads the newer
+local copy instead. One box on Fly keeps its volume as scratch, which
+costs nothing; game hosts in stage 2, on any provider, run on ephemeral
+disk.
 
 ## Stage 1: one box
 
@@ -596,8 +663,9 @@ host on the board's pin.
 
 A host that dies without parking leaves `running` rows behind a stale
 heartbeat. A front asked for one of its games marks it parked and resumes
-it from the last copy in the bucket — which is why a running game's saved
-board is uploaded while it runs, not only on park.
+it from the last copy in the bucket — the checkpoint of its last turn
+(step 6, built), which is why a running game's saved board is uploaded
+while it runs, not only on park.
 
 ### A deploy drains one host at a time
 
@@ -737,9 +805,11 @@ Decided items keep their number, because issues cite them by it.
 
 ## Open questions
 
-- **How often a running game's saved board is uploaded.** Per board
-  write, per turn or per minute sets what a crash loses, against an
-  upload per game per interval.
+- **How often a running game's saved board is uploaded** — answered
+  (owner decision, 2026-10-06; step 6): once per turn, at the turn line,
+  plus the park. A crash loses at most the turn in progress, and a
+  checkpoint costs a few hundred KB and a handful of requests per game
+  per turn.
 - **Latency of the store a network away.** Every authenticated request
   reads the session and the user; on sqlite that is microseconds. Whether
   it needs a short in-process cache is a measurement on the dev box.

@@ -1,14 +1,20 @@
 """Every game in the bucket, the local directory a read-through cache
-(docs/production.md step 5).
+(docs/production.md steps 5 and 6).
 
-**The layout.** A game is `games/<id>/<file>.zst` — each regular file of
-its directory, zstd level 3 (`blobs.compress`), subdirectories as key
-paths — plus `games/<id>/manifest.json`:
+**The layout.** A game is one object per regular file of its directory,
+zstd level 3 (`blobs.compress`), subdirectories as key paths, plus
+`games/<id>/manifest.json`:
 
-    {"version": 1, "game_id", "gen", "stored_at",
-     "files": {"<relative path>": {"size", "sha256", "mtime", "stored"}}}
+    {"version": 1, "game_id", "gen", "stored_at", ["checkpoint": {"turn", "at"}],
+     "files": {"<relative path>": {"size", "sha256", "mtime", "stored", "key"}}}
 
-`stored` is the compressed size. What is not uploaded
+`stored` is the compressed size and `key` the object:
+`games/<id>/<file>.<sha256[:16]>.zst`, named by its content (`object_key`),
+so a write never replaces an object the manifest in the bucket names — an
+upload or a checkpoint cut short before its manifest leaves the copy
+before it whole, and the objects only that one named are deleted after
+the new manifest is written. An entry without `key` is from before #73,
+at `games/<id>/<file>.zst` (`file_key`). What is not uploaded
 (`games_index.local_files`): symlinks (the five-JVM engine's log links
 point outside the directory), dotfiles (the cache's own `.read` mark) and
 a rewrite's working copies (`*.orig`, `*.new`, `*.tmp` — `dbtool
@@ -25,16 +31,34 @@ while it runs is uploaded again on the next pass. The manifest is
 written last: until it is, the bucket's copy is the previous one.
 
 **When.** The registry uploads a game when its session stops (finished,
-aborted, parked; `GameRegistry.reindex`), off the game's task; the ops
-loop uploads every game whose `gen` is newer than its `stored_gen`
-(`pending`), so a bucket outage delays a backup and never fails a game.
-Rows from before this shipped have no `gen`; `python -m
-fullpod_server.backup now` uploads those (the one-time backfill).
+aborted, parked; `GameRegistry.reindex`), off the game's task — and a
+shutdown's park waits for it, inside the park's bound
+(`GameRegistry.park_all`); the ops loop uploads every game whose `gen` is
+newer than its `stored_gen` (`pending`), so a bucket outage delays a
+backup and never fails a game. Rows from before step 5 have no `gen`;
+`python -m fullpod_server.backup now` uploads those (the one-time backfill).
+
+**Checkpoints.** A running game is copied at each turn line
+(`checkpoint`, `GameRegistry.checkpoint_soon`): the files a resume reads
+(`checkpointed`) that changed since the last copy — the saved board
+first, then the engine records, the stream last, each read whole and cut
+at its last complete line, since the engine and the stream are still
+appending — and, for the rest (the pilots' logs), whatever the last copy
+had, until the park's upload. A whole stream is sent again each time
+rather than its new tail as parts: compressed, a running game's stream is
+tens to a few hundred KB, under the saved board beside it, and one object
+per file keeps every reader and the manifest as they are. The
+manifest's `gen` is the row's (1 for a game never stopped yet, which the
+row takes too), `stored_gen` says it, and `checkpoint` says the turn — so
+after a crash on a disk that did not survive, the row the boot backfill
+turns `parked` points `game_dir` at that copy, and the resume starts from
+it as from a park.
 
 **Reads.** `game_dir(id)` is every reader's way to a game's directory:
 the local one when it is there, else the bucket's copy fetched into it —
 verified file by file against the manifest — when the row says the game
-is stored. A fetch failure raises `FetchFailed`.
+is stored (a park's copy or a running game's checkpoint). A fetch failure
+raises `FetchFailed`.
 
 **The cache is the prune.** `prune` evicts finished games whose bucket
 copy is current (`stored_gen == gen`, and the manifest says so) by age
@@ -56,6 +80,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fullpod_server import blobs as blob_mod
@@ -71,6 +96,8 @@ READ_MARK = ".read"
 FETCHING = ".fetching"
 # A read stamps the cache's `.read` mark at most this often.
 READ_MARK_EVERY_S = 600
+# How many uploads and checkpoints run at once (`GameArchive.executor`).
+BUCKET_THREADS = 4
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
@@ -87,7 +114,44 @@ def manifest_key(game_id: str) -> str:
 
 
 def file_key(game_id: str, rel: str) -> str:
+    """Where a file written before #73 is: one object per file, overwritten
+    in place. A manifest entry without a `key` means this one."""
     return f"{PREFIX}{game_id}/{rel}.zst"
+
+
+def object_key(game_id: str, rel: str, sha256: str) -> str:
+    """Where a file is written now: named by its content, so an upload never
+    overwrites an object the manifest in the bucket still points at."""
+    return f"{PREFIX}{game_id}/{rel}.{sha256[:16]}.zst"
+
+
+def key_of(game_id: str, rel: str, meta: dict) -> str:
+    return meta.get("key") or file_key(game_id, rel)
+
+
+# What a checkpoint uploads (`GameArchive.checkpoint`): what a resume reads —
+# the stream, the engine record and the ones a resume rotated aside, the
+# seats' decks, the saved board. Not the pilots' logs and prompts, which
+# grow every decision and which no resume reads; the park's upload has them.
+_CHECKPOINTED = re.compile(
+    r"(events\.jsonl|server_game_events(\.\d+)?\.jsonl|[^/]*-state(\.\d+)?\.jsonl|snapshot\.bin|[^/]*\.dck)"
+)
+
+
+def checkpointed(rel: str) -> bool:
+    return bool(_CHECKPOINTED.fullmatch(rel))
+
+
+def _checkpoint_order(rel: str) -> tuple[int, str]:
+    """The saved board first, the stream last: each file read is at least as
+    new as the one before it, so the stream a resume reads has every event
+    up to the board it loads, and the record every decision up to it."""
+    return (0 if rel == "snapshot.bin" else 2 if rel == "events.jsonl" else 1, rel)
+
+
+def _whole_lines(data: bytes) -> bytes:
+    """A file another process is appending to, up to its last complete line."""
+    return data[: data.rfind(b"\n") + 1]
 
 
 def cache_days() -> float:
@@ -131,6 +195,23 @@ class GameArchive:
         self.blobs = blobs
         self._locks: dict[str, threading.Lock] = {}
         self._locks_lock = threading.Lock()
+        self._executor: ThreadPoolExecutor | None = None
+
+    @property
+    def executor(self) -> ThreadPoolExecutor:
+        """The threads the registry's uploads and checkpoints run on: their
+        own, so a bucket that hangs holds these and never the default pool
+        every game's stream writes go through (`EventStream._append`)."""
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(max_workers=BUCKET_THREADS, thread_name_prefix="bucket")
+        return self._executor
+
+    def close(self) -> None:
+        """Let the threads go once nothing will be queued (the app's exit);
+        one still in a call finishes it."""
+        if self._executor is not None:
+            self._executor.shutdown(wait=False)
+            self._executor = None
 
     @classmethod
     def from_env(cls, home: Path | None = None, store=None) -> GameArchive:
@@ -201,8 +282,9 @@ class GameArchive:
                     files[rel] = {**before, "mtime": st.st_mtime}
                     continue
                 data = blob_mod.compress_file(path)
-                self.blobs.put(file_key(game_id, rel), data)
-                files[rel] = {"size": st.st_size, "sha256": sha, "mtime": st.st_mtime, "stored": len(data)}
+                key = object_key(game_id, rel, sha)
+                self.blobs.put(key, data)
+                files[rel] = {"size": st.st_size, "sha256": sha, "mtime": st.st_mtime, "stored": len(data), "key": key}
                 sent += 1
                 sent_bytes += st.st_size
             if prev is not None and int(prev.get("gen") or 0) == gen and prev_files == files:
@@ -210,9 +292,7 @@ class GameArchive:
                 return {**out, "status": "current", "files": len(files), "stored": _stored(files)}
             now = time.time()
             manifest = {"version": 1, "game_id": game_id, "gen": gen, "stored_at": now, "files": files}
-            self.blobs.put(manifest_key(game_id), json.dumps(manifest, sort_keys=True).encode())
-            for rel in set(prev_files) - set(files):
-                self.blobs.delete(file_key(game_id, rel))
+            self._commit(game_id, manifest, prev_files)
             self.index.mark_stored(game_id, gen, now)
         log_event(logger, "game.stored", game_id=game_id, gen=gen, files=len(files), sent=sent, bytes=sent_bytes)
         return {
@@ -223,6 +303,105 @@ class GameArchive:
             "bytes": sent_bytes,
             "stored": _stored(files),
         }
+
+    def _commit(self, game_id: str, manifest: dict, prev_files: dict[str, dict]) -> None:
+        """Write the manifest — the moment the new copy becomes the copy —
+        then drop the objects only the one before it named."""
+        self.blobs.put(manifest_key(game_id), json.dumps(manifest, sort_keys=True).encode())
+        keep = {key_of(game_id, rel, meta) for rel, meta in manifest["files"].items()}
+        for rel, meta in prev_files.items():
+            key = key_of(game_id, rel, meta)
+            if key not in keep:
+                self.blobs.delete(key)
+
+    def checkpoint(self, game_id: str, turn: int | None = None) -> dict:
+        """A running game's copy in the bucket as of now (module docstring,
+        "Checkpoints"): every file a resume reads that changed since the
+        last copy — the saved board, the stream and the engine record, each
+        whole and cut at its last complete line — beside what the last copy
+        had of the rest. {"game_id", "status": checkpointed|current|stopped|
+        missing|unknown, "gen", "turn", "files", "sent", "bytes", "wrote",
+        "stored", "ms"}: `sent` the files written, `bytes` their size here
+        and `wrote` what went to the bucket (compressed), `stored` the whole
+        copy's size there."""
+        out: dict = {"game_id": game_id, "status": "unknown", "gen": None, "turn": turn, "files": 0, "sent": 0}
+        if not valid_id(game_id):
+            return out
+        t0 = time.monotonic()
+        with self._lock(game_id):
+            row = self.index.get(game_id)
+            if row is None:
+                return out
+            if row.get("state") != "running":
+                # Parked or finished while this waited: the stop's own upload
+                # is the copy, never one taken as the game was going down.
+                return {**out, "status": "stopped"}
+            d = self.data_dir / game_id
+            if not (d / "events.jsonl").is_file() or not (d / "server_game_events.jsonl").is_file():
+                # Before the engine's first line, or between a resume's
+                # rotation and the new session's: nothing a resume could start from.
+                return {**out, "status": "missing"}
+            # A game never stopped yet has no gen: its copy is gen 1, which
+            # its first stop moves on from (`GamesIndex.update`).
+            gen = int(row.get("gen") or 1)
+            out["gen"] = gen
+            prev = self.manifest(game_id)
+            prev_files = (prev or {}).get("files") or {}
+            here = dict(local_files(d))
+            files: dict[str, dict] = {}
+            sent = sent_bytes = wrote = 0
+            for rel in sorted(here, key=_checkpoint_order):
+                before = prev_files.get(rel)
+                if not checkpointed(rel):
+                    if before:
+                        files[rel] = before  # the last full copy's, until the park's
+                    continue
+                path = here[rel]
+                st = path.stat()
+                if before and before.get("size") == st.st_size and before.get("mtime") == st.st_mtime:
+                    files[rel] = before
+                    continue
+                data = path.read_bytes()
+                if rel.endswith(".jsonl"):
+                    data = _whole_lines(data)
+                sha = hashlib.sha256(data).hexdigest()
+                if before and before.get("sha256") == sha:
+                    files[rel] = before  # only a partial line more: next time
+                    continue
+                blob = blob_mod.compress(data)
+                key = object_key(game_id, rel, sha)
+                self.blobs.put(key, blob)
+                files[rel] = {"size": len(data), "sha256": sha, "mtime": st.st_mtime, "stored": len(blob), "key": key}
+                sent += 1
+                sent_bytes += len(data)
+                wrote += len(blob)
+            out.update(files=len(files), stored=_stored(files))
+            if prev is not None and prev_files == files and (prev.get("checkpoint") or {}).get("turn") == turn:
+                return {**out, "status": "current", "ms": round((time.monotonic() - t0) * 1000)}
+            now = time.time()
+            manifest = {
+                "version": 1,
+                "game_id": game_id,
+                "gen": gen,
+                "stored_at": now,
+                "checkpoint": {"turn": turn, "at": now},
+                "files": files,
+            }
+            self._commit(game_id, manifest, prev_files)
+            self.index.mark_stored(game_id, gen, now)
+        ms = round((time.monotonic() - t0) * 1000)
+        log_event(
+            logger,
+            "game.checkpoint",
+            game_id=game_id,
+            gen=gen,
+            turn=turn,
+            sent=sent,
+            bytes=sent_bytes,
+            wrote=wrote,
+            ms=ms,
+        )
+        return {**out, "status": "checkpointed", "sent": sent, "bytes": sent_bytes, "wrote": wrote, "ms": ms}
 
     def pending(self, *, legacy: bool = False, live: Callable[[str], bool] = lambda _gid: False) -> list[str]:
         """Games whose current gen is not in the bucket, oldest row first:
@@ -320,14 +499,17 @@ class GameArchive:
             total = 0
             try:
                 for rel, meta in sorted((m.get("files") or {}).items()):
+                    key = key_of(game_id, rel, meta)
                     try:
                         blob_mod.check_key(rel)
+                        if not blob_mod.check_key(key).startswith(f"{PREFIX}{game_id}/"):
+                            raise ValueError(key)
                     except ValueError:
                         raise FetchFailed(f"{game_id}: bad path in manifest: {rel!r}") from None
                     dest = tmp.joinpath(*rel.split("/"))
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     try:
-                        data = self.blobs.get(file_key(game_id, rel))
+                        data = self.blobs.get(key)
                     except KeyError:
                         raise FetchFailed(f"{game_id}: {rel} is in the manifest and not in the bucket") from None
                     with dest.open("wb") as f:
