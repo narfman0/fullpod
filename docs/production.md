@@ -289,7 +289,12 @@ are the same work.
      gen) by age since last read (`FULLPOD_CACHE_DAYS`, 7) and then
      oldest-read first while those games total more than
      `FULLPOD_CACHE_MB` (2048). A running or parked game, or one this
-     process still holds, is never evicted.
+     process still holds, is never evicted. `python -m
+     fullpod_server.backup prune [--days D] [--max-mb N] [--recent S]`
+     runs the same retention now, from outside the server: `--days 0`
+     drops every stored finished game's local copy. Since it can't see
+     which games the server holds, it also spares a finished game whose
+     index row was written in the last S seconds (default an hour).
    - **`dbtool games`** compares the index with the bucket's manifests
      as well as the local games: `pending` is a row whose current gen
      is not the bucket's, `orphaned` a manifest with no row, and a row

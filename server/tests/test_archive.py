@@ -7,6 +7,7 @@ and the nightly store dump."""
 
 import io
 import json
+import os
 import time
 
 import boto3
@@ -299,6 +300,30 @@ def test_the_prune_keeps_running_parked_and_unstored_games_and_caps_the_size(hom
         size = ar.dir_bytes(reg.data_dir / new)
         r = reg.archive.prune(held, days=7, max_bytes=size, now=now)
         assert r["evicted"] == 1 and not (reg.data_dir / old).exists() and (reg.data_dir / new).exists()
+        c.delete(f"/api/games/{running}")
+
+
+def test_backup_prune_drops_stored_finished_games_and_spares_recent_and_running_ones(home):
+    """The cache's retention on demand, from outside the server: a finished
+    game the bucket holds goes, a running one and one written within
+    `--recent` stay, and a read afterwards fetches the evicted one back."""
+    with TestClient(make_app()) as c:
+        sign_in(c)
+        reg = c.app.state.registry
+        done = _play(c)
+        running = c.post("/api/games", json={}).json()["game_id"]
+        url = os.environ["FULLPOD_DB_URL"]
+        out = io.StringIO()
+        # Just played: written within the default hour, so left alone.
+        assert backup.prune(home, url, days=0, out=out) == 0
+        assert "evicted  0" in out.getvalue() and (reg.data_dir / done).exists()
+        out = io.StringIO()
+        assert backup.prune(home, url, days=0, recent=0, out=out) == 0, out.getvalue()
+        assert "evicted  1" in out.getvalue()
+        assert not (reg.data_dir / done).exists() and (reg.data_dir / running).exists()
+        # Back from the bucket on the next read.
+        assert c.get(f"/api/games/{done}/events").status_code == 200
+        assert (reg.data_dir / done).exists()
         c.delete(f"/api/games/{running}")
 
 

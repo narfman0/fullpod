@@ -12,6 +12,16 @@
 - `list [--home HOME] [--url URL]` prints every stored game (its gen, file
   count and size in the bucket), the count beside the index's, and the
   store dumps (`store_dump.py`).
+- `prune [--home HOME] [--url URL] [--days D] [--max-mb N] [--recent S]`
+  runs the cache's retention now (`GameArchive.prune`): it removes the
+  local copy of every finished game whose bucket copy is current and that
+  was last read more than D days ago (default `FULLPOD_CACHE_DAYS`; 0 =
+  every one), then the oldest-read while the rest exceed N MB (default
+  `FULLPOD_CACHE_MB`). Running, parked and unstored games are never
+  touched, nor — since a separate process can't see which games the
+  server still holds — a finished game whose index row was written in
+  the last S seconds (default 3600). A later read fetches the game back
+  from the bucket. Prints the counts; exits 0.
 - `restore --to HOME [--game ID]` copies every stored game (or one) into
   `HOME/games/`, each file checked against its manifest; a game already
   there is left alone. An app booted on that home indexes them (the boot
@@ -26,12 +36,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 from fullpod_server import blobs as blob_mod
 from fullpod_server import store_dump
-from fullpod_server.archive import FetchFailed, GameArchive
+from fullpod_server.archive import FetchFailed, GameArchive, dir_bytes
 from fullpod_server.dbtool import redact
 from fullpod_server.games_index import GamesIndex
 from fullpod_server.paths import home
@@ -119,6 +130,40 @@ def list_(home_dir: Path, url: str, out=sys.stdout, blobs=None) -> int:
     return 0
 
 
+def prune(
+    home_dir: Path,
+    url: str,
+    days: float | None = None,
+    max_mb: float | None = None,
+    recent: float = 3600.0,
+    out=sys.stdout,
+    blobs=None,
+) -> int:
+    bucket = blobs or blob_mod.from_env()
+    store = open_store(url)
+    try:
+        games = home_dir / "games"
+        index = GamesIndex(games, store)
+        archive = GameArchive(games, index, bucket)
+        cutoff = time.time() - recent
+
+        def held(gid: str) -> bool:
+            row = index.get(gid) or {}
+            return float(row.get("touched") or 0) > cutoff
+
+        before = dir_bytes(games) if games.is_dir() else 0
+        r = archive.prune(held, days=days, max_bytes=None if max_mb is None else int(max_mb * (1 << 20)))
+        after = dir_bytes(games) if games.is_dir() else 0
+        print(f"bucket   {bucket.where}", file=out)
+        print(f"games    {games}", file=out)
+        print(f"cached   {r['cached']} finished games stored and not written in the last {recent:.0f} s", file=out)
+        print(f"evicted  {r['evicted']} ({_mb(r['freed'])} freed)", file=out)
+        print(f"kept     {_mb(r['kept_bytes'])} of finished games; games/ {_mb(before)} -> {_mb(after)}", file=out)
+    finally:
+        store.close()
+    return 0
+
+
 def restore(to: Path, game: str | None = None, out=sys.stdout, blobs=None) -> int:
     bucket = blobs or blob_mod.from_env()
     games = Path(to) / "games"
@@ -154,6 +199,26 @@ def main(argv: list[str] | None = None) -> int:
         s = sub.add_parser(name, help=text)
         s.add_argument("--home", default=None, help="the FULLPOD_HOME whose games/ to read (default $FULLPOD_HOME)")
         s.add_argument("--url", default=None, help="the store (default FULLPOD_DB_URL, else the home's sqlite)")
+    pr = sub.add_parser(
+        "prune", help="drop local copies of finished games the bucket holds (the cache's retention, now)"
+    )
+    pr.add_argument("--home", default=None, help="the FULLPOD_HOME whose games/ to prune (default $FULLPOD_HOME)")
+    pr.add_argument("--url", default=None, help="the store (default FULLPOD_DB_URL, else the home's sqlite)")
+    pr.add_argument(
+        "--days",
+        type=float,
+        default=None,
+        help="evict games last read more than D days ago (default FULLPOD_CACHE_DAYS; 0 = all)",
+    )
+    pr.add_argument(
+        "--max-mb",
+        type=float,
+        default=None,
+        help="then the oldest-read while the rest exceed N MB (default FULLPOD_CACHE_MB)",
+    )
+    pr.add_argument(
+        "--recent", type=float, default=3600.0, help="skip games whose index row was written in the last S seconds"
+    )
     r = sub.add_parser("restore", help="copy stored games into a home's games/")
     r.add_argument("--to", required=True, help="the FULLPOD_HOME to restore into")
     r.add_argument("--game", default=None, help="one game id (default every stored game)")
@@ -162,6 +227,8 @@ def main(argv: list[str] | None = None) -> int:
         return restore(Path(a.to).expanduser(), a.game)
     home_dir = Path(a.home).expanduser() if a.home else home()
     url = a.url or default_db_url()
+    if a.verb == "prune":
+        return prune(home_dir, url, a.days, a.max_mb, a.recent)
     return now(home_dir, url) if a.verb == "now" else list_(home_dir, url)
 
 
