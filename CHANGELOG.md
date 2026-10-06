@@ -2,6 +2,13 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-06 — fce55f95
+
+You can now see the full text of your foretold cards without giving away secrets to other players.
+
+**Fixes**
+- Clicking a foretold or face-down card you control now shows you its printed text, while other players and spectators continue to see only that it's foretold or face down
+
 ## 2026-10-06 — bc8201c3
 
 We've fixed a performance issue that was causing the app to repeatedly query the server for token information during gameplay.
