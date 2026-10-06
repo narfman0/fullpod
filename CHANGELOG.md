@@ -2,6 +2,14 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-06 — 44511e5f
+
+Games are now safer from unexpected interruptions. Your progress is saved to the server at the start of each turn, so you'll only lose at most the current turn if something goes wrong.
+
+**Changes**
+- Games automatically save at the start of each turn, protecting your progress from server crashes or restarts
+- Paused games can now resume even after server maintenance or disk replacement
+
 ## 2026-10-06 — 7d6b0f0c
 
 Game replays are now preserved independently, and the server correctly updates its card database when the engine changes.
