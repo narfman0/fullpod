@@ -44,6 +44,18 @@ has been handed out has its own issue, linked from it.
 Card data, the engine and the golden decks are in the image, not on the
 volume.
 
+**`fullpod-dev` runs without it since 2026-10-06** (#82, a day after the
+bucket went live rather than the week first planned). What it held then: the
+34 most recent games (143 MB), every one also in the bucket (264 stored, the
+index's 264 rows agreeing); the 36 report files, all in the store; the card
+DB and classpath files, rewritten from the image every boot; and
+`engine/seat-host.log` (3.4 MB), whose lines from before #81 were nowhere
+else and were copied off first. A snapshot was taken, then the machine was
+destroyed — Fly does not drop a mount on a deploy ("has a volume mounted but
+app config does not specify a volume") — and the deploy made a new one with no
+volume. `fullpod_data` stays, detached, for a week; `fly volumes destroy` is
+the owner's word.
+
 ## The volume becomes scratch (in progress: each step says what is built)
 
 Six steps, in order. Each is worth having on today's one box, none changes

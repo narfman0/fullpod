@@ -81,10 +81,14 @@ sessions, decks, gameplans, reports, the games index and the usage and
 credits logs are Postgres on Neon's free plan (`FULLPOD_DB_URL`, since
 2026-10-06; `production.md` step 1) — not Fly Managed Postgres, whose
 smallest plan is $38/mo, more than the compute. The game directories
-(streams, engine records, saved boards) stay on the volume until finished
-and parked games go to Tigris (`production.md` steps 5–6). Volumes are
-single-host, which is fine for one machine; take Fly volume snapshots
-(daily, first 10 GB free).
+(streams, engine records, saved boards) are in Tigris (`production.md`
+steps 5–6): a running game is checkpointed there every turn, a stopped or
+parked one is uploaded, and `FULLPOD_HOME` is a cache of it. `fly.toml`
+(prod) still mounts a volume at `/data`; `fullpod-dev` has had none since
+2026-10-06 (#82) — its `/data` is a directory on the machine's root disk,
+emptied whenever Fly replaces the machine, and the first read of an older
+game there is a fetch from the bucket. With no volume the machine is no
+longer pinned to one host.
 
 **Build-time assets, runtime nothing to fetch:** card index built from the
 Scryfall oracle bulk file at image build; XMage classes + the dependency
@@ -290,7 +294,8 @@ preflight (`fly auth whoami`, dirty-tree warning), `fly deploy -c fly.dev.toml
 --remote-only --ha=false`, then poll `/healthz` until 200. `make deploy-prod`
 asks first. The Dockerfile reads `engine/mage.pin` from the build
 context, so a bare `fly deploy` ships the pinned engine too. Same machine
-shape, volume and checks — the only differences are `app`,
+shape and checks — the differences are the volume (prod's `[[mounts]]`;
+`fullpod-dev` has none, §2), `app`,
 `min_machines_running` (1 on prod since 2026-10-03, #59: the first player
 after an idle hour would wait 20–60 s on the engine boot, so prod is
 always-on at ~$22/mo and only the dev box idles to $0),
@@ -299,8 +304,8 @@ name).
 
 Sign-in shortcuts are no longer env vars: the owner flips the **Open sign-in**
 feature flag on the Admin page (`docs/soft-launch-auth.md` § Feature flags).
-It is persisted per app on the volume, so the dev box can keep it on while
-prod never has it.
+It is persisted per app in the document store, so the dev box can keep it on
+while prod never has it.
 
 ## 5c. Image build: layer order is the whole optimisation (2026-09-15)
 

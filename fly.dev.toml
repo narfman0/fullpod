@@ -9,6 +9,10 @@ kill_timeout = 60
   dockerfile = "Dockerfile"
 
 [env]
+  # No volume since 2026-10-06 (#82): /data is a directory on the machine's
+  # root disk, scratch for running games and a cache of the bucket. Games are
+  # in the bucket, everything else in the document store on Neon
+  # (docs/production.md "The volume becomes scratch").
   FULLPOD_HOME = "/data"
   # LLM pilots switch on by themselves once `fly secrets set ANTHROPIC_API_KEY=…` is done.
   # One engine JVM (docs/rearch.md): the heap ceiling is what to size the box
@@ -26,7 +30,7 @@ kill_timeout = 60
   FULLPOD_METRICS_PORT = "9091"
   FULLPOD_PUBLIC_URL = "https://fullpod-dev.fly.dev"
   # Sign-in shortcuts are feature flags now (Admin page → "Open sign-in"),
-  # persisted on the volume; nothing to set here.
+  # persisted in the document store; nothing to set here.
 
 # Fly scrapes this over the private network into its managed Prometheus
 # (fly-metrics.net has the Grafana); the port is in no service, so it is not
@@ -34,11 +38,6 @@ kill_timeout = 60
 [metrics]
   port = 9091
   path = "/metrics"
-
-[[mounts]]
-  source = "fullpod_data"
-  destination = "/data"
-  initial_size = "10gb"
 
 [http_service]
   internal_port = 8484
