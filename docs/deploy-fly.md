@@ -76,13 +76,15 @@ and scale by adding regions/machines later if a friends group ever needs
 it. Everything user-facing goes through uvicorn on `:8484`; the engine's
 socket binds `127.0.0.1` and is never exposed.
 
-**Storage stays file-based.** Managed Postgres starts at $38/mo — more than
-the compute — and every store (`DeckStore`, `AIDeckStore`, gameplans,
-`PrintingsCache`, `UsageLedger`, `EventStream`, users/sessions later) is
-already a small append-only or per-record file under one root. Keep them
-on the volume. Volumes are single-host, which is fine for one machine; take
-Fly volume snapshots (daily, first 10 GB free) and, later, ship finished
-game dirs to Tigris (S3-compatible, usage-billed) for replays/backups.
+**The document store is on Neon, the games on the volume.** Accounts,
+sessions, decks, gameplans, reports, the games index and the usage and
+credits logs are Postgres on Neon's free plan (`FULLPOD_DB_URL`, since
+2026-10-06; `production.md` step 1) — not Fly Managed Postgres, whose
+smallest plan is $38/mo, more than the compute. The game directories
+(streams, engine records, saved boards) stay on the volume until finished
+and parked games go to Tigris (`production.md` steps 5–6). Volumes are
+single-host, which is fine for one machine; take Fly volume snapshots
+(daily, first 10 GB free).
 
 **Build-time assets, runtime nothing to fetch:** card index built from the
 Scryfall oracle bulk file at image build; XMage classes + the dependency

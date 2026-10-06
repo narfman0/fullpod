@@ -106,18 +106,30 @@ are the same work.
      ms on sqlite and 0.11 ms on Postgres** (p50; p95 0.01 / 0.13 ms;
      two reads measured 0.22 ms before #77). A bearer token adds one read
      of the token. Opening the store is 54 ms on Postgres (the schema,
-     then the pool's first connection). The number that matters — the
-     store a network away, and Neon's first request after it suspends —
-     is measured with the same command when `fullpod-dev` switches;
+     then the pool's first connection).
      `test_one_read_of_the_person_per_request` keeps the count at one.
+   - **On Neon** (`dbtool latency` on `fullpod-dev`, 2026-10-06, the box
+     in Fly `iad` and the database in AWS us-east-1, direct endpoint):
+     that one read is **3.0 ms p50, 3.7 ms p95, 9.6 ms worst**; opening
+     the store is 149 ms, once per boot. Four reads, as before #77, would
+     have been about 12 ms on every request. The first request after
+     Neon has suspended (five idle minutes, the free plan's fixed
+     setting) is not measured yet: the box itself idle-stops, so that
+     cold start mostly lands on a boot that is already paying the JVM's.
 
-   Left: the owner creates the Neon project (decision 2) and hands over
-   its URL; `fullpod-dev` stops, `dbtool copy` moves its store, the
-   secret is set and `FULLPOD_DB_URL` points at Neon; then a week of play
-   on it. The provider's own backups (point-in-time recovery on any
-   managed Postgres) are the document store's backup from then on; a
-   nightly `pg_dump` to the bucket keeps a copy that does not depend on
-   that provider.
+   **`fullpod-dev` runs on it** since 2026-10-06: Neon project
+   `falling-lab-64749331`, branch `production`, database `neondb`,
+   Postgres 18 (CI's service container is the same major). The switch:
+   `FULLPOD_SECRET` set first (step 2), the code promoted so the reports
+   and the games index were already in the store, then `dbtool copy
+   --from /data` on the box into the empty database and `FULLPOD_DB_URL`
+   set from `neon connection-string` (the direct endpoint — the store has
+   its own pool), neither printed. `/data/fullpod.sqlite3` stays on the
+   volume as it was at the copy: `fly secrets unset FULLPOD_DB_URL` goes
+   back to it, losing what was written to Neon since. Left: a week of
+   play on it. The provider's own backups (Neon's point-in-time restore)
+   are the document store's backup from then on; a nightly `pg_dump` to
+   the bucket keeps a copy that does not depend on that provider.
 2. **`FULLPOD_SECRET` is a provider secret.** Generated into the volume it
    is one more thing a restore has to carry, and a restore without it
    signs everyone out and voids every access token; stage 2's machines
