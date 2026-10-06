@@ -52,8 +52,8 @@ and derived data. This is the first half of stage 1 *and* of stage 2:
 the backup that stage 1 needs and the shared state that stage 2 needs
 are the same work.
 
-1. **Postgres is the document store.** Built, but for the switch
-   ([#67](https://github.com/narfman0/fullpod/issues/67)).
+1. **Postgres is the document store.** Built, and `fullpod-dev` runs on
+   it ([#67](https://github.com/narfman0/fullpod/issues/67)).
    `PostgresStore` implements the whole `DocumentStore` protocol on two
    tables (`documents` as JSONB by `(collection, id)`, with a GIN index on
    the body; `logs` by sequence), and the image installs the driver and
@@ -126,8 +126,9 @@ are the same work.
    set from `neon connection-string` (the direct endpoint — the store has
    its own pool), neither printed. The owner had `/data/fullpod.sqlite3`
    deleted the same day, so there is no way back to SQLite on that box:
-   unsetting `FULLPOD_DB_URL` would boot it on a new, empty store. Left:
-   a week of play on it. Besides the provider's own backups (Neon's
+   unsetting `FULLPOD_DB_URL` would boot it on a new, empty store. The
+   week of play planned before calling it done was cut short: the owner
+   judged it tested enough on 2026-10-06, the day of the switch. Besides the provider's own backups (Neon's
    point-in-time restore), the ops loop dumps both tables to the bucket
    nightly (step 5, "The nightly store dump"), a copy that does not depend
    on that provider.
