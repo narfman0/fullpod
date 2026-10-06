@@ -40,6 +40,11 @@ function artPT(card: BoardCard): [string | undefined, string | undefined] {
 export function useCardReader({ board, stackItems, deckId }: { board: BoardPlayer[] | null; stackItems: StackItem[]; deckId?: string }) {
   const [cards, setCards] = useState<Map<string, Card>>(new Map());
   const [sheet, setSheet] = useState<BoardCard | null>(null);
+  // Names the card index answered 404 for (a token like "Treasure Token",
+  // a log span that isn't a card): asked once, never again. The effect below
+  // re-runs whenever `cards` changes, so a miss it didn't remember was asked
+  // again on every render, a request loop for as long as the name stayed up.
+  const missesRef = useRef(new Set<string>());
 
   // Lazily fetch card data (image + oracle text) for names on the board and stack.
   useEffect(() => {
@@ -47,12 +52,13 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
     const names = new Set<string>();
     for (const p of board) for (const c of faces(p)) names.add(c.name);
     for (const item of stackItems) names.add(item.source_card ?? item.name);
-    const missing = [...names].filter((n) => !cards.has(n));
+    const missing = [...names].filter((n) => !cards.has(n) && !missesRef.current.has(n));
     if (!missing.length) return;
     let live = true;
     Promise.all(missing.map((n) => getCardByName(n).then((c) => [n, c] as const).catch(() => [n, undefined] as const))).then(
       (pairs) => {
-        if (!live) return;
+        for (const [n, c] of pairs) if (!c) missesRef.current.add(n);
+        if (!live || !pairs.some(([, c]) => c)) return;
         setCards((prev) => {
           const next = new Map(prev);
           for (const [n, c] of pairs) if (c) next.set(n, c);
@@ -202,9 +208,9 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
     () => ({ oracle: (name) => cards.get(name)?.oracle_text, byId: (id) => byId.get(id) }),
     [cards, byId],
   );
-  // Exact-name fetch for log mentions, remembering misses (candidate spans
-  // include non-card words, so 404s are normal and shouldn't repeat).
-  const missesRef = useRef(new Set<string>());
+  // Exact-name fetch for log mentions, remembering misses in the same set
+  // (candidate spans include non-card words, so 404s are normal and
+  // shouldn't repeat).
   const ensureCard = useCallback(
     async (name: string): Promise<Card | null> => {
       const hit = cards.get(name);
