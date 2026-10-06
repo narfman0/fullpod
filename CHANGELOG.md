@@ -2,6 +2,14 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-06 — 7d6b0f0c
+
+Game replays are now preserved independently, and the server correctly updates its card database when the engine changes.
+
+**Changes**
+- Finished games are backed up off the server, so replays and share links of old games keep working even if the server's disk is replaced
+- The server now uses the card database that matches its current engine, instead of keeping the one from its initial startup
+
 ## 2026-10-06 — 86769c56
 
 A major performance overhaul makes replays nearly instant and keeps big token boards smooth, while fixing spectator privacy and improving how you see card details.
