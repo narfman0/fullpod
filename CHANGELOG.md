@@ -2,6 +2,17 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-06 — 6a88da58
+
+We've improved performance and messaging across the app, plus fixed a data cleanup issue.
+
+**Fixes**
+- Deleting a game's history now works correctly even if there's a closed problem report attached
+
+**Changes**
+- Gameplan generation, deck strengthening, and game reviews are now limited to 10 per hour—you'll see a clear message instead of an error code when you reach the limit
+- Game history, spectating, and player pages now load faster by using a smarter index instead of scanning all games
+
 ## 2026-10-05 — 8b72307f
 
 We've added 17 more Commander precons to the app—including March of the Machine, Foundations, Secrets of Strixhaven, Turtle Power!, and the Hatsune Miku Secret Lair deck. You can now play with or against 160 precons in total.
