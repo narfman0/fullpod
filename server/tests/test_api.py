@@ -6,7 +6,7 @@ import time
 from functools import partial
 
 import pytest
-from helpers import make_app, recv_until, sign_in
+from helpers import boards, make_app, recv_until, sign_in
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -478,7 +478,7 @@ def test_no_route_drafts_or_deletes_a_deck(client, monkeypatch):
     assert client.get("/api/ai-decks/gen1").status_code == 200  # still there
 
 
-def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):
+def test_replay_stream_folds_boards_and_reads_one_whole(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     with TestClient(make_app()) as client:
         sign_in(client)
@@ -502,21 +502,28 @@ def test_replay_stream_without_boards_and_keyframes(tmp_path, monkeypatch):
                 )
             )
         full = client.get(f"/api/games/{gid}/events").json()["events"]
-        boards = [e for e in full if e["type"] == "board.state"]
-        assert boards and boards[0]["data"]["board"]
+        # Stored as deltas (#76): the first from an empty board, the second empty.
+        folded = boards(full)
+        assert [b for _, b in folded] == [board, board]
+        first, second = (e for e, _ in folded)
+        assert first["data"]["board_delta"]["add"]["You"] == board[0]
+        assert set(second["data"]["board_delta"]) == {"digest"} and second["data"]["moves"] == []
         # Without boards: same events, each board.state carries a board_ref instead of the board.
         lean = client.get(f"/api/games/{gid}/events?boards=0").json()["events"]
         assert [e["seq"] for e in lean] == [e["seq"] for e in full]
         lb = [e for e in lean if e["type"] == "board.state"]
-        assert all("board" not in e["data"] and e["data"]["board_ref"] == e["seq"] for e in lb)
+        assert all(
+            "board" not in e["data"] and "board_delta" not in e["data"] and e["data"]["board_ref"] == e["seq"]
+            for e in lb
+        )
         assert len(json.dumps(lean)) < len(json.dumps(full))
-        # One keyframe by seq, live and — after the game ends — from disk.
-        k = client.get(f"/api/games/{gid}/board?at={boards[0]['seq']}").json()
-        assert k["board"] == boards[0]["data"]["board"] and k["seat"] == boards[0].get("seat")
+        # One whole board by seq, folded live and — after the game ends — from disk.
+        k = client.get(f"/api/games/{gid}/board?at={second['seq']}").json()
+        assert k["board"] == board and k["seat"] == second.get("seat")
         assert client.get(f"/api/games/{gid}/board?at=0").status_code == 404  # game.created isn't a board
         client.delete(f"/api/games/{gid}")
-        k = client.get(f"/api/games/{gid}/board?at={boards[0]['seq']}").json()
-        assert k["board"] == boards[0]["data"]["board"]
+        k = client.get(f"/api/games/{gid}/board?at={second['seq']}").json()
+        assert k["board"] == board
 
 
 def test_pasted_flavor_name_is_saved_as_the_real_card(client):

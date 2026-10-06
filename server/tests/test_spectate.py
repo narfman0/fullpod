@@ -6,6 +6,7 @@ import json
 import time
 
 import pytest
+from helpers import boards as folded
 from helpers import index_games, make_app, sign_in
 from starlette.testclient import TestClient
 
@@ -117,7 +118,8 @@ def test_live_lists_running_public_games_and_a_spectator_never_sees_a_hand(app_e
                 msg = json.loads(ws.receive_text())
                 if msg["type"] == "event" and msg["event"]["type"] == "board.state":
                     break
-            assert msg["event"]["data"]["board"][1]["hand"], "the host's own socket carries the hand"
+            ((_, own),) = folded([msg["event"]])  # the seat's first board: a delta from empty (#76)
+            assert own[1]["hand"], "the host's own socket carries the hand"
             board_seq = msg["event"]["seq"]
 
             # the host's REST read is the host's view too
@@ -131,8 +133,9 @@ def test_live_lists_running_public_games_and_a_spectator_never_sees_a_hand(app_e
             # a spectator: the same game, hands stripped, the host's question a marker
             sign_in(c, "dave@example.com")
             events = c.get(f"/api/games/{public}/events").json()["events"]
-            boards = [e for e in events if e["type"] == "board.state"]
-            assert boards and all(p["hand"] == [] and not p.get("is_you") for b in boards for p in b["data"]["board"])
+            boards = folded(events)
+            assert boards and all(p["hand"] == [] and p["is_you"] is False for _, b in boards for p in b)
+            assert "Sun Titan" not in json.dumps(events), "no hand card anywhere in a spectator's read"
             assert not any(e["type"] == "decision.requested" for e in events)
             waiting = [e for e in events if e["type"] == "decision.waiting"]
             assert waiting and set(waiting[-1]["data"]) == {"seat", "kind", "request_id"}

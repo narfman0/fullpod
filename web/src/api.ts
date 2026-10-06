@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, BoardPlayer, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckGameplan, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, Games, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, Plans, MyReview, OpenTable, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
+import type { AccessToken, AdminUser, CreditAccount, CreditEntry, Credits, AIDeckRecord, AIDeckSummary, ChangelogEntry, ChatRefusal, FeatureFlag, Card, Deck, DeckGameplan, DeckSave, DeckSummary, GameCreate, GameEvent, GameInfo, Games, GameSummary, HealthView, MatPrefs, Me, MetricsView, OwnerAlert, ParsedDeck, PassUntilKind, People, Person, Plans, MyReview, OpenTable, PersonGames, Precon, PreconDeck, Printing, ProblemReport, Review, ServerMessage, ServerStatus, Spectate, Strengthen, TableRules, TableView, TokenArt, TokenArtChoice, TokenArtOverrides, UsageSummary, Visibility } from "./types";
 
 async function jsonOrThrow(res: Response) {
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
@@ -290,8 +290,9 @@ export async function resumeFromBoard(gameId: string): Promise<boolean> {
   }
 }
 
-/** A game's stream. `boards: false` leaves board payloads out (each board.state
- *  carries `board_ref` instead) — the replay fetches keyframes with getBoardAt. */
+/** A game's stream, boards as deltas to fold (`boardFold.ts`; an older
+ *  record's full boards come re-encoded). `boards: false` leaves them out
+ *  (each board.state carries `board_ref` instead, for `/board?at=`). */
 export async function getGameEvents(gameId: string, opts: { boards?: boolean; since?: number } = {}): Promise<GameEvent[]> {
   return (await get<{ events: GameEvent[] }>(`/api/games/${gameId}/events${eventsQuery(opts)}`)).events;
 }
@@ -310,20 +311,11 @@ export async function getGameInfo(gameId: string, share = false): Promise<GameIn
   return get(`/api/${share ? "share/" : ""}games/${gameId}`);
 }
 
-/** One keyframe: the board.state at that seq (docs/replay-notation.md). */
-export async function getBoardAt(gameId: string, seq: number): Promise<{ seq: number; seat: string | null; board: BoardPlayer[] }> {
-  return get(`/api/games/${gameId}/board?at=${seq}`);
-}
-
-/** The same two reads, no account required — a public game's share link
+/** The same read, no account required — a public game's share link
  *  (docs/share-replays.md "Share links"). 404s exactly like the authenticated route
  *  does for a private game. */
 export async function getSharedGameEvents(gameId: string, opts: { boards?: boolean; since?: number } = {}): Promise<GameEvent[]> {
   return (await get<{ events: GameEvent[] }>(`/api/share/games/${gameId}/events${eventsQuery(opts)}`)).events;
-}
-
-export async function getSharedBoardAt(gameId: string, seq: number): Promise<{ seq: number; seat: string | null; board: BoardPlayer[] }> {
-  return get(`/api/share/games/${gameId}/board?at=${seq}`);
 }
 
 export async function deleteHistory(gameId: string): Promise<void> {
@@ -587,6 +579,16 @@ export function useGameSocket(gameId: string | null) {
           // floor.
           if (msg.kind === "chat") setChatRefused({ message: msg.message, text: lastChatRef.current });
           else setSendError(msg.message);
+          return;
+        }
+        if (msg.type === "board.sync") {
+          // A seat's board from before `since`, whole: the base its deltas
+          // fold onto (#76). Only a client with nothing yet takes it (one with
+          // the stream so far has the base already); it rides as a full-board
+          // event, which a fold reads as "replace", and is no part of the
+          // record (`lastSeqRef` stays where the socket asked from).
+          const sync: GameEvent = { seq: msg.seq, ts: 0, type: "board.state", ...(msg.seat ? { seat: msg.seat } : {}), data: { board: msg.board, sync: true } };
+          setEvents((prev) => (prev.every((e) => e.data.sync) && (prev.at(-1)?.seq ?? -1) < msg.seq ? [...prev, sync] : prev));
           return;
         }
         if (msg.type === "event") {

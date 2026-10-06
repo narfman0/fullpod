@@ -2,6 +2,7 @@
 // Server is the source of truth (bridge_protocol.py, docs/api.md). The
 // event envelope is generated (`make types`); what rides in `data` is the
 // engine's and is described here by hand.
+import type { BoardPlayer } from "./board";
 import type { components } from "./openapi";
 
 export type GameEvent = components["schemas"]["GameEvent"];
@@ -151,6 +152,9 @@ export type ChatRefusal = { message: string; text: string };
 
 export type ServerMessage =
   | { type: "event"; event: GameEvent }
+  /** A seat's board from before the socket's `since`, whole (#76): the base
+   *  the deltas after it fold onto. Never an event of the stream. */
+  | { type: "board.sync"; seq: number; seat: string | null; board: BoardPlayer[] }
   | { type: "error"; message: string; kind?: string }
   | { type: "seat"; seat: string | null; human_seats: string[]; idle_seat_s?: number; last_seq?: number }
   | { type: "stops"; full_control: boolean; applied: boolean }

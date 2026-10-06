@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from fullpod_server import llm
+from fullpod_server.board_delta import Fold
 from fullpod_server.history import TURN_RE
 from fullpod_server.llm import Tool
 from fullpod_server.storage import DocumentStore, default_store
@@ -181,11 +182,14 @@ def build_transcript(events: list[dict], seat: str, *, gameplan: str | None = No
 
     turn = 0
     board_done_for_turn = -1
+    # Boards are deltas (#76): every one is folded, so the turn's first can be read whole.
+    fold = Fold()
     for e in events:
         t = e.get("type")
         d = e.get("data") or {}
         s = e.get("seat")
         seq = e.get("seq")
+        board = fold.event(e)
         if t == "engine.message":
             text = str(d.get("text") or "")
             m = TURN_RE.match(text)
@@ -200,9 +204,9 @@ def build_transcript(events: list[dict], seat: str, *, gameplan: str | None = No
             if s != seat:
                 continue  # another seat's loop names a card in their hand
             lines.append(f"- Loop detector: {d.get('key_label')} {d.get('repeats')} times with nothing between")
-        elif t == "board.state" and (s or "You") == seat and board_done_for_turn != turn and d.get("board"):
+        elif t == "board.state" and (s or "You") == seat and board_done_for_turn != turn and board:
             board_done_for_turn = turn
-            lines.append(_board_line(d["board"], display))
+            lines.append(_board_line(board, display))
         elif t == "decision.requested":
             if s != seat:
                 continue  # another seat's question would name their hand

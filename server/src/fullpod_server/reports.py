@@ -7,8 +7,9 @@ step), `links` to its game, `state`, `labels`, `external_ref`, a `notes[]`
 log and a `history[]` of state changes — and its **capture** in
 `report_captures`: the events window, the pending decision, the game's
 provenance, the perf records and the console tail. The capture is 95 % of
-a report's weight (the window's events carry whole boards: 0.2 MB median,
-0.7 MB the largest on `fullpod-dev`), and only a reader of one report — or
+a report's weight (the window's events carried whole boards before #76:
+0.2 MB median, 0.7 MB the largest on `fullpod-dev`; now each seat's first
+board in it is whole and the rest are deltas), and only a reader of one report — or
 the queue, which hands a consumer everything — wants it, so the lists and
 every lifecycle write touch the record alone. Something outside the app
 (an agent workflow, a person with the CLI) works the queue through the

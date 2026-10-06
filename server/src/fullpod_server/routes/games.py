@@ -13,6 +13,7 @@ import random
 
 from fastapi import APIRouter, HTTPException, Query
 
+from fullpod_server import board_delta
 from fullpod_server import shapes as S
 from fullpod_server.auth import OWNER_ID, Identity
 from fullpod_server.deck_gen import as_engine_deck
@@ -91,7 +92,10 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     """Per-seat privacy on a live game's stream, for a viewer at `seat` (None
     = a spectator): your own board (with your hand) and your own decisions
     pass; another human's board keeps the table (public) but loses hands and
-    the is_you flag, and their decision.requested becomes a
+    the is_you flag — a whole board loses them (`board_delta.redact_board`)
+    and a delta every change to them (`redact_delta`), so a spectator's fold
+    is the redacted board at every seq — and what that seat looked at
+    (`looked_at`, its own scry) is dropped; their decision.requested becomes a
     `decision.waiting {seat, kind, request_id}` marker — the options would
     name their hand. None for an event nobody else may see at all: the loop
     detector's banner and its `loop.detected` name the card that seat keeps
@@ -106,9 +110,13 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     data = event.get("data") or {}
     if event.get("type") == "loop.detected" or (event.get("type") == "engine.message" and data.get("loop")):
         return None
-    if event.get("type") == "board.state" and "board" in data:
-        board = [{**p, "hand": [], "is_you": False} for p in (data.get("board") or [])]
-        return {**event, "data": {**data, "board": board}}
+    if event.get("type") == "board.state":
+        data = {k: v for k, v in data.items() if k != "looked_at"}
+        if isinstance(data.get("board"), list):
+            data["board"] = board_delta.redact_board(data["board"])
+        if isinstance(data.get("board_delta"), dict):
+            data["board_delta"] = board_delta.redact_delta(data["board_delta"])
+        return {**event, "data": data}
     if event.get("type") == "decision.requested":
         return {
             **event,
@@ -295,14 +303,15 @@ async def recent_games(
 
 
 def strip_boards(events: list[dict]) -> list[dict]:
-    """Boards are 85–97 % of a game's stream (docs/replay-notation.md); a
-    replay only needs one at a time. Each board.state keeps everything but
-    the board itself (moves, stack, combat — what motion reads) and gains
-    `board_ref`, the seq to fetch it by."""
+    """The stream without its boards (`?boards=0`): each board.state keeps
+    everything but the board or its delta (moves, stack, combat — what
+    motion reads) and gains `board_ref`, the seq to fetch it whole by
+    (`/board?at=`)."""
     out = []
     for e in events:
-        if e.get("type") == "board.state" and "board" in (e.get("data") or {}):
-            data = {k: v for k, v in e["data"].items() if k != "board"}
+        data = e.get("data") or {}
+        if e.get("type") == "board.state" and ("board" in data or "board_delta" in data):
+            data = {k: v for k, v in data.items() if k not in ("board", "board_delta")}
             data["board_ref"] = e.get("seq")
             e = {**e, "data": data}
         out.append(e)
@@ -326,29 +335,50 @@ async def _events_for(svc: Services, game_id: str, ident: Identity | None, since
 
 async def game_events_data(game_id: str, ident: Identity | None, svc: Services, since: int, boards: int) -> dict:
     events = await _events_for(svc, game_id, ident, since)
-    return {"events": strip_boards(events) if not boards else events}
+    if not boards:
+        return {"events": strip_boards(events)}
+    # Boards as deltas, a record from before #76 included: the replay folds
+    # the one download (`board_delta.as_deltas`).
+    return {"events": await asyncio.to_thread(board_delta.as_deltas, events, max(0, since))}
 
 
 @router.get("/api/games/{game_id}/events")
 async def game_events(game_id: str, ident: Ident, svc: Svc, since: int = 0, boards: int = 1) -> S.GameEvents:
     """The event stream of a game (for replays): live from memory, else from
     disk. `?since=<seq>` returns only events from that seq on (cheap resume);
-    `?boards=0` leaves the board payloads out (fetch one with /board?at=)."""
+    Boards are `board_delta`s to fold in order (docs/replay-notation.md
+    "Boards are changesets"); `?boards=0` leaves them out (fetch one whole
+    with /board?at=)."""
     return await game_events_data(game_id, ident, svc, since, boards)
 
 
 async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Services) -> dict:
-    for e in await _events_for(svc, game_id, ident, at):
-        if e.get("seq") == at and e.get("type") == "board.state":
-            return {"seq": at, "seat": e.get("seat"), "board": (e.get("data") or {}).get("board")}
-        if e.get("seq", 0) > at:
-            break
-    raise HTTPException(404, "no board at that seq")
+    """The board of the board.state at `at`, whole: folded from the start of
+    the stream (`board_delta.BoardIndex`, cached per game in memory), under
+    the visibility rule a live game's reads apply."""
+    game = svc.registry.get(game_id)
+    if game is not None:
+        if not may_see(game, ident):
+            raise HTTPException(404, "unknown game")
+        hit = board_delta.index_for_stream(game_id, game.stream).board_at(at)
+    else:
+        history_visible(svc, game_id, ident)
+        path = svc.data_dir / game_id / "events.jsonl"
+        index = await asyncio.to_thread(board_delta.index_for_file, game_id, path)
+        hit = index.board_at(at)
+    if hit is None:
+        raise HTTPException(404, "no board at that seq")
+    seat, board = hit
+    event: dict | None = {"seq": at, "type": "board.state", "seat": seat, "data": {"board": board}}
+    if game is not None and game.running:
+        event = redact(event, my_seat(game, ident), list(game.human_seats))
+    return {"seq": at, "seat": seat, "board": (event or {}).get("data", {}).get("board")}
 
 
 @router.get("/api/games/{game_id}/board")
 async def game_board(game_id: str, at: int, ident: Ident, svc: Svc) -> S.BoardAt:
-    """One keyframe: the board.state event with seq `at` (from a `board_ref`)."""
+    """The whole board of the board.state at seq `at` (a `board_ref`),
+    folded from the stream's deltas."""
     return await game_board_data(game_id, at, ident, svc)
 
 

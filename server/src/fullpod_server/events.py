@@ -8,6 +8,10 @@ hangs off one append-only sequence of events per game. Events are:
 
 Design rule from the plan: never build features against mutable board state;
 render everything from this stream.
+
+A `board.state` is stored as a changeset against the same seat's previous
+board (`board_delta`, #76): the stream holds each seat's current board,
+which it diffs against and checks every delta on, and nothing else.
 """
 
 from __future__ import annotations
@@ -20,7 +24,9 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from fullpod_server import board_delta
 from fullpod_server.oplog import log_event
+from fullpod_server.prom import counters
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +62,11 @@ class EventStream:
     # the lifecycle events (`games_index.INDEXED_EVENTS`).
     on_event: Callable[[Event], Awaitable[None]] | None = None
     _events: list[Event] = field(default_factory=list)
+    # Each seat's current board (`board_delta.chain_of`), as a reader folds
+    # it, and the piles that rode on its last board.state: what the next
+    # one is diffed against and compared with.
+    _boards: dict[str, list] = field(default_factory=dict)
+    _piles: dict[str, tuple] = field(default_factory=dict)
     _subscribers: list[asyncio.Queue] = field(default_factory=list)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -105,13 +116,48 @@ class EventStream:
             )
 
     async def append(self, type: str, data: dict, seat: str | None = None) -> Event:
-        """Append one event; persists and notifies subscribers before returning."""
+        """Append one event; persists and notifies subscribers before returning.
+        A board.state with a full `board` is stored as its delta (`board_delta.encode`)."""
+        event = await self._append(type, data, seat, skip_same=False)
+        assert event is not None
+        return event
+
+    async def append_board(self, data: dict, seat: str | None) -> Event | None:
+        """A board.state for `seat`, or nothing when it says nothing new: an
+        unchanged board (an empty delta) with the same revealed and
+        looked-at piles and no `moves` is not appended (`seat_loop.emit_board`)."""
+        return await self._append("board.state", data, seat, skip_same=True)
+
+    async def _append(self, type: str, data: dict, seat: str | None, skip_same: bool) -> Event | None:
         if self.rewrite is not None:
             data = self.rewrite(type, data)
         async with self._lock:
+            mismatch: list[str] | None = None
+            if type == "board.state" and isinstance(data.get("board"), list):
+                chain = board_delta.chain_of(seat)
+                enc = board_delta.encode(self._boards.get(chain), data)
+                piles = (data.get("revealed"), data.get("looked_at"))
+                if skip_same and enc.empty and not data.get("moves") and self._piles.get(chain) == piles:
+                    return None
+                data, mismatch = enc.data, enc.mismatch
+                self._boards[chain] = enc.board
+                self._piles[chain] = piles
             event = Event(seq=len(self._events), ts=time.time(), type=type, data=data, seat=seat)
             self._events.append(event)
             self._log(event)
+            if mismatch is not None:
+                # Never expected: the delta the writer made would not have
+                # made the board, so the board went in whole (a reset).
+                counters.inc("fullpod_board_delta_mismatches_total")
+                log_event(
+                    logger,
+                    "board.delta_mismatch",
+                    logging.WARNING,
+                    game_id=self.game_id,
+                    seq=event.seq,
+                    seat=seat,
+                    paths=mismatch,
+                )
             if self.jsonl_path is not None:
                 line = json.dumps(event.to_dict(), separators=(",", ":")) + "\n"
                 await asyncio.to_thread(self._append_line, line)
@@ -123,6 +169,10 @@ class EventStream:
             except Exception:
                 logger.exception("on_event failed (game %s, %s)", self.game_id, type)
         return event
+
+    def board(self, seat: str | None) -> list | None:
+        """`seat`'s current board, as its board.state events fold."""
+        return self._boards.get(board_delta.chain_of(seat))
 
     def _append_line(self, line: str) -> None:
         with open(self.jsonl_path, "a") as f:
@@ -152,19 +202,20 @@ class EventStream:
 
     @staticmethod
     def load(jsonl_path: Path) -> EventStream:
-        """Rebuild a stream from its JSONL file (replay/restart)."""
+        """Rebuild a stream from its JSONL file (replay/restart), folding each
+        seat's boards so the next board.state diffs against the last one."""
         stream = EventStream(jsonl_path=jsonl_path)
+        fold = board_delta.Fold()
         if jsonl_path.exists():
             with open(jsonl_path) as f:
                 for line in f:
                     raw = json.loads(line)
-                    stream._events.append(
-                        Event(
-                            seq=raw["seq"],
-                            ts=raw["ts"],
-                            type=raw["type"],
-                            data=raw["data"],
-                            seat=raw.get("seat"),
-                        )
+                    event = Event(
+                        seq=raw["seq"], ts=raw["ts"], type=raw["type"], data=raw["data"], seat=raw.get("seat")
                     )
+                    stream._events.append(event)
+                    if fold.event(raw) is not None:
+                        chain = board_delta.chain_of(event.seat)
+                        stream._piles[chain] = (event.data.get("revealed"), event.data.get("looked_at"))
+        stream._boards = fold.boards
         return stream

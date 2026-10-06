@@ -60,4 +60,3 @@ class HumanSeat:
     person: str | None = None  # who sits here (account or anon client id)
     # The newest game_seq this seat has been sent, so boards never go backwards.
     board_seq: int = -1
-    board_sig: str = ""

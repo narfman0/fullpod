@@ -4,6 +4,7 @@ a won game looked like a hang because the tail was cancelled before game_end).""
 import json
 
 import pytest
+from helpers import boards as folded
 
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.engine_record import drain_engine_events, emit_finished_from_host, forward_engine_event
@@ -171,9 +172,13 @@ async def test_emit_board_gates_on_content_not_game_seq(tmp_path):
     await emit_board(game, h, {"board": tapped, "game_seq": 5})
     # Older seq (a lagging log line): dropped.
     await emit_board(game, h, {"board": board, "game_seq": 4})
-    boards = [e for e in stream.snapshot(0) if e.type == "board.state"]
-    assert [e.data["board"][0]["battlefield"][0]["tapped"] for e in boards] == [False, True]
-    assert all(e.seat == "You" for e in boards)
+    boards = folded(stream.snapshot(0))
+    assert [b[0]["battlefield"][0]["tapped"] for _, b in boards] == [False, True]
+    assert all(e["seat"] == "You" for e, _ in boards)
+    # The second is the tap alone, against the first (#76).
+    assert boards[1][0]["data"]["board_delta"]["players"] == {
+        "You-1": {"zones": {"battlefield": {"change": {"p1": {"set": {"tapped": True}}}}}}
+    }
     # A revealed pile appearing with the same board is a change too, and rides along.
     from fullpod_server.seat_loop import board_data
 
@@ -188,6 +193,10 @@ async def test_emit_board_gates_on_content_not_game_seq(tmp_path):
     boards = [e for e in stream.snapshot(0) if e.type == "board.state"]
     assert len(boards) == 3 and boards[-1].data["revealed"][0]["name"] == "Worldly Tutor"
     assert "looked_at" not in boards[-1].data
+    assert set(boards[-1].data["board_delta"]) == {"digest"}  # the board itself did not change
+    # Moves are news with an unchanged board too: the empty delta goes in to carry them.
+    await emit_board(game, h, {**board_data(result), "moves": [{"name": "Bear", "from": "library", "to": "hand"}]})
+    assert len([e for e in stream.snapshot(0) if e.type == "board.state"]) == 4
 
 
 async def test_board_players_and_player_options_carry_their_seat_id(tmp_path):
@@ -206,8 +215,8 @@ async def test_board_players_and_player_options_carry_their_seat_id(tmp_path):
     h = _seat(tmp_path)
     board = [{"name": n, "life": 40} for n in ("You-1", "CPU1-1", "CPU2-1", "Nobody")]
     await emit_board(game, h, {"board": board, "game_seq": 1})
-    (ev,) = [e for e in stream.snapshot(0) if e.type == "board.state"]
-    assert [(p["name"], p.get("seat")) for p in ev.data["board"]] == [
+    ((_, seated_board),) = folded(stream.snapshot(0))
+    assert [(p["name"], p.get("seat")) for p in seated_board] == [
         ("matt", "You"),
         ("Skrelv (CPU)", "AI-1"),
         ("Skrelv (CPU)", "AI-2"),

@@ -69,8 +69,8 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/games/{id}` | `{game_id, live, status: running\|finished\|aborted\|interrupted, format, seats: [{seat, label, deck, human}], human_seats, my_seat, visibility, can_host, turn, last_seq, waiting_on, result, winner}` — live from memory, else from disk. A private game you are not at is `404` (here, on `/events`, `/board`, the socket) |
 | `POST /api/games/{id}/visibility` | host (seat "You", the creator, or the owner): `{visibility: public\|private}` → `{game_id, visibility}`; live or from History; a playing table follows; `403` for anyone else who can see the game |
 | `POST /api/games/{id}/cpu-speed` | host (as for visibility): `{cpu_speed: quick\|normal\|patient}` → `{game_id, cpu_speed, seats}` — every XMage-AI seat thinks at most 2 / 4 / 8 s from its next think (`seats`: how many the engine was told), recorded as `rules.changed`; a live game only (`409` otherwise), `403` for anyone else who can see it |
-| `GET /api/games/{id}/events?since=&boards=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk. `boards=0` leaves board payloads out — each `board.state` carries `board_ref` instead — which is what the replay uses (`replay-notation.md`) |
-| `GET /api/games/{id}/board?at=<seq>` | one keyframe: `{seq, seat, board}` for the `board.state` at that seq |
+| `GET /api/games/{id}/events?since=&boards=` | `{events: [Event]}` from `seq >= since` (default everything); live from memory, else from disk. Boards are `board_delta`s to fold per seat in order — a record from before #76 is re-encoded on the read, its first board per seat whole — which is what the replay downloads and folds (`replay-notation.md` "Boards are changesets"). `boards=0` leaves them out — each `board.state` carries `board_ref` instead |
+| `GET /api/games/{id}/board?at=<seq>` | `{seq, seat, board}`: the whole board of the `board.state` at that seq, folded from the stream (cached in memory per game) |
 | `POST /api/games/{id}/concede` | seated player: give up — the engine records the loss; the game ends (solo) or goes on for the rest of the table → `{game_id, seat}`; `403` for a watcher, `409` when nothing is running to concede to (`game-runtime.md` "Leaving and conceding") |
 | `DELETE /api/games/{id}` | abort: ends the game for everyone with no result (kills the pilots and the engine's game). The headless client's `--leave`; the browser's Leave doesn't call it — leaving keeps the seat for a Rejoin |
 | `POST /api/games/{id}/skip` | host or owner: `{seat}` → that human seat's pending decisions answered with the safe default; `{skipped: [request ids]}` |
@@ -91,7 +91,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 |---|---|
 | `GET /api/spectate?limit=` | `{live: [GameSummary], recent: [GameSummary]}` — public games running now, and public games that finished with a result and a turn played, newest first; a game a participant hid stays out of `recent`. No spend on the rows |
 
-While a game is **running**, `/events`, `/board?at=` and the socket apply the same per-seat rule (`games.redact`): another human seat's boards lose `hand` and `is_you`, their `decision.requested` is a `decision.waiting {seat, kind, request_id}`; your own seat's pass whole. A finished record is read whole.
+While a game is **running**, `/events`, `/board?at=` and the socket apply the same per-seat rule (`games.redact`): another human seat's boards lose `hand` and `is_you` — a delta every hand change, and its digest — and `looked_at`, their `decision.requested` is a `decision.waiting {seat, kind, request_id}`; your own seat's pass whole. A finished record is read whole.
 
 ## People (`share-replays.md`)
 
@@ -167,10 +167,16 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
   `last_seq` is where the record stood as you connected (`-1` for an empty
   stream): everything up to it was already said before you arrived, which is
   how the chat's unread count knows what is new.
+- `{"type": "board.sync", "seq": 40, "seat": "You", "board": [...]}` — only
+  with `since` > 0, before the events: each seat's last board from before
+  `since`, whole, folded in memory and redacted like its events; the base
+  the `board_delta`s after it fold onto. Not an event of the stream.
 - `{"type": "event", "event": Event}` — every event from `since` on, then
-  live. `Event = {seq, ts, type, data, seat?}`. Another human seat's
-  `board.state` arrives with hands stripped; their `decision.requested`
-  arrives as `decision.waiting {seat, kind, request_id}`.
+  live. `Event = {seq, ts, type, data, seat?}`. A `board.state` carries
+  `board_delta` (`replay-notation.md` "Boards are changesets"). Another
+  human seat's `board.state` arrives with hands stripped (and no digest
+  or `looked_at`); their `decision.requested` arrives as
+  `decision.waiting {seat, kind, request_id}`.
 - `{"type": "stops", "full_control": bool, "applied": bool}` — reply to
   a stops message.
 - `{"type": "error", "kind", "message"}` — a rejected client message
@@ -220,7 +226,7 @@ under the append lock, so nothing falls between the backlog and live.
 | `seat.joined` | `deck`, `strategy`, `ai_deck_id?`, `deck_id?` (provenance when a seat plays one of the player's own decks — the record carries the list as played, not a live pointer), `precon_id?` (the bundled precon the seat played), `random?` (`true` when the server dealt the deck at random rather than by name, so a rematch deals at random again), `cpu?`, `mat?: {style, art}` (the seat's playmat as resolved for this game, `docs/board-ui.md` "Playmats"; absent = kept private) | the seat |
 | `ai.gameplan` | `deck`, `hash`, `cached`, `plan` | AI seat |
 | `engine.message` | `text` (`— Turn N (who) —` marks turns — every one names the active player, turn 1's being held until the starting player is chosen; `setup_seconds` on "Table ready in Ns"; `hold_ended` on "Stopped holding", `board-ui.md` "Hold Pass"; `loop` on the loop detector's banner, which only that seat's log shows), `game_seq?` | sometimes |
-| `board.state` | `board: [{name, seat, life, hand_size, library_size, is_you, is_active, hand?, battlefield?, graveyard?, commanders?, …}]` (`name` is the label, `seat` the seat id the client keys on — `board-ui.md` "Seats are ids"), `game_seq` | the human seat it is for |
+| `board.state` | `board_delta` against the seat's previous board (`replay-notation.md` "Boards are changesets"; a full `board` — a record from before #76, a reset — replaces), folding to `board: [{name, seat, life, hand_size, library_size, is_you, is_active, hand?, battlefield?, graveyard?, commanders?, …}]` (`name` is the label, `seat` the seat id the client keys on — `board-ui.md` "Seats are ids"); `game_seq`, `moves?`, `revealed?`, `looked_at?` | the human seat it is for |
 | `decision.requested` | `request_id`, `message`, `options: [{id, label, detail?, produces?, ref?: {card?, player?, seat?, kind, zone?, defenders?, can_block?, block_reason?}}]` (`seat` beside a player target's `player` label) (`produces` on a mana source is what tapping it adds with the board's replacements applied, `{G}{G}` where the text reads `{G}` — `board-ui.md` "Paying with several sources"), `kind: priority\|attackers\|blockers\|target\|mana\|confirm\|amount\|pile\|choice`, `multi?`, `context?`, `required?`, `can_cancel?`, `combat_phase?`, `note?`, `incoming_attackers?` (`{id, name, min_blockers?}`; a blocker's `ref.can_block` lists the ones it may block, `board-ui.md` "Blocking"), `already_attacking?`, `stack?`, `holding?` (a "Pass until…" hold still armed behind this question, `board-ui.md` "Hold Pass"), `search_zone?` (a card search's zone — `hidden` is a library search, `board-ui.md` "The rest of your deck, dimmed"; a spell being targeted is `stack`; a card target's own zone rides on its `ref.zone`) | the seat asked |
 | `decision.taken` | `request_id`, `choice`, `label` — no `request_id` for a pass the driver made under a "Pass until…" hold (label `Pass — holding for …`, `board-ui.md` "Hold Pass") | the seat (AI seats use `engine-<seq>` ids) |
 | `loop.detected` | `key_label` (the card the seat keeps picking), `repeats` — the loop detector fired: the same normalised action four times in one turn with no other seat answering between (`game-runtime.md` "Decisions in play"). Informational; the banner beside it is the `engine.message` carrying `loop: true`, and both are dropped from every other seat's reads (`games.redact`) | the seat looping |

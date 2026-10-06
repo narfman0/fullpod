@@ -797,7 +797,8 @@ export interface paths {
         };
         /**
          * Game Board
-         * @description One keyframe: the board.state event with seq `at` (from a `board_ref`).
+         * @description The whole board of the board.state at seq `at` (a `board_ref`),
+         *     folded from the stream's deltas.
          */
         get: operations["game_board_api_games__game_id__board_get"];
         put?: never;
@@ -867,7 +868,9 @@ export interface paths {
          * Game Events
          * @description The event stream of a game (for replays): live from memory, else from
          *     disk. `?since=<seq>` returns only events from that seq on (cheap resume);
-         *     `?boards=0` leaves the board payloads out (fetch one with /board?at=).
+         *     Boards are `board_delta`s to fold in order (docs/replay-notation.md
+         *     "Boards are changesets"); `?boards=0` leaves them out (fetch one whole
+         *     with /board?at=).
          */
         get: operations["game_events_api_games__game_id__events_get"];
         put?: never;

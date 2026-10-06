@@ -1,4 +1,5 @@
 import { type CSSProperties, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { foldBoards } from "./boardFold";
 import { CardImage } from "./CardImage";
 import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
 import { grantedKeywords, KEYWORD_ABBR } from "./keywords";
@@ -1221,13 +1222,15 @@ function FocusBoard({
 export function latestBoard(events: GameEvent[], seat?: string | null): BoardPlayer[] | null {
   // Prefer the latest board seen from our own seat (it carries our hand);
   // fall back to any seat's (hands stripped) so a table renders before our
-  // first priority stop.
+  // first priority stop. Boards are folded from the stream's deltas (#76).
+  const { bySeq } = foldBoards(events);
   let any: BoardPlayer[] | null = null;
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
-    if (e.type !== "board.state") continue;
-    if (seat === undefined || e.seat === seat || (e.seat === undefined && seat === "You")) return e.data.board as BoardPlayer[];
-    if (any === null) any = e.data.board as BoardPlayer[];
+    const board = e.type === "board.state" ? bySeq.get(e.seq) : undefined;
+    if (!board) continue;
+    if (seat === undefined || e.seat === seat || (e.seat === undefined && seat === "You")) return board;
+    if (any === null) any = board;
   }
   return any;
 }

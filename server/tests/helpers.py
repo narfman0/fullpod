@@ -10,6 +10,21 @@ from fullpod_server.auth import SESSION_COOKIE, UserStore, make_cookie
 from fullpod_server.llm import Completion, Provider, Usage
 
 
+def boards(events) -> list[tuple[dict, list]]:
+    """Each board.state of a stream (Event objects or dicts) with the board
+    it folds to (#76: a board is stored as a delta against the seat's last)."""
+    from fullpod_server.board_delta import Fold
+
+    fold = Fold()
+    out = []
+    for e in events:
+        d = e if isinstance(e, dict) else e.to_dict()
+        board = fold.event(d)
+        if board is not None:
+            out.append((d, board))
+    return out
+
+
 def recv_until(ws, event_type: str, limit: int = 50) -> dict:
     """Receive events on a game websocket until one of event_type arrives; return its event dict."""
     import json

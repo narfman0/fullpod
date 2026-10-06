@@ -9,6 +9,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
+from fullpod_server import board_delta
 from fullpod_server import reports as rp
 from fullpod_server import shapes as S
 from fullpod_server.deps import Ident, Owner, Svc, public_url
@@ -143,6 +144,9 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
     scoped = upto or all_events
     # The engine's timings ride in their own field; the window is what happened.
     events = [e for e in scoped if e.get("type") not in rp.PERF_TYPES][-50:]
+    # Boards are deltas (#76): the window's first board per seat goes in
+    # whole, so the capture reads without the stream before it.
+    events = await asyncio.to_thread(board_delta.whole_first, scoped, events)
     rec = await asyncio.to_thread(
         svc.reports.save,
         game_id=game_id,

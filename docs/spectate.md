@@ -44,10 +44,10 @@ viewer; closing it returns to the tab.
 
 ## One viewer, two modes
 
-`Replay.tsx` is the viewer for both. On open it reads the stream without
-boards (`?boards=0`, keyframes fetched as you scrub — `replay-notation.md`)
-and the game's info; `info.live` and no `game.finished` on the stream
-means **live**.
+`Replay.tsx` is the viewer for both. On open it reads the stream, boards
+as changesets it folds itself (`replay-notation.md` "Boards are
+changesets"; scrubbing fetches nothing), and the game's info;
+`info.live` and no `game.finished` on the stream means **live**.
 
 - **The live edge.** A live game opens at its last stop and the cursor
   follows the tail: each poll's new stops carry it along, with the same
@@ -66,12 +66,14 @@ means **live**.
   no longer runs (an interrupted game has no `game.finished`) — polling
   stops and the viewer is the replay of a finished game: the tail just
   stopped growing. No reload, no mode switch the viewer notices. A game
-  opened from Recent is this from the start.
+  opened from Recent is this from the start. On `game.finished` the
+  stream is read once more from the start: a finished record reads
+  whole, hands and all, and its deltas don't fold onto the redacted
+  boards a spectator had.
 
 **The tail is polled, not pushed.** Every 2 s while the tab is visible,
-`GET …/events?since=<last seq + 1>` (with boards: a poll is a handful of
-events and their boards become keyframes directly, the events kept
-without them as the initial read does); every fifth poll re-asks the info
+`GET …/events?since=<last seq + 1>` (a handful of events, their boards
+deltas onto the ones already folded); every fifth poll re-asks the info
 read whether the game still runs. Polling rather than the game socket so a
 **share link** — no account, no socket — plays live exactly the same way
 (`#share/<id>` renders this viewer; "reload to catch up" is gone). A
@@ -94,7 +96,9 @@ rule now lives in one place, `redact(event, seat, human_seats)` in
 `routes/games.py`, and applies to the socket and to every read of a game
 the server is still **running**: your own seat's boards and decisions
 pass; another human's board keeps the table (public) but loses `hand` and
-`is_you`; their `decision.requested` becomes `decision.waiting {seat,
+`is_you` — a stored delta every hand change and its digest, so a
+spectator's fold is that board at every seq (#76) — and its `looked_at`;
+their `decision.requested` becomes `decision.waiting {seat,
 kind, request_id}`. So going back in time shows a spectator exactly what
 watching live did.
 

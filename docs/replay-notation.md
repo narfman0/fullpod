@@ -100,9 +100,9 @@ What it costs, by reader:
   first paint, not this.
 
 Storing each board as a per-card delta against the seat's previous one,
-with a full keyframe every 50 boards, re-encodes the three streams to 9.0
-/ 6.1 / 3.1 MB (zstd: 0.24 / 0.31 / 0.15 MB) — the memory and the reads
-drop about tenfold and the bucket does not change. That is #76.
+with a full keyframe every 50 boards, re-encoded the three streams to 9.0
+/ 6.1 / 3.1 MB (zstd: 0.24 / 0.31 / 0.15 MB). What was built is that
+without the keyframes ("Boards are changesets" below, #76).
 
 ### Printed text stays out of the stream (#78, 2026-10-06)
 
@@ -178,7 +178,136 @@ these games: the Gitrog player's Urborg on every opponent's land in
 Thriving land's chosen colour. The literal rule's −46 / −44 / −46 % stays
 out of reach on purpose: it dropped those flagged permanents' text and
 tokens' own text, which is exactly what the index can't supply. #76's
-delta numbers above were measured before both cuts.
+keyframe estimate above was measured before both cuts.
+
+### Boards are changesets (#76, 2026-10-06)
+
+A `board.state` stores its board as **`board_delta`**: what changed
+since the same seat's previous board (`board_delta.py`). A seat's first
+board is the delta from an empty board — the state said once, not a
+copy. Everything else on the event (`moves`, `game_seq`, `revealed`,
+`looked_at`) is as it was; `moves` still drives motion.
+
+```
+{"seats":   [key, …],               player order, when it changed
+ "add":     {key: player},          a player new on this board, whole
+ "players": {key: {"set": {field: value}, "unset": [field],
+                   "zones": {zone: {"add": [card], "at": [index],
+                                    "change": {id: {"set": {…}, "unset": […]}},
+                                    "remove": [id], "order": [id]}}}},
+ "digest":  "<16 hex>"}             sha256 of the board it makes
+```
+
+- **Keys.** A player is keyed by its `seat` id, else its `name` (older
+  records), else its index; a board two players would share a key on is
+  written whole. A **zone** is any player field that is a list of cards
+  with distinct string ids on both boards — hand, battlefield, graveyard,
+  exile, commanders (a commander shows in its zone and in `commanders`
+  under one id, so the key is seat, zone and id). A zone appearing or
+  going away (the engine leaves an empty one out), `top_card`,
+  `land_drops` and a card list without ids are fields, set whole; so is a
+  card's changed field. A card is added in full — the only time its
+  remaining `rules` (#78) are written.
+- **Order.** The cards that stay keep their order unless `order` gives the
+  zone's ids; in the three streams below that never happened. An added
+  card goes at the end unless `at` says where: the engine keeps a
+  battlefield grouped, so a new Scute Swarm lands beside the others —
+  writing each such zone's whole order was 61 % of the token game's
+  delta bytes before `at`.
+- **No keyframes** (owner decision, 2026-10-06). A keyframe would only
+  guard against a wrong delta, and a wrong delta is checked for instead:
+  if the deltas are right, copies are never needed.
+- **Verified on write.** The stream holds each seat's current board
+  (`EventStream._boards`; it needs it to diff). Before appending, it
+  applies the delta it just made to that board and compares the result
+  with the real one, byte for byte in canonical JSON (sorted keys, no
+  spaces, UTF-8 — what the digest is over). Equal: the delta is
+  appended. Not equal — a bug, never expected — the event carries the full
+  `board` instead, a one-event reset the next delta builds on, the log
+  says `board.delta_mismatch` (game, seq, seat, the differing paths, at
+  WARNING, so the health page lists it) and
+  `fullpod_board_delta_mismatches_total` counts it. Resetting rather than
+  failing the game is the proposed default and the owner's call.
+- **Where it is made.** In `EventStream.append`, after the stream's rewrite
+  (engine usernames to labels), so the delta is of the board the stream
+  stores. `seat_loop.emit_board` strips printed text (#78) and seats the
+  players first; its old one-board-back content gate (`board_sig`) is
+  the stream's empty delta now: an unchanged board with the same piles
+  and no `moves` is not appended (`append_board`). Any other producer of
+  a full `board.state` gets the same encoding.
+- **Older streams read unchanged.** A full `board` means "replace" to
+  every reader, so a record from before #76 needs no migration, and a
+  parked one resumed after it continues with deltas.
+
+**Readers.** Each folds: applies the deltas in order, per seat
+(`board_delta.Fold`; `boardFold.ts` on the client, which shares what is
+unchanged between boards).
+
+- **Live play.** The socket sends deltas. A socket opened with `?since=`
+  past a seat's boards gets, before the events, one **`board.sync`** per
+  seat — `{seq, seat, board}`, that seat's last board before `since`,
+  folded in memory, redacted like the events, never written to the
+  stream — which the client takes as a full board when it has nothing
+  else. `useGameRecord` folds the stream it holds, incrementally.
+- **Replay and share links** download the stream once and fold it:
+  scrubbing is local and fetches nothing (`Replay.tsx`; `getBoardAt` is
+  gone). `/events` serves a record from before #76 as deltas too —
+  `as_deltas` re-encodes each full board after the seat's first against
+  the one before it, checked like a write — so the one download is small
+  for every game. When a live game it follows finishes, the replay reads
+  the stream again from the start, since a finished record reads whole
+  and a spectator's base was redacted.
+- **`/board?at=`** (API and share consumers) and **resume** fold the
+  stream: `/board` through `BoardIndex`, every board of a game by seq,
+  in an in-memory cache of six games (derived, evictable, never
+  persisted), checked against the delta's digest; a resume through
+  `EventStream.load`, which leaves each seat's last board as the base for
+  the engine's first board after it.
+- **`review.py`** folds as it builds the transcript; a **problem report's**
+  window carries each seat's first board in it whole and the rest as
+  deltas, so it reads without the stream before it (`whole_first`).
+
+**Redaction** (the security-sensitive part, `games.redact`). For a viewer
+who is not the seat a board is for, on a running game, a whole board
+loses every `hand` and `is_you` (`redact_board`, as before) and a delta
+loses everything about them (`redact_delta`): no hand card added,
+changed or removed, no hand order, no hand field set or unset, a new
+player added with `hand: []` and `is_you: false`. Folded from the
+redacted base, that is exactly the redacted board at every seq — the
+tests fold randomised hand churn and the three real streams and compare
+— and a spectator's `board.sync` is the same rule applied to the fold.
+A redacted delta carries **no digest**: it is the whole board's, and
+next to the public part of the board it would be a test a small hand
+could be guessed against. `looked_at` (that seat's own scry, Sensei's
+Top) is dropped too; it rode to spectators before.
+
+Measured on the three streams (pulled from `fullpod-dev`, never
+committed): stripped through #78's rule, written through the stream's
+writer, then folded back and compared at every seq — zero mismatches,
+zero resets, every digest right. Through #79's rule instead the #76
+column is the same to 0.01 MB (2.53 / 4.37 / 1.89): a card's text is
+written once, when it is added, whichever rule strips it.
+
+| game | stream before #78 → #78 → #76 | boards | a running game's stream, parsed | `/board?at=` the last seq |
+|---|---|---|---|---|
+| `5760aacd02d6` | 91.9 → 53.3 → **2.53 MB** | 90.2 → 51.7 → 0.85 MB | 308 → 243 → 18 MB | 0.06 s cold (the whole fold), 1.2 ms cached |
+| `5a452886bf45` | 53.2 → 40.3 → **4.37 MB** | 49.6 → 36.7 → 0.71 MB | 229 → 193 → 29 MB | 0.08 s cold, 0.1 ms cached |
+| `c1974c78d44f` | 15.3 → 10.3 → **1.90 MB** | 13.8 → 8.7 → 0.30 MB | 61 → 49 → 10 MB | 0.03 s cold, 0.25 ms cached |
+
+Parsed sizes are `tracemalloc` over `EventStream.load`; the cold read was
+about a second and a 0.4 GB peak before (#71). The cached fold of a
+whole game is 10 / 6.6 / 2.3 MB. Writing costs about 2 ms a board on the
+token game's 100–260 KB boards (diff, apply, two canonical dumps) and
+0.4 ms on the Seeker game's; re-encoding a pre-#78 record on read is
+1.4 / 1.0 / 0.3 s. What is left of the streams is mostly not boards:
+the Seeker game's 4.4 MB is `engine.perf` and log lines from its loop.
+
+**Card ids across zones.** XMage keeps a card's id when it changes zone,
+so a move is a remove and an add of the same id, never a new identity:
+in the three streams, of 160 cards that left one zone and were in view
+on the next board, 158 kept their id; the other two may be a same-named
+card coinciding (99 more went where the board doesn't show — a library,
+or a token ceasing to exist).
 
 ## Are boards derivable without the engine?
 
@@ -192,8 +321,10 @@ deterministic given the seed (`save-resume.md`: the feeder replays a
 record with a per-decision divergence check).
 
 Two consequences:
-- Boards are **keyframes**, kept at decision stops (what we have), not
-  something to recompute on a phone.
+- Boards are **recorded** at decision stops, not something to recompute
+  on a phone. Since #76 a stop's board is stored as the change from the
+  one before ("Boards are changesets"): folding those applies changes the
+  engine made; it never works one out.
 - A notation is bidirectional only if it maps 1:1 onto the decision
   record's `response` fields (a target's short id, a mode index, an
   amount). Then "paste a game" = feed the decisions to the engine from
@@ -227,8 +358,8 @@ the card). Ambiguity is resolved the way the record does it: short ids.
 What it buys: a game as text (a message, a bug report, a forum post), a
 log that *is* the record rather than a rendering of it, and a pilot
 prompt that could read a game the same way a person does. What it does
-not buy on its own: smaller replays — those come from the keyframe split
-below, which the notation sits on top of.
+not buy on its own: smaller replays — those came from the keyframe split
+below and then from storing boards as changesets (#76).
 
 ## The practical shape
 
@@ -237,7 +368,10 @@ below, which the notation sits on top of.
    the replay fetches the current stop's keyframe and prefetches the next
    (`Replay.tsx`). Measured on `28b3eaca51ad`: 1.07 MB → 182 KB first
    paint, ~1.8 KB per keyframe while scrubbing. Live play unchanged.
-   The original plan, for the record:
+   Retired from the replay by #76: with boards stored as changesets the
+   whole stream is the small download, folded locally, and scrubbing
+   fetches nothing; `?boards=0` and `/board?at=` stay for API and share
+   consumers (`/board` now folds). The original plan, for the record:
    `GET /api/games/{id}/events?boards=0` returns the stream without board
    payloads (~100 KB for a long game) and `GET /api/games/{id}/board?at=
    <seq>` returns one keyframe; the replay viewer fetches boards as you
@@ -261,12 +395,14 @@ below, which the notation sits on top of.
 Not proposed: a client-side reducer (the engine is the reducer), a
 notation that tries to be board-complete. Delta encoding of boards was
 on this list while the keyframe split looked like enough; a four-player
-token game showed it is not for memory and reads ("Why a stream reaches
-53–92 MB" above), and it is #76.
+token game showed it was not, for memory and reads ("Why a stream
+reaches 53–92 MB" above), and boards are changesets now (#76).
 
 ## Numbers to hold it to
 
-- A 20-turn game's replay first paint: today the whole file (1–5 MB);
-  after step 1, ~100 KB + one 5–10 KB keyframe.
+- A 20-turn game's replay first paint: the whole file (1–5 MB) before
+  step 1, ~100 KB + one 5–10 KB keyframe after it; since #76 the whole
+  stream with its boards as changesets — 1.9–4.4 MB for the three
+  largest games on `fullpod-dev`, which were 15–92 MB.
 - The engine record: 1.7 MB → ~100 KB after step 2.
 - FPN for a 24-turn 1v1: ~150 lines, ~8 KB.

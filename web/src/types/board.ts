@@ -135,3 +135,37 @@ export interface BoardPlayer {
    *  with its id, so playing it from there is a real board choice. */
   top_card?: BoardCard;
 }
+
+/** What a `board.state` stores instead of a board since #76 (server:
+ *  `board_delta.py`; docs/replay-notation.md "Boards are changesets"): the
+ *  changes from the same seat's previous board, folded in order by
+ *  `boardFold.ts`. Players are keyed by `seat`, else `name`. */
+export interface BoardDelta {
+  /** Player order, when it changed (a seat's first board: always). */
+  seats?: string[];
+  /** Players new on this board, whole. */
+  add?: Record<string, BoardPlayer>;
+  players?: Record<string, PlayerDelta>;
+  /** sha256 (16 hex) of the board's canonical JSON; absent on a spectator's copy. */
+  digest?: string;
+}
+
+export interface FieldDelta {
+  set?: Record<string, unknown>;
+  unset?: string[];
+}
+
+export interface PlayerDelta extends FieldDelta {
+  /** Card lists with distinct ids on both boards: hand, battlefield, graveyard, exile, commanders. */
+  zones?: Record<string, ZoneDelta>;
+}
+
+export interface ZoneDelta {
+  add?: BoardCard[];
+  /** Where each added card lands, when not at the end. */
+  at?: number[];
+  change?: Record<string, FieldDelta>;
+  remove?: string[];
+  /** The zone's ids in order, when the cards that stayed moved among themselves. */
+  order?: string[];
+}

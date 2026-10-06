@@ -1412,7 +1412,11 @@ It gates on *content*, not `game_seq` (the engine's seq doesn't tick on
 every view change). The stack panel therefore shows between the seat's
 own stops, and cards move as the engine moves them. (The previous engine
 achieved this with a per-seat state log tailed by the server; the shape
-is the same to the client.) Sizes: ~2 KB per lean board at turn 3.
+is the same to the client.) Sizes: ~2 KB per lean board at turn 3. Since
+#76 the gate is the stream's: each board is stored as its change from the
+seat's previous one, and an empty change with nothing else new is not
+appended; the client folds the changes back into boards
+(`replay-notation.md` "Boards are changesets").
 
 ## Motion (2026-09-16)
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getBoardAt, getCardByName, getGameEvents, getGameInfo, getSharedBoardAt, getSharedGameEvents } from "./api";
+import { getCardByName, getGameEvents, getGameInfo, getSharedGameEvents } from "./api";
 import { type CardLookups, faces, type Focus, NO_MARKS, Table } from "./Board";
+import { checkBoard, foldBoards } from "./boardFold";
 import { CardPeek, usePeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
 import { ReviewSheet } from "./Review";
@@ -38,13 +39,14 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
   const logRef = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
-    // Without boards: a long game is ~100 KB instead of megabytes; each stop's
-    // board is one keyframe, fetched as you scrub (docs/replay-notation.md).
+    // The whole stream, once: boards are deltas (#76, docs/replay-notation.md
+    // "Boards are changesets"), so even a four-player token game is a few MB,
+    // and every stop's board is folded here — scrubbing fetches nothing.
     // `share`: a public game's link, no account (docs/share-replays.md "Share links").
     // The info read says whether the game is still running: the events alone
     // can't (an interrupted game has no game.finished either).
     Promise.all([
-      (share ? getSharedGameEvents : getGameEvents)(gameId, { boards: false }),
+      (share ? getSharedGameEvents : getGameEvents)(gameId),
       getGameInfo(gameId, share).catch(() => null),
     ])
       .then(([evs, info]) => {
@@ -54,11 +56,8 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
       })
       .catch((e) => setError(String(e)));
   }, [gameId, share]);
-  // Keyframes by seq. The current stop's is fetched on demand and the next
-  // one prefetched; a stop whose board hasn't arrived keeps showing the last.
-  const [keyframes, setKeyframes] = useState<Map<number, BoardPlayer[]>>(new Map());
-  // The live tail: poll `?since=` (with boards — a poll is a handful of events,
-  // and their boards become keyframes directly) every 2 s while the tab is
+  // The live tail: poll `?since=` (a handful of events, their boards deltas
+  // onto the ones already folded) every 2 s while the tab is
   // visible; every fifth poll re-asks the info read whether the game still
   // runs. Polling rather than the game socket so a share link (no account,
   // no socket) plays live the same way; a socket is a later refinement.
@@ -75,19 +74,17 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
           if (stopped) return;
           if (fresh.length) {
             lastSeq.current = fresh[fresh.length - 1].seq;
-            setKeyframes((m) => {
-              const next = new Map(m);
-              for (const e of fresh) if (e.type === "board.state" && e.data.board) next.set(e.seq, e.data.board as BoardPlayer[]);
-              return next;
-            });
-            setEvents((prev) => [
-              ...(prev ?? []),
-              ...fresh.map((e) => (e.type === "board.state" && e.data.board ? { ...e, data: { ...e.data, board: undefined, board_ref: e.seq } } : e)),
-            ]);
             if (fresh.some((e) => e.type === "game.finished")) {
+              // Over: the record now reads whole (hands and all, docs/spectate.md),
+              // and a delta read whole can't fold onto a base a spectator got
+              // redacted — so the stream comes again, once, from the start.
+              const whole = await (share ? getSharedGameEvents : getGameEvents)(gameId).catch(() => null);
+              if (stopped) return;
+              setEvents((prev) => whole ?? [...(prev ?? []), ...fresh]);
               setLive(false);
               return;
             }
+            setEvents((prev) => [...(prev ?? []), ...fresh]);
           }
           if (++polls % 5 === 0 && !(await getGameInfo(gameId, share)).live) {
             setLive(false);
@@ -111,19 +108,6 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, events !== null, gameId, share]);
-  const inflight = useRef<Set<number>>(new Set());
-  const fetchKeyframe = useCallback(
-    (seq: number | undefined) => {
-      if (seq === undefined || keyframes.has(seq) || inflight.current.has(seq)) return;
-      inflight.current.add(seq);
-      (share ? getSharedBoardAt : getBoardAt)(gameId, seq)
-        .then((k) => setKeyframes((m) => new Map(m).set(seq, k.board)))
-        .catch(() => {})
-        .finally(() => inflight.current.delete(seq));
-    },
-    [gameId, share, keyframes],
-  );
-
   const labels = useMemo(() => {
     const created = events?.find((e) => e.type === "game.created");
     return {
@@ -217,16 +201,13 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
   const rectsRef = useRef<Rects>(new Map());
   const prevRef = useRef<{ cursor: number; board: BoardPlayer[] | null }>({ cursor: -1, board: null });
   const [lifeTicks, setLifeTicks] = useState<Map<string, number>>(new Map());
+  // The stop's board, folded from the stream (`boardFold.ts`), and checked
+  // against the digest its delta carries.
+  const rawBoard = useMemo<BoardPlayer[] | null>(() => (events && at ? foldBoards(events).bySeq.get(at.seq) ?? null : null), [events, at]);
   useEffect(() => {
-    fetchKeyframe(at?.seq);
-    fetchKeyframe(stops[cursor + 1]?.seq);
-  }, [at?.seq, cursor, stops, fetchKeyframe]);
-  const lastShown = useRef<BoardPlayer[] | null>(null);
-  const rawBoard = useMemo(() => {
-    const b = at ? keyframes.get(at.seq) : undefined;
-    if (b) lastShown.current = b;
-    return b ?? lastShown.current;
-  }, [at, keyframes]);
+    if (events && at) void checkBoard(rawBoard, events[at.index]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawBoard]);
   // Its names are labels already (the stream's rewrite); every player gets a seat id.
   const board = useMemo<BoardPlayer[] | null>(() => seatedBoard(rawBoard, ids), [rawBoard, ids]);
   useLayoutEffect(() => {

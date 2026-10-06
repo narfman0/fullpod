@@ -36,6 +36,7 @@ COUNTERS = {
     "fullpod_table_waits_total": "Windows a human seat waited on the CPU seats",
     "fullpod_table_wait_seconds_total": "Seconds human seats waited on the CPU seats",
     "fullpod_snapshot_seconds_total": "Seconds spent writing saved boards",
+    "fullpod_board_delta_mismatches_total": "Board deltas that failed their check on write (written whole instead)",
     "fullpod_llm_calls_total": "LLM calls recorded in the usage ledger, by kind",
     "fullpod_llm_usd_total": "LLM spend recorded in the usage ledger, by kind",
 }

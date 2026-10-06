@@ -244,10 +244,11 @@ of every large stream, because each stop the human seat is asked —
 auto-passed windows included — appends the engine's whole board with
 every card's rules text. The 53 MB game is 4,768 boards, 76 of them
 distinct, from #41's CPU loop; the largest stream now is 92 MB, a board
-of 497 tokens. A replay does not download it (`?boards=0` and one
-keyframe at a time). What it does cost is memory and reads — a running
-game holds its stream parsed, ~0.3 GB for that one, and every keyframe
-read parses the whole file — which per-card board deltas fix (#76).
+of 497 tokens. What it cost was memory and reads — a running game held
+its stream parsed, ~0.3 GB for that one, and every keyframe read parsed
+the whole file. Since #76 a board is stored as its change from the one
+before: that game's stream re-encodes to 2.5 MB and 18 MB parsed
+(`replay-notation.md` "Boards are changesets").
 
 ### Does a running game need a persistent disk?
 

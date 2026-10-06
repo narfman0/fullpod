@@ -10,6 +10,7 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from fullpod_server import board_delta
 from fullpod_server.bridge_protocol import PASS_UNTIL_KINDS
 from fullpod_server.deps import identity_or_none, ws_services
 from fullpod_server.routes.games import may_see, my_seat, redact
@@ -75,9 +76,12 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
     if seat is not None:
         game.seat_connected(seat)
 
-    def visible(event) -> dict | None:
+    def visible_dict(event: dict) -> dict | None:
         """Per-seat privacy (`games.redact`): the same rule the REST reads apply."""
-        return redact(event.to_dict(), seat, human_seats)
+        return redact(event, seat, human_seats)
+
+    def visible(event) -> dict | None:
+        return visible_dict(event.to_dict())
 
     async def pump_events() -> None:
         async for event in game.stream.subscribe(since_seq=since):
@@ -88,6 +92,19 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
             out = visible(event)
             if out is not None:
                 await ws.send_text(json.dumps({"type": "event", "event": out}))
+
+    # Boards are deltas against the seat's previous board (#76): a socket
+    # that starts mid-stream gets each seat's board from before `since`
+    # whole, folded in memory and redacted like the events after it, so the
+    # deltas that follow have a base. Sent, never written to the stream.
+    if since > 0:
+        index = board_delta.index_for_stream(game_id, game.stream)
+        for seq, board_seat, board in index.latest_before(since):
+            out = visible_dict({"seq": seq, "type": "board.state", "seat": board_seat, "data": {"board": board}})
+            if out is not None:
+                await ws.send_text(
+                    json.dumps({"type": "board.sync", "seq": seq, "seat": board_seat, "board": out["data"]["board"]})
+                )
 
     pump = asyncio.create_task(pump_events())
     try:

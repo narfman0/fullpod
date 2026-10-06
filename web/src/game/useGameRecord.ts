@@ -2,8 +2,9 @@
 // display labels, the pending decision, the stack, who the table waits on.
 // Pure reads of `events` — no state of its own (docs/board-ui.md: the client
 // never holds mutable board state).
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { latestBoard } from "../Board";
+import { checkBoard, foldBoards } from "../boardFold";
 import { seatMats } from "../mats";
 import { seatedBoard, seatIds, seatKey } from "../seats";
 import { TURN_LINE } from "./rounds";
@@ -159,6 +160,13 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     for (let i = events.length - 1; i >= 0; i--) if (events[i].type === "board.state" && (events[i].seat ?? seat) === seat) return events[i];
     return null;
   }, [events, seat]);
+  // Each new board is folded from its delta (#76): check it is the one the
+  // server wrote, by the digest the delta carries — loudly, in the console a
+  // problem report captures. Never blocks the board.
+  useEffect(() => {
+    if (lastBoardEvent) void checkBoard(foldBoards(events).bySeq.get(lastBoardEvent.seq) ?? null, lastBoardEvent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastBoardEvent]);
   // The stack, top first (older games recorded bare names — render those name-only).
   const stackItems = useMemo<StackItem[]>(() => {
     const raw = pending?.stack ?? ((lastBoardEvent?.data.stack as StackItem[] | undefined) ?? []);

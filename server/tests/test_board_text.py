@@ -255,6 +255,10 @@ async def test_emit_board_streams_the_stripped_board_and_leaves_the_result(tmp_p
     await emit_board(game, h, result)
     assert result == engine
     (event,) = [e for e in stream.snapshot(0) if e.type == "board.state"]
-    assert "rules" not in event.data["board"][0]["battlefield"][0]
-    assert "rules" in event.data["board"][0]["battlefield"][1]
-    assert event.data["board"][0]["seat"] == "You"  # still seated
+    board = stream.board("You")  # the board its delta makes (#76)
+    assert board is not None and "board" not in event.data
+    assert "rules" not in board[0]["battlefield"][0]
+    assert "rules" in board[0]["battlefield"][1]
+    assert board[0]["seat"] == "You"  # still seated
+    # The delta's added cards are the stripped ones: printed text never reaches the stream.
+    assert "rules" not in json.dumps(event.data["board_delta"]["add"]["You"]["battlefield"][0])

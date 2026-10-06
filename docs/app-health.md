@@ -292,7 +292,8 @@ report is two documents under its id:
   `provenance`, `perf`, `console`.
 
 Why two: the capture is almost all of a report's weight. The events
-window carries whole boards, so on `fullpod-dev` (36 reports, measured
+window carried whole boards (since #76 only each seat's first board in it
+is whole, the rest deltas), so on `fullpod-dev` (36 reports, measured
 2026-10-05) the captures are 8.9 MB — 0.22 MB median, 0.78 MB the
 largest — and the records 82 KB, 2.3 KB each. Every list (the Admin
 rows, a person's own reports behind the Account sheet and the History

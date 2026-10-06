@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import json
 from typing import TYPE_CHECKING
 
 from fullpod_server.board_text import strip_printed
@@ -78,24 +77,22 @@ async def relay_chat(game: XMageGame, h: HumanSeat, result: dict) -> None:
 async def emit_board(game: XMageGame, h: HumanSeat, data: dict) -> None:
     """board.state for a seat: never older than the last one it was sent and
     never the same board twice. Same game_seq is not the same board — the
-    engine's seq doesn't tick on every view change — so the gate is content."""
+    engine's seq doesn't tick on every view change — so the gate is content:
+    the stream diffs the board against the seat's last one (#76,
+    `board_delta`) and appends nothing when the delta is empty, the piles
+    are the same and nothing moved (`EventStream.append_board`)."""
     seq = data.get("game_seq")
     if isinstance(seq, int):
         if seq < h.board_seq:
             return
         h.board_seq = seq
-    shown = {k: data.get(k) for k in ("board", "revealed", "looked_at")}
-    sig = json.dumps(shown, sort_keys=True, separators=(",", ":"))
-    if sig == h.board_sig and not data.get("moves"):
-        return
-    h.board_sig = sig
     # Printed text the card index supplies stays out of the stream (#78,
     # `board_text`); a copy, so the engine's result the pilots read keeps it.
     data = strip_printed(data, game.card_index)
     board = data.get("board")
     if isinstance(board, list):
         data = {**data, "board": [_seated(game, p) for p in board]}
-    await game.stream.append("board.state", data, seat=h.seat)
+    await game.stream.append_board(data, seat=h.seat)
 
 
 def _seated(game: XMageGame, player: object) -> object:
