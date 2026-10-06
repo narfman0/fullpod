@@ -323,8 +323,15 @@ are the same work.
 6. **Parked games go to the bucket, and running games checkpoint every
    turn.** Built ([#73](https://github.com/narfman0/fullpod/issues/73);
    `archive.py` "Checkpoints", `GameRegistry.checkpoint_soon`,
-   `park_all`); the box check — a deploy mid-game parks to the bucket
-   and the game resumes — is left for after the promotion.
+   `park_all`). On `fullpod-dev` (2026-10-06): the deploy's smoke games
+   checkpointed every turn against Tigris — 4–7 KB written, 230–720 ms
+   each, off the game's task (1–4 ms against a local directory) — and a
+   `fly machine restart` at turn 5 of the owner's game parked it to the
+   bucket and it resumed on reload (`game.created → game.parked →
+   game.resumed`; `dbtool games`: 257 rows, all stored, `agree yes`).
+   The order of `game.stored` and `engine.log_uploaded` wasn't read off
+   that restart: Fly's log buffer was full of a client's request loop
+   for a token's card (fixed in 008eb6f).
    - **A park uploads the whole directory** — the saved board, the
      stream, the engine record and the ones earlier resumes rotated
      aside, the seats' decks, the pilots' logs and prompts — inside the
