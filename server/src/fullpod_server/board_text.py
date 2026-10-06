@@ -11,25 +11,23 @@ board knows something the index doesn't. `hints` ("Cards in your
 graveyard: 3", "Can't attack (Pacifism)") are game state and always stay.
 
 The bridge says a permanent is `modified` by comparing its rules with its
-`original`, and XMage builds `original` only for a token or a permanent
-the viewer controls (`PermanentView`: an opponent's card keeps it hidden in
-case it is face down). An opponent's permanent without the flag is
-therefore unknown, not unmodified, so a permanent drops its text only when
-the bridge vouched for it, or when its text is the same as one it vouched
-for on the same board. The rule, per card:
+printed card — the view's `original` for a token or a permanent the viewer
+controls, the card read from the game for anyone else's face-up permanent
+(#79) — so an unflagged face-up permanent is its printed self wherever it
+sits. The rule, per card:
 
 - **Battlefield.** Drop `rules` when the name resolves to a one-faced card
-  (`CardIndex.one_faced`) and either the permanent is *vouched* — on the
-  viewer's own battlefield, not `modified`, not a token, a copy or face
-  down, and not someone else's aura shown there (`controller`) — or its
-  rules equal a vouched permanent's of the same name on this board (a
-  Scute Swarm token copying the Scute Swarm, an opponent's Sol Ring beside
-  yours). Keep them otherwise: `modified`, an opponent's permanent nobody
-  vouched for (Urborg makes their Forest tap for {B}, and only `rules`
-  says so), a token's own text (the index holds no tokens; a token named
-  `Treasure` resolving to a Jumpstart theme card is a coincidence), a copy
-  token made with an exception (Helm of the Host's haste) that reads
-  differently from the card.
+  (`CardIndex.one_faced`) and either the permanent is *vouched* — not
+  `modified`, not a token, a copy or face down, on any player's
+  battlefield — or its rules equal a vouched permanent's of the same name
+  on this board (a Scute Swarm token copying the Scute Swarm). Keep them
+  otherwise: `modified` (Urborg makes a Forest tap for {B}, and only
+  `rules` says so), a face-down permanent (the bridge compares an
+  opponent's with nothing, so as not to give its card away), a token's
+  own text (the index holds no tokens; a token named `Treasure` resolving
+  to a Jumpstart theme card is a coincidence), a copy token made with an
+  exception (Helm of the Host's haste) that reads differently from the
+  card.
 - **Every other zone** — hand, graveyard, exile, the commanders, a public
   library top, and the `revealed` / `looked_at` piles: drop `rules` when
   the name resolves to a one-faced card. These are cards, which the
@@ -75,11 +73,9 @@ def _one_faced(index: object, name: str) -> bool:
 
 
 def _vouched(card: dict) -> bool:
-    """A permanent on the viewer's battlefield whose `rules` the bridge
-    compared with its printed card and found the same."""
-    return not (
-        card.get("modified") or card.get("token") or card.get("copy") or card.get("face_down") or card.get("controller")
-    )
+    """A permanent whose `rules` the bridge compared with its printed card
+    and found the same."""
+    return not (card.get("modified") or card.get("token") or card.get("copy") or card.get("face_down"))
 
 
 def _without_rules(card: dict) -> dict:
@@ -98,18 +94,17 @@ def strip_printed(data: dict, index: object | None) -> dict:
 
     board = data.get("board")
     players = [p for p in board if isinstance(p, dict)] if isinstance(board, list) else []
-    # Rules text the bridge vouched for, by name: the viewer's own plain permanents.
+    # Rules text the bridge vouched for, by name: every plain face-up permanent.
     vouched: dict[str, set[tuple]] = {}
     for p in players:
-        if p.get("is_you"):
-            for c in p.get("battlefield") or []:
-                if printed(c) and _vouched(c):
-                    vouched.setdefault(c["name"], set()).add(tuple(c["rules"]))
+        for c in p.get("battlefield") or []:
+            if printed(c) and _vouched(c):
+                vouched.setdefault(c["name"], set()).add(tuple(c["rules"]))
 
-    def on_battlefield(card: object, yours: bool) -> object:
+    def on_battlefield(card: object) -> object:
         if not printed(card) or not isinstance(card, dict) or card.get("modified"):
             return card
-        if (yours and _vouched(card)) or tuple(card["rules"]) in vouched.get(card["name"], ()):
+        if _vouched(card) or tuple(card["rules"]) in vouched.get(card["name"], ()):
             return _without_rules(card)
         return card
 
@@ -121,7 +116,7 @@ def strip_printed(data: dict, index: object | None) -> dict:
             return p
         out = dict(p)
         if isinstance(p.get("battlefield"), list):
-            out["battlefield"] = [on_battlefield(c, bool(p.get("is_you"))) for c in p["battlefield"]]
+            out["battlefield"] = [on_battlefield(c) for c in p["battlefield"]]
         for zone in CARD_ZONES:
             if isinstance(p.get(zone), list):
                 out[zone] = [elsewhere(c) for c in p[zone]]

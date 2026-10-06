@@ -112,18 +112,19 @@ already looks up by name (`/api/cards/by-name/`). `emit_board` now drops
 `rules` from a copy of the board before the append (`board_text.py`; the
 engine's result, which the pilots read, keeps them); `hints` always stay.
 
-The bridge's `modified` flag decides less than it looks: XMage builds the
-`original` it compares against only for a token or a permanent the viewer
-controls, so an opponent's permanent is never flagged — unknown, not
-unmodified (Urborg makes their Forest tap for {B}, and only `rules` says
-so). The rule is therefore:
+The bridge's `modified` flag compares a permanent's rules with its printed
+card: the view's `original` for a token or a permanent the viewer
+controls, and since #79 (`pin/2026-10-06`) the card read from the game for
+anyone else's face-up permanent — XMage builds `original` only for what
+the viewer controls, so before that an opponent's permanent was never
+flagged (Urborg made their Forest tap for {B}, and only `rules` said so).
+The rule is therefore:
 
 - **Battlefield:** drop when the name resolves to a one-faced card and the
-  permanent is vouched for — the viewer's own, not `modified`, not a
-  token, copy or face down, not someone else's aura shown on the viewer's
-  side — or its rules equal a vouched permanent's of the same name on the
-  same board (a Scute Swarm token beside the Scute Swarm, an opponent's
-  Sol Ring beside yours). Everything else keeps them.
+  permanent is vouched for — not `modified`, not a token, copy or face
+  down, whoever controls it — or its rules equal a vouched permanent's of
+  the same name on the same board (a Scute Swarm token beside the Scute
+  Swarm). Everything else keeps them.
 - **Hand, graveyard, exile, commanders, a public library top, revealed
   and looked-at piles:** drop when the name resolves to a one-faced card.
   The known limit: an ability granted to a card outside the battlefield
@@ -147,11 +148,37 @@ stream writes it):
 | `5a452886bf45` | 49.6 → 36.7 MB (−26 %) | 53.2 → 40.3 MB | −44 % |
 | `c1974c78d44f` | 13.8 → 8.7 MB (−37 %) | 15.3 → 10.3 MB | −46 % |
 
-The gap to the literal rule is opponents' permanents: a third of the
-Seeker game's rules bytes are on CPU battlefields nobody vouched for. It
-closes when the bridge compares every face-up permanent with its card
-(it already reads that card from the game for `base_power`), an engine
-change. #76's delta numbers above were measured before this cut.
+The gap to the literal rule was opponents' permanents: a third of the
+Seeker game's rules bytes were on CPU battlefields nobody vouched for.
+#79 closes it — the bridge compares every face-up permanent with its card
+(the one it already read from the game for `base_power`), and
+`board_text` vouches for any unflagged face-up permanent:
+
+| game | boards before → after | stream before → after | opponents' plain permanents flagged |
+|---|---|---|---|
+| `5760aacd02d6` | 90.2 → 50.2 MB (−44 %) | 91.9 → 51.8 MB | 10 191 of 19 170 |
+| `5a452886bf45` | 49.6 → 31.0 MB (−37 %) | 53.2 → 34.6 MB | 9 461 of 75 810 |
+| `c1974c78d44f` | 13.8 → 7.8 MB (−43 %) | 15.3 → 9.4 MB | 967 of 8 541 |
+
+These are estimates: the streams were written by the engine before #79,
+which never flagged an opponent's permanent, so the flag was supplied
+after the fact. Each opponent's permanent that was face up, not a token
+and not a copy was marked `modified` when its rules differed from the
+seat's own rendering of that card's printed text — `new CardView(card,
+null)` through `Fmt.splitRules`, what `Views.printedCard` compares with,
+run for the 62 names those battlefields hold — then the boards went
+through `strip_printed`. That rendering is of a fresh card, not the
+game's; the one line the game adds in these streams, a commander's
+"Commander 1 time played from the command zone", is missing from the
+game's card too (the viewer's own commanders on the battlefield read
+`modified` in the same streams), so the estimate flags opponents'
+commanders exactly as the engine flags the viewer's. What gets flagged in
+these games: the Gitrog player's Urborg on every opponent's land in
+`5760aacd02d6`, the opponents' commanders after their first cast, a
+Thriving land's chosen colour. The literal rule's −46 / −44 / −46 % stays
+out of reach on purpose: it dropped those flagged permanents' text and
+tokens' own text, which is exactly what the index can't supply. #76's
+delta numbers above were measured before both cuts.
 
 ## Are boards derivable without the engine?
 

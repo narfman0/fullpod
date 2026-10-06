@@ -14,9 +14,9 @@
 {"seq":13,"type":"game_action","message":"P1 skips Draw step"}
 {"seq":14,"type":"phase_change","turn":1,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":15,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p14","name":"Forest"}}
-{"seq":16,"type":"game_action","message":"P1 puts Forest [312] from hand onto the Battlefield"}
+{"seq":16,"type":"game_action","message":"P1 puts Forest [39a] from hand onto the Battlefield"}
 {"seq":17,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":18,"type":"game_action","message":"P1 plays Forest [312]"}
+{"seq":18,"type":"game_action","message":"P1 plays Forest [39a]"}
 {"seq":19,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":20,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":21,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -33,9 +33,9 @@
 {"seq":32,"type":"turn_change","turn":2,"active_player":"P2"}
 {"seq":33,"type":"phase_change","turn":2,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":34,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p31","name":"Mountain"}}
-{"seq":35,"type":"game_action","message":"P2 puts Mountain [90a] from hand onto the Battlefield"}
+{"seq":35,"type":"game_action","message":"P2 puts Mountain [384] from hand onto the Battlefield"}
 {"seq":36,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":37,"type":"game_action","message":"P2 plays Mountain [90a]"}
+{"seq":37,"type":"game_action","message":"P2 plays Mountain [384]"}
 {"seq":38,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":39,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":40,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -52,13 +52,13 @@
 {"seq":51,"type":"turn_change","turn":3,"active_player":"P1"}
 {"seq":52,"type":"phase_change","turn":3,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":53,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p4","name":"Plains"}}
-{"seq":54,"type":"game_action","message":"P1 puts Plains [269] from hand onto the Battlefield"}
+{"seq":54,"type":"game_action","message":"P1 puts Plains [fbb] from hand onto the Battlefield"}
 {"seq":55,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":56,"type":"game_action","message":"P1 plays Plains [269]"}
+{"seq":56,"type":"game_action","message":"P1 plays Plains [fbb]"}
 {"seq":57,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p17","name":"Soul Warden"}}
-{"seq":58,"type":"game_action","message":"P1 casts Soul Warden [140] from hand"}
+{"seq":58,"type":"game_action","message":"P1 casts Soul Warden [b3e] from hand"}
 {"seq":59,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":60,"type":"game_action","message":"P1 puts Soul Warden [140] from stack onto the Battlefield"}
+{"seq":60,"type":"game_action","message":"P1 puts Soul Warden [b3e] from stack onto the Battlefield"}
 {"seq":61,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":62,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":63,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -75,9 +75,9 @@
 {"seq":74,"type":"turn_change","turn":4,"active_player":"P2"}
 {"seq":75,"type":"phase_change","turn":4,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":76,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p35","name":"Mountain"}}
-{"seq":77,"type":"game_action","message":"P2 puts Mountain [88a] from hand onto the Battlefield"}
+{"seq":77,"type":"game_action","message":"P2 puts Mountain [ffe] from hand onto the Battlefield"}
 {"seq":78,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":79,"type":"game_action","message":"P2 plays Mountain [88a]"}
+{"seq":79,"type":"game_action","message":"P2 plays Mountain [ffe]"}
 {"seq":80,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":81,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":82,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -94,29 +94,29 @@
 {"seq":93,"type":"turn_change","turn":5,"active_player":"P1"}
 {"seq":94,"type":"phase_change","turn":5,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":95,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p10","name":"Plains"}}
-{"seq":96,"type":"game_action","message":"P1 puts Plains [1dc] from hand onto the Battlefield"}
+{"seq":96,"type":"game_action","message":"P1 puts Plains [607] from hand onto the Battlefield"}
 {"seq":97,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":98,"type":"game_action","message":"P1 plays Plains [1dc]"}
+{"seq":98,"type":"game_action","message":"P1 plays Plains [607]"}
 {"seq":99,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p20","name":"Soul Warden"}}
-{"seq":100,"type":"game_action","message":"P1 casts Soul Warden [8a3] from hand"}
+{"seq":100,"type":"game_action","message":"P1 casts Soul Warden [767] from hand"}
 {"seq":101,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":102,"type":"game_action","message":"P1 puts Soul Warden [8a3] from stack onto the Battlefield"}
-{"seq":103,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [140] - Whenever another creature enters, you gain 1 life."}
+{"seq":102,"type":"game_action","message":"P1 puts Soul Warden [767] from stack onto the Battlefield"}
+{"seq":103,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [b3e] - Whenever another creature enters, you gain 1 life."}
 {"seq":104,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":105,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":106,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [140])"}
+{"seq":106,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [b3e])"}
 {"seq":107,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p24","name":"Soul's Attendant"}}
-{"seq":108,"type":"game_action","message":"P1 casts Soul's Attendant [ab5] from hand"}
+{"seq":108,"type":"game_action","message":"P1 casts Soul's Attendant [a00] from hand"}
 {"seq":109,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":110,"type":"game_action","message":"P1 puts Soul's Attendant [ab5] from stack onto the Battlefield"}
-{"seq":111,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [140] - Whenever another creature enters, you gain 1 life."}
-{"seq":112,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [8a3] - Whenever another creature enters, you gain 1 life."}
+{"seq":110,"type":"game_action","message":"P1 puts Soul's Attendant [a00] from stack onto the Battlefield"}
+{"seq":111,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [b3e] - Whenever another creature enters, you gain 1 life."}
+{"seq":112,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [767] - Whenever another creature enters, you gain 1 life."}
 {"seq":113,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":114,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":115,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [8a3])"}
+{"seq":115,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [767])"}
 {"seq":116,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":117,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":118,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [140])"}
+{"seq":118,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [b3e])"}
 {"seq":119,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":120,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":121,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -127,11 +127,11 @@
 {"seq":126,"type":"phase_change","turn":5,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
 {"seq":127,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":128,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":129,"type":"game_action","message":"Attacker: Soul Warden [140] (1/1) unblocked"}
+{"seq":129,"type":"game_action","message":"Attacker: Soul Warden [b3e] (1/1) unblocked"}
 {"seq":130,"type":"phase_change","turn":5,"phase":"COMBAT","step":"DECLARE_BLOCKERS","active_player":"P1"}
 {"seq":131,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":132,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":133,"type":"game_action","message":"P2 loses 1 life at combat from Soul Warden [140]"}
+{"seq":133,"type":"game_action","message":"P2 loses 1 life at combat from Soul Warden [b3e]"}
 {"seq":134,"type":"phase_change","turn":5,"phase":"COMBAT","step":"COMBAT_DAMAGE","active_player":"P1"}
 {"seq":135,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":136,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -143,9 +143,9 @@
 {"seq":142,"type":"turn_change","turn":6,"active_player":"P2"}
 {"seq":143,"type":"phase_change","turn":6,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":144,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p40","name":"Mountain"}}
-{"seq":145,"type":"game_action","message":"P2 puts Mountain [81f] from hand onto the Battlefield"}
+{"seq":145,"type":"game_action","message":"P2 puts Mountain [adc] from hand onto the Battlefield"}
 {"seq":146,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":147,"type":"game_action","message":"P2 plays Mountain [81f]"}
+{"seq":147,"type":"game_action","message":"P2 plays Mountain [adc]"}
 {"seq":148,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":149,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":150,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -162,34 +162,34 @@
 {"seq":161,"type":"turn_change","turn":7,"active_player":"P1"}
 {"seq":162,"type":"phase_change","turn":7,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":163,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p22","name":"Soul's Attendant"}}
-{"seq":164,"type":"game_action","message":"P1 casts Soul's Attendant [91d] from hand"}
+{"seq":164,"type":"game_action","message":"P1 casts Soul's Attendant [32a] from hand"}
 {"seq":165,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
 {"seq":166,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":167,"type":"game_action","message":"P1 puts Soul's Attendant [91d] from stack onto the Battlefield"}
+{"seq":167,"type":"game_action","message":"P1 puts Soul's Attendant [32a] from stack onto the Battlefield"}
 {"seq":168,"type":"decision","query_type":"PICK_ABILITY","player":"P1","message":"Pick triggered ability (goes to the stack first)","response":{"type":"uuid","id":"p71","ability_index":0,"name":"Whenever another creature enters, you gain 1 life."}}
-{"seq":169,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [140] - Whenever another creature enters, you gain 1 life."}
+{"seq":169,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [b3e] - Whenever another creature enters, you gain 1 life."}
 {"seq":170,"type":"decision","query_type":"PICK_ABILITY","player":"P1","message":"Pick triggered ability (goes to the stack first)","response":{"type":"uuid","id":"p72","ability_index":0,"name":"Whenever another creature enters, you gain 1 life."}}
-{"seq":171,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [8a3] - Whenever another creature enters, you gain 1 life."}
-{"seq":172,"type":"game_action","message":"P1 - Ability triggers: Soul's Attendant [ab5] - Whenever another creature enters, you may gain 1 life."}
+{"seq":171,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [767] - Whenever another creature enters, you gain 1 life."}
+{"seq":172,"type":"game_action","message":"P1 - Ability triggers: Soul's Attendant [a00] - Whenever another creature enters, you may gain 1 life."}
 {"seq":173,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":174,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":175,"type":"decision","query_type":"ASK","player":"P1","message":"Whenever another creature enters, you may gain 1 life.","choices":{"question":"Whenever another creature enters, you may gain 1 life."},"response":{"type":"boolean","value":false}}
 {"seq":176,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":177,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":178,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [8a3])"}
+{"seq":178,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [767])"}
 {"seq":179,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":180,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":181,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [140])"}
+{"seq":181,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [b3e])"}
 {"seq":182,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p26","name":"Grizzly Bears"}}
-{"seq":183,"type":"game_action","message":"P1 casts Grizzly Bears [eb7] from hand"}
+{"seq":183,"type":"game_action","message":"P1 casts Grizzly Bears [d55] from hand"}
 {"seq":184,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":185,"type":"game_action","message":"P1 puts Grizzly Bears [eb7] from stack onto the Battlefield"}
+{"seq":185,"type":"game_action","message":"P1 puts Grizzly Bears [d55] from stack onto the Battlefield"}
 {"seq":186,"type":"decision","query_type":"PICK_ABILITY","player":"P1","message":"Pick triggered ability (goes to the stack first)","response":{"type":"uuid","id":"p75","ability_index":0,"name":"Whenever another creature enters, you gain 1 life."}}
-{"seq":187,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [140] - Whenever another creature enters, you gain 1 life."}
+{"seq":187,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [b3e] - Whenever another creature enters, you gain 1 life."}
 {"seq":188,"type":"decision","query_type":"PICK_ABILITY","player":"P1","message":"Pick triggered ability (goes to the stack first)","response":{"type":"uuid","id":"p76","ability_index":0,"name":"Whenever another creature enters, you gain 1 life."}}
-{"seq":189,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [8a3] - Whenever another creature enters, you gain 1 life."}
-{"seq":190,"type":"game_action","message":"P1 - Ability triggers: Soul's Attendant [91d] - Whenever another creature enters, you may gain 1 life."}
-{"seq":191,"type":"game_action","message":"P1 - Ability triggers: Soul's Attendant [ab5] - Whenever another creature enters, you may gain 1 life."}
+{"seq":189,"type":"game_action","message":"P1 - Ability triggers: Soul Warden [767] - Whenever another creature enters, you gain 1 life."}
+{"seq":190,"type":"game_action","message":"P1 - Ability triggers: Soul's Attendant [32a] - Whenever another creature enters, you may gain 1 life."}
+{"seq":191,"type":"game_action","message":"P1 - Ability triggers: Soul's Attendant [a00] - Whenever another creature enters, you may gain 1 life."}
 {"seq":192,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":193,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":194,"type":"decision","query_type":"ASK","player":"P1","message":"Whenever another creature enters, you may gain 1 life.","choices":{"question":"Whenever another creature enters, you may gain 1 life."},"response":{"type":"boolean","value":false}}
@@ -198,10 +198,10 @@
 {"seq":197,"type":"decision","query_type":"ASK","player":"P1","message":"Whenever another creature enters, you may gain 1 life.","choices":{"question":"Whenever another creature enters, you may gain 1 life."},"response":{"type":"boolean","value":false}}
 {"seq":198,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":199,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":200,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [8a3])"}
+{"seq":200,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [767])"}
 {"seq":201,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":202,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":203,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [140])"}
+{"seq":203,"type":"game_action","message":"P1 gains 1 life (source: Soul Warden [b3e])"}
 {"seq":204,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":205,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":206,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -212,16 +212,16 @@
 {"seq":211,"type":"phase_change","turn":7,"phase":"COMBAT","step":"DECLARE_ATTACKERS","active_player":"P1"}
 {"seq":212,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":213,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":214,"type":"game_action","message":"Attacker: Soul Warden [140] (1/1) unblocked"}
+{"seq":214,"type":"game_action","message":"Attacker: Soul Warden [b3e] (1/1) unblocked"}
 {"seq":215,"type":"phase_change","turn":7,"phase":"COMBAT","step":"DECLARE_BLOCKERS","active_player":"P1"}
-{"seq":216,"type":"game_action","message":"Attacker: Soul Warden [8a3] (1/1) unblocked"}
-{"seq":217,"type":"game_action","message":"Attacker: Soul's Attendant [ab5] (1/1) unblocked"}
+{"seq":216,"type":"game_action","message":"Attacker: Soul Warden [767] (1/1) unblocked"}
+{"seq":217,"type":"game_action","message":"Attacker: Soul's Attendant [a00] (1/1) unblocked"}
 {"seq":218,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":219,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":220,"type":"game_action","message":"P2 loses 1 life at combat from Soul Warden [140]"}
+{"seq":220,"type":"game_action","message":"P2 loses 1 life at combat from Soul Warden [b3e]"}
 {"seq":221,"type":"phase_change","turn":7,"phase":"COMBAT","step":"COMBAT_DAMAGE","active_player":"P1"}
-{"seq":222,"type":"game_action","message":"P2 loses 1 life at combat from Soul Warden [8a3]"}
-{"seq":223,"type":"game_action","message":"P2 loses 1 life at combat from Soul's Attendant [ab5]"}
+{"seq":222,"type":"game_action","message":"P2 loses 1 life at combat from Soul Warden [767]"}
+{"seq":223,"type":"game_action","message":"P2 loses 1 life at combat from Soul's Attendant [a00]"}
 {"seq":224,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":225,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":226,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -232,9 +232,9 @@
 {"seq":231,"type":"turn_change","turn":8,"active_player":"P2"}
 {"seq":232,"type":"phase_change","turn":8,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":233,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p43","name":"Mountain"}}
-{"seq":234,"type":"game_action","message":"P2 puts Mountain [204] from hand onto the Battlefield"}
+{"seq":234,"type":"game_action","message":"P2 puts Mountain [2e5] from hand onto the Battlefield"}
 {"seq":235,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":236,"type":"game_action","message":"P2 plays Mountain [204]"}
+{"seq":236,"type":"game_action","message":"P2 plays Mountain [2e5]"}
 {"seq":237,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":238,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":239,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}

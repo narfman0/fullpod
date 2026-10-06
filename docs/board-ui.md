@@ -543,7 +543,11 @@ controls it), `attached_to` / `attachments` (stable short ids), and `uid`
 ⇄ stolen (title says the owner), 🔗n attachments / ↷ attached-to (titles
 name them), and short chips (HEX, FLY…) for keywords granted after
 printing — derived in `keywords.ts` from the delta between current `rules`
-and printed oracle text, gated on the engine's `modified` flag. The card
+and printed oracle text, gated on the engine's `modified` flag — on an
+opponent's creature too since `pin/2026-10-06` (#79): the flag used to
+compare with the view's `original`, which XMage builds only for what the
+viewer controls, and now compares anyone else's face-up permanent with
+its card read from the game (never a face-down one). The card
 sheet shows the full story (Granted / Attached / Owned-by lines) and
 already carried current rules. "Gains control" log lines get an
 `ev-control` highlight. Creature-target prompts append "Not targetable —

@@ -14,11 +14,11 @@
 {"seq":13,"type":"game_action","message":"P1 skips Draw step"}
 {"seq":14,"type":"phase_change","turn":1,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":15,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p2","name":"Llanowar Reborn"}}
-{"seq":16,"type":"decision","query_type":"CHOOSE_CHOICE","player":"P1","choices":{"options":[],"items":["Llanowar Reborn [e64]: Llanowar Reborn enters tapped.","Llanowar Reborn [e64]: This enters the battlefield with a +1/+1 counter on it."]},"response":{"type":"string","value":"8631ceca-732f-46a0-9705-bfeeb54260da_ad46f34b-2328-4b4a-b0c9-77bf03de3ead","choice_index":0,"name":"Llanowar Reborn [e64]: Llanowar Reborn enters tapped."}}
-{"seq":17,"type":"game_action","message":"P1 puts 1 +1/+1 counter on Llanowar Reborn [e64] as it enters the battlefield, remaining 1"}
+{"seq":16,"type":"decision","query_type":"CHOOSE_CHOICE","player":"P1","choices":{"options":[],"items":["Llanowar Reborn [3e5]: Llanowar Reborn enters tapped.","Llanowar Reborn [3e5]: This enters the battlefield with a +1/+1 counter on it."]},"response":{"type":"string","value":"6ffc2634-dead-445b-8bc5-445ddee8d1bf_16a3587d-72a1-4616-a455-5c9993e00839","choice_index":0,"name":"Llanowar Reborn [3e5]: Llanowar Reborn enters tapped."}}
+{"seq":17,"type":"game_action","message":"P1 puts 1 +1/+1 counter on Llanowar Reborn [3e5] as it enters the battlefield, remaining 1"}
 {"seq":18,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":19,"type":"game_action","message":"P1 puts Llanowar Reborn [e64] from hand onto the Battlefield"}
-{"seq":20,"type":"game_action","message":"P1 plays Llanowar Reborn [e64]"}
+{"seq":19,"type":"game_action","message":"P1 puts Llanowar Reborn [3e5] from hand onto the Battlefield"}
+{"seq":20,"type":"game_action","message":"P1 plays Llanowar Reborn [3e5]"}
 {"seq":21,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":22,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":23,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -35,9 +35,9 @@
 {"seq":34,"type":"turn_change","turn":2,"active_player":"P2"}
 {"seq":35,"type":"phase_change","turn":2,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":36,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p61","name":"Mountain"}}
-{"seq":37,"type":"game_action","message":"P2 puts Mountain [a26] from hand onto the Battlefield"}
+{"seq":37,"type":"game_action","message":"P2 puts Mountain [705] from hand onto the Battlefield"}
 {"seq":38,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":39,"type":"game_action","message":"P2 plays Mountain [a26]"}
+{"seq":39,"type":"game_action","message":"P2 plays Mountain [705]"}
 {"seq":40,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":41,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":42,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -54,11 +54,11 @@
 {"seq":53,"type":"turn_change","turn":3,"active_player":"P1"}
 {"seq":54,"type":"phase_change","turn":3,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":55,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p9","name":"Llanowar Reborn"}}
-{"seq":56,"type":"decision","query_type":"CHOOSE_CHOICE","player":"P1","choices":{"options":[],"items":["Llanowar Reborn [e2a]: Llanowar Reborn enters tapped.","Llanowar Reborn [e2a]: This enters the battlefield with a +1/+1 counter on it."]},"response":{"type":"string","value":"f359496f-bedd-4a5b-bb54-349c6cc95bf1_44f4bdb4-9514-4f36-a923-60e18be4ca47","choice_index":0,"name":"Llanowar Reborn [e2a]: Llanowar Reborn enters tapped."}}
-{"seq":57,"type":"game_action","message":"P1 puts 1 +1/+1 counter on Llanowar Reborn [e2a] as it enters the battlefield, remaining 1"}
+{"seq":56,"type":"decision","query_type":"CHOOSE_CHOICE","player":"P1","choices":{"options":[],"items":["Llanowar Reborn [98d]: Llanowar Reborn enters tapped.","Llanowar Reborn [98d]: This enters the battlefield with a +1/+1 counter on it."]},"response":{"type":"string","value":"52a2530a-a0dc-4d67-b0c4-d8a584b320d4_b93b8d2f-015e-43e7-b771-a5a5d443c6bc","choice_index":0,"name":"Llanowar Reborn [98d]: Llanowar Reborn enters tapped."}}
+{"seq":57,"type":"game_action","message":"P1 puts 1 +1/+1 counter on Llanowar Reborn [98d] as it enters the battlefield, remaining 1"}
 {"seq":58,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":59,"type":"game_action","message":"P1 puts Llanowar Reborn [e2a] from hand onto the Battlefield"}
-{"seq":60,"type":"game_action","message":"P1 plays Llanowar Reborn [e2a]"}
+{"seq":59,"type":"game_action","message":"P1 puts Llanowar Reborn [98d] from hand onto the Battlefield"}
+{"seq":60,"type":"game_action","message":"P1 plays Llanowar Reborn [98d]"}
 {"seq":61,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":62,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":63,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -75,9 +75,9 @@
 {"seq":74,"type":"turn_change","turn":4,"active_player":"P2"}
 {"seq":75,"type":"phase_change","turn":4,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":76,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p66","name":"Mountain"}}
-{"seq":77,"type":"game_action","message":"P2 puts Mountain [f1c] from hand onto the Battlefield"}
+{"seq":77,"type":"game_action","message":"P2 puts Mountain [bda] from hand onto the Battlefield"}
 {"seq":78,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":79,"type":"game_action","message":"P2 plays Mountain [f1c]"}
+{"seq":79,"type":"game_action","message":"P2 plays Mountain [bda]"}
 {"seq":80,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":81,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":82,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -94,11 +94,11 @@
 {"seq":93,"type":"turn_change","turn":5,"active_player":"P1"}
 {"seq":94,"type":"phase_change","turn":5,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":95,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p11","name":"Llanowar Reborn"}}
-{"seq":96,"type":"decision","query_type":"CHOOSE_CHOICE","player":"P1","choices":{"options":[],"items":["Llanowar Reborn [1c8]: Llanowar Reborn enters tapped.","Llanowar Reborn [1c8]: This enters the battlefield with a +1/+1 counter on it."]},"response":{"type":"string","value":"f14061a4-ff5f-4b2f-8c43-4e2123eb147f_6e34f3d6-45d8-424a-9314-228027f6b44e","choice_index":0,"name":"Llanowar Reborn [1c8]: Llanowar Reborn enters tapped."}}
-{"seq":97,"type":"game_action","message":"P1 puts 1 +1/+1 counter on Llanowar Reborn [1c8] as it enters the battlefield, remaining 1"}
+{"seq":96,"type":"decision","query_type":"CHOOSE_CHOICE","player":"P1","choices":{"options":[],"items":["Llanowar Reborn [860]: Llanowar Reborn enters tapped.","Llanowar Reborn [860]: This enters the battlefield with a +1/+1 counter on it."]},"response":{"type":"string","value":"b8a2a52a-bc50-4e27-a983-a27c7893d867_3a831927-bb23-4b2c-9c9d-21c6b5babd9f","choice_index":0,"name":"Llanowar Reborn [860]: Llanowar Reborn enters tapped."}}
+{"seq":97,"type":"game_action","message":"P1 puts 1 +1/+1 counter on Llanowar Reborn [860] as it enters the battlefield, remaining 1"}
 {"seq":98,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":99,"type":"game_action","message":"P1 puts Llanowar Reborn [1c8] from hand onto the Battlefield"}
-{"seq":100,"type":"game_action","message":"P1 plays Llanowar Reborn [1c8]"}
+{"seq":99,"type":"game_action","message":"P1 puts Llanowar Reborn [860] from hand onto the Battlefield"}
+{"seq":100,"type":"game_action","message":"P1 plays Llanowar Reborn [860]"}
 {"seq":101,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":102,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":103,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -115,9 +115,9 @@
 {"seq":114,"type":"turn_change","turn":6,"active_player":"P2"}
 {"seq":115,"type":"phase_change","turn":6,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":116,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p70","name":"Mountain"}}
-{"seq":117,"type":"game_action","message":"P2 puts Mountain [d5e] from hand onto the Battlefield"}
+{"seq":117,"type":"game_action","message":"P2 puts Mountain [fa9] from hand onto the Battlefield"}
 {"seq":118,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":119,"type":"game_action","message":"P2 plays Mountain [d5e]"}
+{"seq":119,"type":"game_action","message":"P2 plays Mountain [fa9]"}
 {"seq":120,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":121,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":122,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}

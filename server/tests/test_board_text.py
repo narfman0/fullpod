@@ -124,7 +124,8 @@ def _board() -> dict:
                 "face_down": True,
                 "rules": ["Morph {3}{W}{W}{W}"],
             },
-            # An opponent's permanent shown on the viewer's side (an aura on its host).
+            # An opponent's permanent shown on the viewer's side (an aura on its
+            # host): compared with its card like any face-up permanent (#79).
             {
                 "id": "p27",
                 "name": "The Gitrog Monster",
@@ -148,8 +149,14 @@ def _board() -> dict:
         "life": 40,
         "battlefield": [
             {"id": "p50", "name": "Sol Ring", "types": ["Artifact"], "rules": SOL},
-            # Nobody vouched for it, and only `rules` says Urborg made it tap for {B}.
-            {"id": "p51", "name": "Forest", "types": ["Land"], "rules": ["{T}: Add {G}.", "{T}: Add {B}."]},
+            # The viewer's Urborg makes it tap for {B}: flagged since #79.
+            {
+                "id": "p51",
+                "name": "Forest",
+                "types": ["Land"],
+                "modified": True,
+                "rules": ["{T}: Add {G}.", "{T}: Add {B}."],
+            },
             {"id": "p52", "name": "Scute Swarm", "types": ["Creature"], "token": True, "copy": True, "rules": SCUTE},
         ],
         "commanders": ["Old Record Commander"],
@@ -191,15 +198,14 @@ def test_printed_text_leaves_the_board_and_everything_else_stays(index):
         "p24",  # a copy token reading differently from the card
         "p25",  # a token's own text (Treasure resolves to a theme card)
         "p26",  # face down
-        "p27",  # someone else's aura on the viewer's side
         "p41",  # command-zone objects are never touched
-        "p51",  # an opponent's permanent nobody vouched for
+        "p51",  # an opponent's modified permanent
         "p61",  # split card in a looked-at pile
     }
-    # Dropped: the viewer's plain permanents, the copies that read the same as
-    # one of them (whoever controls them), and every resolvable card elsewhere.
+    # Dropped: every plain face-up permanent (whoever controls it), the copies
+    # that read the same as one of them, and every resolvable card elsewhere.
     dropped = _ids_with_rules(data) - _ids_with_rules(out)
-    assert dropped == {"p10", "p20", "p22", "p23", "p30", "p40", "p42", "p50", "p52", "p60"}
+    assert dropped == {"p10", "p20", "p22", "p23", "p27", "p30", "p40", "p42", "p50", "p52", "p60"}
     # Hints stay everywhere, the rest of each card untouched.
     you = out["board"][0]
     assert you["hand"][0] == {"id": "p10", "name": "Lightning Bolt", "types": ["Instant"], "hints": [{"text": "X: 3"}]}
@@ -217,14 +223,25 @@ def test_without_a_card_index_the_board_is_the_engines(index):
     assert strip_printed(data, None) is data
 
 
-def test_an_opponents_copy_counts_only_while_yours_is_vouched_for(index):
-    """With no plain Sol Ring of the viewer's on the board, the opponent's
-    keeps its text: the flag that would have vouched for it is never built."""
+def test_an_opponents_plain_permanent_is_vouched_for_on_its_own(index):
+    """With no Sol Ring of the viewer's on the board, the opponent's still
+    drops its text: the bridge compares every face-up permanent with its
+    card (#79), so an unflagged one is its printed self."""
     data = _board()
     data["board"][0]["battlefield"] = [c for c in data["board"][0]["battlefield"] if c["name"] != "Sol Ring"]
     data["board"][0].pop("top_card")
     out = strip_printed(data, index)
-    assert "rules" in out["board"][1]["battlefield"][0]
+    assert "rules" not in out["board"][1]["battlefield"][0]
+
+
+def test_a_copy_counts_only_while_a_plain_one_is_vouched_for(index):
+    """With the viewer's Scute Swarm gone, the copy tokens on both sides keep
+    their text: a copy is never compared with what it copies."""
+    data = _board()
+    data["board"][0]["battlefield"] = [c for c in data["board"][0]["battlefield"] if c["id"] != "p22"]
+    out = strip_printed(data, index)
+    assert "rules" in next(c for c in out["board"][0]["battlefield"] if c["id"] == "p23")
+    assert "rules" in out["board"][1]["battlefield"][2]
 
 
 async def test_emit_board_streams_the_stripped_board_and_leaves_the_result(tmp_path, index):

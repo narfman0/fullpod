@@ -14,9 +14,9 @@
 {"seq":13,"type":"game_action","message":"P1 skips Draw step"}
 {"seq":14,"type":"phase_change","turn":1,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":15,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p28","name":"Island"}}
-{"seq":16,"type":"game_action","message":"P1 puts Island [225] from hand onto the Battlefield"}
+{"seq":16,"type":"game_action","message":"P1 puts Island [754] from hand onto the Battlefield"}
 {"seq":17,"type":"phase_change","turn":1,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":18,"type":"game_action","message":"P1 plays Island [225]"}
+{"seq":18,"type":"game_action","message":"P1 plays Island [754]"}
 {"seq":19,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":20,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":21,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -33,9 +33,9 @@
 {"seq":32,"type":"turn_change","turn":2,"active_player":"P2"}
 {"seq":33,"type":"phase_change","turn":2,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":34,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p61","name":"Mountain"}}
-{"seq":35,"type":"game_action","message":"P2 puts Mountain [4e6] from hand onto the Battlefield"}
+{"seq":35,"type":"game_action","message":"P2 puts Mountain [f43] from hand onto the Battlefield"}
 {"seq":36,"type":"phase_change","turn":2,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":37,"type":"game_action","message":"P2 plays Mountain [4e6]"}
+{"seq":37,"type":"game_action","message":"P2 plays Mountain [f43]"}
 {"seq":38,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":39,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":40,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -52,14 +52,14 @@
 {"seq":51,"type":"turn_change","turn":3,"active_player":"P1"}
 {"seq":52,"type":"phase_change","turn":3,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":53,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p31","name":"Island"}}
-{"seq":54,"type":"game_action","message":"P1 puts Island [6ed] from hand onto the Battlefield"}
+{"seq":54,"type":"game_action","message":"P1 puts Island [acb] from hand onto the Battlefield"}
 {"seq":55,"type":"phase_change","turn":3,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":56,"type":"game_action","message":"P1 plays Island [6ed]"}
+{"seq":56,"type":"game_action","message":"P1 plays Island [acb]"}
 {"seq":57,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p2","name":"Think Twice"}}
-{"seq":58,"type":"game_action","message":"P1 casts Think Twice [46c] from hand"}
+{"seq":58,"type":"game_action","message":"P1 casts Think Twice [c9e] from hand"}
 {"seq":59,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":60,"type":"game_action","message":"P1 draws a card"}
-{"seq":61,"type":"game_action","message":"P1 puts Think Twice [46c] from stack into their graveyard"}
+{"seq":61,"type":"game_action","message":"P1 puts Think Twice [c9e] from stack into their graveyard"}
 {"seq":62,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":63,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":64,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -76,9 +76,9 @@
 {"seq":75,"type":"turn_change","turn":4,"active_player":"P2"}
 {"seq":76,"type":"phase_change","turn":4,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":77,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p66","name":"Mountain"}}
-{"seq":78,"type":"game_action","message":"P2 puts Mountain [02f] from hand onto the Battlefield"}
+{"seq":78,"type":"game_action","message":"P2 puts Mountain [daf] from hand onto the Battlefield"}
 {"seq":79,"type":"phase_change","turn":4,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":80,"type":"game_action","message":"P2 plays Mountain [02f]"}
+{"seq":80,"type":"game_action","message":"P2 plays Mountain [daf]"}
 {"seq":81,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":82,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":83,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -95,14 +95,14 @@
 {"seq":94,"type":"turn_change","turn":5,"active_player":"P1"}
 {"seq":95,"type":"phase_change","turn":5,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":96,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p27","name":"Island"}}
-{"seq":97,"type":"game_action","message":"P1 puts Island [192] from hand onto the Battlefield"}
+{"seq":97,"type":"game_action","message":"P1 puts Island [ab7] from hand onto the Battlefield"}
 {"seq":98,"type":"phase_change","turn":5,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":99,"type":"game_action","message":"P1 plays Island [192]"}
+{"seq":99,"type":"game_action","message":"P1 plays Island [ab7]"}
 {"seq":100,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p2","name":"Think Twice"}}
-{"seq":101,"type":"game_action","message":"P1 casts Think Twice [46c] using Flashback from graveyard from graveyard"}
+{"seq":101,"type":"game_action","message":"P1 casts Think Twice [c9e] using Flashback from graveyard from graveyard"}
 {"seq":102,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":103,"type":"game_action","message":"P1 draws a card"}
-{"seq":104,"type":"game_action","message":"P1 moves Think Twice [46c] from stack to the exile zone"}
+{"seq":104,"type":"game_action","message":"P1 moves Think Twice [c9e] from stack to the exile zone"}
 {"seq":105,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":106,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":107,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -119,9 +119,9 @@
 {"seq":118,"type":"turn_change","turn":6,"active_player":"P2"}
 {"seq":119,"type":"phase_change","turn":6,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":120,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p70","name":"Mountain"}}
-{"seq":121,"type":"game_action","message":"P2 puts Mountain [fe1] from hand onto the Battlefield"}
+{"seq":121,"type":"game_action","message":"P2 puts Mountain [523] from hand onto the Battlefield"}
 {"seq":122,"type":"phase_change","turn":6,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":123,"type":"game_action","message":"P2 plays Mountain [fe1]"}
+{"seq":123,"type":"game_action","message":"P2 plays Mountain [523]"}
 {"seq":124,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":125,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":126,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -138,19 +138,19 @@
 {"seq":137,"type":"turn_change","turn":7,"active_player":"P1"}
 {"seq":138,"type":"phase_change","turn":7,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":139,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p32","name":"Island"}}
-{"seq":140,"type":"game_action","message":"P1 puts Island [8c4] from hand onto the Battlefield"}
+{"seq":140,"type":"game_action","message":"P1 puts Island [18f] from hand onto the Battlefield"}
 {"seq":141,"type":"phase_change","turn":7,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":142,"type":"game_action","message":"P1 plays Island [8c4]"}
+{"seq":142,"type":"game_action","message":"P1 plays Island [18f]"}
 {"seq":143,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p5","name":"Think Twice"}}
-{"seq":144,"type":"game_action","message":"P1 casts Think Twice [4f9] from hand"}
+{"seq":144,"type":"game_action","message":"P1 casts Think Twice [886] from hand"}
 {"seq":145,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":146,"type":"game_action","message":"P1 draws a card"}
-{"seq":147,"type":"game_action","message":"P1 puts Think Twice [4f9] from stack into their graveyard"}
+{"seq":147,"type":"game_action","message":"P1 puts Think Twice [886] from stack into their graveyard"}
 {"seq":148,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p9","name":"Think Twice"}}
-{"seq":149,"type":"game_action","message":"P1 casts Think Twice [ad2] from hand"}
+{"seq":149,"type":"game_action","message":"P1 casts Think Twice [963] from hand"}
 {"seq":150,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":151,"type":"game_action","message":"P1 draws a card"}
-{"seq":152,"type":"game_action","message":"P1 puts Think Twice [ad2] from stack into their graveyard"}
+{"seq":152,"type":"game_action","message":"P1 puts Think Twice [963] from stack into their graveyard"}
 {"seq":153,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":154,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":155,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -167,9 +167,9 @@
 {"seq":166,"type":"turn_change","turn":8,"active_player":"P2"}
 {"seq":167,"type":"phase_change","turn":8,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":168,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p71","name":"Mountain"}}
-{"seq":169,"type":"game_action","message":"P2 puts Mountain [3e7] from hand onto the Battlefield"}
+{"seq":169,"type":"game_action","message":"P2 puts Mountain [59f] from hand onto the Battlefield"}
 {"seq":170,"type":"phase_change","turn":8,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":171,"type":"game_action","message":"P2 plays Mountain [3e7]"}
+{"seq":171,"type":"game_action","message":"P2 plays Mountain [59f]"}
 {"seq":172,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":173,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":174,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -186,21 +186,21 @@
 {"seq":185,"type":"turn_change","turn":9,"active_player":"P1"}
 {"seq":186,"type":"phase_change","turn":9,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":187,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p47","name":"Mountain"}}
-{"seq":188,"type":"game_action","message":"P1 puts Mountain [112] from hand onto the Battlefield"}
+{"seq":188,"type":"game_action","message":"P1 puts Mountain [bc4] from hand onto the Battlefield"}
 {"seq":189,"type":"phase_change","turn":9,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":190,"type":"game_action","message":"P1 plays Mountain [112]"}
+{"seq":190,"type":"game_action","message":"P1 plays Mountain [bc4]"}
 {"seq":191,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p13","name":"Bonecrusher Giant"}}
-{"seq":192,"type":"decision","query_type":"CHOOSE_ABILITY","player":"P1","message":"Choose spell or ability to play Bonecrusher Giant [874]","choices":{"abilities":[{"index":0,"description":"Adventure Instant &mdash; Stomp {1}{R} &mdash; Damage can't be prevented this turn. {this} deals 2 damage to any target. <i>(Then exile this card. You may cast the creature later from exile.)</i>"},{"index":1,"description":""}]},"response":{"type":"uuid","id":"p98","ability_index":0,"name":"Adventure Instant &mdash; Stomp {1}{R} &mdash; Damage can't be prevented this turn. {this} deals 2 damage to any target. <i>(Then exile this card. You may cast the creature later from exile.)</i>"}}
+{"seq":192,"type":"decision","query_type":"CHOOSE_ABILITY","player":"P1","message":"Choose spell or ability to play Bonecrusher Giant [d91]","choices":{"abilities":[{"index":0,"description":"Adventure Instant &mdash; Stomp {1}{R} &mdash; Damage can't be prevented this turn. {this} deals 2 damage to any target. <i>(Then exile this card. You may cast the creature later from exile.)</i>"},{"index":1,"description":""}]},"response":{"type":"uuid","id":"p98","ability_index":0,"name":"Adventure Instant &mdash; Stomp {1}{R} &mdash; Damage can't be prevented this turn. {this} deals 2 damage to any target. <i>(Then exile this card. You may cast the creature later from exile.)</i>"}}
 {"seq":193,"type":"decision","query_type":"PICK_TARGET","player":"P1","message":"Select any target","choices":{"targets":[{"id":"p92","name":"Unknown"},{"id":"p93","name":"Unknown"}],"required":false},"response":{"type":"uuid","id":"p92"}}
-{"seq":194,"type":"game_action","message":"P1 casts Stomp [883] as Adventure spell of Bonecrusher Giant [874] targeting P1 from hand"}
+{"seq":194,"type":"game_action","message":"P1 casts Stomp [9b4] as Adventure spell of Bonecrusher Giant [d91] targeting P1 from hand"}
 {"seq":195,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":196,"type":"game_action","message":"P1 loses 2 life from Stomp [883]"}
-{"seq":197,"type":"game_action","message":"P1 moves Bonecrusher Giant [874] from stack to the exile zone (source: Stomp [883])"}
+{"seq":196,"type":"game_action","message":"P1 loses 2 life from Stomp [9b4]"}
+{"seq":197,"type":"game_action","message":"P1 moves Bonecrusher Giant [d91] from stack to the exile zone (source: Stomp [9b4])"}
 {"seq":198,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p3","name":"Think Twice"}}
-{"seq":199,"type":"game_action","message":"P1 casts Think Twice [fe5] from hand"}
+{"seq":199,"type":"game_action","message":"P1 casts Think Twice [002] from hand"}
 {"seq":200,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":201,"type":"game_action","message":"P1 draws a card"}
-{"seq":202,"type":"game_action","message":"P1 puts Think Twice [fe5] from stack into their graveyard"}
+{"seq":202,"type":"game_action","message":"P1 puts Think Twice [002] from stack into their graveyard"}
 {"seq":203,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":204,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":205,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -217,9 +217,9 @@
 {"seq":216,"type":"turn_change","turn":10,"active_player":"P2"}
 {"seq":217,"type":"phase_change","turn":10,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":218,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p68","name":"Mountain"}}
-{"seq":219,"type":"game_action","message":"P2 puts Mountain [49e] from hand onto the Battlefield"}
+{"seq":219,"type":"game_action","message":"P2 puts Mountain [22d] from hand onto the Battlefield"}
 {"seq":220,"type":"phase_change","turn":10,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":221,"type":"game_action","message":"P2 plays Mountain [49e]"}
+{"seq":221,"type":"game_action","message":"P2 plays Mountain [22d]"}
 {"seq":222,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":223,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":224,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -236,19 +236,19 @@
 {"seq":235,"type":"turn_change","turn":11,"active_player":"P1"}
 {"seq":236,"type":"phase_change","turn":11,"phase":"BEGINNING","step":"DRAW","active_player":"P1"}
 {"seq":237,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p30","name":"Island"}}
-{"seq":238,"type":"game_action","message":"P1 puts Island [a8f] from hand onto the Battlefield"}
+{"seq":238,"type":"game_action","message":"P1 puts Island [085] from hand onto the Battlefield"}
 {"seq":239,"type":"phase_change","turn":11,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P1"}
-{"seq":240,"type":"game_action","message":"P1 plays Island [a8f]"}
+{"seq":240,"type":"game_action","message":"P1 plays Island [085]"}
 {"seq":241,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p13","name":"Bonecrusher Giant"}}
-{"seq":242,"type":"decision","query_type":"CHOOSE_ABILITY","player":"P1","message":"Choose spell or ability to play Bonecrusher Giant [874]","choices":{"abilities":[{"index":0,"description":""}]},"response":{"type":"uuid","id":"p100","ability_index":0,"name":""}}
-{"seq":243,"type":"game_action","message":"P1 casts Bonecrusher Giant [874] from exile zone"}
+{"seq":242,"type":"decision","query_type":"CHOOSE_ABILITY","player":"P1","message":"Choose spell or ability to play Bonecrusher Giant [d91]","choices":{"abilities":[{"index":0,"description":""}]},"response":{"type":"uuid","id":"p100","ability_index":0,"name":""}}
+{"seq":243,"type":"game_action","message":"P1 casts Bonecrusher Giant [d91] from exile zone"}
 {"seq":244,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
-{"seq":245,"type":"game_action","message":"P1 puts Bonecrusher Giant [874] from stack onto the Battlefield"}
+{"seq":245,"type":"game_action","message":"P1 puts Bonecrusher Giant [d91] from stack onto the Battlefield"}
 {"seq":246,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p3","name":"Think Twice"}}
-{"seq":247,"type":"game_action","message":"P1 casts Think Twice [fe5] using Flashback from graveyard from graveyard"}
+{"seq":247,"type":"game_action","message":"P1 casts Think Twice [002] using Flashback from graveyard from graveyard"}
 {"seq":248,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":249,"type":"game_action","message":"P1 draws a card"}
-{"seq":250,"type":"game_action","message":"P1 moves Think Twice [fe5] from stack to the exile zone"}
+{"seq":250,"type":"game_action","message":"P1 moves Think Twice [002] from stack to the exile zone"}
 {"seq":251,"type":"decision","query_type":"SELECT","player":"P1","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":252,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":253,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
@@ -265,9 +265,9 @@
 {"seq":264,"type":"turn_change","turn":12,"active_player":"P2"}
 {"seq":265,"type":"phase_change","turn":12,"phase":"BEGINNING","step":"DRAW","active_player":"P2"}
 {"seq":266,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"uuid","id":"p67","name":"Mountain"}}
-{"seq":267,"type":"game_action","message":"P2 puts Mountain [b4d] from hand onto the Battlefield"}
+{"seq":267,"type":"game_action","message":"P2 puts Mountain [0f2] from hand onto the Battlefield"}
 {"seq":268,"type":"phase_change","turn":12,"phase":"PRECOMBAT_MAIN","step":"PRECOMBAT_MAIN","active_player":"P2"}
-{"seq":269,"type":"game_action","message":"P2 plays Mountain [b4d]"}
+{"seq":269,"type":"game_action","message":"P2 plays Mountain [0f2]"}
 {"seq":270,"type":"decision","query_type":"SELECT","player":"P2","message":"Play spells and abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":271,"type":"decision","query_type":"SELECT","player":"P1","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
 {"seq":272,"type":"decision","query_type":"SELECT","player":"P2","message":"Play instants and activated abilities","choices":{"can_pass":true},"response":{"type":"boolean","value":false}}
