@@ -110,9 +110,11 @@ def resume_state(summary: dict, live: bool, engine_pin: str | None) -> dict:
     }
 
 
-def summarize_game(game_dir: Path) -> dict | None:
-    """One lobby row for a game directory, or None if it never got a game.created."""
-    path = game_dir / "events.jsonl"
+def summarize_game(game_dir: Path, stream: str = "events.jsonl") -> dict | None:
+    """One lobby row for a game directory, or None if it never got a game.created.
+    `stream` names another file in it to read instead (`dbtool recompact`
+    compares its rewrite's summary with the original's)."""
+    path = game_dir / stream
     try:
         st = path.stat()
     except OSError:

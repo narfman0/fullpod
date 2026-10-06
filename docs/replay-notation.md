@@ -237,7 +237,8 @@ copy. Everything else on the event (`moves`, `game_seq`, `revealed`,
   a full `board.state` gets the same encoding.
 - **Older streams read unchanged.** A full `board` means "replace" to
   every reader, so a record from before #76 needs no migration, and a
-  parked one resumed after it continues with deltas.
+  parked one resumed after it continues with deltas. The finished ones
+  are re-encoded anyway, for the bytes (below).
 
 **Readers.** Each folds: applies the deltas in order, per seat
 (`board_delta.Fold`; `boardFold.ts` on the client, which shares what is
@@ -308,6 +309,75 @@ in the three streams, of 160 cards that left one zone and were in view
 on the next board, 158 kept their id; the other two may be a same-named
 card coinciding (99 more went where the board doesn't show — a library,
 or a token ceasing to exist).
+
+### Recorded games are re-encoded (#80, 2026-10-06)
+
+Every game recorded before #78 and #76 still stores every board whole,
+with every card's text: the bulk of what the volume, the bucket backfill
+(#72) and every read of an old game carry. `python -m
+fullpod_server.dbtool recompact [--home HOME] [--url URL] [--game ID]…
+[--dry-run]` rewrites each finished game's `events.jsonl` into what the
+writer makes today (`recompact.py`):
+
+- **Which games.** Finished ones: the stream has its `game.finished` and
+  the `games` index row doesn't say a session holds it. A parked game is
+  left to its next finish (its resume reads the stream), and a stream
+  with no full boards — written since #76 — is left alone.
+- **Stripped under the rule its engine supported.** Each board is
+  stripped with the rule of the session that recorded it: the engine pin
+  in `game.created`, then each `game.resumed`. Only a pin in
+  `board_text.FLAGS_OPPONENTS_PINS` (86f5db1, `pin/2026-10-06`) gets #79's
+  rule; every other pin, and a record with none, gets #78's
+  (`strip_printed(…, opponents_flagged=False)`: only the viewer's own
+  unflagged permanents and same-name matches are vouched for), since
+  before #79 an opponent's permanent was never flagged and an opponent's
+  Forest under Urborg says {B} only in its rules. Pins are commits, not
+  an order, so "86f5db1 or later" has to be a set; it never needs another
+  pin, because a board that still carries printed text was written before
+  #78, on an older pin, and stripping a board already stripped changes
+  nothing under either rule. Misjudging a newer pin as older would cost
+  bytes only: #78's rule drops a subset of what #79's drops.
+- **Then encoded** per seat with `board_delta.encode`, digests included,
+  as `EventStream.append` does. Every other line is copied byte for byte,
+  and every board.state keeps its seq, ts, seat and the rest of its data
+  — an unchanged board is kept as an empty delta, never dropped, so seqs
+  stay what moves and reports point at.
+- **Verified before anything is replaced.** The original and the rewrite
+  are read side by side: each non-board line the same bytes, each board
+  folded from the rewrite equal (canonical JSON) to the original's,
+  folded and stripped, each digest the board's; then `summarize_game` of
+  both equal, so the game's index row stays what it is (the tool never
+  writes the store; `dbtool games` checks it afterwards). Any mismatch
+  and the game is listed `failed` and left untouched.
+- **Replaced atomically.** The rewrite is `events.jsonl.new`; the
+  original is hard-linked to `events.jsonl.orig`, the rewrite renamed
+  over `events.jsonl`, and the file's and directory's mtimes put back
+  (the directory's is a scan's order and a backfilled row's `touched`). A
+  stream that changed after it was read — the owner hid a finished game —
+  is left alone for the next run. A game with an `.orig` is not converted
+  again. `--dry-run` does everything but the rename.
+- **Streamed**: a line at a time, holding only each seat's current board;
+  the 92 MB record peaks at 46 MB of memory and takes 5 s.
+- **The originals.** The `.orig` files stay until the bucket holds the
+  converted streams: `recompact --drop-originals` is to remove them only
+  where a game's bucket copy is the converted one (#72), and refuses
+  until that layer exists, so the volume shrinks only then.
+
+Output is one line per game — `id  before  after  boards  ok|skipped|
+failed: reason` — and the totals; exit 1 when any game failed. On the
+three streams (local copies, a `game.finished` appended to the two that
+never finished so they would be taken; all three on pins before #79):
+
+| game | before | after | boards |
+|---|---|---|---|
+| `5760aacd02d6` | 91 924 284 | 2 533 376 | 815 |
+| `5a452886bf45` | 53 228 640 | 4 374 433 | 4 768 |
+| `c1974c78d44f` | 15 341 541 | 1 897 300 | 512 |
+| total | 160 494 465 | 8 805 109 (−94.5 %) | |
+
+the same bytes as #76's measurement above, read back through
+`EventStream.load` and `BoardIndex` with every digest right, and each
+summary equal to the original's.
 
 ## Are boards derivable without the engine?
 

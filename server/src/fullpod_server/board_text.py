@@ -42,6 +42,20 @@ A face name or a multi-face card (split, adventure, MDFC, transform) keeps
 its text: the index gives one face where the board shows the whole card.
 The engine's result is never changed — `strip_printed` builds new dicts —
 because the pilots read it (`pilot.render_situation`), not the stream.
+
+**A board from an engine that flagged only the viewer's permanents**
+(`opponents_flagged=False`: #78's rule, which `dbtool recompact` strips a
+recorded game's older boards with, #80). Before pin 2026-10-06 the bridge
+compared a permanent's rules only with the view's `original`, which XMage
+builds for a token or a permanent the viewer controls, so an opponent's
+permanent without the flag is unknown, not unmodified. A permanent is
+then vouched only on the viewer's own battlefield (`is_you`) and when it
+is not someone else's aura shown there (`controller`); an opponent's drops
+its text only by equalling a vouched one of the same name (an opponent's
+Sol Ring beside yours), and an opponent's Forest under Urborg keeps it.
+That rule drops a subset of what the current one drops, so on a newer
+board it is never wrong, only larger. `flags_opponents(pin)` says which
+rule a recorded session's engine pin gets.
 """
 
 from __future__ import annotations
@@ -55,6 +69,23 @@ logger = logging.getLogger(__name__)
 # Board-player keys that hold cards outside the battlefield; `top_card` is one card.
 CARD_ZONES = ("hand", "graveyard", "exile", "commanders")
 PILES = ("revealed", "looked_at")
+
+# The engine pins whose bridge flags anyone's face-up permanent `modified`
+# (#79, pin/2026-10-06). Pins are commits, not an order, so "this pin or
+# later" is this set, and anything outside it — an older pin, a build that
+# was never pinned, a record with no pin — gets #78's rule, which may keep
+# text it could drop and never drops text the board needs. The set never
+# has to grow: a later pin's boards were stripped when they were written,
+# and stripping a stripped board again changes nothing under either rule.
+# Only boards that still carry printed text — written before #78, so on an
+# older pin — need the right one.
+FLAGS_OPPONENTS_PINS = frozenset({"86f5db1659c2a61f5567dbcdd5404b21eb5e11fe"})
+
+
+def flags_opponents(pin: object) -> bool:
+    """Did the engine at `pin` flag opponents' permanents (`strip_printed`'s
+    `opponents_flagged`)?"""
+    return isinstance(pin, str) and pin in FLAGS_OPPONENTS_PINS
 
 
 @functools.lru_cache(maxsize=8192)
@@ -82,10 +113,11 @@ def _without_rules(card: dict) -> dict:
     return {k: v for k, v in card.items() if k != "rules"}
 
 
-def strip_printed(data: dict, index: object | None) -> dict:
+def strip_printed(data: dict, index: object | None, *, opponents_flagged: bool = True) -> dict:
     """`data` (a `board.state`'s payload) with `rules` dropped from every
     card whose text the card index supplies (module docstring). A new dict;
-    `data` and everything in it are left as they were."""
+    `data` and everything in it are left as they were. `opponents_flagged`
+    False is #78's rule, for a board from an engine before #79's."""
     if index is None:
         return data
 
@@ -94,17 +126,25 @@ def strip_printed(data: dict, index: object | None) -> dict:
 
     board = data.get("board")
     players = [p for p in board if isinstance(p, dict)] if isinstance(board, list) else []
-    # Rules text the bridge vouched for, by name: every plain face-up permanent.
+
+    def vouched_on(p: dict, card: dict) -> bool:
+        if opponents_flagged:
+            return _vouched(card)
+        # #78: the bridge compared only the viewer's own permanents.
+        return bool(p.get("is_you")) and not card.get("controller") and _vouched(card)
+
+    # Rules text the bridge vouched for, by name: every plain face-up
+    # permanent (the viewer's own, on an engine before #79).
     vouched: dict[str, set[tuple]] = {}
     for p in players:
         for c in p.get("battlefield") or []:
-            if printed(c) and _vouched(c):
+            if printed(c) and vouched_on(p, c):
                 vouched.setdefault(c["name"], set()).add(tuple(c["rules"]))
 
-    def on_battlefield(card: object) -> object:
+    def on_battlefield(p: dict, card: object) -> object:
         if not printed(card) or not isinstance(card, dict) or card.get("modified"):
             return card
-        if _vouched(card) or tuple(card["rules"]) in vouched.get(card["name"], ()):
+        if vouched_on(p, card) or tuple(card["rules"]) in vouched.get(card["name"], ()):
             return _without_rules(card)
         return card
 
@@ -116,7 +156,7 @@ def strip_printed(data: dict, index: object | None) -> dict:
             return p
         out = dict(p)
         if isinstance(p.get("battlefield"), list):
-            out["battlefield"] = [on_battlefield(c) for c in p["battlefield"]]
+            out["battlefield"] = [on_battlefield(p, c) for c in p["battlefield"]]
         for zone in CARD_ZONES:
             if isinstance(p.get(zone), list):
                 out[zone] = [elsewhere(c) for c in p[zone]]

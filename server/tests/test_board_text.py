@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from fullpod_server.board_text import strip_printed
+from fullpod_server.board_text import flags_opponents, strip_printed
 from fullpod_server.card_data import CardIndex
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
@@ -242,6 +242,27 @@ def test_a_copy_counts_only_while_a_plain_one_is_vouched_for(index):
     out = strip_printed(data, index)
     assert "rules" in next(c for c in out["board"][0]["battlefield"] if c["id"] == "p23")
     assert "rules" in out["board"][1]["battlefield"][2]
+
+
+def test_a_board_from_before_79_vouches_only_for_the_viewers_own(index):
+    """#78's rule, for a board the engine wrote before it flagged opponents'
+    permanents (`dbtool recompact`, #80): the aura someone else controls on
+    the viewer's side keeps its text, and an opponent's Sol Ring drops its
+    only by equalling the viewer's."""
+    out = strip_printed(_board(), index, opponents_flagged=False)
+    assert _ids_with_rules(out) == {"p11", "p12", "p21", "p24", "p25", "p26", "p27", "p41", "p51", "p61"}
+    alone = _board()
+    alone["board"][0]["battlefield"] = [c for c in alone["board"][0]["battlefield"] if c["name"] != "Sol Ring"]
+    assert "rules" in strip_printed(alone, index, opponents_flagged=False)["board"][1]["battlefield"][0]
+    # An opponent's Forest under Urborg, unflagged as that engine left it, keeps {B}.
+    del alone["board"][1]["battlefield"][1]["modified"]
+    assert "rules" in strip_printed(alone, index, opponents_flagged=False)["board"][1]["battlefield"][1]
+
+
+def test_only_a_pin_known_to_flag_opponents_gets_the_current_rule():
+    assert flags_opponents("86f5db1659c2a61f5567dbcdd5404b21eb5e11fe")
+    for pin in ("a0f96ab0d1b8131579cd73f2452ae6e0dc9698ff", "3dc54df3dfc1c9398815f9a27944a67f076d2d27", "", None, 7):
+        assert not flags_opponents(pin)
 
 
 async def test_emit_board_streams_the_stripped_board_and_leaves_the_result(tmp_path, index):

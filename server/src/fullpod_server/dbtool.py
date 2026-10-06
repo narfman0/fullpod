@@ -25,6 +25,20 @@
   backfill is what fills the index. On a box, over `fly ssh console -C`:
   `/opt/fullpod/server/.venv/bin/python -m fullpod_server.dbtool games`
   (docs/production.md step 4).
+- `recompact [--home HOME] [--url URL] [--game ID]… [--dry-run]` rewrites
+  each finished game's `events.jsonl` from full boards into the current
+  format — printed text stripped under the rule its engine pin supports,
+  boards as verified changesets (`recompact.py`, #80) — verifies the
+  rewrite against the original, and replaces it atomically, keeping the
+  original as `events.jsonl.orig`. Running and parked games are skipped
+  (the stream says whether a game finished, the index's row whether a
+  session holds it), and so is a stream with no full boards. One line per
+  game, `id  before  after  boards  ok|skipped|failed: reason`, then the
+  totals; exits 1 when any game failed (it is left as it was). `--dry-run`
+  does everything but the rename. The card index is `FULLPOD_CARD_DB`,
+  else `HOME/cards.sqlite3`. `recompact --drop-originals` is to remove the
+  `.orig` files once the bucket holds the converted streams (#72); until
+  that layer can say so it refuses.
 
 Fixed input, fixed output; a password in a URL is never printed.
 """
@@ -32,6 +46,7 @@ Fixed input, fixed output; a password in a URL is never printed.
 from __future__ import annotations
 
 import argparse
+import os
 import sqlite3
 import sys
 import time
@@ -187,6 +202,100 @@ def games(url: str, games_dir: Path, out=sys.stdout) -> int:
     return 0 if r["agree"] else 1
 
 
+def cards_db(home_dir: Path) -> Path:
+    """The card index a box reads: `FULLPOD_CARD_DB` (the image's seed), else the home's."""
+    override = os.environ.get("FULLPOD_CARD_DB")
+    return Path(override).expanduser() if override else home_dir / "cards.sqlite3"
+
+
+def recompact(
+    games_dir: Path,
+    url: str,
+    cards: Path,
+    game_ids: list[str] | None = None,
+    dry_run: bool = False,
+    out=sys.stdout,
+) -> int:
+    from fullpod_server.card_data import CardIndex
+    from fullpod_server.games_index import COLLECTION
+    from fullpod_server.history import summarize_game
+    from fullpod_server.recompact import Result, recompact_game
+
+    if not games_dir.is_dir():
+        print(f"no games directory at {games_dir}", file=out)
+        return 2
+    index = CardIndex(db_path=cards)
+    try:
+        n_cards = index.count() if cards.is_file() else 0
+    except sqlite3.Error:
+        n_cards = 0
+    if not n_cards:
+        print(f"no card index at {cards}: boards would keep their printed text, so nothing is converted", file=out)
+        return 2
+    dirs = sorted(d for d in games_dir.iterdir() if d.is_dir() and (d / "events.jsonl").exists())
+    if game_ids:
+        unknown = sorted(set(game_ids) - {d.name for d in dirs})
+        if unknown:
+            print(f"no game {', '.join(unknown)} in {games_dir}", file=out)
+            return 2
+        dirs = [d for d in dirs if d.name in set(game_ids)]
+    print(f"store      {redact(url)}", file=out)
+    print(f"games      {games_dir}", file=out)
+    print(f"cards      {cards} ({n_cards} cards)", file=out)
+    print(f"mode       {'dry run: nothing is replaced' if dry_run else 'replace, keeping events.jsonl.orig'}", file=out)
+    results: list[Result] = []
+    store = open_store(url)
+    try:
+        for d in dirs:
+            summary = summarize_game(d)
+            row = store.get(COLLECTION, d.name) or {}
+            res = Result(d.name, before=(d / "events.jsonl").stat().st_size, status="skipped")
+            if summary is None:
+                res.reason = "no game.created"
+            elif row.get("state") == "running":
+                res.reason = "running"
+            elif not summary.get("finished"):
+                res.reason = "parked"
+            else:
+                res = recompact_game(d, index, dry_run=dry_run)
+            results.append(res)
+            dash = lambda v: "-" if v is None else v  # noqa: E731
+            print(
+                f"{res.game_id}  {res.before:>11}  {dash(res.after):>11}  {dash(res.boards):>6}  "
+                f"{res.status}{': ' + res.reason if res.reason else ''}",
+                file=out,
+            )
+    finally:
+        store.close()
+    ok = [r for r in results if r.status == "ok"]
+    skipped = _tally(r.reason or "" for r in results if r.status == "skipped")
+    failed = [r for r in results if r.status == "failed"]
+    before, after = sum(r.before for r in ok), sum(r.after or 0 for r in ok)
+    print(f"games      {len(results)}", file=out)
+    print(
+        f"{'would convert' if dry_run else 'converted'}  {len(ok)}: {before} -> {after} bytes"
+        + (f" ({100 * (before - after) / before:.1f} % less)" if before else ""),
+        file=out,
+    )
+    print(f"skipped    {sum(skipped.values())}" + "".join(f", {n} {why}" for why, n in skipped.items()), file=out)
+    print(f"failed     {len(failed)}" + (": " + " ".join(r.game_id for r in failed) if failed else ""), file=out)
+    for r in failed:
+        for p in r.problems[1:]:
+            print(f"  {r.game_id}  {p}", file=out)
+    return 1 if failed else 0
+
+
+def drop_originals(games_dir: Path, out=sys.stdout) -> int:
+    origs = sorted(games_dir.glob("*/events.jsonl.orig")) if games_dir.is_dir() else []
+    print(f"originals  {len(origs)} ({sum(p.stat().st_size for p in origs)} bytes)", file=out)
+    print(
+        "refused: dropping an original waits for #72's bucket layer, which is what can say a game's "
+        "bucket copy is the converted stream; every events.jsonl.orig stays",
+        file=out,
+    )
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="fullpod-dbtool", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="verb", required=True)
@@ -202,11 +311,23 @@ def main(argv: list[str] | None = None) -> int:
     g = sub.add_parser("games", help="check the games index against a scan of the game directories")
     g.add_argument("--url", default=None, help="the store (default FULLPOD_DB_URL, else the home's sqlite)")
     g.add_argument("--home", default=None, help="the FULLPOD_HOME whose games/ to scan (default $FULLPOD_HOME)")
+    r = sub.add_parser("recompact", help="rewrite finished games' streams into the current board format")
+    r.add_argument("--home", default=None, help="the FULLPOD_HOME whose games/ to convert (default $FULLPOD_HOME)")
+    r.add_argument("--url", default=None, help="the store (default FULLPOD_DB_URL, else HOME's sqlite)")
+    r.add_argument("--game", action="append", default=None, help="only this game id (repeatable)")
+    r.add_argument("--dry-run", action="store_true", help="convert and verify, replace nothing")
+    r.add_argument("--drop-originals", action="store_true", help="remove the kept .orig files (waits for #72)")
     a = p.parse_args(argv)
     if a.verb == "copy":
         return copy(a.source or home(), a.to)
     if a.verb == "games":
         return games(a.url or default_db_url(), Path(a.home or home()) / "games")
+    if a.verb == "recompact":
+        root = Path(a.home).expanduser() if a.home else home()
+        if a.drop_originals:
+            return drop_originals(root / "games")
+        url = a.url or os.environ.get("FULLPOD_DB_URL") or f"sqlite:///{root / 'fullpod.sqlite3'}"
+        return recompact(root / "games", url, cards_db(root), a.game, a.dry_run)
     return latency(a.url or default_db_url(), a.user, a.n)
 
 
