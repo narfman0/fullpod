@@ -180,6 +180,23 @@ out of reach on purpose: it dropped those flagged permanents' text and
 tokens' own text, which is exactly what the index can't supply. #76's
 keyframe estimate above was measured before both cuts.
 
+### Face-down cards in any zone (#83, 2026-10-06)
+
+`emit_board` also flags a face-down card wherever it sits
+(`face_down.annotate`, after `strip_printed`): a card the engine named
+`"<Kind>: <name>"` for its controller — `Foretell`, `Morph`, `Manifest`,
+`Cloak`, `Disguise`, `Face Down` — whose name resolves in the card index
+carries `face_down: true`, `face_down_kind` (the kind in lower case:
+`foretell`, `morph`, `manifest`, `cloak`, `disguise`, `face down`) and
+`printed_name`; a bare `"<Kind>"` carries the first two. `name` stays as
+the engine sent it. Before #83 only a battlefield permanent had
+`face_down`/`face_down_kind` (the bridge's), and `printed_name` is new on
+every zone. A stream written earlier has none of it on an exiled or
+foretold card, and a reader keeps working on the name. `printed_name`
+reaches only the seat whose board it is: everyone else's read of a
+running game carries the bare kind (`docs/board-ui.md` "Face-down
+cards").
+
 ### Boards are changesets (#76, 2026-10-06)
 
 A `board.state` stores its board as **`board_delta`**: what changed

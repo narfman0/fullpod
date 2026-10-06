@@ -14,7 +14,7 @@ import random
 
 from fastapi import APIRouter, HTTPException, Query
 
-from fullpod_server import board_delta
+from fullpod_server import board_delta, face_down
 from fullpod_server import shapes as S
 from fullpod_server.archive import FetchFailed
 from fullpod_server.auth import OWNER_ID, Identity
@@ -97,7 +97,10 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     pass; another human's board keeps the table (public) but loses hands and
     the is_you flag — a whole board loses them (`board_delta.redact_board`)
     and a delta every change to them (`redact_delta`), so a spectator's fold
-    is the redacted board at every seq — and what that seat looked at
+    is the redacted board at every seq — and its face-down cards' names, on
+    the board and in its revealed piles (`face_down.hide`, #83: the seat's
+    board is its own engine view, so a face-down card named there is one it
+    controls), and what that seat looked at
     (`looked_at`, its own scry) is dropped; their decision.requested becomes a
     `decision.waiting {seat, kind, request_id}` marker — the options would
     name their hand. None for an event nobody else may see at all: the loop
@@ -115,6 +118,8 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
         return None
     if event.get("type") == "board.state":
         data = {k: v for k, v in data.items() if k != "looked_at"}
+        if "revealed" in data:
+            data["revealed"] = face_down.map_piles(data["revealed"], face_down.hide)
         if isinstance(data.get("board"), list):
             data["board"] = board_delta.redact_board(data["board"])
         if isinstance(data.get("board_delta"), dict):

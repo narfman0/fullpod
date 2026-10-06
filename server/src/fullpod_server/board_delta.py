@@ -48,6 +48,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from fullpod_server import face_down
+
 logger = logging.getLogger(__name__)
 
 DIGEST_HEX = 16
@@ -324,27 +326,55 @@ class Fold:
 
 
 def redact_board(board: Board) -> Board:
-    """Another seat's board as a spectator gets it: the table, no hands."""
-    return [{**p, "hand": [], "is_you": False} if isinstance(p, dict) else p for p in board]
+    """Another seat's board as a spectator gets it: the table, no hands, and
+    every face-down card as the engine shows it to anyone but its controller
+    (`face_down.hide`: the bare kind, no printed name, #83)."""
+    out: Board = []
+    for p in board:
+        if isinstance(p, dict):
+            p = {**face_down.map_player(p, face_down.hide), "hand": [], "is_you": False}
+        out.append(p)
+    return out
+
+
+def _redact_field(name: str, value: object) -> object:
+    """A player field set whole (a zone appearing, `top_card`), its cards hidden."""
+    if name in face_down.ZONES and isinstance(value, list):
+        return [face_down.hide(c) for c in value]
+    if name == "top_card":
+        return face_down.hide(value)
+    return value
+
+
+def _redact_zone(z: object) -> object:
+    if not isinstance(z, dict):
+        return z
+    out = dict(z)
+    if isinstance(z.get("add"), list):
+        out["add"] = [face_down.hide(c) for c in z["add"]]
+    if isinstance(z.get("change"), dict):
+        out["change"] = {i: face_down.hide_change(c) if isinstance(c, dict) else c for i, c in z["change"].items()}
+    return out
 
 
 def redact_delta(delta: dict) -> dict:
     """A delta as a spectator gets it: nothing about any hand — no hand card
-    added, changed or removed, no hand order, no `is_you` — and no digest
-    (it is the whole board's, and with the hand gone it would only be a
-    test a hand could be guessed against). Folded from a redacted base it
-    makes exactly `redact_board` of the real board."""
+    added, changed or removed, no hand order, no `is_you` — every face-down
+    card added or renamed hidden (`face_down.hide` / `hide_change`, #83), and
+    no digest (it is the whole board's, and with the hand gone it would only
+    be a test a hand could be guessed against). Folded from a redacted base
+    it makes exactly `redact_board` of the real board."""
     out = {k: v for k, v in delta.items() if k in ("seats",)}
     if delta.get("add"):
         out["add"] = {k: redact_board([p])[0] for k, p in delta["add"].items()}
     players: dict = {}
     for k, d in (delta.get("players") or {}).items():
         r: dict = {}
-        if s := {f: v for f, v in (d.get("set") or {}).items() if f not in PRIVATE}:
+        if s := {f: _redact_field(f, v) for f, v in (d.get("set") or {}).items() if f not in PRIVATE}:
             r["set"] = s
         if u := [f for f in d.get("unset") or () if f not in PRIVATE]:
             r["unset"] = u
-        if z := {f: v for f, v in (d.get("zones") or {}).items() if f not in PRIVATE}:
+        if z := {f: _redact_zone(v) for f, v in (d.get("zones") or {}).items() if f not in PRIVATE}:
             r["zones"] = z
         if r:
             players[k] = r

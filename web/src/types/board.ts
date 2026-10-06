@@ -67,8 +67,12 @@ export interface BoardCard {
   phased_out?: boolean;
   /** The X announced for a permanent cast with one. */
   x?: number;
-  /** Which face-down rule: morph, manifest, disguise, cloak. */
+  /** Which face-down rule: morph, manifest, disguise, cloak — and, on a card
+   *  outside the battlefield (`face_down.py`, #83), foretell or "face down". */
   face_down_kind?: string;
+  /** A face-down card of yours: the printed card it is, which the engine
+   *  names "Foretell: <name>". Only its controller's board carries it. */
+  printed_name?: string;
   /** First 3 chars of the engine UUID — what log lines embed ("Name [58c]"). */
   uid?: string;
   /** Current card types from the engine ("Artifact", "Creature", …) — not

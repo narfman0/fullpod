@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardLookups } from "./Board";
 import { CardDetail, type TokenArtInfo } from "./CardSheet";
+import { printedName } from "./faceDown";
 import type { BoardCard, BoardPlayer, Card } from "./types";
 
 /** How long the mouse rests on a card before the peek shows: long enough that
@@ -75,7 +76,7 @@ export function usePeek(ensure?: (name: string) => unknown) {
         cancel();
         timer.current = window.setTimeout(() => {
           timer.current = null;
-          void ensure?.(card.name);
+          void ensure?.(printedName(card));
           setPeek({ card, anchor });
         }, PEEK_DELAY_MS);
       };
@@ -144,6 +145,7 @@ export function CardPeek({
   board,
   tokenArt,
   dimmed,
+  record,
   onGone,
 }: {
   peek: PeekState;
@@ -156,6 +158,8 @@ export function CardPeek({
   tokenArt?: TokenArtInfo;
   /** Why the board dims this card right now; see `CardDetail`. */
   dimmed?: string;
+  /** A finished game's record; see `CardDetail`. */
+  record?: boolean;
   /** The anchor left the page (the option was answered, the card moved). */
   onGone: () => void;
 }) {
@@ -170,7 +174,7 @@ export function CardPeek({
   }, [peek, info, board, onGone]);
   return (
     <div ref={ref} className="card-peek" role="tooltip" aria-label={peek.card.name} style={pos ?? { left: -9999, top: 0 }}>
-      <CardDetail card={peek.card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} dimmed={dimmed} />
+      <CardDetail card={peek.card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} dimmed={dimmed} record={record} />
     </div>
   );
 }

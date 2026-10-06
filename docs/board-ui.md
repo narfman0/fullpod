@@ -578,7 +578,8 @@ the engine's possibleTargets carries no reasons).
   icon reads 0 while X is still being announced).
 - **`face_down_kind`** — morph / manifest / disguise / cloak beside
   `face_down` (disguise and cloak are face-down with ward); the sheet
-  names it.
+  names it. Since #83 a face-down card in any other zone carries it too,
+  with `printed_name` on the controller's ("Face-down cards" below).
 
 `pileSignature` folds damage, phasing, X and the attachment's controller
 in, so a damaged Bear peels off the pile of undamaged ones. The pilots
@@ -656,6 +657,59 @@ Three things `GameView`/`PlayerView` carry that the seat dropped
 
 The pilots get "top of library revealed: Forest [p12]" on the player's
 head line and "Revealed (Worldly Tutor): Bear" lines in the situation.
+
+## Face-down cards (2026-10-06, #83)
+
+Report `9b8ac7e537`: "I have a card exiled face down with Foretell and
+the card text is not visible to me if I click on the card." XMage names a
+face-down card `"<Kind>: <name>"` for its controller (and for everyone
+once the game is over) and `"<Kind>"` for anyone else
+(`CardUtil.getCardNameForGUI`); the kinds are a fixed set
+(`TokenRepository.XMAGE_IMAGE_NAME_FACE_DOWN_*`): Face Down, Manifest,
+Cloak, Morph, Disguise, Foretell. Outside the battlefield and the stack a
+face-down card comes with no text at all, so the foretold card reached
+the board as `"Foretell: Delayed Blast Fireball"` and the sheet's lookup
+by that name found nothing.
+
+- **The board says what it is** (`face_down.annotate`, in `emit_board`
+  beside `board_text`). In every zone and pile, a name that is a kind,
+  `": "`, and a name the card index resolves (`CardIndex.get`, so a split
+  card's full name counts) gets `face_down`, `face_down_kind` and
+  `printed_name`; a bare kind that is no card's name gets the first two.
+  `face_down_kind` is the kind in lower case — `foretell`, `morph`,
+  `manifest`, `cloak`, `disguise`, `face down` — the strings the bridge
+  already sends on a face-down permanent, which keeps its own and only
+  gains `printed_name`. Both conditions are needed: "Circle of Protection:
+  Red" has a colon and is a card. `name` stays as the engine sent it,
+  because options and log lines name the card that way.
+- **The reader shows the printed card.** The sheet and the hover peek,
+  live and in the replay, look a card up by `printed_name ?? name`
+  (`faceDown.printedName`), title it with the printed name, and show the
+  printed text and image; the note under the stats says how it is face
+  down — "Foretold — only you can see this" ("only its controller could
+  see this" in a replay, which shows every seat once the game is over). A
+  face-down permanent's own rules (a morph's 2/2 with no abilities) stay
+  as current rules, with the printed text below as "Printed text (face
+  up)". The board tile keeps the engine's name and its image lookup, so
+  a foretold card still reads as face down on the table; text-only mode
+  shows the same names. The rest of a library search counts a face-down
+  card of yours by its `printed_name` (`restOfDeck`).
+- **Nobody else gets the name** (`face_down.hide`, in
+  `board_delta.redact_board` / `redact_delta` and `games.redact`). Each
+  human seat's board is its own engine view, so a face-down card named on
+  it is one that seat controls; for every other viewer of a running game
+  — a spectator, another seat, the socket, `/events`, `/board?at=`, a
+  mid-stream `board.sync` — its `name` becomes the bare kind and
+  `printed_name` and `original_card` (the bridge's real name for the
+  controller's morph) go. That was a leak before #83: exile is public, so
+  a spectator of the foretelling seat read "Foretell: Delayed Blast
+  Fireball", and the battlefield's "Morph: …" and `original_card` the
+  same way. The prefix alone decides it there, with or without the card
+  index. A delta's card change hides a face-down name the same way
+  (`hide_change`), so a spectator's fold is the hidden board at every
+  seq. The known limit: a change to `original_card` alone on a card
+  already face down would pass; the bridge takes it from the card
+  underneath, which never changes while the card stays face down.
 
 ## Log lines link to cards (2026-09-15)
 
@@ -869,7 +923,8 @@ It refuses rather than guesses, because a wrong count is worse than no
 list: `null` — nothing is drawn — when an offered card isn't a copy the
 deck can still account for (which is exactly what a search of someone
 else's library or hand looks like), or when a face-down card of yours
-makes every count below it a guess. It is a pure function of plain data
+makes every count below it a guess — one the board can't name, since a
+face-down card of yours carries the card it is in `printed_name` (#83). It is a pure function of plain data
 for that reason: it is the one thing here that could be quietly wrong,
 and it can be read, and tested, on its own the day the client has a test
 runner ([#28](https://github.com/narfman0/fullpod/issues/28)).
@@ -1396,10 +1451,11 @@ Limits, both in the engine's board rendering (`Views.players`):
   state, which reads the same data).
 - **Exile is one flat pile per player.** XMage groups exile into named
   windows ("exiled by X", face-down vs revealed); the board flattens that,
-  so a Bojuka Bog exile and an adventure card sit in the same list. Hidden
-  information is still safe — names come from `CardView.getDisplayName()`,
-  which the engine builds per-player, and `face_down` already renders as
-  "Face down" in the card sheet.
+  so a Bojuka Bog exile and an adventure card sit in the same list. Names
+  come from `CardView.getDisplayName()`, which the engine builds per
+  player — a face-down card is "Foretell: <name>" on its controller's
+  board and "Foretell" on everyone else's, and a spectator reading the
+  controller's board gets the bare kind ("Face-down cards", #83).
 
 ## Continuous boards (2026-09-16)
 

@@ -5,6 +5,7 @@ import { continuingFor } from "./game/continuing";
 import { CardMenu } from "./game/CardMenu";
 import { CardPeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
+import { printedName } from "./faceDown";
 import { ChatIcon, ChatPanel } from "./Chat";
 import { ActionBar, ButtonPanel, prettyContext } from "./game/DecisionPanel";
 import { useBoardMotion } from "./game/useBoardMotion";
@@ -684,12 +685,12 @@ export function GameView({
         />
       )}
       {peek && !sheet && (
-        <CardPeek peek={peek} info={cards.get(peek.card.name)} image={imageOf(peek.card)} lookups={lookups} board={board} tokenArt={peek.card.token ? tokenArtFor(peek.card) : undefined} dimmed={d.whyDimmed(peek.card)} onGone={closePeek} />
+        <CardPeek peek={peek} info={cards.get(printedName(peek.card))} image={imageOf(peek.card)} lookups={lookups} board={board} tokenArt={peek.card.token ? tokenArtFor(peek.card) : undefined} dimmed={d.whyDimmed(peek.card)} onGone={closePeek} />
       )}
       {sheet && (
         <CardSheet
           card={sheet}
-          info={cards.get(sheet.name)}
+          info={cards.get(printedName(sheet))}
           image={imageOf(sheet)}
           lookups={lookups}
           board={board}

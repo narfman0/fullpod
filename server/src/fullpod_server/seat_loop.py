@@ -14,6 +14,7 @@ import contextlib
 import dataclasses
 from typing import TYPE_CHECKING
 
+from fullpod_server import face_down
 from fullpod_server.board_text import strip_printed
 from fullpod_server.bridge_protocol import (
     HELD_PASS,
@@ -89,6 +90,9 @@ async def emit_board(game: XMageGame, h: HumanSeat, data: dict) -> None:
     # Printed text the card index supplies stays out of the stream (#78,
     # `board_text`); a copy, so the engine's result the pilots read keeps it.
     data = strip_printed(data, game.card_index)
+    # A face-down card its controller can read says so, and by what name
+    # (#83, `face_down`); `games.redact` keeps that name from everyone else.
+    data = face_down.annotate(data, game.card_index)
     board = data.get("board")
     if isinstance(board, list):
         data = {**data, "board": [_seated(game, p) for p in board]}

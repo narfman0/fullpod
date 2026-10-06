@@ -4,6 +4,7 @@ import { type CardLookups, faces, type Focus, NO_MARKS, Table } from "./Board";
 import { checkBoard, foldBoards } from "./boardFold";
 import { CardPeek, usePeek } from "./CardPeek";
 import { CardSheet } from "./CardSheet";
+import { printedName } from "./faceDown";
 import { ReviewSheet } from "./Review";
 import { ShareButton, shareLink } from "./share";
 import { LogText, type MentionContext } from "./LogText";
@@ -264,7 +265,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
   useEffect(() => {
     if (!board) return;
     const names = new Set<string>();
-    for (const p of board) for (const c of faces(p)) names.add(c.name);
+    for (const p of board) for (const c of faces(p)) names.add(printedName(c));
     const missing = [...names].filter((n) => !cards.has(n));
     if (!missing.length) return;
     let live = true;
@@ -326,7 +327,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
     (c: BoardCard) => {
       closePeek();
       setSheet(c);
-      void ensureCard(c.name);
+      void ensureCard(printedName(c));
     },
     [closePeek, ensureCard],
   );
@@ -447,8 +448,8 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
           ) : null;
         })}
       </ol>
-      {peek && !sheet && <CardPeek peek={peek} info={cards.get(peek.card.name)} lookups={lookups} board={board} onGone={closePeek} />}
-      {sheet && <CardSheet card={sheet} info={cards.get(sheet.name)} lookups={lookups} board={board} onClose={() => setSheet(null)} />}
+      {peek && !sheet && <CardPeek peek={peek} info={cards.get(printedName(peek.card))} lookups={lookups} board={board} record onGone={closePeek} />}
+      {sheet && <CardSheet card={sheet} info={cards.get(printedName(sheet))} lookups={lookups} board={board} record onClose={() => setSheet(null)} />}
       {reviewOpen && <ReviewSheet gameId={gameId} seat={pov} onClose={() => setReviewOpen(false)} onJump={jumpToSeq} />}
     </div>
   );

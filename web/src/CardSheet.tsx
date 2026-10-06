@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { CardLookups } from "./Board";
 import { CardImage } from "./CardImage";
 import { counterList, counterTone } from "./counters";
+import { faceDownNote, printedName } from "./faceDown";
 import { grantedKeywords } from "./keywords";
 import { ptChange } from "./pt";
 import { ManaText } from "./ManaText";
@@ -34,6 +35,9 @@ interface DetailProps {
    *  blocker with no legal attacker), so the per-creature answer the bar
    *  no longer lists is one tap away. */
   dimmed?: string;
+  /** A finished game's record (the replay), where every seat's cards are
+   *  shown: a face-down card's note says "its controller", not "you". */
+  record?: boolean;
 }
 
 function tokenImage(tokenArt?: TokenArtInfo): string | undefined {
@@ -42,13 +46,17 @@ function tokenImage(tokenArt?: TokenArtInfo): string | undefined {
 
 /** Full card image + oracle text + live board state: the body of the reader
  *  sheet and of the desktop hover peek. */
-export function CardDetail({ card, info, image, lookups, board, tokenArt, dimmed }: DetailProps) {
+export function CardDetail({ card, info, image, lookups, board, tokenArt, dimmed, record }: DetailProps) {
   // A card carries the engine's current rules text only where it differs
   // from the printed card or the index can't name it (a modified permanent,
   // an opponent's nobody vouched for, a token, a split card: `board_text`,
   // #78); everything else reads the printed text from the card index.
   const live = card.rules?.length ? true : false;
   const rules = card.rules?.length ? card.rules : info?.oracle_text ? info.oracle_text.split("\n") : [];
+  // A face-down card of yours (#83): `info` is the printed card it is
+  // (`printedName`), whose text a face-down permanent's current rules hide.
+  const faceUp = live && card.printed_name && info?.oracle_text ? info.oracle_text.split("\n") : [];
+  const faceDown = faceDownNote(card, record);
   const counters = counterList(card.counters);
   // Experience is a PLAYER counter, so it never lands on the card — but a
   // commander is where people look for it (Meren). Echo the controller's, by
@@ -60,7 +68,7 @@ export function CardDetail({ card, info, image, lookups, board, tokenArt, dimmed
     card.tapped && "Tapped",
     card.summoning_sick && "Summoning sick",
     card.token && "Token",
-    card.face_down && "Face down",
+    card.face_down && !faceDown && "Face down",
     card.copy && "Copy",
     card.owner && `Owned by ${card.owner}`,
   ].filter(Boolean) as string[];
@@ -70,10 +78,10 @@ export function CardDetail({ card, info, image, lookups, board, tokenArt, dimmed
 
   return (
     <div className="sheet-body">
-      <CardImage src={image ?? info?.image ?? tokenImage(tokenArt)} name={card.name} size="large" />
+      <CardImage src={image ?? info?.image ?? tokenImage(tokenArt)} name={printedName(card)} size="large" />
       <div className="sheet-text">
         <div className="sheet-title">
-          <span className="sheet-name">{card.name}</span>
+          <span className="sheet-name">{printedName(card)}</span>
           <span className="sheet-cost"><ManaText text={card.mana_cost ?? info?.mana_cost ?? ""} /></span>
         </div>
         <div className="muted sheet-type">{info?.type_line ?? ""}</div>
@@ -110,7 +118,7 @@ export function CardDetail({ card, info, image, lookups, board, tokenArt, dimmed
         {card.damage !== undefined && card.damage > 0 && <div className="sheet-granted">Damage marked this turn: {card.damage}</div>}
         {card.phased_out && <div className="sheet-granted">Phased out — absent until its controller's next untap step</div>}
         {card.x !== undefined && <div className="sheet-granted">Cast with X = {card.x}</div>}
-        {card.face_down_kind && <div className="sheet-granted">Face down ({card.face_down_kind})</div>}
+        {faceDown && <div className="sheet-granted">{faceDown}</div>}
         <div className="sheet-rules">
           {rules.length > 0 && (
             <div className="rules-src muted">
@@ -122,6 +130,14 @@ export function CardDetail({ card, info, image, lookups, board, tokenArt, dimmed
           ))}
           {rules.length === 0 && <p className="muted">No rules text.</p>}
         </div>
+        {faceUp.length > 0 && (
+          <div className="sheet-rules">
+            <div className="rules-src muted">Printed text (face up)</div>
+            {faceUp.map((line, i) => (
+              <p key={i}><RulesText text={line} /></p>
+            ))}
+          </div>
+        )}
         {card.not_playable && (
           <p className="sheet-unlit">
             Can't activate now: <ManaText text={card.not_playable.reason} />
@@ -203,6 +219,7 @@ export function CardSheet({
   board,
   tokenArt,
   dimmed,
+  record,
   canSetDeckArt,
   onSetTokenArt,
   onClose,
@@ -216,7 +233,7 @@ export function CardSheet({
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={card.name}>
         <div className="sheet-grip" />
-        <CardDetail card={card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} dimmed={dimmed} />
+        <CardDetail card={card} info={info} image={image} lookups={lookups} board={board} tokenArt={tokenArt} dimmed={dimmed} record={record} />
         {card.token && tokenArt && onSetTokenArt && <TokenArtPicker tokenArt={tokenArt} canSetDeckArt={canSetDeckArt} onSetTokenArt={onSetTokenArt} />}
         <button className="sheet-close" onClick={onClose}>Close</button>
       </div>

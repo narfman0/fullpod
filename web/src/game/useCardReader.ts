@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCardByName, getDeck, getMe, getTokenArt, setDeckTokenArt as apiSetDeckTokenArt, setMyTokenArt as apiSetMyTokenArt } from "../api";
 import { type CardLookups, commanderCards, faces } from "../Board";
 import { usePeek } from "../CardPeek";
+import { printedName } from "../faceDown";
 import type { MentionContext } from "../LogText";
 import type { BoardCard, BoardPlayer, Card, StackItem, TokenArt, TokenArtChoice } from "../types";
 import type { DeckLine } from "./restOfDeck";
@@ -50,7 +51,8 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
   useEffect(() => {
     if (!board) return;
     const names = new Set<string>();
-    for (const p of board) for (const c of faces(p)) names.add(c.name);
+    // A face-down card of yours is fetched by the card it is (#83).
+    for (const p of board) for (const c of faces(p)) names.add(printedName(c));
     for (const item of stackItems) names.add(item.source_card ?? item.name);
     const missing = [...names].filter((n) => !cards.has(n) && !missesRef.current.has(n));
     if (!missing.length) return;
@@ -187,8 +189,13 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
   );
   /** The image the reader shows for this card — the same one the board
    *  lifts, chosen printing included (the sheet and the hover peek used to
-   *  read the card cache's default art; `docs/decks.md` "Printings"). */
-  const imageOf = useCallback((card: BoardCard) => imageFor(card, ownerOf(card)), [imageFor, ownerOf]);
+   *  read the card cache's default art; `docs/decks.md` "Printings"). A
+   *  face-down card of yours shows the card it is, which the board tile
+   *  doesn't (`printed_name`, #83). */
+  const imageOf = useCallback(
+    (card: BoardCard) => imageFor(card.printed_name ? { ...card, name: card.printed_name } : card, ownerOf(card)),
+    [imageFor, ownerOf],
+  );
 
   // ---- board legibility wiring ----
   // Board cards by engine short id (attachment names) and by log uid (log mentions).
@@ -239,7 +246,7 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
     (c: BoardCard) => {
       closePeek();
       setSheet(c);
-      void ensureCard(c.name);
+      void ensureCard(printedName(c));
     },
     [closePeek, ensureCard],
   );

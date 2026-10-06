@@ -97,7 +97,9 @@ rule now lives in one place, `redact(event, seat, human_seats)` in
 the server is still **running**: your own seat's boards and decisions
 pass; another human's board keeps the table (public) but loses `hand` and
 `is_you` — a stored delta every hand change and its digest, so a
-spectator's fold is that board at every seq (#76) — and its `looked_at`;
+spectator's fold is that board at every seq (#76) — its face-down cards'
+names (a foretold card is the bare "Foretell", #83, `board-ui.md`
+"Face-down cards"), and its `looked_at`;
 their `decision.requested` becomes `decision.waiting {seat,
 kind, request_id}`. So going back in time shows a spectator exactly what
 watching live did.

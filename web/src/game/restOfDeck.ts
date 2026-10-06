@@ -70,7 +70,9 @@ export function restOfDeck({
   // untransformed double-face is the common case and its `name` is already
   // the deck's line, so the other face is only tried when the name isn't a
   // copy this deck can still account for.
+  // A face-down card of yours is named by the card it is (`printed_name`, #83).
   const physicalName = (c: BoardCard): string => {
+    if (c.printed_name) return c.printed_name;
     if (c.copy) return c.original_card ?? c.name;
     if (c.original_card && !rest.has(c.name)) return c.original_card;
     return c.name;
@@ -83,7 +85,7 @@ export function restOfDeck({
     for (const c of cards) {
       if (!(p.is_you ? !c.owner : c.owner === you.name)) continue;
       if (c.token) continue;
-      if (c.face_down) return null; // a card of yours nobody can name: every count below it is a guess
+      if (c.face_down && !c.printed_name) return null; // a card of yours nobody can name: every count below it is a guess
       if (c.id) {
         if (seen.has(c.id)) continue;
         seen.add(c.id);
