@@ -124,12 +124,13 @@ are the same work.
    and the games index were already in the store, then `dbtool copy
    --from /data` on the box into the empty database and `FULLPOD_DB_URL`
    set from `neon connection-string` (the direct endpoint — the store has
-   its own pool), neither printed. `/data/fullpod.sqlite3` stays on the
-   volume as it was at the copy: `fly secrets unset FULLPOD_DB_URL` goes
-   back to it, losing what was written to Neon since. Left: a week of
-   play on it. The provider's own backups (Neon's point-in-time restore)
-   are the document store's backup from then on; a nightly `pg_dump` to
-   the bucket keeps a copy that does not depend on that provider.
+   its own pool), neither printed. The owner had `/data/fullpod.sqlite3`
+   deleted the same day, so there is no way back to SQLite on that box:
+   unsetting `FULLPOD_DB_URL` would boot it on a new, empty store. Left:
+   a week of play on it. The provider's own backups (Neon's
+   point-in-time restore) are the document store's only backup until a
+   nightly `pg_dump` to the bucket (step 5) keeps a copy that does not
+   depend on that provider.
 2. **`FULLPOD_SECRET` is a provider secret.** Generated into the volume it
    is one more thing a restore has to carry, and a restore without it
    signs everyone out and voids every access token; stage 2's machines
