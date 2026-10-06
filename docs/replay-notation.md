@@ -366,6 +366,18 @@ writer makes today (`recompact.py`):
   `GameArchive.stored_is_current` says the bucket's copy is exactly the
   directory here; a game whose copy is missing or older keeps it and is
   listed `kept`, and the command exits 1 until none is.
+- **On `fullpod-dev`** (2026-10-06, a volume snapshot first, then
+  `--dry-run`): of 253 games, 222 converted — **505.8 MB → 78.7 MB,
+  84.4 % less** — and 31 skipped (24 parked, 6 with no full boards, 1
+  not smaller), 0 failed. The first run was cut off when the box
+  idle-stopped under it (an SSH session isn't HTTP traffic); the one
+  game in flight kept its original beside an unverified `.new`, which
+  was deleted, and the rerun skipped the 73 already converted. After
+  the bucket backfill, `--drop-originals` removed all 222 `.orig`
+  files: the volume's `games/` went from 784 MB to 376 MB (the rest is
+  engine records, parked games' saved boards and the pilots' logs),
+  and the converted 92 MB game (`5760aacd02d6`) now serves its whole
+  stream — 4,274 events, 815 boards, every one a delta — as 2.5 MB.
 
 Output is one line per game — `id  before  after  boards  ok|skipped|
 failed: reason` — and the totals; exit 1 when any game failed. On the

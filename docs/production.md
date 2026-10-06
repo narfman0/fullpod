@@ -212,16 +212,15 @@ are the same work.
      compared), and the bucket's own (step 5).
      A test plays games through the app — created, left, parked,
      resumed, deleted — and asserts both agree and both page the same
-     rows. Left: after the next promotion, `fullpod-dev`'s boot log line
-     says the 225 games were backfilled, and `fly ssh console -a
-     fullpod-dev -C "/opt/fullpod/server/.venv/bin/python -m
-     fullpod_server.dbtool games"` says `agree yes`.
+     rows. On `fullpod-dev` (2026-10-06, after the backfill below) it
+     says `agree yes`: 253 directories, 253 rows, 253 stored, nothing
+     missing, extra, differing, pending or orphaned.
    - **Stage 2 needs** the `host` field written (placement, below) and
      the reconcile kept to the booting host's own rows.
 5. **Every game is in the bucket; the disk is a cache.** Built
    ([#72](https://github.com/narfman0/fullpod/issues/72); `blobs.py`,
-   `archive.py`, `backup.py`, `store_dump.py`); on `fullpod-dev` the
-   backfill of the games from before it (`backup now`) is pending.
+   `archive.py`, `backup.py`, `store_dump.py`). On `fullpod-dev` every
+   game is in the bucket since 2026-10-06 (below).
    - **The blob layer** (`blobs.py`): `put / get / exists / list /
      delete` of byte strings by key, on two backends — an S3-compatible
      bucket through `boto3` when `BUCKET_NAME` is set (credentials,
@@ -312,11 +311,15 @@ are the same work.
      one now; `dbtool restore <key or file> [--to URL]` loads one into
      an empty store, sqlite or Postgres, and reads the counts back. Its
      test is a round trip through the bucket.
-   - **Left on `fullpod-dev`**, after the promotion: `python -m
-     fullpod_server.backup now` on the box (the one-time backfill of its
-     ~252 games — after #80's recompact, so the small form is what is
-     uploaded), then `backup list` (its stored count = the index's rows
-     not running) and `dbtool games` (`agree yes`).
+   - **`fullpod-dev`'s backfill** (2026-10-06, after #80's recompact,
+     so the small form is what went up): `backup now` stored 246 games
+     (369 MB read; the ops loop had already stored the 4 games played
+     since the deploy, and 1 was current), 0 failed. `backup list`: 253
+     games stored in `s3://fullpod-dev-games`, **31.85 MB** in all,
+     against the index's 253 rows not running; the first nightly dump
+     was already there. Run it over `fly ssh console` with something
+     hitting `/api/status` meanwhile: the box idle-stops on HTTP
+     silence, and an SSH session is not traffic.
 6. **Parked games go to the bucket, and running games checkpoint every
    turn.** Built ([#73](https://github.com/narfman0/fullpod/issues/73);
    `archive.py` "Checkpoints", `GameRegistry.checkpoint_soon`,
