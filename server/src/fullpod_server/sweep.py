@@ -10,7 +10,8 @@ cwd is not under this server's home belongs to another server on the box
 
 The same boot also removes what the five-JVM engine (replaced 2026-09-16)
 left under `$FULLPOD_HOME/engine`: nothing reads it, and a volume that
-carries it forward would carry it into prod (docs/production.md)."""
+carries it forward would carry it into prod (docs/production.md) — and
+`<home>/secret`, once `FULLPOD_SECRET` makes it unread (`sweep_secret`)."""
 
 from __future__ import annotations
 
@@ -104,3 +105,24 @@ def sweep_leftovers(own_home: Path | None = None) -> list[str]:
     if removed:
         logger.info("removed the five-JVM engine's leftovers from %s: %s", engine, ", ".join(removed))
     return removed
+
+
+def sweep_secret(own_home: Path | None = None) -> bool:
+    """Remove `<home>/secret`, the HMAC key `auth.secret` generates when
+    `FULLPOD_SECRET` is unset, once the variable is set: from then on nothing
+    reads the file (a Fly secret is the key, #68), and a key left on the
+    volume is one more copy of a credential that no longer signs anything.
+    Without the variable the file *is* the key and stays. Returns whether it
+    removed one."""
+    if not os.environ.get("FULLPOD_SECRET"):
+        return False
+    path = (home() if own_home is None else own_home) / "secret"
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        logger.warning("could not remove the unused %s: %r", path, e)
+        return False
+    logger.info("removed %s: FULLPOD_SECRET is the key", path)
+    return True

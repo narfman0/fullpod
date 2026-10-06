@@ -37,8 +37,8 @@ has been handed out has its own issue, linked from it.
 | `games/<id>/` — `events.jsonl` (the stream: history, replay, share, review), the engine record `server_game_events.jsonl`, the seats' `.dck` files, `snapshot.bin` (the saved board a resume loads) | **636 MB, 225 games**; the largest three 39–54 MB, almost all of it `events.jsonl` | the bucket (steps 5, 6); a row in the `games` index (step 4, built: history, Spectate and the per-person counts read it, not these directories) |
 | `games/reports/*.json` (and the older `games/<id>/reports/`) | 36 reports, 9 MB | the `reports` and `report_captures` collections (step 3, built; the files are imported once and then unread) |
 | `secret` — the cookie/token HMAC key, generated when `FULLPOD_SECRET` is unset | 4 KB | a provider secret (step 2) |
-| `engine/seat-host.log` | 2 MB | stays; diagnostics, losing it on a new machine is tolerable |
-| `engine/seat/db` (card DB), `classpath/` | 50 MB | derived: rebuilt on boot or shipped in the image |
+| `engine/seat-host.log` | 2 MB | stays, appended across boots; its WARN+ lines also go to stdout (`fly logs`) since #81, and a copy to the bucket on an engine crash and at park waits for the blob layer (#72) |
+| `engine/seat/db` (card DB), `classpath/` | 50 MB | derived: copied from the image on every boot since #81, so the volume's copy is never read twice (`engine.md` "The engine's files") |
 | `engine/warm`, `engine/xmage-server.log`, `engine/xvfb.log`, `engine/server_config.xml` | 9 MB | nothing: left by the five-JVM engine replaced 2026-09-16, which nothing reads; the boot sweep removes them (`sweep.py` `sweep_leftovers`) |
 
 Card data, the engine and the golden decks are in the image, not on the
@@ -141,8 +141,9 @@ are the same work.
    accounts' disk. On `fullpod-dev`, `FULLPOD_SECRET` is a Fly secret
    holding the `/data/secret` value it had generated (set 2026-10-05,
    read on the box and fed to `fly secrets import`, never printed), so
-   nobody was signed out; the file stays on the volume, unread while the
-   variable is set.
+   nobody was signed out. The file is unread while the variable is set,
+   and the boot sweep removes it then (`sweep.py` `sweep_secret`, #81);
+   without the variable it is the key and stays.
 3. **Reports are a collection.** Built
    ([#69](https://github.com/narfman0/fullpod/issues/69); `app-health.md`
    "Report a problem"). A report is a record in `reports` and its capture

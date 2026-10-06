@@ -1,7 +1,7 @@
 """Build the engine's H2 card database once (image build time): a cold
 container would otherwise spend ~15 s importing 30k cards on its first start.
 The DB lands in Mage.Player.Seat/db inside the checkout; the engine copies it
-into FULLPOD_HOME/engine/seat/db on first boot.
+into FULLPOD_HOME/engine/seat/db on every boot (`seat_engine.seed_card_db`).
 
     python -m fullpod_server.prewarm
 """

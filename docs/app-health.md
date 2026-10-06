@@ -44,6 +44,11 @@ Events emitted (grep `"event":`):
 The engine's own log is `$FULLPOD_HOME/engine/seat-host.log` (the JVM's
 stdout and stderr); each game's record is in its game dir. A box's engine
 log is read with `client.py engine-log` ("Reading the engine log" below).
+Its WARN and above are also `engine.log` records on stdout (`engine_level`,
+`line`; at INFO, so they count toward none of the app's WARN+ numbers), at
+most 30 a minute and the rest one `engine.log_suppressed` (`engine.md`
+"The engine's files"); `engine.card_db` is each boot's card DB copy and
+`engine.ready` carries `boot_s`.
 
 **The pilot log** is the other file per game: every LLM seat appends
 `<game_dir>/<user>_llm.jsonl` as it plays (`pilot.PilotLog`) — a

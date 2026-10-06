@@ -241,7 +241,8 @@ Three things are generated on demand rather than seeded: gameplans
 generation stopped being a player-facing feature) and the engine's own H2
 card database (`prewarm.py` builds it into the image under
 `Mage.Player.Seat/db`; the engine copies it into
-`$FULLPOD_HOME/engine/seat/db` on first boot). They are per-deck or
+`$FULLPOD_HOME/engine/seat/db` on every boot, `engine.md` "The engine's
+files"). They are per-deck or
 per-engine-version, so there is no single build step to attach them to, and
 they stay on their runtime paths. Printings were one of these until
 2026-09-18; they are seeded now (above).

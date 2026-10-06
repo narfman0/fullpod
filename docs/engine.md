@@ -572,10 +572,56 @@ long" warning (player, battlefield size, stack, freeze chain) and the
 seat host's stall lines land on the box; before, log4j had no appender
 and dropped them.
 
+## The engine's files (2026-10-06, #81)
+
+Everything the JVM reads from `$FULLPOD_HOME` is put there by the boot
+that starts it, from the image (or, on a dev box, the checkout `make
+engine` built), so a volume carries nothing the engine needs from one
+boot to the next (`production.md` "The volume today"):
+
+- **The card DB** (`engine/seat/db`, the JVM's working directory) is the
+  image's `Mage.Player.Seat/db` (built by `prewarm`, `SeatHost
+  --scan-only`), copied on **every** boot over what is there
+  (`seed_card_db`). It used to be copied only when missing, so a volume
+  kept its first boot's DB through every pin move and the engine
+  reconciled an old DB against new classes. The copy runs before the JVM
+  starts — a watchdog restart reaches it only after the old JVM exited —
+  into `db.new` beside the live one, which is then renamed away and
+  replaced, so a boot that dies mid-copy leaves the old DB or none, never
+  half of one, and the next boot copies again. A checkout with no built DB
+  (`prewarm` never ran) has nothing to copy: the home's own DB stays, and
+  the engine builds or updates it itself. Its cost is `engine.card_db`
+  (`mb`, `seconds`; `deploy-fly.md` §13).
+- **The classpath file** (`classpath/seat-<pin>.deps.txt`) is rewritten
+  from the shipped `target/classpath.txt` every time it is asked for
+  (`seat_classpath`), through a temp file, since a golden run and a server
+  can ask at once. Maven resolves it only where nothing was shipped and
+  nothing is cached — a checkout built some other way than `make engine`.
+- **The log config** (`engine/seat/log4j.properties`) was already
+  rewritten every boot.
+
+The log itself (`engine/seat-host.log`) is still appended across boots and
+is what `client.py engine-log` tails. Its WARN and above also reach the
+app's stdout, so `fly logs` has them without a `fly ssh` session: a second
+log4j appender writes them to the JVM's stdout, one line each behind
+`FULLPOD_LOG ` and with no stack trace (`%throwable{0}`, which also keeps
+log4j from printing the trace after the line — it is in the file, through
+stderr). The app already reads that stdout for the port line; a prefixed
+line becomes an `engine.log` record (`engine_level`, `line`) instead of a
+line in the file, which has it already. It is logged at INFO: the health
+page's WARN+ count is the app's own, and a CPU that thinks too long is not
+a server error. At most 30 lines a minute are forwarded; the rest are one
+`engine.log_suppressed` (`lines`) when the next minute starts or the
+engine stops. A multi-line message is prefixed on its first line only, so
+its later lines land in the file twice; the JVM's own stderr (an
+`OutOfMemoryError`, an uncaught exception's trace) is not log4j and stays
+in the file only.
+
 ## The server side
 
 `seat_engine.py`: `SeatEngine` starts the JVM (classpath from the fork's
-own Maven repo, `FULLPOD_SEAT_M2`; the card DB seeded from the checkout),
+own Maven repo, `FULLPOD_SEAT_M2`; the card DB copied from the checkout's
+or the image's on every boot, "The engine's files" above),
 waits for the port line, restarts it if it dies (`app.py`'s watchdog);
 `SeatClient` is the socket with id-matched futures. `xmage_game.py` is
 the game driver: decide seats and decks, announce the game, generate

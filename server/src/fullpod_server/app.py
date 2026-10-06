@@ -56,7 +56,7 @@ from fullpod_server.routes import (
 from fullpod_server.seat_engine import engine_pin
 from fullpod_server.services import Services, version_stamp
 from fullpod_server.social import FollowStore
-from fullpod_server.sweep import sweep_leftovers, sweep_orphans
+from fullpod_server.sweep import sweep_leftovers, sweep_orphans, sweep_secret
 from fullpod_server.tables import TableStore
 from fullpod_server.token_art import TokenArtIndex
 from fullpod_server.usage import ledger
@@ -215,6 +215,7 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         await asyncio.to_thread(svc.cards.build)
         await asyncio.to_thread(_import_legacy, svc)
         await asyncio.to_thread(svc.users.ensure_owner)
+        await asyncio.to_thread(sweep_secret)
         # In the background: the first run reads every stream on the box,
         # and uvicorn must listen within seconds (the engine boot below).
         # The test app (no engine) waits for it: its tests read the index at once.

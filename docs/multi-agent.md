@@ -101,7 +101,9 @@ in git history.
 Bootstrapping a worktree (venv, node_modules, dist, engine checkout) is
 the owner's own tooling, outside this repo (decision 2026-09-17). What a
 second server needs from the environment, by hand: own
-`FULLPOD_HOME` with `engine/seat/db` copied in from `~/.fullpod`;
+`FULLPOD_HOME` (its card DB is copied in at every engine boot from the
+checkout's built `Mage.Player.Seat/db`; only a checkout without one needs
+`engine/seat/db` copied in from `~/.fullpod`);
 `FULLPOD_CARD_DB`, `FULLPOD_XMAGE_CARDS`, `FULLPOD_CARDS_BULK` pointed at
 `~/.fullpod`'s (read-only); `FULLPOD_MAGE_ROOT` at the main checkout's
 built `engine/mage` (the pin is read from beside it, so provenance names

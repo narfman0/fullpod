@@ -655,3 +655,29 @@ other two that need no API key (`chat_in_browser.py`,
 means "don't promote this pin", and the promotion's own smoke against the box
 (§9) stays where it is, because a game on a runner is not a game on a 1.5 GB
 heap in Virginia.
+
+## 13. The engine's files come from the image on every boot (2026-10-06, #81)
+
+The engine keeps nothing it needs on the volume (`production.md` step 3):
+the card DB is the image's, copied over whatever an earlier boot left
+(`seat_engine.seed_card_db`; a volume used to keep the first boot's DB
+through every pin move), and the classpath file is rewritten from the
+image's `target/classpath.txt` (`engine.md` "The engine's files").
+
+What the copy costs, measured on the dev box (the checkout's DB, 51.7 MB,
+five boots each):
+
+| | per boot |
+|---|---|
+| same filesystem (btrfs, which clones the extents) | 3 ms |
+| another filesystem (tmpfs → btrfs, a real copy) | 12–14 ms |
+| tmpfs → tmpfs | 27–53 ms |
+| a whole engine boot into a tmpfs home: `engine.card_db` / `engine.ready` | 0.021 s / `boot_s` 3.0 |
+
+On `fullpod-dev` it is the image's overlay layer to the volume, a real
+copy onto Fly's block device. The boot before the change is §1's
+"engine ready in **20 s**" (2026-09-17). The boot after is not measured
+yet: it comes after the next promotion, read off `fly logs` — the copy is
+`engine.card_db` (`mb`, `seconds`), and `engine.ready` carries `boot_s`,
+the whole engine boot with the copy in it, which the earlier number had to
+be timed from the outside to get.

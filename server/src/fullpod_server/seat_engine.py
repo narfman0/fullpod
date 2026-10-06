@@ -38,15 +38,29 @@ JVM_OPENS = "--add-opens=java.base/java.io=ALL-UNNAMED"
 # through stderr. Without a config log4j drops everything ("No appenders"),
 # including the CPU's "AI player thinks too long" warning (player,
 # battlefield size, stack, freeze chain) and the seat host's stall lines.
+# WARN and above are also written to stdout, one line each behind
+# LOG_PREFIX and with no stack trace (`%throwable{0}`; the trace is in the
+# file): the app reads the JVM's stdout anyway and forwards those lines to
+# its own log (`_forward`), so `fly logs` has them (docs/engine.md).
+LOG_PREFIX = b"FULLPOD_LOG "
 LOG4J_CONFIG = """\
-log4j.rootLogger=ERROR, stderr
+log4j.rootLogger=ERROR, stderr, warn
 log4j.logger.mage.player.ai=WARN
 log4j.logger.mage.player.seat=INFO
 log4j.appender.stderr=org.apache.log4j.ConsoleAppender
 log4j.appender.stderr.Target=System.err
 log4j.appender.stderr.layout=org.apache.log4j.PatternLayout
 log4j.appender.stderr.layout.ConversionPattern=%d{ISO8601} %-5p [%t] %c{1} %m%n
+log4j.appender.warn=org.apache.log4j.ConsoleAppender
+log4j.appender.warn.Target=System.out
+log4j.appender.warn.Threshold=WARN
+log4j.appender.warn.layout=org.apache.log4j.EnhancedPatternLayout
+log4j.appender.warn.layout.ConversionPattern=FULLPOD_LOG %-5p [%t] %c{1} %m%throwable{0}%n
 """
+# At most this many engine lines a minute reach the app's log; the rest are
+# counted and said as one line (`engine.log_suppressed`). A CPU that thinks
+# too long on every decision must not bury the app's own records.
+FORWARD_PER_MIN = 30
 
 
 ENGINE_LOG = "seat-host.log"
@@ -135,19 +149,58 @@ def _reactor_classes(root: Path) -> dict[str, Path]:
     return modules
 
 
+def _write_atomic(path: Path, text: str) -> None:
+    """`path` holds `text` or what it held before, never half of either: two
+    processes (a server, a golden run) may write the same cache file."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
+def seed_card_db(seed: Path, cwd: Path) -> dict | None:
+    """Replace the engine's card DB (`cwd/db`, the JVM's working directory)
+    with a copy of `seed`, the one built into the image (`prewarm`); called on
+    every boot, before the JVM starts, so nothing holds the files. A DB kept
+    from an earlier boot would be an earlier engine's after a pin move.
+
+    Copied beside the live one and swapped in by rename, so a boot that dies
+    mid-copy leaves the old DB or none — never half of one — and a missing
+    DB is copied again on the next boot. A JVM the orphan sweep has just
+    killed keeps only the old files, which the swap renamed away. No seed (a
+    checkout where `prewarm` never ran) leaves the DB that is there: the
+    engine builds or updates it itself. Returns what was copied and how long
+    it took, or None."""
+    if not seed.is_dir():
+        return None
+    t0 = time.perf_counter()
+    db, new, old = cwd / "db", cwd / "db.new", cwd / "db.old"
+    for stale in (new, old):
+        shutil.rmtree(stale, ignore_errors=True)
+    shutil.copytree(seed, new)
+    if db.exists():
+        db.rename(old)
+    new.rename(db)
+    shutil.rmtree(old, ignore_errors=True)
+    size = sum(f.stat().st_size for f in db.rglob("*") if f.is_file())
+    return {"mb": round(size / 1e6, 1), "seconds": round(time.perf_counter() - t0, 3)}
+
+
 def seat_classpath(root: Path = SEAT_ROOT) -> str:
     """Classpath for SeatHost: the module's classes, the fork's compiled
     modules, and the jars its build resolved. Resolved once per pin with
-    Maven (against SEAT_M2), or shipped as target/classpath.txt in the image.
-    `root` is the app's engine checkout unless a caller (the golden games)
-    brings its own."""
+    Maven (against SEAT_M2), or shipped as target/classpath.txt in the image
+    (`make engine` writes the same file in a checkout). The shipped file is
+    copied over the cached one on every call, so the cache never outlives
+    what the image says; Maven runs only where no file was shipped and none
+    is cached. `root` is the app's engine checkout unless a caller (the
+    golden games) brings its own."""
     cache_dir = data_path("classpath")
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"seat-{engine_pin(root)[:12]}.deps.txt"
     module_dir = root / SEAT_MODULE
     shipped = module_dir / "target" / "classpath.txt"
-    if not cache_file.exists() and shipped.exists():
-        cache_file.write_text(shipped.read_text())
+    if shipped.exists():
+        _write_atomic(cache_file, shipped.read_text())
     if not cache_file.exists():
         mvn = shutil.which("mvn") or str(repo_root() / "tools" / "maven" / "bin" / "mvn")
         result = subprocess.run(
@@ -165,7 +218,7 @@ def seat_classpath(root: Path = SEAT_ROOT) -> str:
             check=False,
         )
         assert result.returncode == 0, f"seat classpath build failed: {result.stderr[-500:] or result.stdout[-500:]}"
-        cache_file.write_text(shipped.read_text())
+        _write_atomic(cache_file, shipped.read_text())
     reactor = _reactor_classes(root)
     entries = []
     for entry in cache_file.read_text().strip().split(":"):
@@ -203,6 +256,10 @@ class SeatEngine:
         self.orphans: int | None = None
         self._orphans_seen: int | None = None
         self._ops: SeatClient | None = None
+        # Engine log lines forwarded to stdout this minute (`_forward`).
+        self._fwd_window = float("-inf")
+        self._fwd_sent = 0
+        self._fwd_dropped = 0
 
     @property
     def running(self) -> bool:
@@ -245,13 +302,15 @@ class SeatEngine:
     async def _start(self) -> None:
         if self._proc is not None:
             self.restarts += 1
+        t0 = time.monotonic()
         cwd = self.data_dir / "seat"
         cwd.mkdir(parents=True, exist_ok=True)
-        # The card DB is relative to the working directory; seed it from the
-        # checkout's copy so the first boot doesn't rebuild it from 32k classes.
-        seed_db = SEAT_ROOT / SEAT_MODULE / "db"
-        if not (cwd / "db").exists() and seed_db.is_dir():
-            shutil.copytree(seed_db, cwd / "db")
+        # The card DB is relative to the working directory: the image's copy,
+        # fresh on every boot (the JVM is not running yet — a restart comes
+        # here only once the watchdog has seen the old one exit).
+        copied = await asyncio.to_thread(seed_card_db, SEAT_ROOT / SEAT_MODULE / "db", cwd)
+        if copied is not None:
+            log_event(logger, "engine.card_db", **copied)
         self.port = 0
         log4j = cwd / "log4j.properties"
         log4j.write_text(LOG4J_CONFIG)
@@ -286,23 +345,66 @@ class SeatEngine:
             line = await asyncio.wait_for(self._proc.stdout.readline(), timeout=max(1, deadline - time.time()))
             if not line:
                 raise RuntimeError(f"seat engine exited during boot (rc={self._proc.returncode}); see seat-host.log")
-            self._log.write(line)
-            self._log.flush()
+            self._stdout_line(line)
             if line.startswith(b"SEATHOST_PORT="):
                 self.port = int(line.split(b"=", 1)[1].strip())
                 break
         self._drain = asyncio.create_task(self._drain_stdout(), name="seat-host-stdout")
         self.started_at = time.time()
-        log_event(logger, "engine.ready", kind="seat", port=self.port, pid=self._proc.pid, restarts=self.restarts)
+        # `boot_s`: from here to the port line, card DB copy included — the
+        # boot cost docs/deploy-fly.md §13 reads off `fly logs`.
+        log_event(
+            logger,
+            "engine.ready",
+            kind="seat",
+            port=self.port,
+            pid=self._proc.pid,
+            restarts=self.restarts,
+            boot_s=round(time.monotonic() - t0, 1),
+        )
 
     async def _drain_stdout(self) -> None:
-        assert self._proc is not None and self._proc.stdout is not None and self._log is not None
+        assert self._proc is not None and self._proc.stdout is not None
         while True:
             line = await self._proc.stdout.readline()
             if not line:
+                self._flush_suppressed()
                 return
-            self._log.write(line)
-            self._log.flush()
+            self._stdout_line(line)
+
+    def _stdout_line(self, line: bytes) -> None:
+        """One line of the JVM's stdout: a log4j WARN+ line (LOG_PREFIX) goes
+        to the app's log — the file already has it, through stderr — and
+        anything else to the file, as it always has."""
+        if line.startswith(LOG_PREFIX):
+            self._forward(line[len(LOG_PREFIX) :].decode(errors="replace").strip())
+            return
+        assert self._log is not None
+        self._log.write(line)
+        self._log.flush()
+
+    def _forward(self, text: str, now: float | None = None) -> None:
+        """`engine.log` on stdout, at INFO with the engine's own level as a
+        field: the app's WARN+ count (the health page, `errors_10m`) is the
+        app's, and a CPU's "thinks too long" is not a server error. At most
+        FORWARD_PER_MIN a minute; the rest are counted (`_flush_suppressed`)."""
+        now = time.monotonic() if now is None else now
+        if now - self._fwd_window >= 60:
+            self._flush_suppressed()
+            self._fwd_window, self._fwd_sent = now, 0
+        if self._fwd_sent >= FORWARD_PER_MIN:
+            self._fwd_dropped += 1
+            return
+        self._fwd_sent += 1
+        level, _, rest = text.partition(" ")
+        log_event(logger, "engine.log", engine_level=level, line=rest.strip())
+
+    def _flush_suppressed(self) -> None:
+        if self._fwd_dropped:
+            log_event(
+                logger, "engine.log_suppressed", lines=self._fwd_dropped, per_min=FORWARD_PER_MIN, file=ENGINE_LOG
+            )
+            self._fwd_dropped = 0
 
     async def ping(self) -> int | None:
         """How many games the JVM still holds. The engine's own count, over one
@@ -355,6 +457,7 @@ class SeatEngine:
         await self._drop_ops()
         if self._drain is not None:
             self._drain.cancel()
+        self._flush_suppressed()
         if self._proc is not None and self._proc.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(os.getpgid(self._proc.pid), 15)

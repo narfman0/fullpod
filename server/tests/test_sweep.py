@@ -4,7 +4,7 @@ working under its FULLPOD_HOME (docs/multi-agent.md)."""
 import os
 from pathlib import Path
 
-from fullpod_server.sweep import find_orphans, sweep_leftovers
+from fullpod_server.sweep import find_orphans, sweep_leftovers, sweep_secret
 
 ENGINE = "java -cp x mage.player.seat.SeatHost --port 0"
 
@@ -60,3 +60,17 @@ def test_the_five_jvm_engines_leftovers_go_and_the_live_engines_files_stay(tmp_p
     # engine directory at all is no error either.
     assert sweep_leftovers(tmp_path) == []
     assert sweep_leftovers(tmp_path / "fresh") == []
+
+
+def test_the_generated_secret_goes_only_once_the_variable_is_the_key(tmp_path, monkeypatch):
+    key = tmp_path / "secret"
+    key.write_text("generated")
+    # Unset: the file is the key, and stays.
+    monkeypatch.delenv("FULLPOD_SECRET", raising=False)
+    assert sweep_secret(tmp_path) is False and key.read_text() == "generated"
+    monkeypatch.setenv("FULLPOD_SECRET", "")  # empty is unset (auth.secret reads it so)
+    assert sweep_secret(tmp_path) is False and key.exists()
+    # Set: nothing reads the file any more.
+    monkeypatch.setenv("FULLPOD_SECRET", "from-the-provider")
+    assert sweep_secret(tmp_path) is True and not key.exists()
+    assert sweep_secret(tmp_path) is False  # quiet once gone

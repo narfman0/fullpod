@@ -458,7 +458,9 @@ and the bar keeps the generic line (`engine.md` "The server side").
   removes the five-JVM engine's leftovers from `$FULLPOD_HOME/engine`
   (`warm/`, `xmage-server.log`, `xvfb.log`, `server_config.xml`) by exact
   name, logging what it removed; `seat/` and `seat-host.log` are the live
-  engine's and stay.
+  engine's and stay. It also removes `$FULLPOD_HOME/secret` when
+  `FULLPOD_SECRET` is set, since nothing reads the file then
+  (`production.md` step 2); without the variable the file is the key.
 - Engine "Card not found" at seating fails the game in ~2 s with the card
   named (`decks.md`).
 
