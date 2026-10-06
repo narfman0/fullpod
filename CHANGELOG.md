@@ -2,6 +2,13 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-06 — bc8201c3
+
+We've fixed a performance issue that was causing the app to repeatedly query the server for token information during gameplay.
+
+**Fixes**
+- Fixed excessive server requests for token card data (Treasures and other tokens) that were causing performance issues during games
+
 ## 2026-10-06 — 44511e5f
 
 Games are now safer from unexpected interruptions. Your progress is saved to the server at the start of each turn, so you'll only lose at most the current turn if something goes wrong.
