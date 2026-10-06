@@ -7,6 +7,7 @@ from helpers import FakeProvider
 from fullpod_server.changelog import (
     MAX_INPUT_LINES,
     ChangelogStore,
+    DraftRejected,
     Entry,
     build_prompt,
     draft_entry,
@@ -80,6 +81,28 @@ def test_draft_entry_uses_the_model_and_records_usage(tmp_path):
     )
     assert fake.calls[0]["tier"] == "changelog"
     assert "x fixed" in fake.calls[0]["user"]
+
+
+def test_a_malformed_answer_is_asked_for_again_never_written_a_letter_a_bullet():
+    """2026-10-06: `fixes` came back as a string holding the model's own tool
+    call, and every character became a bullet."""
+    garbled = {
+        "summary": "A quick fix.",
+        "fixes": '["Foretold cards show their text"]}\n<parameter name="changes">[]',
+        "changes": [],
+    }
+    good = {"summary": "A quick fix.", "fixes": ["Foretold cards show their text"], "changes": []}
+    fake = FakeProvider([garbled, good])
+    entry = draft_entry(["foretold text"], [], sha="s", date="2026-10-06", provider=fake)
+    assert entry["fixes"] == ["Foretold cards show their text"] and len(fake.calls) == 2
+
+
+def test_draft_entry_gives_up_after_three_malformed_answers():
+    bad = {"summary": "s", "fixes": "x", "changes": []}
+    fake = FakeProvider([bad, bad, bad])
+    with pytest.raises(DraftRejected, match="malformed 3 times"):
+        draft_entry(["x"], [], sha="s", provider=fake)
+    assert len(fake.calls) == 3
 
 
 def test_draft_entry_never_trims_the_model_gets_everything():

@@ -199,18 +199,54 @@ def draft_entry(
     )
     system, user = build_prompt(fixes, notes)
     p = provider or llm.require()
-    completion = p.complete("changelog", system, user, tool=TOOL, max_tokens=800, timeout=60)
     from fullpod_server.usage import ledger
 
-    ledger().record_completion("changelog", completion)
-    data = completion.tool_input or {}
-    return Entry(
-        date=date or time.strftime("%Y-%m-%d", time.gmtime()),
-        sha=sha or _git_sha(),
-        summary=str(data.get("summary", "")).strip(),
-        fixes=[str(x) for x in data.get("fixes") or []],
-        changes=[str(x) for x in data.get("changes") or []],
+    problem = ""
+    for _ in range(DRAFT_ATTEMPTS):
+        completion = p.complete("changelog", system, user, tool=TOOL, max_tokens=800, timeout=60)
+        ledger().record_completion("changelog", completion)
+        data = completion.tool_input or {}
+        problem = malformed(data)
+        if not problem:
+            return Entry(
+                date=date or time.strftime("%Y-%m-%d", time.gmtime()),
+                sha=sha or _git_sha(),
+                summary=data["summary"].strip(),
+                fixes=[x.strip() for x in data["fixes"]],
+                changes=[x.strip() for x in data["changes"]],
+            )
+    raise DraftRejected(
+        f"the model's entry was malformed {DRAFT_ATTEMPTS} times ({problem}); nothing was written — run draft again"
     )
+
+
+# The model has sent a list field as a string — `fixes` once came back as
+# '["…"]}\n<parameter name="changes">[]', its own tool call folded into the
+# value — and iterating that string wrote one bullet per character
+# (2026-10-06). Parsing it back would be a guess (that same answer had lost
+# `changes`), so a malformed answer is asked for again, never repaired.
+DRAFT_ATTEMPTS = 3
+
+
+class DraftRejected(RuntimeError):
+    """The model never returned a well-formed entry; nothing was prepended."""
+
+
+def malformed(data: object) -> str:
+    """Why a tool answer is not an entry, or "" when it is one."""
+    if not isinstance(data, dict):
+        return "not an object"
+    if not isinstance(data.get("summary"), str) or not data["summary"].strip():
+        return "summary is not a sentence"
+    for key in ("fixes", "changes"):
+        value = data.get(key)
+        if not isinstance(value, list):
+            return f"{key} is a {type(value).__name__}, not a list"
+        if len(value) > MAX_BULLETS_PER_SECTION:
+            return f"{key} has {len(value)} bullets"
+        if any(not isinstance(x, str) or len(x.strip()) < 3 or "<parameter" in x for x in value):
+            return f"{key} has a bullet that isn't a line of text"
+    return ""
 
 
 def main(argv: list[str]) -> int:
@@ -230,7 +266,11 @@ def main(argv: list[str]) -> int:
             print("nothing to draft: pass --fixes and/or --notes", file=sys.stderr)
             return 1
         llm.require()
-        entry = draft_entry(fixes, notes, sha=args.sha)
+        try:
+            entry = draft_entry(fixes, notes, sha=args.sha)
+        except DraftRejected as exc:
+            print(f"draft refused: {exc}", file=sys.stderr)
+            return 1
         prepend_entry(entry, args.changelog)
         print(render_entry(entry))
         print(f"-- prepended to {args.changelog}; review and commit before promoting", file=sys.stderr)
