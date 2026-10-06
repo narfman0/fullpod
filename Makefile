@@ -35,6 +35,15 @@ types:            ## regenerate web/src/types/openapi.d.ts from the server's Ope
 	cd server && uv run python -m fullpod_server.openapi > ../web/openapi.json
 	cd web && npx openapi-typescript openapi.json --default-non-nullable=false -o src/types/openapi.d.ts && rm openapi.json
 
+# CI's server job regenerates the types and fails on any diff; a route's
+# docstring is part of the document, so a prose change to one goes stale too.
+types-check:      ## fail if web/src/types/openapi.d.ts is stale (CI's check); `make types` fixes it
+	cd web && { [ -d node_modules ] || npm ci; }
+	cd server && uv run python -m fullpod_server.openapi > ../web/openapi.check.json
+	cd web && npx openapi-typescript openapi.check.json --default-non-nullable=false -o openapi.check.d.ts >/dev/null; s=$$?; \
+	  if [ $$s -eq 0 ] && ! cmp -s openapi.check.d.ts src/types/openapi.d.ts; then echo "web/src/types/openapi.d.ts is stale: run make types"; s=1; fi; \
+	  rm -f openapi.check.json openapi.check.d.ts; exit $$s
+
 test:
 	cd server && uv run pytest -q
 
@@ -50,7 +59,7 @@ fmt:              ## apply the formatting
 web-check:        ## build the client (type-check included) and run its tests
 	cd web && { [ -d node_modules ] || npm ci; } && npm run build && npm run test
 
-check: lint test web-check  ## everything CI checks: the server job and the web job
+check: lint types-check test web-check  ## everything CI checks: the server job and the web job
 
 # End to end against a live engine (docs/api.md): a CPU game reaches turn 3
 # with no error events. Spawns its own server on a free port (needs a built

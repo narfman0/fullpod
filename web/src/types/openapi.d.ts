@@ -1179,7 +1179,9 @@ export interface paths {
         /**
          * My Reviews
          * @description Every review you paid for, newest first, each with its game's row
-         *     while the game's logs exist (a deleted game leaves the review).
+         *     while the game exists (a deleted game leaves the review): the index's
+         *     summary, so a list of reviews fetches nothing from the bucket; a game
+         *     the index doesn't know is read from its directory, as before it.
          */
         get: operations["my_reviews_api_me_reviews_get"];
         put?: never;
