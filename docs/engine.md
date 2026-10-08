@@ -577,7 +577,7 @@ and dropped them.
 Everything the JVM reads from `$FULLPOD_HOME` is put there by the boot
 that starts it, from the image (or, on a dev box, the checkout `make
 engine` built), so a volume carries nothing the engine needs from one
-boot to the next (`production.md` "The volume today"):
+boot to the next (`production.md` "No volume"):
 
 - **The card DB** (`engine/seat/db`, the JVM's working directory) is the
   image's `Mage.Player.Seat/db` (built by `prewarm`, `SeatHost

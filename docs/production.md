@@ -29,7 +29,7 @@ has been handed out has its own issue, linked from it.
   a stateless **front tier** and stateful **game hosts** (stage 2), not a
   pool of web servers beside a pool of JVMs ("Rejected" below).
 
-## The volume today (measured on `fullpod-dev`, 2026-10-04)
+## No volume (what `fullpod-dev`'s held, measured 2026-10-04)
 
 | what | size | where it goes |
 |---|---|---|
@@ -53,8 +53,10 @@ DB and classpath files, rewritten from the image every boot; and
 else and were copied off first. A snapshot was taken, then the machine was
 destroyed — Fly does not drop a mount on a deploy ("has a volume mounted but
 app config does not specify a volume") — and the deploy made a new one with no
-volume. `fullpod_data` stays, detached, for a week; `fly volumes destroy` is
-the owner's word.
+volume. The owner checked play on it (deploys and restarts in the middle of
+a game, old replays, share links, reports, deleting history) and destroyed
+`fullpod_data` on 2026-10-08; its snapshots, which flyctl cannot delete, lapse
+by their 5-day retention.
 
 ## The volume becomes scratch (in progress: each step says what is built)
 
