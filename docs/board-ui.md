@@ -1397,7 +1397,14 @@ piles (`ZonePile`) parked at the right of that player's battlefield, which
 is where the XMage client keeps them relative to a player. Both the ring
 tiles and your own board carry them (`.seat-body` is a flex row: battlefield
 grows, `.zone-strip` is fixed at the right); the focused-seat view keeps its
-full rows, which is what "up close" means.
+full rows, which is what "up close" means. Your own board narrower than
+520 px (a portrait phone, the middle column of a landscape one) moves the
+strip to a row of its own above the battlefield, right-aligned, by a
+container query on `.my-board`: beside the battlefield it held a ~130 px
+column (~190 px with partners) down the board's whole height, and the
+battlefield got two cards a row (one with partners) over empty space
+under the strip. Ring tiles do the same under 230 px, below their mini
+battlefield.
 
 A pile shows the **count**, a GY/EX label, and the first card's art dimmed
 behind it. It keeps its place when empty (dimmed, not clickable) so the zone

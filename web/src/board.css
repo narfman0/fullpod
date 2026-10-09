@@ -352,6 +352,20 @@
 .zone-pile.live { border-color: var(--accent); animation: glow 1.6s ease-in-out infinite; }
 .zone-pile-dot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 99px; background: var(--accent); }
 .my-board .zone-pile { width: 46px; height: 64px; }
+/* A narrow own board (a portrait phone, the middle column of a landscape
+   one): beside the battlefield, the command/GY/EX strip held a column
+   ~130 px wide (~190 px with partners) down the board's whole height, and
+   the battlefield got what was left — two cards a row on a 390 px phone,
+   one with partners, over empty space under the strip. Under ~520 px the
+   strip becomes a row of its own above the battlefield, right-aligned
+   under the header, and the battlefield gets the full width. By the
+   board's own width, not the viewport's, like the ring tiles. */
+.my-board { container-type: inline-size; }
+@container (max-width: 520px) {
+  .my-board .seat-body { flex-direction: column; gap: 6px; }
+  .my-board .seat-body > :first-child { flex: none; width: 100%; }
+  .my-board .zone-strip { order: -1; align-self: flex-end; padding-top: 0; }
+}
 
 /* The command zone: the commander card beside the piles. */
 .cmd-slot {
