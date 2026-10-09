@@ -2,6 +2,13 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-09 — 03cde071
+
+Better use of space on mobile phones so you can see more cards at once.
+
+**Changes**
+- On mobile phones, your commander, graveyard, and exile zones now stack above your battlefield instead of beside it, giving your battlefield full width and letting you see more cards in each row
+
 ## 2026-10-06 — 81fbfb6b
 
 Infrastructure improvements for better reliability and data safety.
