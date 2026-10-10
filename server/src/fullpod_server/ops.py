@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 
 from fullpod_server import store_dump
 from fullpod_server.auth import owner_email
-from fullpod_server.health import alerts, digest_text, metrics, stuck_seconds
+from fullpod_server.health import alerts, digest_news, digest_text, metrics, stuck_seconds
 from fullpod_server.oplog import log_event
 from fullpod_server.services import Services
 from fullpod_server.usage import ledger
@@ -209,10 +209,19 @@ async def _maybe_send_digest(svc: Services) -> None:
     doc = svc.flags.store.get("ops", "digest") or {}
     if doc.get("last") == today:
         return
-    svc.flags.store.put("ops", "digest", {"last": today, "ts": time.time()})
+    # Marked first, so a failure below waits for tomorrow instead of retrying every tick.
+    svc.flags.store.put("ops", "digest", {**doc, "last": today, "ts": time.time()})
     m = await asyncio.to_thread(metrics, svc.registry.index, ledger().rows(), live_ids=set(svc.registry.games), days=2)
     usage = await asyncio.to_thread(ledger().summary)
     health = await asyncio.to_thread(svc.health)
-    text = digest_text(m, usage, alerts(health, usage))
+    now_alerts = alerts(health, usage)
+    # Only when something broke (health.digest_news): a quiet day is marked
+    # done and sends nothing.
+    send, remember = digest_news(now_alerts, m["anomalies"], doc)
+    svc.flags.store.put("ops", "digest", {"last": today, "ts": time.time(), **remember})
+    if not send:
+        log_event(logger, "digest.skipped", date=today)
+        return
+    text = digest_text(m, usage, now_alerts)
     await asyncio.to_thread(svc.links.sender.notify, owner_email(), f"Full Pod digest {today}", text)
     log_event(logger, "digest.sent", date=today, sender=svc.links.sender.kind)

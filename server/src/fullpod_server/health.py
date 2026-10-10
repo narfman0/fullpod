@@ -568,6 +568,31 @@ def digest_text(m: dict, usage: dict, now_alerts: list[dict] | None = None) -> s
     return "\n".join(lines)
 
 
+def digest_news(now_alerts: list[dict], anomalies: list[dict], last: dict) -> tuple[bool, dict]:
+    """Whether today's digest has anything to say, and what to remember for
+    tomorrow's (owner decision, 2026-10-10: the digest goes out only when
+    something broke; a quiet day sends nothing — Admin Health still has the
+    numbers). It says something when an error-level alert is up — every day
+    it stays up, since an engine that is still down is still news — or a
+    warning that wasn't in the last digest sent (by key and text, so a count
+    that moves is new), or a game with anomalies that no earlier digest
+    named. `last` is the stored record of what the last digest carried."""
+    seen_games = set(last.get("games") or [])
+    seen_warns = {tuple(w) for w in last.get("warns") or []}
+    warns = [(a["key"], a["text"]) for a in now_alerts if a["level"] != "error"]
+    new_games = [g["game_id"] for g in anomalies if g["game_id"] not in seen_games]
+    send = any(a["level"] == "error" for a in now_alerts) or any(w not in seen_warns for w in warns) or bool(new_games)
+    # Games are remembered across quiet days too (a game named once is never
+    # named again). Warnings are the ones up now: on a quiet day every one of
+    # them was already carried, and one that cleared is dropped, so it is
+    # news again if it comes back.
+    remember = {
+        "games": (list(seen_games) + new_games)[-500:],
+        "warns": [list(w) for w in warns],
+    }
+    return send, remember
+
+
 # ---- alerts ----
 
 

@@ -814,3 +814,65 @@ def test_report_queue_api(tmp_path, monkeypatch):
         assert client.post(f"/api/reports/{rid}/verify", json={"worked": False}).status_code == 404
         assert client.get("/api/reports/mine").json()["reports"] == []
         assert owner  # the token belonged to the owner; its actions are logged as the owner
+
+
+def test_digest_news_only_when_something_broke():
+    """The digest goes out only when something broke (owner decision,
+    2026-10-10): an error every day it stays up, a warning or an anomalous
+    game only the first time."""
+    err = {"key": "engine_down", "level": "error", "text": "down"}
+    warn = {"key": "orphans", "level": "warn", "text": "2 games left on the engine"}
+    bad = {"game_id": "g1", "reasons": ["interrupted"]}
+    # A quiet day: nothing to say.
+    send, last = h.digest_news([], [], {})
+    assert not send
+    # An anomalous game is news once; the next day it is not.
+    send, last = h.digest_news([], [bad], last)
+    assert send and last["games"] == ["g1"]
+    assert not h.digest_news([], [bad], last)[0]
+    # A warning is news once, and again only if its text moves.
+    send, last = h.digest_news([warn], [bad], last)
+    assert send
+    assert not h.digest_news([warn], [bad], last)[0]
+    assert h.digest_news([{**warn, "text": "3 games left on the engine"}], [], last)[0]
+    # A warning that cleared and came back is news again.
+    _, cleared = h.digest_news([], [], last)
+    assert h.digest_news([warn], [], cleared)[0]
+    # An error is news every day it stays up.
+    send, last = h.digest_news([err], [], last)
+    assert send and h.digest_news([err], [], last)[0]
+
+
+async def test_quiet_day_sends_no_digest(tmp_path, monkeypatch):
+    """Through the ops loop's step: a quiet day marks the date and sends
+    nothing; a day with an alert up sends, once."""
+    from types import SimpleNamespace
+
+    from fullpod_server import ops
+
+    monkeypatch.setattr(ops, "DIGEST_HOUR", "0")
+    monkeypatch.setattr(ops, "owner_email", lambda: "owner@example.com")
+    sent: list[str] = []
+    store = SqliteStore(tmp_path / "db.sqlite3")
+    up: list[dict] = []
+    monkeypatch.setattr(ops, "metrics", lambda *a, **kw: {"days": [], "by_model": {}, "anomalies": [], "games": 0})
+    monkeypatch.setattr(ops, "alerts", lambda health, usage: list(up))
+    monkeypatch.setattr(ops, "ledger", lambda: SimpleNamespace(rows=lambda: [], summary=lambda: {}))
+    svc = SimpleNamespace(
+        flags=SimpleNamespace(store=store),
+        registry=SimpleNamespace(index=None, games={}),
+        health=lambda: {},
+        links=SimpleNamespace(
+            sender=SimpleNamespace(kind="paste", notify=lambda to, subject, text: sent.append(subject))
+        ),
+    )
+    await ops._maybe_send_digest(svc)
+    assert sent == [] and store.get("ops", "digest")["last"] == datetime.now(UTC).date().isoformat()
+    # Same day, something breaks: the day is already done.
+    up.append({"key": "engine_down", "level": "error", "text": "down"})
+    await ops._maybe_send_digest(svc)
+    assert sent == []
+    # The next day it goes out.
+    store.put("ops", "digest", {**store.get("ops", "digest"), "last": "2000-01-01"})
+    await ops._maybe_send_digest(svc)
+    assert len(sent) == 1 and sent[0].startswith("Full Pod digest")

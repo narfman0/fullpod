@@ -39,7 +39,7 @@ Events emitted (grep `"event":`):
 | `engine.reader_failed` (ERROR) / `engine.reconnected` (WARN) | `SeatClient` | error, limit / reconnects (`game-runtime.md` "A reply the reader can't take") |
 | `budget.refused` (WARN) | `_check_budget` | scope (global / credit / user_daily / user_monthly), user |
 | `report.filed` (WARN) | `POST /api/reports` | game_id, user, report_id, note |
-| `digest.sent` | ops loop | date, sender |
+| `digest.sent` / `digest.skipped` | ops loop | date, sender / date (nothing broke) |
 | `game.stored` / `game.store_failed` (WARN) | `GameArchive.upload` (`production.md` step 5) | game_id, gen, files, sent, bytes / error |
 | `game.fetched` / `game.fetch_failed` (WARN) | `GameArchive.fetch`, a reader | game_id, files, bytes, ms / error |
 | `games.pruned` | ops loop, hourly | cached, evicted, freed, kept_bytes |
@@ -233,6 +233,17 @@ app, each step guarded so one failure can't stop the others:
    (`Sender.notify`), else logged and kept on the Admin page (`PasteSender`
    notices). The last line is `Credit outstanding: $x.xx` — what we owe
    people, next to what we spent (`docs/credits.md`).
+
+   **Only when something broke** (owner decision, 2026-10-10: a mail every
+   quiet morning trained the owner to ignore it). `health.digest_news`
+   decides: the digest goes out when an error-level alert is up (every day
+   it stays up), when a warning is up that the last digest sent didn't
+   carry (same key and text, so a count that moves counts as new), or when
+   a game in the two-day window has anomalies no earlier digest named. A
+   day with none of those is still marked done and logs `digest.skipped`;
+   its numbers stay on Admin Health. The `ops/digest` document keeps the
+   game ids already named (the last 500) and the warnings up at the last
+   check, so one that clears and comes back is news again.
 
 ### Sentry
 
