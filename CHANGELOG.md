@@ -2,6 +2,13 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-14 — 1c03ba70
+
+Android improvements make it easier to read cards without accidentally triggering text selection or sharing options.
+
+**Changes**
+- On Android, holding a card to read it no longer selects text or pops up the copy/share menu
+
 ## 2026-10-09 — 03cde071
 
 Better use of space on mobile phones so you can see more cards at once.
