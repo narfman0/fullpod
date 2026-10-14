@@ -2,6 +2,16 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-14 — d5425713
+
+Better commander handling in the deck builder and deck import. We've made it easier to set and swap commanders, and it now works the way Moxfield does when you paste a decklist.
+
+**Changes**
+- Pasting a decklist with the commander as its last line now automatically marks that card as the commander — no blank line needed
+- Setting a card as commander now moves it out of the main deck so your deck stays at exactly 100 cards
+- Swapping commanders puts your old commander back into the main deck instead of removing it
+- "Remove as commander" returns that card to your main deck rather than dropping it entirely
+
 ## 2026-10-14 — 1c03ba70
 
 Android improvements make it easier to read cards without accidentally triggering text selection or sharing options.
