@@ -646,8 +646,9 @@ export function Lobby({
                 placeholder="Deck name (your commander's, if left blank)"
               />
               <span className="muted" id="paste-hint">
-                One card per line (<code>1 Sol Ring</code>). Put your commander last, after a blank line — a Moxfield export
-                (<em>Export → .txt</em>) is already in that shape, printings and all. A deck's own page is where you add a link back to it.
+                One card per line (<code>1 Sol Ring</code>). Put your commander last — after a blank line, or just last: a legendary
+                creature at the end of the list is the commander, as on Moxfield, whose export (<em>Export → .txt</em>) is already in
+                that shape, printings and all. A deck's own page is where you add a link back to it.
               </span>
               <textarea
                 aria-label="Decklist"

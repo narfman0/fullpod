@@ -105,7 +105,7 @@ async def parse_deck_text(body: DeckParse, ident: Ident, svc: Svc) -> S.ParsedDe
     without saving. Chosen printings ("1 Sol Ring (CMM) 391") and tags
     ("#ramp") survive a round trip, and new printings get their art resolved.
     Unknown names are reported, not dropped."""
-    deck = parse_decklist(body.text, name="edit")
+    deck = await asyncio.to_thread(parse_decklist, body.text, "edit", svc.cards)
     await asyncio.to_thread(canonicalize, deck, svc.cards)
     await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
     lines = [*deck.mainboard, *deck.commanders, *deck.considering]
@@ -135,7 +135,7 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
         # normally sees.
         if moxfield.public_id(body.paste):
             raise HTTPException(400, LINK_IS_NOT_A_LIST)
-        deck = parse_decklist(body.paste, name=body.name or "Imported deck")
+        deck = await asyncio.to_thread(parse_decklist, body.paste, body.name or "Imported deck", svc.cards)
         await asyncio.to_thread(canonicalize, deck, svc.cards)
         await asyncio.to_thread(_fill_printing_images, deck, svc.cards)
         if not body.name and deck.commanders:

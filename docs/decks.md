@@ -43,7 +43,17 @@ Endpoints: `GET /api/cards/search`, `GET /api/cards/by-name/{name}`,
 ## Import, validation, export
 
 `decks.py` parses pasted lists (Arena, MTGO, plain `<count> <name>`, and
-the Moxfield `.txt` layout: mainboard, blank line, commander). Moxfield's
+the Moxfield `.txt` layout: mainboard, blank line, commander). A list that
+marks no commander — no blank line, no `SB:`, no `Commander` header —
+follows Moxfield's own import rule (owner decision, 2026-10-14): the
+final entry, when it is one copy of a card that could be a commander
+(`can_command`: a legendary creature by its front face, or text that says
+"can be your commander"), is the commander, moved out of the mainboard
+with its printing and tags (`adopt_trailing_commander`). The rule reads
+the card index, so it runs where the routes parse (`POST /api/decks
+{paste}`, `/decks/parse`, `deck_gen`'s file import) and not in the
+index-less file imports; a list ending on a land, a four-of or an unknown
+name stays commanderless and is refused as before. Moxfield's
 `(SET) NUM` and `*F*` suffixes are kept as the chosen printing; trailing
 `#tag`s are the line's tags (below). A `Considering` or `Maybeboard`
 header, with or without a `#`, starts the considering board (below);
@@ -328,7 +338,11 @@ because the shelf had grown busy.
   top few hits under it — art, name, cost, type line; ↑/↓ and ↵ or a click
   adds the hit to the deck and clears the field for the next one, a ★ on a
   legendary creature makes it the commander, Esc or a click elsewhere
-  closes the box. The exact-name-first rule for deck lines (`infoByDeckName`,
+  closes the box. Making a card the commander moves its line out of the
+  mainboard (one copy; chosen art and tags come along) and returns the
+  commander it replaces to the deck; "Remove as commander" puts the card
+  back among the 99. Until 2026-10-14 promotion copied the line, so the
+  deck read 101 with the commander twice and failed validation. The exact-name-first rule for deck lines (`infoByDeckName`,
   never search — "Sol Ring" vs "Ring Out") is unchanged.
 - **Card view** (default): the deck grouped by type as card images with a
   count badge, a chosen-set badge and the line's tags; tap a card for a

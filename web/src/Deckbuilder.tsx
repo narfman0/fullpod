@@ -384,13 +384,29 @@ export function Deckbuilder({
     setSwapped((s) => new Set(s).add(out));
     if (!cardInfo.has(into)) await learnAll([into]);
   };
+  /** The command zone is one of the 100, not one more: a card promoted from
+   *  the deck leaves the mainboard (one copy of it — a legendary already in
+   *  the deck keeps its chosen art and tags), and the commander it replaces
+   *  goes back into the deck rather than out of it. It used to stay in the
+   *  mainboard as well, so the deck read 101 with the commander twice. */
   const setCommander = (c: Card) => {
     learn(c);
-    // A legendary already in the deck with chosen art keeps it as commander.
-    const line = withArtFrom({ name: c.name, count: 1 }, main.find((d) => d.name === c.name));
-    setCommanders((prev) => (prev.some((d) => d.name === c.name) ? prev : [line]));
+    if (commanders.some((d) => d.name === c.name)) return;
+    const was = main.find((d) => d.name === c.name);
+    const line = withArtFrom({ name: c.name, count: 1, ...(was?.tags?.length ? { tags: was.tags } : {}) }, was);
+    setMain((prev) => [
+      ...prev.flatMap((d) => (d.name === c.name ? (d.count <= 1 ? [] : [{ ...d, count: d.count - 1 }]) : [d])),
+      ...commanders,
+    ]);
+    setCommanders([line]);
   };
-  const unsetCommander = (nm: string) => setCommanders((p) => p.filter((c) => c.name !== nm));
+  /** Back into the deck: "Remove as commander" is not "Remove from deck". */
+  const unsetCommander = (nm: string) => {
+    const cmd = commanders.find((d) => d.name === nm);
+    if (!cmd) return;
+    setCommanders((p) => p.filter((d) => d.name !== nm));
+    setMain((p) => (p.some((d) => d.name === nm) ? p.map((d) => (d.name === nm ? { ...d, count: d.count + 1 } : d)) : [...p, cmd]));
+  };
 
   // The text form of a line, Moxfield-style: printing, then tags.
   const lineText = (d: DeckCard) =>

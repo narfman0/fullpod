@@ -9,6 +9,7 @@ from fullpod_server.decks import (
     Deck,
     DeckCard,
     DeckStore,
+    can_command,
     canonicalize,
     commander_error,
     parse_decklist,
@@ -179,6 +180,61 @@ def test_parse_tags_and_the_record_round_trip():
         "7",
     ]
     assert DeckCard.from_dict({"name": "Sol Ring", "count": 1, "tags": "ramp"}).tags == []
+
+
+def test_parse_marks_a_trailing_legend_as_the_commander_moxfield_style(index):
+    """Moxfield's rule for a list with no blank line before the commander: the
+    final entry, when it could be a commander, is the commander — out of the
+    mainboard with its printing and tags, so the deck stays 100 (owner
+    decision, 2026-10-14). The rule needs the card index; the plain parser
+    reads the same text as a commanderless list."""
+    text = "1 Sol Ring\n10 Island\n1 Derevi, Empyrial Tactician (C13) 186 #cmd"
+    deck = parse_decklist(text, index=index)
+    assert deck.commander_names == ["Derevi, Empyrial Tactician"]
+    assert (deck.commanders[0].set_code, deck.commanders[0].collector_number, deck.commanders[0].tags) == (
+        "C13",
+        "186",
+        ["cmd"],
+    )
+    assert {c.name: c.count for c in deck.mainboard} == {"Sol Ring": 1, "Island": 10}
+    assert deck.card_count() == 12
+    assert parse_decklist(text).commander_names == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1 Derevi, Empyrial Tactician\n1 Sol Ring\n10 Island",  # a legend that isn't last
+        "1 Sol Ring\n2 Derevi, Empyrial Tactician",  # not one copy
+        "1 Derevi, Empyrial Tactician\n1 Sol Ring\n1 Not A Card",  # the last entry is unknown
+    ],
+)
+def test_parse_leaves_a_list_whose_last_entry_is_no_commander(index, text):
+    deck = parse_decklist(text, index=index)
+    assert deck.commander_names == []
+    assert deck.card_count() == sum(int(ln.split()[0]) for ln in text.splitlines())
+
+
+def test_parse_keeps_a_marked_commander_over_the_trailing_rule(index):
+    """A blank line, `SB:` or a `Commander` header already said which card
+    commands; the final entry then stays a mainboard card whatever it is."""
+    deck = parse_decklist("1 Sol Ring\nSB: 1 Dauthi Voidwalker\n1 Derevi, Empyrial Tactician", index=index)
+    assert deck.commander_names == ["Dauthi Voidwalker"]
+    assert {c.name for c in deck.mainboard} == {"Sol Ring", "Derevi, Empyrial Tactician"}
+
+
+def test_can_command_reads_the_type_line_or_the_text():
+    assert can_command({"type_line": "Legendary Creature — Bird Wizard", "oracle_text": "Flying"})
+    assert can_command(
+        {
+            "type_line": "Legendary Planeswalker — Teferi",
+            "oracle_text": "Teferi, Temporal Archmage can be your commander.",
+        }
+    )
+    assert can_command({"type_line": "Legendary Creature — Human // Legendary Creature — Werewolf", "oracle_text": ""})
+    assert not can_command({"type_line": "Creature — Dauthi Rogue", "oracle_text": ""})
+    assert not can_command({"type_line": "Legendary Artifact", "oracle_text": ""})
+    assert not can_command({"type_line": "Basic Land — Island"})
 
 
 def test_parse_sb_marked_commander_and_bracket_set():

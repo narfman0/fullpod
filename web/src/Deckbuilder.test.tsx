@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { Deckbuilder, type DeckSource, withArtFrom } from "./Deckbuilder";
 import { quietApi } from "./test/api";
-import type { Deck, PreconDeck } from "./types";
+import type { Card, Deck, PreconDeck } from "./types";
 
 vi.mock("./api");
 
@@ -102,5 +102,55 @@ describe("Deckbuilder gameplan", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Gameplan/ }));
     fireEvent.click(screen.getByRole("button", { name: /Generate/ }));
     expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
+});
+
+// The command zone is one of the 100: a card made commander leaves the
+// mainboard, and one removed as commander goes back in. Promoting used to
+// copy the line, so the deck read 101 with the commander twice (2026-10-14).
+describe("Deckbuilder make commander", () => {
+  const LEGEND = "Derevi, Empyrial Tactician";
+  // A tile's accessible name is the card's name, then its tags and set badge.
+  const tiles = (name: string) => screen.getAllByRole("button", { name: (n) => n.startsWith(name) });
+  const card = (name: string, type_line: string) =>
+    ({ name, type_line, oracle_id: name, mana_cost: "", oracle_text: "", image: "", image_small: "", keywords: [], color_identity: [], cmc: 0, commander_legal: "legal", edhrec_rank: null, game_changer: false, set_code: "" }) as unknown as Card;
+  const deck = {
+    ...MINE,
+    card_count: 3,
+    mainboard: [
+      { name: "Sol Ring", count: 1 },
+      { name: LEGEND, count: 1, set_code: "C13", collector_number: "186", tags: ["cmd"] },
+    ],
+  } as unknown as Deck;
+
+  beforeEach(() => {
+    vi.mocked(api.getDeck).mockResolvedValue(deck);
+    vi.mocked(api.getCardByName).mockImplementation(async (name) =>
+      card(name, name === LEGEND || name === "Atraxa, Praetors' Voice" ? "Legendary Creature" : "Artifact"),
+    );
+    localStorage.setItem("fullpod.deckView", "cards");
+  });
+
+  it("moves the card out of the mainboard and the old commander back in, and demotion returns it", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("3 cards")).toBeInTheDocument();
+    fireEvent.click(tiles(LEGEND)[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "★ Make commander" }));
+
+    // Still 100 (well, 3): one Derevi, under Commander; Atraxa back among the creatures.
+    expect(screen.getByText("3 cards")).toBeInTheDocument();
+    expect(tiles(LEGEND)).toHaveLength(1);
+    expect(tiles("Atraxa, Praetors' Voice")).toHaveLength(1);
+    fireEvent.click(tiles(LEGEND)[0]);
+    expect(screen.getByRole("button", { name: "Remove as commander" })).toBeInTheDocument();
+    // The line kept its printing: the sheet's art button names it.
+    expect(screen.getByRole("button", { name: "Art: C13 186" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove as commander" }));
+
+    expect(screen.getByText("3 cards")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Commander" })).not.toBeInTheDocument();
+    expect(tiles(LEGEND)).toHaveLength(1);
+    fireEvent.click(tiles(LEGEND)[0]);
+    expect(screen.getByRole("button", { name: "★ Make commander" })).toBeInTheDocument();
   });
 });

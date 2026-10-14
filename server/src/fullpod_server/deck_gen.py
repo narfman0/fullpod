@@ -588,7 +588,7 @@ def decklist_lines(path: Path, index: CardIndex) -> tuple[str, list[str]]:
     if path.suffix == ".dck":
         name = next((ln[5:].strip() for ln in text.splitlines() if ln.startswith("NAME:")), path.stem)
         return name, [ln for ln in text.splitlines() if ln.strip() and not ln.startswith(("NAME:", "LAYOUT"))]
-    deck = parse_decklist(text, name=path.stem)
+    deck = parse_decklist(text, name=path.stem, index=index)
     canonicalize(deck, index)
     dck = to_dck(deck, index)
     return deck.name, [ln for ln in dck.splitlines() if ln and not ln.startswith("NAME:")]

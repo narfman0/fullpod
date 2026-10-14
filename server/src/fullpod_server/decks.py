@@ -169,7 +169,7 @@ class Deck:
         )
 
 
-def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
+def parse_decklist(text: str, name: str = "Imported deck", index: CardIndex | None = None) -> Deck:
     """Parse a pasted/plain decklist into a Deck.
 
     Sections split by blank lines: first block = mainboard, a trailing 1-2 line
@@ -178,6 +178,10 @@ def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
     considering board — cards being thought about, outside the 100. Lines
     under any other `#` header (`# Proxies`) or `Sideboard` are ignored.
     A line's trailing `#tag`s are the card's tags.
+
+    With an `index`, Moxfield's rule for a list that marks no commander: the
+    final entry, when it is one copy of a card that could be a commander
+    (`can_command`), is the commander (owner decision, 2026-10-14).
     """
     blocks: list[list[str]] = [[]]
     ignore = False
@@ -249,7 +253,35 @@ def parse_decklist(text: str, name: str = "Imported deck") -> Deck:
             for line in b:
                 add_line(line, commanders if is_commander else mainboard)
 
-    return Deck(name=name, mainboard=mainboard, commanders=commanders, considering=considering)
+    deck = Deck(name=name, mainboard=mainboard, commanders=commanders, considering=considering)
+    if index is not None:
+        adopt_trailing_commander(deck, index)
+    return deck
+
+
+def can_command(card: dict) -> bool:
+    """Whether a card could be a commander: a legendary creature, or a card
+    whose text says it can be ("… can be your commander": planeswalkers like
+    Teferi, Temporal Archmage, the Vehicle Shorikai). The front face decides
+    a two-faced card; the ban list is `validate`'s business, not this."""
+    front = (card.get("type_line") or "").split("//")[0]
+    text = card.get("oracle_text") or ""
+    return ("Legendary" in front and "Creature" in front) or "can be your commander" in text
+
+
+def adopt_trailing_commander(deck: Deck, index: CardIndex) -> None:
+    """Moxfield's rule for a pasted list that marks no commander (no blank
+    line before it, no `SB:`, no `Commander` header): the final entry, when it
+    is one copy of a card that could be a commander, is the commander. The
+    line moves out of the mainboard with its printing and tags — it is one
+    of the 100, not one more. A list that already says which is the
+    commander, or ends on a land or a four-of, is left as it reads."""
+    if deck.commanders or not deck.mainboard:
+        return
+    last = deck.mainboard[-1]
+    card = index.get(last.name)
+    if last.count == 1 and card is not None and can_command(card):
+        deck.commanders.append(deck.mainboard.pop())
 
 
 @dataclass
