@@ -175,3 +175,12 @@ button.deck-warnings:hover { text-decoration: underline; }
 .plan-text { min-height: 52vh; width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; font-size: 0.92rem; line-height: 1.45; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
 .plan-text[readonly] { opacity: 0.85; }
 .db-plan-meta { font-size: 0.8rem; }
+
+/* A tile's hover preview (docs/decks.md "Deckbuilder UI"): the card large
+   enough to read, beside the tile, on a desktop only; it never takes the
+   pointer, so the click still lands on the tile. */
+.db-peek { display: none; }
+@media (hover: hover) and (min-width: 761px) {
+  .db-peek { display: block; position: fixed; z-index: 30; pointer-events: none; width: 300px; }
+  .db-peek .card-img, .db-peek .card-fallback { width: 300px; height: auto; aspect-ratio: 63 / 88; border-radius: 14px; box-shadow: 0 10px 32px rgba(0,0,0,0.5); }
+}

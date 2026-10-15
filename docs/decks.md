@@ -378,7 +378,14 @@ because the shelf had grown busy.
   count badge, a chosen-set badge and the line's tags; tap a card for a
   sheet with −/+, the art picker, tags, ⇄ Considering, remove, make
   commander, and oracle text. **List** keeps the compact lines, tags as
-  chips. The choice is remembered per browser.
+  chips. The choice is remembered per browser. A tile is about 105px wide —
+  enough to know the art, not to read the card — so on a desktop (a device
+  that hovers, wider than 760px) resting the mouse on one (the summary
+  strip's commander tile too) for 350 ms shows the card's large image,
+  300px wide, beside the tile and inside the viewport. It is one preview for the whole editor, placed from the tile's
+  rect rather than following the pointer; it goes on mouseleave, a click
+  (which still opens the sheet) or a scroll, and a touch screen never gets
+  it. The read-only view has it too: it is reading, not editing.
 - **List view, built for a singleton deck** (2026-10-14): a −/+ on all 99
   lines was mostly noise, so the pair shows only on a line of more than one
   copy or a basic land (`type_line` starts with "Basic"; no card info counts
@@ -415,8 +422,10 @@ because the shelf had grown busy.
   average (the average in its tooltip on a phone), in the summary strip;
   client-side from `cardInfo`.
 - **✎ Edit as text** (Moxfield-style bulk edit): the whole list as
-  `1 Name (SET) NUM #tag` lines + blank line + commander + a `Considering`
-  section. Apply parses via `POST /api/decks/parse`, keeps the chosen art
+  `1 Name (SET) NUM #tag` lines, the commander last, + a `Considering`
+  section. Its hint says the commander goes last with the blank line before
+  it optional, because a list whose last line is a legendary creature gets
+  it as the commander either way ("Import, validation, export"). Apply parses via `POST /api/decks/parse`, keeps the chosen art
   for lines that didn't re-specify a printing, and flags unknown names.
 - **Moxfield**: Link Moxfield (a prompt for the link; needs a saved deck),
   and for a linked deck `Moxfield ↗` — the hyperlink out — and Unlink. That

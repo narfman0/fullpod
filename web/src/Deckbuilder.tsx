@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { deleteDeck, generateGameplan, getAIDeck, getCardByName, getDeck, getPrecon, getPrintings, linkMoxfield, parseDeckText, saveDeck, searchCards } from "./api";
 import { CardImage } from "./CardImage";
+import { place } from "./CardPeek";
 import { ManaText } from "./ManaText";
 import { reason } from "./reason";
 import { StrengthenSheet } from "./Strengthen";
@@ -36,6 +37,12 @@ const PLAN_HEADINGS = [
 const PLAN_TEMPLATE = PLAN_HEADINGS.map((h) => `## ${h}\n`).join("\n");
 /** How many search hits the popup shows: a handful, not a panel. */
 const HITS = 8;
+/** A tile's hover preview (desktop only): the media it shows on, how long the
+ *  mouse rests first, and the image's size (a card is 63 × 88). */
+const PEEK_MEDIA = "(hover: hover) and (min-width: 761px)";
+const PEEK_DELAY_MS = 350;
+const PEEK_W = 300;
+const PEEK_H = Math.round((PEEK_W * 88) / 63);
 
 /** A chosen printing carried over from a previous line of the same name (a bulk
  *  edit that didn't re-specify one, a legendary promoted to commander). */
@@ -238,6 +245,37 @@ export function Deckbuilder({
   // The last line taken out (Remove, or − to zero), where it was, for a few
   // seconds: "Undo" puts it back. One slot — a new removal replaces it.
   const [removed, setRemoved] = useState<{ line: DeckCard; board: Board; at: number } | null>(null);
+  // Hovered tile's large image (desktop): one preview beside the tile, placed
+  // from its rect when the timer fires; a leave, a click or a scroll ends it.
+  const [peek, setPeek] = useState<{ name: string; src?: string; left: number; top: number } | null>(null);
+  const peekTimer = useRef<number | null>(null);
+  const unpeek = () => {
+    if (peekTimer.current !== null) window.clearTimeout(peekTimer.current);
+    peekTimer.current = null;
+    setPeek(null);
+  };
+  const peekProps = (dc: DeckCard) => ({
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
+      if (!window.matchMedia(PEEK_MEDIA).matches) return;
+      const tile = e.currentTarget;
+      const src = dc.image ?? cardInfo.get(dc.name)?.image;
+      unpeek();
+      peekTimer.current = window.setTimeout(() => {
+        peekTimer.current = null;
+        if (tile.isConnected) setPeek({ name: dc.name, src, ...place(tile.getBoundingClientRect(), PEEK_W, PEEK_H) });
+      }, PEEK_DELAY_MS);
+    },
+    onMouseLeave: unpeek,
+  });
+  useEffect(() => {
+    if (!peek) return;
+    const end = () => setPeek(null);
+    window.addEventListener("scroll", end, true);
+    return () => window.removeEventListener("scroll", end, true);
+  }, [peek]);
+  useEffect(() => () => {
+    if (peekTimer.current !== null) window.clearTimeout(peekTimer.current);
+  }, []);
   // "Make this deck stronger" (docs/deck-strengthen.md): the sheet, and the
   // swaps applied from it so far (by the card that went out).
   const [strengthening, setStrengthening] = useState(false);
@@ -750,7 +788,7 @@ export function Deckbuilder({
     view === "cards" ? (
       <div className="card-grid">
         {cards.map((dc) => (
-          <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocus({ name: dc.name, board })} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board })}>
+          <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} {...peekProps(dc)} onClick={() => { unpeek(); setFocus({ name: dc.name, board }); }} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board })}>
             <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
             {dc.count > 1 && <span className="tile-badge">×{dc.count}</span>}
             {board === "deck" && unsupported.has(dc.name) && <span className="tile-badge tile-bad" title="Not in the game engine yet — the deck won't load with it">⚠ no engine</span>}
@@ -821,7 +859,7 @@ export function Deckbuilder({
         {commanders.length > 0 && (
           <div className="sum-thumbs">
             {commanders.map((dc) => (
-              <div key={dc.name} className="card-tile sum-thumb" role="button" tabIndex={0} title={dc.name} onClick={() => setFocus({ name: dc.name, board: "deck" })} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board: "deck" })}>
+              <div key={dc.name} className="card-tile sum-thumb" role="button" tabIndex={0} title={dc.name} {...peekProps(dc)} onClick={() => { unpeek(); setFocus({ name: dc.name, board: "deck" }); }} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board: "deck" })}>
                 <CardImage src={imageFor(dc)} name={dc.name} size="small" />
                 <span className="tile-badge tile-cmd">★</span>
               </div>
@@ -1110,6 +1148,12 @@ export function Deckbuilder({
         </div>
       )}
 
+      {peek && !focus && (
+        <div className="db-peek" role="tooltip" aria-label={peek.name} style={{ left: peek.left, top: peek.top }}>
+          <CardImage src={peek.src} name={peek.name} size="large" />
+        </div>
+      )}
+
       {focus && (() => {
         // The line on the board that was tapped (count, remove, move) and/or
         // the commander line; either carries art. Tags go with the name.
@@ -1205,7 +1249,7 @@ export function Deckbuilder({
             <div className="sheet-grip" />
             <div className="sheet-title">
               <span className="sheet-name">Edit as text</span>
-              <span className="muted">one card per line · blank line, then the commander · a Considering section · #tags</span>
+              <span className="muted">one card per line · the commander last (a blank line before it is optional) · a Considering section · #tags</span>
             </div>
             <textarea
               className="bulk-text"

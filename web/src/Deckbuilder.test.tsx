@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { Deckbuilder, type DeckSource, withArtFrom } from "./Deckbuilder";
 import { quietApi } from "./test/api";
@@ -507,5 +507,61 @@ describe("Deckbuilder summary strip", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+// docs/decks.md "Deckbuilder UI": a tile is too small to read, so a mouse
+// resting on one shows the card large beside it — on a desktop only.
+describe("Deckbuilder tile hover preview", () => {
+  const withArt = {
+    ...PRECON,
+    mainboard: [{ name: "Sol Ring", count: 1, image: "sol-large.jpg", image_small: "sol-small.jpg" }],
+  } as unknown as PreconDeck;
+  const tile = () => screen.getAllByRole("button", { name: (n) => n.startsWith("Sol Ring") })[0];
+
+  beforeEach(() => {
+    vi.mocked(api.getPrecon).mockResolvedValue(withArt);
+    localStorage.setItem("fullpod.deckView", "cards");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the card's large image after a rest and drops it on leave", async () => {
+    const media = vi.spyOn(window, "matchMedia").mockImplementation((q: string) => ({ matches: true, media: q }) as MediaQueryList);
+    open({ kind: "precon", precon_id: "pc-1" });
+    await screen.findByText("Corrupting Influence");
+    expect(tile()).toBeInTheDocument();
+    vi.useFakeTimers();
+
+    fireEvent.mouseEnter(tile());
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(); // not on a pass across the grid
+    act(() => vi.advanceTimersByTime(400));
+    const preview = screen.getByRole("tooltip", { name: "Sol Ring" });
+    expect(within(preview).getByRole("img")).toHaveAttribute("src", "sol-large.jpg");
+
+    fireEvent.mouseLeave(tile());
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    media.mockRestore();
+  });
+
+  it("never shows on a touch screen", async () => {
+    open({ kind: "precon", precon_id: "pc-1" });
+    await screen.findByText("Corrupting Influence");
+    vi.useFakeTimers();
+    fireEvent.mouseEnter(tile());
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+});
+
+// docs/decks.md "Import, validation, export": the last legendary creature is
+// the commander, blank line or not — the editor's hint says so.
+describe("Deckbuilder edit as text", () => {
+  it("says the commander goes last, the blank line optional", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Edit as text/ }));
+    expect(screen.getByText(/the commander last/)).toBeInTheDocument();
   });
 });
