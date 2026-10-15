@@ -209,3 +209,40 @@ describe("Deckbuilder unsaved work", () => {
     expect(dirty.defaultPrevented).toBe(true);
   });
 });
+
+// docs/decks.md "Deckbuilder UI": a search hit says whether the card is
+// already in the deck (singleton) and dims when it is outside the
+// commander's colour identity — before it is added, not after.
+describe("Deckbuilder search hits", () => {
+  const card = (name: string, color_identity: string[]) =>
+    ({ name, type_line: "Artifact", oracle_id: name, mana_cost: "", oracle_text: "", image: "", image_small: "", keywords: [], color_identity, cmc: 0, commander_legal: "legal", edhrec_rank: null, game_changer: false, set_code: "" }) as unknown as Card;
+  const IDENTITY: Record<string, string[]> = { "Atraxa, Praetors' Voice": ["W", "U", "B", "G"], "Sol Ring": [], Forest: ["G"] };
+
+  beforeEach(() => {
+    vi.mocked(api.getCardByName).mockImplementation(async (name) => card(name, IDENTITY[name] ?? []));
+    vi.mocked(api.searchCards).mockResolvedValue([card("Sol Ring", []), card("Lightning Bolt", ["R"]), card("Atraxa, Praetors' Voice", ["W", "U", "B", "G"])]);
+  });
+
+  const search = async (text: string) => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("4 cards")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search cards"), { target: { value: text } });
+    return screen.findAllByRole("option");
+  };
+
+  it("badges a hit already on a board and leaves a new one bare", async () => {
+    const [sol, bolt, atraxa] = await search("ring");
+    expect(sol).toHaveTextContent("in deck");
+    expect(atraxa).toHaveTextContent("commander");
+    expect(bolt).not.toHaveTextContent(/in deck|commander|considering/);
+  });
+
+  it("dims a hit outside the commander's colour identity, and only that one", async () => {
+    const hits = await search("ring");
+    // The commander's card info arrives after the list renders.
+    await vi.waitFor(() => expect(hits[1]).toHaveClass("off-color"));
+    expect(hits[1]).toHaveAttribute("title", "outside the commander's colors");
+    expect(hits[0]).not.toHaveClass("off-color");
+    expect(hits[2]).not.toHaveClass("off-color");
+  });
+});

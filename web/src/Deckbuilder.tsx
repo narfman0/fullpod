@@ -462,6 +462,24 @@ export function Deckbuilder({
     for (const dc of main) for (const col of cardInfo.get(dc.name)?.color_identity ?? []) counts[col] = (counts[col] ?? 0) + dc.count;
     return counts;
   }, [main, cardInfo]);
+  // The commanders' colour identity, for dimming search hits outside it;
+  // null (no dimming) while any commander's card info is unknown.
+  const deckIdentity = useMemo(() => {
+    if (commanders.length === 0) return null;
+    const s = new Set<string>();
+    for (const dc of commanders) {
+      const c = cardInfo.get(dc.name);
+      if (!c) return null;
+      for (const col of c.color_identity) s.add(col);
+    }
+    return s;
+  }, [commanders, cardInfo]);
+  /** Where a search hit already is, for its badge: singleton, so the most useful fact. */
+  const haveIt = (nm: string) =>
+    commanders.some((d) => d.name === nm) ? "commander"
+    : main.some((d) => d.name === nm) ? "in deck"
+    : considering.some((d) => d.name === nm) ? "considering"
+    : null;
   // Every tag in use, for the filter row and the sheet's suggestions.
   const allTags = useMemo(() => {
     const s = new Set<string>();
@@ -696,12 +714,16 @@ export function Deckbuilder({
               />
               {findOpen && query.trim() !== "" && (
                 <div className="db-find-pop" role="listbox">
-                  {results.map((c, i) => (
+                  {results.map((c, i) => {
+                    const have = haveIt(c.name);
+                    const offColor = deckIdentity !== null && c.color_identity.some((col) => !deckIdentity.has(col));
+                    return (
                     <div
                       key={c.oracle_id}
                       role="option"
                       aria-selected={i === hit}
-                      className={`find-hit ${i === hit ? "on" : ""}`}
+                      className={`find-hit ${i === hit ? "on" : ""} ${offColor ? "off-color" : ""}`}
+                      title={offColor ? "outside the commander's colors" : undefined}
                       onMouseEnter={() => setHit(i)}
                       onClick={() => pick(c)}
                     >
@@ -710,11 +732,13 @@ export function Deckbuilder({
                         {c.name} <span className="muted"><ManaText text={c.mana_cost} /></span>
                         <div className="find-type">{c.type_line}</div>
                       </span>
+                      {have && <span className="find-have">{have}</span>}
                       {c.type_line.includes("Legendary") && c.type_line.includes("Creature") && (
                         <button className="find-cmd" title="Make this the commander" onClick={(e) => { e.stopPropagation(); setCommander(c); setQuery(""); setFindOpen(false); }}>★</button>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                   {results.length === 0 && debounced.trim() !== "" && <div className="find-none">No card matches.</div>}
                 </div>
               )}

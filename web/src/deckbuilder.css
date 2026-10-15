@@ -13,15 +13,29 @@
 .db-note { font-size: 0.85rem; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .db-list { overflow-y: auto; padding: 12px 16px; }
 /* Search: a small field; results pop up under it and a pick adds to the deck. */
-.db-find { position: relative; max-width: 420px; margin-bottom: 8px; }
-.db-find input { width: 100%; padding: 6px 10px; font-size: 0.9rem; }
-.db-find-pop { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin-top: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); max-height: 60vh; overflow-y: auto; padding: 4px; }
+/* The field and the view/toolbar row stay at the top of the scrolling list,
+   so adding a land after scrolling to the bottom is one step, not a scroll
+   back up. Both bands are full width on the page background (tiles pass
+   under them, the field band reaching up over the list's 12px top padding);
+   the toolbar sticks just under the field, whose height is
+   fixed for that. On a phone only the field sticks: the toolbar wraps to
+   rows a small screen can't spare. */
+.db-list { --db-find-h: 38px; }
+.db-find { position: sticky; top: -12px; z-index: 6; background: var(--bg); padding: 12px 0 6px; margin: -12px 0 2px; }
+.db-find input { display: block; width: 100%; max-width: 420px; height: var(--db-find-h); padding: 6px 10px; font-size: 0.9rem; }
+.db-toolbar { position: sticky; top: calc(var(--db-find-h) + 6px); z-index: 5; background: var(--bg); }
+.db-list > .db-toolbar:first-child { top: -12px; padding-top: 12px; margin-top: -12px; }
+.db-find-pop { position: absolute; top: calc(100% - 2px); left: 0; width: 100%; max-width: 420px; z-index: 20; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); max-height: 60vh; overflow-y: auto; padding: 4px; }
 .find-hit { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
 .find-hit:hover, .find-hit.on { border-color: var(--accent); background: var(--bg); }
 .find-hit .card-small { width: 32px; height: auto; border-radius: 3px; }
 .find-name { flex: 1; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-type { font-size: 0.72rem; color: var(--muted); }
 .find-cmd { padding: 2px 8px; font-size: 0.78rem; }
+/* Already on a board: a muted badge. Outside the commander's colors: dimmed, still pickable. */
+.find-have { font-size: 0.7rem; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 6px; white-space: nowrap; }
+.find-hit.off-color { opacity: 0.5; }
+.find-hit.off-color:hover, .find-hit.off-color.on { opacity: 0.8; }
 .find-none { padding: 8px; color: var(--muted); font-size: 0.85rem; }
 .curve { display: flex; align-items: flex-end; gap: 6px; padding: 8px 4px 4px; border-bottom: 1px solid var(--line); margin-bottom: 8px; position: relative; }
 .curve-col { display: flex; flex-direction: column; align-items: center; width: 28px; gap: 2px; }
@@ -67,7 +81,8 @@ button.tag-chip { cursor: pointer; background: none; line-height: 1.4; min-heigh
   .db-play { grid-area: play; }
   .deckbuilder.db-view .db-header { grid-template-areas: "back name name name" "note note note note" "count pips save play"; }
   .db-note { grid-area: note; max-width: none; white-space: normal; }
-  .db-find { max-width: none; }
+  .db-find input, .db-find-pop { max-width: none; }
+  .db-toolbar { position: static; }
   .find-hit { min-height: 40px; }
 }
 /* ---------- Printings picker ---------- */

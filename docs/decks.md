@@ -344,6 +344,16 @@ because the shelf had grown busy.
   back among the 99. Until 2026-10-14 promotion copied the line, so the
   deck read 101 with the commander twice and failed validation. The exact-name-first rule for deck lines (`infoByDeckName`,
   never search — "Sol Ring" vs "Ring Out") is unchanged.
+  A hit already in the deck carries a muted badge — "in deck", "commander"
+  or "considering" — because in a singleton format that is the fact you
+  want before adding (picking it still adds one more to the mainboard). A
+  hit whose colour identity isn't inside the commanders' is dimmed with
+  "outside the commander's colors" on hover, still pickable; until every
+  commander's card info has loaded nothing is dimmed, so a guess never
+  hides a legal card. The field and the view/toolbar row stick to the top
+  of the scrolling list, so adding a land after scrolling to the bottom is
+  no scroll back up; on a phone only the field sticks, since the wrapped
+  toolbar would take too much of the screen.
 - **Card view** (default): the deck grouped by type as card images with a
   count badge, a chosen-set badge and the line's tags; tap a card for a
   sheet with −/+, the art picker, tags, ⇄ Considering, remove, make
