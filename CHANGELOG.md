@@ -2,6 +2,19 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-15 — 58d2a706
+
+The deck editor got a major UX overhaul with better phone support, clearer card feedback, and smarter layout so your whole deck fits on one screen.
+
+**Changes**
+- Unsaved changes are now tracked — a dot shows on Save, and you'll be warned before losing edits if you navigate away
+- On desktop, hover over a card tile to see it large enough to read; on phone, the toolbar menu folds into a compact ⋯ icon
+- The editor opens to a summary row showing your commander, colors, card count, bracket, mana curve, and any warnings at a glance
+- Search results now tell you when a card is already in your deck, and cards outside your commander's colors are dimmed
+- Warnings are now a clickable button showing all issues, including an 'off-color' badge on problem cards
+- Undo card removal — removed cards show a 'Removed X · Undo' toast for six seconds and restore with their printing and tags
+- The list view is optimized for singleton: cards sorted by mana value (with a name toggle), steppers only where you need them, and multi-column layout on wide screens so your whole deck fits at once
+
 ## 2026-10-14 — d5425713
 
 Better commander handling in the deck builder and deck import. We've made it easier to set and swap commanders, and it now works the way Moxfield does when you paste a decklist.
