@@ -365,3 +365,79 @@ describe("Deckbuilder undo a removal", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
 });
+
+// docs/decks.md "Deckbuilder UI": the list view is built for a singleton
+// deck — mana-value order, steppers where a count changes, the printing by
+// the name.
+describe("Deckbuilder list view", () => {
+  const info: Record<string, [string, number]> = {
+    "Zebra Cub": ["Creature — Cat", 1],
+    "Middle Thing": ["Creature — Horror", 3],
+    "Alpha Beast": ["Creature — Beast", 5],
+    "Llanowar Elves": ["Creature — Elf Druid", 1],
+    "Sol Ring": ["Artifact", 1],
+    "Mind Stone": ["Artifact", 2],
+    Forest: ["Basic Land — Forest", 0],
+    "Atraxa, Praetors' Voice": ["Legendary Creature — Phyrexian Angel Horror", 4],
+  };
+  const deck = {
+    ...MINE,
+    card_count: 9,
+    mainboard: [
+      { name: "Alpha Beast", count: 1 },
+      { name: "Llanowar Elves", count: 1 },
+      { name: "Middle Thing", count: 1 },
+      { name: "Zebra Cub", count: 1 },
+      { name: "Mind Stone", count: 2 },
+      { name: "Sol Ring", count: 1 },
+      { name: "Forest", count: 1 },
+    ],
+  } as unknown as Deck;
+  const group = (heading: RegExp) => screen.getByRole("heading", { name: heading }).closest(".type-group") as HTMLElement;
+  const names = (heading: RegExp) => [...group(heading).querySelectorAll(".line-name")].map((n) => n.textContent);
+  const row = (name: string) => screen.getByText(name).closest(".deck-line") as HTMLElement;
+
+  beforeEach(() => {
+    vi.mocked(api.getDeck).mockResolvedValue(deck);
+    vi.mocked(api.getCardByName).mockImplementation(async (name) => {
+      const [type_line, cmc] = info[name];
+      return { name, type_line, cmc, oracle_id: name, mana_cost: "", oracle_text: "", image: "", image_small: "", color_identity: [] } as unknown as Card;
+    });
+  });
+
+  it("orders a group by mana value, then name, and by name with the toggle — remembered", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByRole("heading", { name: /^Creature/ })).toBeInTheDocument();
+    expect(names(/^Creature/)).toEqual(["Llanowar Elves", "Zebra Cub", "Middle Thing", "Alpha Beast"]);
+    expect(names(/^Artifact/)).toEqual(["Sol Ring", "Mind Stone"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "name" }));
+    expect(names(/^Creature/)).toEqual(["Alpha Beast", "Llanowar Elves", "Middle Thing", "Zebra Cub"]);
+    expect(localStorage.getItem("fullpod.deckSort")).toBe("name");
+  });
+
+  it("quiets the stepper on a singleton nonbasic, not on a basic land or a line of several", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByRole("heading", { name: /^Creature/ })).toBeInTheDocument();
+    expect(row("Sol Ring")).toHaveClass("quiet");
+    expect(row("Forest")).not.toHaveClass("quiet");
+    expect(row("Mind Stone")).not.toHaveClass("quiet");
+    // Quiet is a look, not an absence: the control is still there for a keyboard.
+    expect(row("Sol Ring").querySelectorAll("button.step")).toHaveLength(2);
+  });
+
+  it("puts the printing badge right after the name, with only a commander's × after it", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByRole("heading", { name: /^Creature/ })).toBeInTheDocument();
+    const line = row("Sol Ring");
+    const badge = line.querySelector(".printing-badge");
+    expect(line.querySelector(".line-name")?.nextElementSibling).toBe(badge);
+    expect(line.lastElementChild).toBe(badge);
+
+    const cmd = row("Atraxa, Praetors' Voice");
+    const cmdBadge = cmd.querySelector(".printing-badge");
+    expect(cmd.querySelector(".line-name")?.nextElementSibling).toBe(cmdBadge);
+    expect(cmdBadge?.nextElementSibling).toBe(screen.getByRole("button", { name: "×" }));
+    expect(cmd.lastElementChild).toBe(cmdBadge?.nextElementSibling);
+  });
+});

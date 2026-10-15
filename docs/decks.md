@@ -359,6 +359,21 @@ because the shelf had grown busy.
   sheet with −/+, the art picker, tags, ⇄ Considering, remove, make
   commander, and oracle text. **List** keeps the compact lines, tags as
   chips. The choice is remembered per browser.
+- **List view, built for a singleton deck** (2026-10-14): a −/+ on all 99
+  lines was mostly noise, so the pair shows only on a line of more than one
+  copy or a basic land (`type_line` starts with "Basic"; no card info counts
+  as nonbasic). Every other line is `quiet`: its −/+ keep their place but
+  show on hover or keyboard focus only (opacity, not removal — Tab still
+  reaches them; on a phone the first tap reveals them). The printing badge
+  sits right after the name and tag chips rather than at the far end of a
+  wide row; a commander's × is the one thing at the end. From 1000px the
+  type groups flow into columns (two, three from 1400px; a group never
+  splits), so a 100-card deck fits one screen; the card view keeps its grid.
+- **Order within a group** (both views, `sortLines`): by mana value —
+  nonlands from 0 up, then lands, then lines with no known mana value, each
+  by name — or by name, from the toolbar's "Sort: mana value | name",
+  remembered per browser (`fullpod.deckSort`). Mana value is the default
+  because that is how a Commander player reads a group.
 - **Considering**: its own group under the deck in both views, muted; a
   card's sheet moves it between the boards (art, count and tags intact).
 - **Undo a removal**: removing a line — the sheet's Remove, or − taking

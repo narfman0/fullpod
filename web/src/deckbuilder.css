@@ -47,7 +47,22 @@
 .type-group.considering h3 { color: var(--muted); }
 .deck-line { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .line-count { font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: center; }
-.line-name { flex: 1; }
+/* The printing badge sits right after the name and chips; only a commander's
+   × goes to the row's end. */
+.line-name { flex: 0 1 auto; min-width: 0; }
+.deck-line > .x { margin-left: auto; }
+/* A singleton that isn't a basic land: its −/+ keep their place but show only
+   on hover or keyboard focus (a first tap on a phone reveals them). */
+.deck-line.quiet .step { opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+.deck-line.quiet:hover .step, .deck-line.quiet:focus-within .step { opacity: 1; pointer-events: auto; }
+/* List view on a wide screen: the type groups in columns, so a 100-card deck
+   fits on one screen. The card view keeps its grid. */
+.db-groups-list .type-group { break-inside: avoid; }
+.db-groups-list .type-group h3 { margin-top: 0; padding-top: 12px; }
+@media (min-width: 1000px) { .db-groups-list { column-count: 2; column-gap: 32px; } }
+@media (min-width: 1400px) { .db-groups-list { column-count: 3; } }
+.db-sort { display: flex; align-items: center; gap: 2px; font-size: 0.82rem; color: var(--muted); }
+.db-sort button.on { color: var(--accent-ink); }
 /* Tags (docs/decks.md "Tags"): chips on a line and on the card sheet; the
    filter row above the card view. */
 .tag-chip { display: inline-block; font-size: 0.68rem; color: var(--accent-ink); border: 1px solid var(--line); border-radius: 99px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }

@@ -81,7 +81,27 @@ async function infoByDeckName(names: string[]): Promise<[string, Card][]> {
   return found.filter((e): e is [string, Card] => e !== null);
 }
 
-function groupByType(cards: Map<string, Card>, main: DeckCard[]) {
+/** How lines sort within a type group: by mana value (the default) or by name. */
+export type LineSort = "mv" | "name";
+
+/** A group's lines in reading order. By mana value: nonlands from 0 up, then
+ *  lands, then lines with no known mana value — each tier by name. */
+export function sortLines(cards: Map<string, Card>, lines: DeckCard[], by: LineSort): DeckCard[] {
+  const byName = (a: DeckCard, b: DeckCard) => a.name.localeCompare(b.name);
+  if (by === "name") return [...lines].sort(byName);
+  const key = (d: DeckCard): [number, number] => {
+    const c = cards.get(d.name);
+    if (!c || typeof c.cmc !== "number" || Number.isNaN(c.cmc)) return [2, 0];
+    return [c.type_line.includes("Land") ? 1 : 0, c.cmc];
+  };
+  return [...lines].sort((a, b) => {
+    const [ta, ma] = key(a);
+    const [tb, mb] = key(b);
+    return ta - tb || ma - mb || byName(a, b);
+  });
+}
+
+function groupByType(cards: Map<string, Card>, main: DeckCard[], by: LineSort) {
   const groups: Record<string, DeckCard[]> = {};
   const order = ["Creature", "Planeswalker", "Instant", "Sorcery", "Artifact", "Enchantment", "Battle", "Land", "Other"];
   for (const dc of main) {
@@ -89,7 +109,7 @@ function groupByType(cards: Map<string, Card>, main: DeckCard[]) {
     const bucket = order.find((o) => t.includes(o)) ?? "Other";
     (groups[bucket] ??= []).push(dc);
   }
-  return order.filter((o) => groups[o]).map((o) => [o, groups[o]] as const);
+  return order.filter((o) => groups[o]).map((o) => [o, sortLines(cards, groups[o], by)] as const);
 }
 
 /** The line's tags as small chips (list view, the sheet). */
@@ -174,6 +194,22 @@ export function Deckbuilder({
     if (v === "plan") return;
     try {
       localStorage.setItem("fullpod.deckView", v);
+    } catch {
+      /* ignore */
+    }
+  };
+  // Order within a type group, remembered per browser like the view.
+  const [sort, setSort] = useState<LineSort>(() => {
+    try {
+      return localStorage.getItem("fullpod.deckSort") === "name" ? "name" : "mv";
+    } catch {
+      return "mv";
+    }
+  });
+  const switchSort = (s: LineSort) => {
+    setSort(s);
+    try {
+      localStorage.setItem("fullpod.deckSort", s);
     } catch {
       /* ignore */
     }
@@ -695,7 +731,9 @@ export function Deckbuilder({
       </div>
     ) : (
       cards.map((dc) => (
-        <div key={dc.name} className="deck-line">
+        // A singleton that isn't a basic land rarely changes count: its −/+
+        // show on hover or keyboard focus only ("quiet"), so the column reads clean.
+        <div key={dc.name} className={`deck-line${dc.count > 1 || cardInfo.get(dc.name)?.type_line.startsWith("Basic") ? "" : " quiet"}`}>
           {!readOnly && <button className="step" onClick={() => changeCount(board, dc.name, -1)}>−</button>}
           <span className="line-count">{dc.count}</span>
           {!readOnly && <button className="step" onClick={() => changeCount(board, dc.name, +1)}>+</button>}
@@ -830,6 +868,14 @@ export function Deckbuilder({
                 Gameplan{plan.trim() ? " ·" : ""}
               </button>
             </div>
+            {view !== "plan" && (
+              <div className="db-sort" role="group" aria-label="Sort within a group">
+                Sort:
+                <button className={`link ${sort === "mv" ? "on" : ""}`} aria-pressed={sort === "mv"} onClick={() => switchSort("mv")}>mana value</button>
+                |
+                <button className={`link ${sort === "name" ? "on" : ""}`} aria-pressed={sort === "name"} onClick={() => switchSort("name")}>name</button>
+              </div>
+            )}
             {!readOnly && (
               <div className="db-tools">
                 <button className="link" onClick={openBulk} title="Edit the whole list as text, Moxfield-style">✎ Edit as text</button>
@@ -967,6 +1013,8 @@ export function Deckbuilder({
                   {tagFilter && <button className="link" onClick={() => setTagFilter(null)}>show all</button>}
                 </div>
               )}
+              {/* The groups: in list view on a wide screen, newspaper columns. */}
+              <div className={`db-groups${view === "list" ? " db-groups-list" : ""}`}>
               {commanders.length > 0 && (
                 <div className="type-group">
                   <h3>Commander</h3>
@@ -1003,7 +1051,7 @@ export function Deckbuilder({
               )}
             </div>
           )}
-          {groupByType(cardInfo, tagged(main)).map(([type, cards]) => (
+          {groupByType(cardInfo, tagged(main), sort).map(([type, cards]) => (
             <div key={type} className="type-group">
               <h3>{type} ({cards.reduce((s, d) => s + d.count, 0)})</h3>
               {renderLines(cards, "deck")}
@@ -1015,6 +1063,7 @@ export function Deckbuilder({
               {renderLines(tagged(considering), "considering")}
             </div>
           )}
+              </div>
           {total === 0 && !readOnly && <p className="muted">Search above and add cards to build your deck — or ✎ Edit as text and paste a list.</p>}
           {total === 0 && readOnly && !loadError && <p className="muted">Loading the list…</p>}
           {total === 0 && loadError && <p className="db-error">{loadError}</p>}
