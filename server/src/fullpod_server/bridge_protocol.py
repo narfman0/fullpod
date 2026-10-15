@@ -8,6 +8,10 @@ choose_action arguments. Pure functions — unit tested without any JVM.
 
 Option id encoding (round-tripped through the client untouched):
   idx:N        -> {"choice": "N"}   pick choices[N]
+  pay:3,5,9,9  -> {"pay": [3, 5, 9, 9]}  a mana prompt paid as a whole: the
+                                             sources to tap, a pool colour once
+                                             per pip (the seat taps them with no
+                                             further question; #84)
   yes / no     -> {"choice": ...}   boolean answers, decline, pass
   atk:all      -> {"attackers": "all"}
   atk:p1,p2    -> {"attackers": "p1,p2"}      batch attack (client-composed)
@@ -326,6 +330,12 @@ def decision_meta(result: dict, *, holding: str | None = None) -> dict:
             meta["cost"] = cost
         if paying_for:
             meta["paying_for"] = paying_for
+        suggested = result.get("suggested")
+        if isinstance(suggested, list) and suggested:
+            # The seat's suggested payment (docs/board-ui.md "Paying with
+            # several sources"): the options to pay with, a pool colour once
+            # per pip. The board opens with them selected; Pay sends `pay:`.
+            meta["suggested"] = [f"idx:{int(i)}" for i in suggested]
     if kind == "pile":
         for key in ("pile1", "pile2"):
             meta[key] = [str(c.get("name") or "?") for c in (result.get(key) or []) if isinstance(c, dict)]
@@ -965,6 +975,7 @@ def options_for(result: dict) -> list[DecisionOption]:
                 detail=_choice_detail(choice),
                 produces=str(choice.get("produces") or ""),
                 ref=_choice_ref(choice, zones),
+                pool={"count": int(choice.get("count") or 1)} if choice.get("choice_type") == "pool_mana" else None,
             )
         )
 
@@ -1040,6 +1051,22 @@ def auto_order_label(option_id: str, result: dict) -> str:
     return f"{label} first, the rest auto-ordered"
 
 
+def pay_label(option_id: str, result: dict) -> str:
+    """Log label for a mana prompt paid as a whole (`pay:3,5,9,9`): the
+    sources by name, floating mana by colour with a count — "Pay with Forest,
+    Breeding Pool, Red ×2". The engine's own log says what each tap added."""
+    by_id = {o.id: o for o in options_for(result)}
+    counts: dict[str, int] = {}
+    for part in option_id.removeprefix("pay:").split(","):
+        if not part.strip():
+            continue
+        o = by_id.get(f"idx:{part.strip()}")
+        name = (o.ref or {}).get("name") or (o.label.split(" — ")[0] if o else part.strip())
+        counts[name] = counts.get(name, 0) + 1
+    parts = [f"{name} ×{n}" if n > 1 else name for name, n in counts.items()]
+    return "Pay with " + ", ".join(parts) if parts else "Pay"
+
+
 def label_for_choice(option_id: str, names: dict[str, str] | None = None) -> str | None:
     """Log label for client-composed combat answers; `names` (id -> name, the
     defenders) names who is attacked."""
@@ -1065,6 +1092,10 @@ def action_args_for(option_id: str) -> dict:
     """Map a chosen option id back to choose_action arguments."""
     if option_id.startswith("idx:"):
         return {"choice": option_id.removeprefix("idx:")}
+    if option_id.startswith("pay:"):
+        # A mana prompt answered as a whole: the choices to pay with, a pool
+        # colour once per pip (docs/board-ui.md "Paying with several sources").
+        return {"pay": [int(x) for x in option_id.removeprefix("pay:").split(",") if x.strip()]}
     if option_id.startswith("atk:"):
         return {"attackers": option_id.removeprefix("atk:")}
     if option_id.startswith("blk:"):

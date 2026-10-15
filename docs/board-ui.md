@@ -1713,90 +1713,85 @@ appears for a payment the pool already covers. ↶ Undo remains the escape
 hatch after a cast you didn't mean.
 
 Known: on a Commander board a generic pip with mixed basics up is
-ambiguous by this rule, so the prompt is common.
+ambiguous by this rule, so the prompt is common — which is why it opens
+with the seat's suggestion selected and is one Pay (below).
 
-**Paying with several sources** (2026-09-17): the engine asks for a
-payment one source at a time (`HumanPlayer`'s pay loop: a prompt, a
-source, the next prompt for what is left); the person answers once. A
-`mana` decision lights every offered source; tapping picks it (tap
-again to unpick), the bar reads "Pay {1}{G} for Grizzly Bears · 2 of 2
-mana" from the cost the server parses out of the prompt
-(`bridge_protocol.mana_prompt_parts` → `cost`, `paying_for`) and what
-each source makes (the option's `produces`, "{G}{G}" — what the engine
-says tapping it adds, the board's doublers applied; falling back to
-reading the option's `detail`, "{T}: Add {G}.", for an engine that sends
-none — `game/manaPay.ts`, approximate on purpose, the engine judges; a
-source whose board makes something else of it says so on its own label,
-"Forest — {T}: Add {G}. · makes {G}{G}", which is where a card menu and
-a pilot read it),
-and **Pay** lights when the picks cover it, colours included, with a
-red note naming a pip nothing picked makes. Pay sends the first pick
-and queues the rest (`useDecision`): each follow-up mana prompt is
-answered from the queue while the engine still offers the queued
-source under its id; a queued source no longer offered (the rest was
-paid without asking — the engine's own rule — or a pick it refused)
-drops the queue, and the prompt is the person's again with what is
-left of the selection still selected. "Offered" is read from the
-prompt's own options (`manaOffers`: card id → the one option that taps
-it), and so are the tally and Pay itself — never from `refMap`, which
-also needs the card on the board the render happens to hold. The first
-cut looked the queued id up in `refMap`, so a follow-up prompt rendered
-against a board without that source dropped the queue and the selection
-with it — the one client-side path that drops a queue, and the fix
-(2026-09-29) removes it; whether that is what the reporter's table hit
-(report b3319c8e77, 23 Treasures: Pay meant one source, and the person
-reselected the rest a source at a time) was not confirmed from the
-box's stream, which holds every board the client saw, so the on-box
-check — three basics up, a three-drop, pick all, one Pay, no further
-prompt — is what tells the reporter it is fixed. A second path dropped
-it in a game that had been parked and resumed (#51): the question the
-park left open is never answered, since the resume asks it again under a
-new id, and `pending` (the newest *unanswered* request) fell back to it
-in the gap between each answer and the next prompt. A priority request
-there ends the payment, so every source after the first took its own Pay.
-`pending` now never reaches back past a `game.parked`/`game.resumed`
-(`useGameRecord.test.ts`). Checked by
-driving the hook with `react-test-renderer` through Pay → answer → the
-null render → the next prompt: four picks go out as four answers with
-the follow-up's board missing, and a follow-up that no longer offers a
-queued source leaves the rest selected (the old hook sends one answer
-and clears the selection). A prompt that is not part of the
-payment (which colour an any-colour source makes) keeps the queue; the
-next priority window ends it. A source the prompt lists twice (Crystal
-Vein: tap, or tap and sacrifice) is two buttons labelled by ability, not
-a tappable card — a tap couldn't say which. Space pays with the picks,
-Esc clears them (then cancels). Pool mana (`pool_mana` choices) stays a
-button, one per floating colour that could still pay something: a colour
-an explicit pip names, and — while a generic or twobrid ({2/W}) pip is
-still owed — every other colour in the pool too (pin 2026-09-18a; report a9bddc7747 had {B}
-and {G} floating against {1}{B} and saw only "Black", so the green could
-not be spent and the prompt read as demanding another tap). Only mana
-the pool can spend on *this* payment counts (`SeatPlayer.spendablePool`):
-restricted mana ("spend this only to cast a Dragon spell") gets a button
-only where its condition holds. The view's pool totals count it
-regardless, and a button for mana that can't pay paid nothing and asked
-again until the person gave up (#52: Mox Jasper's red for Nogi, a
-non-Dragon; Unclaimed Territory's green for Cryptolith Rite). Spending the
-float is the person's choice, never forced: the tap-a-source options sit
-beside the buttons. The engine side is pinned by `AutoPayGameTest`
-"aPromptAnsweredWithASourceComesBackForTheRest" (pin 2026-09-17n): the
-second prompt asks for what is left and offers the untapped sources
-under the same ids, and stops asking once the rest is forced; and
-"poolManaOffersEveryFloatingColourNotJustTheExplicitPip".
+**Paying with several sources** (2026-09-17; one answer and a suggestion
+since 2026-10-15, [#84](https://github.com/narfman0/fullpod/issues/84)):
+the engine asks for a payment one source at a time (`HumanPlayer`'s pay
+loop: a prompt, a source, the next prompt for what is left); the person
+answers once. The prompt arrives with the seat's **suggested payment**
+already selected (`suggested`: option ids, a floating colour's once per
+pip — the seat's `suggest`, `engine.md` "SeatPlayer": the float the cost
+can spend first, then `AutoPay`'s pilot choice over the clean sources, a
+Signet or a filter land included since the person confirms), the bar
+reads "Pay {1}{G} for Grizzly Bears: suggested payment selected — Pay,
+or tap to change it · 2 of 2 mana", and **Pay** is lit. Pay sends the
+whole selection as one answer, `pay:3,5,9,9` → `choose_action {pay:
+[3,5,9,9]}`, which the seat taps one engine round at a time with no
+further question: a dual in the plan is tapped for the colour the plan
+wants (so no "Choose which mana to produce" question), a Signet's {1}
+comes from the land chosen beside it, each floating pip is spent as the
+pool button would. A tap the engine no longer allows drops the rest of
+the plan and the prompt comes back for what is left, as does a plan that
+covers only part of the cost (`AutoPayGameTest`
+"aPlanThatUnderpaysComesBackForTheRest"). Without a suggestion (a pip the
+planner doesn't model, nothing clean covering the cost) the prompt opens
+with nothing selected, as before.
 
-"Once the rest is forced" used to mean forced *from the board alone* —
-AutoPay's plan is built only from untapped permanents and never looks at
-the pool, so once whatever was left of a cost happened to be payable by
-exactly one combination of lands, it paid silently and the person never
-got another turn at the prompt, even with mana still floating. Report
-ed184e0607 (2026-09-18): Selvala floated six mana in three colours, two
-colours' worth went through the pool buttons, and the other four sat
-unused while the engine tapped four lands for the rest of the cost
-without a word. `SeatPlayer.playManaHandling` (pin 2026-09-18b) now checks
-the floating pool before taking that silent branch: if anything still in
-the pool could pay part of what's owed, the payment falls through to the
-normal ask flow instead, same as any other ambiguous step. Pinned by
-`AutoPayGameTest` "leftoverFloatIsOfferedBeforeTheRestIsTappedForYou".
+Changing the selection: tapping a source adds it (tap again to remove);
+a source with several mana abilities — a shock land's two colours,
+Crystal Vein's tap or tap-and-sacrifice — is tappable like any other,
+the tap picking the one ability that pays a pip still owed, and the
+card's tap-menu ("Several activations on one card") asking which when
+more than one kind would, or none; a menu pick joins the selection
+rather than answering. The first cut rendered such a source as a pair of
+buttons, each of which answered at once and dropped the rest of the
+selection — on `fullpod-dev` (298 games, 2026-10-15) half of all prompts
+had one, and a payment that began with such a button took two human
+rounds on average where a plain tap took one. Floating mana is a **chip**
+per colour ("Red 2/3"), on for the pips it spends: tapping it on adds
+the pips the cost still wants from it (never more than float), tapping
+it off removes them — where a pool button paid one pip per click, and
+the tap-your-own-mana-first flow the bar invites was 799 clicks of a
+colour over those same games, 231 payments paid entirely that way.
+
+The tally — "2 of 2 mana", a red note naming a pip nothing picked
+makes — counts from each option's `produces` ("{G}{G}": what the engine
+says tapping it adds, the board's doublers applied; falling back to the
+rules text in `detail` for an engine that sends none) and a chip's colour
+(`game/manaPay.ts` `producedOf`, approximate on purpose, the engine
+judges; `useDecision.test.ts` drives the hook: the suggestion opens
+selected and Pay sends it as one answer, a tap adds and removes, a dual's
+one fitting colour is picked by the tap and the other through the menu,
+a chip spends what is owed). Space pays with the picks, Esc clears them
+(then cancels). Only mana the pool can spend on *this* payment is a chip
+(`SeatPlayer.spendablePool`): restricted mana ("spend this only to cast
+a Dragon spell") only where its condition holds (#52: Mox Jasper's red
+for Nogi, a non-Dragon, paid nothing and asked again until the person
+gave up). Spending the float is the person's choice, never forced: it is
+suggested, and a chip is untickable.
+
+The answer queue this replaces (2026-09-17 to 2026-10-15) sent the first
+pick and answered each follow-up prompt from the client while the engine
+still offered the queued source, and dropped the queue when it didn't —
+on a resume (#51), on a pick the engine refused, and in its first cut on
+a board the render happened not to hold (report b3319c8e77, 23
+Treasures) — leaving the person to pay the rest a source at a time.
+The engine side the queue relied on still holds, and now carries the
+plan: `AutoPayGameTest` "aPromptAnsweredWithASourceComesBackForTheRest"
+(the second prompt asks for what is left and offers the untapped sources
+under the same ids, and stops asking once the rest is forced),
+"poolManaOffersEveryFloatingColourNotJustTheExplicitPip",
+"leftoverFloatIsOfferedBeforeTheRestIsTappedForYou" (AutoPay's silent
+plan never looks at the pool, so once what was left of a cost was payable
+by exactly one combination of lands it paid without a word even with mana
+floating — report ed184e0607, Selvala's six floated mana — and
+`playManaHandling` checks the float before taking that branch), and for
+the plan: "aSuggestedPaymentIsOneAnswer", "aPlanTapsEverySourceWithoutA
+FurtherPrompt", "aDualInThePlanAsksNoColour",
+"floatingManaIsSuggestedFirstAndSpentInThePlan",
+"aSuggestionMayIncludeASignetAndPaysItsCostFromTheChosenLand".
 
 ## Hints: the engine's own "why" lines (2026-09-18)
 
@@ -2021,7 +2016,7 @@ cancel; nothing is offered that the engine rejects:
 | `GAME_ASK` boolean | confirm | Yes / No, or the engine's labels (`yes` / `no`) | — (the No) |
 | `GAME_SELECT` select | priority / attackers / blockers | tap a card (`idx:N`), `atk:…`, `blk:…` | Pass / No attacks / No blocks (`no`) |
 | `GAME_SELECT` boolean (nothing to play) | confirm | **Pass only** (`no`) — "Yes" re-asked | — |
-| `GAME_PLAY_MANA` select | mana | tap a source (`idx:N`) | Cancel (`no`) |
+| `GAME_PLAY_MANA` select | mana | tap sources and chips, then Pay (`pay:3,5,9,9`, the whole selection; a lone `idx:N` still taps one) | Cancel (`no`) |
 | `GAME_PLAY_MANA` boolean (no source) | mana | **Cancel only** (`no`) — "Yes" was invalid | — |
 | `GAME_TARGET` index | target | tap a permanent / player (`idx:N`) | Cancel (`no`) when not `required` |
 | `GAME_CHOOSE_ABILITY` index | choice | buttons (`idx:N`) | **Cancel** (`no` → null ability, fork) |

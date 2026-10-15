@@ -29,6 +29,7 @@ from fullpod_server.bridge_protocol import (
     label_for_choice,
     make_pass_until,
     options_for,
+    pay_label,
     remembered_label,
     should_auto_pass,
     summarize_decision,
@@ -336,6 +337,8 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 if c.startswith("always:")
                 else auto_order_label(c, result)
                 if c.startswith("auto:")
+                else pay_label(c, result)
+                if c.startswith("pay:")
                 else label_for_choice(c, defenders)
             ),
         )

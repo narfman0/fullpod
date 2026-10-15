@@ -679,7 +679,7 @@ export function GameView({
           options={d.cardMenuOptions}
           onPick={(id) => {
             d.closeCardMenu();
-            answer(id);
+            d.pick(id);
           }}
           onClose={d.closeCardMenu}
         />

@@ -18,6 +18,7 @@ from fullpod_server.bridge_protocol import (
     mana_prompt_parts,
     options_for,
     parse_context,
+    pay_label,
     picked_name,
     should_auto_pass,
     summarize_decision,
@@ -1409,3 +1410,33 @@ def test_auto_order_is_one_answer_labelled_once():
         == "Soul Warden — Whenever another creature enters, you gain 1 life. first, the rest auto-ordered"
     )
     assert auto_order_label("auto:7", result) == "idx:7 first, the rest auto-ordered"
+
+
+def test_mana_prompt_carries_the_suggested_payment_and_pay_answers_with_it():
+    # The seat's suggestion (#84): choice indices, a pool colour once per pip,
+    # as option ids; `pay:` goes back as the indices.
+    result = {
+        "action_type": "GAME_PLAY_MANA",
+        "response_type": "select",
+        "message": "Pay {1}{G}{G}Grizzly Bears",
+        "suggested": [2, 0, 0],
+        "choices": [
+            {"index": 0, "choice_type": "pool_mana", "name": "Green", "count": 3},
+            {"index": 1, "id": "p7", "name": "Forest", "choice_type": "tap_source", "ability": "{T}: Add {G}."},
+            {
+                "index": 2,
+                "id": "p8",
+                "name": "Breeding Pool",
+                "choice_type": "tap_source",
+                "ability": "{T}: Add {G} or {U}.",
+            },
+        ],
+    }
+    meta = decision_meta(result)
+    assert meta["suggested"] == ["idx:2", "idx:0", "idx:0"]
+    assert "suggested" not in decision_meta({**result, "suggested": []})
+    opts = options_for(result)
+    assert opts[0].pool == {"count": 3} and opts[0].to_dict()["pool"] == {"count": 3}
+    assert opts[1].pool is None and "pool" not in opts[1].to_dict()
+    assert action_args_for("pay:2,0,0") == {"pay": [2, 0, 0]}
+    assert pay_label("pay:2,0,0", result) == "Pay with Breeding Pool, Green ×2"

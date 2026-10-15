@@ -90,6 +90,27 @@ export interface Tally {
   covered: boolean;
   /** A coloured pip nothing selected can make, e.g. "G". */
   missing: string | null;
+  /** Pips still unpaid by the selection (0 when covered). */
+  short: number;
+}
+
+const POOL_COLOURS: Record<string, string> = { white: "W", blue: "U", black: "B", red: "R", green: "G" };
+
+/**
+ * What one option of a mana prompt adds to the payment: floating mana by its
+ * colour (the chip's label, "Red"), a source by what the engine says tapping
+ * it adds, and only failing that by its rules text — a doubler on the board
+ * is in the first and can never be in the second (report 3b9a9dfa92).
+ */
+export function producedOf(o: { label: string; produces?: string; detail?: string; pool?: unknown } | undefined): Produced {
+  if (!o) return { colours: [], colorless: 0, any: 1 };
+  if (o.pool) {
+    const colour = POOL_COLOURS[o.label.trim().toLowerCase()];
+    if (colour) return { colours: [colour], colorless: 0, any: 0 };
+    if (/colou?rless/i.test(o.label)) return { colours: [], colorless: 1, any: 0 };
+    return { colours: [], colorless: 0, any: 1 };
+  }
+  return parseMade(o.produces) ?? parseProduced(o.detail);
 }
 
 /** Does the selection pay the cost? Coloured pips first (exact colour, then any-colour), then {C}, then generic from what is left. */
@@ -101,7 +122,7 @@ export function tally(cost: Cost | null, sources: Produced[]): Tally {
     pool.any += s.any;
   }
   const made = pool.colours.length + pool.colorless + pool.any;
-  if (!cost) return { made, owed: 0, covered: sources.length > 0, missing: null };
+  if (!cost) return { made, owed: 0, covered: sources.length > 0, missing: null, short: sources.length > 0 ? 0 : 1 };
   const owed = cost.generic + cost.colours.length + cost.colorless + cost.other;
   let missing: string | null = null;
   for (const c of cost.colours) {
@@ -117,5 +138,5 @@ export function tally(cost: Cost | null, sources: Produced[]): Tally {
   }
   const left = pool.colours.length + pool.colorless + pool.any;
   short += Math.max(0, cost.generic + cost.other - left);
-  return { made, owed, covered: short === 0 && !missing, missing };
+  return { made, owed, covered: short === 0 && !missing, missing, short };
 }

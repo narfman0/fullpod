@@ -254,7 +254,7 @@ function HoldingNote({ holding, stopped, onStop }: { holding: string; stopped?: 
 
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
 export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil, onStopHolding, holdStopped, onTakeBack }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void; onStopHolding?: () => void; holdStopped?: boolean; onTakeBack?: () => void }) {
-  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrder, canPassAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, payMana, defenders, assigned, allPending, attackEverything, cantBlockGroups, nothingCanBlock, shortBlocks } = d;
+  const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrder, canPassAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, manaSuggested, poolOptions, togglePool, payMana, defenders, assigned, allPending, attackEverything, cantBlockGroups, nothingCanBlock, shortBlocks } = d;
   // A pod's attack (docs/board-ui.md "Attacking at a pod"): with more than one
   // defender each attacker names its target — the selection is sent to a
   // seat head (or a planeswalker) with a tap, and the declaration is the
@@ -362,9 +362,13 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
           </span>
         )}
         {kind === "mana" && (
+          // The seat's suggested payment opens selected: Pay takes it, a tap
+          // on a source adds or removes it, a chip spends or keeps floating
+          // mana (docs/board-ui.md "Paying with several sources").
           <span>
             Pay {pending.cost ? <ManaText text={pending.cost} /> : "the cost"}
-            {pending.paying_for ? <> for <strong>{pending.paying_for}</strong></> : null}: tap the sources.
+            {pending.paying_for ? <> for <strong>{pending.paying_for}</strong></> : null}
+            {manaSuggested ? ": suggested payment selected — Pay, or tap to change it." : manaSelected.length ? "." : ": tap the sources."}
             {manaSelected.length > 0 && (
               <span className={`muted ${manaTally.missing ? "bad" : ""}`}>
                 {" · "}
@@ -399,6 +403,13 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
             Declare {blocks.size || ""} block{blocks.size === 1 ? "" : "s"}
           </button>
         )}
+        {kind === "mana" &&
+          poolOptions.map(({ option, selected: n, count }) => (
+            // Floating mana of one colour: a chip, on for the pips it spends.
+            <button key={option.id} className={`chip ${n ? "on" : ""}`} title={`${count} floating`} onClick={() => togglePool(option.id)}>
+              <ManaText text={option.label} /> {n ? `${n}/${count}` : `×${count}`}
+            </button>
+          ))}
         {kind === "mana" && (
           <button className="primary" disabled={!manaSelected.length || !manaTally.covered} onClick={payMana}>
             Pay{manaSelected.length ? ` with ${manaSelected.length}` : ""}

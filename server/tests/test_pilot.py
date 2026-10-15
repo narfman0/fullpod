@@ -351,3 +351,22 @@ def test_a_pilot_remembers_an_always_answer_and_stops_asking_the_model():
     bare = {"action_type": "GAME_ASK", "response_type": "boolean", "message": "Pass anyway?"}
     _, bare_ids = render_question(bare)
     assert "always:yes" not in bare_ids
+
+
+def test_pilot_pays_a_suggested_payment_without_a_model_call():
+    # The prompt reached the pilot with the seat's suggestion on it (#84):
+    # take it whole. Without one, cancel as before; with delve on offer the
+    # model decides.
+    prompt = {
+        "action_type": "GAME_PLAY_MANA",
+        "response_type": "select",
+        "message": "Pay {1}{G}Grizzly Bears",
+        "suggested": [1, 0],
+        "choices": [
+            {"index": 0, "id": "p7", "name": "Forest", "choice_type": "tap_source", "ability": "{T}: Add {G}."},
+            {"index": 1, "id": "p8", "name": "Island", "choice_type": "tap_source", "ability": "{T}: Add {U}."},
+        ],
+    }
+    assert routine(prompt, "AI1-x") == "pay:1,0"
+    assert action_args_for("pay:1,0") == {"pay": [1, 0]}
+    assert routine({**prompt, "suggested": []}, "AI1-x") == "no"

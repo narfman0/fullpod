@@ -2,13 +2,13 @@
 // controls right now, the combat multi-select, what a tap means, and the
 // marks the board draws. Every option comes from the engine's enumerated
 // list; the client never decides legality (docs/board-ui.md "Decisions").
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { type CardMarks, NO_MARKS } from "../Board";
 import { keywordsIn } from "../keywords";
 import { seatKey } from "../seats";
 import type { BoardCard, BoardPlayer, Card, DecisionKind, DecisionOption, DecisionRequest, StackItem } from "../types";
 import { type CantBlock, type CantBlockGroup, groupCantBlock } from "./blockReasons";
-import { parseCost, parseMade, parseProduced, type Tally, tally } from "./manaPay";
+import { parseCost, producedOf, type Tally, tally } from "./manaPay";
 import { type DeckLine, type RestCard, restOfDeck } from "./restOfDeck";
 
 // Kinds where the board itself is the control; everything else is buttons.
@@ -91,10 +91,18 @@ export interface DecisionControls {
   blocks: Map<string, string>;
   pendingBlocker: string | null;
   clearSelection: () => void;
-  /** mana: the sources picked so far (tap order), what they make against the cost, and Pay. */
+  /** mana (docs/board-ui.md "Paying with several sources"): the option ids
+   *  picked so far — a source's, a floating colour's once per pip — what they
+   *  make against the cost, whether they are still the seat's suggestion, the
+   *  floating-mana chips, and Pay, which answers with the whole selection. */
   manaSelected: string[];
   manaTally: Tally;
+  manaSuggested: boolean;
+  poolOptions: { option: DecisionOption; selected: number; count: number }[];
+  togglePool: (id: string) => void;
   payMana: () => void;
+  /** A tap-menu pick: joins a mana selection, answers anything else. */
+  pick: (id: string) => void;
 }
 
 export function useDecision({
@@ -156,19 +164,10 @@ export function useDecision({
     setCardMenu(null);
     setManaSelected((prev) => (prev.length ? [] : prev));
   }, []);
-  // A mana payment is one decision to the person and several to the engine
-  // (one source per prompt). Sources are picked in tap order; Pay sends the
-  // first and queues the rest, and each follow-up prompt is answered from
-  // the queue while the engine still offers what was queued — looked up in
-  // the prompt's own options by card id, never in the per-render `refMap`,
-  // which also depends on the board (report b3319c8e77). A queued source
-  // the engine no longer offers (the rest got paid another way, a pick it
-  // refused) drops the queue and the prompt is the person's again, with what
-  // is left of the selection still selected (docs/board-ui.md "Paying with
-  // several sources").
+  // A mana payment's selection: the prompt's option ids in pick order — a
+  // source's, or a floating colour's once per pip (docs/board-ui.md "Paying
+  // with several sources"). Pay sends them as one answer.
   const [manaSelected, setManaSelected] = useState<string[]>([]);
-  const manaQueue = useRef<string[]>([]);
-  const queueAnswered = useRef<string | null>(null);
 
   const kind = pending?.kind ?? "choice";
   const onBoard = pending !== null && ON_BOARD.has(kind);
@@ -206,14 +205,15 @@ export function useDecision({
   const refMap = useMemo(() => {
     const m = new Map<string, DecisionOption>();
     for (const [id, opts] of cardOptions) m.set(id, opts[0]);
-    // A mana prompt lists one choice per ability, so a source with two
-    // (Crystal Vein: tap, or tap and sacrifice) is two options on one card.
-    // Picking a source is a selection there, not an answer, so the menu has
-    // nothing to answer with: such a source stays a pair of buttons, each
-    // labelled with its ability.
-    if (pending?.kind === "mana") for (const [id, opts] of cardOptions) if (opts.length > 1) m.delete(id);
+    // A mana prompt lists one choice per ability, so a source with two (a
+    // shock land's colours, Crystal Vein's tap or tap-and-sacrifice) is two
+    // options on one card. It is tappable all the same: the tap picks the
+    // one that fits what is still owed, and the card's menu the other
+    // (docs/board-ui.md "Paying with several sources") — the first cut made
+    // such a source a pair of buttons, each of which answered at once and
+    // dropped the rest of the selection, one round per dual.
     return m;
-  }, [pending?.kind, cardOptions]);
+  }, [cardOptions]);
   // An open menu lives only as long as its card still offers several options.
   const openMenu = cardMenu !== null && (cardOptions.get(cardMenu)?.length ?? 0) > 1 ? cardMenu : null;
   // Mana sources (ref kind "mana") are offered at every priority window so you
@@ -292,6 +292,7 @@ export function useDecision({
     (o) =>
       o.id !== "no" &&
       o.id !== "atk:all" &&
+      !(kind === "mana" && o.pool) &&
       !(o.ref?.card && refMap.has(o.ref.card)) &&
       !(o.ref?.player && playerTargets.get(seatOf(o.ref.seat, o.ref.player)) === o),
   );
@@ -418,62 +419,67 @@ export function useDecision({
   // itself added (report 4e5cd87f03).
   const canPassAll = !!pending && pending.kind === "priority" && (pending.stack?.length ?? 0) > 1;
 
-  // A mana prompt's sources by the card they tap, from the prompt's own
-  // options and nothing else: the engine keeps a source's id stable from
-  // one prompt to the next, so this is what a queued pick is answered from.
-  // A card offered more than once (two mana abilities) is left out — a pick
-  // can't say which ability.
-  const manaOffers = useMemo(() => {
-    const m = new Map<string, DecisionOption | null>();
-    if (pending?.kind === "mana") for (const o of pending.options) if (o.ref?.card) m.set(o.ref.card, m.has(o.ref.card) ? null : o);
-    for (const [id, o] of m) if (!o) m.delete(id);
-    return m as Map<string, DecisionOption>;
+  // A mana prompt's options by id — sources (one per ability, so a dual is
+  // two) and floating mana (one per colour, `pool`) — and what each adds to
+  // the payment (docs/board-ui.md "Paying with several sources").
+  const manaOptions = useMemo(() => {
+    const m = new Map<string, DecisionOption>();
+    if (pending?.kind === "mana") for (const o of pending.options) if (o.id !== "no") m.set(o.id, o);
+    return m;
   }, [pending]);
   const manaCost = useMemo(() => parseCost(pending?.cost), [pending?.cost]);
-  const manaTally = useMemo(
-    () =>
-      tally(
-        kind === "mana" ? manaCost : null,
-        // What the engine says the source makes, and only failing that the
-        // rules text: a doubler on the board is in the first and can never be
-        // in the second (report 3b9a9dfa92).
-        manaSelected.map((id) => parseMade(manaOffers.get(id)?.produces) ?? parseProduced(manaOffers.get(id)?.detail)),
-      ),
-    [kind, manaCost, manaSelected, manaOffers],
+  const tallyOf = useCallback((ids: string[]) => tally(kind === "mana" ? manaCost : null, ids.map((id) => producedOf(manaOptions.get(id)))), [kind, manaCost, manaOptions]);
+  const manaTally = useMemo(() => tallyOf(manaSelected), [tallyOf, manaSelected]);
+  // The suggestion arrives selected (the seat's own plan, floating mana
+  // first); tapping changes it, and the bar says when it still stands.
+  useEffect(() => {
+    setManaSelected(pending?.kind === "mana" ? [...(pending.suggested ?? [])] : []);
+  }, [pending?.request_id, pending?.kind, pending?.suggested]);
+  const manaSuggested = useMemo(() => {
+    const want = pending?.kind === "mana" ? pending.suggested ?? [] : [];
+    return want.length > 0 && want.length === manaSelected.length && [...want].sort().join() === [...manaSelected].sort().join();
+  }, [pending, manaSelected]);
+  // The floating-mana chips: each colour once, with how many pips are selected of how many float.
+  const poolOptions = useMemo(
+    () => [...manaOptions.values()].filter((o) => o.pool).map((o) => ({ option: o, selected: manaSelected.filter((id) => id === o.id).length, count: o.pool?.count ?? 1 })),
+    [manaOptions, manaSelected],
   );
+  // A chip: off takes it out; on adds the pips the cost still wants from it
+  // (one at least, never more than float) — the engine spends only what is owed.
+  const togglePool = useCallback(
+    (id: string) => {
+      const o = manaOptions.get(id);
+      if (!o?.pool) return;
+      setManaSelected((prev) => {
+        if (prev.includes(id)) return prev.filter((x) => x !== id);
+        const rest = prev.filter((x) => x !== id);
+        const need = Math.min(o.pool?.count ?? 1, Math.max(1, tallyOf(rest).short));
+        return [...rest, ...Array<string>(need).fill(id)];
+      });
+    },
+    [manaOptions, tallyOf],
+  );
+  // Pay: the whole selection as one answer (`pay:3,5,9,9`), which the seat
+  // taps one engine round at a time with no further question — where the
+  // first cut queued the picks client-side and answered each follow-up
+  // prompt itself (#20, #51: the queue dropped on a resume, on a pick the
+  // engine refused, on a board the render happened not to hold).
   const payMana = useCallback(() => {
     if (kind !== "mana" || !manaSelected.length) return;
-    const [first, ...rest] = manaSelected;
-    const opt = manaOffers.get(first);
-    if (!opt) return;
-    manaQueue.current = rest;
-    setManaSelected([]);
-    answer(opt.id);
-  }, [kind, manaSelected, manaOffers, answer]);
-  // Each new decision: a mana prompt takes the next queued source if it is
-  // still offered; a prompt that isn't part of the payment (a colour to make)
-  // keeps the queue; the next priority window ends it.
-  useEffect(() => {
-    if (!pending || queueAnswered.current === pending.request_id) return;
-    if (kind === "mana") {
-      const queued = manaQueue.current;
-      if (!queued.length) return;
-      queueAnswered.current = pending.request_id;
-      const next = manaOffers.get(queued[0]);
-      if (next) {
-        manaQueue.current = queued.slice(1);
-        sendDecision(pending.request_id, next.id);
-      } else {
-        manaQueue.current = [];
-        setManaSelected(queued.filter((id) => manaOffers.has(id)));
+    answer(`pay:${manaSelected.map((id) => id.replace(/^idx:/, "")).join(",")}`);
+  }, [kind, manaSelected, answer]);
+  // A tap-menu pick: on a mana prompt it joins the selection (the menu is how a
+  // dual's other colour is chosen); anywhere else it answers.
+  const pick = useCallback(
+    (id: string) => {
+      if (kind === "mana" && manaOptions.has(id)) {
+        setManaSelected((prev) => (prev.includes(id) ? prev : [...prev, id]));
+        return;
       }
-      return;
-    }
-    if (kind === "priority" || kind === "attackers" || kind === "blockers" || kind === "target") {
-      manaQueue.current = [];
-      setManaSelected((prev) => (prev.length ? [] : prev));
-    }
-  }, [pending?.request_id, kind, manaOffers, sendDecision, pending]);
+      answer(id);
+    },
+    [kind, manaOptions, answer],
+  );
 
   const onTap = useCallback(
     (card: BoardCard) => {
@@ -494,8 +500,28 @@ export function useDecision({
           return;
         }
         case "mana": {
-          if (!refMap.has(id)) return;
-          setManaSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+          const opts = cardOptions.get(id) ?? [];
+          if (!opts.length) return;
+          const picked = opts.find((o) => manaSelected.includes(o.id));
+          if (picked) {
+            setManaSelected((prev) => prev.filter((x) => x !== picked.id));
+            setCardMenu(null);
+            return;
+          }
+          if (opts.length === 1) {
+            setManaSelected((prev) => [...prev, opts[0].id]);
+            return;
+          }
+          // Several abilities: the one that pays a pip still owed, when exactly
+          // one kind of them does; otherwise the card's menu asks which.
+          const short = manaTally.short;
+          const fits = opts.filter((o) => tallyOf([...manaSelected, o.id]).short < short);
+          const kinds = new Set(fits.map((o) => o.produces ?? o.detail ?? o.id));
+          if (kinds.size === 1) {
+            setManaSelected((prev) => [...prev, fits[0].id]);
+            return;
+          }
+          setCardMenu((cur) => (cur === id ? null : id));
           return;
         }
         case "attackers": {
@@ -547,7 +573,7 @@ export function useDecision({
         }
       }
     },
-    [pending, kind, refMap, cardOptions, answer, blocks, incoming, pendingBlocker, legalBlocks, chooseDefender, defenders, assignDefender, assigned],
+    [pending, kind, refMap, cardOptions, answer, blocks, incoming, pendingBlocker, legalBlocks, chooseDefender, defenders, assignDefender, assigned, manaSelected, manaTally, tallyOf],
   );
 
   const marks = useMemo<CardMarks>(() => {
@@ -583,7 +609,7 @@ export function useDecision({
     const chosen = kind === "target" ? new Set(pending?.chosen ?? []) : new Set<string>();
     return {
       actionable,
-      selected: kind === "attackers" ? selected : kind === "mana" ? new Set(manaSelected) : pendingBlocker ? new Set([pendingBlocker]) : chosen,
+      selected: kind === "attackers" ? selected : kind === "mana" ? new Set(manaSelected.map((id) => manaOptions.get(id)?.ref?.card).filter((x): x is string => !!x)) : pendingBlocker ? new Set([pendingBlocker]) : chosen,
       attacking,
       blocks,
       highlight,
@@ -591,7 +617,7 @@ export function useDecision({
       menu: openMenu,
       dimmed,
     };
-  }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, legalBlocks, pending, selected, blocks, highlight, manaSelected, assigned, chooseDefender, allPending, defenders, openMenu]);
+  }, [onBoard, kind, refMap, manaIds, pendingBlocker, incoming, legalBlocks, pending, selected, blocks, highlight, manaSelected, manaOptions, assigned, chooseDefender, allPending, defenders, openMenu]);
 
   const closeCardMenu = useCallback(() => setCardMenu(null), []);
 
@@ -637,6 +663,10 @@ export function useDecision({
     clearSelection,
     manaSelected,
     manaTally,
+    manaSuggested,
+    poolOptions,
+    togglePool,
     payMana,
+    pick,
   };
 }

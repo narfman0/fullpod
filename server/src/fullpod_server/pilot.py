@@ -401,8 +401,14 @@ def routine(result: dict, user: str, remembered: dict[str, str] | None = None) -
                 return f"idx:{i}"
         return "idx:0"
     if action in ("GAME_PLAY_MANA", "GAME_PLAY_XMANA"):
-        # AutoPay failed: cancel — unless the engine offers an alternate
-        # payment (convoke, delve), which is the model's call to make.
+        # The seat's own suggested payment (#84): the prompt reached a pilot
+        # because the silent path stepped aside (floating mana, a spell that
+        # cares about colour), not because nothing could pay — take it as a
+        # whole, no model call. Otherwise cancel — unless the engine offers an
+        # alternate payment (convoke, delve), which is the model's call.
+        suggested = result.get("suggested")
+        if isinstance(suggested, list) and suggested and not has_special_action(result):
+            return "pay:" + ",".join(str(int(i)) for i in suggested)
         return None if has_special_action(result) else "no"
     if (
         action == "GAME_TARGET"

@@ -46,6 +46,10 @@ export interface DecisionOption {
    *  answer of its own size. */
   produces?: string;
   ref?: OptionRef;
+  /** A mana prompt's floating mana of one colour (the label), with how many
+   *  pips float: a chip that joins the selection once per pip spent, never a
+   *  button that answers (docs/board-ui.md "Paying with several sources"). */
+  pool?: { count: number };
 }
 
 // Interaction the client should offer (server: bridge_protocol.decision_kind).
@@ -105,6 +109,12 @@ export interface DecisionRequest {
   /** mana: the cost still owed ("{1}{G}") and the spell it is for (server: bridge_protocol.mana_prompt_parts). */
   cost?: string;
   paying_for?: string;
+  /** mana: the seat's suggested payment — option ids, a pool colour's once per
+   *  pip — which the board opens with selected; Pay answers `pay:` with the
+   *  whole selection (docs/board-ui.md "Paying with several sources"). Absent
+   *  when the seat has nothing to suggest (an unmodelled pip, nothing clean
+   *  covers the cost) and from engines before pin 2026-10-15. */
+  suggested?: string[];
   /** multi_amount: one stepper per item, and a total the engine holds you to (server: bridge_protocol.decision_meta). */
   items?: { description: string; min: number; max: number; default: number }[];
   total_min?: number;

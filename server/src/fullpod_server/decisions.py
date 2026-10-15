@@ -29,6 +29,10 @@ class DecisionOption:
     # card itself the control: {"card": "p3", "kind": "cast"} or
     # {"player": "AI-1", "kind": "target"}. None for abstract choices.
     ref: dict | None = None
+    # A mana prompt's floating mana of one colour: {"count": 3}. The board
+    # renders it as a chip that joins the selection (once per pip spent), not
+    # a button that answers (docs/board-ui.md "Paying with several sources").
+    pool: dict | None = None
 
     def to_dict(self) -> dict:
         out: dict = {"id": self.id, "label": self.label}
@@ -38,6 +42,8 @@ class DecisionOption:
             out["produces"] = self.produces
         if self.ref:
             out["ref"] = self.ref
+        if self.pool:
+            out["pool"] = self.pool
         return out
 
 

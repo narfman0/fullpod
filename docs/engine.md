@@ -23,7 +23,7 @@ connection are handled concurrently, so one seat's blocking
 | `snapshot {game_id, now?, final?}` | the saved board's status — `seq`, `turn`, `bytes`, `ms`, or the `error` that stopped it (also on every `next_decision` reply as `snapshot_error`); `now: true` writes one first if a question is open; `final: true` (a park) stops every write after it and waits out one in progress, so the status names the file that stays (#50) |
 | `next_decision {game_id, seat, timeout_ms, busy_ms?, busy_known?}` | long-polls until the seat has a question, the game is over, or the timeout (`action_pending: false`, `timed_out`, plus the game thread's `engine_stack` so slow and stuck can be told apart). With `busy_ms` it also comes back early, `action_pending: false` with `busy`, when a CPU think or a snapshot write has run that long and its `key` isn't `busy_known`, and with `busy: null` when the known one ends. Every reply with a seat (this and `state`) carries the `perf` records since the last one ("Perf records" below). How a game stops is on every seat reply ("The end of a game" below) |
 | `busy {game_id}` | what the table is waiting on right now when it isn't a person: `{seat, kind: cpu_think\|snapshot, since_ms, cap_s?, key}` or null |
-| `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text`; `remember` beside the choice answers and stops the question being asked again ("Remembered answers" below); `held: true` says nobody was asked — the server answered on the person's behalf — so the CPUs' window keeps counting ("The CPU's think" below) |
+| `choose_action {game_id, seat, …}` | answers it: `choice` (index, short id, `yes`/`no`), `pay` (a mana prompt's choice indices to pay with as one answer, a pool colour once per pip — "A payment as one answer" below), `attackers` (`all` or ids), `blockers` (`blocker:attacker,…`), `amount`, `amounts`, `pile`, `text`; `remember` beside the choice answers and stops the question being asked again ("Remembered answers" below); `held: true` says nobody was asked — the server answered on the person's behalf — so the CPUs' window keeps counting ("The CPU's think" below) |
 | `state {game_id, seat}` | the board as that seat sees it, without a question |
 | `rollback {game_id, seat, turns}` | undo (`game.rollbackTurns`) |
 | `take_back {game_id, seat}` | XMage's UNDO for the seat: untap the mana it tapped at this priority window (`game.undo`; the window is rendered again over the restored state); a priority window carries `can_take_back` while the engine's bookmark stands (`pin/2026-09-18t`, `game-runtime.md` "Undo") |
@@ -139,6 +139,46 @@ action and the engine's order as `note` (`pin/2026-09-18g`,
 the rule on the cards themselves, through the engine with cheated boards
 (a pilot's Kaalia off a Boros Signet and three lands; a person's seat
 asked on the same board).
+
+**A payment as one answer** (`pin/2026-10-15`, fullpod
+[#84](https://github.com/narfman0/fullpod/issues/84)). Every mana prompt
+a person's seat fires carries `suggested`: the indices of the choices to
+pay with, a pool colour's once per pip — `SeatPlayer.suggest`, worked out
+just before the prompt where the unpaid cost is: the floating mana the
+cost can spend first (a pip of one kind from its own kind, then hybrid
+and generic pips from colorless if any floats, else the most plentiful
+colour), then `AutoPay`'s pilot choice over the clean sources for the
+rest, Signets and filter lands included (a person confirms a suggestion,
+so a costly tap is theirs to see and keep — the *silent* path still
+never plans one for a person). Absent when the pips aren't modelled or
+the clean sources can't cover what the float leaves. The answer
+`choose_action {pay: [3, 5, 9, 9]}` is turned by `GameHost.payPlan` into
+a string response, `plan:p3.0,p5.0,R,R` — a source's short id and the
+index of the ability among that source's choices, or a colour's letter —
+which is what the record keeps and the replay feeder sends again.
+`SeatPlayer.setResponseString` keeps the string aside; HumanPlayer takes
+an unknown string as "nothing paid, ask again", and when the pay loop
+comes back round `playManaHandling` parses it on the game thread
+(`parsePlan`): the pool pips first, then the sources, tapped for the
+kinds the planner wants from exactly those sources — so a dual tapped for
+{G}{U}'s {U} asks no colour (`currentlyUnpaidMana` is set to that one
+colour, as the silent path's `tap` does), and a Signet's {1} comes from
+the chosen land through `costTaps` — or, when the planner can't cover the
+cost from them (a source it doesn't model, too few picked), in the order
+given with the engine's own colour handling. One step per
+`playManaHandling` call: a pool step unlocks its type for the loop's next
+`assignPayment`, which spends one pip and locks again (the pool button's
+own path); a tap step is skipped — and the rest of the plan dropped, the
+prompt the person's again for what is left — when the engine no longer
+allows it. A plan that covers only part of the cost comes back for the
+rest the same way. Pilots take the suggestion as their answer whenever a
+prompt reaches them with one (`pilot.routine`). `AutoPayTest`
+"picksListEveryTapOfTheChosenPlan" is the plan as a list; `AutoPayGameTest`
+"aSuggestedPaymentIsOneAnswer", "aPlanTapsEverySourceWithoutAFurtherPrompt",
+"aDualInThePlanAsksNoColour", "floatingManaIsSuggestedFirstAndSpentInThePlan",
+"aPlanThatUnderpaysComesBackForTheRest" and
+"aSuggestionMayIncludeASignetAndPaysItsCostFromTheChosenLand" are the
+answer through the engine.
 
 **What the mana prompt offers** (`pin/2026-09-23a`, report `8c560a8728`)
 is the seat's own sources, `SeatPlayer.manaSources`: every object whose
