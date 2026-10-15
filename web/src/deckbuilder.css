@@ -49,6 +49,8 @@ button.tag-chip { cursor: pointer; background: none; line-height: 1.4; min-heigh
 .db-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .db-sync-note { font-size: 0.78rem; color: var(--muted); }
 .db-delete { margin-left: auto; }
+/* Unsaved work: Save is the primary action, with a dot (silent to a screen reader). */
+.db-save.primary::before { content: "\25CF\00A0" / ""; font-size: 0.7em; vertical-align: 0.15em; }
 @media (max-width: 760px) {
   .db-header {
     display: grid;

@@ -365,6 +365,14 @@ because the shelf had grown busy.
   is all of it: nothing fetches. "The Moxfield link" above.
 - **Delete deck**: at the end of the toolbar, behind a confirm; back to the
   Decks tab afterwards.
+- **Unsaved work**: with the list or plan edited since the last save (or a
+  new deck with cards that was never saved), Save turns primary with a
+  leading dot; "← Decks" asks "Leave without saving?" before going, and a
+  `beforeunload` handler makes the browser ask before the tab closes or
+  reloads. With nothing unsaved, "← Decks" leaves at once and Save looks
+  as it always did. Until 2026-10-14 nothing marked or guarded edits, so
+  leaving dropped them without a word. Limit: a rename alone isn't counted
+  — the name isn't part of what "unsaved" compares.
 - **Printings**: an "art" badge per line opens a grid of thumbnails
   (`GET /api/cards/{oracle_id}/printings`, out of the index's `printings`
   table — no Scryfall call; until 2026-09-18 `printings.py` fetched them

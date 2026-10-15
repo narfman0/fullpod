@@ -154,3 +154,58 @@ describe("Deckbuilder make commander", () => {
     expect(screen.getByRole("button", { name: "★ Make commander" })).toBeInTheDocument();
   });
 });
+
+// docs/decks.md "Deckbuilder UI": unsaved work shows on Save, and leaving
+// asks first — "← Decks" used to drop edits without a word.
+describe("Deckbuilder unsaved work", () => {
+  const openMine = (onClose: () => void) =>
+    render(<Deckbuilder source={{ kind: "deck", deck_id: "d-1" }} onClose={onClose} onPlay={() => {}} onClone={() => {}} />);
+
+  it("makes Save the primary action once the list changes", async () => {
+    openMine(() => {});
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).not.toHaveClass("primary");
+    fireEvent.click(screen.getAllByRole("button", { name: "+" })[0]);
+    expect(screen.getByRole("button", { name: "Save" })).toHaveClass("primary");
+  });
+
+  it("leaves at once with nothing unsaved", async () => {
+    const onClose = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    openMine(onClose);
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "← Decks" }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
+  });
+
+  it("asks before leaving with unsaved changes, and stays on Cancel", async () => {
+    const onClose = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    openMine(onClose);
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "+" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "← Decks" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/^Leave without saving\?/));
+    expect(onClose).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "← Decks" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
+  });
+
+  it("asks the browser before the tab closes while changes are unsaved", async () => {
+    openMine(() => {});
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "+" })[0]);
+    const dirty = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
+  });
+});

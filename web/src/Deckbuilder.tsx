@@ -474,6 +474,23 @@ export function Deckbuilder({
   const unsavedList = savedList !== null && savedList !== listSignature(main, commanders, considering);
   const unsavedPlan = savedPlan !== null && savedPlan !== plan;
   const unsaved = unsavedList || unsavedPlan;
+  // Work that leaving would lose: edits since the last save, or a new deck
+  // with cards that was never saved. Save turns primary, and ← Decks and
+  // closing the tab ask first.
+  const dirty = !readOnly && (unsaved || (!savedId && total > 0));
+  useEffect(() => {
+    if (!dirty) return;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [dirty]);
+  const leave = () => {
+    if (dirty && !window.confirm("Leave without saving? Your changes to this deck will be lost.")) return;
+    onClose();
+  };
   const persist = async (): Promise<string> => {
     setBusy(true);
     try {
@@ -622,7 +639,7 @@ export function Deckbuilder({
   return (
     <div className={`deckbuilder${readOnly ? " db-view" : ""}`}>
       <header className="db-header">
-        <button className="link db-back" onClick={onClose}>← Decks</button>
+        <button className="link db-back" onClick={leave}>← Decks</button>
         {readOnly ? <span className="deck-name">{name}</span> : <input className="deck-name" value={name} onChange={(e) => setName(e.target.value)} />}
         <span className="count-pill">
           {total} cards
@@ -654,7 +671,9 @@ export function Deckbuilder({
           </>
         ) : (
           <>
-            <button className="db-save" disabled={busy} onClick={persist}>{busy ? "Saving…" : "Save"}</button>
+            <button className={`db-save${dirty ? " primary" : ""}`} disabled={busy} title={dirty ? "Unsaved changes" : undefined} onClick={persist}>
+              {busy ? "Saving…" : "Save"}
+            </button>
             <button className="primary db-play" disabled={busy || total === 0} onClick={async () => onPlay({ kind: "deck", deck_id: await persist(), name })}>
               Save &amp; Play
             </button>
