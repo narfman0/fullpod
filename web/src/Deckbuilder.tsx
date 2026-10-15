@@ -191,6 +191,11 @@ export function Deckbuilder({
   const [swapped, setSwapped] = useState<Set<string>>(new Set());
   const debounced = useDebounced(query, 250);
   const [warnings, setWarnings] = useState<string[]>([]);
+  // The header's "⚠ N issues" is a button; the list opens under the header
+  // (a hover title is invisible on a phone).
+  const [warnOpen, setWarnOpen] = useState(false);
+  const warnRef = useRef<HTMLDivElement>(null);
+  const warnBtnRef = useRef<HTMLButtonElement>(null);
   // Cards the game engine can't load yet (validation); badged on tiles/lines.
   const [unsupported, setUnsupported] = useState<Set<string>>(new Set());
   // Names no card matches at all (a typo): the game won't start with them.
@@ -287,6 +292,22 @@ export function Deckbuilder({
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [findOpen]);
+
+  // The warnings panel closes on Escape or a click anywhere but it or its button.
+  useEffect(() => {
+    if (!warnOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!warnRef.current?.contains(t) && !warnBtnRef.current?.contains(t)) setWarnOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setWarnOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [warnOpen]);
 
   const learn = (c: Card) => setCardInfo((m) => (m.has(c.name) ? m : new Map(m).set(c.name, c)));
 
@@ -480,6 +501,13 @@ export function Deckbuilder({
     : main.some((d) => d.name === nm) ? "in deck"
     : considering.some((d) => d.name === nm) ? "considering"
     : null;
+  // Mainboard cards outside the commanders' combined colour identity, badged
+  // on tiles and lines. No commander, or one we know nothing about yet, badges
+  // nothing; a card we know nothing about isn't badged either.
+  const offColor = useMemo(() => {
+    if (!deckIdentity) return new Set<string>();
+    return new Set(main.filter((dc) => cardInfo.get(dc.name)?.color_identity?.some((c) => !deckIdentity.has(c))).map((dc) => dc.name));
+  }, [main, deckIdentity, cardInfo]);
   // Every tag in use, for the filter row and the sheet's suggestions.
   const allTags = useMemo(() => {
     const s = new Set<string>();
@@ -624,6 +652,7 @@ export function Deckbuilder({
             {dc.count > 1 && <span className="tile-badge">×{dc.count}</span>}
             {board === "deck" && unsupported.has(dc.name) && <span className="tile-badge tile-bad" title="Not in the game engine yet — the deck won't load with it">⚠ no engine</span>}
             {board === "deck" && unknownNames.has(dc.name) && <span className="tile-badge tile-bad" title="No card by this name — check the spelling; the game won't start with it">⚠ unknown card</span>}
+            {board === "deck" && offColor.has(dc.name) && <span className="tile-badge tile-bad" title="Outside the commander's colors">⚠ off-color</span>}
             {dc.tags && dc.tags.length > 0 && <span className="tile-tags" title={dc.tags.join(", ")}>{dc.tags.join(" · ")}</span>}
             {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
           </div>
@@ -639,6 +668,7 @@ export function Deckbuilder({
             {dc.name}
             {board === "deck" && unsupported.has(dc.name) && <span className="line-bad" title="Not in the game engine yet"> ⚠</span>}
             {board === "deck" && unknownNames.has(dc.name) && <span className="line-bad" title="No card by this name — check the spelling"> ⚠</span>}
+            {board === "deck" && offColor.has(dc.name) && <span className="line-bad" title="Outside the commander's colors"> ⚠ off-color</span>}
             <TagChips tags={dc.tags} />
           </span>
           {!readOnly && (
@@ -675,7 +705,9 @@ export function Deckbuilder({
           ))}
         </div>
         {warnings.length > 0 && (
-          <span className="deck-warnings" title={warnings.join("\n")}>⚠ {warnings.length === 1 ? warnings[0] : `${warnings.length} issues`}</span>
+          <button ref={warnBtnRef} className="link deck-warnings" aria-expanded={warnOpen} aria-controls="db-warn-list" onClick={() => setWarnOpen((o) => !o)}>
+            ⚠ {warnings.length === 1 ? warnings[0] : `${warnings.length} issues`}
+          </button>
         )}
         {loadError && <span className="db-error" title={loadError}>⚠ Couldn't load this deck — it may have been deleted.</span>}
         {readOnly ? (
@@ -698,6 +730,13 @@ export function Deckbuilder({
           </>
         )}
       </header>
+      {warnOpen && warnings.length > 0 && (
+        <div className="db-warn-list" id="db-warn-list" ref={warnRef} role="region" aria-label="Deck issues">
+          <ul>
+            {warnings.map((w, i) => <li key={i}>{w}</li>)}
+          </ul>
+        </div>
+      )}
 
       <div className="db-body">
         <section className="db-list">

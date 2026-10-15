@@ -415,6 +415,17 @@ because the shelf had grown busy.
   home. Before that `CardDetail` rendered the `/api/cards/by-name`
   record's image, so a card lifted with its chosen art and read with the
   default one.
+- **Validation warnings** (`validation.warnings`, from load and save) are
+  a "⚠ N issues" button in the header (the warning itself when there is
+  one); it opens a panel under the header listing each warning on its own
+  line, and Esc or a click elsewhere closes it. Until 2026-10-14 the list
+  was only the button's hover title, which a phone never shows.
+- **Off-color cards**: a mainboard card whose `color_identity` (from
+  `cardInfo`) isn't within the commanders' combined identity is badged
+  "⚠ off-color" in both views, like an unknown or unsupported card. It is
+  computed client-side in a memo over the list and `cardInfo`, so the badge
+  follows an edit before Save; no commander, or a commander or card with
+  no card info yet, badges nothing (the server's warning stays the rule).
 - **Unsupported cards** are badged "⚠ no engine" in both views.
 - **✦ Strengthen** (your own saved deck) opens an LLM read of the list — an
   assessment and a few validated swaps you apply one at a time, then save

@@ -246,3 +246,47 @@ describe("Deckbuilder search hits", () => {
     expect(hits[2]).not.toHaveClass("off-color");
   });
 });
+
+// docs/decks.md "Deckbuilder UI": validation warnings open as a list (a hover
+// title is invisible on a phone), and a card outside the commander's colour
+// identity is badged like an unknown or unsupported one.
+describe("Deckbuilder warnings and colour identity", () => {
+  const card = (name: string, color_identity: string[]) =>
+    ({ name, type_line: "Instant", oracle_id: name, mana_cost: "", oracle_text: "", image: "", image_small: "", keywords: [], color_identity, cmc: 1, commander_legal: "legal", edhrec_rank: null, game_changer: false, set_code: "" }) as unknown as Card;
+  const COLORS: Record<string, string[]> = { "Atraxa, Praetors' Voice": ["W", "U", "B", "G"], "Sol Ring": [], Forest: ["G"], "Lightning Bolt": ["R"] };
+  const deck = {
+    ...MINE,
+    mainboard: [...MINE.mainboard, { name: "Lightning Bolt", count: 1 }],
+    validation: { bracket: null, warnings: ["Lightning Bolt is outside the commander's colors", "Deck has 4 cards, needs 100"], unsupported: [], unresolved: [] },
+  } as unknown as Deck;
+
+  beforeEach(() => {
+    vi.mocked(api.getDeck).mockResolvedValue(deck);
+    vi.mocked(api.getCardByName).mockImplementation(async (name) => card(name, COLORS[name] ?? []));
+  });
+
+  it("opens the warnings as a list from the header button, and Escape closes it", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    const button = await screen.findByRole("button", { name: "⚠ 2 issues" });
+    expect(screen.queryByText("Deck has 4 cards, needs 100")).not.toBeInTheDocument();
+    fireEvent.click(button);
+    expect(screen.getByText("Deck has 4 cards, needs 100")).toBeInTheDocument();
+    expect(screen.getByText("Lightning Bolt is outside the commander's colors")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByText("Deck has 4 cards, needs 100")).not.toBeInTheDocument();
+    fireEvent.click(button);
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByText("Deck has 4 cards, needs 100")).not.toBeInTheDocument();
+  });
+
+  it("badges a mainboard card outside the commander's colors in the list and card views", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByTitle("Outside the commander's colors")).toBeInTheDocument();
+    // Only the Bolt: Sol Ring is colourless and Forest is green.
+    expect(screen.getAllByTitle("Outside the commander's colors")).toHaveLength(1);
+    expect(screen.getByTitle("Outside the commander's colors").closest(".line-name")).toHaveTextContent("Lightning Bolt");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cards" }));
+    expect(screen.getByText("⚠ off-color").closest(".card-tile")).toHaveAttribute("title", "Lightning Bolt");
+  });
+});
