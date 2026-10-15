@@ -2,6 +2,14 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-15 — 775d5f09
+
+We've streamlined spell payment and fixed premature "empty" messages throughout the app. The payment interface now suggests a smart default and handles your whole mana pool at once, while loading states are now shown honestly across decks, history, and other lists.
+
+**Changes**
+- Spell payment now suggests an optimal mana selection by default, prioritizing floating mana and cleanest sources — tap lands to adjust or tap mana chips to keep/spend colors, then hit Pay to pay everything at once
+- Lists throughout the app now show 'Loading…' while fetching data instead of incorrectly showing 'No decks yet', 'No games yet', or empty states before the server responds
+
 ## 2026-10-15 — 58d2a706
 
 The deck editor got a major UX overhaul with better phone support, clearer card feedback, and smarter layout so your whole deck fits on one screen.
