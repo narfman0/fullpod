@@ -108,6 +108,10 @@ button.deck-warnings:hover { text-decoration: underline; }
 }
 /* What an import just brought in, for a few seconds after the editor opens. */
 .db-flash { font-size: 0.8rem; color: var(--accent-ink); white-space: nowrap; }
+/* "Removed X · Undo" after a removal, for a few seconds: a strip at the
+   bottom of the editor, under the list, so it covers nothing. */
+.db-undo { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 16px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); font-size: 0.85rem; }
+.db-undo button.link { color: var(--accent-ink); font-weight: 600; }
 /* A load or clone that failed. In the header it is one line next to the
    buttons; in the empty deck panel it wraps, so the reason is readable. */
 .db-error { color: var(--bad); font-size: 0.8rem; }

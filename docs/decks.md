@@ -361,6 +361,16 @@ because the shelf had grown busy.
   chips. The choice is remembered per browser.
 - **Considering**: its own group under the deck in both views, muted; a
   card's sheet moves it between the boards (art, count and tags intact).
+- **Undo a removal**: removing a line — the sheet's Remove, or − taking
+  its count to zero, on either board — shows "Removed <name> · Undo" in a
+  strip at the bottom of the editor for six seconds. Undo puts the exact
+  line (count, printing, tags) back on the board it left, where it was in
+  the list; if the name was added again meanwhile, the copies join that
+  line. One slot: a new removal replaces the pending one, and the strip
+  goes when the editor closes. A removal used to be final — the way back
+  was searching the card again, and its art and tags were gone. "Remove as
+  commander" and ⇄ Considering are not removals (the card stays in the
+  list) and offer no Undo.
 - **Tags**: a chip row on the card sheet — type one and ↵ or `,`; existing
   tags in the deck are suggested; tags go with the name on every board.
   With any tag in use, a row above the groups filters both views to one tag.

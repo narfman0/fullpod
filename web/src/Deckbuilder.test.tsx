@@ -290,3 +290,78 @@ describe("Deckbuilder warnings and colour identity", () => {
     expect(screen.getByText("⚠ off-color").closest(".card-tile")).toHaveAttribute("title", "Lightning Bolt");
   });
 });
+
+// docs/decks.md "Deckbuilder UI": a removal can be taken back for a few
+// seconds — the line returns with its count, printing and tags, on its board.
+describe("Deckbuilder undo a removal", () => {
+  const tiles = (name: string) => screen.queryAllByRole("button", { name: (n) => n.startsWith(name) });
+  const deck = {
+    ...MINE,
+    card_count: 4,
+    mainboard: [
+      { name: "Sol Ring", count: 1, set_code: "C21", collector_number: "263", tags: ["ramp"] },
+      { name: "Forest", count: 2 },
+    ],
+    considering: [{ name: "Mana Crypt", count: 1 }],
+  } as unknown as Deck;
+
+  beforeEach(() => {
+    vi.mocked(api.getDeck).mockResolvedValue(deck);
+    localStorage.setItem("fullpod.deckView", "cards");
+  });
+
+  it("puts a line removed from the sheet back with its printing and tags", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("4 cards")).toBeInTheDocument();
+    fireEvent.click(tiles("Sol Ring")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove from deck" }));
+
+    expect(tiles("Sol Ring")).toHaveLength(0);
+    expect(screen.getByText("Removed Sol Ring")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(screen.queryByText("Removed Sol Ring")).not.toBeInTheDocument();
+    expect(screen.getByText("4 cards")).toBeInTheDocument();
+    fireEvent.click(tiles("Sol Ring")[0]);
+    expect(screen.getByRole("button", { name: "Art: C21 263" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove tag ramp" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "⇄ Considering" })).toBeInTheDocument(); // back on the deck
+  });
+
+  it("keeps only the latest removal: a second one replaces the first", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("4 cards")).toBeInTheDocument();
+    fireEvent.click(tiles("Sol Ring")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove from deck" }));
+    fireEvent.click(tiles("Forest")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove from deck" }));
+
+    expect(screen.queryByText("Removed Sol Ring")).not.toBeInTheDocument();
+    expect(screen.getByText("Removed Forest")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByText("3 cards")).toBeInTheDocument(); // both Forests, no Sol Ring
+    expect(tiles("Forest")).toHaveLength(1);
+    expect(tiles("Sol Ring")).toHaveLength(0);
+  });
+
+  it("covers a stepper taking a Considering line to zero, and returns it to Considering", async () => {
+    localStorage.setItem("fullpod.deckView", "list");
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("Mana Crypt")).toBeInTheDocument();
+    const minus = screen.getAllByRole("button", { name: "−" });
+    fireEvent.click(minus[minus.length - 1]); // Considering is the last group
+    expect(screen.queryByText("Mana Crypt")).not.toBeInTheDocument();
+    expect(screen.getByText("Removed Mana Crypt")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("heading", { name: /^Considering/ })).toBeInTheDocument();
+    expect(screen.getByText("Mana Crypt")).toBeInTheDocument();
+  });
+
+  it("does not offer Undo for a commander moved back into the deck", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("4 cards")).toBeInTheDocument();
+    fireEvent.click(tiles("Atraxa, Praetors' Voice")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove as commander" }));
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+});

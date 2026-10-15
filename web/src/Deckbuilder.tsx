@@ -185,6 +185,9 @@ export function Deckbuilder({
   // Tapped card tile: a sheet with count / art / board / tags / commander controls.
   const [focus, setFocus] = useState<{ name: string; board: Board } | null>(null);
   const [tagDraft, setTagDraft] = useState("");
+  // The last line taken out (Remove, or − to zero), where it was, for a few
+  // seconds: "Undo" puts it back. One slot — a new removal replaces it.
+  const [removed, setRemoved] = useState<{ line: DeckCard; board: Board; at: number } | null>(null);
   // "Make this deck stronger" (docs/deck-strengthen.md): the sheet, and the
   // swaps applied from it so far (by the card that went out).
   const [strengthening, setStrengthening] = useState(false);
@@ -271,6 +274,12 @@ export function Deckbuilder({
     const t = setTimeout(() => setFlashNote(null), 6000);
     return () => clearTimeout(t);
   }, [flashNote]);
+
+  useEffect(() => {
+    if (!removed) return;
+    const t = setTimeout(() => setRemoved(null), 6000);
+    return () => clearTimeout(t);
+  }, [removed]);
 
   useEffect(() => {
     let live = true;
@@ -372,9 +381,35 @@ export function Deckbuilder({
     );
 
   const boardSetter = (board: Board) => (board === "deck" ? setMain : setConsidering);
-  const changeCount = (board: Board, nm: string, delta: number) =>
+  /** Remember a line about to leave its board, for Undo. */
+  const rememberRemoval = (board: Board, nm: string) => {
+    const lines = board === "deck" ? main : considering;
+    const at = lines.findIndex((d) => d.name === nm);
+    if (at >= 0) setRemoved({ line: lines[at], board, at });
+  };
+  const changeCount = (board: Board, nm: string, delta: number) => {
+    if (((board === "deck" ? main : considering).find((d) => d.name === nm)?.count ?? 0) + delta <= 0) rememberRemoval(board, nm);
     boardSetter(board)((prev) => prev.flatMap((d) => (d.name === nm ? (d.count + delta <= 0 ? [] : [{ ...d, count: d.count + delta }]) : [d])));
+  };
   const removeLine = (board: Board, nm: string) => boardSetter(board)((p) => p.filter((d) => d.name !== nm));
+  /** Remove as the player asked for it: the line can come back with Undo.
+   *  (`removeLine` alone is the half of a move, which has nothing to undo.) */
+  const dropLine = (board: Board, nm: string) => {
+    rememberRemoval(board, nm);
+    removeLine(board, nm);
+  };
+  /** The removed line back where it was — count, printing, tags — or, if the
+   *  name came back meanwhile, its copies added to that line. */
+  const undoRemoval = () => {
+    if (!removed) return;
+    const { line, board, at } = removed;
+    boardSetter(board)((p) =>
+      p.some((d) => d.name === line.name)
+        ? p.map((d) => (d.name === line.name ? { ...d, count: d.count + line.count } : d))
+        : [...p.slice(0, at), line, ...p.slice(at)],
+    );
+    setRemoved(null);
+  };
   /** Deck ↔ Considering, art, count and tags intact; a name already on the
    *  other board gains the copies. */
   const moveLine = (from: Board, nm: string) => {
@@ -988,6 +1023,14 @@ export function Deckbuilder({
         </section>
       </div>
 
+      {removed && !readOnly && (
+        <div className="db-undo" role="status">
+          <span>Removed {removed.line.name}</span>
+          <span className="muted"> · </span>
+          <button className="link" onClick={undoRemoval}>Undo</button>
+        </div>
+      )}
+
       {focus && (() => {
         // The line on the board that was tapped (count, remove, move) and/or
         // the commander line; either carries art. Tags go with the name.
@@ -1061,7 +1104,7 @@ export function Deckbuilder({
                       {isCmd && <button onClick={() => { unsetCommander(focus.name); close(); }}>Remove as commander</button>}
                       {line && onDeck && <button title="Out of the deck, onto the Considering list" onClick={() => { moveLine("deck", line.name); close(); }}>⇄ Considering</button>}
                       {line && !onDeck && <button title="Into the deck" onClick={() => { moveLine("considering", line.name); close(); }}>⇄ Into the deck</button>}
-                      {line && <button className="x" onClick={() => { removeLine(focus.board, line.name); close(); }}>{onDeck ? "Remove from deck" : "Remove"}</button>}
+                      {line && <button className="x" onClick={() => { dropLine(focus.board, line.name); close(); }}>{onDeck ? "Remove from deck" : "Remove"}</button>}
                     </div>
                   )}
                   <div className="sheet-rules">
