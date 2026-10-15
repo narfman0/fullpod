@@ -320,3 +320,7 @@ a.button { display: inline-block; border: 1px solid var(--line); border-radius: 
 .ad-slot { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 16px 0 0; padding: 10px 14px; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
 .ad-label { font-size: 0.65rem; letter-spacing: 0.1em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
 .ad-copy { flex: 1 1 240px; }
+/* A list before its first response (Loading.tsx): the small spinner inline
+   with the word, in the muted line the empty-state copy will take over. */
+.loading { display: flex; align-items: center; gap: 8px; }
+.loading .spinner { display: inline-block; flex: none; }

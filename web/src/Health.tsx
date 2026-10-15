@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { admin, reports as reportApi } from "./api";
+import { Loading } from "./Loading";
 import type { CardCoverage, HealthView, MetricsView, ProblemReport } from "./types";
 
 /** Owner-only, at the top of Admin: is the box healthy, what is running, is
@@ -33,7 +34,7 @@ function coverageTitle(c: CardCoverage): string {
 export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
   const [health, setHealth] = useState<HealthView | null>(null);
   const [metrics, setMetrics] = useState<MetricsView | null>(null);
-  const [reports, setReports] = useState<ProblemReport[]>([]);
+  const [reports, setReports] = useState<ProblemReport[] | null>(null); // null until the first response (#85)
   const [error, setError] = useState<string | null>(null);
   const [openReport, setOpenReport] = useState<{ id: string; text: string } | null>(null);
   const [showErrors, setShowErrors] = useState(false);
@@ -233,10 +234,12 @@ export function Health({ onReplay }: { onReplay?: (gameId: string) => void }) {
         </>
       )}
 
-      <h2 className="decks-title">Problem reports · {reports.length}</h2>
-      {reports.length === 0 && <p className="muted">Nothing open. "Report a problem" on the board or in History captures the trace; closed reports don't show.</p>}
+      <h2 className="decks-title">Problem reports{reports ? ` · ${reports.length}` : ""}</h2>
+      {reports === null && <Loading />}
+      {reports?.length === 0 && <p className="muted">Nothing open. "Report a problem" on the board or in History captures the trace; closed reports don't show.</p>}
       <ul className="recent-games">
-        {reports.map((r) => {
+        {(reports ?? []).map((r) => {
+
           const step = r.step ?? {};
           const st = r.state ?? "new";
           const where = step.turn !== undefined ? `T${step.turn}${step.phase ? ` ${step.phase}` : ""}${step.kind ? ` · ${step.kind}` : ""}` : "";

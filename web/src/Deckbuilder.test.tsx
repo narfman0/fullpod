@@ -659,3 +659,19 @@ describe("Deckbuilder edit as text", () => {
     expect(screen.getByText(/the commander last/)).toBeInTheDocument();
   });
 });
+
+// "No card matches." answers a search that came back; while one is out (or
+// the field is ahead of the debounce) the popup says nothing (#85).
+describe("Deckbuilder search in flight", () => {
+  it("holds the no-match line until the search resolves", async () => {
+    let answer: (cards: Card[]) => void = () => {};
+    vi.mocked(api.searchCards).mockImplementation(() => new Promise<Card[]>((r) => { answer = r; }));
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("4 cards")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search cards"), { target: { value: "zzz" } });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByText("No card matches.")).not.toBeInTheDocument();
+    await act(async () => answer([]));
+    expect(await screen.findByText("No card matches.")).toBeInTheDocument();
+  });
+});

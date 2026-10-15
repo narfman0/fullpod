@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
 import { admin } from "./api";
 import { Health } from "./Health";
+import { Loading } from "./Loading";
 import type { AdminUser, FeatureFlag } from "./types";
 
 /** Owner-only: health (docs/app-health.md), feature flags, allowlist, pending magic links (paste sender), per-user spend, access requests. */
 export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (gameId: string) => void }) {
   const [flags, setFlags] = useState<FeatureFlag[]>([]);
-  const [emails, setEmails] = useState<string[]>([]);
+  // Each list is null until its first response (#85): no "· 0", no "None" before the server said so.
+  const [emails, setEmails] = useState<string[] | null>(null);
   const [newEmail, setNewEmail] = useState("");
-  const [pending, setPending] = useState<{ email: string; link: string; ts: number }[]>([]);
+  const [pending, setPending] = useState<{ email: string; link: string; ts: number }[] | null>(null);
   const [sender, setSender] = useState("");
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [requests, setRequests] = useState<{ email: string; ip: string; ts: number }[]>([]);
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [requests, setRequests] = useState<{ email: string; ip: string; ts: number }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () =>
@@ -92,9 +94,10 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
       </ul>
 
       <h2 className="decks-title">Pending sign-in links {sender ? `· sender: ${sender}` : ""}</h2>
-      {pending.length === 0 && <p className="muted">None. When someone on the list asks to sign in, their link shows up here for 15 minutes.</p>}
+      {pending === null && <Loading />}
+      {pending?.length === 0 && <p className="muted">None. When someone on the list asks to sign in, their link shows up here for 15 minutes.</p>}
       <ul className="recent-games">
-        {pending.map((p) => (
+        {(pending ?? []).map((p) => (
           <li key={p.link} className="recent-game">
             <div className="recent-seats">{p.email}</div>
             <div className="recent-meta muted">
@@ -105,7 +108,7 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
         ))}
       </ul>
 
-      <h2 className="decks-title">Allowlist · {emails.length}</h2>
+      <h2 className="decks-title">Allowlist{emails ? ` · ${emails.length}` : ""}</h2>
       <form
         className="gen-box"
         onSubmit={async (e) => {
@@ -118,8 +121,9 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
         <input type="email" placeholder="friend@example.com" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
         <button className="primary" disabled={!newEmail.trim()}>Invite</button>
       </form>
+      {emails === null && <Loading />}
       <ul className="recent-games">
-        {emails.map((e) => (
+        {(emails ?? []).map((e) => (
           <li key={e} className="recent-game admin-row">
             <span>{e}</span>
             <button className="x" title="Remove from the allowlist" onClick={async () => setEmails(await admin.disallow(e))}>×</button>
@@ -127,14 +131,15 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
         ))}
       </ul>
 
-      <h2 className="decks-title">People · {users.length}</h2>
+      <h2 className="decks-title">People{users ? ` · ${users.length}` : ""}</h2>
+      {users === null && <Loading />}
       <div className="table-scroll">
         <table className="admin-table">
           <thead>
             <tr><th>name</th><th>email</th><th>role</th><th>plan</th><th>credit</th><th>today</th><th>month</th><th>all time</th><th>last seen</th></tr>
           </thead>
           <tbody>
-            {users.map((u) => (
+            {(users ?? []).map((u) => (
               <tr key={u.user_id}>
                 <td>{u.name || <span className="muted">—</span>}</td>
                 <td>{u.email || <span className="muted">—</span>}</td>
@@ -211,10 +216,12 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
         </table>
       </div>
 
-      <h2 className="decks-title">Access requests · {requests.length}</h2>
-      {requests.length === 0 && <p className="muted">Nobody outside the list has asked to sign in.</p>}
+      <h2 className="decks-title">Access requests{requests ? ` · ${requests.length}` : ""}</h2>
+      {requests === null && <Loading />}
+      {requests?.length === 0 && <p className="muted">Nobody outside the list has asked to sign in.</p>}
       <ul className="recent-games">
-        {[...requests].reverse().slice(0, 50).map((r, i) => (
+        {[...(requests ?? [])].reverse().slice(0, 50).map((r, i) => (
+
           <li key={i} className="recent-game admin-row">
             <span>{r.email} <span className="muted">· {new Date(r.ts * 1000).toLocaleString()}</span></span>
             <button onClick={async () => setEmails(await admin.allow(r.email))}>Invite</button>

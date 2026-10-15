@@ -3,6 +3,7 @@ import { getStatus, listAIDecks, listDecks, listPrecons } from "./api";
 import { BRACKETS } from "./brackets";
 import { DeckList, Pips } from "./DeckList";
 import { DEFAULT_RULES, TableRulesPicker } from "./TableRules";
+import { Loading } from "./Loading";
 import type { AIDeckSummary, DeckSummary, Features, GameCreate, Precon, TableRules, Visibility } from "./types";
 
 /** Your seat: one of your decks, a bundled precon, a generated deck (the deck
@@ -71,10 +72,10 @@ function opponentLabel(o: OpponentChoice, llm = true): string {
   return !o.cpu && llm ? `${deck} (LLM pilot)` : deck;
 }
 
-/** Pick a precon from the list with a filter. */
-function PreconPicker({ precons, onPick }: { precons: Precon[]; onPick: (p: Precon) => void }) {
+/** Pick a precon from the list with a filter; `null` is the list still loading (#85). */
+function PreconPicker({ precons, onPick }: { precons: Precon[] | null; onPick: (p: Precon) => void }) {
   const [q, setQ] = useState("");
-  const rows = precons.filter((p) => !q || `${p.name} ${p.commanders.join(" ")} ${p.set}`.toLowerCase().includes(q.toLowerCase()));
+  const rows = (precons ?? []).filter((p) => !q || `${p.name} ${p.commanders.join(" ")} ${p.set}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="picker">
       <input autoFocus={window.matchMedia("(min-width: 761px)").matches} placeholder="Filter precons…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -85,7 +86,8 @@ function PreconPicker({ precons, onPick }: { precons: Precon[]; onPick: (p: Prec
             <span className="muted"><span className="cmd-star">★</span> {p.commanders.join(" & ")} · {p.set}</span>
           </button>
         ))}
-        {rows.length === 0 && <div className="muted">No precons match.</div>}
+        {precons === null && <Loading what="Loading precons…" />}
+        {precons !== null && rows.length === 0 && <div className="muted">No precons match.</div>}
       </div>
     </div>
   );
@@ -124,9 +126,10 @@ export function NewGame({
   );
   const [visibility, setVisibility] = useState<Visibility>(initial?.visibility ?? "public");
   const [rules, setRules] = useState<TableRules>(initial?.rules ?? DEFAULT_RULES);
-  const [decks, setDecks] = useState<DeckSummary[]>([]);
-  const [precons, setPrecons] = useState<Precon[]>([]);
-  const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
+  // Null until the first response (#85): the pickers say "loading", not "none".
+  const [decks, setDecks] = useState<DeckSummary[] | null>(null);
+  const [precons, setPrecons] = useState<Precon[] | null>(null);
+  const [aiDecks, setAiDecks] = useState<AIDeckSummary[] | null>(null);
   const [picking, setPicking] = useState<null | { for: "opp"; i: number; what: "precon" | "ai_deck" | "deck" }>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +149,7 @@ export function NewGame({
 
   const byBracket = useMemo(() => {
     const m = new Map<number, AIDeckSummary[]>();
-    for (const d of aiDecks) m.set(d.bracket, [...(m.get(d.bracket) ?? []), d]);
+    for (const d of aiDecks ?? []) m.set(d.bracket, [...(m.get(d.bracket) ?? []), d]);
     return m;
   }, [aiDecks]);
 
@@ -246,14 +249,20 @@ export function NewGame({
                         key={b}
                         className={o.kind === "bracket" && o.bracket === b ? "on" : ""}
                         disabled={!byBracket.get(b)?.length}
-                        title={byBracket.get(b)?.length ? `A random one of the ${byBracket.get(b)!.length} reviewed deck(s) at bracket ${b} · ${BRACKETS[b]}` : `No reviewed deck at bracket ${b} on this server yet`}
+                        title={
+                          byBracket.get(b)?.length
+                            ? `A random one of the ${byBracket.get(b)!.length} reviewed deck(s) at bracket ${b} · ${BRACKETS[b]}`
+                            : aiDecks === null
+                              ? "Loading the reviewed decks…"
+                              : `No reviewed deck at bracket ${b} on this server yet`
+                        }
                         onClick={() => setOpp(i, { kind: "bracket", bracket: b })}
                       >
                         B{b}
                       </button>
                     ))}
                     <button className={o.kind === "precon" ? "on" : ""} onClick={() => setPicking({ for: "opp", i, what: "precon" })}>Precon…</button>
-                    {aiDecks.length > 0 && (
+                    {aiDecks && aiDecks.length > 0 && (
                       <button className={o.kind === "ai_deck" ? "on" : ""} onClick={() => setPicking({ for: "opp", i, what: "ai_deck" })}>Generated…</button>
                     )}
                     {seat.kind === "deck" && (
@@ -265,7 +274,7 @@ export function NewGame({
                         Mirror
                       </button>
                     )}
-                    {decks.length > 0 && (
+                    {decks && decks.length > 0 && (
                       <button
                         className={o.kind === "deck" && !(seat.kind === "deck" && o.deck_id === seat.deck_id) ? "on" : ""}
                         title="One of your own decks in this seat — the list as it stands, with the gameplan it carries"
@@ -286,7 +295,7 @@ export function NewGame({
             <div className="picker">
               <p className="muted">Your deck in the opponent's seat: the same list you would sit down with, and the gameplan on it if you wrote or generated one — otherwise its pilot gets a generated plan.</p>
               <div className="picker-list">
-                {decks.map((d) => (
+                {(decks ?? []).map((d) => (
                   <button key={d.deck_id} className="picker-row" onClick={() => { setOpp(picking.i, { kind: "deck", deck_id: d.deck_id, name: d.name }); setPicking(null); }}>
                     <span className="picker-name">{d.name} <Pips colors={d.colors} /></span>
                     <span className="muted"><span className="cmd-star">★</span> {d.commanders[0] ?? "no commander"}{d.bracket ? ` · bracket ${d.bracket}` : ""}</span>
@@ -298,7 +307,8 @@ export function NewGame({
           {step === 3 && picking?.for === "opp" && picking.what === "ai_deck" && (
             <div className="picker">
               <div className="picker-list">
-                {aiDecks.map((d) => (
+                {(aiDecks ?? []).map((d) => (
+
                   <button key={d.deck_id} className="picker-row" onClick={() => { setOpp(picking.i, { kind: "ai_deck", deck_id: d.deck_id, name: d.name }); setPicking(null); }}>
                     <span className="picker-name">{d.name} <Pips colors={d.colors} /></span>
                     <span className="muted"><span className="cmd-star">★</span> {d.commander} · bracket {d.bracket}</span>

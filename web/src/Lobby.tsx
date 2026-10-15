@@ -12,7 +12,9 @@ import { reason } from "./reason";
 import type { GameSetup } from "./NewGame";
 import { Glyph, GlyphButton } from "./glyphs";
 import { SettingsSheet } from "./Settings";
+import { Loading } from "./Loading";
 import { ShareButton, shareLink } from "./share";
+
 import type { AIDeckSummary, ChangelogEntry, Deck, DeckSummary, Features, GameSummary, Me, OwnerAlert, Precon, ProblemReport, OpenTable, ServerStatus, Spectate, TableView, UsageSummary } from "./types";
 
 /** Remembers the newest changelog entry a visitor has dismissed, so the "what's
@@ -176,14 +178,16 @@ export function Lobby({
   onNew: () => void;
 }) {
   const [tab, setTabState] = useState<Tab>(initialTab);
-  const [decks, setDecks] = useState<DeckSummary[]>([]);
-  const [aiDecks, setAiDecks] = useState<AIDeckSummary[]>([]);
-  const [precons, setPrecons] = useState<Precon[]>([]);
+  // Every fetched list is null until its first response (#85): an empty array
+  // is the server's answer, never the default.
+  const [decks, setDecks] = useState<DeckSummary[] | null>(null);
+  const [aiDecks, setAiDecks] = useState<AIDeckSummary[] | null>(null);
+  const [precons, setPrecons] = useState<Precon[] | null>(null);
   // One of the Decks tab's three lists came back an error (an expired session,
   // a restarting server). Without this an empty shelf reads as "no decks yet",
   // which is a claim about the account rather than about the request.
   const [deckLoadFailed, setDeckLoadFailed] = useState(false);
-  const [games, setGames] = useState<GameSummary[]>([]);
+  const [games, setGames] = useState<GameSummary[] | null>(null);
   // Spectate: public games live now and finished recently; the live list
   // is re-read every 10 s while the tab is open.
   const [spectate, setSpectate] = useState<Spectate | null>(null);
@@ -307,7 +311,7 @@ export function Lobby({
     setLoadingMore(true);
     try {
       const r = await listGamesPage({ ...historyQuery, cursor: next });
-      setGames((gs) => [...gs, ...r.games.filter((g) => !gs.some((h) => h.game_id === g.game_id))]);
+      setGames((gs) => [...(gs ?? []), ...r.games.filter((g) => !(gs ?? []).some((h) => h.game_id === g.game_id))]);
       setNext(r.next);
     } catch {
       /* the button stays; try again */
@@ -351,13 +355,13 @@ export function Lobby({
   // chosen, so a link's filter stays selectable before its rows load).
   const formats = useMemo(() => {
     const s = new Set<string>();
-    for (const g of games) if (g.format) s.add(g.format);
+    for (const g of games ?? []) if (g.format) s.add(g.format);
     if (filter.format) s.add(filter.format);
     return [...s].sort();
   }, [games, filter.format]);
   const peopleAtMyGames = useMemo(() => {
     const m = new Map<string, string>();
-    for (const g of games)
+    for (const g of games ?? [])
       for (const s of g.seats) {
         const id = g.seat_people?.[s.seat];
         if (id && id !== me?.user_id && !m.has(id)) m.set(id, s.label);
@@ -449,7 +453,7 @@ export function Lobby({
     }
   };
 
-  const byBracket = [1, 2, 3, 4, 5].map((b) => [b, aiDecks.filter((d) => d.bracket === b)] as const).filter(([, ds]) => ds.length);
+  const byBracket = [1, 2, 3, 4, 5].map((b) => [b, (aiDecks ?? []).filter((d) => d.bracket === b)] as const).filter(([, ds]) => ds.length);
   // The heading counts what the section actually shows, not every record the
   // registry returned: a deck outside brackets 1-5 has no group to sit in.
   const curatedCount = byBracket.reduce((n, [, ds]) => n + ds.length, 0);
@@ -465,7 +469,7 @@ export function Lobby({
         {TABS.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={`tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
             {t.label}
-            {t.id === "decks" && decks.length > 0 && <span className="tab-count">{decks.length}</span>}
+            {t.id === "decks" && decks && decks.length > 0 && <span className="tab-count">{decks.length}</span>}
           </button>
         ))}
       </nav>
@@ -607,8 +611,9 @@ export function Lobby({
           )}
 
           <h2 className="decks-title">Recent games</h2>
-          {games.length === 0 && <p className="muted">No games yet — ▶ New game picks your deck and opponents.</p>}
-          <GameList games={games.slice(0, 8)} onReplay={onReplay} onRejoin={onRejoin} onResume={resume} llm={llm} />
+          {games === null && <Loading />}
+          {games?.length === 0 && <p className="muted">No games yet — ▶ New game picks your deck and opponents.</p>}
+          <GameList games={(games ?? []).slice(0, 8)} onReplay={onReplay} onRejoin={onRejoin} onResume={resume} llm={llm} />
         </section>
       )}
 
@@ -621,9 +626,9 @@ export function Lobby({
               deck". + New deck is the primary only when there is nothing to
               play yet. */}
           <div className="decks-head">
-            <h2 className="decks-title">Your decks{decks.length > 0 ? ` · ${decks.length}` : ""}</h2>
+            <h2 className="decks-title">Your decks{decks && decks.length > 0 ? ` · ${decks.length}` : ""}</h2>
             <div className="lobby-actions">
-              <button className={decks.length === 0 ? "primary" : "ghost"} onClick={onNew}>+ New deck</button>
+              <button className={decks?.length === 0 ? "primary" : "ghost"} onClick={onNew}>+ New deck</button>
               <button className="ghost" onClick={() => setPasteOpen((v) => !v)}>Import a deck</button>
             </div>
           </div>
@@ -664,7 +669,8 @@ export function Lobby({
           )}
           {deckLoadFailed && <p className="gen-error" role="status">Couldn't load your decks — reload the page.</p>}
           <div className="deck-grid">
-            {decks.map((d) => (
+            {decks === null && !deckLoadFailed && <Loading what="Loading your decks…" />}
+            {(decks ?? []).map((d) => (
               <div key={d.deck_id} className="deck-card">
                 <div className="deck-card-name">
                   {d.name} <Pips colors={d.colors} />
@@ -688,7 +694,7 @@ export function Lobby({
             {/* At zero decks the two free paths were both invisible: the tab
                 badge hides, and nothing said the preconstructed decks below are
                 playable as they are and clonable from the view they open in. */}
-            {decks.length === 0 && !deckLoadFailed && (
+            {decks?.length === 0 && !deckLoadFailed && (
               <p className="muted">
                 No decks yet. Build one with + New deck, or Import a deck to paste a list or a Moxfield link — or skip ahead: every
                 preconstructed deck below plays as it comes, and opening one lets you clone it into your decks.
@@ -744,12 +750,13 @@ export function Lobby({
 
           {/* "Precons" is jargon and the shelf had no sentence at all, so the
               143 rows under it read as a list of set codes. */}
-          <h2 className="decks-title">Preconstructed decks · {precons.length}</h2>
+          <h2 className="decks-title">Preconstructed decks{precons ? ` · ${precons.length}` : ""}</h2>
           <p className="muted opp-current">Ready-made decks as sold. Open one to read it, clone it into your decks, or play it as it is.</p>
           <div className="precons">
             <input type="search" aria-label="Filter preconstructed decks" placeholder="Filter decks…" value={preconFilter} onChange={(e) => setPreconFilter(e.target.value)} />
             <div className="precon-list">
-              {precons
+              {precons === null && !deckLoadFailed && <Loading />}
+              {(precons ?? [])
                 .filter((p) => !preconFilter || `${p.name} ${p.commanders.join(" ")} ${p.set} ${p.strategy}`.toLowerCase().includes(preconFilter.toLowerCase()))
                 .map((p) => (
                   <div key={p.precon_id} className="deck-row">
@@ -776,7 +783,7 @@ export function Lobby({
       {tab === "history" && (
         <section className="tab-panel" role="tabpanel">
           <h2 className="decks-title">
-            {filter.all ? "Every game on the box" : "Your games"} · {games.length}{next ? "+" : ""}
+            {filter.all ? "Every game on the box" : "Your games"}{games ? ` · ${games.length}${next ? "+" : ""}` : ""}
           </h2>
           <div className="history-filters">
             <input
@@ -813,11 +820,13 @@ export function Lobby({
               {filterActive(filter) && <button type="button" className="link" onClick={() => updateFilter(NO_FILTER)}>Clear</button>}
             </div>
           </div>
-          {games.length === 0 && <p className="muted">{filterActive(filter) ? "No game matches." : "Nothing yet."}</p>}
+          {games === null && <Loading />}
+          {games?.length === 0 && <p className="muted">{filterActive(filter) ? "No game matches." : "Nothing yet."}</p>}
           {resumeError && <p className="gen-error">{resumeError}</p>}
           <GameList
-            games={games}
+            games={games ?? []}
             reportsByGame={reportsByGame}
+
             onOpenAccount={() => setShowAccount(true)}
             onReplay={onReplay}
             onRejoin={onRejoin}

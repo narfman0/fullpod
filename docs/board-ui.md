@@ -136,6 +136,48 @@ The New game wizard is a sheet reachable from any tab; the deckbuilder is
 its own screen. A Login screen, account bar and the owner Admin page
 (`#admin`) (`soft-launch-auth.md`).
 
+### Loading, empty, failed (2026-10-15, #85)
+
+Every list the client fetches has three states, and each one shows
+something different:
+
+- **Unloaded** is `null`. The state starts `null` and the first response
+  sets it (`useState<DeckSummary[] | null>(null)`), so an empty array is
+  always the server's answer, never the default. While a list is `null`
+  the place its rows will take shows `Loading` (`web/src/Loading.tsx`: a
+  small spinner and the word, `role="status"`), and a heading that counts
+  the list shows no count ("Preconstructed decks", not "· 0").
+- **Empty** is a loaded `[]`, and only then does the empty-state copy
+  render: "No decks yet…", "No games yet…", "Nothing yet.", "Nothing
+  open…", "Nobody outside the list…". The line is a claim about the
+  account, so it waits for the account's answer.
+- **Failed** is its own flag, unchanged: the Decks tab's
+  `deckLoadFailed` puts "Couldn't load your decks" above the grid and
+  holds back both the loading line and the empty line.
+
+Before this, every list started as `[]` and the empty line was keyed on
+`length === 0`, so for the first second on a cold box or a slow phone the
+Decks tab told a player with twenty decks that they had none (and made
++ New deck the primary button on that claim), Play said "No games yet",
+History "Nothing yet.", the seat picker "Precons · 0", the wizard's
+bracket buttons "No reviewed deck at bracket N on this server yet", and
+Admin's lists "None". Where it applies: `Lobby.tsx` (decks, curated
+decks, precons, games on Play and History), `DeckList.tsx` (the wizard's
+and the pod table's seat picker; either list `null` is one loading
+line), `NewGame.tsx` (the bracket buttons' title says "Loading the
+reviewed decks…" while they are disabled for that reason; the precon
+picker), `PodTable.tsx`, `Health.tsx` (problem reports), `Admin.tsx`
+(allowlist, people, pending links, access requests). The deckbuilder's
+card find is the same rule in miniature: "No card matches." renders only
+once the search for the current text came back (`searching` in
+`Deckbuilder.tsx`), not in the gap while it is out or while the field is
+ahead of the debounce. Lists that already waited on `null` — Account's
+reviews and reports, People's following, Spectate, the table itself —
+were the pattern. A test per changed list asserts the loading state
+before the mocked fetch resolves and the empty copy after it resolves
+empty (`Lobby.test.tsx`, `DeckList.test.tsx`, `NewGame.test.tsx`,
+`Admin.test.tsx`, `Deckbuilder.test.tsx`).
+
 ## Glyphs (2026-09-20)
 
 The secondary actions every screen repeats were words — "Copy link",

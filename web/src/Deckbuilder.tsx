@@ -172,6 +172,9 @@ export function Deckbuilder({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Card[]>([]);
   const [findOpen, setFindOpen] = useState(false);
+  // A search is in flight (or the field is ahead of the debounce): "No card
+  // matches." is the answer to a search that came back, never the gap before it (#85).
+  const [inFlight, setInFlight] = useState(false);
   const [hit, setHit] = useState(0);
   const findRef = useRef<HTMLDivElement>(null);
   const [savedId, setSavedId] = useState<string | null>(source.kind === "deck" ? source.deck_id : null);
@@ -384,15 +387,21 @@ export function Deckbuilder({
 
   useEffect(() => {
     let live = true;
-    searchCards(debounced).then((r) => {
-      if (!live) return;
-      setResults(r.slice(0, HITS));
-      setHit(0);
-    });
+    setInFlight(true);
+    searchCards(debounced)
+      .then((r) => {
+        if (!live) return;
+        setResults(r.slice(0, HITS));
+        setHit(0);
+      })
+      .finally(() => {
+        if (live) setInFlight(false);
+      });
     return () => {
       live = false;
     };
   }, [debounced]);
+  const searching = inFlight || query.trim() !== debounced.trim();
   // A click anywhere else closes the popup; the field keeps what was typed.
   useEffect(() => {
     if (!findOpen) return;
@@ -978,7 +987,8 @@ export function Deckbuilder({
                     </div>
                     );
                   })}
-                  {results.length === 0 && debounced.trim() !== "" && <div className="find-none">No card matches.</div>}
+                  {results.length === 0 && debounced.trim() !== "" && !searching && <div className="find-none">No card matches.</div>}
+
                 </div>
               )}
             </div>

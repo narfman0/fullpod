@@ -21,8 +21,9 @@ export function PodTable({
   onClose: () => void;
 }) {
   const { table, error } = useTable(code);
-  const [decks, setDecks] = useState<DeckSummary[]>([]);
-  const [precons, setPrecons] = useState<Precon[]>([]);
+  // Null until the first response (#85): the deck picker says "loading", not "Precons · 0".
+  const [decks, setDecks] = useState<DeckSummary[] | null>(null);
+  const [precons, setPrecons] = useState<Precon[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   // The deck the next AI seat plays: a random precon, or one of the host's own
@@ -245,7 +246,8 @@ export function PodTable({
             ))}
           </div>
           <div className="lobby-actions">
-            {decks.length > 0 && (
+            {decks && decks.length > 0 && (
+
               <label className="muted">
                 AI deck:{" "}
                 <select value={aiDeck} onChange={(e) => setAiDeck(e.target.value)} aria-label="The deck the next AI seat plays">

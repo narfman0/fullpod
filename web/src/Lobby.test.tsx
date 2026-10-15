@@ -9,7 +9,7 @@ vi.mock("./api");
 beforeEach(() => quietApi(api));
 
 function openLobby() {
-  render(<Lobby playerName="Tester" setPlayerName={() => {}} onNewGame={() => {}} onEdit={() => {}} onView={() => {}} onNew={() => {}} />);
+  return render(<Lobby playerName="Tester" setPlayerName={() => {}} onNewGame={() => {}} onEdit={() => {}} onView={() => {}} onNew={() => {}} />);
 }
 
 const selected = () => screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent);
@@ -54,5 +54,54 @@ describe("resumeLabel", () => {
   it("says plain Resume with no board, or no word on one", () => {
     expect(resumeLabel({ snapshot: false, saved: { seq: 812, turn: 7, bytes: 300000 } })).toBe("Resume");
     expect(resumeLabel({ snapshot: true, saved: null })).toBe("Resume");
+  });
+});
+
+// A list is null until its first response and says so (#85, docs/board-ui.md
+// "Loading, empty, failed"): the empty-state line is the server's answer, never
+// the default while the request is out.
+describe("Lobby lists before their first response", () => {
+  it("Decks: loading, then the no-decks line once the lists came back empty", async () => {
+    window.history.replaceState(null, "", "/#decks");
+    const first = openLobby();
+    expect(screen.getByText("Loading your decks…")).toBeInTheDocument();
+    expect(screen.queryByText(/No decks yet/)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Preconstructed decks" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ New deck" })).toHaveClass("ghost");
+
+    vi.mocked(api.listDecks).mockResolvedValue([]);
+    vi.mocked(api.listAIDecks).mockResolvedValue([]);
+    vi.mocked(api.listPrecons).mockResolvedValue([]);
+    first.unmount();
+    openLobby();
+    expect(await screen.findByText(/No decks yet/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Preconstructed decks · 0" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading your decks…")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ New deck" })).toHaveClass("primary");
+  });
+
+  it("Play: loading, then the no-games line", async () => {
+    window.history.replaceState(null, "", "/#play");
+    const first = openLobby();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    expect(screen.queryByText(/No games yet/)).not.toBeInTheDocument();
+
+    vi.mocked(api.listGames).mockResolvedValue([]);
+    first.unmount();
+    openLobby();
+    expect(await screen.findByText(/No games yet/)).toBeInTheDocument();
+  });
+
+  it("History: loading and no count, then the count and the nothing-yet line", async () => {
+    window.history.replaceState(null, "", "/#history");
+    const first = openLobby();
+    expect(screen.getByRole("heading", { name: "Your games" })).toBeInTheDocument();
+    expect(screen.queryByText("Nothing yet.")).not.toBeInTheDocument();
+
+    vi.mocked(api.listGamesPage).mockResolvedValue({ games: [], next: null });
+    first.unmount();
+    openLobby();
+    expect(await screen.findByText("Nothing yet.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Your games · 0" })).toBeInTheDocument();
   });
 });
