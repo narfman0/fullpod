@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { Deckbuilder, type DeckSource, withArtFrom } from "./Deckbuilder";
@@ -137,7 +137,7 @@ describe("Deckbuilder make commander", () => {
     fireEvent.click(tiles(LEGEND)[0]);
     fireEvent.click(await screen.findByRole("button", { name: "★ Make commander" }));
 
-    // Still 100 (well, 3): one Derevi, under Commander; Atraxa back among the creatures.
+    // Still 100 (well, 3): one Derevi, in the summary strip; Atraxa back among the creatures.
     expect(screen.getByText("3 cards")).toBeInTheDocument();
     expect(tiles(LEGEND)).toHaveLength(1);
     expect(tiles("Atraxa, Praetors' Voice")).toHaveLength(1);
@@ -265,7 +265,7 @@ describe("Deckbuilder warnings and colour identity", () => {
     vi.mocked(api.getCardByName).mockImplementation(async (name) => card(name, COLORS[name] ?? []));
   });
 
-  it("opens the warnings as a list from the header button, and Escape closes it", async () => {
+  it("opens the warnings as a list from the summary strip's button, and Escape closes it", async () => {
     open({ kind: "deck", deck_id: "d-1" });
     const button = await screen.findByRole("button", { name: "⚠ 2 issues" });
     expect(screen.queryByText("Deck has 4 cards, needs 100")).not.toBeInTheDocument();
@@ -426,18 +426,86 @@ describe("Deckbuilder list view", () => {
     expect(row("Sol Ring").querySelectorAll("button.step")).toHaveLength(2);
   });
 
-  it("puts the printing badge right after the name, with only a commander's × after it", async () => {
+  // The commander has no list line: its tile is in the summary strip.
+  it("puts the printing badge right after the name, at the row's end", async () => {
     open({ kind: "deck", deck_id: "d-1" });
     expect(await screen.findByRole("heading", { name: /^Creature/ })).toBeInTheDocument();
     const line = row("Sol Ring");
     const badge = line.querySelector(".printing-badge");
     expect(line.querySelector(".line-name")?.nextElementSibling).toBe(badge);
     expect(line.lastElementChild).toBe(badge);
+  });
+});
 
-    const cmd = row("Atraxa, Praetors' Voice");
-    const cmdBadge = cmd.querySelector(".printing-badge");
-    expect(cmd.querySelector(".line-name")?.nextElementSibling).toBe(cmdBadge);
-    expect(cmdBadge?.nextElementSibling).toBe(screen.getByRole("button", { name: "×" }));
-    expect(cmd.lastElementChild).toBe(cmdBadge?.nextElementSibling);
+// docs/decks.md "Deckbuilder UI": a summary strip under the header holds the
+// commander's one tile and the deck's numbers; on a phone the toolbar links
+// fold into a ⋯ menu.
+describe("Deckbuilder summary strip", () => {
+  const strip = () => screen.getByRole("region", { name: "Deck summary" });
+  const thumb = () => within(strip()).getByRole("button", { name: (n) => n.startsWith("Atraxa, Praetors' Voice") });
+  const HINT = "No commander — tap ★ on a legendary creature";
+
+  it("holds the commander's tile, its name and the count, and there is no Commander group", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    expect(within(strip()).getByText("4 cards")).toBeInTheDocument();
+    expect(strip().querySelector(".sum-name")).toHaveTextContent("Atraxa, Praetors' Voice");
+    expect(thumb()).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Commander" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cards" }));
+    expect(screen.queryByRole("heading", { name: "Commander" })).not.toBeInTheDocument();
+  });
+
+  it("opens the commander's sheet from the strip, and Remove as commander leaves the hint", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    fireEvent.click(thumb());
+    fireEvent.click(screen.getByRole("button", { name: "Remove as commander" }));
+    expect(within(strip()).getByText(HINT)).toHaveClass("muted");
+    expect(within(strip()).getByText("4 cards")).toBeInTheDocument();
+  });
+
+  it("says so in muted text when there is no commander", async () => {
+    vi.mocked(api.getDeck).mockResolvedValue({ ...MINE, commanders: [] } as unknown as Deck);
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    expect(within(strip()).getByText(HINT)).toHaveClass("muted");
+  });
+
+  it("keeps the toolbar a row on a desktop", async () => {
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Edit as text/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More deck actions" })).not.toBeInTheDocument();
+  });
+
+  it("folds the toolbar links into the ⋯ menu on a phone", async () => {
+    const spy = vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({ matches: query === "(max-width: 760px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    try {
+      open({ kind: "deck", deck_id: "d-1" });
+      expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Edit as text/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Delete deck" })).not.toBeInTheDocument();
+      // The view tabs stay out of the menu.
+      expect(screen.getByRole("button", { name: "List" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "More deck actions" }));
+      expect(screen.getByRole("button", { name: /Edit as text/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Strengthen/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Link Moxfield" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Duplicate" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Delete deck" })).toBeInTheDocument();
+
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("button", { name: /Edit as text/ })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "More deck actions" }));
+      fireEvent.mouseDown(screen.getByText("Sol Ring"));
+      expect(screen.queryByRole("button", { name: /Edit as text/ })).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

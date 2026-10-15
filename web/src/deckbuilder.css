@@ -3,10 +3,24 @@
 /* ---------- Deckbuilder ---------- */
 .deckbuilder { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .db-header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.deck-name { flex: 0 1 260px; font-size: 1rem; font-weight: 600; }
+.deck-name { flex: 0 1 260px; font-size: 1rem; font-weight: 600; margin-right: auto; }
 .count-pill { color: var(--muted); font-size: 0.85rem; }
 .bracket-pill { color: var(--accent-ink); cursor: help; }
-.colors { display: flex; gap: 4px; margin-right: auto; }
+.colors { display: flex; gap: 4px; }
+/* The summary strip under the header (docs/decks.md "Deckbuilder UI"): the
+   commander's thumbnail, its name and pips, the count/bracket line, the
+   curve and any warning. One row on a desktop, two tight rows on a phone. */
+.db-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 6px 16px; border-bottom: 1px solid var(--line); }
+.sum-thumbs { display: flex; gap: 4px; flex: none; }
+/* A card tile, 44px wide: the tile rules size the art to it. */
+.sum-thumb { width: 44px; flex: none; }
+.sum-thumb .card-fallback { font-size: 0.55rem; overflow: hidden; }
+.sum-thumb .tile-badge { top: 2px; left: 2px; padding: 0 5px; font-size: 0.65rem; }
+.sum-text { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
+.sum-line { display: flex; align-items: center; gap: 8px 12px; min-width: 0; max-width: 100%; }
+.sum-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sum-none { font-weight: 400; font-size: 0.85rem; }
+.sum-extra { flex-basis: 100%; }
 /* One panel: the list, with the search field at its top (docs/decks.md
    "Deckbuilder UI"). The read-only view is the same body without it. */
 .db-body { flex: 1; display: grid; grid-template-columns: 1fr; overflow: hidden; }
@@ -37,20 +51,18 @@
 .find-hit.off-color { opacity: 0.5; }
 .find-hit.off-color:hover, .find-hit.off-color.on { opacity: 0.8; }
 .find-none { padding: 8px; color: var(--muted); font-size: 0.85rem; }
-.curve { display: flex; align-items: flex-end; gap: 6px; padding: 8px 4px 4px; border-bottom: 1px solid var(--line); margin-bottom: 8px; position: relative; }
-.curve-col { display: flex; flex-direction: column; align-items: center; width: 28px; gap: 2px; }
-.curve-n { font-size: 0.68rem; color: var(--muted); height: 14px; }
-.curve-bar { width: 18px; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; opacity: 0.85; }
-.curve-x { font-size: 0.7rem; color: var(--muted); }
-.curve-meta { margin-left: auto; font-size: 0.75rem; align-self: flex-start; }
+.curve { display: flex; align-items: flex-end; gap: 3px; flex: none; margin-left: auto; }
+.curve-col { display: flex; flex-direction: column; align-items: center; width: 16px; gap: 1px; }
+.curve-n { font-size: 0.6rem; color: var(--muted); height: 11px; line-height: 11px; }
+.curve-bar { width: 11px; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; opacity: 0.85; }
+.curve-x { font-size: 0.6rem; color: var(--muted); line-height: 11px; }
+.curve-meta { margin-left: 8px; font-size: 0.72rem; align-self: center; white-space: nowrap; }
 .type-group h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-ink); border-bottom: 1px solid var(--line); padding-bottom: 4px; margin: 16px 0 6px; }
 .type-group.considering h3 { color: var(--muted); }
 .deck-line { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .line-count { font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: center; }
-/* The printing badge sits right after the name and chips; only a commander's
-   × goes to the row's end. */
+/* The printing badge sits right after the name and chips, not at the row's end. */
 .line-name { flex: 0 1 auto; min-width: 0; }
-.deck-line > .x { margin-left: auto; }
 /* A singleton that isn't a basic land: its −/+ keep their place but show only
    on hover or keyboard focus (a first tap on a phone reveals them). */
 .deck-line.quiet .step { opacity: 0; pointer-events: none; transition: opacity 0.12s; }
@@ -80,24 +92,26 @@ button.tag-chip { cursor: pointer; background: none; line-height: 1.4; min-heigh
 .db-delete { margin-left: auto; }
 /* Unsaved work: Save is the primary action, with a dot (silent to a screen reader). */
 .db-save.primary::before { content: "\25CF\00A0" / ""; font-size: 0.7em; vertical-align: 0.15em; }
+/* Phone: the toolbar links in one ⋯ menu, a plain list under the button
+   (the sticky toolbar is its containing block; on a phone, where the
+   toolbar does not stick, it is relative for the same reason). */
+.db-more { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+.db-more .db-sync-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-more-btn { font-size: 1.2rem; line-height: 1; padding: 2px 10px; }
+.db-tools.db-more-menu { position: absolute; top: 100%; right: 0; z-index: 20; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 0; min-width: 180px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
+.db-more-menu > * { text-align: left; padding: 10px 12px; margin: 0; }
 @media (max-width: 760px) {
-  .db-header {
-    display: grid;
-    grid-template-columns: auto 1fr auto auto;
-    grid-template-areas: "back name name name" "count pips save play";
-    gap: 8px;
-    padding: 8px 12px;
-  }
-  .db-back { grid-area: back; }
-  .deck-name { grid-area: name; flex: none; width: 100%; }
-  .count-pill { grid-area: count; }
-  .colors { grid-area: pips; margin: 0; align-items: center; }
-  .db-save { grid-area: save; }
-  .db-play { grid-area: play; }
-  .deckbuilder.db-view .db-header { grid-template-areas: "back name name name" "note note note note" "count pips save play"; }
-  .db-note { grid-area: note; max-width: none; white-space: normal; }
+  .db-header { flex-wrap: nowrap; gap: 8px; padding: 8px 12px; }
+  .deck-name { flex: 1 1 auto; min-width: 0; width: 100%; }
+  .db-summary { flex-wrap: nowrap; gap: 10px; padding: 6px 12px; }
+  .db-summary:has(.sum-extra) { flex-wrap: wrap; }
+  .sum-text { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 2px; }
+  .sum-line { width: 100%; }
+  .db-summary .pip { width: 18px; height: 18px; font-size: 0.65rem; }
+  .curve-meta { display: none; }
+  .db-note { max-width: none; white-space: normal; }
   .db-find input, .db-find-pop { max-width: none; }
-  .db-toolbar { position: static; }
+  .db-toolbar { position: relative; }
   .find-hit { min-height: 40px; }
 }
 /* ---------- Printings picker ---------- */
@@ -110,15 +124,14 @@ button.tag-chip { cursor: pointer; background: none; line-height: 1.4; min-heigh
 .printing.on { border-color: var(--accent); }
 .printing-label { font-size: 0.72rem; color: var(--muted); }
 @media (max-width: 760px) { .printing-grid { grid-template-columns: repeat(3, 1fr); } .printing .card-normal { width: 100%; height: auto; aspect-ratio: 488 / 680; } }
-/* Validation warnings: a button in the header; its list opens under the
-   header, one warning a line (docs/decks.md "Deckbuilder UI"). */
+/* Validation warnings: a button in the summary strip; its list opens under
+   the strip, one warning a line (docs/decks.md "Deckbuilder UI"). */
 button.deck-warnings { color: var(--bad); font-size: 0.8rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; cursor: pointer; }
 button.deck-warnings:hover { text-decoration: underline; }
 .db-warn-list { padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--bad); font-size: 0.85rem; max-height: 40vh; overflow-y: auto; }
 .db-warn-list ul { margin: 0; padding-left: 1.2em; }
 .db-warn-list li { margin: 2px 0; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
-  .db-header .deck-warnings { grid-column: 1 / -1; justify-self: start; }
   .db-warn-list { padding: 8px 12px; }
 }
 /* What an import just brought in, for a few seconds after the editor opens. */
@@ -127,10 +140,10 @@ button.deck-warnings:hover { text-decoration: underline; }
    bottom of the editor, under the list, so it covers nothing. */
 .db-undo { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 16px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); font-size: 0.85rem; }
 .db-undo button.link { color: var(--accent-ink); font-weight: 600; }
-/* A load or clone that failed. In the header it is one line next to the
-   buttons; in the empty deck panel it wraps, so the reason is readable. */
+/* A load or clone that failed. In the summary strip it is one line; in the
+   empty deck panel it wraps, so the reason is readable. */
 .db-error { color: var(--bad); font-size: 0.8rem; }
-.db-header .db-error { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
+.db-summary .db-error { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
 /* Deckbuilder: card grid + bulk edit */
 .db-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .db-view { display: flex; gap: 4px; }

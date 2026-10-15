@@ -308,8 +308,8 @@ the missing `SB:` lines; both are gone.
 
 `brackets.py` estimates the Commander bracket from: Game Changers (the
 Scryfall `game_changer` flag), curated mass-land-denial and extra-turn
-lists, and tutor detection. Shown in the deckbuilder header ("bracket 3
-(Upgraded) · 2 GC", hover for reasons) and on the lobby deck cards.
+lists, and tutor detection. Shown in the deckbuilder's summary strip
+("bracket 3 (Upgraded) · 2 GC", hover for reasons) and on the lobby deck cards.
 
 Not detected: two-card infinite combos — that needs Commander Spellbook
 data.
@@ -334,6 +334,26 @@ linked deck, its Moxfield link on the card's meta line; everything you *do*
 to one deck (Strengthen, Link / Unlink, Delete) is in the editor with it,
 because the shelf had grown busy.
 
+- **Header and summary strip** (since 2026-10-14): the header is only ← Decks,
+  the name and the buttons (Save, Save & Play; Clone and Play on a deck
+  that isn't yours). Under it one strip says what the deck is: the
+  commander's art as a small tile with the ★ badge (tap opens its sheet —
+  art, tags, Remove as commander — as any tile does), its name, the
+  identity pips, the count · bracket · GC line, the compact mana curve and
+  the warning, plus a view's strategy note or an import's flash. One row
+  on a desktop, two tight rows on a phone. The strip's tile is the
+  commander's only one: there is no separate Commander group in either
+  view. With no commander it says "No commander — tap ★ on a legendary
+  creature" in muted text. Before this, on a 390px phone the name, three
+  wrapped lines of meta, the pips, the buttons, the search, the tabs, two
+  rows of toolbar links, the curve and a full-width band holding one
+  commander tile all came before the first card; now the first card
+  starts about a third of the way down.
+- **Toolbar on a phone**: Edit as text, Strengthen, the Moxfield links,
+  Duplicate and Delete deck fold into one ⋯ button (under 760px wide);
+  it opens a small vertical list that any pick, a click outside or Esc
+  closes. On a desktop they stay the row they were. The Cards / List /
+  Gameplan tabs stay visible everywhere.
 - **Search**: a small field at the top of the list. Typing pops a box of the
   top few hits under it — art, name, cost, type line; ↑/↓ and ↵ or a click
   adds the hit to the deck and clears the field for the next one, a ★ on a
@@ -366,13 +386,15 @@ because the shelf had grown busy.
   show on hover or keyboard focus only (opacity, not removal — Tab still
   reaches them; on a phone the first tap reveals them). The printing badge
   sits right after the name and tag chips rather than at the far end of a
-  wide row; a commander's × is the one thing at the end. From 1000px the
+  wide row, and ends it (the commander has no line: its tile is the
+  summary strip's). From 1000px the
   type groups flow into columns (two, three from 1400px; a group never
   splits), so a 100-card deck fits one screen; the card view keeps its grid.
 - **Order within a group** (both views, `sortLines`): by mana value —
   nonlands from 0 up, then lands, then lines with no known mana value, each
   by name — or by name, from the toolbar's "Sort: mana value | name",
-  remembered per browser (`fullpod.deckSort`). Mana value is the default
+  remembered per browser (`fullpod.deckSort`; on a phone it stays beside
+  the tabs, not in the ⋯ menu). Mana value is the default
   because that is how a Commander player reads a group.
 - **Considering**: its own group under the deck in both views, muted; a
   card's sheet moves it between the boards (art, count and tags intact).
@@ -390,7 +412,8 @@ because the shelf had grown busy.
   tags in the deck are suggested; tags go with the name on every board.
   With any tag in use, a row above the groups filters both views to one tag.
 - **Mana curve**: histogram of nonland cards by mana value (0–7+) with the
-  average, at the top of the list; client-side from `cardInfo`.
+  average (the average in its tooltip on a phone), in the summary strip;
+  client-side from `cardInfo`.
 - **✎ Edit as text** (Moxfield-style bulk edit): the whole list as
   `1 Name (SET) NUM #tag` lines + blank line + commander + a `Considering`
   section. Apply parses via `POST /api/decks/parse`, keeps the chosen art
@@ -398,7 +421,8 @@ because the shelf had grown busy.
 - **Moxfield**: Link Moxfield (a prompt for the link; needs a saved deck),
   and for a linked deck `Moxfield ↗` — the hyperlink out — and Unlink. That
   is all of it: nothing fetches. "The Moxfield link" above.
-- **Delete deck**: at the end of the toolbar, behind a confirm; back to the
+- **Delete deck**: at the end of the toolbar (last in the ⋯ menu on a
+  phone), behind a confirm; back to the
   Decks tab afterwards.
 - **Unsaved work**: with the list or plan edited since the last save (or a
   new deck with cards that was never saved), Save turns primary with a
@@ -419,8 +443,9 @@ because the shelf had grown busy.
   is a `DeckCard` too** (count 1; `Deck.commanders`, since 2026-09-18 —
   before that a list of names, so a commander had no art picker and a
   precon's `SB: 1 [SET:NUM]` commander lost its printing on clone): the
-  commander tile and line carry the same badge and "Choose art" as any
-  card, the text editor writes `1 Name (SET) NUM` for it, and the `.dck`
+  commander's tile (the summary strip's) opens a sheet with the same
+  "Choose art" as any card, the text editor writes `1 Name (SET) NUM`
+  for it, and the `.dck`
   `SB:` line uses the chosen printing. Records and `POST /api/decks`
   bodies with bare names still load (`DeckCard.from_dict` upgrades on
   read); `DeckSummary.commanders` (lobby rows) stays names. In play your
@@ -441,8 +466,8 @@ because the shelf had grown busy.
   record's image, so a card lifted with its chosen art and read with the
   default one.
 - **Validation warnings** (`validation.warnings`, from load and save) are
-  a "⚠ N issues" button in the header (the warning itself when there is
-  one); it opens a panel under the header listing each warning on its own
+  a "⚠ N issues" button in the summary strip (the warning itself when
+  there is one); it opens a panel under the strip listing each warning on its own
   line, and Esc or a click elsewhere closes it. Until 2026-10-14 the list
   was only the button's hover title, which a phone never shows.
 - **Off-color cards**: a mainboard card whose `color_identity` (from

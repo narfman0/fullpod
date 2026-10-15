@@ -60,6 +60,20 @@ function cleanTag(raw: string): string {
 
 const PIP: Record<string, string> = { W: "#f8f0d8", U: "#a9d0ec", B: "#b0a6a0", R: "#e49985", G: "#9ac6a0" };
 
+/** The phone breakpoint (deckbuilder.css), live: the toolbar folds into a
+ *  ⋯ menu under it. */
+const PHONE = "(max-width: 760px)";
+function useMatch(query: string): boolean {
+  const [on, setOn] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => setOn(mq.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, [query]);
+  return on;
+}
+
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
   useEffect(() => {
@@ -228,9 +242,12 @@ export function Deckbuilder({
   // swaps applied from it so far (by the card that went out).
   const [strengthening, setStrengthening] = useState(false);
   const [swapped, setSwapped] = useState<Set<string>>(new Set());
+  // On a phone the toolbar links live in one ⋯ menu; this is whether it is open.
+  const phone = useMatch(PHONE);
+  const [moreOpen, setMoreOpen] = useState(false);
   const debounced = useDebounced(query, 250);
   const [warnings, setWarnings] = useState<string[]>([]);
-  // The header's "⚠ N issues" is a button; the list opens under the header
+  // The summary strip's "⚠ N issues" is a button; the list opens under the strip
   // (a hover title is invisible on a phone).
   const [warnOpen, setWarnOpen] = useState(false);
   const warnRef = useRef<HTMLDivElement>(null);
@@ -353,6 +370,21 @@ export function Deckbuilder({
       document.removeEventListener("keydown", onKey);
     };
   }, [warnOpen]);
+
+  // The ⋯ menu closes on a click outside it or on Escape.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as Element).closest?.(".db-more-btn, .db-more-menu")) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMoreOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
 
   const learn = (c: Card) => setCardInfo((m) => (m.has(c.name) ? m : new Map(m).set(c.name, c)));
 
@@ -762,27 +794,6 @@ export function Deckbuilder({
       <header className="db-header">
         <button className="link db-back" onClick={leave}>← Decks</button>
         {readOnly ? <span className="deck-name">{name}</span> : <input className="deck-name" value={name} onChange={(e) => setName(e.target.value)} />}
-        <span className="count-pill">
-          {total} cards
-          {bracket && (
-            <span className="bracket-pill" title={bracket.reasons.join("; ")}>
-              {" "}· bracket {bracket.bracket} ({bracket.label}) · {bracket.game_changers.length} GC
-            </span>
-          )}
-        </span>
-        {readOnly && note && <span className="muted db-note" title={note}>{note}</span>}
-        {flashNote && <span className="db-flash" role="status">{flashNote}</span>}
-        <div className="colors">
-          {Object.entries(colorCounts).map(([c, n]) => (
-            <span key={c} className="pip" style={{ background: PIP[c] ?? "#ccc" }}>{n}</span>
-          ))}
-        </div>
-        {warnings.length > 0 && (
-          <button ref={warnBtnRef} className="link deck-warnings" aria-expanded={warnOpen} aria-controls="db-warn-list" onClick={() => setWarnOpen((o) => !o)}>
-            ⚠ {warnings.length === 1 ? warnings[0] : `${warnings.length} issues`}
-          </button>
-        )}
-        {loadError && <span className="db-error" title={loadError}>⚠ Couldn't load this deck — it may have been deleted.</span>}
         {readOnly ? (
           <>
             <button className="db-save" disabled={busy} title="Copy this list into your decks and edit it" onClick={clone}>
@@ -803,6 +814,69 @@ export function Deckbuilder({
           </>
         )}
       </header>
+
+      {/* The summary strip (docs/decks.md "Deckbuilder UI"): the commander's
+          tile — the only one it has — with what the deck adds up to. */}
+      <section className="db-summary" aria-label="Deck summary">
+        {commanders.length > 0 && (
+          <div className="sum-thumbs">
+            {commanders.map((dc) => (
+              <div key={dc.name} className="card-tile sum-thumb" role="button" tabIndex={0} title={dc.name} onClick={() => setFocus({ name: dc.name, board: "deck" })} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board: "deck" })}>
+                <CardImage src={imageFor(dc)} name={dc.name} size="small" />
+                <span className="tile-badge tile-cmd">★</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="sum-text">
+          <div className="sum-line">
+            {commanders.length > 0 ? (
+              <span className="sum-name" title={commanders.map((d) => d.name).join(" + ")}>{commanders.map((d) => d.name).join(" + ")}</span>
+            ) : (
+              <span className="muted sum-name sum-none">{readOnly ? "No commander" : "No commander — tap ★ on a legendary creature"}</span>
+            )}
+            <div className="colors">
+              {Object.entries(colorCounts).map(([c, n]) => (
+                <span key={c} className="pip" style={{ background: PIP[c] ?? "#ccc" }}>{n}</span>
+              ))}
+            </div>
+          </div>
+          <div className="sum-line">
+            <span className="count-pill">
+              {total} cards
+              {bracket && (
+                <span className="bracket-pill" title={bracket.reasons.join("; ")}>
+                  {" "}· bracket {bracket.bracket} ({bracket.label}) · {bracket.game_changers.length} GC
+                </span>
+              )}
+            </span>
+            {warnings.length > 0 && (
+              <button ref={warnBtnRef} className="link deck-warnings" aria-expanded={warnOpen} aria-controls="db-warn-list" onClick={() => setWarnOpen((o) => !o)}>
+                ⚠ {warnings.length === 1 ? warnings[0] : `${warnings.length} issues`}
+              </button>
+            )}
+          </div>
+        </div>
+        {curve.known > 0 && (
+          <div className="curve" title={`Nonland cards by mana value · avg ${(curve.buckets.reduce((s, n, i) => s + n * i, 0) / curve.known).toFixed(2)} · ${curve.known} nonland`}>
+            {curve.buckets.map((n, i) => (
+              <div key={i} className="curve-col">
+                <div className="curve-n">{n || ""}</div>
+                <div className="curve-bar" style={{ height: `${Math.round((n / curve.max) * 22)}px` }} />
+                <div className="curve-x">{i === 7 ? "7+" : i}</div>
+              </div>
+            ))}
+            <div className="curve-meta muted">
+              avg {(
+                curve.buckets.reduce((s, n, i) => s + n * i, 0) / curve.known
+              ).toFixed(2)} · {curve.known} nonland
+            </div>
+          </div>
+        )}
+        {readOnly && note && <span className="muted db-note sum-extra" title={note}>{note}</span>}
+        {flashNote && <span className="db-flash sum-extra" role="status">{flashNote}</span>}
+        {loadError && <span className="db-error sum-extra" title={loadError}>⚠ Couldn't load this deck — it may have been deleted.</span>}
+      </section>
       {warnOpen && warnings.length > 0 && (
         <div className="db-warn-list" id="db-warn-list" ref={warnRef} role="region" aria-label="Deck issues">
           <ul>
@@ -876,8 +950,16 @@ export function Deckbuilder({
                 <button className={`link ${sort === "name" ? "on" : ""}`} aria-pressed={sort === "name"} onClick={() => switchSort("name")}>name</button>
               </div>
             )}
-            {!readOnly && (
-              <div className="db-tools">
+            {/* On a phone the links below fold into one ⋯ menu: a plain list
+                under the button, closed by any pick, a click outside or Esc. */}
+            {!readOnly && phone && (
+              <div className="db-more">
+                {linkNote && <span className="db-sync-note" title={linkNote}>{linkNote}</span>}
+                <button className="link db-more-btn" aria-label="More deck actions" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>⋯</button>
+              </div>
+            )}
+            {!readOnly && (!phone || moreOpen) && (
+              <div className={phone ? "db-tools db-more-menu" : "db-tools"} onClick={phone ? () => setMoreOpen(false) : undefined}>
                 <button className="link" onClick={openBulk} title="Edit the whole list as text, Moxfield-style">✎ Edit as text</button>
                 <button
                   className="link db-strengthen"
@@ -908,7 +990,7 @@ export function Deckbuilder({
                     Link Moxfield
                   </button>
                 )}
-                {linkNote && <span className="db-sync-note" title={linkNote}>{linkNote}</span>}
+                {linkNote && !phone && <span className="db-sync-note" title={linkNote}>{linkNote}</span>}
                 {savedId && (
                   <button className="link" disabled={busy} title="A copy of this deck — list, plan and Considering — to change into a variant" onClick={duplicate}>
                     Duplicate
@@ -988,22 +1070,6 @@ export function Deckbuilder({
           )}
           {view !== "plan" && (
             <>
-              {curve.known > 0 && (
-                <div className="curve" title="Nonland cards by mana value">
-                  {curve.buckets.map((n, i) => (
-                    <div key={i} className="curve-col">
-                      <div className="curve-n">{n || ""}</div>
-                      <div className="curve-bar" style={{ height: `${Math.round((n / curve.max) * 44)}px` }} />
-                      <div className="curve-x">{i === 7 ? "7+" : i}</div>
-                    </div>
-                  ))}
-                  <div className="curve-meta muted">
-                    avg {(
-                      curve.buckets.reduce((s, n, i) => s + n * i, 0) / curve.known
-                    ).toFixed(2)} · {curve.known} nonland
-                  </div>
-                </div>
-              )}
               {allTags.length > 0 && (
                 <div className="tag-filter">
                   <span>Tags:</span>
@@ -1015,42 +1081,6 @@ export function Deckbuilder({
               )}
               {/* The groups: in list view on a wide screen, newspaper columns. */}
               <div className={`db-groups${view === "list" ? " db-groups-list" : ""}`}>
-              {commanders.length > 0 && (
-                <div className="type-group">
-                  <h3>Commander</h3>
-                  {view === "cards" ? (
-                    <div className="card-grid">
-                      {commanders.map((dc) => (
-                        <div key={dc.name} className="card-tile" role="button" tabIndex={0} title={dc.name} onClick={() => setFocus({ name: dc.name, board: "deck" })} onKeyDown={(e) => e.key === "Enter" && setFocus({ name: dc.name, board: "deck" })}>
-                          <CardImage src={imageFor(dc)} name={dc.name} size="normal" />
-                          <span className="tile-badge tile-cmd">★</span>
-                          {dc.tags && dc.tags.length > 0 && <span className="tile-tags" title={dc.tags.join(", ")}>{dc.tags.join(" · ")}</span>}
-                          {dc.set_code && <span className="tile-set">{dc.set_code}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    commanders.map((dc) => (
-                      <div key={dc.name} className="deck-line">
-                        <span className="cmd-star">★</span>
-                        <span className="line-name">{dc.name}<TagChips tags={dc.tags} /></span>
-                        {!readOnly && (
-                          <>
-                            <button
-                              className={`link printing-badge ${dc.set_code ? "chosen" : ""}`}
-                              title={dc.set_code ? `Printing: ${dc.set_code} ${dc.collector_number} — click to change` : "Choose a printing"}
-                              onClick={() => openPrintings(dc.name)}
-                            >
-                              {dc.set_code ? `${dc.set_code} ${dc.collector_number}` : "art"}
-                            </button>
-                            <button className="x" onClick={() => unsetCommander(dc.name)}>×</button>
-            </>
-          )}
-                  </div>
-                ))
-              )}
-            </div>
-          )}
           {groupByType(cardInfo, tagged(main), sort).map(([type, cards]) => (
             <div key={type} className="type-group">
               <h3>{type} ({cards.reduce((s, d) => s + d.count, 0)})</h3>
