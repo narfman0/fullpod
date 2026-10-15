@@ -348,7 +348,10 @@ because the shelf had grown busy.
   wrapped lines of meta, the pips, the buttons, the search, the tabs, two
   rows of toolbar links, the curve and a full-width band holding one
   commander tile all came before the first card; now the first card
-  starts about a third of the way down.
+  starts about a third of the way down. On a phone the header is one row: the name field gives way and
+  the three buttons never wrap their words ("Save & Play" first drew on
+  three lines and "← Decks" on two, with the name field beside them).
+
 - **Toolbar on a phone**: Edit as text, Strengthen, the Moxfield links,
   Duplicate and Delete deck fold into one ⋯ button (under 760px wide);
   it opens a small vertical list that any pick, a click outside or Esc
@@ -388,7 +391,11 @@ because the shelf had grown busy.
   300px wide, beside the tile and inside the viewport. It is one preview for the whole editor, placed from the tile's
   rect rather than following the pointer; it goes on mouseleave, a click
   (which still opens the sheet) or a scroll, and a touch screen never gets
-  it. The read-only view has it too: it is reading, not editing.
+  it. The read-only view has it too: it is reading, not editing. It also
+  goes, pending or shown, whenever card info arrives or the sort changes:
+  the groups re-order then, so the tile under a resting pointer can
+  change with no mouse event, and the preview showed the card that used
+  to be there (seen on first open, 2026-10-14).
 - **List view, built for a singleton deck** (2026-10-14): a −/+ on all 99
   lines was mostly noise, so the pair shows only on a line of more than one
   copy or a basic land (`type_line` starts with "Basic"; no card info counts

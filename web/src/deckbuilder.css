@@ -103,6 +103,9 @@ button.tag-chip { cursor: pointer; background: none; line-height: 1.4; min-heigh
 @media (max-width: 760px) {
   .db-header { flex-wrap: nowrap; gap: 8px; padding: 8px 12px; }
   .deck-name { flex: 1 1 auto; min-width: 0; width: 100%; }
+  /* One row: the name field gives way, the buttons never wrap their words
+     ("Save & Play" drew on three lines, "← Decks" on two, 2026-10-14). */
+  .db-back, .db-save, .db-play { flex: none; white-space: nowrap; }
   .db-summary { flex-wrap: nowrap; gap: 10px; padding: 6px 12px; }
   .db-summary:has(.sum-extra) { flex-wrap: wrap; }
   .sum-text { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 2px; }

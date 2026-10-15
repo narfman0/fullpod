@@ -591,6 +591,19 @@ describe("Deckbuilder phone toolbar stylesheet", () => {
   });
 });
 
+// docs/decks.md "Deckbuilder UI": on a phone the header is one row — the
+// name field gives way and the buttons keep their words on one line
+// ("Save & Play" drew on three lines, "← Decks" on two).
+describe("Deckbuilder phone header stylesheet", () => {
+  it("keeps the back, save and play buttons from wrapping", () => {
+    const phone = deckbuilderCss.replace(/\/\*[\s\S]*?\*\//g, "").split("@media (max-width: 760px)")[1].split("\n}")[0];
+    const rule = phone.match(/([^{}]*\.db-play[^{}]*)\{([^}]*)\}/);
+    expect(rule?.[1].split(",").map((sel) => sel.trim())).toEqual([".db-back", ".db-save", ".db-play"]);
+    expect(rule?.[2]).toMatch(/white-space:\s*nowrap/);
+    expect(rule?.[2]).toMatch(/flex:\s*none/);
+  });
+});
+
 // docs/decks.md "Deckbuilder UI": a tile is too small to read, so a mouse
 // resting on one shows the card large beside it — on a desktop only.
 describe("Deckbuilder tile hover preview", () => {

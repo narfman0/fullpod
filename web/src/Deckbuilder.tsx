@@ -269,6 +269,14 @@ export function Deckbuilder({
     },
     onMouseLeave: unpeek,
   });
+  // The groups re-sort as card info arrives (mana-value order needs cmc), so
+  // the tile under a resting pointer can change without a mouse event: a
+  // preview or a pending one would then show the wrong card.
+  useEffect(() => {
+    if (peekTimer.current !== null) window.clearTimeout(peekTimer.current);
+    peekTimer.current = null;
+    setPeek(null);
+  }, [cardInfo, sort]);
   useEffect(() => {
     if (!peek) return;
     const end = () => setPeek(null);
