@@ -1,9 +1,11 @@
+/// <reference types="vite/client" />
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { Deckbuilder, type DeckSource, withArtFrom } from "./Deckbuilder";
+import deckbuilderCss from "./deckbuilder.css?raw";
 import { quietApi } from "./test/api";
-import type { Card, Deck, PreconDeck } from "./types";
+import type { Card, Deck, PreconDeck, Printing } from "./types";
 
 vi.mock("./api");
 
@@ -196,6 +198,48 @@ describe("Deckbuilder unsaved work", () => {
     confirm.mockRestore();
   });
 
+  // Save stores the printing, so choosing one (or going back to the
+  // default art) is an edit like a count — it used to slip past the check.
+  const PRINTING = { set: "C21", collector_number: "263", set_name: "Commander 2021", released_at: "2021-04-23", image: "", image_small: "", artist: "", digital: false, full_art: false } as unknown as Printing;
+  const withInfo = () => {
+    vi.mocked(api.getCardByName).mockImplementation(async (name) => ({ name, type_line: "Artifact", oracle_id: name, cmc: 1, color_identity: [] }) as unknown as Card);
+    vi.mocked(api.getPrintings).mockResolvedValue([PRINTING]);
+  };
+
+  it("counts choosing a printing as unsaved, and leaving asks", async () => {
+    withInfo();
+    const onClose = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    openMine(onClose);
+    await screen.findByText("Sol Ring"); // re-rendered when the card info lands
+    // The picker opens once the card's info is in.
+    await vi.waitFor(() => {
+      fireEvent.click(screen.getAllByRole("button", { name: "art" })[0]);
+      expect(screen.getByRole("button", { name: "Default art" })).toBeInTheDocument();
+    });
+    fireEvent.click(await screen.findByTitle(/^Commander 2021/));
+    expect(screen.getByRole("button", { name: "C21 263" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveClass("primary");
+    fireEvent.click(screen.getByRole("button", { name: "← Decks" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/^Leave without saving\?/));
+    expect(onClose).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it("counts going back to the default art as unsaved", async () => {
+    withInfo();
+    vi.mocked(api.getDeck).mockResolvedValue({ ...MINE, mainboard: [{ name: "Sol Ring", count: 1, set_code: "C21", collector_number: "263" }, { name: "Forest", count: 2 }] } as unknown as Deck);
+    openMine(() => {});
+    await screen.findByText("Sol Ring"); // re-rendered when the card info lands
+    await vi.waitFor(() => {
+      fireEvent.click(screen.getByRole("button", { name: "C21 263" }));
+      expect(screen.getByRole("button", { name: "Default art" })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Default art" }));
+    expect(screen.queryByRole("button", { name: "C21 263" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveClass("primary");
+  });
+
   it("asks the browser before the tab closes while changes are unsaved", async () => {
     openMine(() => {});
     expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
@@ -357,6 +401,29 @@ describe("Deckbuilder undo a removal", () => {
     expect(screen.getByText("Mana Crypt")).toBeInTheDocument();
   });
 
+  it("leaves out the copy a removed card took when it became the commander meanwhile", async () => {
+    const LEGEND = "Derevi, Empyrial Tactician";
+    const legend = (name: string) =>
+      ({ name, type_line: "Legendary Creature", oracle_id: name, mana_cost: "", oracle_text: "", image: "", image_small: "", keywords: [], color_identity: [], cmc: 3, commander_legal: "legal", edhrec_rank: null, game_changer: false, set_code: "" }) as unknown as Card;
+    vi.mocked(api.getDeck).mockResolvedValue({ ...deck, mainboard: [...deck.mainboard, { name: LEGEND, count: 1 }] } as unknown as Deck);
+    vi.mocked(api.searchCards).mockResolvedValue([legend(LEGEND)]);
+    open({ kind: "deck", deck_id: "d-1" });
+    expect(await screen.findByText("5 cards")).toBeInTheDocument();
+    fireEvent.click(tiles(LEGEND)[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove from deck" }));
+    expect(screen.getByText("4 cards")).toBeInTheDocument();
+
+    // Derevi, from search, becomes the commander; Atraxa goes back into the deck.
+    fireEvent.change(screen.getByLabelText("Search cards"), { target: { value: "dere" } });
+    const [hit] = await screen.findAllByRole("option");
+    fireEvent.click(within(hit).getByRole("button", { name: "★" }));
+    expect(screen.getByText("5 cards")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByText("5 cards")).toBeInTheDocument(); // not 6: Derevi is in the command zone only
+    expect(tiles(LEGEND)).toHaveLength(1);
+  });
+
   it("does not offer Undo for a commander moved back into the deck", async () => {
     open({ kind: "deck", deck_id: "d-1" });
     expect(await screen.findByText("4 cards")).toBeInTheDocument();
@@ -507,6 +574,20 @@ describe("Deckbuilder summary strip", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+// docs/decks.md "Deckbuilder UI": on a phone the toolbar is not sticky but
+// stays positioned (the ⋯ menu's anchor). jsdom lays nothing out, so this
+// reads the stylesheet: a positioned toolbar applies the sticky `top`
+// offsets, which drew the row 44px below its slot, over the tag filter.
+describe("Deckbuilder phone toolbar stylesheet", () => {
+  it("undoes the sticky offsets, first-child variant included, where the toolbar is relative", () => {
+    const phone = deckbuilderCss.replace(/\/\*[\s\S]*?\*\//g, "").split("@media (max-width: 760px)")[1].split("\n}")[0];
+    const rule = phone.match(/([^{}]*\.db-toolbar[^{}]*)\{([^}]*)\}/);
+    expect(rule?.[2]).toMatch(/position:\s*relative/);
+    expect(rule?.[2]).toMatch(/top:\s*auto/);
+    expect(rule?.[1].split(",").map((sel) => sel.trim())).toEqual([".db-toolbar", ".db-list > .db-toolbar:first-child"]);
   });
 });
 

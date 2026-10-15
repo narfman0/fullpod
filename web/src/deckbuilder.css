@@ -111,7 +111,10 @@ button.tag-chip { cursor: pointer; background: none; line-height: 1.4; min-heigh
   .curve-meta { display: none; }
   .db-note { max-width: none; white-space: normal; }
   .db-find input, .db-find-pop { max-width: none; }
-  .db-toolbar { position: relative; }
+  /* Not sticky, but the ⋯ menu's anchor: relative, with the sticky
+     offsets above undone — relative positioning would apply them and
+     draw the row 44px low (12px high when it is the first child). */
+  .db-toolbar, .db-list > .db-toolbar:first-child { position: relative; top: auto; }
   .find-hit { min-height: 40px; }
 }
 /* ---------- Printings picker ---------- */

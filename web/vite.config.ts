@@ -16,5 +16,8 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["src/test/setup.ts"],
+    // A stylesheet imported `?raw` is its text (a test reading a rule jsdom
+    // can't lay out); a plain `import "./x.css"` stays an empty module.
+    css: { include: [/\.css\?raw$/] },
   },
 });

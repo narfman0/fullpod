@@ -67,6 +67,9 @@ test run found a one-card "up to one" target holding the sheet open.
 
 - jsdom has no layout: nothing measured (a row's width, a sheet's height)
   is asserted, and a component that needs `ResizeObserver` falls back to
-  its no-observer path.
+  its no-observer path. A stylesheet is an empty module in a test, except
+  one imported `?raw` (`vite.config.ts` `test.css`): its text, for a test
+  that pins a rule a layout bug turned on (the phone toolbar's `top: auto`
+  in `Deckbuilder.test.tsx`), never for how the page looks.
 - `matchMedia` matching nothing means tests see the narrow-screen, no-hover
   client; a desktop-only branch needs its own stub in that test.

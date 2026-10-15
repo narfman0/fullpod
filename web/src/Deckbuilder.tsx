@@ -51,11 +51,13 @@ export function withArtFrom(d: DeckCard, prev: DeckCard | undefined): DeckCard {
   return { ...d, set_code: prev.set_code, collector_number: prev.collector_number, image: prev.image, image_small: prev.image_small };
 }
 
-/** Everything a save would change — counts, names, tags, on every board —
- *  so "unsaved" means exactly that. (Strengthen keys its report by the stored
- *  list on the server; this is only the editor's own dirty check.) */
+/** Everything a save would change — counts, names, chosen printings, tags,
+ *  on every board — so "unsaved" means exactly that. (Strengthen keys its
+ *  report by the stored list on the server; this is only the editor's own
+ *  dirty check.) */
 function listSignature(mainboard: DeckCard[], commanders: DeckCard[], considering: DeckCard[]): string {
-  const line = (c: DeckCard) => `${c.count} ${c.name}${(c.tags ?? []).map((t) => ` #${t}`).join("")}`;
+  const line = (c: DeckCard) =>
+    `${c.count} ${c.name} (${c.set_code ?? ""}) ${c.collector_number ?? ""}${(c.tags ?? []).map((t) => ` #${t}`).join("")}`;
   return [mainboard, commanders, considering].map((b) => b.map(line).sort().join("|")).join("//");
 }
 
@@ -505,16 +507,21 @@ export function Deckbuilder({
     removeLine(board, nm);
   };
   /** The removed line back where it was — count, printing, tags — or, if the
-   *  name came back meanwhile, its copies added to that line. */
+   *  name came back meanwhile, its copies added to that line. A card made
+   *  commander since then has its copy in the command zone, which is one of
+   *  the 100: that copy doesn't come back into the deck as well. */
   const undoRemoval = () => {
     if (!removed) return;
-    const { line, board, at } = removed;
+    const { board, at } = removed;
+    const inCommand = board === "deck" && commanders.some((d) => d.name === removed.line.name);
+    const line = inCommand ? { ...removed.line, count: removed.line.count - 1 } : removed.line;
+    setRemoved(null);
+    if (line.count <= 0) return;
     boardSetter(board)((p) =>
       p.some((d) => d.name === line.name)
         ? p.map((d) => (d.name === line.name ? { ...d, count: d.count + line.count } : d))
         : [...p.slice(0, at), line, ...p.slice(at)],
     );
-    setRemoved(null);
   };
   /** Deck ↔ Considering, art, count and tags intact; a name already on the
    *  other board gains the copies. */

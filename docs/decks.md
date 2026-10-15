@@ -373,7 +373,10 @@ because the shelf had grown busy.
   hides a legal card. The field and the view/toolbar row stick to the top
   of the scrolling list, so adding a land after scrolling to the bottom is
   no scroll back up; on a phone only the field sticks, since the wrapped
-  toolbar would take too much of the screen.
+  toolbar would take too much of the screen. There the toolbar stays
+  `position: relative` (the ⋯ menu's anchor) with its sticky `top`
+  offsets set back to `auto` — when the ⋯ menu first made it relative
+  they applied, and drew the row 44px below its slot, over the tag filter.
 - **Card view** (default): the deck grouped by type as card images with a
   count badge, a chosen-set badge and the line's tags; tap a card for a
   sheet with −/+, the art picker, tags, ⇄ Considering, remove, make
@@ -410,8 +413,11 @@ because the shelf had grown busy.
   strip at the bottom of the editor for six seconds. Undo puts the exact
   line (count, printing, tags) back on the board it left, where it was in
   the list; if the name was added again meanwhile, the copies join that
-  line. One slot: a new removal replaces the pending one, and the strip
-  goes when the editor closes. A removal used to be final — the way back
+  line. A card made commander meanwhile keeps its copy in the command
+  zone, one of the 100: Undo returns only the copies beyond it (none, for
+  a singleton), where it used to put the commander back in the deck too.
+  One slot: a new removal replaces the pending one, and the strip goes
+  when the editor closes. A removal used to be final — the way back
   was searching the card again, and its art and tags were gone. "Remove as
   commander" and ⇄ Considering are not removals (the card stays in the
   list) and offer no Undo.
@@ -438,9 +444,12 @@ because the shelf had grown busy.
   leading dot; "← Decks" asks "Leave without saving?" before going, and a
   `beforeunload` handler makes the browser ask before the tab closes or
   reloads. With nothing unsaved, "← Decks" leaves at once and Save looks
-  as it always did. Until 2026-10-14 nothing marked or guarded edits, so
-  leaving dropped them without a word. Limit: a rename alone isn't counted
-  — the name isn't part of what "unsaved" compares.
+  as it always did. What "unsaved" compares is every board's counts,
+  names, chosen printings and tags — choosing art or "Default art" counts,
+  as Save stores it (the first version left the printing out). Until
+  2026-10-14 nothing marked or guarded edits, so leaving dropped them
+  without a word. Limit: a rename alone isn't counted — the name isn't
+  part of what "unsaved" compares.
 - **Printings**: an "art" badge per line opens a grid of thumbnails
   (`GET /api/cards/{oracle_id}/printings`, out of the index's `printings`
   table — no Scryfall call; until 2026-09-18 `printings.py` fetched them
