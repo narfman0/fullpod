@@ -25,8 +25,11 @@ def run(base: str, capsys, *argv: str) -> tuple[int, str, str]:
     return rc, got.out, got.err
 
 
-def test_reading_and_its_line():
+def test_reading_and_its_line(monkeypatch):
     now = calendar.timegm(time.strptime("2026-09-19", "%Y-%m-%d"))
+    # status_view reads the clock for the card data's age; pin it, or the
+    # fixture's 2026-09-15 snapshot turns "stale" a month after it was written.
+    monkeypatch.setattr(c, "card_data_age", lambda data, now=now, age=c.card_data_age: age(data, now=now))
     api = {
         "features": {"llm": True, "open_signin": False, "maintenance": True},
         "engine": "ready",

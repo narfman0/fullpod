@@ -25,6 +25,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + AI: ComputerPlayer6.root (the search tree kept between thinks) is transient, so a saved game does not carry it (serialVersionUID kept)
  + AI: ten "choose a number" cards hint their own pick (Talion to Scrying Glass); Choice of Damnations leaves the caster's choice to the caster
  + AI: By Invitation Only hints its own number too
+ + AI: "choose a creature type" counts the tribe the outcome is about; the legend rule keeps the card over a token copy
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
@@ -293,6 +294,54 @@ harness `CpuPerfTest` plays a CPU with a Seeker to turn 6 with no
 self-untap and nothing for the loop guard to break, and pins the guard's
 counting. Not upstream yet; the search and Aura changes would go as one
 PR with their tests.
+
+### XMage's CPU: a creature type, and the legend rule (2026-10-20)
+
+Two more choices that read as broken (reports `bd8cb9a59f` and
+`5d394d8051`, [#87](https://github.com/narfman0/fullpod/issues/87) and
+[#86](https://github.com/narfman0/fullpod/issues/86)), both from one
+Commander game on `fullpod-dev`, fixed in the AI classes, upstream-shaped:
+
+- **"Choose a creature type" picks the tribe the outcome is about.**
+  `ChoiceCreatureType` offers its types as keys (`withItem`, key mode);
+  `ComputerPlayer.chooseCreatureType` looked for them in the string
+  choices, which are empty in key mode, never found one, and `choose`
+  fell through to `setRandomChoice` — one of about 280 types. A Sliver
+  deck named Juggernaut for Titan of Littjara with two Slivers out. The
+  method now reads and answers by key (by string for a caller still in
+  string mode), recognises the choice by its class as well as its
+  message, and scores every offered type: for a good outcome (Titan's
+  draw, Icon of Ancestry's anthem, Cavern of Souls, Kindred Discovery)
+  its own creatures count, 3 on the battlefield, 2 in hand, 1 in the
+  library; for a bad one (Engineered Plague, Pack's Disdain, Peer
+  Pressure) opponents' battlefield creatures count 3 and their graveyard
+  1, less 3 for each of its own of that type. Changelings are every type
+  and don't vote. Ties go to the first name, so every simulation of a
+  board picks the same type; with nothing to count it is still random.
+  This is every card built on `ChooseCreatureTypeEffect` or
+  `ChoiceCreatureType` (about 45), all of which had been a coin flip.
+- **The legend rule keeps the card, not a token copy.** The rule asks the
+  controller which to keep (`GameImpl`, `Outcome.Benefit`); the AI takes
+  the most valuable by `PossibleTargetsComparator.ANY_MOST_VALUABLE_FIRST`,
+  whose score never looks at whether a permanent is a token, so a copy
+  tied with its card and the pick fell to name, then random id. Flamerush
+  Rider's copy of Tahngarth stayed and the card went to the graveyard; the
+  copy was exiled at end of combat. A card now sorts before a token of the
+  same score (`BY_CARD_BEFORE_TOKEN`, between the score and the name), so
+  every keep-the-best choice between a card and its copy — the legend
+  rule, Kiki-Jiki, Helm of the Host, Cackling Counterpart — keeps the
+  card, and every bad-outcome choice (sacrifice, destroy your own) gives
+  up the token first. A token that scores higher (a copy with counters or
+  an Aura) still wins.
+
+Tests: `Mage.Tests` `AI/basic/CreatureTypeAndLegendAITest` (Titan of
+Littjara with two Slivers out, a Bear in hand and an opponent's Goblins
+names Sliver; Icon of Ancestry with two Elves and a Bear in hand names Elf;
+Engineered Plague against two Goblins and an Elf, with two Elves of its
+own, names Goblin; three Cackling Counterparts on Isamaru leave the card,
+not a copy, a check a coin flip passes one time in eight). Before the fix
+the three type tests fail on a random type and the legend test keeps a
+token. Not upstream yet; it would go as one PR with the test.
 
 ## Building
 
