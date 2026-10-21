@@ -2,6 +2,17 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-10-21 — d1bb4ed2
+
+CPU opponents are now smarter about creature types and tribal synergies. They'll pick the right tribe when playing cards that let them choose one, and they handle legendary creatures more sensibly under the legend rule.
+
+**Fixes**
+- CPU opponents no longer lose legendary creatures to the legend rule when they have a token copy in play
+- CPU opponents now choose their own creature type instead of a random one when playing cards like Titan of Littjara
+
+**Changes**
+- CPU opponents pick creature types strategically across ~45 cards including Icon of Ancestry, Cavern of Souls, Kindred Discovery, and Engineered Plague
+
 ## 2026-10-15 — 775d5f09
 
 We've streamlined spell payment and fixed premature "empty" messages throughout the app. The payment interface now suggests a smart default and handles your whole mana pool at once, while loading states are now shown honestly across decks, history, and other lists.
