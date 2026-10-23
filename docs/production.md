@@ -8,9 +8,41 @@ other people depend on. Nothing here is deployed: "no prod deploy yet"
 not exist on Fly.
 
 Every section says which of its parts are **built** and which are
-**designed, not built**. The umbrella issue is
-[#63](https://github.com/narfman0/fullpod/issues/63); each step below that
-has been handed out has its own issue, linked from it.
+**designed, not built**. The work that is left is the next section; there
+is no umbrella issue (the last, #63, was closed when prod was deferred),
+and a line of it becomes an issue when it is handed out.
+
+## Remaining work (prod deferred, owner decision 2026-10-23)
+
+Prod is deferred: nothing here is scheduled, and "no prod deploy yet"
+(`AGENTS.md`) holds. What is left, in order, each line pointing at the
+section that designs it. The decisions that gate it are at the end of this
+document ("Decisions the owner has to make"); the first of them lifts the
+deferral.
+
+**Stage 1: one box, before it takes users**
+
+- [ ] The `fullpod` app, its database, bucket and secrets (needs the
+  owner; "The deploy path").
+- [ ] `deploy-prod.yml` on `deploy/prod`: only a SHA already on
+  `deploy/dev`, its own scoped token, its own smoke accounts ("The deploy
+  path").
+- [ ] An outside check of `/healthz` that reaches the owner, and the
+  saturation conditions as notices from the ops loop ("Being told the box
+  is unwell").
+- [ ] `next` and the triage run read prod's report queue.
+
+**Stage 2: a front tier and game hosts** (order steps 7–12, "Order")
+
+- [ ] The limiter and the per-person counts in the store; `NOTIFY` for
+  tables.
+- [ ] `FULLPOD_ROLE`, the host's heartbeat, placement, and the front's
+  proxy and signed header, first as two processes on one box.
+- [ ] The cap in CPU seats, re-measured.
+- [ ] One front and one game host on `fullpod-dev`.
+- [ ] The drain and the deploy workflow that drives it.
+- [ ] More hosts, by hand; starting them automatically later. A second
+  game host waits until one larger host is not enough ("When").
 
 ## Principles (owner decisions, 2026-10-04)
 
