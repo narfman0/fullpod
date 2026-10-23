@@ -89,7 +89,9 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   `fly-replay`). Fly is today's host, GCP the preferred destination if
   costs allow. More than one machine is a stateless front tier proxying
   to game hosts (JVM + game driver), not web servers beside remote JVMs.
-  The order is in `docs/production.md`; #63 is the umbrella.
+  The order and what is left are in `docs/production.md` ("Remaining
+  work"); prod is deferred and there is no umbrella issue (owner decision,
+  2026-10-23).
   Decided since (2026-10-05): `fullpod-dev`'s Postgres is Neon (not Fly
   Managed Postgres: $38/month for a 0.8 MB store), the bucket is Tigris,
   and the S3 client is `boto3` (`docs/production.md` decisions 2–4).
