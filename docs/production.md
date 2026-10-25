@@ -301,7 +301,11 @@ are the same work.
      stops, in a task of its own off the game's; an upload records the
      gen it read first as `stored_gen`. The ops loop uploads, two at a
      time every `FULLPOD_BACKUP_INTERVAL_S` (60 s), every finished or
-     parked row whose `gen` is newer than its `stored_gen` — so a bucket
+     parked row whose `gen` is newer than its `stored_gen` (it reads the
+     games index only when a row was written since its last look found
+     nothing to do, or ten minutes have passed: the store bills what
+     leaves it, and a read of every row each minute was the largest
+     steady share of Neon's free allowance) — so a bucket
      outage delays a backup and never fails or slows a game, and a later
      change never stays only on the disk. A shutdown's parks are
      uploaded inside the park's bound (step 6); one the bound cuts short

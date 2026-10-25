@@ -169,6 +169,13 @@ class GamesIndex:
         self._store = store
         self._locks: dict[str, threading.Lock] = {}
         self._locks_lock = threading.Lock()
+        # Moves on every write to a game's row, in this process: the ops
+        # loop asks it before re-reading the whole index for the archive's
+        # retry (`GameArchive.pending`), so a quiet minute costs no query.
+        self.version = 0
+        # (version, monotonic time, found work) of the ops loop's last
+        # look at `pending`; it skips the read while the version stands.
+        self.pending_seen: tuple[int, float, bool] | None = None
 
     @property
     def store(self) -> DocumentStore:
@@ -191,6 +198,7 @@ class GamesIndex:
         people known, no summary yet (listings skip it until it has one)."""
         now = now or time.time()
         with self._lock(game_id):
+            self.version += 1
             self.store.put(
                 COLLECTION,
                 game_id,
@@ -214,6 +222,7 @@ class GamesIndex:
         with self._lock(game_id):
             doc = self.store.get(COLLECTION, game_id)
             if doc is not None:
+                self.version += 1
                 self.store.put(COLLECTION, game_id, {**doc, "state": "running", "touched": time.time()})
 
     def update(
@@ -251,6 +260,7 @@ class GamesIndex:
                     doc["gen"] = int((prev or {}).get("gen") or 0) + 1
                     doc["fingerprint"] = fp
                     doc["stats"] = self._write_stats(game_id)
+            self.version += 1
             self.store.put(COLLECTION, game_id, doc)
             return doc
 
@@ -266,11 +276,13 @@ class GamesIndex:
             doc = {**doc, "stored_gen": gen, "stored_at": stored_at or time.time()}
             if doc.get("gen") is None:
                 doc["gen"] = gen
+            self.version += 1
             self.store.put(COLLECTION, game_id, doc)
             return doc
 
     def forget(self, game_id: str) -> None:
         with self._lock(game_id):
+            self.version += 1
             self.store.delete(COLLECTION, game_id)
             self.store.delete(STATS, game_id)
 
@@ -384,6 +396,7 @@ class GamesIndex:
                     if self._write_stats(gid):
                         fresh = self.store.get(COLLECTION, gid)
                         if fresh is not None:
+                            self.version += 1
                             self.store.put(COLLECTION, gid, {**fresh, "stats": True})
         return {
             "dirs": len(dirs),

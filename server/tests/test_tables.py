@@ -431,3 +431,26 @@ def test_the_host_seats_an_ai_on_one_of_their_own_decks(client):
     assert started.status_code == 200, started.text
     spec = client.app.state.registry.get(started.json()["game_id"]).driver.kw["ai_decks"][0]
     assert spec["deck_id"] == mine["deck_id"] and spec["name"] == "Mine"
+
+
+def test_the_ops_loop_looks_for_idle_tables_once_a_minute_not_every_tick(tmp_path, monkeypatch):
+    import asyncio
+
+    from helpers import make_app
+    from starlette.testclient import TestClient
+
+    from fullpod_server import ops
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr(ops, "OPS_INTERVAL_S", 0.01)
+    monkeypatch.setattr(ops, "DIGEST_HOUR", "")
+    sweeps = []
+    app = make_app()
+    real = app.state.services.tables.sweep_idle
+    monkeypatch.setattr(app.state.services.tables, "sweep_idle", lambda *a, **k: sweeps.append(1) or real(*a, **k))
+    with TestClient(app):
+        asyncio.run(asyncio.sleep(0))  # no-op: the loop runs on the app's own thread
+        import time
+
+        time.sleep(0.4)  # ~40 ticks
+    assert len(sweeps) == 1

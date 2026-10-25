@@ -431,3 +431,52 @@ def test_the_ops_loop_dumps_the_store_once_a_day(home, monkeypatch):
         assert len(keys) == 1
         docs, _logs = store_dump.decode(svc.registry.archive.blobs.get(keys[0]))
         assert any(coll == "users" for coll, *_ in docs)
+
+
+def test_the_ops_loop_reads_the_games_index_for_the_retry_only_when_a_row_changed(home, monkeypatch):
+    """Every Postgres read is bytes off the free plan's allowance, so a quiet
+    minute must not re-read every finished game's row (Neon 80% warning)."""
+    from fullpod_server import ops
+    from fullpod_server.ops import _upload_pending
+
+    with TestClient(make_app()) as c:
+        svc = c.app.state.services
+        reg = svc.registry
+        reads = []
+        real = reg.archive.pending
+        monkeypatch.setattr(reg.archive, "pending", lambda **kw: reads.append(1) or real(**kw))
+        c.portal.call(_upload_pending, svc)
+        c.portal.call(_upload_pending, svc)
+        c.portal.call(_upload_pending, svc)
+        assert len(reads) == 1  # the first look; nothing changed since
+        reg.index.stub("g1", owner=None, seat_people={}, visibility="private")  # a write to a row
+        c.portal.call(_upload_pending, svc)
+        c.portal.call(_upload_pending, svc)
+        assert len(reads) == 2
+        # The net for a write made outside this process: look again after a while.
+        monkeypatch.setattr(ops, "BACKUP_RECHECK_S", 0.0)
+        c.portal.call(_upload_pending, svc)
+        assert len(reads) == 3
+
+
+def test_the_ops_loop_keeps_looking_while_a_game_is_waiting_for_its_upload(home, monkeypatch):
+    """A failed upload must be retried every pass, not once per change."""
+    from fullpod_server.ops import _upload_pending
+
+    with TestClient(make_app()) as c:
+        sign_in(c)
+        svc = c.app.state.services
+        reg = svc.registry
+        gid = _play(c)
+        real = reg.archive.blobs
+        reg.archive.blobs = _Broken()
+        assert c.post(f"/api/games/{gid}/visibility", json={"visibility": "public"}).status_code == 200
+        c.portal.call(reg.settle)
+        assert reg.archive.pending() == [gid]
+        c.portal.call(_upload_pending, svc)  # still broken: fails, the row stays behind
+        c.portal.call(reg.settle)
+        assert reg.index.pending_seen[2] is True
+        reg.archive.blobs = real
+        c.portal.call(_upload_pending, svc)  # no row changed, but work was waiting
+        c.portal.call(reg.settle)
+        assert reg.archive.pending() == [] and reg.index.pending_seen is not None

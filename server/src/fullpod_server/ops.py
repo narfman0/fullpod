@@ -31,6 +31,13 @@ OPS_INTERVAL_S = float(os.environ.get("FULLPOD_OPS_INTERVAL_S", "5"))
 BACKUP_INTERVAL_S = float(os.environ.get("FULLPOD_BACKUP_INTERVAL_S", "60"))
 BACKUP_AT_ONCE = 2
 PRUNE_INTERVAL_S = 3600.0
+# The Postgres read each of these costs is bytes off Neon's free allowance
+# (it bills what leaves the database), so neither runs every tick: the
+# retry reads the whole games index only when a row changed since its last
+# look (or this long has passed, a net for a write made outside this
+# process), and idle tables are looked for once a minute.
+BACKUP_RECHECK_S = 600.0
+TABLE_SWEEP_INTERVAL_S = 60.0
 
 
 async def ops_loop(svc: Services, server) -> None:
@@ -42,6 +49,7 @@ async def ops_loop(svc: Services, server) -> None:
     uploads: set[asyncio.Task] = set()
     swept_day = ""
     last_backup = 0.0
+    last_table_sweep = 0.0
     # The first prune an hour after boot: a boot is busy enough.
     last_prune = time.monotonic()
     while True:
@@ -67,9 +75,11 @@ async def ops_loop(svc: Services, server) -> None:
             await svc.keepalive.tick(len(svc.registry.running()))
             await _flag_stuck_games(svc)
             await _maybe_send_digest(svc)
-            n_tables = await asyncio.to_thread(svc.tables.sweep_idle)
-            if n_tables:
-                log_event(logger, "tables.swept", closed=n_tables)
+            if time.monotonic() - last_table_sweep >= TABLE_SWEEP_INTERVAL_S:
+                last_table_sweep = time.monotonic()
+                n_tables = await asyncio.to_thread(svc.tables.sweep_idle)
+                if n_tables:
+                    log_event(logger, "tables.swept", closed=n_tables)
             today = datetime.now(UTC).date().isoformat()
             if swept_day != today:
                 swept_day = today
@@ -151,7 +161,14 @@ async def _upload_pending(svc: Services) -> None:
     reg = svc.registry
     if reg.archive is None:
         return
+    index = reg.archive.index
+    seen = index.pending_seen
+    now = time.monotonic()
+    if seen is not None and seen[0] == index.version and not seen[2] and now - seen[1] < BACKUP_RECHECK_S:
+        return  # nothing wrote a game's row since the last look found nothing to do
+    version = index.version  # before the read: a write during it asks again next time
     todo = await asyncio.to_thread(reg.archive.pending, live=reg.live)
+    index.pending_seen = (version, now, bool(todo))
     room = BACKUP_AT_ONCE - len(reg._uploading)
     for gid in todo:
         if room <= 0:

@@ -208,7 +208,12 @@ the check.
 ## Watchdog and ops loop
 
 `ops.ops_loop` runs every `FULLPOD_OPS_INTERVAL_S` (5 s) for the life of the
-app, each step guarded so one failure can't stop the others:
+app, each step guarded so one failure can't stop the others. Two of the
+steps read Postgres, which bills what leaves it (Neon's free plan: about
+5 GB a month), so they do not run every tick: idle tables are swept once a
+minute (`TABLE_SWEEP_INTERVAL_S`), and the bucket's retry reads the games
+index only when a row changed since it last found nothing to do, or every
+ten minutes (`BACKUP_RECHECK_S`; `GamesIndex.version`):
 
 1. **Engine watchdog**: `SeatEngine.exited` (started once, JVM gone) →
    `engine.exited`, every game is parked (`GameRegistry.engine_crashed`,
