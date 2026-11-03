@@ -1595,7 +1595,10 @@ badge of history.
 entirely, and put rounds up top"): the action bar's context line used to
 start with the engine's turn number ("T7 · Precombat main · your turn"),
 which counts every player's turn and means nothing at a table. It is
-now "Precombat main · your turn" (`prettyContext`), and the header shows
+now "Precombat main · your turn" (`prettyContext`; it names the step,
+not the phase, so the five combat windows read "Declare attackers",
+"Declare blockers", "Combat damage", "End of combat" — the step names the
+pass-until menu uses), and the header shows
 **Round N** after the title. Rounds come from the event stream
 (`game/rounds.ts` `roundAt`): every turn opens with an `engine.message`
 "— Turn N (Player) —"; round 1 starts at the first, and a new round when
