@@ -8,6 +8,7 @@ import { CardSheet } from "./CardSheet";
 import { printedName } from "./faceDown";
 import { ChatIcon, ChatPanel } from "./Chat";
 import { ActionBar, ButtonPanel, prettyContext } from "./game/DecisionPanel";
+import { combatAttacks, withAttacks } from "./game/combat";
 import { useBoardMotion } from "./game/useBoardMotion";
 import { useCardReader } from "./game/useCardReader";
 import { useDecision } from "./game/useDecision";
@@ -143,7 +144,11 @@ export function GameView({
     deckId,
   });
   const d = useDecision({ pending, board, seatOfLabel: ids.ofLabel, cards, byId, deckCards, stackItems, highlight, sendDecision, finished, connected: connection === "open" });
-  const { kind, onBoard, answer, marks, playerTargets } = d;
+  const { kind, onBoard, answer, playerTargets } = d;
+  // Every attacker on the table, whoever's, badged with whom it attacks
+  // while its combat group is on the board (#89, `game/combat`).
+  const attacks = useMemo(() => combatAttacks(lastBoardEvent, seatLabel), [lastBoardEvent, seatLabel]);
+  const marks = useMemo(() => withAttacks(d.marks, attacks), [d.marks, attacks]);
 
   // A clock that ticks only while someone (me included) has been waiting a while.
   // The server says when a seat counts as idle (FULLPOD_IDLE_SEAT_S, five

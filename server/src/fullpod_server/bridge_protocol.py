@@ -563,7 +563,7 @@ def has_own_blocker(result: dict) -> bool:
 
 # What an attack can be aimed at besides a player (CR 506.3): the
 # permanents a combat group's defender can be.
-_DEFENDER_TYPES = frozenset({"Planeswalker", "Battle"})
+DEFENDER_TYPES = frozenset({"Planeswalker", "Battle"})
 
 
 def attackers_on_you(result: dict) -> frozenset[str]:
@@ -582,7 +582,7 @@ def attackers_on_you(result: dict) -> frozenset[str]:
     names |= {
         str(c.get("name"))
         for c in (own.get("battlefield") or [])
-        if isinstance(c, dict) and c.get("name") and _DEFENDER_TYPES & set(c.get("types") or [])
+        if isinstance(c, dict) and c.get("name") and DEFENDER_TYPES & set(c.get("types") or [])
     }
     return frozenset(
         str(a.get("id") or a.get("name"))

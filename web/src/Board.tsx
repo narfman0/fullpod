@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { createContext, type CSSProperties, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { foldBoards } from "./boardFold";
 import { CardImage } from "./CardImage";
 import { badgeCounter, counterList, counterTone, describeCounters, playerCounterLabel } from "./counters";
@@ -11,6 +11,7 @@ import { type TapSetting, useSettings } from "./settings";
 import type { BoardCard, BoardPlayer, CommandObject, CommanderCard, GameEvent, MatChoice } from "./types";
 import { type PeekProps, withPeek } from "./CardPeek";
 import { useLongPress } from "./useLongPress";
+import type { Attack } from "./game/combat";
 
 // Board card images: mostly name -> image via the card cache the game view
 // maintains (fetched lazily as names appear); a token/copy has no card-index
@@ -42,6 +43,9 @@ export interface CardMarks {
   selected: Set<string>;
   /** ids that are attacking / declared attacking */
   attacking: Set<string>;
+  /** attacker id -> whom it attacks, from the board's combat (docs/board-ui.md
+   *  "Attackers name their defender"); the badge says it */
+  attacks?: Map<string, Attack>;
   /** blocker id -> attacker id it's assigned to */
   blocks: Map<string, string>;
   /** ids to glow because the user is hovering/holding a log mention */
@@ -54,6 +58,10 @@ export interface CardMarks {
    *  no attacker, an attacker the picked blocker can't block (docs/board-ui.md "Blocking") */
   dimmed?: Set<string>;
 }
+
+/** The seat whose head lights while one of its attackers' badges is hovered
+ *  (`Table` provides it; a card outside a table lights nothing). */
+const DefenderLit = createContext<{ lit: string | null; setLit: (seat: string | null) => void }>({ lit: null, setLit: () => {} });
 
 export const NO_MARKS: CardMarks = { actionable: new Set(), selected: new Set(), attacking: new Set(), blocks: new Map(), highlight: new Set(), mana: new Set(), menu: null };
 
@@ -163,6 +171,8 @@ export function BoardCardView({
   lifted?: boolean;
 }) {
   const id = card.id ?? "";
+  const { setLit } = useContext(DefenderLit);
+  const attack = marks.attacks?.get(id);
   const actionable = marks.actionable.has(id);
   const manaSource = !actionable && marks.mana.has(id);
   const press = withPeek(useLongPress(actionable || manaSource ? () => handlers.onTap(card) : undefined, () => handlers.onHold(card)), handlers.peek?.(card));
@@ -230,7 +240,16 @@ export function BoardCardView({
         ))}
       </span>
       {marks.blocks.has(id) && <span className="blk-badge">⛨</span>}
-      {marks.attacking.has(id) && <span className="atk-badge">⚔</span>}
+      {marks.attacking.has(id) && (
+        <span
+          className="atk-badge"
+          title={attack?.label ? `Attacking ${attack.label}` : undefined}
+          onMouseEnter={attack?.seat ? () => setLit(attack.seat ?? null) : undefined}
+          onMouseLeave={attack?.seat ? () => setLit(null) : undefined}
+        >
+          ⚔{attack?.label ? <span className="atk-to"> → {attack.label}</span> : null}
+        </span>
+      )}
     </div>
   );
 }
@@ -256,7 +275,7 @@ function markSignature(card: BoardCard, marks: CardMarks): string {
   const manaSource = !actionable && marks.mana.has(id);
   return [actionable, manaSource, marks.selected.has(id), marks.attacking.has(id), marks.blocks.has(id), marks.highlight.has(id), marks.menu === id, !!marks.dimmed?.has(id)]
     .map((b) => (b ? "1" : "0"))
-    .join("");
+    .join("") + (marks.attacks?.get(id)?.label ?? "");
 }
 
 /** A permanent's full rendered state — name, tapped, counters, P/T, current
@@ -953,8 +972,9 @@ function SeatHeader({
   // The press is the action (target, else focus); a hold peeks. No
   // right-click peek: its pointerup would close it at once on most desktops.
   const { onContextMenu: _menu, ...press } = useLongPress(targetable ? () => onTargetPlayer(seatKey(p)) : onFocus, onPeek && !targetable ? () => onPeek("hold") : undefined);
+  const { lit } = useContext(DefenderLit);
   return (
-    <div className="seat-head" data-seat={p.name} {...press}>
+    <div className={`seat-head ${lit === seatKey(p) ? "defending-lit" : ""}`} data-seat={p.name} data-seat-id={seatKey(p)} {...press}>
       <div className="seat-line">
         <span className="seat-id">
           <span className="pname">{p.name}{p.is_you ? " (you)" : ""}</span>
@@ -1288,6 +1308,10 @@ export function Table({
   requestId?: string;
 }) {
   const you = useMemo(() => board?.find((p) => p.is_you) ?? null, [board]);
+  // A hovered attacker's defender lights while the attack is on the board.
+  const [hovered, setLit] = useState<string | null>(null);
+  const lit = hovered && [...(marks.attacks?.values() ?? [])].some((a) => a.seat === hovered) ? hovered : null;
+  const litCtx = useMemo(() => ({ lit, setLit }), [lit]);
   // A board's mat as CSS: the felt's tokens, plus the commander's art crop
   // when the mat asks for it — the same image the command zone shows (your
   // chosen printing on your own board), so nothing is fetched for the mat.
@@ -1341,6 +1365,7 @@ export function Table({
   const focused = focus ? board.find((p) => seatKey(p) === focus.player) : undefined;
   if (focus && focused) {
     return (
+      <DefenderLit.Provider value={litCtx}>
       <div className="table-focus">
         <div className="seat-rail">
           {board
@@ -1365,10 +1390,12 @@ export function Table({
         />
         {zoneViewer}
       </div>
+      </DefenderLit.Provider>
     );
   }
 
   return (
+    <DefenderLit.Provider value={litCtx}>
     <div className="table-ring">
       <div className={`ring ring-${Math.min(opponents.length, 4)}`}>
         {opponents.map((p) => (
@@ -1414,6 +1441,7 @@ export function Table({
       )}
       {zoneViewer}
     </div>
+    </DefenderLit.Provider>
   );
 }
 

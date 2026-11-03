@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { commanderDamageTaken, type Focus, pileSignature, Table } from "./Board";
+import { commanderDamageTaken, type Focus, NO_MARKS, pileSignature, Table } from "./Board";
 import type { BoardCard, BoardPlayer } from "./types";
 
 const SKRELV = "Skrelv, Defector Mite (CPU)";
@@ -86,5 +86,23 @@ describe("battlefield stacking without printed text", () => {
   it("keeps cards whose kept rules differ apart", () => {
     const plain = forest("p5", { rules: ["{T}: Add {G}."] });
     expect(pileSignature(plain)).not.toBe(pileSignature(forest("p6", { rules: ["{T}: Add {G}.", "{T}: Add {B}."] })));
+  });
+});
+
+describe("attackers name their defender (#89)", () => {
+  it("badges an opponent's attacker with whom it attacks and lights that seat on hover", () => {
+    const board = BOARD.map((p) =>
+      p.seat === "AI-2" ? { ...p, battlefield: [{ id: "p1", name: "Grizzly Bears", types: ["Creature"], tapped: true }] } : p,
+    ) as BoardPlayer[];
+    const marks = { ...NO_MARKS, attacking: new Set(["p1"]), attacks: new Map([["p1", { seat: "You", label: "matt" }]]) };
+    const { container } = render(<Table board={board} images={() => undefined} marks={marks} handlers={handlers} focus={null} setFocus={() => {}} seatOfUser={USERS} />);
+    const badge = screen.getByTitle("Attacking matt");
+    expect(badge.textContent).toContain("⚔");
+    const head = container.querySelector<HTMLElement>('.seat-head[data-seat-id="You"]');
+    expect(head?.classList.contains("defending-lit")).toBe(false);
+    fireEvent.mouseEnter(badge);
+    expect(head?.classList.contains("defending-lit")).toBe(true);
+    fireEvent.mouseLeave(badge);
+    expect(head?.classList.contains("defending-lit")).toBe(false);
   });
 });

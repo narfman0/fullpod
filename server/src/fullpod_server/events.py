@@ -125,7 +125,7 @@ class EventStream:
     async def append_board(self, data: dict, seat: str | None) -> Event | None:
         """A board.state for `seat`, or nothing when it says nothing new: an
         unchanged board (an empty delta) with the same revealed and
-        looked-at piles and no `moves` is not appended (`seat_loop.emit_board`)."""
+        looked-at piles, the same combat and no `moves` is not appended (`seat_loop.emit_board`)."""
         return await self._append("board.state", data, seat, skip_same=True)
 
     async def _append(self, type: str, data: dict, seat: str | None, skip_same: bool) -> Event | None:
@@ -136,7 +136,7 @@ class EventStream:
             if type == "board.state" and isinstance(data.get("board"), list):
                 chain = board_delta.chain_of(seat)
                 enc = board_delta.encode(self._boards.get(chain), data)
-                piles = (data.get("revealed"), data.get("looked_at"))
+                piles = (data.get("revealed"), data.get("looked_at"), data.get("combat"))
                 if skip_same and enc.empty and not data.get("moves") and self._piles.get(chain) == piles:
                     return None
                 data, mismatch = enc.data, enc.mismatch
@@ -216,6 +216,10 @@ class EventStream:
                     stream._events.append(event)
                     if fold.event(raw) is not None:
                         chain = board_delta.chain_of(event.seat)
-                        stream._piles[chain] = (event.data.get("revealed"), event.data.get("looked_at"))
+                        stream._piles[chain] = (
+                            event.data.get("revealed"),
+                            event.data.get("looked_at"),
+                            event.data.get("combat"),
+                        )
         stream._boards = fold.boards
         return stream

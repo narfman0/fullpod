@@ -35,13 +35,14 @@ export type Rects = Map<string, DOMRect>;
 export function captureRects(root: HTMLElement | null): Rects {
   const out: Rects = new Map();
   if (!root) return out;
-  for (const el of root.querySelectorAll<HTMLElement>("[data-id],[data-more],[data-zone],[data-seat]")) {
+  for (const el of root.querySelectorAll<HTMLElement>("[data-id],[data-more],[data-zone],[data-seat],[data-seat-id]")) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;
     if (el.dataset.id) out.set(`card:${el.dataset.id}`, r);
     if (el.dataset.more) out.set(`more:${el.dataset.more}`, r);
     if (el.dataset.zone) out.set(`zone:${el.dataset.zone}`, r);
     if (el.dataset.seat) out.set(`seat:${el.dataset.seat}`, r);
+    if (el.dataset.seatId) out.set(`seat-id:${el.dataset.seatId}`, r);
   }
   return out;
 }
@@ -132,7 +133,8 @@ export function playAttacks(attackers: { id: string; defending?: string }[], roo
     const el = root.querySelector<HTMLElement>(`[data-id="${CSS.escape(a.id)}"]`);
     if (!el) continue;
     const from = rects.get(`card:${a.id}`);
-    const to = a.defending ? rects.get(`seat:${a.defending}`) : undefined;
+    // `defending` is a seat id (board.state `combat`, #89).
+    const to = a.defending ? rects.get(`seat-id:${a.defending}`) : undefined;
     // Direction: toward the defender if we know where they sit, else "up".
     let dx = 0;
     let dy = -14;

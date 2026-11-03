@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from fullpod_server import face_down
 from fullpod_server.board_text import strip_printed
 from fullpod_server.bridge_protocol import (
+    DEFENDER_TYPES,
     HELD_PASS,
     PASS_UNTIL_REASON,
     action_args_for,
@@ -97,6 +98,8 @@ async def emit_board(game: XMageGame, h: HumanSeat, data: dict) -> None:
     board = data.get("board")
     if isinstance(board, list):
         data = {**data, "board": [_seated(game, p) for p in board]}
+    if data.get("combat"):
+        data = {**data, "combat": seated_combat(game, data["combat"], board if isinstance(board, list) else [])}
     await game.stream.append_board(data, seat=h.seat)
 
 
@@ -109,6 +112,43 @@ def _seated(game: XMageGame, player: object) -> object:
         return player
     seat = game.seat_of_user.get(str(player.get("name")))
     return {**player, "seat": seat} if seat else player
+
+
+def seated_combat(game: XMageGame, combat: object, board: list) -> list:
+    """The bridge's combat groups with each group's defender as a seat id
+    (`defending`), so the client badges an attacker with whom it attacks and
+    never matches by display name (docs/api.md `board.state`, #89). The
+    bridge names the defender (`CombatGroupView.getDefenderName`): a player's
+    engine username, which `seat_of_user` turns into the seat, or a
+    planeswalker's or battle's name, which keeps its name as `defender` and
+    gets the seat of the player whose battlefield has it. A name neither
+    resolves keeps only `defender`."""
+    out: list = []
+    for g in combat if isinstance(combat, list) else []:
+        if not isinstance(g, dict):
+            continue
+        name = str(g.get("defending") or "")
+        group = {k: v for k, v in g.items() if k != "defending"}
+        if seat := game.seat_of_user.get(name):
+            group["defending"] = seat
+        elif name:
+            group["defender"] = name
+            owner = next(
+                (
+                    p
+                    for p in board
+                    if isinstance(p, dict)
+                    and any(
+                        isinstance(c, dict) and c.get("name") == name and DEFENDER_TYPES & set(c.get("types") or [])
+                        for c in p.get("battlefield") or []
+                    )
+                ),
+                None,
+            )
+            if owner is not None and (seat := game.seat_of_user.get(str(owner.get("name")))):
+                group["defending"] = seat
+        out.append(group)
+    return out
 
 
 def with_seats(game: XMageGame, options: list[DecisionOption], meta: dict) -> list[DecisionOption]:
@@ -129,10 +169,12 @@ def with_seats(game: XMageGame, options: list[DecisionOption], meta: dict) -> li
 
 def board_data(result: dict) -> dict:
     """What a board.state carries from an engine result: the board, its seq,
-    and the engine's revealed / looked-at piles when it has any
-    (docs/board-ui.md "Revealed and looked-at cards")."""
+    the engine's revealed / looked-at piles when it has any
+    (docs/board-ui.md "Revealed and looked-at cards") and the current
+    combat's groups while there is one (`emit_board` resolves each defender
+    to a seat, `seated_combat`)."""
     data: dict = {"board": result.get("board"), "game_seq": result.get("game_seq")}
-    for key in ("revealed", "looked_at"):
+    for key in ("revealed", "looked_at", "combat"):
         if result.get(key):
             data[key] = result[key]
     return data

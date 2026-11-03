@@ -1076,6 +1076,21 @@ in the question and answer the same ids; a bare `atk:p1` still works
 for anyone — the engine's own defender question arrives as a target
 prompt and the declaration carries on after it.
 
+## Attackers name their defender (2026-11-02, #89)
+
+Every attacker on the table carries the ⚔ badge for as long as its combat
+group is on the board — any seat's attack, at any window, not only your
+own declaration or the attackers on you at your blockers window — and
+the badge says whom it attacks: `⚔ → matt` where the card has room (a
+ring tile's mini card shows the ⚔ alone), "Attacking matt" as its title
+on hover, and a planeswalker or battle as `Jace (Kraum)`. Hovering the
+badge lights the defending seat's head (`.defending-lit`). The source is
+`board.state.combat` (`api.md`), whose groups name each defender by seat
+id; `game/combat.ts` folds the newest board's groups into the decision's
+marks (`withAttacks`: `attacking` plus `attacks`, attacker id → defender).
+XMage's own log line ("… attacks matt, Kraum with 3 creatures") is left
+as it is.
+
 ## Blocking: only the blocks the rules allow (2026-09-23)
 
 XMage's blockers window lists every untapped creature that could block
@@ -1539,7 +1554,8 @@ the hand dock and the stack panel, and `data-seat` on seat headers (the
 fallback for hidden zones: library, an opponent's hand). `useBoardMotion` (`game/`)
 captures rects after every render (`useLayoutEffect`) so the previous
 render's rects are the "from". Attackers nudge toward the seat they attack when combat
-first appears (`playAttacks`, direction from the seat anchor; the nudge
+first appears (`playAttacks`, direction from the defending seat header's
+`data-seat-id`, the seat id `board.state.combat` names; the nudge
 animates the `translate` property, which applies in screen space, so a
 tapped attacker turned by `rotate` still steps the right way). Life totals
 flash and float their delta (`lifeChanges`, `.life-tick`). Tap/untap
