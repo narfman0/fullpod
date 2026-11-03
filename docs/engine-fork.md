@@ -26,6 +26,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + AI: ten "choose a number" cards hint their own pick (Talion to Scrying Glass); Choice of Damnations leaves the caster's choice to the caster
  + AI: By Invitation Only hints its own number too
  + AI: "choose a creature type" counts the tribe the outcome is about; the legend rule keeps the card over a token copy
+ + AI: a counter (any bad effect) never targets its own spell; a copy keeps its target rather than take one
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
@@ -342,6 +343,42 @@ own, names Goblin; three Cackling Counterparts on Isamaru leave the card,
 not a copy, a check a coin flip passes one time in eight). Before the fix
 the three type tests fail on a random type and the legend test keeps a
 token. Not upstream yet; it would go as one PR with the test.
+
+### XMage's CPU: countering its own spell (2026-11-02)
+
+Report `1b94d9aed2` ([#88](https://github.com/narfman0/fullpod/issues/88)):
+in a pod the CPU cast Delay at an opponent's Elder Gargaroth, then
+Flusterstorm at its own Delay, and both storm copies retargeted onto its
+own Flusterstorms. Two paths in the AI classes, fixed upstream-shaped:
+
+- **The simulation never offers a bad effect aimed at its own spell.**
+  `SimulatedPlayer2.optimizeOptions` drops, for an ability whose effects
+  are all bad, a single-target option on the caster's own permanent or
+  the caster itself — and now one on a spell or ability on the stack the
+  caster controls (a spell is not a permanent, so Flusterstorm → Delay
+  had survived). The evaluator scores only the first opponent in a pod
+  ("TODO: add multi opponents support"), so letting another opponent's
+  creature resolve cost nothing there and the Treasure from Vraska's
+  trigger made the self-counter score best; that is unchanged, and this
+  filter is what stops the play.
+- **The bad-target fallback never takes its own spell.**
+  `ComputerPlayer.makeChoice` fills a required target from the caster's
+  own objects when no opponent's is legal ("choose as low as possible");
+  for a bad outcome it now skips a stack object the caster controls. A
+  storm or "copy, may choose new targets" copy whose only other
+  candidates are its own spells then makes no choice, and
+  `StackObjectImpl.chooseNewTarget` resets it to the original target
+  (rule 706.10c lets it stay) — Flusterstorm's copies keep Delay. A spell
+  cast with only its own spells to target has no target and is not cast.
+  A triggered ability is exempt: a mandatory trigger with a legal target
+  must take one, even the caster's own spell.
+
+Tests: `Mage.Tests` `AI/basic/CounterOwnSpellAITest` (four players: with
+Delay on the stack at an opponent's Elder Gargaroth and a Young
+Pyromancer to make a token, the CPU keeps Flusterstorm in hand; a
+Flusterstorm cast at its own Delay after two spells makes two copies,
+and each keeps Delay). Before the fix both fail the way the report
+reads. Not upstream yet; it would go as one PR with the test.
 
 ## Building
 
