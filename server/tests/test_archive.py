@@ -439,6 +439,9 @@ def test_the_ops_loop_reads_the_games_index_for_the_retry_only_when_a_row_change
     from fullpod_server import ops
     from fullpod_server.ops import _upload_pending
 
+    # The app's own ops loop would run the same step on its first tick, racing
+    # the calls below past the guard (two reads counted); keep it out.
+    monkeypatch.setattr(ops, "BACKUP_INTERVAL_S", float("inf"))
     with TestClient(make_app()) as c:
         svc = c.app.state.services
         reg = svc.registry
