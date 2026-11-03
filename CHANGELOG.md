@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-11-03 — 3847c969
+
+Combat clarity improvements make it easier to follow multi-player attacks and see exactly what's happening at each combat step.
+
+**Fixes**
+- The action bar now shows the specific combat step you're in (declare attackers, declare blockers, combat damage, or end of combat) instead of just saying "Combat"
+- When the CPU attacks multiple players, each attacking creature displays a badge showing which seat it's attacking and remains visible throughout combat—hover the badge to highlight the defending player
+- Fixed a critical bug where the CPU would counter its own spells; storm copies now correctly keep their original target instead of retargeting onto the CPU's own spells
+
+**Changes**
+- Attackers now nudge toward the seat they're attacking when attacks are declared, making the target clearer at a glance
+
 ## 2026-10-21 — d1bb4ed2
 
 CPU opponents are now smarter about creature types and tribal synergies. They'll pick the right tribe when playing cards that let them choose one, and they handle legendary creatures more sensibly under the legend rule.
