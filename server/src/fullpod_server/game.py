@@ -273,6 +273,20 @@ class Game:
         await self.stream.append("engine.message", {"text": "Stopped holding", "hold_ended": True}, seat=seat)
         return True
 
+    async def stop_repeat(self, seat: str) -> bool:
+        """The player stops a "Repeat ×N" (the Stop beside "Repeating…",
+        docs/game-runtime.md "Decisions in play"). Like stopping a hold it
+        answers nothing: the driver gives no more of the loop's answers, the
+        next question is the person's, and the stream says how far it got.
+        False when this seat has no repeat running, or the driver has none
+        (the demo)."""
+        repeats = getattr(self.driver, "repeat_by_seat", None)
+        rep = repeats.pop(seat, None) if isinstance(repeats, dict) else None
+        if rep is None:
+            return False
+        await self.stream.append("engine.message", rep.ended("you stopped it"), seat=seat)
+        return True
+
     async def forget_answers(self, seat: str) -> bool:
         """The player drops every remembered answer (docs/board-ui.md
         "Remembered answers"). Nothing is answered — the memory is the

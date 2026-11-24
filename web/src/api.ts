@@ -704,6 +704,20 @@ export function useGameSocket(gameId: string | null) {
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "pass_until", until: null }));
   }, []);
 
+  /** The loop banner's "Repeat ×N" (docs/game-runtime.md "Decisions in play"):
+   *  the driver gives the answers of the round just played N more times, from
+   *  the pending question on. Needs a pending decision — the round's next one. */
+  const sendRepeat = useCallback((times: number) => {
+    const s = socketRef.current;
+    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "repeat", times }));
+  }, []);
+
+  /** Stop a running repeat, answering nothing: the next question is ours. */
+  const sendStopRepeat = useCallback(() => {
+    const s = socketRef.current;
+    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ type: "repeat", times: 0 }));
+  }, []);
+
   /** Forget every answer this seat told the engine to keep giving (the game
    *  menu's "Forget remembered answers"; docs/board-ui.md). Answers nothing,
    *  so it can be sent between questions. */
@@ -733,7 +747,7 @@ export function useGameSocket(gameId: string | null) {
     s.send(JSON.stringify({ type: "chat", text }));
   }, []);
 
-  return { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, sendForgetAnswers, mySeat, humanSeats, idleSeatS };
+  return { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendRepeat, sendStopRepeat, sendTakeBack, sendForgetAnswers, mySeat, humanSeats, idleSeatS };
 }
 
 // ---- tables (pods) ----

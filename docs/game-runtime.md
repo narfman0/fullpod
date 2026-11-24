@@ -288,11 +288,69 @@ option **greyed with a lock** rather than hidden.
   which is more than ships (the rejected retries included), so its zero bounds
   the live one; with the resets taken away it is 6, all of them one scripted
   seat re-picking a rejected cast, which is why the reset is fed from every
-  seat and the count only from what the engine took. **It acts on nothing**:
-  no shortcut, no repeat ×N, no concede offered to anyone, and the opponents
-  are not told. That is
-  deliberate — the expensive half is what to do once it fires, and it stays
-  unbuilt until the banner has shown the detector firing on real games.
+  seat and the count only from what the engine took. **The banner itself acts
+  on nothing**: no concede offered to anyone, and the opponents are not told.
+- **Repeat ×N** (2026-11-24, #91): the half of the detector that acts, built
+  once the banner had fired on a real game — report bbfbda853c, Kinnan and a
+  Basalt Monolith, the untap activated 38 times by hand. The 2026-09-19
+  decision held it back until then ("the expensive half is what to do once it
+  fires").
+  **It executes nothing.** The engine owns legality, so a repeat is the
+  driver giving the engine's own questions the answers the person gave them,
+  one accepted answer at a time: every one is an ordinary `decision.taken`
+  sent through `XMageGame.answer`, so the log, undo, the record and a replay
+  need nothing new and cannot tell a replayed answer from a hand-played one.
+  **The round is read off the answers, not off the banner's count.** The
+  banner counts one action, and a round can hold it twice: Basalt Monolith is
+  picked to tap and picked again to untap, on a menu that reads the same both
+  times, so the banner's fourth pick is the second round half done. The watch
+  keeps every answer the engine accepted from the seat, in order
+  (`LoopWatch._steps`: the payment and a pass are part of going round, though
+  neither is ever counted), as `LoopStep`s — the question (`question_key`: the
+  detector's key, plus the menu by its labels, the window and the stack
+  without ids) and the answer by name (`yes`/`no`, the label picked, the
+  labels paid with). The round is the period that explains the longest run of
+  the latest answers, the shorter of two that explain the same
+  (`LoopWatch.iteration`): tap-tap-untap is three steps, not the "tap" its
+  last two answers look like. It is offered only to a seat the banner has
+  fired for this turn, only when it contains the action the banner fired on,
+  and only when every step can be given again — attackers, blockers, an
+  amount and a remembered answer cannot, and a round with one is never
+  offered. The first time it is there, `loop.repeatable {steps}` says so
+  (once a round a turn; seat-scoped and dropped from other seats' reads like
+  the banner), and the client's banner grows "Repeat ×N" (default 10, at most
+  `REPEAT_MAX` = 100 a go).
+  **Arming** is the marker mechanism `pass_until` and `undo` use: the socket's
+  `{"type": "repeat", "times": N}` answers the pending decision with
+  `__repeat__:N`, and `seat_loop.arm_repeat` builds a `Repeat` — if that
+  question is the round's next one. Otherwise it says there is nothing to
+  repeat and the question is asked again; a resume starts the watch afresh, so
+  a round offered before a park has to be gone round again.
+  **Replaying**: at each question the seat would have been asked, the loop
+  takes the next step's answer if — and only if — the question is the one that
+  step answered (`replay_choice`), resolving the names back to this window's
+  indexes (a payment that names two Forests takes two of them; a pool colour
+  is taken as often as it is named). **It ends**, and the question is the
+  person's as usual, at the count; at a question the round has no answer for —
+  a trigger, an opponent's spell on the stack under the same menu, "mana will
+  be lost", the engine's own "Draw game because of infinite looping?" below,
+  which is never answered for anyone; when the engine rejects an answer; when
+  any other seat answers (`LoopWatch.interruptions`, fed by
+  `XMageGame.answer` like the reset); at the next turn; and at the person's
+  Stop (`{"times": 0}`, `Game.stop_repeat`, which answers nothing). One
+  `engine.message` says it started (`repeat: {times, steps}`) and one how it
+  ended (`repeat_ended`, `done`, `times`: "Repeated the Basalt Monolith loop
+  3 of 10 times — another seat acted"); the client shows "Repeating… · Stop"
+  between them. A take-back, an undo or arming a hold breaks the run the
+  round is read from (`LoopWatch.forget`).
+  Known limits: the repeat lives in the driver's memory, so a park ends it
+  without a closing line (the client reads a park as its end); a loop whose
+  menu grows every round (a card drawn, a token made that the menu lists) is
+  a different question each time and is neither detected nor repeatable; the
+  pilots are not counted and cannot repeat; and every other seat's answer —
+  a person's pass, a pilot's — breaks the run, so a loop that uses the stack
+  is detected and offered only where the other seats are the engine's CPUs,
+  which pass inside the engine.
   **The engine's own loop detector is a different thing.**
   `GameImpl.checkInfiniteLoop` counts resolutions where the stack never got
   shorter and **resets the moment any player's life goes down**, so a winning

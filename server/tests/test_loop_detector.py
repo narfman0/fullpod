@@ -4,12 +4,19 @@ The detector itself is pure and tested in `test_bridge_protocol.py`; this is
 the driver half — what `seat_loop.say_loop` appends when a seat has gone round
 four times, and that a client reconnecting with `?since=` (the socket's
 `stream.subscribe(since_seq=…)`) and a record read back from disk both carry
-it. Nothing acts on it: no answer is changed, no opponent is asked anything.
+it. The banner changes no answer and asks no opponent anything.
+
+The second half is "Repeat ×N": `human_loop` giving the round's answers again
+over a seat host that asks the loop's questions, and everything that ends it.
 """
+
+import asyncio
+
+import basalt_loop as basalt
 
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
-from fullpod_server.seat_loop import say_loop
+from fullpod_server.seat_loop import human_loop, say_loop
 from fullpod_server.seats import HUMAN_SEAT, HumanSeat
 from fullpod_server.xmage_game import XMageGame
 
@@ -42,8 +49,11 @@ async def test_the_fourth_repeat_posts_the_count_and_the_banner(tmp_path):
     for i in range(4):
         await say_loop(game, h, _activation(i), {"choice": "0"})
     events = stream.snapshot(0)
-    assert [e.type for e in events] == ["loop.detected", "engine.message"]
+    # The banner, and — four of one answer being a round of one, gone round
+    # more than twice — the round a "Repeat ×N" would give again.
+    assert [e.type for e in events] == ["loop.detected", "engine.message", "loop.repeatable"]
     assert all(e.seat == HUMAN_SEAT for e in events)
+    assert events[2].data == {"steps": ["Kiki-Jiki, Mirror Breaker (activate)"]}
     assert events[0].data == {"key_label": "Kiki-Jiki, Mirror Breaker", "repeats": 4}
     assert (
         events[1].data["text"]
@@ -53,7 +63,7 @@ async def test_the_fourth_repeat_posts_the_count_and_the_banner(tmp_path):
     # Once per key per turn: the fifth and sixth pass say nothing more.
     for i in range(4, 6):
         await say_loop(game, h, _activation(i), {"choice": "0"})
-    assert len(stream.snapshot(0)) == 2
+    assert len(stream.snapshot(0)) == 3
 
 
 async def test_a_resume_carries_it(tmp_path):
@@ -70,9 +80,13 @@ async def test_a_resume_carries_it(tmp_path):
         caught_up.append(e)
         if len(caught_up) == len(stream.snapshot(since)):
             break
-    assert [e.type for e in caught_up] == ["loop.detected", "engine.message"]
+    assert [e.type for e in caught_up] == ["loop.detected", "engine.message", "loop.repeatable"]
     reloaded = EventStream.load(tmp_path / "events.jsonl").snapshot(since)
-    assert [(e.type, e.seat) for e in reloaded] == [("loop.detected", HUMAN_SEAT), ("engine.message", HUMAN_SEAT)]
+    assert [(e.type, e.seat) for e in reloaded] == [
+        ("loop.detected", HUMAN_SEAT),
+        ("engine.message", HUMAN_SEAT),
+        ("loop.repeatable", HUMAN_SEAT),
+    ]
     assert reloaded[0].data["repeats"] == 4
 
 
@@ -106,7 +120,7 @@ async def test_a_pilots_answer_resets_the_person(tmp_path):
         await say_loop(game, h, _activation(i), {"choice": "0"})
     assert stream.snapshot(0) == [], "three, an opponent, three: no run of four"
     await say_loop(game, h, _activation(6), {"choice": "0"})
-    assert [e.type for e in stream.snapshot(0)] == ["loop.detected", "engine.message"]
+    assert [e.type for e in stream.snapshot(0)] == ["loop.detected", "engine.message", "loop.repeatable"]
 
 
 def test_the_opponents_reads_never_carry_it(tmp_path):
@@ -126,10 +140,202 @@ def test_the_opponents_reads_never_carry_it(tmp_path):
         "seat": HUMAN_SEAT,
         "data": {"text": "Looks like you've gone infinite — …", "loop": True},
     }
-    for e in (count, banner):
+    offer = {"type": "loop.repeatable", "seat": HUMAN_SEAT, "data": {"steps": ["Kiki-Jiki, Mirror Breaker (activate)"]}}
+    for e in (count, banner, offer):
         assert redact(e, HUMAN_SEAT, humans) == e, "the seat looping sees its own"
         assert redact(e, "P2", humans) is None, "the other human is not told"
         assert redact(e, None, humans) is None, "nor is a spectator"
     # An ordinary seat-scoped message still passes, as it always has.
     plain = {"type": "engine.message", "seat": HUMAN_SEAT, "data": {"text": "Engine rejected that: no mana"}}
     assert redact(plain, "P2", humans) == plain
+
+
+# --- "Repeat ×N" through the seat's loop ---
+
+
+class _Table:
+    """A seat host playing the Basalt Monolith loop (tests/basalt_loop.py): it
+    asks the round's next question until that one is answered, and takes every
+    answer. `ask` swaps in another question once `n` answers are in; `reject`
+    turns the answer after `n` away once; `at` runs a callback when the
+    question after `n` answers is first asked. From `shuffle_from` answers on
+    the menus come back in another order."""
+
+    def __init__(self, shuffle_from: int | None = None):
+        self.answers: list[dict] = []
+        self.shuffle_from = shuffle_from
+        self.ask: dict[int, dict] = {}
+        self.reject: set[int] = set()
+        self.at: dict[int, object] = {}
+
+    def question(self) -> dict:
+        n = len(self.answers)
+        return self.ask.get(n) or basalt.question(n, shuffle_from=self.shuffle_from)
+
+    async def call(self, method: str, args: dict, timeout: float | None = None) -> dict:
+        n = len(self.answers)
+        if method == "next_decision":
+            if n in self.at:
+                self.at.pop(n)()  # type: ignore[operator]
+            return self.question()
+        assert method == "choose_action", method
+        if n in self.reject:
+            self.reject.discard(n)
+            return {"success": False, "error": "not now", "retryable": True}
+        self.answers.append({k: v for k, v in args.items() if k not in ("game_id", "seat")})
+        return {"success": True}
+
+
+async def _asked(game) -> str:
+    for _ in range(500):
+        pending = game.router.pending_for(HUMAN_SEAT)
+        if pending:
+            return pending[0]
+        await asyncio.sleep(0.005)
+    raise AssertionError("the seat was not asked anything")
+
+
+async def _repeat(tmp_path, table: _Table, times: int, by_hand: int = 8, at: dict | None = None):
+    """Go round by hand until the banner offers the round (two rounds), send
+    "Repeat ×times", and come back when the person is asked something again:
+    the game, its stream, and what the open question is. `at[n]` is called
+    with the game when the question after `n` answers is first asked."""
+    game, stream = _game(tmp_path)
+    game.client = table
+    for n, then in (at or {}).items():
+        table.at[n] = lambda then=then: then(game)
+    h = game.human_seats[0]
+    seat = asyncio.create_task(human_loop(game, h))
+    try:
+        for _ in range(by_hand):
+            rid = await _asked(game)
+            game.router.answer(rid, basalt.by_hand(table.question()), seat=HUMAN_SEAT)
+            while rid in game.router.pending_for(HUMAN_SEAT):
+                await asyncio.sleep(0)
+        game.router.answer(await _asked(game), f"__repeat__:{times}", seat=HUMAN_SEAT)
+        await asyncio.sleep(0.05)
+        rid = await _asked(game)
+        asked = next(e for e in reversed(stream.snapshot(0)) if e.type == "decision.requested")
+        assert asked.data["request_id"] == rid
+        return game, stream, asked.data["message"]
+    finally:
+        seat.cancel()
+        await asyncio.gather(seat, return_exceptions=True)
+
+
+def _said(stream) -> list[str]:
+    return [e.data["text"] for e in stream.snapshot(0) if e.type == "engine.message" and "repeat" in str(e.data)]
+
+
+async def test_repeat_gives_the_round_again_n_times_and_hands_the_next_question_back(tmp_path):
+    """Two rounds by hand, the banner, the offer, "Repeat ×10": ten more
+    rounds reach the engine as forty ordinary answers — each a logged
+    `decision.taken` with the label the same answer has by hand, picked by
+    name on menus that have moved — and the forty-first question is asked."""
+    table = _Table(shuffle_from=8)
+    game, stream, asked = await _repeat(tmp_path, table, 10)
+    assert table.answers[:8] == basalt.ROUND_ARGS * 2
+    assert table.answers[8:] == basalt.ROUND_ARGS_SHUFFLED * 10
+    events = stream.snapshot(0)
+    offer = next(e for e in events if e.type == "loop.repeatable")
+    assert offer.data == {"steps": basalt.ROUND_LABELS} and offer.seat == HUMAN_SEAT
+    taken = [e.data["label"] for e in events if e.type == "decision.taken"]
+    assert taken == basalt.ROUND_LABELS * 2 + ["Repeat the loop ×10"] + basalt.ROUND_LABELS * 10
+    assert _said(stream) == ["Repeating the Basalt Monolith loop ×10", "Repeated the Basalt Monolith loop 10 times"]
+    armed = next(e for e in events if e.type == "engine.message" and e.data.get("repeat"))
+    assert armed.data["repeat"] == {"times": 10, "steps": basalt.ROUND_LABELS}
+    done = next(e for e in events if e.type == "engine.message" and e.data.get("repeat_ended"))
+    assert (done.data["done"], done.data["times"]) == (10, 10)
+    # Nothing was asked of the person while it ran: by hand, the repeat, after.
+    assert len([e for e in events if e.type == "decision.requested"]) == 8 + 1 + 1
+    assert asked.endswith(basalt.PRIORITY) and game.repeat_by_seat == {}
+
+
+async def test_repeat_stops_at_a_question_that_is_not_the_loops(tmp_path):
+    """The engine's own safety net, asked in the middle of a round: never
+    answered, handed to the person."""
+    table = _Table()
+    table.ask[14] = {
+        "ok": True,
+        "action_pending": True,
+        "action_type": "GAME_ASK",
+        "response_type": "boolean",
+        "context": basalt.CONTEXT,
+        "message": "Draw game because of infinite looping?",
+    }
+    game, stream, asked = await _repeat(tmp_path, table, 10)
+    assert len(table.answers) == 14, "one round and half of the next, then nothing"
+    assert asked.endswith("Draw game because of infinite looping?")
+    assert _said(stream)[-1] == (
+        "Repeated the Basalt Monolith loop 1 of 10 times — the game asked something the loop doesn't answer"
+    )
+    assert game.repeat_by_seat == {}
+
+
+async def test_repeat_stops_when_the_engine_rejects_an_answer(tmp_path):
+    table = _Table()
+    table.reject.add(11)
+    game, stream, asked = await _repeat(tmp_path, table, 10)
+    assert len(table.answers) == 11
+    assert asked.endswith(basalt.PAY), "the question it was turned away at is the person's"
+    assert _said(stream)[-1] == (
+        "Repeated the Basalt Monolith loop 0 of 10 times — the engine rejected Pay with Colorless ×3: not now"
+    )
+
+
+async def test_repeat_stops_when_another_seat_answers(tmp_path):
+    """Every seat's answer reaches the watch through `XMageGame.answer`: a
+    pilot passing priority over the untap is the end of "nothing between"."""
+    table = _Table()
+    game, stream, asked = await _repeat(tmp_path, table, 10, at={13: lambda game: game.loop_watch.answered("P2")})
+    assert len(table.answers) == 13
+    assert _said(stream)[-1] == "Repeated the Basalt Monolith loop 1 of 10 times — another seat acted"
+    assert asked.endswith(basalt.ABILITY_MENU)
+
+
+async def test_repeat_stops_at_the_next_turn(tmp_path):
+    table = _Table()
+    table.ask[12] = basalt.priority(12, context="T18 Precombat Main/Precombat Main (You-1) YOUR_MAIN")
+    game, stream, asked = await _repeat(tmp_path, table, 10)
+    assert len(table.answers) == 12
+    assert _said(stream)[-1] == "Repeated the Basalt Monolith loop 1 of 10 times — the turn moved on"
+    assert "T18" in asked
+
+
+async def test_repeat_with_no_round_on_record_says_so_and_asks_again(tmp_path):
+    """One round by hand is not a loop yet (and after a resume the watch
+    starts afresh): the marker arms nothing, answers nothing, and the same
+    question is asked again."""
+    table = _Table()
+    game, stream, asked = await _repeat(tmp_path, table, 10, by_hand=4)
+    assert len(table.answers) == 4
+    assert [e.data["text"] for e in stream.snapshot(0) if e.type == "engine.message"][-1].startswith(
+        "Nothing to repeat here"
+    )
+    assert asked.endswith(basalt.PRIORITY) and game.repeat_by_seat == {}
+
+
+async def test_stop_ends_a_running_repeat_and_says_how_far_it_got(tmp_path):
+    """`Game.stop_repeat` (the Stop beside "Repeating…") drops the repeat
+    between two of its answers: the next question is the person's."""
+    from types import SimpleNamespace
+
+    from fullpod_server.game import Game
+
+    def app_game(game) -> Game:
+        # The app's Game as far as `stop_repeat` reads it: the driver and its stream.
+        return SimpleNamespace(driver=game, stream=game.stream)  # type: ignore[return-value]
+
+    table = _Table()
+    stopped: list = []
+    game, stream, asked = await _repeat(
+        tmp_path,
+        table,
+        10,
+        at={17: lambda game: stopped.append(asyncio.ensure_future(Game.stop_repeat(app_game(game), HUMAN_SEAT)))},
+    )
+    assert await stopped[0] is True
+    assert len(table.answers) <= 18, "at most the answer already on its way"
+    assert _said(stream)[-1] == "Repeated the Basalt Monolith loop 2 of 10 times — you stopped it"
+    assert game.repeat_by_seat == {}
+    assert await Game.stop_repeat(app_game(game), HUMAN_SEAT) is False

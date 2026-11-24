@@ -11,10 +11,10 @@ import json
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from fullpod_server import board_delta
-from fullpod_server.bridge_protocol import PASS_UNTIL_KINDS
+from fullpod_server.bridge_protocol import PASS_UNTIL_KINDS, REPEAT_MAX
 from fullpod_server.deps import identity_or_none, ws_services
 from fullpod_server.routes.games import may_see, my_seat, redact
-from fullpod_server.seat_loop import TAKE_BACK
+from fullpod_server.seat_loop import REPEAT, TAKE_BACK
 
 router = APIRouter()
 
@@ -176,6 +176,37 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
                     await ws.send_text(
                         json.dumps(
                             {"type": "error", "kind": kind, "message": "Pass until… needs a pending priority window"}
+                        )
+                    )
+            elif kind == "repeat":
+                # The loop banner's "Repeat ×N" (docs/game-runtime.md "Decisions
+                # in play"): the same marker mechanism — it answers our pending
+                # decision, and the driver arms the repeat and gives the loop's
+                # answers from that question on. `times` of 0 (or none) stops
+                # one that is running, answering nothing.
+                try:
+                    times = int(msg.get("times") or 0)
+                except (TypeError, ValueError):
+                    times = 0
+                if times <= 0:
+                    ok = seat is not None and await game.stop_repeat(seat)
+                    if not ok:
+                        await ws.send_text(
+                            json.dumps(
+                                {"type": "error", "kind": kind, "message": "Nothing to stop: no repeat is running"}
+                            )
+                        )
+                    continue
+                pending = game.router.pending_for(seat) if seat else []
+                ok = bool(pending) and game.router.answer(pending[0], f"{REPEAT}{min(times, REPEAT_MAX)}", seat=seat)
+                if not ok:
+                    await ws.send_text(
+                        json.dumps(
+                            {
+                                "type": "error",
+                                "kind": kind,
+                                "message": "Repeat needs a pending decision (wait for the loop's next question)",
+                            }
                         )
                     )
             elif kind == "forget_answers":

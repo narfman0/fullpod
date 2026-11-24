@@ -200,6 +200,49 @@ def test_undo_message_answers_pending_with_marker(tmp_path, monkeypatch):
         client.delete(f"/api/games/{game_id}")
 
 
+def test_stop_repeat_drops_the_repeat_and_says_how_far_it_got(tmp_path, monkeypatch):
+    """The Stop beside "Repeating…" (docs/game-runtime.md "Decisions in
+    play"): `{"type": "repeat", "times": 0}` drops the seat's repeat,
+    answering nothing, and the stream says so (`repeat_ended`). With none
+    running it is refused."""
+    from fullpod_server.bridge_protocol import LoopStep, Repeat
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        game = app.state.registry.get(game_id)
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "repeat", "times": 0}))
+            for _ in range(50):
+                msg = json.loads(ws.receive_text())
+                if msg["type"] == "error":
+                    assert "no repeat" in msg["message"]
+                    break
+            else:
+                raise AssertionError("no error for a stop with nothing running")
+            # Armed (the demo driver has no repeats of its own): now it stops.
+            step = LoopStep(
+                ("GAME_SELECT",), ("pick", "Basalt Monolith (activate)"), None, "Basalt Monolith (activate)"
+            )
+            game.driver.repeat_by_seat = {"You": Repeat((step,), 10, "Basalt Monolith", 17, 0, done=3)}
+            ws.send_text(json.dumps({"type": "repeat", "times": 0}))
+            for _ in range(50):
+                msg = json.loads(ws.receive_text())
+                if msg["type"] == "event" and msg["event"]["data"].get("repeat_ended"):
+                    assert msg["event"]["data"]["text"] == (
+                        "Repeated the Basalt Monolith loop 3 of 10 times — you stopped it"
+                    )
+                    assert msg["event"]["seat"] == "You"
+                    break
+            else:
+                raise AssertionError("no repeat_ended message")
+            assert game.driver.repeat_by_seat == {}
+        client.delete(f"/api/games/{game_id}")
+
+
 def test_stop_holding_drops_the_hold_and_says_so(tmp_path, monkeypatch):
     """The Stop control (docs/board-ui.md "Hold Pass"): `{"until": null}`
     drops the seat's hold, answering nothing, and the stream says so

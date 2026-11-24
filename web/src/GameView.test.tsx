@@ -58,6 +58,8 @@ function socket(events: GameEvent[], mySeat: string | null = "You") {
     sendUndo: vi.fn(),
     sendPassUntil: vi.fn(),
     sendStopHolding: vi.fn(),
+    sendRepeat: vi.fn(),
+    sendStopRepeat: vi.fn(),
     sendTakeBack: vi.fn(),
     sendForgetAnswers: vi.fn(),
     mySeat,
@@ -138,6 +140,57 @@ describe("the game-over popup", () => {
       visibility: "private",
       rules: { free_mulligans: 1, starting_player: "you", chat: true, cpu_speed: "quick" },
     });
+  });
+});
+
+// #91: the loop banner's "Repeat ×N", and the Stop while the driver gives it.
+describe("the loop banner's repeat", () => {
+  const STEPS = ["Basalt Monolith (activate)", "{T}: Add {C}{C}{C}.", "Basalt Monolith (activate)", "Pay with Colorless ×3"];
+  const sent = () => api.useGameSocket("abc123abc123");
+  const live = (...more: GameEvent[]) => [...record({}).slice(0, -1), ...more];
+  const banner = () => ev("loop.detected", { key_label: "Basalt Monolith", repeats: 4 }, "You");
+  const offer = () => ev("loop.repeatable", { steps: STEPS }, "You");
+  const question = () =>
+    ev("decision.requested", { request_id: "q1", kind: "priority", message: "Play spells and abilities", options: [{ id: "idx:0", label: "Basalt Monolith (activate)" }, { id: "no", label: "Pass / decline" }] }, "You");
+
+  it("is not offered until the server has the round", () => {
+    socket(live(banner(), question()));
+    render(<GameView {...props} />);
+    expect(screen.getByText(/Looks like you've gone infinite/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Repeat" })).toBeNull();
+  });
+
+  it("sends the count it is given, and nothing for a count past what one repeat may ask for", () => {
+    socket(live(banner(), offer(), question()));
+    render(<GameView {...props} />);
+    const repeat = screen.getByRole("button", { name: "Repeat" });
+    const times = screen.getByLabelText("How many more times");
+    expect(repeat.closest("form")).toHaveAttribute("title", expect.stringContaining(STEPS.join(" → ")));
+    fireEvent.click(repeat);
+    expect(sent().sendRepeat).toHaveBeenLastCalledWith(10);
+    fireEvent.change(times, { target: { value: "25" } });
+    fireEvent.click(repeat);
+    expect(sent().sendRepeat).toHaveBeenLastCalledWith(25);
+    // Over the field's max the form does not submit (the browser says why).
+    fireEvent.change(times, { target: { value: "5000" } });
+    fireEvent.click(repeat);
+    expect(sent().sendRepeat).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for a question to answer", () => {
+    socket(live(banner(), offer()));
+    render(<GameView {...props} />);
+    expect(screen.getByRole("button", { name: "Repeat" })).toBeDisabled();
+  });
+
+  it("gives way to Repeating… and its Stop while the driver is at it", () => {
+    const armed = ev("engine.message", { text: "Repeating the Basalt Monolith loop ×10", repeat: { times: 10, steps: STEPS } }, "You");
+    socket(live(banner(), offer(), armed));
+    render(<GameView {...props} />);
+    expect(screen.queryByRole("button", { name: "Repeat" })).toBeNull();
+    expect(document.querySelector(".waiting-bar")).toHaveTextContent("Repeating the Basalt Monolith loop ×10…");
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(sent().sendStopRepeat).toHaveBeenCalled();
   });
 });
 

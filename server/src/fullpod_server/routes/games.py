@@ -104,7 +104,8 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     (`looked_at`, its own scry) is dropped; their decision.requested becomes a
     `decision.waiting {seat, kind, request_id}` marker — the options would
     name their hand. None for an event nobody else may see at all: the loop
-    detector's banner and its `loop.detected` name the card that seat keeps
+    detector's banner, its `loop.detected` and the `loop.repeatable` after it
+    name the card that seat keeps
     picking, which is as often as not a card in their hand
     (`game-runtime.md` "Decisions in play"). The socket and the REST reads
     (`/events`, `/board`) apply the same rule, so scrubbing a live game back
@@ -114,7 +115,9 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     if ev_seat is None or ev_seat == seat or ev_seat not in human_seats:
         return event
     data = event.get("data") or {}
-    if event.get("type") == "loop.detected" or (event.get("type") == "engine.message" and data.get("loop")):
+    if event.get("type") in ("loop.detected", "loop.repeatable") or (
+        event.get("type") == "engine.message" and data.get("loop")
+    ):
         return None
     if event.get("type") == "board.state":
         data = {k: v for k, v in data.items() if k != "looked_at"}

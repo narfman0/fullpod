@@ -204,6 +204,10 @@ def build_transcript(events: list[dict], seat: str, *, gameplan: str | None = No
             if s != seat:
                 continue  # another seat's loop names a card in their hand
             lines.append(f"- Loop detector: {d.get('key_label')} {d.get('repeats')} times with nothing between")
+        elif t == "loop.repeatable":
+            if s != seat:
+                continue
+            lines.append(f"- Loop detector: Repeat ×N offered for {' → '.join(str(x) for x in d.get('steps') or [])}")
         elif t == "board.state" and (s or "You") == seat and board_done_for_turn != turn and board:
             board_done_for_turn = turn
             lines.append(_board_line(board, display))

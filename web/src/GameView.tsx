@@ -14,7 +14,7 @@ import { useCardReader } from "./game/useCardReader";
 import { useDecision } from "./game/useDecision";
 import { roundAt } from "./game/rounds";
 import { CPU_SPEEDS, cpuSpeedHint, cpuSpeedOf, rulesLabel } from "./TableRules";
-import { useGameRecord } from "./game/useGameRecord";
+import { REPEAT_MAX, useGameRecord } from "./game/useGameRecord";
 import { GameOverModal } from "./game/GameOver";
 import { gameOverFrom, rematchFrom } from "./game/outcome";
 import type { GameSetup } from "./NewGame";
@@ -96,7 +96,7 @@ export function GameView({
   /** The setup this tab started the game with, when it did. */
   setup?: GameSetup | null;
 }) {
-  const { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendTakeBack, sendForgetAnswers, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
+  const { events, connection, gone, recovering, sendChat, chatRefused, arrivedSeq, sendDecision, sendError, sendStops, sendUndo, sendPassUntil, sendStopHolding, sendRepeat, sendStopRepeat, sendTakeBack, sendForgetAnswers, mySeat, humanSeats, idleSeatS } = useGameSocket(gameId);
   // Until the server names our seat, assume the classic single-human seat.
   const seat = mySeat === undefined ? "You" : mySeat;
   const spectator = seat === null;
@@ -114,10 +114,12 @@ export function GameView({
   // Table focus: null = the whole ring; {player} = that board up close (by seat id).
   const [focus, setFocus] = useState<Focus>(null);
 
-  const { rawBoard, labels, ids, seatLabel, mats, board, youName, youSeat, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames } =
+  const { rawBoard, labels, ids, seatLabel, mats, board, youName, youSeat, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, repeating, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames } =
     useGameRecord(events, seat, humanSeats);
   // The loop banner, dismissed by its own event seq so the next firing shows again.
   const [loopSeen, setLoopSeen] = useState(-1);
+  // How many more times its "Repeat ×N" asks for (the server caps one repeat at REPEAT_MAX).
+  const [repeatTimes, setRepeatTimes] = useState(10);
   const matFor = useMemo(() => matLookup(mats, showMats), [mats, showMats]);
   const {
     cards,
@@ -588,15 +590,42 @@ export function GameView({
             unexplained "reconnecting…". */}
         {!finished && connection !== "open" && recovering && <div className="picking-up muted">{recovering}</div>}
         {/* The server noticed the same action four times over with nothing
-            between (docs/game-runtime.md "Decisions in play"). It says so and
-            does nothing else — no shortcut, no offer to stop; the point of the
-            first cut is to learn whether it fires on real games. */}
+            between (docs/game-runtime.md "Decisions in play"), and — once the
+            round has been gone round twice — offers to give its answers again:
+            "Repeat ×N" answers the pending question with the repeat marker, so
+            it is there only while there is a question to answer. */}
         {loopNotice && loopNotice.seq > loopSeen && (
           <div className="loop-banner">
             <span>
               Looks like you've gone infinite — <LogText text={loopNotice.label} ctx={mentionCtx} names={[loopNotice.label]} />{" "}
               {loopNotice.repeats} times with nothing between.
             </span>
+            {loopNotice.steps && !spectator && !finished && !repeating && (
+              <form
+                className="loop-repeat"
+                title={`Give these answers again, until the count or the first question that isn't the loop's: ${loopNotice.steps.join(" → ")}`}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  sendRepeat(Math.max(1, Math.min(REPEAT_MAX, Math.floor(repeatTimes) || 1)));
+                }}
+              >
+                <button type="submit" disabled={!pending}>
+                  Repeat
+                </button>
+                <label>
+                  ×
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={REPEAT_MAX}
+                    value={repeatTimes}
+                    aria-label="How many more times"
+                    onChange={(e) => setRepeatTimes(Number(e.target.value))}
+                  />
+                </label>
+              </form>
+            )}
             <button className="x" title="Dismiss" aria-label="Dismiss" onClick={() => setLoopSeen(loopNotice.seq)}>
               ×
             </button>
@@ -609,7 +638,7 @@ export function GameView({
         {pending && !onBoard && <ButtonPanel d={d} pending={pending} ctx={ctx} mentionCtx={mentionCtx} sendError={sendError} board={board} onStopHolding={sendStopHolding} holdStopped={holdStopped} />}
         {!pending && !status && !finished && (
           <div className="waiting-bar muted" title={!replaying && holding ? passUntilTitleFor(holding) : undefined}>
-            {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : askingUndo ? "Asking the table to allow the undo…" : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : busyText ?? (humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…"))}
+            {replaying ?? (out ? "You're out of this game — watching it to the end" : spectator ? "Spectating" : askingUndo ? "Asking the table to allow the undo…" : repeating ? `${repeating}…` : holding ? `Passing — ${holding}…` : waitingOn.length ? `Waiting for ${waitingOn.map((s) => seatLabel(s)).join(", ")}…` : busyText ?? (humanSeats.length > 1 ? "Waiting for the table…" : "Waiting for the opponent…"))}
             {!replaying && amHost && busy?.kind === "cpu_think" && cpuSpeed !== "quick" && (
               // A CPU is thinking and the table isn't at the quickest speed:
               // one tap to Quick (docs/ai-opponents.md "CPU speed").
@@ -617,7 +646,14 @@ export function GameView({
                 Faster CPUs
               </button>
             )}
-            {!replaying && !spectator && holding && (
+            {!replaying && !spectator && repeating && (
+              // The repeat ends itself at the count or the first question the
+              // loop has no answer for; this is the person ending it sooner.
+              <button className="link" title="Stop repeating: the next question is yours" onClick={sendStopRepeat}>
+                Stop
+              </button>
+            )}
+            {!replaying && !spectator && holding && !repeating && (
               // The hold keeps passing through blocks and targets now, so this
               // is the way out of it (docs/board-ui.md "Hold Pass").
               <button className="link" title="Drop the hold and be asked at every stop again" onClick={sendStopHolding}>

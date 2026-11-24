@@ -218,9 +218,13 @@
    saying what it is waiting for, where the game is. */
 .picking-up { text-align: center; font-size: 0.85rem; padding: 6px; }
 /* The loop detector's banner (docs/game-runtime.md "Decisions in play"): one
-   line over the table saying the same action keeps coming round. It is a
-   notice, not a control — the × only dismisses it. */
-.loop-banner { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 0.85rem; padding: 4px 10px; border: 1px solid var(--accent); border-radius: 8px; color: var(--accent-ink); background: rgba(210, 178, 94, 0.12); }
+   line over the table saying the same action keeps coming round, and — once
+   the server has the round — the "Repeat ×N" that gives it again. */
+.loop-banner { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; font-size: 0.85rem; padding: 4px 10px; border: 1px solid var(--accent); border-radius: 8px; color: var(--accent-ink); background: rgba(210, 178, 94, 0.12); }
+/* Its "Repeat ×N": a button and the count beside it, one control. */
+.loop-repeat { display: inline-flex; gap: 4px; align-items: center; margin: 0; }
+.loop-repeat button { min-height: 0; padding: 2px 10px; font-size: inherit; }
+.loop-repeat input { width: 4.2em; min-height: 0; padding: 2px 4px; font-size: inherit; margin-left: 2px; }
 
 .rail { grid-area: log; border-left: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
 .log { flex: 1 1 60%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }

@@ -717,6 +717,182 @@ class LoopHit:
     repeats: int
 
 
+# "Repeat ×N" (docs/game-runtime.md "Decisions in play"): the half of the loop
+# detector that acts. The watch keeps each seat's accepted answers in order,
+# finds the iteration in them, and a `Repeat` gives the same answers again —
+# by name, to the engine's own questions, for as long as the questions are the
+# ones the person answered by hand.
+REPEAT_MAX = 100  # iterations one Repeat may ask for
+_STEPS_KEPT = 256  # a seat's answers the watch remembers
+_PERIOD_MAX = 64  # the longest iteration it looks for
+
+
+def _stack_names(result: dict) -> tuple[tuple[str, ...], ...]:
+    """What is on the stack, without the engine ids: a loop's every activation
+    is a fresh object, and an opponent's response is a different stack."""
+    return tuple(
+        tuple(str(item.get(k) or "") for k in ("name", "kind", "source_card", "ability_text", "owner"))
+        for item in (result.get("stack") or [])
+        if isinstance(item, dict)
+    )
+
+
+def question_key(result: dict) -> tuple:
+    """A question as a `Repeat` has to recognise it: what `loop_key` keeps of
+    it, and what the detector can leave out and a replay cannot — the menu by
+    its labels (a card's two mana abilities are two entries of one name), the
+    window it is asked in, and the stack it is asked over. A replay answers
+    only the question the person answered: an opponent's spell on the stack,
+    another step, a menu one entry longer are each a different one."""
+    return (
+        str(result.get("action_type") or ""),
+        str(result.get("message") or ""),
+        tuple(sorted(_choice_label(c) for c in (result.get("choices") or []) if isinstance(c, dict))),
+        str(result.get("context") or ""),
+        _stack_names(result),
+    )
+
+
+def _replayable_answer(result: dict, args: dict) -> tuple | None:
+    """An accepted answer as something that can be given again: `yes`/`no`
+    as they are, a pick or a payment by the labels of the entries picked
+    (their indexes and engine ids are this window's alone). None for an answer
+    with only ids behind it — attackers, blockers — or one nothing here reads
+    back (an amount, a pile, a remembered answer): an iteration with one in it
+    is not offered."""
+    by_index = {
+        str(c.get(k)): c
+        for c in (result.get("choices") or [])
+        if isinstance(c, dict)
+        for k in ("index", "id")
+        if c.get(k) is not None
+    }
+    if set(args) == {"choice"}:
+        choice = str(args["choice"])
+        if choice in ("yes", "no"):
+            return ("choice", choice)
+        picked = by_index.get(choice)
+        return ("pick", _choice_label(picked)) if picked is not None else None
+    if set(args) == {"pay"} and isinstance(args["pay"], list):
+        picked_all = [by_index.get(str(i)) for i in args["pay"]]
+        if not picked_all or any(p is None for p in picked_all):
+            return None
+        return ("pay", tuple(_choice_label(p) for p in picked_all if p is not None))
+    return None
+
+
+@dataclass(frozen=True)
+class LoopStep:
+    """One answer of a seat's, as the watch keeps it: the question, the answer
+    in a form that can be given again (None: it cannot), the detector's own
+    key for it (None: not a counted action) and its line for the banner."""
+
+    question: tuple
+    answer: tuple | None
+    key: tuple | None
+    label: str
+
+
+def loop_step(result: dict, args: dict) -> LoopStep:
+    answer = _replayable_answer(result, args)
+    if answer is None:
+        label = "?"
+    elif answer[0] == "pay":
+        label = pay_label("pay:" + ",".join(str(i) for i in args["pay"]), result)
+    elif answer[0] == "pick":
+        label = str(answer[1])
+    else:
+        label = next((o.label for o in options_for(result) if o.id == answer[1]), str(answer[1]))
+    return LoopStep(question_key(result), answer, loop_key(result, args), label)
+
+
+def replay_choice(step: LoopStep, result: dict) -> str | None:
+    """The option id that gives `step`'s answer to the question in `result`,
+    or None when this is not the question the step answered, or the entry it
+    picked is no longer on the menu. A payment takes a different source for
+    each one it names twice (two Forests) and the same pool colour as often
+    as it is named."""
+    if step.answer is None or question_key(result) != step.question:
+        return None
+    kind, what = step.answer
+    if kind == "choice":
+        return str(what) if any(o.id == what for o in options_for(result)) else None
+    choices = [c for c in (result.get("choices") or []) if isinstance(c, dict) and c.get("index") is not None]
+    used: set[str] = set()
+
+    def take(label: str) -> str | None:
+        for c in choices:
+            index = str(c["index"])
+            if _choice_label(c) != label or index in used:
+                continue
+            if c.get("choice_type") != "pool_mana":
+                used.add(index)
+            return index
+        return None
+
+    if kind == "pick":
+        index = take(str(what))
+        return f"idx:{index}" if index is not None else None
+    indexes = [take(label) for label in what]
+    if any(i is None for i in indexes):
+        return None
+    return "pay:" + ",".join(str(i) for i in indexes)
+
+
+@dataclass
+class Repeat:
+    """An armed "Repeat ×N": the iteration to give again, how many times, and
+    what the table looked like when it was armed. It executes nothing — the
+    seat's loop asks it for the answer to each question the engine asks
+    (`choice`), sends that through `XMageGame.answer` like any other, and the
+    repeat is over at the first question it has no answer for."""
+
+    steps: tuple[LoopStep, ...]
+    times: int
+    label: str
+    turn: int | None
+    # `LoopWatch.interruptions` for the seat when armed: any other seat
+    # answering since is the end of "with nothing between".
+    interruptions: int
+    done: int = 0  # answers given
+
+    @property
+    def iterations(self) -> int:
+        return self.done // len(self.steps)
+
+    @property
+    def finished(self) -> bool:
+        return self.done >= self.times * len(self.steps)
+
+    def armed(self) -> dict:
+        """The `engine.message` that says the repeat is on (`repeat`: the
+        client's "Repeating… · Stop" hangs off it)."""
+        return {
+            "text": f"Repeating the {self.label} loop ×{self.times}",
+            "repeat": {"times": self.times, "steps": [s.label for s in self.steps]},
+        }
+
+    def ended(self, why: str = "") -> dict:
+        """The `engine.message` that says it is over (`repeat_ended`): how many
+        rounds it gave, and why it stopped when that is short of the count."""
+        times = "time" if self.times == 1 else "times"
+        text = f"Repeated the {self.label} loop {self.times} {times}"
+        if not self.finished:
+            text = f"Repeated the {self.label} loop {self.iterations} of {self.times} {times} — {why or 'stopped'}"
+        return {"text": text, "repeat_ended": True, "done": self.iterations, "times": self.times}
+
+    def choice(self, result: dict, interruptions: int) -> tuple[str | None, str]:
+        """The option id to answer `result` with, or None and why not."""
+        if interruptions != self.interruptions:
+            return None, "another seat acted"
+        if parse_context(result.get("context"))["turn"] != self.turn:
+            return None, "the turn moved on"
+        choice = replay_choice(self.steps[self.done % len(self.steps)], result)
+        if choice is None:
+            return None, "the game asked something the loop doesn't answer"
+        return choice, ""
+
+
 @dataclass
 class LoopWatch:
     """Counts each seat's repeated actions and says when one has gone round
@@ -731,22 +907,60 @@ class LoopWatch:
     (`seat_loop.say_loop`, after the engine accepted one): a banner nobody
     reads is not worth a false positive.
 
-    Informational: nothing acts on a hit. The banner has to be seen firing on
-    real games before anything is built on top of it."""
+    The hit itself acts on nothing: it is the banner. What can be built on it
+    is the iteration (`iteration`): the watch also keeps each seat's answers
+    in order (`_steps`, every accepted answer and not only the counted ones —
+    a loop's payment and its passes are part of going round), and once a seat
+    with a hit has gone round twice the same way, that round is what a
+    "Repeat ×N" gives again (`Repeat`). Nothing is offered to a seat the
+    detector has not fired for, so the goldens' zero holds for the offer
+    too."""
 
     repeats: int = LOOP_REPEATS
     _turn: int | None = None
     _counts: dict[str, dict[tuple, int]] = field(default_factory=dict)
     _fired: dict[str, set[tuple]] = field(default_factory=dict)
+    _steps: dict[str, list[LoopStep]] = field(default_factory=dict)
+    _offered: dict[str, set[frozenset]] = field(default_factory=dict)
+    _answers: dict[str, int] = field(default_factory=dict)
 
     def answered(self, seat: str) -> None:
         """One seat answered something — anything, a pass included. Every other
         seat's run is broken: nothing they were repeating was "with nothing
         between" any more. Fed by `XMageGame.answer`, so an AI seat's answers
         reset a person's count exactly as another person's do."""
+        self._answers[seat] = self._answers.get(seat, 0) + 1
         for other, counts in self._counts.items():
             if other != seat:
                 counts.clear()
+        for other, steps in self._steps.items():
+            if other != seat:
+                steps.clear()
+
+    def interruptions(self, seat: str) -> int:
+        """How many answers the other seats have given: a `Repeat` keeps the
+        number it was armed at and ends when it moves."""
+        return sum(n for other, n in self._answers.items() if other != seat)
+
+    def forget(self, seat: str) -> None:
+        """The seat did something that is not an answer to the engine's
+        question — took its mana back, undid the turn, armed a hold: the
+        answers before it and the ones after are not one run, so no iteration
+        is read across it. The counts stay; the banner is not about order."""
+        self._steps.pop(seat, None)
+
+    def offer(self, seat: str) -> tuple[LoopStep, ...] | None:
+        """The seat's round the first time it is there to be offered this
+        turn (`iteration`), else None: one `loop.repeatable` a round, however
+        many more times the person goes round it by hand."""
+        steps = self.iteration(seat)
+        if steps is None:
+            return None
+        offered = self._offered.setdefault(seat, set())
+        if frozenset(steps) in offered:
+            return None
+        offered.add(frozenset(steps))
+        return steps
 
     def saw(self, seat: str, result: dict, args: dict) -> LoopHit | None:
         """Count one seat's answer to one question; the hit on the repeat that
@@ -757,7 +971,12 @@ class LoopWatch:
             self._turn = turn
             self._counts.clear()
             self._fired.clear()
+            self._steps.clear()
+            self._offered.clear()
         self.answered(seat)
+        steps = self._steps.setdefault(seat, [])
+        steps.append(loop_step(result, args))
+        del steps[:-_STEPS_KEPT]
         key = loop_key(result, args)
         if key is None:
             return None
@@ -768,6 +987,56 @@ class LoopWatch:
             return None
         fired.add(key)
         return LoopHit(seat, key[3], seen)
+
+    def iteration(self, seat: str) -> tuple[LoopStep, ...] | None:
+        """The round the seat is going: its last answers, when they are the
+        answers before them over again, in the order the next round starts —
+        or None while there is no such thing. Only for a seat the banner has
+        fired for this turn, and only a round that contains the action it
+        fired on and nothing that cannot be given again.
+
+        The banner counts one action, which is not one round: Basalt Monolith
+        is picked twice a round (tap it, untap it), so the fourth pick is the
+        second round, half done (report bbfbda853c). The round is read off
+        the answers instead. A period `p` is a candidate when the last `p`
+        answers equal the `p` before them; the one that explains the longest
+        run of answers wins, and the shorter of two that explain the same —
+        so tap-tap-untap is three steps and not the "tap" its last two answers
+        look like, and a round is never mistaken for two of itself."""
+        steps = self._steps.get(seat) or []
+        fired = self._fired.get(seat)
+        if not fired:
+            return None
+        best: tuple[int, int] | None = None  # (answers explained, period)
+        for p in range(1, min(len(steps) // 2, _PERIOD_MAX) + 1):
+            run = 0
+            while run + p < len(steps) and steps[-1 - run] == steps[-1 - run - p]:
+                run += 1
+            if run >= p and (best is None or run + p > best[0]):
+                best = (run + p, p)
+        if best is None:
+            return None
+        found = tuple(steps[-best[1] :])
+        if any(s.answer is None for s in found) or not any(s.key in fired for s in found):
+            return None
+        return found
+
+    def repeat(self, seat: str, times: int, result: dict) -> Repeat | None:
+        """The `Repeat` for the seat's round, armed at the question in
+        `result` — None when there is no round, or this is not the question
+        its next step answers (the person went off and did something else)."""
+        steps = self.iteration(seat)
+        if steps is None or replay_choice(steps[0], result) is None:
+            return None
+        fired = self._fired.get(seat) or set()
+        label = next(str(s.key[3]) for s in steps if s.key in fired)
+        return Repeat(
+            steps,
+            max(1, min(int(times), REPEAT_MAX)),
+            label,
+            parse_context(result.get("context"))["turn"],
+            self.interruptions(seat),
+        )
 
 
 # "Pass until…" (docs/board-ui.md "Hold Pass"): a hold the player arms from

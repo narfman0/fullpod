@@ -20,6 +20,7 @@ from fullpod_server.bridge_protocol import (
     DEFENDER_TYPES,
     HELD_PASS,
     PASS_UNTIL_REASON,
+    Repeat,
     action_args_for,
     auto_order_label,
     check_engine_alive,
@@ -262,22 +263,67 @@ async def say_loop(game: XMageGame, h: HumanSeat, result: dict, args: dict) -> N
     every seat's answers, the pilots' included, reset the others through
     `XMageGame.answer`. The fourth repeat of the same normalised action, within
     one turn and with no other seat answering in between, posts `loop.detected`
-    for the record and one `engine.message` for the person. It never blocks,
-    never changes an answer and never reaches the opponents (`games.redact`
-    drops both from their reads): the first cut is here to learn whether it
-    fires on real games."""
+    for the record and one `engine.message` for the person. The banner itself
+    never blocks, never changes an answer and never reaches the opponents
+    (`games.redact` drops it from their reads).
+
+    Once the seat has gone round the same way twice (`LoopWatch.offer`), one
+    `loop.repeatable` names the round's steps: the banner's "Repeat ×N" is
+    offered from it, and `arm_repeat` is what a tap on it reaches."""
     hit = game.loop_watch.saw(h.seat, result, args)
-    if hit is None:
+    if hit is not None:
+        await game.stream.append("loop.detected", {"key_label": hit.label, "repeats": hit.repeats}, seat=h.seat)
+        await game.stream.append(
+            "engine.message",
+            {
+                "text": f"Looks like you've gone infinite — {hit.label} {hit.repeats} times with nothing between.",
+                "loop": True,  # addressed to one seat: the other logs at a table leave it out
+            },
+            seat=h.seat,
+        )
+    steps = game.loop_watch.offer(h.seat)
+    if steps is not None:
+        await game.stream.append("loop.repeatable", {"steps": [s.label for s in steps]}, seat=h.seat)
+
+
+REPEAT = "__repeat__:"
+
+
+def replayed_label(choice: str, result: dict) -> str:
+    """The log label of an answer a repeat gave: the one the same answer
+    gets when the person gives it (the option's own, or `pay_label`)."""
+    if choice.startswith("pay:"):
+        return pay_label(choice, result)
+    return next((o.label for o in options_for(result) if o.id == choice), choice)
+
+
+async def arm_repeat(game: XMageGame, h: HumanSeat, result: dict, times: int) -> None:
+    """The banner's "Repeat ×N", sent as the answer to the question the seat
+    is on (`__repeat__:N`, the marker `pass_until` and `undo` use): arm the
+    seat's round for N more goes, or say why there is nothing to repeat —
+    no round on record (a resume starts the watch afresh), or this question
+    is not the round's next one. The question itself is not answered here:
+    the loop asks it again and the repeat gives its first answer."""
+    rep = game.loop_watch.repeat(h.seat, times, result)
+    if rep is None:
+        await game.stream.append(
+            "engine.message",
+            {"text": "Nothing to repeat here — go round the loop by hand until the banner offers it again"},
+            seat=h.seat,
+        )
         return
-    await game.stream.append("loop.detected", {"key_label": hit.label, "repeats": hit.repeats}, seat=h.seat)
-    await game.stream.append(
-        "engine.message",
-        {
-            "text": f"Looks like you've gone infinite — {hit.label} {hit.repeats} times with nothing between.",
-            "loop": True,  # addressed to one seat: the other logs at a table leave it out
-        },
-        seat=h.seat,
-    )
+    # A hold would pass the very windows the loop is played in.
+    game.pass_until_by_seat.pop(h.seat, None)
+    game.repeat_by_seat[h.seat] = rep
+    await game.stream.append("engine.message", rep.armed(), seat=h.seat)
+
+
+async def end_repeat(game: XMageGame, h: HumanSeat, rep: Repeat, why: str = "") -> None:
+    """The repeat is over — the count is done, or `why`: say so once. A
+    repeat the person already stopped (`Game.stop_repeat`) has said it."""
+    if game.repeat_by_seat.get(h.seat) is rep:
+        del game.repeat_by_seat[h.seat]
+        await game.stream.append("engine.message", rep.ended(why), seat=h.seat)
 
 
 def defender_names(result: dict) -> dict[str, str]:
@@ -355,6 +401,36 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             # F9, which stays armed through blocks and targets): it is asked
             # as usual — never eaten — and the request says the hold is still
             # on behind it, so the player can stop before answering.
+        # A "Repeat ×N" (docs/game-runtime.md "Decisions in play"): the
+        # answers of the round the person went by hand, given again — each
+        # only to the question it answered then, by the names it picked, as
+        # a logged `decision.taken` through `game.answer` like any other. It
+        # is over at the count, and at the first thing that is not the loop:
+        # a question the round has no answer for (a trigger, an opponent's
+        # spell on the stack, "mana will be lost", the engine's own "draw the
+        # game?"), an answer the engine rejects, another seat's answer, the
+        # next turn, the person's Stop. That question is then asked as usual.
+        rep = game.repeat_by_seat.get(h.seat)
+        if rep is not None:
+            replayed, why = rep.choice(result, game.loop_watch.interruptions(h.seat))
+            if replayed is None:
+                await end_repeat(game, h, rep, why)
+            else:
+                label = replayed_label(replayed, result)
+                await game.stream.append("decision.taken", {"choice": replayed, "label": label}, seat=h.seat)
+                args = action_args_for(replayed)
+                answered = await game.answer(h, args)
+                if not answered.get("success"):
+                    await end_repeat(game, h, rep, f"the engine rejected {label}: {answered.get('error')}")
+                    result = await game.next_decision(h)
+                    continue
+                rep.done += 1
+                await say_loop(game, h, result, args)
+                spend_window = declined_mana_loss(result, args)
+                if rep.finished:
+                    await end_repeat(game, h, rep)
+                result = await game.next_decision(h)
+                continue
         defenders = defender_names(result)
         options = options_for(result)
         meta = decision_meta(result, holding=hold.label if hold is not None else None)
@@ -373,6 +449,8 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 if c == CONCEDE
                 else "Take back the mana tapped"
                 if c == TAKE_BACK
+                else f"Repeat the loop ×{c.removeprefix(REPEAT)}"
+                if c.startswith(REPEAT)
                 else f"Pass — {PASS_UNTIL_REASON.get(c.removeprefix('__pass_until__:'), 'holding')}"
                 if c.startswith("__pass_until__:")
                 else remembered_label(c, result)
@@ -394,6 +472,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             # (docs/game-runtime.md "Undo"). The engine renders the same
             # window again over the restored state; next_decision hands it out.
             tb = await game.client.call("take_back", {"game_id": game.game_dir.name, "seat": h.seat})  # type: ignore[attr-defined]
+            game.loop_watch.forget(h.seat)
             if not tb.get("success"):
                 await game.stream.append(
                     "engine.message",
@@ -409,7 +488,13 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             hold = make_pass_until(kind, result, h.user, game.prev_seat_user(h.seat, result))
             if hold is not None:
                 game.pass_until_by_seat[h.seat] = hold
+            game.loop_watch.forget(h.seat)
             await game.answer(h, {"choice": "no"})
+            result = await game.next_decision(h)
+            continue
+        if choice.startswith(REPEAT):
+            times = choice.removeprefix(REPEAT)
+            await arm_repeat(game, h, result, int(times) if times.isdigit() else 1)
             result = await game.next_decision(h)
             continue
         if choice.startswith("__undo__:"):
@@ -419,6 +504,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 result = await game.next_decision(h)
                 continue
             rb = await game.client.call("rollback", {"game_id": game.game_dir.name, "seat": h.seat, "turns": turns})  # type: ignore[attr-defined]
+            game.loop_watch.forget(h.seat)
             if not rb.get("success"):
                 await game.stream.append(
                     "engine.message",

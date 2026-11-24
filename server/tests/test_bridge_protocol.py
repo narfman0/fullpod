@@ -2,8 +2,11 @@
 
 import json
 
+import basalt_loop as basalt
+
 from fullpod_server import goldens
 from fullpod_server.bridge_protocol import (
+    REPEAT_MAX,
     LoopHit,
     LoopWatch,
     action_args_for,
@@ -14,12 +17,14 @@ from fullpod_server.bridge_protocol import (
     is_game_over,
     label_for_choice,
     loop_key,
+    loop_step,
     make_pass_until,
     mana_prompt_parts,
     options_for,
     parse_context,
     pay_label,
     picked_name,
+    replay_choice,
     should_auto_pass,
     summarize_decision,
 )
@@ -1339,7 +1344,196 @@ def test_the_goldens_never_look_like_a_loop():
         seen += len(rows)
         hits = [h for d in rows if (h := watch.saw(d["seat"], d["decision"], d["answer"]))]
         assert hits == [], f"{golden.name}: {hits}"
+        # And so no round is ever read out of them: a "Repeat ×N" is offered
+        # only to a seat the banner has fired for.
+        assert all(watch.iteration(d["seat"]) is None for d in rows), golden.name
     assert seen > 1000, "the goldens' recorded decisions are missing"
+
+
+# --- "Repeat ×N": the round the watch reads, and giving it again ---
+
+
+def _basalt(watch: LoopWatch, answers: int, start: int = 0, **kw) -> list:
+    """Play `answers` of the Basalt Monolith loop by hand; every hit and offer."""
+    said = []
+    for n in range(start, start + answers):
+        result = basalt.question(n, **kw)
+        hit = watch.saw("You", result, action_args_for(basalt.by_hand(result)))
+        said.append((n, hit, watch.offer("You")))
+    return said
+
+
+def test_the_round_is_read_off_the_answers_not_off_the_banners_count():
+    """Report bbfbda853c: Basalt Monolith is picked twice a round, on a menu
+    that reads the same tapped and untapped, so the banner's fourth pick is
+    the seventh answer — the second round, half done. The round is offered
+    one answer later, when the last four answers are the four before them:
+    the four steps, in the order the next round starts."""
+    watch = LoopWatch()
+    said = _basalt(watch, 12)
+    hits = [(n, hit) for n, hit, _ in said if hit]
+    assert hits[0] == (6, LoopHit("You", "Basalt Monolith", 4))
+    assert watch.iteration("You") is not None
+    offers = [(n, [s.label for s in steps]) for n, _, steps in said if steps]
+    assert offers == [(7, basalt.ROUND_LABELS)], "once, however many more rounds go by hand"
+    # Mid-round the same round is there, turned to start at the next step.
+    _basalt(watch, 1, start=12)
+    assert [s.label for s in watch.iteration("You")] == basalt.ROUND_LABELS[1:] + basalt.ROUND_LABELS[:1]
+
+
+def test_no_round_is_read_before_the_banner():
+    watch = LoopWatch()
+    for n in range(6):
+        result = basalt.question(n)
+        assert watch.saw("You", result, action_args_for(basalt.by_hand(result))) is None
+        assert watch.iteration("You") is None and watch.offer("You") is None
+
+
+def test_the_round_that_explains_the_most_answers_wins():
+    """Tap, tap, untap: the last two answers are the same answer twice, which
+    is not a round of one — the three-step round explains every answer, the
+    one-step "round" only two of them."""
+
+    def pick(name: str) -> tuple[dict, dict]:
+        return (
+            {
+                "action_type": "GAME_SELECT",
+                "response_type": "select",
+                "context": "T7 Precombat Main (You-1a) YOUR_MAIN",
+                "message": "Select card to play or pass priority",
+                "choices": [
+                    {"index": 0, "id": "p1", "name": "Tap it", "action": "activate"},
+                    {"index": 1, "id": "p2", "name": "Untap it", "action": "activate"},
+                ],
+            },
+            {"choice": "0" if name == "tap" else "1"},
+        )
+
+    watch = LoopWatch()
+    round_ = [pick("tap"), pick("tap"), pick("untap")]
+    for _ in range(4):
+        for result, args in round_:
+            watch.saw("You", result, args)
+    for result, args in round_[:2]:  # …tap, tap: the tail reads "tap" twice
+        watch.saw("You", result, args)
+    steps = watch.iteration("You")
+    assert steps is not None and [s.label for s in steps] == [
+        "Untap it (activate)",
+        "Tap it (activate)",
+        "Tap it (activate)",
+    ]
+
+
+def test_a_repeat_answers_by_name_whatever_the_indexes_and_ids_are_now():
+    """The round is kept as the labels picked, never the indexes or engine
+    ids: every activation is a fresh stack object, the pool is one deeper,
+    and here the menus come back in another order — the same four answers
+    still land on the same four things."""
+    watch = LoopWatch()
+    _basalt(watch, 8)
+    rep = watch.repeat("You", 3, basalt.question(8, shuffle_from=8))
+    assert rep is not None and (rep.times, rep.label, rep.turn) == (3, "Basalt Monolith", 17)
+    given = []
+    for n in range(8, 20):
+        result = basalt.question(n, shuffle_from=8)
+        choice, why = rep.choice(result, watch.interruptions("You"))
+        assert choice is not None, why
+        given.append(action_args_for(choice))
+        watch.saw("You", result, action_args_for(choice))
+        rep.done += 1
+    assert given == basalt.ROUND_ARGS_SHUFFLED * 3
+    assert rep.finished and rep.iterations == 3
+    assert rep.ended()["text"] == "Repeated the Basalt Monolith loop 3 times"
+    assert rep.armed() == {
+        "text": "Repeating the Basalt Monolith loop ×3",
+        "repeat": {"times": 3, "steps": basalt.ROUND_LABELS},
+    }
+
+
+def test_a_repeat_has_no_answer_for_anything_that_is_not_the_loop():
+    """It ends at the first question that is not the one the person answered:
+    the engine's own "draw the game?", an opponent's spell on the stack under
+    the same menu, the next turn, another seat's answer. None of them is
+    answered — `choice` says why and the seat's loop asks the person."""
+    watch = LoopWatch()
+    _basalt(watch, 8)
+
+    def armed():
+        rep = watch.repeat("You", 5, basalt.question(8))
+        assert rep is not None
+        return rep
+
+    assert armed().choice(basalt.question(8), 0)[0] == "idx:0"
+    draw = {
+        "action_type": "GAME_ASK",
+        "response_type": "boolean",
+        "context": basalt.CONTEXT,
+        "message": "Draw game because of infinite looping?",
+    }
+    assert armed().choice(draw, 0) == (None, "the game asked something the loop doesn't answer")
+    countered = basalt.priority(8, stack=[{"id": "p77", "name": "Counterspell", "kind": "spell", "owner": "AI1-1"}])
+    assert armed().choice(countered, 0) == (None, "the game asked something the loop doesn't answer")
+    next_turn = basalt.priority(8, context="T18 Precombat Main/Precombat Main (You-1) YOUR_MAIN")
+    assert armed().choice(next_turn, 0) == (None, "the turn moved on")
+    rep = armed()
+    watch.answered("P2")
+    assert rep.choice(basalt.question(8), watch.interruptions("You")) == (None, "another seat acted")
+    assert rep.ended("another seat acted")["text"] == (
+        "Repeated the Basalt Monolith loop 0 of 5 times — another seat acted"
+    )
+    # And the other seat's answer took the round with it: nothing to arm.
+    assert watch.repeat("You", 5, basalt.question(8)) is None
+
+
+def test_a_repeat_is_armed_only_at_the_rounds_next_question_and_capped():
+    watch = LoopWatch()
+    _basalt(watch, 8)
+    assert watch.repeat("You", 5, basalt.question(9)) is None, "the ability menu is not what comes next"
+    assert watch.repeat("You", 10**6, basalt.question(8)).times == REPEAT_MAX
+    watch.forget("You")  # a take-back, an undo, a hold: not one run any more
+    assert watch.repeat("You", 5, basalt.question(8)) is None
+
+
+def test_a_round_with_an_answer_that_cannot_be_given_again_is_not_offered():
+    """Attackers and blockers are engine ids and nothing else: a turn that
+    repeats one is not a round a repeat could give."""
+    watch = LoopWatch()
+    attack = (
+        {
+            "action_type": "GAME_SELECT",
+            "response_type": "select",
+            "context": basalt.CONTEXT,
+            "message": "Select attackers",
+            "combat_phase": "declare_attackers",
+            "choices": [{"index": 0, "id": "p9", "name": "Kinnan, Bonder Prodigy"}],
+        },
+        {"attackers": "p9"},
+    )
+    for n in range(12):
+        result = basalt.priority(n)
+        watch.saw("You", result, action_args_for(basalt.by_hand(result)))
+        watch.saw("You", *attack)
+    assert watch.iteration("You") is None
+
+
+def test_a_payment_naming_two_of_one_land_takes_two_of_them():
+    forests = {
+        "action_type": "GAME_PLAY_MANA",
+        "response_type": "select",
+        "context": basalt.CONTEXT,
+        "message": "Pay {2}Sol Ring",
+        "choices": [
+            {"index": 0, "id": "p1", "name": "Forest", "choice_type": "tap_source", "ability": "{T}: Add {G}."},
+            {"index": 1, "id": "p2", "name": "Forest", "choice_type": "tap_source", "ability": "{T}: Add {G}."},
+            {"index": 2, "choice_type": "pool_mana", "name": "Green", "count": 2},
+        ],
+    }
+    step = loop_step(forests, {"pay": [1, 0]})
+    assert step.label == "Pay with Forest ×2"
+    assert replay_choice(step, forests) == "pay:0,1"
+    assert replay_choice(loop_step(forests, {"pay": [2, 2]}), forests) == "pay:2,2"
+    one_left = {**forests, "choices": forests["choices"][1:]}
+    assert replay_choice(step, one_left) is None, "a menu one Forest short is another question"
 
 
 def test_a_remembered_answer_carries_its_keys_and_maps_to_the_engines_remember():

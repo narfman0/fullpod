@@ -10,6 +10,11 @@ import { seatedBoard, seatIds, seatKey } from "../seats";
 import { TURN_LINE } from "./rounds";
 import type { DecisionOption, DecisionRequest, GameEvent, RevealedPile, StackItem } from "../types";
 
+/** The most rounds one "Repeat ×N" may ask for: the driver's
+ *  `bridge_protocol.REPEAT_MAX`, which clamps whatever is sent. Not on the
+ *  API surface, so it is mirrored here; change both together. */
+export const REPEAT_MAX = 100;
+
 // Setup progress derived from engine.message before the first board arrives.
 export function setupStatus(events: GameEvent[]): string {
   let last = "Starting your game…";
@@ -141,13 +146,45 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
   // The loop detector's banner (docs/game-runtime.md "Decisions in play"):
   // the newest `loop.detected` for this seat, for the rest of the turn it
   // fired in — the server fires once per repeated action per turn, and a turn
-  // line is the end of the premise. Informational; nothing acts on it.
-  const loopNotice = useMemo<{ seq: number; label: string; repeats: number } | null>(() => {
+  // line is the end of the premise. `steps` is the round a "Repeat ×N" would
+  // give again, from the newest `loop.repeatable` of the same turn: the
+  // server reads the round off the answers and offers it once it has gone
+  // round twice, which can be an answer or two after the banner. A round
+  // offered before a park is gone (the resumed game's watch starts afresh).
+  const loopNotice = useMemo<{ seq: number; label: string; repeats: number; steps: string[] | null } | null>(() => {
+    let detected: GameEvent | null = null;
+    let repeatable: GameEvent | null = null;
+    let resumed = false;
     for (let i = events.length - 1; i >= 0; i--) {
       const e = events[i];
-      if (e.type === "engine.message" && TURN_LINE.test(String(e.data.text ?? ""))) return null;
-      if (e.type === "loop.detected" && e.seat === seat)
-        return { seq: e.seq, label: String(e.data.key_label ?? ""), repeats: Number(e.data.repeats ?? 0) };
+      if (e.type === "engine.message" && TURN_LINE.test(String(e.data.text ?? ""))) break;
+      if (e.type === "game.resumed") resumed = true;
+      if (e.seat !== seat) continue;
+      if (e.type === "loop.detected" && !detected) detected = e;
+      if (e.type === "loop.repeatable" && !repeatable && !resumed) repeatable = e;
+    }
+    if (!detected) return null;
+    const steps = repeatable && Array.isArray(repeatable.data.steps) ? repeatable.data.steps.map(String) : null;
+    return {
+      seq: Math.max(detected.seq, repeatable?.seq ?? 0),
+      label: String(detected.data.key_label ?? ""),
+      repeats: Number(detected.data.repeats ?? 0),
+      steps: steps && steps.length ? steps : null,
+    };
+  }, [events, seat]);
+  // A "Repeat ×N" the driver is giving right now: from its "Repeating…" line
+  // (`repeat`) to the line that says how it ended (`repeat_ended`). It lives
+  // in the driver's memory and inside one turn, so a park or a turn line is
+  // its end too, said or not.
+  const repeating = useMemo<string | null>(() => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.type === "game.resumed" || e.type === "game.parked" || e.type === "game.finished") return null;
+      if (e.type !== "engine.message") continue;
+      if (TURN_LINE.test(String(e.data.text ?? ""))) return null;
+      if (e.seat !== seat) continue;
+      if (e.data.repeat_ended) return null;
+      if (e.data.repeat) return String(e.data.text ?? "Repeating the loop");
     }
     return null;
   }, [events, seat]);
@@ -239,5 +276,5 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
     [optionNamesByRequest],
   );
 
-  return { rawBoard, labels, ids, seatLabel, mats, board, youName, youSeat, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames };
+  return { rawBoard, labels, ids, seatLabel, mats, board, youName, youSeat, pausable, replaying, pending, holding, holdStopped, askingUndo, loopNotice, repeating, lastBoardEvent, stackItems, revealed, lookedAt, waitingOn, waitingSince, busy, finished, status, logNames };
 }
