@@ -18,7 +18,9 @@ from fullpod_server.seats import HUMAN_SEAT, HumanSeat
 from fullpod_server.xmage_game import XMageGame
 
 KINNAN = {
-    "name": "Kinnan, Bonder Prodigy",
+    # The engine's window title as the seat sends it (pin/2026-11-25): the
+    # source and its zone-change counter. The log line leaves the counter out.
+    "name": "Kinnan, Bonder Prodigy [1]",
     "cards": [
         {"name": "Island", "id": "p11"},
         {"name": "Sol Ring", "id": "p12"},

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import re
 from typing import TYPE_CHECKING
 
 from fullpod_server import face_down
@@ -90,7 +91,10 @@ def look_key(pile: dict) -> str:
 def look_text(pile: dict) -> str:
     cards = [c if isinstance(c, dict) else {} for c in (pile.get("cards") or [])]
     names = ", ".join(str(c.get("name") or "a card") for c in cards)
-    source = str(pile.get("name") or "").strip()
+    # The pile's name is the engine's window title, "Kinnan, Bonder Prodigy [1]":
+    # the source and its zone-change counter (`CardUtil.createObjectRelatedWindowTitle`),
+    # which tells two windows apart for XMage's client and tells a person nothing.
+    source = re.sub(r" \[\d+\](?= |$)", "", str(pile.get("name") or "")).strip()
     return f"You look at: {names}" + (f" ({source})" if source else "")
 
 
