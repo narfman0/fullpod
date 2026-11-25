@@ -910,7 +910,13 @@ class XMageGame:
         # loop watch can learn that somebody else acted and the other seats'
         # runs are no longer "with nothing between" (bridge_protocol.LoopWatch).
         self.loop_watch.answered(h.seat)
-        return await self.client.call("choose_action", {"game_id": self.game_dir.name, "seat": h.seat, **args})  # type: ignore[attr-defined]
+        answered = await self.client.call("choose_action", {"game_id": self.game_dir.name, "seat": h.seat, **args})  # type: ignore[attr-defined]
+        # An answer the engine took that is not the driver's own pass ends
+        # the looks this seat had (the engine drops its looked-at piles
+        # there): the next pile it sends is a new look (`seat_loop.say_looks`).
+        if answered.get("success") and not args.get("held"):
+            h.looks_said = []
+        return answered
 
     async def saved_board(self) -> dict | None:
         """What the engine's last completed write of this game's board saved

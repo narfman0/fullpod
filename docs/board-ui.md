@@ -690,12 +690,58 @@ Three things `GameView`/`PlayerView` carry that the seat dropped
   button turns out not to be enough.
 - **`revealed`** — the engine's named piles public to everyone (a
   tutor's find, a revealed hand, Fact or Fiction's five, a ninjutsu
-  reveal), and **`looked_at`** — what this seat looked at without a
-  choice (Sensei's Divining Top). Both ride on `board.state` beside the
-  board (`seat_loop.board_data`; a pile appearing with an unchanged
-  board is a change), and `RevealTray` draws them as a strip of named
-  thumbs above the table, looked-at piles dashed; a tap reads the card.
-  They last as long as the engine keeps them.
+  reveal), and **`looked_at`** — what this seat looked at (Sensei's
+  Divining Top, a scry, a "look at the top five"). Both ride on
+  `board.state` beside the board (`seat_loop.board_data`; a pile
+  appearing or leaving with an unchanged board is a change), and
+  `RevealTray` draws them as a strip of named thumbs above the table,
+  looked-at piles dashed; a tap reads the card. A revealed pile lasts as
+  long as the engine keeps it.
+
+**A look is the looking seat's to read, in the tray and in its log**
+(#93, report `82579e0390`: Kinnan's "look at the top five" found nothing
+to put onto the battlefield, so the engine asked nothing, and the player
+saw a spent {7} and five "puts a card on the bottom" lines). Two halves:
+
+- *The pile stays.* XMage clears its looked-at piles at every priority
+  window, so a look that came with no question was gone before the seat's
+  next result. The seat keeps its own copy: a pile is on every result the
+  engine builds for the looking seat until that seat's next answer that is
+  not a pass the driver gave for it, and several looks before a window
+  are several piles, oldest first (the engine half, `docs/engine-fork.md`).
+  The tray needs nothing more: it draws the newest `board.state`'s piles,
+  so a pile on consecutive boards is one pile, a board the stream skips
+  as unchanged (`EventStream.append_board` counts the piles) leaves it
+  up, and the first board without it takes it down.
+- *The log says it, once.* `seat_loop.say_looks` appends "You look at:
+  Island, Sol Ring, Forest (Kinnan, Bonder Prodigy)" — the cards in the
+  pile's order, then the pile's name, which is the engine's title for the
+  look and names its source. A pile has no id of its own, so a look is
+  identified by where it is: a pile with the same name and the same card
+  ids in the same order as one on the seat's previous result is the same
+  look still showing; anything else is a new look. They are counted, so
+  two identical looks before one window are two lines; and the seat's own
+  accepted answer ends every look it had (`XMageGame.answer`, mirroring
+  the engine), so the same cards looked at again straight after an
+  answer are said again. A look that comes with a choice (a scry, the
+  Top's reorder) gets the line too: the log answers "what did I look at".
+
+The line names cards in a library, so it is private for real: the event
+carries `private: true`, `games.redact` drops it for every other seat
+and every spectator on the socket and the REST reads (as it drops the
+loop banner — an ordinary seat-scoped `engine.message` is *not*
+private), the client's log leaves another seat's out as a second lock
+(`logLine`), a review written for another seat leaves it out
+(`review.build_transcript`), and the replay's log shows it from the
+looking seat's view only. A finished record is read whole, hands and
+looks alike (`docs/share-replays.md`).
+
+Known limits: a pile the engine still sends after an answer it accepted
+is said a second time — the engine before the seat's own copy does this
+for a look whose choice is several questions (ordering three cards), so
+until that pin lands such a look can read twice. A resume starts with
+nothing said, so a pile still showing when a game was parked is said
+again.
 
 The pilots get "top of library revealed: Forest [p12]" on the player's
 head line and "Revealed (Worldly Tutor): Bear" lines in the situation.

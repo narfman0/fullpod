@@ -194,6 +194,63 @@ describe("the loop banner's repeat", () => {
   });
 });
 
+// #93: what this seat looked at, in the tray while the server sends it and in its own log.
+describe("a look at cards", () => {
+  const live = (...more: GameEvent[]) => [...record({}).slice(0, -1), ...more];
+  const PILE = { name: "Kinnan, Bonder Prodigy", cards: [{ name: "Island", id: "p11" }, { name: "Sol Ring", id: "p12" }] };
+  const players = (life: number) => [
+    { name: MATT, seat: "You", life, is_you: true, turn_order: 0 },
+    { name: SKRELV, seat: "AI-1", life: 40, turn_order: 1 },
+  ];
+  const board = (life: number, piles?: unknown[]) => ev("board.state", { board: players(life), ...(piles ? { looked_at: piles } : {}) }, "You");
+  const tray = () => [...document.querySelectorAll(".reveal-pile")].map((p) => `${p.querySelector(".reveal-name")?.textContent} [${p.querySelectorAll(".reveal-card").length}]`);
+
+  it("draws a pile once while consecutive boards carry it, and drops it at the board without it", () => {
+    const first = live(board(40, [PILE]));
+    socket(first);
+    const { rerender } = render(<GameView {...props} />);
+    expect(tray()).toEqual(["Looked at: Kinnan, Bonder Prodigy [2]"]);
+    // The engine keeps the pile on the next boards: still one pile, not one per board.
+    const kept = [...first, board(39, [PILE]), board(38, [PILE])];
+    socket(kept);
+    rerender(<GameView {...props} />);
+    expect(tray()).toEqual(["Looked at: Kinnan, Bonder Prodigy [2]"]);
+    // A second look before the seat acts is a second pile beside it.
+    const two = [...kept, board(38, [PILE, { name: "Scry", cards: [{ name: "Forest", id: "p13" }] }])];
+    socket(two);
+    rerender(<GameView {...props} />);
+    expect(tray()).toEqual(["Looked at: Kinnan, Bonder Prodigy [2]", "Looked at: Scry [1]"]);
+    // Another seat's board never clears it; this seat's board without the piles does.
+    const other = [...two, ev("board.state", { board: players(38) }, "P2")];
+    socket(other);
+    rerender(<GameView {...props} />);
+    expect(tray()).toHaveLength(2);
+    socket([...other, board(38)]);
+    rerender(<GameView {...props} />);
+    expect(tray()).toEqual([]);
+  });
+
+  const LOOK = "You look at: Island, Sol Ring (Kinnan, Bonder Prodigy)";
+  const logText = () => document.querySelector(".log")?.textContent ?? "";
+
+  it("is in the looking seat's log", () => {
+    socket(live(ev("engine.message", { text: LOOK, private: true }, "You")));
+    render(<GameView {...props} />);
+    expect(logText()).toContain(LOOK);
+  });
+
+  it("is left out of another seat's log and a spectator's", () => {
+    const events = live(ev("engine.message", { text: LOOK, private: true }, "P2"), ev("engine.message", { text: "Engine rejected that: no mana" }, "P2"));
+    for (const viewer of ["You", null]) {
+      socket(events, viewer);
+      const { unmount } = render(<GameView {...props} />);
+      expect(logText()).toContain("Engine rejected that: no mana");
+      expect(logText()).not.toContain("Sol Ring");
+      unmount();
+    }
+  });
+});
+
 describe("rematchFrom", () => {
   it("prefers the setup this tab started the game with", () => {
     const remembered = { mode: "single" as const, seat: { kind: "precon" as const, precon_id: "p1", name: "P1" }, opponents: [{ kind: "precon" as const, precon_id: "p2", name: "P2" }] };

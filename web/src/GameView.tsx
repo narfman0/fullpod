@@ -39,8 +39,10 @@ function logLine(e: GameEvent, label: (seat?: string) => string, seat: string | 
       return `${label(e.seat)}: ${String(e.data.deck ?? "")}`;
     case "engine.message":
       // The loop banner's line is addressed to one seat (server: seat_loop.say_loop):
-      // at a table the other people's logs leave it out.
-      if (e.data.loop && e.seat !== seat) return null;
+      // at a table the other people's logs leave it out. So is a `private` line —
+      // "You look at: …" names cards in that seat's library (seat_loop.say_looks);
+      // the server drops both for everyone else (games.redact), this is the second lock.
+      if ((e.data.loop || e.data.private) && e.seat !== seat) return null;
       return String(e.data.text ?? "");
     case "decision.taken": {
       const why = e.data.rationale ? ` — ${String(e.data.rationale)}` : "";

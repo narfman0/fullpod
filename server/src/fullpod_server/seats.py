@@ -5,7 +5,7 @@ username, the deck file, the label people see. Shared by the driver
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HUMAN_SEAT = "You"
@@ -60,3 +60,6 @@ class HumanSeat:
     person: str | None = None  # who sits here (account or anon client id)
     # The newest game_seq this seat has been sent, so boards never go backwards.
     board_seq: int = -1
+    # The looked-at piles on this seat's last result, by `seat_loop.look_key`:
+    # what `say_looks` has already put in the log.
+    looks_said: list[str] = field(default_factory=list)

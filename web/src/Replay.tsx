@@ -434,7 +434,8 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
           let line: string | null = null;
           // Decision lines carry no engine refs; link the names their options name.
           const names = e.type === "decision.requested" || e.type === "decision.taken" ? optionNames.get(String(e.data.request_id)) ?? [] : [];
-          if (e.type === "engine.message") line = String(e.data.text ?? "");
+          // A private line ("You look at: …") is said to one seat: the log reads it from that seat's view only.
+          if (e.type === "engine.message" && !(e.data.private && (e.seat ?? "You") !== pov)) line = String(e.data.text ?? "");
           if (e.type === "decision.requested") line = `${seatLabel(e.seat)} asked: ${String(e.data.message ?? "").replace(/^\[[^\]]*\]\s*/, "").slice(0, 90)}`;
           if (e.type === "decision.taken") line = `${seatLabel(e.seat)} → ${String(e.data.label ?? e.data.choice)}`;
           // What the table said, where it was said (docs/game-runtime.md

@@ -78,6 +78,52 @@ async def relay_chat(game: XMageGame, h: HumanSeat, result: dict) -> None:
             await game.stream.append("engine.message", {"text": text.removeprefix("[System] ")}, seat=h.seat)
 
 
+def look_key(pile: dict) -> str:
+    """What makes two looked-at piles on consecutive results the same look:
+    the pile's name (the engine's window title, which names the source) and
+    its cards' engine ids, in order. Names alone would make two copies of a
+    card one card; the ids are the engine's own for this game."""
+    cards = [c if isinstance(c, dict) else {} for c in (pile.get("cards") or [])]
+    return "\x1f".join([str(pile.get("name") or ""), *(str(c.get("id") or c.get("name") or "") for c in cards)])
+
+
+def look_text(pile: dict) -> str:
+    cards = [c if isinstance(c, dict) else {} for c in (pile.get("cards") or [])]
+    names = ", ".join(str(c.get("name") or "a card") for c in cards)
+    source = str(pile.get("name") or "").strip()
+    return f"You look at: {names}" + (f" ({source})" if source else "")
+
+
+async def say_looks(game: XMageGame, h: HumanSeat, result: dict) -> None:
+    """What this seat looked at, in its own log, once a look (#93,
+    docs/board-ui.md "Revealed and looked-at cards"): the tray shows the
+    pile while the engine sends it, the log is where it can be read
+    afterwards — a "look at the top five" that finds nothing asks nothing.
+
+    The engine keeps a pile on every result for the seat until the seat's
+    next real answer, so the same pile arrives several times and must be
+    said once. A pile has no id, so a look is identified by where it is: a
+    pile (`look_key`) that was on the seat's previous result is that same
+    look still showing; one that was not is a new look. Counted, not a
+    set — two identical looks before one window are two piles and two
+    lines. And the seat's own accepted answer ends every look it had
+    (`XMageGame.answer` empties `looks_said`, as the engine drops the piles
+    there), so the same cards looked at again straight after an answer are
+    said again even with no pile-less result between.
+
+    The line names cards in a library: `private`, which `games.redact`
+    drops for every other seat and spectator and the other people's logs
+    leave out."""
+    piles = [p for p in (result.get("looked_at") or []) if isinstance(p, dict) and p.get("cards")]
+    before = list(h.looks_said)
+    h.looks_said = [look_key(p) for p in piles]
+    for pile, key in zip(piles, h.looks_said, strict=True):
+        if key in before:
+            before.remove(key)
+            continue
+        await game.stream.append("engine.message", {"text": look_text(pile), "private": True}, seat=h.seat)
+
+
 async def emit_board(game: XMageGame, h: HumanSeat, data: dict) -> None:
     """board.state for a seat: never older than the last one it was sent and
     never the same board twice. Same game_seq is not the same board — the
@@ -355,6 +401,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
         if not result.get("action_pending"):
             result = await game.next_decision(h)
             continue
+        await say_looks(game, h, result)
         if result.get("board"):
             await emit_board(game, h, board_data(result))
         # A "Pass until…" hold ends the moment its window is here — before

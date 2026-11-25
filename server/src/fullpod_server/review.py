@@ -198,6 +198,8 @@ def build_transcript(events: list[dict], seat: str, *, gameplan: str | None = No
                 lines.append(f"\n## {text.strip('— ').strip()}")
             elif d.get("loop"):
                 continue  # the loop banner's prose; the loop.detected line below is the count
+            elif d.get("private") and s != seat:
+                continue  # another seat's look names cards in their library
             elif text:
                 lines.append(f"- {_trim(text, 240)}")
         elif t == "loop.detected":

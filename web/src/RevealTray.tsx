@@ -1,8 +1,11 @@
 // Cards the engine is showing outside the zones: revealed piles (a tutor's
 // find, a revealed hand, Fact or Fiction's five — public to everyone) and
-// the piles this seat looked at without a choice (Sensei's Divining Top).
-// Each is named by the engine and lasts as long as it keeps it; a tap reads
-// the card (docs/board-ui.md "Revealed and looked-at cards").
+// the piles this seat looked at (Sensei's Divining Top, a "look at the top
+// five" that found nothing). Each is named by the engine. A revealed pile
+// lasts as long as the engine keeps it; a looked-at pile stays on this
+// seat's boards until its next answer, and the log keeps the names after
+// that ("You look at: …"). A tap reads the card (docs/board-ui.md "Revealed
+// and looked-at cards").
 import { CardImage } from "./CardImage";
 import type { BoardCard, RevealedPile } from "./types";
 

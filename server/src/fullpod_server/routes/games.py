@@ -107,7 +107,9 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     detector's banner, its `loop.detected` and the `loop.repeatable` after it
     name the card that seat keeps
     picking, which is as often as not a card in their hand
-    (`game-runtime.md` "Decisions in play"). The socket and the REST reads
+    (`game-runtime.md` "Decisions in play"), and a `private` message — "You
+    look at: …" names cards in that seat's library (`seat_loop.say_looks`).
+    The socket and the REST reads
     (`/events`, `/board`) apply the same rule, so scrubbing a live game back
     never shows a spectator more than watching it did. A finished game's
     record is read whole, as the replay always has (docs/share-replays.md)."""
@@ -116,7 +118,7 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
         return event
     data = event.get("data") or {}
     if event.get("type") in ("loop.detected", "loop.repeatable") or (
-        event.get("type") == "engine.message" and data.get("loop")
+        event.get("type") == "engine.message" and (data.get("loop") or data.get("private"))
     ):
         return None
     if event.get("type") == "board.state":
