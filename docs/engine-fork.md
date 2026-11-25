@@ -27,6 +27,7 @@ xmage_1.4.61V1                       upstream release tag, untouched
  + AI: By Invitation Only hints its own number too
  + AI: "choose a creature type" counts the tribe the outcome is about; the legend rule keeps the card over a token copy
  + AI: a counter (any bad effect) never targets its own spell; a copy keeps its target rather than take one
+ + Engine: the mana a tap triggers (Kinnan, Mana Flare) is counted as available for an any-color source and for a source of several kinds
  + Mage.Player.Seat                  our module (upstream has no such path)
  + .github/workflows/seat.yml        CI: build the engine modules, run the harness (branch pushes only; a pin tag is the branch tip, its check is on the commit)
 ```
@@ -379,6 +380,76 @@ Pyromancer to make a token, the CPU keeps Flusterstorm in hand; a
 Flusterstorm cast at its own Delay after two spells makes two copies,
 and each keeps Delay). Before the fix both fail the way the report
 reads. Not upstream yet; it would go as one PR with the test.
+
+### Available mana: what a tap triggers (2026-11-25)
+
+Report `160b53aac6` ([#92](https://github.com/narfman0/fullpod/issues/92)):
+with Kinnan, Bonder Prodigy out and an untapped Sylvan Caryatid, Simic
+Signet read `needs {2}, you can make {Any}`, every card in hand was
+unlit, and the server passed the turn as an empty window
+(`game-runtime.md` "Smart stops"). XMage does simulate tap-for-mana
+triggers when it counts available mana: `ManaOptions` fires the
+`TappedForManaEvent` for each source, and a triggered mana ability
+resolving in the check-playable state reports its net mana to the player
+(`ManaEffect.apply` → `addAvailableTriggeredMana`) instead of making any.
+Two defects in that path, both in core files, both the smallest change
+that is right:
+
+- **The bonus of an any-color source was nothing.**
+  `AddManaOfAnyTypeProducedEffect.getNetMana` ("add one mana of any type
+  that permanent/land produced": Kinnan, Mana Flare, Zendikar Resurgent,
+  Vorinclex, Mirari's Wake, Heartbeat of Spring, Dictate of Karametra and
+  nine more) listed a bonus for each of W, U, B, R, G and colorless in
+  the produced mana and had no case for "any", which is what an any-color
+  source's net mana is before a color is chosen. It now answers any-color
+  with any-color. Real tapping was never affected: the event then carries
+  the color chosen.
+- **The bonus of a source of several kinds was never read, and went to
+  the next source.** A lone mana ability whose net mana is several
+  alternatives (Fellwar Stone, Reflecting Pool, Exotic Orchard, a
+  commander-identity source) goes through `ManaOptions.addManaVariation`,
+  which fired the tap event once per alternative per existing option and
+  never collected what the triggers reported — so the bonus was missing
+  for that source, and the reports stayed on the player until the next
+  source's count picked them up as its own (Fellwar Stone and an Elvish
+  Mystic under Kinnan counted as five or more). It now fires once per
+  alternative and adds that alternative's triggered mana to it, as the
+  several-abilities path beside it already did.
+
+Conditional mana and a `{C}`-or-color source need nothing more: each
+alternative arrives as its own concrete mana, and a conditional any-color
+is "any" like the rest (the bonus itself carries no restriction, as the
+rules have it).
+
+Tests: `Mage.Tests` `cards/mana/AddManaOfAnyTypeProducedTest` — Kinnan
+and a Caryatid, and Mana Flare and a City of Brass, each make Simic
+Signet playable and cast it; an Elvish Mystic under Kinnan is still
+`{G}{G}` and no blue; Fellwar Stone over a Forest and an Island is two
+mana of one kind (a `{2}` and a `{1}{U}` spell playable, a three-drop
+not), and with an Elvish Mystic beside it four mana, not five. Without
+the fixes the four playability tests fail ("Must have playable ability,
+but not found: Cast Simic Signet"; "Must not have playable ability, but
+found: Cast Durkwood Boars"). The seat harness `TriggeredManaPlayableTest`
+is the report's board: the main-phase window lists Simic Signet as a cast
+choice with no `not_playable`.
+
+**Upstream.** `magefree/mage` `master` and `xmage_1.4.63V2` carry both
+defects unchanged (read 2026-11-25), so a refresh keeps the commit. It is
+Java 8 clean and would go as one PR with the test.
+
+### The seat: looks and refused targets (2026-11-25)
+
+Two changes in `Mage.Player.Seat` only, so nothing for a refresh to
+conflict on and nothing upstream has a place for: the seat keeps its own
+copy of every look and its results carry it as `looked_at`
+([#93](https://github.com/narfman0/fullpod/issues/93), `engine.md` "What
+a seat looked at"), and the re-ask after a target a rule-modifying effect
+refused carries the engine's reason as `note`
+([#94](https://github.com/narfman0/fullpod/issues/94), `engine.md` "A
+refused target says why"). The second was first sized as a core change —
+a hook where `ContinuousEffects.preventedByRuleModification` writes its
+line — and is done without one: the seat asks the same check silently and
+reads the line off the game log it already listens to.
 
 ## Building
 

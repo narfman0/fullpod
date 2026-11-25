@@ -443,6 +443,108 @@ a resumed game can be resumed again. The `wardens-remembered` golden is
 that game (both replay modes), its trigger runs auto-ordered too
 (`--remember` on the recorder).
 
+## What a seat looked at (2026-11-25, `pin/2026-11-25`, [#93](https://github.com/narfman0/fullpod/issues/93))
+
+Every result built for a seat (`next_decision`, `state`) carries
+**`looked_at`** while the seat has looked at cards since its last answer
+of its own: a list of piles, oldest first, each `{name, cards}` — `name`
+the engine's window title with its markup and object ref stripped
+("Kinnan, Bonder Prodigy [1]": the source and its zone-change counter),
+`cards` each a `cardInfo` with its short `id`.
+
+The seat keeps the piles itself. XMage's own copy (`GameState.lookedAt`)
+does not outlive the look: `PlayerImpl.lookAtCards` adds the pile and
+calls `fireUpdatePlayersEvent`, which sends its client a fresh view and
+clears every looked-at pile in the same call. Its Swing client has the
+window open by then; a seat is only handed a view when it is asked
+something, so a look with no question behind it — Kinnan's "look at the
+top five" with no non-Human creature among them, every "look at the top
+card" — never reached a result at all (report `82579e0390`: {7} spent,
+five nameless "puts a card on the bottom" lines). `SeatPlayer` overrides
+`lookAtCards` (the one-card overload and the `Cards` one the other two
+end in) and keeps `Look {name, ids, cards}` with the `CardView`s made at
+that moment, so a pile reads the same after its cards have moved to the
+bottom of the library or onto the battlefield. `Views.lookedAt` renders
+the kept looks, then any pile the engine's state still holds that the
+seat did not keep; one both hold is listed once.
+
+- **Until the seat's own answer.** `choose_action` forgets the seat's
+  looks as it sends the answer (`GameHost.answering`, before the game
+  thread wakes and can look again) — unless the answer is `held: true`,
+  the server passing a window for the person ("The CPU's think"): nobody
+  was shown that result, so the pile rides on through every held pass. A
+  refused answer (an `invalid_choice`) forgets nothing.
+- **A look that comes with a question** shows on that question and is
+  gone with its answer: Kinnan with two creatures to take asks "Put a
+  non-Human creature card onto the battlefield?" over the five, and the
+  pick after the Yes offers the two without the pile.
+- **The same look twice is one pile.** A second look under the same title
+  with the same cards replaces the first; the one-card overload adds its
+  card to the last pile of that title, as the engine's `LookedAt.add`
+  does. Different cards under one title (Kinnan activated twice before an
+  answer) are two piles.
+- **Only the looking seat.** The looks are a field of that seat's player
+  and `situation` renders only its own.
+- **Not part of the game.** The field is transient and never copied: a
+  simulation's or a bookmark's copy of the player starts with none (and
+  a look inside a simulated game or a playability check is not kept in
+  the first place), a snapshot does not carry it, and a restore leaves
+  the live seat's as they are. `rollback` forgets every seat's looks —
+  the turns they were made in are undone — and a replayed question
+  (`replay_from`) forgets the seat's, as the answer it stands for did.
+  Known limit: a pile on screen when a game is parked is not there after
+  the resume.
+
+`LookedAtTest`: Kinnan activated over five cards with nothing to take —
+the first result after it is the priority window with the five, `state`
+agrees, the other seat's results and state never carry it, it is still
+there after a held pass and gone after the seat's own; a copy and a
+serialized seat carry none; the ask-then-pick shape is one pile; a
+rollback forgets it.
+
+## A refused target says why (2026-11-25, `pin/2026-11-25`, [#94](https://github.com/narfman0/fullpod/issues/94))
+
+A target question that directly follows this seat's pick of a target the
+engine refused carries **`note`**: the engine's own line for the refusal,
+the source's name first and its object ref dropped — `Ground Seal: Cards
+in graveyards can't be the targets of spells or abilities.`
+
+XMage offers a target question's candidates by the target's filter and
+judges a pick when it is made: `TargetImpl.addTarget` raises a `TARGET`
+event, a rule-modifying effect (`ContinuousRuleModifyingEffect`: Ground
+Seal's `CantBeTargetedAllEffect`) refuses it,
+`ContinuousEffects.preventedByRuleModification` writes its line — to the
+game log by default, to the player alone for an effect built that way —
+and `HumanPlayer.chooseTarget` goes round its loop and asks again. The
+seat saw the same prompt with no word (report `76ced52941`: Lidless Gaze
+under Ground Seal picked three times for Treason of Isengard). A
+permanent or a player such an effect protects is never offered — their
+`canBeTargetedBy` asks the same check silently — so in practice this is
+cards in a graveyard, and anything else whose target type does not ask.
+
+`GameHost` notes the pick as it sends it (the id, the question's message,
+where the game log stood), and when the next question for that seat is
+rendered attaches the line as `note` only if all of this holds: it is a
+target question with the same message, it still offers the pick, the pick
+is not among its `chosenTargets`, the engine's own check of that pick
+against the rule-modifying effects says refused
+(`SeatPlayer.targetRefused`: the same `TARGET` event, silent mode, for
+the ability the seat's `chooseTarget` is asking for), and a line of the
+engine's shape (`<source> [ref]: <text>`) was logged, or told to the
+seat, since the pick. The pick is forgotten at that next question
+whatever it is, so nothing later carries the note; a pick made by a
+replay or by a combat batch is never noted. The candidates are as the
+engine lists them: the refused card is still offered.
+
+The mana prompt's `note` ("Tap sources first; …", above) is the only
+other use of the field and is unchanged; `bridge_protocol.decision_meta`
+passes either through.
+
+`TargetRefusedTest`: an opponent's Ground Seal, Opt in the graveyard,
+Treason of Isengard cast — the first ask has no note, the re-ask after
+picking Opt has the line above (and again after picking it again), and
+the question after declining has none.
+
 ## The record
 
 Every game writes `server_game_events.jsonl` in its game dir through the
