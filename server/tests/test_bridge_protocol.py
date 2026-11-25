@@ -1634,3 +1634,23 @@ def test_mana_prompt_carries_the_suggested_payment_and_pay_answers_with_it():
     assert opts[1].pool is None and "pool" not in opts[1].to_dict()
     assert action_args_for("pay:2,0,0") == {"pay": [2, 0, 0]}
     assert pay_label("pay:2,0,0", result) == "Pay with Breeding Pool, Green ×2"
+
+
+def test_a_refused_target_carries_the_engines_reason_as_its_note():
+    """#94: Ground Seal makes a graveyard card untargetable, the engine
+    refuses the pick and asks the same question again — with `note` on that
+    one result. It rides to the request untouched; the question after it,
+    which has none, says nothing."""
+    asked = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "message": "Select up to one instant or sorcery card from your graveyard",
+        "choices": [{"index": 0, "id": "p41", "name": "Lidless Gaze", "target_type": "card", "zone": "graveyard"}],
+    }
+    reason = "Ground Seal: Cards in graveyards can't be the targets of spells or abilities."
+    again = {**asked, "note": reason}
+    assert decision_kind(again) == "target"
+    assert decision_meta(again)["note"] == reason
+    assert "note" not in decision_meta(asked)
+    # The options are the same either way: the note is all that says the pick bounced.
+    assert [o.id for o in options_for(again)] == [o.id for o in options_for(asked)]

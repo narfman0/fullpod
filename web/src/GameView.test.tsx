@@ -251,6 +251,65 @@ describe("a look at cards", () => {
   });
 });
 
+// #94: the engine refused the pick and asked again — the prompt says why.
+describe("a refused target", () => {
+  const live = (...more: GameEvent[]) => [...record({}).slice(0, -1), ...more];
+  const REASON = "Ground Seal: Cards in graveyards can't be the targets of spells or abilities.";
+  const ask = (kind: string, option: Record<string, unknown>, note?: string) =>
+    ev("decision.requested", { request_id: `q${seq}`, kind, message: "Select up to one target", options: [option, { id: "no", label: "Pass / decline" }], ...(note ? { note } : {}) }, "You");
+  // Every target prompt is the on-board bar, whatever it targets: a card in a
+  // graveyard, a player, a spell on the stack, a permanent.
+  const TARGETS: [string, Record<string, unknown>][] = [
+    ["a graveyard card", { id: "idx:0", label: "Lidless Gaze", ref: { kind: "target", card: "p41", zone: "graveyard" } }],
+    ["a player", { id: "idx:0", label: SKRELV, ref: { kind: "target", player: SKRELV, seat: "AI-1" } }],
+    ["a spell on the stack", { id: "idx:0", label: "Counterspell", ref: { kind: "target", card: "s7", zone: "stack" } }],
+    ["a permanent", { id: "idx:0", label: "Sol Ring", ref: { kind: "target", card: "p8", zone: "battlefield" } }],
+  ];
+
+  it.each(TARGETS)("says why on the bar when the pick was %s", (_what, option) => {
+    socket(live(ask("target", option, REASON)));
+    render(<GameView {...props} />);
+    const said = screen.getByRole("status");
+    expect(said).toHaveTextContent(`That target was refused — ${REASON}`);
+    expect(said.closest(".action-bar")).not.toBeNull();
+    expect(said).toHaveClass("decision-refused");
+    // Its own row ahead of the prompt, outside the text whose height is capped.
+    expect(said.closest(".action-text")).toBeNull();
+    expect(said.compareDocumentPosition(screen.getByText(/Select up to one target/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each(TARGETS)("says nothing when %s was not refused", (_what, option) => {
+    socket(live(ask("target", option)));
+    render(<GameView {...props} />);
+    expect(document.querySelector(".action-bar")).not.toBeNull();
+    expect(document.querySelector(".decision-refused")).toBeNull();
+  });
+
+  it("says it on the button panel too, for a question that is not on the board", () => {
+    socket(live(ask("choice", { id: "idx:0", label: "Lidless Gaze" }, REASON)));
+    render(<GameView {...props} />);
+    const said = screen.getByRole("status");
+    expect(said.closest(".decision")).not.toBeNull();
+    expect(said).toHaveTextContent(REASON);
+    expect(said).not.toHaveTextContent("That target was refused");
+  });
+
+  it("says nothing on the button panel when there is no note", () => {
+    socket(live(ask("choice", { id: "idx:0", label: "Lidless Gaze" })));
+    render(<GameView {...props} />);
+    expect(document.querySelector(".decision")).not.toBeNull();
+    expect(document.querySelector(".decision-refused")).toBeNull();
+  });
+
+  it("leaves a mana prompt's note the advice it was", () => {
+    const advice = "Tap sources first; Delve pays what is left — once used, lands can't pay for this spell.";
+    socket(live(ev("decision.requested", { request_id: "m1", kind: "mana", message: "Pay {7}", cost: "{7}", note: advice, options: [{ id: "no", label: "Cancel" }] }, "You")));
+    render(<GameView {...props} />);
+    expect(document.querySelector(".decision-refused")).toBeNull();
+    expect(screen.getByText(advice, { exact: false })).toHaveClass("muted");
+  });
+});
+
 describe("rematchFrom", () => {
   it("prefers the setup this tab started the game with", () => {
     const remembered = { mode: "single" as const, seat: { kind: "precon" as const, precon_id: "p1", name: "P1" }, opponents: [{ kind: "precon" as const, precon_id: "p2", name: "P2" }] };

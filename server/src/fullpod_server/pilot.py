@@ -279,7 +279,12 @@ def render_question(result: dict) -> tuple[str, list[str]]:
         # otherwise. The memory is this pilot's own, so the option ids are its
         # own too — the engine keeps no answer for a seat nobody is sitting in.
         lines.append("(answer always:yes or always:no to give this answer to this question for the rest of the game)")
-    if result.get("note"):
+    if result.get("note") and kind == "target":
+        # The engine refused the pick this seat just made and is asking again
+        # (#94: Ground Seal, a graveyard card that cannot be targeted). Said
+        # as that, or a pilot picks the refused target until its tries run out.
+        lines.append(f"(your last pick was refused — {result['note']} Pick something else, or decline if you can.)")
+    elif result.get("note"):
         # The engine's order on a mana prompt with a special payment: sources first.
         lines.append(f"({result['note']})")
     divide = divide_prompt(result)

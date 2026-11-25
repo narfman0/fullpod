@@ -79,6 +79,18 @@ def test_routine_answers_need_no_model():
     assert routine(delve, "AI1-x") is None
     text, ids = render_question(delve)
     assert ids == ["idx:0", "no"] and "(Tap sources first; Delve" in text and "idx:0: Delve — Delve (…)" in text
+    # A target the engine refused and asked again (#94): the pilot is told it was refused, and why.
+    refused = {
+        "action_type": "GAME_TARGET",
+        "response_type": "index",
+        "message": "Select up to one instant or sorcery card from your graveyard",
+        "note": "Ground Seal: Cards in graveyards can't be the targets of spells or abilities.",
+        "choices": [{"index": 0, "id": "p41", "name": "Lidless Gaze", "target_type": "card"}],
+    }
+    assert routine(refused, "AI1-x") is None
+    text, _ = render_question(refused)
+    assert "(your last pick was refused — Ground Seal: Cards in graveyards can't be the targets" in text
+    assert "refused" not in render_question({k: v for k, v in refused.items() if k != "note"})[0]
     assert routine(PRIORITY, "AI1-x") is None  # a real choice on our own main phase
     # A searchable list: the first few as options, the rest by name, txt:<name> legal for any.
     types = {

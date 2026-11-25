@@ -596,6 +596,54 @@ already carried current rules. "Gains control" log lines get an
 Name: hexproof/shroud/protection" for obvious exclusions (client-derived;
 the engine's possibleTargets carries no reasons).
 
+### A refused target says why (#94)
+
+Report `76ced52941`: Treason of Isengard offered Lidless Gaze in the
+graveyard, the player picked it three times, and three times the same
+prompt came back without a word. Ground Seal was out. XMage offers a
+target by the spell's filter and applies "can't be the target" effects
+only when the target is chosen, so a card under Ground Seal — or a
+player behind Leyline of Sanctity — is offered, refused and asked
+again; the engine's reason was a public log line that came sometimes
+before the re-asked prompt and sometimes after. The engine was right;
+the prompt was mute. The annotation above cannot cover it: it is
+derived in the client, for creatures.
+
+The re-asked question carries the reason itself: `note` on the result
+directly after the refused pick (the engine half,
+`docs/engine-fork.md`), which `decision_meta` passes to the request
+as it always passed the mana prompt's. Matching the re-ask to the log
+line in `seat_loop` was the first idea and is not done: the line is not
+reliably there.
+
+- **The panel says it as the refusal it is** (`Refusal`,
+  `DecisionPanel.tsx`): "**That target was refused —** Ground Seal:
+  Cards in graveyards can't be the targets of spells or abilities.", in
+  the error colour with a rule down its left, on its own row above the
+  prompt, `role="status"` and remounted per question so a second
+  refusal is announced like the first. Every `target` — a graveyard
+  card, a player, a spell on the stack, a permanent — is the on-board
+  `ActionBar` (`useDecision` `ON_BOARD`), where the row sits outside
+  `.action-text`: that text is capped at three lines so a long prompt
+  cannot eat the table, and on a phone the reason alone is three lines.
+  `ButtonPanel` draws the same row for a `note` on any question it is
+  given (without the "target" words unless it is one); it drew no note
+  before.
+- **A mana prompt's note is advice, not a refusal**, and reads as it
+  did: muted, trailing the "Pay …" line ("Tap sources first; Delve pays
+  what is left…").
+- **A pilot is told the same** (`pilot.render_question`): "(your last
+  pick was refused — … Pick something else, or decline if you can.)" in
+  the question, so a model does not pick the refused target until its
+  tries run out.
+
+Known limits: the refused card is still offered, and still glows as a
+target — leaving it out means running each candidate through the
+engine's check, which logs as a side effect. The look was checked by
+screenshot at 1100 px and 390 px; no test pins the layout (jsdom
+computes none). On a phone the mana prompt's own note is cut by the
+three-line cap, as before.
+
 ## Permanent state: damage, phasing, whose aura, curses, the announced X (2026-09-18)
 
 `PermanentView` carries these and the seat dropped them

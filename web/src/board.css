@@ -26,6 +26,10 @@
 .multi-amount-foot { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
 .multi-amount-foot .bad { color: var(--bad); }
 .decision-error { color: var(--bad); font-size: 0.85rem; margin-top: 6px; }
+/* Why the pick just made came back (DecisionPanel `Refusal`): its own row above the prompt,
+   the bar's whole width (the bar wraps) and outside `.action-text`'s height cap. */
+.decision-refused { color: var(--bad); border-left: 3px solid var(--bad); padding-left: 8px; margin: 2px 0 4px; font-size: 0.88rem; line-height: 1.35; }
+.action-bar > .decision-refused { flex: 1 1 100%; margin: 0; }
 .amount-input { width: 5ch; text-align: center; padding: 4px 6px; }
 .keys-sheet h3 { margin: 4px 0 8px; }
 .keys { border-collapse: collapse; margin-bottom: 8px; }

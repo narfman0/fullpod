@@ -256,6 +256,25 @@ function HoldingNote({ holding, stopped, onStop }: { holding: string; stopped?: 
   );
 }
 
+/** The engine's word on why the answer just given came back (`pending.note`
+ *  on anything but a mana prompt, whose note is advice and stays where it
+ *  was). On a target it is the refusal of the pick: Ground Seal makes a
+ *  graveyard card untargetable, the engine says so and asks the same
+ *  question again — which read as a dead button until the prompt said it
+ *  (#94, docs/board-ui.md "A refused target says why"). Its own row above
+ *  the prompt — outside the bar's `.action-text`, whose three-line cap would
+ *  clip it on a phone; a status, remounted with each question, so a second
+ *  refusal is announced like the first. */
+export function Refusal({ pending, names, ctx }: { pending: DecisionRequest; names: Iterable<string>; ctx: MentionContext }) {
+  if (!pending.note || pending.kind === "mana") return null;
+  return (
+    <div key={pending.request_id} className="decision-refused" role="status">
+      {pending.kind === "target" && <strong>That target was refused — </strong>}
+      <NamedText text={pending.note} names={names} ctx={ctx} />
+    </div>
+  );
+}
+
 /** On-board kinds: a slim sticky bar that says what to tap, plus the options with nothing on the board to tap. */
 export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, board, onPassUntil, onStopHolding, holdStopped, onTakeBack }: PanelProps & { stackItems: StackItem[]; board: BoardPlayer[] | null; onPassUntil: (until: PassUntilKind) => void; onStopHolding?: () => void; holdStopped?: boolean; onTakeBack?: () => void }) {
   const { kind, playable, manaIds, selected, pendingBlocker, blocks, knownNames, notTargetable, canAutoOrder, autoOrder, canPassAll, looseOptions, rest, cardForOption, answer, allOption, passOption, manaSelected, manaTally, manaSuggested, poolOptions, togglePool, payMana, defenders, assigned, allPending, attackEverything, cantBlockGroups, nothingCanBlock, shortBlocks } = d;
@@ -280,6 +299,7 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
   const canPassUntil = kind === "priority";
   return (
     <div className="action-bar">
+      <Refusal pending={pending} names={knownNames} ctx={mentionCtx} />
       <div className="action-text">
         {ctx && <span className="action-ctx">{ctx}</span>}
         {kind === "priority" &&
@@ -382,7 +402,7 @@ export function ActionBar({ d, pending, ctx, mentionCtx, sendError, stackItems, 
             )}
           </span>
         )}
-        {pending.note && <span className="muted"> {pending.note}</span>}
+        {kind === "mana" && pending.note && <span className="muted"> {pending.note}</span>}
         {pending.holding && <HoldingNote holding={pending.holding} stopped={holdStopped} onStop={onStopHolding} />}
         {sendError && <span className="decision-error"> {sendError}</span>}
       </div>
@@ -494,6 +514,7 @@ export function ButtonPanel({ d, pending, ctx, mentionCtx, sendError, board, onS
   return (
     <div className="decision">
       {ctx && <div className="action-ctx">{ctx}</div>}
+      <Refusal pending={pending} names={knownNames} ctx={mentionCtx} />
       <div className="decision-message">
         <NamedText text={pending.message.replace(/^\[[^\]]*\]\s*/, "").replace(/\s*Your hand:.*$/, "")} names={knownNames} ctx={mentionCtx} />
         {pending.source && (
