@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-11-25 — b59c9672
+
+This update fixes several tricky edge cases with mana production and infinite loops, and gives you better feedback when the game can't do what you're asking.
+
+**Fixes**
+- Kinnan and similar cards now count their mana bonus when deciding what spells you can cast, so your turn won't pass if you actually have the mana
+- Better error messages when the game can't use a target (like a card in a graveyard under Ground Seal) — it now explains why
+- Looking at cards with nothing to choose now displays them in a tray so you can see what you looked at, and your log records it
+
+**Changes**
+- Infinite loops now offer a Repeat xN option (up to 100x): once you've looped twice, you can fast-forward through multiple copies of your answers
+
 ## 2026-11-03 — 3847c969
 
 Combat clarity improvements make it easier to follow multi-player attacks and see exactly what's happening at each combat step.
