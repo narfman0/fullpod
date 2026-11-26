@@ -2,6 +2,15 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-11-26 — 02406a0e
+
+This update brings 335 new cards to Full Pod, including Star Trek and Star Trek Commander sets plus many classic commander staples, along with fixes for hundreds of card abilities.
+
+**Changes**
+- 335 new cards now playable: Star Trek, Star Trek Commander, Jace Multiverse Architect, and other long-missing staples
+- Hundreds of upstream rules fixes for cards and abilities
+- Convoke is now easier to use — pick multiple creatures at once instead of clicking one at a time, and you can tap lands first as before
+
 ## 2026-11-25 — b59c9672
 
 This update fixes several tricky edge cases with mana production and infinite loops, and gives you better feedback when the game can't do what you're asking.
