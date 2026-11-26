@@ -117,6 +117,30 @@ refresh that changes the version. The same refresh changed
 `GameImpl.resume()`'s turn notice into a logged line, which broke a resumed
 game's seq continuity; the fork tells the table without logging it.
 
+**The 1.4.63V2 refresh (2026-11-26) was done by hand**, from a clone with
+the owner's login, because stage one could not finish: upstream changed
+files under `.github/workflows`, which `ENGINE_FORK_TOKEN` may not push
+(it lacks the Workflows permission), the Actions artifact quota was full,
+so the resolver's log upload failed and the push after it was skipped,
+and the resolver ran out of turns on its one attempt at V2. The rebase
+itself was small: 597 upstream commits under 103 of ours, two stops, both
+in `ComputerPlayer.java`, where upstream rewrote the AI's payment code
+(the snapshot's `readObject` now rebuilds one transient field, not three;
+the own-spell skip sits beside upstream's new still-possible skip). What
+the release asked of the seat module is one commit on top: the parent
+version, the foreign snapshot re-recorded, and the convoke test, since
+1.4.63 makes Convoke one action over several creatures (`board-ui.md`
+"Convoke and delve"). No golden changed.
+
+Two checks belong before the pin lands, because the image build runs
+them and a pin that fails there fails at deploy: `preprocess coverage
+--strict` against the refreshed engine and the card data the deploy will
+use (the `fullpod-oracle` image's bulk, not a dev box's older one), and
+`precon_sync --check`. On this refresh coverage read 32,438 of 32,831
+with none missing, the 160 precons were clean, and the sync would add
+four the release unlocked (Blame Game, Multiverse Reforged, Revenant
+Recon, Wakanda Forever), each waiting on a strategy line and a gameplan.
+
 Known limits: no smoke game in stage two (it needs the Scryfall oracle
 bulk for the card index; the goldens boot a seat JVM the server's way, and
 `deploy-dev.yml` plays the real smoke against the box). `main` never

@@ -2011,10 +2011,14 @@ with the reminder text as the option's `detail`, and so does a priority
 window for the rare priority-window actions (Channel, Quenchable Fire).
 On the board it is a plain button beside Cancel in the mana action bar —
 there is no card to tap for it. Answering it runs the engine's own
-follow-up: convoke asks which creature to tap (one per answer, the
-prompt comes back for the rest); delve's cost is a pick of up to N
-graveyard cards, asked as a several-targets prompt ("Several targets"
-above).
+follow-up: convoke asks which creatures to tap and delve which graveyard
+cards to exile, each as a several-targets prompt of up to N picks
+("Several targets" above). Convoke tapped one creature per action until
+XMage 1.4.63 (2026-11-26); since then one Convoke takes as many as the
+person picks, offers only creatures that can still pay for something
+alongside those already picked, ends by itself at the last one, and is
+offered again on the mana prompt for what is still owed. Done before the
+last one comes round twice, as it does for any "up to N" targets (#95).
 
 **Sources first.** The engine's rule (`ActivatedManaAbilityImpl.canActivate`):
 once a special payment has been used on a spell, no mana ability may pay

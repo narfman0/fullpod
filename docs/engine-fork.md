@@ -12,7 +12,7 @@ tagged; no product code lives in the fork.
 ## What the branch is
 
 ```
-xmage_1.4.61V1                       upstream release tag, untouched
+xmage_1.4.63V2                       upstream release tag, untouched (1.4.61V1 at first; 1.4.62V1 on 2026-10-05, this one on 2026-11-26: engine-refresh.md)
  + Build: Java 21 release and H2 2.4
  + Engine: seeded games (a generator per game), short ids, the game-event and replay-feeder collectors
  + Engine: GameOptions.startingPlayer — a d20 roll-off or a random seat instead of the 103.2 prompt
