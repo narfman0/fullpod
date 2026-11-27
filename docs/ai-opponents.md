@@ -202,7 +202,7 @@ budget and difficulty presets were not built.
 ## Gameplans
 
 `gameplan.py`: one call per decklist (the `gameplan` tier: Sonnet; cached in the gameplans
-store by decklist hash, scoped by `GAMEPLAN_VERSION`, currently 3; a golden
+store by decklist hash and commander, scoped by `GAMEPLAN_VERSION`, currently 4; a golden
 deck or a bundled precon instead carries a reviewed plan, and generates nothing)
 produces a ~900-word plan with fixed sections: identity, win conditions,
 key pieces, mulligan guide, sequencing by turn, tutor targets,
@@ -248,10 +248,49 @@ target …") and one named the wrong
 commander (Marvo for Revenant Recon, whose commander is Mirko). The
 reviewers, the fixer and the verifier read the full text with
 power/toughness and loyalty and the commander named, which is why the
-reviewed plans do not share the fault; a plan generated for a player's
-own deck still does (#98). The reviewers reported 12 to 21 findings a
-plan each, and all four corrected plans were accepted on the first
-verification.
+reviewed plans do not share the fault. The reviewers reported 12 to 21
+findings a plan each, and all four corrected plans were accepted on the
+first verification.
+
+**What the model reads, since v4** (2026-11-27, #98), for the plans that
+are generated — a player's own deck from the builder or at a seat, a
+generated deck: `build_prompt` gives it what the reviewers had.
+- **Every card's whole oracle text.** The cut was not a corner case:
+  across the 164 bundled precons a list had a median of 10 cards cut (one
+  list had none), 1,190 of their 6,026 distinct cards, and in 84 of the
+  164 the commander's own text was among them.
+- **Every face of a card that has more than one**, each under its own name,
+  cost and type (`CardIndex.whole`). `get` answers such a card with one
+  face — an adventure's creature without its spell, the first half of a
+  split card, a front without its back — which hid the rest as the cut did.
+  104 of the 6,026 cards, in 52 of the 164 lists.
+- **Power/toughness and loyalty** after the type line, `(4/3)`,
+  `(loyalty 4)`, from the card index (schema v6, `decks.md` "Card index").
+- **The commander**, named above the list and its line marked
+  `[COMMANDER]`, with a line in the system prompt saying what the mark
+  means. Callers pass it (`mats.dck_commanders` for a seat's `SB:` lines,
+  `Deck.commander_names` from the builder), and it is part of the cache
+  key (`deck_hash(entries, commanders)`): the same hundred cards under
+  another of their legends get their own plan.
+
+The prompt's list grows by a median of 5% (16.1k to 16.9k characters); the
+largest, a list with 47 two-faced cards, by 68% to 29k. One draft each of
+two of the four precons with the v4 prompt cost $0.054 and $0.058 (8.5–8.9k
+tokens in, 3.6–4.1k out, most of the out being thinking) against the $0.05
+`credits.ESTIMATE_USD["gameplan"]` quotes; the input the change adds is
+about a tenth of a cent of that, so the estimate was already a little low
+and is left as it was. Those two drafts named Mirko as the commander and
+planned around his end-step return, and put Jace's −3 among the win
+conditions, where the v3 drafts of the same lists had done neither. That
+is one draft a list and nobody reviewed them: a first read finds the −3
+said to "sacrifice" what it exiles, and nothing here measures how many of
+a draft's errors are gone. Fuller input removes one cause of error, not
+the need for the review.
+
+A plan already on a deck stays: `Deck.gameplan` is the player's text and
+the version does not date it. Generate on such a deck is a new call (the
+v3 cache entry is under another key), and a seat whose deck carries no
+plan generates a v4 one the first time it is seated.
 
 **A plan that comes with the deck wins over the cache** and generates
 nothing: a golden deck's reviewed plan (`golden-decks.md`), a resumed

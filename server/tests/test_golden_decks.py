@@ -11,8 +11,16 @@ import pytest
 
 from fullpod_server import deck_gen
 from fullpod_server.card_data import CardIndex
-from fullpod_server.gameplan import PLAN_COLLECTION, SECTIONS, deck_hash, decklist_hash, entries_from_dck
+from fullpod_server.gameplan import (
+    GAMEPLAN_VERSION,
+    PLAN_COLLECTION,
+    SECTIONS,
+    deck_hash,
+    decklist_hash,
+    entries_from_dck,
+)
 from fullpod_server.golden_decks import GOLDEN_DIR, GoldenDeckStore, as_record, check, problems, slug_ok
+from fullpod_server.mats import dck_commanders
 
 PLAN = "\n".join(f"## {s}\ntext" for s in SECTIONS)
 STALE = "gameplan was reviewed against another list (hash is stale) — re-review it"
@@ -251,8 +259,8 @@ def test_the_cli_writes_a_candidate_and_never_overwrites_a_committed_one(tmp_pat
     # The plan comes from the cache, so the CLI makes no model call here.
     default_store().put(
         PLAN_COLLECTION,
-        deck_hash(entries_from_dck(CARDS)),
-        {"version": 3, "hash": deck_hash(entries_from_dck(CARDS)), "plan": PLAN},
+        deck_hash(entries_from_dck(CARDS), dck_commanders("\n".join(CARDS))),
+        {"version": GAMEPLAN_VERSION, "hash": "h", "plan": PLAN},
     )
     monkeypatch.setattr(deck_gen, "CardIndex", lambda *a, **k: index)
     monkeypatch.setattr(index, "build", lambda *a, **k: None)
@@ -347,6 +355,34 @@ async def test_a_seat_that_carries_a_plan_never_generates_one(tmp_path, index, m
     assert events[0].data["hash"] == "h-golden" and events[0].data["cached"] is True
     assert events[0].data["plan"] == PLAN
     assert PLAN in seat.prompt_path.read_text()
+
+
+async def test_a_seat_without_a_plan_has_one_written_for_its_commander(tmp_path, index, monkeypatch):
+    """The miss path (#98): the seat's deck names its commander on its `SB:`
+    line, and the plan's author is told so, with the index's whole cards."""
+    from fullpod_server import xmage_game as xg
+    from fullpod_server.decisions import DecisionRouter
+    from fullpod_server.events import EventStream
+    from fullpod_server.seats import AISeat
+
+    asked: list[tuple] = []
+
+    def fake(name, entries, lookup, **kw):
+        asked.append((name, lookup, kw))
+        return {"plan": PLAN, "hash": "h", "cached": False}
+
+    monkeypatch.setattr(xg, "get_or_generate", fake)
+    game_dir = tmp_path / "g-abc124"
+    game_dir.mkdir()
+    stream = EventStream(jsonl_path=game_dir / "events.jsonl")
+    game = xg.XMageGame(stream, DecisionRouter(stream=stream), game_dir, card_index=index)
+    dck = game_dir / "ai1.dck"
+    dck.write_text("\n".join(CARDS) + "\n")
+    seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "Someone's", "cards": list(CARDS)}, dck=dck, label="Meren")
+    await game._prepare_gameplan(seat)
+
+    assert [(name, kw) for name, _, kw in asked] == [("Someone's", {"commanders": ["Meren of Clan Nel Toth"]})]
+    assert asked[0][1] == index.whole
 
 
 def test_a_draft_whose_name_is_taken_lands_beside_the_committed_deck(tmp_path, monkeypatch, index):

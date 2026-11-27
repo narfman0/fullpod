@@ -694,7 +694,14 @@ class XMageGame:
                 plan = {"plan": deck["gameplan"], "hash": deck.get("gameplan_hash", ""), "cached": True}
             else:
                 entries = entries_from_dck(deck["cards"])
-                plan = await asyncio.to_thread(get_or_generate, deck["name"], entries, self.card_index.get)
+                plan = await asyncio.to_thread(
+                    get_or_generate,
+                    deck["name"],
+                    entries,
+                    # Every face of a card, where the index can say (#98).
+                    getattr(self.card_index, "whole", self.card_index.get),
+                    commanders=dck_commanders("\n".join(deck["cards"])),
+                )
             seat.prompt_path = self.game_dir / f"{seat.seat}-system-prompt.md"
             seat.prompt_path.write_text(compose_system_prompt(PILOT_RULES, deck["name"], plan["plan"]))
             await self.stream.append(

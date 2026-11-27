@@ -63,6 +63,7 @@ from fullpod_server.gameplan import decklist_hash, entries_from_dck, get_or_gene
 from fullpod_server.golden_decks import GOLDEN_DIR, slug_ok
 from fullpod_server.golden_decks import check as check_golden
 from fullpod_server.golden_decks import problems as golden_problems
+from fullpod_server.mats import dck_commanders
 from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
 from fullpod_server.xmage_cards import implemented_cards, is_implemented
@@ -554,7 +555,10 @@ def _plan_for(
     kwargs: dict = {"generate": plan_generate} if plan_generate else {}
     if plan_store is not None:
         kwargs["store"] = plan_store
-    return get_or_generate(drafted["name"], entries_from_dck(drafted["dck"].splitlines()), index.get, **kwargs)
+    dck = drafted["dck"]
+    return get_or_generate(
+        drafted["name"], entries_from_dck(dck.splitlines()), index.whole, commanders=dck_commanders(dck), **kwargs
+    )
 
 
 def as_engine_deck(record: dict) -> dict:

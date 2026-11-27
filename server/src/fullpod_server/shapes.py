@@ -23,7 +23,8 @@ _OPEN = ConfigDict(extra="allow")
 
 class Card(TypedDict):
     """One row of the card index (`card_data.CardIndex._to_dict`): every text
-    column is a string, "" when Scryfall has none (`_card_row`); a
+    column is a string, "" when Scryfall has none (`_card_row`) — `power`,
+    `toughness` and `loyalty` too, which are not numbers ("*", "1+*", "X"); a
     double-faced card's face adds `full_name` / `face`."""
 
     oracle_id: str
@@ -41,6 +42,9 @@ class Card(TypedDict):
     game_changer: bool
     edhrec_rank: int | None
     keywords: list[str]
+    power: str
+    toughness: str
+    loyalty: str
     full_name: NotRequired[str]
     face: NotRequired[int]
 

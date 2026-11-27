@@ -14,13 +14,19 @@ image in prod — `docs/derived-data.md`) into a SQLite + FTS index
 oracle text, mana cost, type line, colour identity, legalities, the default
 printing's set/collector number (for `.dck` export) and `image_uris`
 (hotlinked at runtime — never bundled), `game_changer`, `edhrec_rank`,
-`keywords`; and, since schema v5 (2026-09-18), every English paper/MTGO
+`keywords`, and since schema v6 (2026-11-27, #98) `power`, `toughness` and
+`loyalty` as the strings Scryfall prints (`*`, `1+*`, `X`; `""` for none;
+on a card of several faces the row's are its first face's and each face has
+its own); and, since schema v5 (2026-09-18), every English paper/MTGO
 printing of the card in a `printings` table, ordered by one rule
 (`printing_order`: plain printings first, newest first) whose first entry is
 the card's default art. Face names (`card_faces[].name`) are indexed as aliases
 (schema v3): a back face or split half resolves to its card with that
 face's text, cost and image (`full_name` + `face` in the response), so
 `/api/cards/by-name/Murkwater Pathway` returns the back-face art.
+`CardIndex.whole(name)` is `get` plus a `faces` list of every face of such a
+card, for a reader that needs all of it (a gameplan's author,
+`ai-opponents.md` "Gameplans").
 
 **Flavor names** (schema v4): a Universes Beyond printing can print a card
 under another name — "Widow-Making Infiltrator" is Dauthi Voidwalker in

@@ -326,6 +326,140 @@ def test_face_names_resolve_to_their_card(tmp_path):
     assert not any(index.one_faced(n) for n in ("Murkwater Pathway", "Fire // Ice", "ice", "Nope"))
 
 
+def test_power_toughness_and_loyalty_are_on_the_row_and_on_each_face(tmp_path):
+    """What a plan's author needs to judge a body or a planeswalker's
+    ultimate (#98): the strings Scryfall prints ("*", "1+*", "X"), "" when
+    the card has none."""
+    cards = [
+        {**CARDS[2], "power": "2", "toughness": "3"},
+        {**CARDS[0]},
+        {
+            "oracle_id": "o-goyf",
+            "name": "Tarmogoyf",
+            "layout": "normal",
+            "type_line": "Creature — Lhurgoyf",
+            "oracle_text": "",
+            "power": "*",
+            "toughness": "1+*",
+            "legalities": {"commander": "legal"},
+        },
+        {
+            "oracle_id": "o-jace",
+            "name": "Jace Beleren",
+            "layout": "normal",
+            "type_line": "Legendary Planeswalker — Jace",
+            "oracle_text": "+2: Each player draws a card.",
+            "loyalty": "3",
+            "legalities": {"commander": "legal"},
+        },
+        {
+            "oracle_id": "o-giant",
+            "name": "Bonecrusher Giant // Stomp",
+            "layout": "adventure",
+            "type_line": "Creature — Giant // Instant — Adventure",
+            "legalities": {"commander": "legal"},
+            "card_faces": [
+                {
+                    "name": "Bonecrusher Giant",
+                    "mana_cost": "{2}{R}",
+                    "type_line": "Creature — Giant",
+                    "oracle_text": "Whenever this creature becomes the target of a spell, it deals 2 damage.",
+                    "power": "4",
+                    "toughness": "3",
+                },
+                {
+                    "name": "Stomp",
+                    "mana_cost": "{1}{R}",
+                    "type_line": "Instant — Adventure",
+                    "oracle_text": "Stomp deals 2 damage to any target.",
+                },
+            ],
+        },
+    ]
+    oracle = tmp_path / "o.jsonl"
+    oracle.write_text("\n".join(json.dumps(c) for c in cards) + "\n")
+    index = CardIndex(db_path=tmp_path / "c.sqlite3", bulk=oracle)
+    index.build()
+
+    def stats(name):
+        card = index.get(name)
+        return card["power"], card["toughness"], card["loyalty"]
+
+    assert stats("Derevi, Empyrial Tactician") == ("2", "3", "")
+    assert stats("Sol Ring") == ("", "", "")
+    assert stats("Tarmogoyf") == ("*", "1+*", "")
+    assert stats("Jace Beleren") == ("", "", "3")
+    # A card of several faces: the row is its first face, a face name its own.
+    assert stats("Bonecrusher Giant // Stomp") == ("4", "3", "")
+    assert stats("Bonecrusher Giant") == ("4", "3", "")
+    assert stats("Stomp") == ("", "", "")
+
+
+def test_whole_is_the_card_with_every_face_it_has(tmp_path):
+    """`get` answers a multi-face card with one face's text; `whole` adds the
+    rest, by any of its names, for a reader that needs all of the card."""
+    cards = [
+        CARDS[0],
+        {
+            "oracle_id": "split",
+            "name": "Fire // Ice",
+            "layout": "split",
+            "type_line": "Instant // Instant",
+            "legalities": {"commander": "legal"},
+            "card_faces": [
+                {"name": "Fire", "mana_cost": "{1}{R}", "type_line": "Instant", "oracle_text": "Fire deals 2 damage."},
+                {"name": "Ice", "mana_cost": "{1}{U}", "type_line": "Instant", "oracle_text": "Tap target permanent."},
+            ],
+        },
+        {
+            "oracle_id": "tdfc",
+            "name": "Delver of Secrets // Insectile Aberration",
+            "layout": "transform",
+            "type_line": "Creature — Human Wizard // Creature — Human Insect",
+            "legalities": {"commander": "legal"},
+            "card_faces": [
+                {
+                    "name": "Delver of Secrets",
+                    "mana_cost": "{U}",
+                    "type_line": "Creature — Human Wizard",
+                    "oracle_text": "At the beginning of your upkeep, look at the top card of your library.",
+                    "power": "1",
+                    "toughness": "1",
+                },
+                {
+                    "name": "Insectile Aberration",
+                    "mana_cost": "",
+                    "type_line": "Creature — Human Insect",
+                    "oracle_text": "Flying",
+                    "power": "3",
+                    "toughness": "2",
+                },
+            ],
+        },
+    ]
+    oracle = tmp_path / "o.jsonl"
+    oracle.write_text("\n".join(json.dumps(c) for c in cards) + "\n")
+    index = CardIndex(db_path=tmp_path / "c.sqlite3", bulk=oracle)
+    index.build()
+    assert "faces" not in index.whole("Sol Ring") and index.whole("Sol Ring") == index.get("Sol Ring")
+    assert index.whole("Nope") is None
+    for name in ("Fire // Ice", "Ice", "fire"):
+        card = index.whole(name)
+        assert card["name"] == index.get(name)["name"]
+        assert [(f["name"], f["mana_cost"], f["oracle_text"]) for f in card["faces"]] == [
+            ("Fire", "{1}{R}", "Fire deals 2 damage."),
+            ("Ice", "{1}{U}", "Tap target permanent."),
+        ]
+    back = index.whole("Delver of Secrets")["faces"][1]
+    assert (back["name"], back["type_line"], back["power"], back["toughness"], back["loyalty"]) == (
+        "Insectile Aberration",
+        "Creature — Human Insect",
+        "3",
+        "2",
+        "",
+    )
+
+
 def test_one_faced_is_a_name_whose_text_is_the_whole_card(index):
     assert index.one_faced("Sol Ring") and index.one_faced("sol ring")
     assert index.one_faced("Lorien Revealed")  # the engine's spelling, without the mark

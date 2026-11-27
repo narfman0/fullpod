@@ -30,10 +30,11 @@ CARDS_BULK = under("FULLPOD_CARDS_BULK", "default-cards.jsonl")
 DB_PATH = under("FULLPOD_CARD_DB", "cards.sqlite3")
 
 # Bump when the table layout changes; a mismatched DB is rebuilt on startup.
-# v5: built from default_cards — a printings table, and the default art is
-#     the first printing in `printing_order` (v4: flavor-name aliases; v3:
-#     face names for split/MDFC/adventure cards)
-SCHEMA_VERSION = 5
+# v6: power, toughness and loyalty on cards and faces, for a gameplan's author
+#     (#98). v5: built from default_cards — a printings table, and the default
+#     art is the first printing in `printing_order` (v4: flavor-name aliases;
+#     v3: face names for split/MDFC/adventure cards)
+SCHEMA_VERSION = 6
 
 # Flavor names ("Widow-Making Infiltrator" = Dauthi Voidwalker in Marvel
 # Universe) are a *printing* field, and decklist sites export them, so a pasted
@@ -196,8 +197,8 @@ def _printing_dict(row: sqlite3.Row) -> dict:
 
 
 def _face_rows(card: dict) -> list[tuple]:
-    """(face_name, oracle_id, face_idx, mana_cost, type_line, oracle_text, image, image_small)
-    for every face whose name differs from the card's full name — the engine
+    """(face_name, oracle_id, face_idx, mana_cost, type_line, oracle_text, image, image_small,
+    power, toughness, loyalty) for every face whose name differs from the card's full name — the engine
     reports halves/back faces by their own name ("Murkwater Pathway")."""
     faces = card.get("card_faces") or []
     if len(faces) < 2 or card.get("layout") in _SKIP_LAYOUTS or not card.get("oracle_id"):
@@ -219,9 +220,16 @@ def _face_rows(card: dict) -> list[tuple]:
                 face.get("oracle_text") or "",
                 img.get("normal") or img.get("large") or "",
                 img.get("small") or img.get("normal") or "",
+                *_stats(face),
             )
         )
     return rows
+
+
+def _stats(card: dict) -> tuple[str, str, str]:
+    """(power, toughness, loyalty) as Scryfall prints them: strings, because
+    "*", "1+*" and "X" are values; "" when the card or face has none."""
+    return (str(card.get("power") or ""), str(card.get("toughness") or ""), str(card.get("loyalty") or ""))
 
 
 def _card_row(card: dict) -> tuple | None:
@@ -251,6 +259,9 @@ def _card_row(card: dict) -> tuple | None:
         1 if card.get("game_changer") else 0,
         int(card["edhrec_rank"]) if card.get("edhrec_rank") is not None else None,
         json.dumps(card.get("keywords") or []),
+        # A card of several faces has these on each face only; the row is its
+        # first face, as its cost and text are.
+        *(_stats(card) if any(_stats(card)) or not faces else _stats(faces[0])),
     )
 
 
@@ -312,14 +323,16 @@ class CardIndex:
                 cmc REAL, type_line TEXT, oracle_text TEXT, color_identity TEXT,
                 commander_legal TEXT, image TEXT, image_small TEXT,
                 set_code TEXT, collector_number TEXT,
-                game_changer INTEGER NOT NULL DEFAULT 0, edhrec_rank INTEGER, keywords TEXT
+                game_changer INTEGER NOT NULL DEFAULT 0, edhrec_rank INTEGER, keywords TEXT,
+                power TEXT, toughness TEXT, loyalty TEXT
             );
             CREATE VIRTUAL TABLE cards_fts USING fts5(name, type_line, oracle_text, content='');
             CREATE INDEX idx_name_nocase ON cards(name COLLATE NOCASE);
             CREATE INDEX idx_rank ON cards(edhrec_rank);
             CREATE TABLE faces(
                 face_name TEXT NOT NULL, oracle_id TEXT NOT NULL, face_idx INTEGER,
-                mana_cost TEXT, type_line TEXT, oracle_text TEXT, image TEXT, image_small TEXT
+                mana_cost TEXT, type_line TEXT, oracle_text TEXT, image TEXT, image_small TEXT,
+                power TEXT, toughness TEXT, loyalty TEXT
             );
             CREATE INDEX idx_face_name ON faces(face_name COLLATE NOCASE);
             CREATE TABLE aliases(
@@ -355,13 +368,15 @@ class CardIndex:
                 if card["oracle_id"] not in best or key < best[card["oracle_id"]][0]:
                     best[card["oracle_id"]] = (key, _card_row(card), _face_rows(card))
         rows = [row for _, row, _ in best.values()]
-        conn.executemany("INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        conn.executemany("INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         conn.executemany(
             "INSERT INTO cards_fts(rowid, name, type_line, oracle_text) "
             "VALUES ((SELECT rowid FROM cards WHERE oracle_id=?), ?, ?, ?)",
             [(r[0], r[1], r[4], r[5]) for r in rows],
         )
-        conn.executemany("INSERT INTO faces VALUES (?,?,?,?,?,?,?,?)", [f for _, _, fs in best.values() for f in fs])
+        conn.executemany(
+            "INSERT INTO faces VALUES (?,?,?,?,?,?,?,?,?,?,?)", [f for _, _, fs in best.values() for f in fs]
+        )
         conn.executemany(
             "INSERT INTO printings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [
@@ -439,6 +454,9 @@ class CardIndex:
             "game_changer": bool(row["game_changer"]),
             "edhrec_rank": row["edhrec_rank"],
             "keywords": json.loads(row["keywords"] or "[]"),
+            "power": row["power"] or "",
+            "toughness": row["toughness"] or "",
+            "loyalty": row["loyalty"] or "",
         }
 
     def _alias(self, name: str) -> dict | None:
@@ -493,7 +511,8 @@ class CardIndex:
         if row:
             return self._to_dict(row)
         face = self.conn.execute(
-            "SELECT f.*, c.* FROM faces f JOIN cards c ON c.oracle_id = f.oracle_id "
+            "SELECT f.power AS face_power, f.toughness AS face_toughness, f.loyalty AS face_loyalty, f.*, c.* "
+            "FROM faces f JOIN cards c ON c.oracle_id = f.oracle_id "
             "WHERE f.face_name = ? COLLATE NOCASE LIMIT 1",
             (name,),
         ).fetchone()
@@ -511,11 +530,48 @@ class CardIndex:
                 "mana_cost": face["mana_cost"],
                 "type_line": face["type_line"],
                 "oracle_text": face["oracle_text"],
+                "power": face["face_power"] or "",
+                "toughness": face["face_toughness"] or "",
+                "loyalty": face["face_loyalty"] or "",
                 "image": face["image"] or card["image"],
                 "image_small": face["image_small"] or card["image_small"],
             }
         )
         return card
+
+    def whole(self, name: str) -> dict | None:
+        """`get(name)`, and for a card of more than one face a `faces` list of
+        all of them in order (`name`, `mana_cost`, `type_line`, `oracle_text`,
+        `power`, `toughness`, `loyalty`), whichever of its names was asked
+        for. `get` answers such a card with one face's text: an adventure's
+        creature without its spell, the first half of a split card, a front
+        face without its back. A reader that plans around the card needs the
+        rest (`gameplan.build_prompt`, #98)."""
+        card = self.get(name)
+        if card is None:
+            return None
+        faces = self.conn.execute(
+            "SELECT face_name, mana_cost, type_line, oracle_text, power, toughness, loyalty "
+            "FROM faces WHERE oracle_id = ? ORDER BY face_idx",
+            (card["oracle_id"],),
+        ).fetchall()
+        if len(faces) < 2:
+            return card
+        return {
+            **card,
+            "faces": [
+                {
+                    "name": f["face_name"],
+                    "mana_cost": f["mana_cost"] or "",
+                    "type_line": f["type_line"] or "",
+                    "oracle_text": f["oracle_text"] or "",
+                    "power": f["power"] or "",
+                    "toughness": f["toughness"] or "",
+                    "loyalty": f["loyalty"] or "",
+                }
+                for f in faces
+            ],
+        }
 
     def one_faced(self, name: str) -> bool:
         """True when `get(name)` is the whole card: the name resolves, and to

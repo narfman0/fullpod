@@ -211,12 +211,15 @@ async def generate_gameplan(deck_id: str, ident: Ident, svc: Svc) -> S.DeckGamep
     if why := commander_error(deck):
         raise HTTPException(422, why)
     entries = entries_of(deck)
-    cached = default_store().get(PLAN_COLLECTION, deck_hash(entries))
+    commanders = deck.commander_names
+    cached = default_store().get(PLAN_COLLECTION, deck_hash(entries, commanders))
     if not (cached and cached.get("version") == GAMEPLAN_VERSION and cached.get("plan")):
         require_llm(ident)
         check_budget(svc, ident, "gameplan")
         svc.require_generation_room(ident, "gameplan")
-    result = await asyncio.to_thread(get_or_generate, deck.name, entries, svc.cards.get, account=ident.user_id)
+    result = await asyncio.to_thread(
+        get_or_generate, deck.name, entries, svc.cards.whole, account=ident.user_id, commanders=commanders
+    )
     deck.gameplan = str(result["plan"]).strip()
     deck.gameplan_hash = decklist_hash(entries)
     svc.decks.save(deck)

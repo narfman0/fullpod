@@ -31,7 +31,12 @@ from fullpod_server.storage import DocumentStore, default_store
 # v2: plans are written by the `gameplan` tier — Sonnet on Anthropic (one-time
 # per deck, cached; user decision 2026-09-15 — pilots stay Haiku, the plan is
 # where quality is cheap).
-GAMEPLAN_VERSION = 3  # v3: cite-only-listed-cards + no invented combos rules
+# v3: cite-only-listed-cards + no invented combos rules.
+# v4 (#98): the model reads what the pilot's cards say — every card's whole
+# oracle text (it was cut at 260 characters), every face of a card that has
+# more than one, power/toughness and loyalty — and is told which card is the
+# commander; the cache key carries the commander.
+GAMEPLAN_VERSION = 4
 
 CACHE_DIR = data_path("gameplans")  # legacy JSON files, imported once
 PLAN_COLLECTION = "gameplans"
@@ -74,10 +79,16 @@ def _canonical(entries: list[tuple[int, str]]) -> str:
     return "\n".join(f"{n} {name.lower()}" for n, name in sorted(entries, key=lambda e: e[1].lower()))
 
 
-def deck_hash(entries: list[tuple[int, str]]) -> str:
-    """Stable id for a decklist: order-independent, version-scoped — the cache
-    key, so a new prompt or structure regenerates every plan."""
-    return hashlib.sha256(f"v{GAMEPLAN_VERSION}\n{_canonical(entries)}".encode()).hexdigest()[:16]
+def deck_hash(entries: list[tuple[int, str]], commanders: list[str] | None = None) -> str:
+    """Stable id for a deck as a plan is written for it: order-independent,
+    version-scoped — the cache key, so a new prompt or structure regenerates
+    every plan. The commander is part of it: the plan is written around the
+    one the model was told of, and the same hundred cards under another of
+    their legends are another deck."""
+    seed = f"v{GAMEPLAN_VERSION}\n{_canonical(entries)}"
+    if commanders:
+        seed += "\ncommanders: " + " | ".join(sorted(c.lower() for c in commanders))
+    return hashlib.sha256(seed.encode()).hexdigest()[:16]
 
 
 def decklist_hash(entries: list[tuple[int, str]]) -> str:
@@ -88,23 +99,52 @@ def decklist_hash(entries: list[tuple[int, str]]) -> str:
     return hashlib.sha256(_canonical(entries).encode()).hexdigest()[:16]
 
 
-def _card_line(name: str, count: int, card: dict | None) -> str:
-    if card is None:
-        return f"- {count}x {name}"
+def _face_text(card: dict) -> tuple[str, str]:
+    """(`{cost} — Type (2/2)`, text) for a card or one face of one. The text is
+    whole: cut at 260 characters, as it was until v4, a plan was written from
+    half a card and said so as fact (#98)."""
     cost = card.get("mana_cost") or ""
     type_line = card.get("type_line") or ""
-    text = (card.get("oracle_text") or "").replace("\n", " ")
-    if len(text) > 260:
-        text = text[:257] + "…"
-    head = f"- {count}x {name} {cost}".rstrip() + f" — {type_line}"
+    if card.get("power") or card.get("toughness"):
+        type_line += f" ({card.get('power') or ''}/{card.get('toughness') or ''})"
+    if card.get("loyalty"):
+        type_line += f" (loyalty {card['loyalty']})"
+    head = f"{cost} — {type_line}".strip() if type_line else cost
+    return head, (card.get("oracle_text") or "").replace("\n", " ")
+
+
+def _card_line(name: str, count: int, card: dict | None, commander: bool = False) -> str:
+    mark = " [COMMANDER]" if commander else ""
+    if card is None:
+        return f"- {count}x {name}{mark}"
+    if faces := card.get("faces"):
+        # Each face under its own name: the model must not read an adventure's
+        # spell as an ability of its creature, or a back face as the front's.
+        parts = []
+        for face in faces:
+            head, text = _face_text(face)
+            parts.append(f"{face.get('name') or ''} {head}".strip() + (f": {text}" if text else ""))
+        return f"- {count}x {name}{mark} — {len(faces)} faces: " + " // ".join(parts)
+    head, text = _face_text(card)
+    head = f"- {count}x {name} {head}".rstrip() + mark
     return f"{head}: {text}" if text else head
 
 
 def build_prompt(
-    deck_name: str, entries: list[tuple[int, str]], lookup: Callable[[str], dict | None]
+    deck_name: str,
+    entries: list[tuple[int, str]],
+    lookup: Callable[[str], dict | None],
+    commanders: list[str] | None = None,
 ) -> tuple[str, str]:
-    """(system, user) messages for the plan generator."""
-    lines = [_card_line(name, count, lookup(name)) for count, name in entries]
+    """(system, user) messages for the plan generator. `lookup` is the card
+    index's `whole` where there is one (every face of a multi-face card);
+    `commanders` are named above the list and marked in it."""
+    led = {c.casefold() for c in commanders or []}
+    lines = [_card_line(name, count, lookup(name), name.casefold() in led) for count, name in entries]
+    # The list's own spelling of each, in the order given; a commander the
+    # list does not hold is named as given.
+    spelled = {name.casefold(): name for _, name in entries}
+    named = [spelled.get(c.casefold(), c) for c in commanders or []]
     system = (
         "You are an expert Commander (EDH) player and coach. You write short, concrete gameplans "
         "for an AI pilot that will play the exact deck below in a 1v1 Commander game. The pilot "
@@ -124,6 +164,14 @@ def build_prompt(
         "- Interaction: what to hold up and against what; what is worth countering/removing; "
         "when NOT to fire a board wipe.\n"
         "- Don'ts: 4–8 concrete mistakes this deck's pilot must avoid.\n\n"
+        "Reading the decklist:\n"
+        "- Each line is a card's complete oracle text. A creature's power/toughness and a "
+        "planeswalker's starting loyalty follow its type line in parentheses.\n"
+        "- A card of several faces (an adventure, a split card, a double-faced card) lists every "
+        "face under that face's own name, cost and type.\n"
+        "- The deck's commander is named above the list and its line is marked [COMMANDER]. It "
+        "starts in the command zone and can be cast from there all game: commander timing and "
+        "commander damage are about that card and no other legendary creature of the list.\n\n"
         "Accuracy rules (the pilot will act on every claim):\n"
         "- Name ONLY cards that appear in the decklist below. Never suggest a card that isn't in it.\n"
         "- Only call something a combo, lock or infinite loop if EVERY piece is in the list AND the "
@@ -134,7 +182,10 @@ def build_prompt(
         "- Prefer fewer, correct instructions over many speculative ones.\n"
         "Hard limit 900 words."
     )
-    user = f"# Deck: {deck_name}\n\nDecklist with oracle text:\n" + "\n".join(lines)
+    user = f"# Deck: {deck_name}\n\n"
+    if named:
+        user += f"Commander{'s' if len(named) > 1 else ''}: {' and '.join(named)}\n\n"
+    user += "Decklist with oracle text:\n" + "\n".join(lines)
     return system, user
 
 
@@ -163,17 +214,19 @@ def get_or_generate(
     store: DocumentStore | None = None,
     generate: Callable[[str, str], str] | None = None,
     account: str | None = None,
+    commanders: list[str] | None = None,
 ) -> dict:
-    """Return {"plan", "hash", "cached", "model", "deck_name"}; generates + caches on a
-    miss. `account` is who asked, for the ledger (a player from the builder)."""
+    """Return {"plan", "hash", "cached", "model", "deck_name", "commanders"}; generates +
+    caches on a miss. `account` is who asked, for the ledger (a player from the
+    builder). `commanders`: the deck's, named to the model and part of the key."""
     store = store or default_store()
     if generate is None:
         generate = functools.partial(_default_generate, account=account)
-    h = deck_hash(entries)
+    h = deck_hash(entries, commanders)
     data = store.get(PLAN_COLLECTION, h)
     if data and data.get("version") == GAMEPLAN_VERSION and data.get("plan"):
         return {**data, "cached": True}
-    system, user = build_prompt(deck_name, entries, lookup)
+    system, user = build_prompt(deck_name, entries, lookup, commanders)
     plan = generate(system, user)
     missing = validate_plan(plan)
     if missing:
@@ -183,6 +236,7 @@ def get_or_generate(
         "version": GAMEPLAN_VERSION,
         "hash": h,
         "deck_name": deck_name,
+        "commanders": list(commanders or []),
         "model": llm.model_for("gameplan"),
         "created": time.time(),
         "plan": plan,
@@ -223,6 +277,7 @@ def compose_system_prompt(default_prompt: str, deck_name: str, plan: str) -> str
 def main(argv: list[str]) -> int:
     """Pre-generate plans for precon JSON files ({"name", "cards": [dck lines]})."""
     from fullpod_server.card_data import CardIndex
+    from fullpod_server.mats import dck_commanders
 
     llm.require()
     index = CardIndex()
@@ -230,7 +285,8 @@ def main(argv: list[str]) -> int:
     for arg in argv:
         deck = json.loads(Path(arg).read_text())
         entries = entries_from_dck(deck["cards"])
-        result = get_or_generate(deck["name"], entries, index.get)
+        commanders = dck_commanders("\n".join(deck["cards"]))
+        result = get_or_generate(deck["name"], entries, index.whole, commanders=commanders)
         print(
             f"{'cached ' if result['cached'] else 'generated'} {result['hash']}  {deck['name']}  ({len(result['plan'])} chars)"
         )

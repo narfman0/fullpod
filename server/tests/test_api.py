@@ -1476,6 +1476,10 @@ def test_generate_writes_the_models_plan_onto_your_deck(client, monkeypatch):
     d = r.json()
     assert d["cached"] is False and d["gameplan"] == full_plan and d["gameplan_hash"] == d["list_hash"]
     assert len(fake.calls) == 1 and fake.calls[0]["tier"] == "gameplan"
+    # The model is told which card leads the deck (#98), not left to guess it
+    # from a hundred lines.
+    assert "\nCommander: Dauthi Voidwalker\n" in fake.calls[0]["user"]
+    assert "- 1x Dauthi Voidwalker — Creature — Dauthi Rogue [COMMANDER]" in fake.calls[0]["user"]
     assert client.get(f"/api/decks/{deck_id}").json()["gameplan"] == full_plan  # persisted
 
     # The same list again is the cache: no call, and the plan replaces an edit.
