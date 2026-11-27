@@ -2017,8 +2017,7 @@ cards to exile, each as a several-targets prompt of up to N picks
 XMage 1.4.63 (2026-11-26); since then one Convoke takes as many as the
 person picks, offers only creatures that can still pay for something
 alongside those already picked, ends by itself at the last one, and is
-offered again on the mana prompt for what is still owed. Done before the
-last one comes round twice, as it does for any "up to N" targets (#95).
+offered again on the mana prompt for what is still owed.
 
 **Sources first.** The engine's rule (`ActivatedManaAbilityImpl.canActivate`):
 once a special payment has been used on a spell, no mana ability may pay
@@ -2207,6 +2206,21 @@ and then the option says "(chosen — pick again to remove)", which is the
 engine's rule (`HumanPlayer.choose`: picking a chosen target removes it).
 Ids are unchanged: the pilots see "(already chosen: p122; no = Done)" in
 the prompt and answer `no` as before.
+
+**Done is said once** (`pin/2026-11-27`, #95). A pick of "up to N" ended
+with Done short of N used to come straight back, the same prompt with
+the same picks, and a second Done ended it: XMage's target loops
+(`TargetImpl.chooseTarget` and `choose`) take false from the player as
+"done" and true as "one more picked, ask again", while `HumanPlayer`
+loops until Done itself and answers true, so the loop called it once
+more. It was in every release the fork has sat on, and unreported until
+1.4.63 made Convoke a several-creatures pick, where paying part of a cost
+is a Done short of the maximum. `SeatPlayer` remembers the target a call
+ended on that way and its picks, and answers the loop's immediate second
+call with false without asking anyone; the memory is dropped at the next
+question of any kind. The seat module's own change, `TargetImpl`
+untouched (`MultiTargetPromptTest`, and `SpecialManaActionTest` for a
+partial delve and convoke).
 
 **The zone sheet stays open across the rounds** (2026-10-01, report
 `b93415d5ba`: "When paying for a spell with Delve the graveyard closes
