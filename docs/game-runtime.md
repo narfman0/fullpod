@@ -343,6 +343,29 @@ option **greyed with a lock** rather than hidden.
   3 of 10 times — another seat acted"); the client shows "Repeating… · Stop"
   between them. A take-back, an undo or arming a hold breaks the run the
   round is read from (`LoopWatch.forget`).
+  **The CPUs wait through a repeat as through a hold** (2026-11-27, #97,
+  report e7b56107d8: "it pauses to let my opponents respond to every one").
+  Every activation of a loop goes on the stack and the engine gives each CPU
+  priority over it, so a ×100 is three hundred CPU thinks. Each replayed
+  answer is sent `held` (`engine.md` "The CPU's think", the window ceiling):
+  nobody is asked while a repeat runs, so the CPUs' window goes on across the
+  whole run, and once they have spent the ceiling (8 s) in it each further
+  think is capped at the 1 s floor. Sent plain, as they were at first, every
+  answer ended the window and each think had the table's full cap again. The
+  engine reads `held` on any answer, not only a pass: a harness run with every
+  answer held (a cast, a target, an attack, a yes/no among them) cut one
+  window across all nineteen. What a seat looked at during the run stays on
+  its results until the person's own next answer, as through a hold.
+  Not done, and why: dropping the CPUs' cap to the floor for the length of a
+  repeat (`set max_think_secs` on arming, the table's speed re-sent at every
+  way a repeat ends) would save at most the first ceiling's worth of thinking,
+  a few seconds once, for state that a missed ending would leave a table's
+  CPUs stuck at; and a memo for an activated ability the same seat has put on
+  the stack N times running is the engine's (`SeatCpu`, whose memo covers an
+  opponent's triggered ability), left for a report that shows the floor is
+  still too slow. The reporter's own shape, asking the opponents once whether
+  they would respond to any of the hundred, has no equivalent for a CPU, which
+  decides per priority.
   Known limits: the repeat lives in the driver's memory, so a park ends it
   without a closing line (the client reads a park as its end); a loop whose
   menu grows every round (a card drawn, a token made that the menu lists) is

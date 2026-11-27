@@ -589,10 +589,12 @@ every think and waits on in whole seconds. SeatCpu adds:
   think is capped at what is left, at least 1 s, so a 4-player window of
   three CPUs at a 3 s cap and an 8 s ceiling is at most 3 + 3 + 2 s of
   thinking. A **held** answer — `choose_action {…, held: true}`, the
-  server passing on the person's behalf with nobody asked: a "Pass until…"
+  server answering on the person's behalf with nobody asked: a "Pass until…"
   hold's pass, a routine window it skips (`seat_loop.py`,
-  `bridge_protocol.HELD_PASS`) — does not end the window, so the person's
-  wait through a run of them is what the ceiling bounds. Until
+  `bridge_protocol.HELD_PASS`), and since 2026-11-27 every answer a
+  "Repeat ×N" gives again, which are casts, targets and payments rather than
+  passes (#97, `game-runtime.md` "Repeat ×N") — does not end the window, so
+  the person's wait through a run of them is what the ceiling bounds. Until
   `pin/2026-09-28a` the window reset when a seat was *asked*, and a held
   pass is an ask and an answer, so a hold through 29 Scute Swarm landfall
   triggers gave two CPUs a fresh 3 s each per trigger: three minutes

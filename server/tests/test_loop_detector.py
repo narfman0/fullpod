@@ -234,8 +234,12 @@ async def test_repeat_gives_the_round_again_n_times_and_hands_the_next_question_
     name on menus that have moved — and the forty-first question is asked."""
     table = _Table(shuffle_from=8)
     game, stream, asked = await _repeat(tmp_path, table, 10)
+    # By hand the answers are the person's own. Replayed, each is `held`
+    # (#97): nobody is asked while a repeat runs, so the CPUs' think window
+    # goes on across it and its ceiling bounds the whole run, where a plain
+    # answer gave three CPUs a fresh cap at every one of the forty.
     assert table.answers[:8] == basalt.ROUND_ARGS * 2
-    assert table.answers[8:] == basalt.ROUND_ARGS_SHUFFLED * 10
+    assert table.answers[8:] == [{**a, "held": True} for a in basalt.ROUND_ARGS_SHUFFLED * 10]
     events = stream.snapshot(0)
     offer = next(e for e in events if e.type == "loop.repeatable")
     assert offer.data == {"steps": basalt.ROUND_LABELS} and offer.seat == HUMAN_SEAT

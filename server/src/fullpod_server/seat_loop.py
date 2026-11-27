@@ -470,7 +470,13 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 label = replayed_label(replayed, result)
                 await game.stream.append("decision.taken", {"choice": replayed, "label": label}, seat=h.seat)
                 args = action_args_for(replayed)
-                answered = await game.answer(h, args)
+                # `held`, like a hold's pass: nobody is asked while a repeat
+                # runs, so the CPUs' window goes on across the whole run and
+                # its ceiling bounds it. Sent plain, every replayed answer
+                # ended the window and three CPUs had a fresh cap at each
+                # activation of the loop (#97). The engine reads `held` on
+                # any answer, not only a pass (`GameHost.answer`).
+                answered = await game.answer(h, {**args, "held": True})
                 if not answered.get("success"):
                     await end_repeat(game, h, rep, f"the engine rejected {label}: {answered.get('error')}")
                     result = await game.next_decision(h)
