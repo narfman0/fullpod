@@ -94,8 +94,12 @@ jobs:
             !~/.m2-fullpod-engine/repository/org/mage
           key: engine-m2-${{ runner.os }}-${{ hashFiles('engine/mage.pin') }}
           restore-keys: engine-m2-${{ runner.os }}-
+      # The machine's memory is printed because the build's heap is the one
+      # number here that depends on the runner (engine/setup-engine.sh sets it).
       - name: Build the engine at the pin
-        run: make engine
+        run: |
+          free -m | sed -n 2p
+          make engine
 
       # Card data without a Scryfall request. The bulk and the two seeds
       # derived from it come out of the data image the app image builds from;
@@ -137,14 +141,20 @@ jobs:
         run: make smoke
 
       # The screenshots the browser check takes at each step, and the spawned
-      # server's log — what a failure is read from.
+      # server's log — what a failure is read from, so they are kept only for a
+      # failure, and for a week. Kept for every run they were 20 MB a night and
+      # filled the account's artifact storage in two months (2026-11-12), after
+      # which this step failed runs whose checks had passed. A full quota must
+      # never be what turns this workflow red, hence continue-on-error.
       - name: Screenshots and the server log
-        if: always()
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: skip-in-browser
           path: ${{ runner.temp }}/skip-in-browser/
           if-no-files-found: ignore
+          retention-days: 7
 
       - name: Say what was proved
         run: |

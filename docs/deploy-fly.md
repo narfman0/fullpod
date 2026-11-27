@@ -656,8 +656,29 @@ names every card-data artifact explicitly (`FULLPOD_CARD_DB`,
 `FULLPOD_XMAGE_CARDS`, …) rather than leaving them to the home — the same set
 the image's `ENV` block names, for the same reason. No API key is set:
 every opponent is XMage's own AI, so the run is free. The browser check's
-screenshots and the spawned server's log upload as an artifact on failure and
-success alike; the run summary names the pin and the card-data snapshot.
+screenshots and the spawned server's log upload as an artifact when the run
+fails, kept a week; the run summary names the pin and the card-data snapshot.
+
+What turned it red for two weeks in November 2026, none of it the checks
+themselves, and what each now is:
+
+- **The artifact, on every run.** Uploaded on success too it was 20 MB a
+  night, 76 artifacts and 1.5 GB by 2026-11-12, which is the account's
+  storage; from then the upload step failed runs whose checks had passed
+  (and the refresh workflow's log upload with them, `engine-refresh.md`).
+  It uploads on failure only, and a failed upload no longer fails the run.
+- **The runner image.** `ubuntu-latest` became 26.04 in mid-November and
+  Playwright 1.58 has no Firefox for it ("does not support firefox on
+  ubuntu26.04-x64"); 1.61 is the first that does. The dev dependency is
+  the 1.65 line. It had been held at 1.58 because 1.63's Firefox build
+  timed out downloading on the dev box; 1.65's (build 1572) downloads there
+  in under half a minute.
+- **The engine build's heap.** XMage 1.4.63 made Mage.Sets about 45,000
+  classes, and Maven's default heap, a quarter of the runner's memory, ran
+  out assembling its jar on one run of two. `engine/setup-engine.sh` sets
+  `-Xmx4g` unless the caller set `MAVEN_OPTS`, and the build step prints
+  the runner's memory. Not reproduced on the dev box at `-Xmx1750m`, so
+  the number is a margin, not a measurement.
 
 The limits are worth saying. This is one browser check, not a suite: the
 other two that need no API key (`chat_in_browser.py`,

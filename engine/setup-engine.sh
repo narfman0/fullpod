@@ -51,6 +51,12 @@ cd "$MAGE"
 root_v="$(sed -n 's#^    <version>\(.*\)</version>#\1#p' pom.xml | head -1)"
 seat_v="$(sed -n 's#^        <version>\(.*\)</version>#\1#p' Mage.Player.Seat/pom.xml | head -1)"
 [ "$root_v" = "$seat_v" ] || { echo "Mage.Player.Seat's parent is $seat_v but XMage is $root_v: bump it in the fork"; exit 1; }
+# Mage.Sets is one module of ~45,000 classes: javac and then the jar plugin
+# hold all of it in this JVM, whose default heap is a quarter of the machine's
+# RAM. On a runner that was too little to assemble the jar once XMage 1.4.63
+# added 335 cards ("Java heap space" in maven-jar-plugin, browser-checks,
+# 2026-11-26). A caller's own MAVEN_OPTS wins.
+export MAVEN_OPTS="${MAVEN_OPTS:--Xmx4g}"
 mvn -q -B -Dmaven.repo.local="$M2" -DskipTests -Dmaven.build.cache.enabled=false install -pl Mage.Player.Seat -am
 (cd Mage.Player.Seat && mvn -q -B -Dmaven.repo.local="$M2" dependency:build-classpath -Dmdep.outputFile=target/classpath.txt)
 # The card DB (15 s once) so the first `make server` is quick.
