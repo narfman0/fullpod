@@ -1,0 +1,11 @@
+{
+ "precon_id": "multiverse-reforged",
+ "deck_name": "Multiverse Reforged",
+ "commanders": [
+  "Jace, Multiverse Architect"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "9fab52e5311438b2",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

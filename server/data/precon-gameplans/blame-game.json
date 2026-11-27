@@ -1,0 +1,11 @@
+{
+ "precon_id": "blame-game",
+ "deck_name": "Blame Game",
+ "commanders": [
+  "Nelly Borca, Impulsive Accuser"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "0c4f861c1d6b6e7c",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

@@ -1,0 +1,11 @@
+{
+ "precon_id": "wakanda-forever",
+ "deck_name": "Wakanda Forever",
+ "commanders": [
+  "T'Challa, the Black Panther"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "4b72598d4e2cde53",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

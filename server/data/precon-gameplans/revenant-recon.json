@@ -1,0 +1,11 @@
+{
+ "precon_id": "revenant-recon",
+ "deck_name": "Revenant Recon",
+ "commanders": [
+  "Mirko, Obsessive Theorist"
+ ],
+ "model": "claude-sonnet-5",
+ "gameplan_version": 3,
+ "gameplan_hash": "5d473975b65aaec4",
+ "review": "3 reviewers + fixer + verifier, accepted"
+}

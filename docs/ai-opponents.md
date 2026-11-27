@@ -226,7 +226,7 @@ changed by `precon_sync` drops its plan back to generating, and
 `test_every_bundled_precon_has_its_reviewed_plan` fails until the plan
 is reviewed again; it also fails on a plan with no precon.
 
-How the plans were made (the first 143 on 2026-10-04, the 17 that 1.4.62 unlocked on 2026-10-05): each was drafted by the `gameplan` tier (Sonnet,
+How the plans were made (the first 143 on 2026-10-04, the 17 that 1.4.62 unlocked on 2026-10-05, the four that 1.4.63 unlocked on 2026-11-27): each was drafted by the `gameplan` tier (Sonnet,
 v3 prompt, cache bypassed), read against the full oracle text of its
 list by three independent reviewers — card accuracy, interactions and
 rules, coherence and usefulness to the pilot — corrected by a fixer that
@@ -238,6 +238,20 @@ errors (abilities misread, sorcery-speed cards "held up", combos that
 don't work, live wins written off), and that is the failure the pass
 removed. Plans of the old cache that predate this are still in a box's
 `gameplans` store but no precon seat reads them.
+
+The four of 2026-11-27 showed where much of a draft's error comes from.
+`build_prompt` gives the model each card's oracle text cut at 260
+characters and the commander as one more line of the list, so the
+drafts wrote off what the cut hid (Jace, Multiverse Architect's −3,
+the engine of his deck, reaches the model as "−3: Exile another
+target …") and one named the wrong
+commander (Marvo for Revenant Recon, whose commander is Mirko). The
+reviewers, the fixer and the verifier read the full text with
+power/toughness and loyalty and the commander named, which is why the
+reviewed plans do not share the fault; a plan generated for a player's
+own deck still does (#98). The reviewers reported 12 to 21 findings a
+plan each, and all four corrected plans were accepted on the first
+verification.
 
 **A plan that comes with the deck wins over the cache** and generates
 nothing: a golden deck's reviewed plan (`golden-decks.md`), a resumed

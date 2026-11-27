@@ -137,9 +137,10 @@ them and a pin that fails there fails at deploy: `preprocess coverage
 --strict` against the refreshed engine and the card data the deploy will
 use (the `fullpod-oracle` image's bulk, not a dev box's older one), and
 `precon_sync --check`. On this refresh coverage read 32,438 of 32,831
-with none missing, the 160 precons were clean, and the sync would add
-four the release unlocked (Blame Game, Multiverse Reforged, Revenant
-Recon, Wakanda Forever), each waiting on a strategy line and a gameplan.
+with none missing, the 160 precons were clean, and the sync added four
+the release unlocked (Blame Game, Multiverse Reforged, Revenant Recon,
+Wakanda Forever), which landed with their strategy lines and reviewed
+gameplans the next day (#96).
 
 Known limits: no smoke game in stage two (it needs the Scryfall oracle
 bulk for the card index; the goldens boot a seat JVM the server's way, and

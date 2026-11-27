@@ -241,10 +241,11 @@ Each precon has a reviewed gameplan beside it in
 `server/data/precon-gameplans` (`ai-opponents.md` "Gameplans").
 
 The registry is every published Commander precon whose cards the engine
-has: 160 of MTGJSON's 173 (2026-10-05, engine pin `a0f96ab`, XMage
-1.4.62 — which added the five March of the Machine Commander decks, the
-five Foundations Commander decks, five SOC decks, Turtle Power! and
-Hatsune Miku). `python -m
+has: 164 of MTGJSON's 178 (2026-11-27, engine pin `bd5a1b3`, XMage
+1.4.63 — which added Blame Game, Revenant Recon, Multiverse Reforged and
+Wakanda Forever, #96; 1.4.62 on 2026-10-05 had added the five March of
+the Machine Commander decks, the five Foundations Commander decks, five
+SOC decks, Turtle Power! and Hatsune Miku). `python -m
 fullpod_server.precon_sync` (`make precons`) is the only way a file gets
 there — a local authoring CLI in the same standing as `deck_gen`, which
 writes the golden decks beside them (`golden-decks.md`): it reads MTGJSON's
@@ -283,8 +284,8 @@ engine list: run it on an engine pin bump, then the sync to pick up what
 the pin unlocked. Re-runs keep a file's slug (found by name — game
 specs, table seats and goldens name precons by it) and its `strategy`,
 the one-line plan the pilot and the lobby show, written once when the
-deck arrives (the 17 that 1.4.62 added were written from each deck's
-reviewed gameplan).
+deck arrives (the 17 that 1.4.62 added and the four that 1.4.63 added
+were written from each deck's reviewed gameplan).
 **Precons are as printed** (owner decision, 2026-09-17): the sync doesn't
 errata them, so three carry what the box did — Mystic Intellect's
 Dockside Extortionist and Political Puppets' Trade Secrets (banned since
