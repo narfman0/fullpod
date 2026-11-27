@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-11-27 — a44e2c23
+
+This update speeds up long repeated actions against AI opponents and adds four new precons to play with, plus some quality-of-life improvements to targeting and deck gameplans.
+
+**Fixes**
+- Repeat ×N on a loop no longer pauses for CPU opponents to think at each iteration — their thinking time is capped across the whole repeat, so long repeats run much faster
+
+**Changes**
+- Four more precons now available: Blame Game, Revenant Recon, Multiverse Reforged, and Wakanda Forever (164 total)
+- Pressing Done on "up to N" choices (like targeting, delve, or convoke) now only asks for confirmation once instead of twice
+- Gameplans for your own decks now use complete card text, both sides of two-faced cards, power/toughness, loyalty, and your commander's name — generate a new one to update an existing plan
+
 ## 2026-11-26 — 02406a0e
 
 This update brings 335 new cards to Full Pod, including Star Trek and Star Trek Commander sets plus many classic commander staples, along with fixes for hundreds of card abilities.
