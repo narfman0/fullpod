@@ -2,6 +2,16 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-11-28 — c6ec608e
+
+We've improved infinite loop detection to be more reliable and less spammy. The app now recognizes repeating loops much faster and won't interfere with certain actions you take within them.
+
+**Fixes**
+- "Repeat ×N" is now offered the second time you repeat a loop in the same order, instead of waiting for four identical actions
+- Loops that use Auto-order on triggers can now be repeated
+- Passing a loop's own triggers with "Pass until the stack resolves" no longer prevents repetition
+- Reduced repetitive "infinite loop" banners to one per loop instead of one for each card involved
+
 ## 2026-11-27 — a44e2c23
 
 This update speeds up long repeated actions against AI opponents and adds four new precons to play with, plus some quality-of-life improvements to targeting and deck gameplans.
