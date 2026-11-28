@@ -145,11 +145,12 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
   }, [events, seat, pending]);
   // The loop detector's banner (docs/game-runtime.md "Decisions in play"):
   // the newest `loop.detected` for this seat, for the rest of the turn it
-  // fired in — the server fires once per repeated action per turn, and a turn
-  // line is the end of the premise. `steps` is the round a "Repeat ×N" would
-  // give again, from the newest `loop.repeatable` of the same turn: the
+  // fired in — the server posts one a loop (the first action taken four
+  // times, or a round it offers that the banner does not name yet), and a
+  // turn line is the end of the premise. `steps` is the round a "Repeat ×N"
+  // would give again, from the newest `loop.repeatable` of the same turn: the
   // server reads the round off the answers and offers it once it has gone
-  // round twice, which can be an answer or two after the banner. A round
+  // round twice, with the banner or an answer or two after it. A round
   // offered before a park is gone (the resumed game's watch starts afresh).
   const loopNotice = useMemo<{ seq: number; label: string; repeats: number; steps: string[] | null } | null>(() => {
     let detected: GameEvent | null = null;

@@ -8,11 +8,16 @@ it. The banner changes no answer and asks no opponent anything.
 
 The second half is "Repeat ×N": `human_loop` giving the round's answers again
 over a seat host that asks the loop's questions, and everything that ends it.
+
+The third is the round that needs no count and goes through a stack of its
+own (#99): the Great Oak Guardian loop, its triggers passed with the "until
+the stack resolves" hold.
 """
 
 import asyncio
 
 import basalt_loop as basalt
+import guardian_loop as guardian
 
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
@@ -159,18 +164,20 @@ class _Table:
     answer. `ask` swaps in another question once `n` answers are in; `reject`
     turns the answer after `n` away once; `at` runs a callback when the
     question after `n` answers is first asked. From `shuffle_from` answers on
-    the menus come back in another order."""
+    the menus come back in another order. `loop` is another loop's questions
+    (tests/guardian_loop.py)."""
 
-    def __init__(self, shuffle_from: int | None = None):
+    def __init__(self, shuffle_from: int | None = None, loop=basalt):
         self.answers: list[dict] = []
         self.shuffle_from = shuffle_from
+        self.loop = loop
         self.ask: dict[int, dict] = {}
         self.reject: set[int] = set()
         self.at: dict[int, object] = {}
 
     def question(self) -> dict:
         n = len(self.answers)
-        return self.ask.get(n) or basalt.question(n, shuffle_from=self.shuffle_from)
+        return self.ask.get(n) or self.loop.question(n, shuffle_from=self.shuffle_from)
 
     async def call(self, method: str, args: dict, timeout: float | None = None) -> dict:
         n = len(self.answers)
@@ -195,11 +202,12 @@ async def _asked(game) -> str:
     raise AssertionError("the seat was not asked anything")
 
 
-async def _repeat(tmp_path, table: _Table, times: int, by_hand: int = 8, at: dict | None = None):
+async def _repeat(tmp_path, table: _Table, times: int, by_hand: int = 8, at: dict | None = None, hand=basalt.by_hand):
     """Go round by hand until the banner offers the round (two rounds), send
     "Repeat ×times", and come back when the person is asked something again:
     the game, its stream, and what the open question is. `at[n]` is called
-    with the game when the question after `n` answers is first asked."""
+    with the game when the question after `n` answers is first asked; `hand`
+    is how the person answers each question (`by_hand` of them)."""
     game, stream = _game(tmp_path)
     game.client = table
     for n, then in (at or {}).items():
@@ -209,7 +217,7 @@ async def _repeat(tmp_path, table: _Table, times: int, by_hand: int = 8, at: dic
     try:
         for _ in range(by_hand):
             rid = await _asked(game)
-            game.router.answer(rid, basalt.by_hand(table.question()), seat=HUMAN_SEAT)
+            game.router.answer(rid, hand(table.question()), seat=HUMAN_SEAT)
             while rid in game.router.pending_for(HUMAN_SEAT):
                 await asyncio.sleep(0)
         game.router.answer(await _asked(game), f"__repeat__:{times}", seat=HUMAN_SEAT)
@@ -343,3 +351,88 @@ async def test_stop_ends_a_running_repeat_and_says_how_far_it_got(tmp_path):
     assert _said(stream)[-1] == "Repeated the Basalt Monolith loop 2 of 10 times — you stopped it"
     assert game.repeat_by_seat == {}
     assert await Game.stop_repeat(app_game(game), HUMAN_SEAT) is False
+
+
+# --- A round with a stack of its own, and no count to wait for (#99) ---
+
+HOLD = "Pass — holding for the stack to resolve"
+
+
+async def test_a_round_passed_with_the_stack_hold_is_offered_at_its_second_pass_and_repeats(tmp_path):
+    """Report ffeb05e591 as it was played: Great Oak Guardian blinked, its two
+    triggers auto-ordered, and "until the stack resolves" to let them go —
+    seven answers and the hold's own pass a round. The hold used to wipe the
+    round and its pass was never a step, so 23 rounds went by hand. Now the
+    second round's last pass brings the banner and the offer together — no
+    name in it has been picked more than twice — and "Repeat ×10" gives all
+    eight answers again, the order and both passes among them."""
+    table = _Table(shuffle_from=16, loop=guardian)
+    game, stream, asked = await _repeat(
+        tmp_path, table, 10, by_hand=14, hand=lambda result: guardian.by_hand(result, hold=True)
+    )
+    round_by_hand = guardian.ROUND_ARGS[:7] + [{"choice": "no", "held": True}]  # the last one is the hold's
+    assert table.answers[:16] == round_by_hand * 2
+    assert table.answers[16:] == [{**a, "held": True} for a in guardian.ROUND_ARGS_SHUFFLED * 10]
+    events = stream.snapshot(0)
+    said = [e for e in events if e.type in ("loop.detected", "loop.repeatable")]
+    assert [(e.type, e.data) for e in said] == [
+        ("loop.detected", {"key_label": "Great Oak Guardian", "repeats": 2}),
+        ("loop.repeatable", {"steps": guardian.ROUND_LABELS}),
+    ], "one banner for the loop: the ten rounds after it take every key past four and say nothing"
+    banner = next(e for e in events if e.type == "engine.message" and e.data.get("loop"))
+    assert banner.data["text"] == ("Looks like you've gone infinite — Great Oak Guardian 2 times with nothing between.")
+    # It came with the sixteenth answer, the second round's last pass — the
+    # hold's — before the seat was asked anything again.
+    taken = [e for e in events if e.type == "decision.taken"]
+    assert [e.data["label"] for e in taken[:16]] == (guardian.ROUND_LABELS[:6] + [HOLD, HOLD]) * 2
+    assert taken[15].seq < said[0].seq < taken[16].seq and taken[16].data["label"] == "Repeat the loop ×10"
+    assert [e.data["label"] for e in taken[17:]] == guardian.ROUND_LABELS * 10
+    assert _said(stream) == [
+        "Repeating the Great Oak Guardian loop ×10",
+        "Repeated the Great Oak Guardian loop 10 times",
+    ]
+    # Nothing was asked of the person while it ran, the triggers' windows included.
+    assert len([e for e in events if e.type == "decision.requested"]) == 14 + 1 + 1
+    assert asked.endswith(guardian.PRIORITY) and game.repeat_by_seat == {} and game.pass_until_by_seat == {}
+
+
+async def test_a_round_passed_by_hand_one_time_and_held_the_next_is_one_round(tmp_path):
+    """The hold's passes are the same answers to the same windows as the
+    passes by hand, so a person who holds only some of the time has still
+    gone round the same way."""
+    table = _Table(loop=guardian)
+    held_from = guardian.ROUND  # the first round by hand, the second with the hold
+    game, stream, asked = await _repeat(
+        tmp_path,
+        table,
+        2,
+        by_hand=8 + 7,
+        hand=lambda result: guardian.by_hand(result, hold=len(table.answers) >= held_from),
+    )
+    assert len(table.answers) == 4 * guardian.ROUND
+    assert _said(stream)[-1] == "Repeated the Great Oak Guardian loop 2 times"
+
+
+async def test_a_hold_over_other_seats_turns_still_ends_the_run(tmp_path):
+    """ "Pass until my turn" is the person leaving the loop, not a step of it:
+    the round on record is gone, as after a take-back or an undo."""
+    table = _Table()
+    game, stream = _game(tmp_path)
+    game.client = table
+    seat = asyncio.create_task(human_loop(game, game.human_seats[0]))
+    try:
+        for _ in range(8):
+            rid = await _asked(game)
+            game.router.answer(rid, basalt.by_hand(table.question()), seat=HUMAN_SEAT)
+            while rid in game.router.pending_for(HUMAN_SEAT):
+                await asyncio.sleep(0)
+        rid = await _asked(game)
+        assert game.loop_watch.iteration(HUMAN_SEAT) is not None
+        game.router.answer(rid, "__pass_until__:my_turn", seat=HUMAN_SEAT)
+        while rid in game.router.pending_for(HUMAN_SEAT):
+            await asyncio.sleep(0)
+        await _asked(game)
+        assert game.loop_watch.iteration(HUMAN_SEAT) is None
+    finally:
+        seat.cancel()
+        await asyncio.gather(seat, return_exceptions=True)

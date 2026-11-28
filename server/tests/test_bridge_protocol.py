@@ -3,6 +3,7 @@
 import json
 
 import basalt_loop as basalt
+import guardian_loop as guardian
 
 from fullpod_server import goldens
 from fullpod_server.bridge_protocol import (
@@ -1342,11 +1343,12 @@ def test_the_goldens_never_look_like_a_loop():
         watch = LoopWatch()
         rows = goldens.read_jsonl(golden / goldens.DECISIONS)
         seen += len(rows)
-        hits = [h for d in rows if (h := watch.saw(d["seat"], d["decision"], d["answer"]))]
-        assert hits == [], f"{golden.name}: {hits}"
-        # And so no round is ever read out of them: a "Repeat ×N" is offered
-        # only to a seat the banner has fired for.
-        assert all(watch.iteration(d["seat"]) is None for d in rows), golden.name
+        for d in rows:
+            assert watch.saw(d["seat"], d["decision"], d["answer"]) is None, golden.name
+            # And no round is ever read out of them, at any answer: the round
+            # is offered without waiting for the count (#99), so this zero is
+            # what keeps a "Repeat ×N" off an ordinary turn.
+            assert watch.iteration(d["seat"]) is None, f"{golden.name} row {d.get('n')}"
     assert seen > 1000, "the goldens' recorded decisions are missing"
 
 
@@ -1381,7 +1383,7 @@ def test_the_round_is_read_off_the_answers_not_off_the_banners_count():
     assert [s.label for s in watch.iteration("You")] == basalt.ROUND_LABELS[1:] + basalt.ROUND_LABELS[:1]
 
 
-def test_no_round_is_read_before_the_banner():
+def test_no_round_is_read_before_it_has_gone_round_twice():
     watch = LoopWatch()
     for n in range(6):
         result = basalt.question(n)
@@ -1534,6 +1536,154 @@ def test_a_payment_naming_two_of_one_land_takes_two_of_them():
     assert replay_choice(loop_step(forests, {"pay": [2, 2]}), forests) == "pay:2,2"
     one_left = {**forests, "choices": forests["choices"][1:]}
     assert replay_choice(step, one_left) is None, "a menu one Forest short is another question"
+
+
+# --- The round without the count, through a stack of its own (#99) ---
+
+
+def _guardian(watch: LoopWatch, answers: int, start: int = 0, **kw) -> list:
+    """Play `answers` of the Great Oak Guardian loop by hand; every hit of the
+    count, and every offer with the banner it brings."""
+    said = []
+    for n in range(start, start + answers):
+        result = guardian.question(n, **kw)
+        hit = watch.saw("You", result, action_args_for(guardian.by_hand(result)))
+        steps = watch.offer("You")
+        said.append((n, hit, steps, watch.banner("You", steps) if steps else None))
+    return said
+
+
+def test_a_round_is_offered_at_its_second_pass_whatever_the_count():
+    """Report ffeb05e591: eight answers a round and none of them given twice
+    in it, so the count reaches four on the fourth round — 23 rounds went by
+    hand. The round is read the moment its eight answers are the eight before
+    them, and brings the banner the count has not posted: one, naming the
+    activation, not one for every name picked."""
+    watch = LoopWatch()
+    said = _guardian(watch, 5 * guardian.ROUND)
+    assert [(n, [s.label for s in steps]) for n, _, steps, _ in said if steps] == [
+        (2 * guardian.ROUND - 1, guardian.ROUND_LABELS)
+    ]
+    assert [(n, hit) for n, _, _, hit in said if hit] == [
+        (2 * guardian.ROUND - 1, LoopHit("You", "Great Oak Guardian", 2))
+    ]
+    # The fourth round takes four keys to the count (the Birds, the
+    # Guardian, the trigger put first…): the seat has been told.
+    assert [hit for _, hit, _, _ in said if hit] == []
+
+
+def test_the_count_tells_a_seat_once_a_turn():
+    """Without a round to read — the person taps in another order each time —
+    the count is all there is, and it speaks for the first action to reach
+    four, not for each of the eleven the report's loop picked. The next turn
+    starts again."""
+    watch = LoopWatch()
+
+    def pick(name: str, turn: int = 7) -> tuple[dict, dict]:
+        return (
+            {
+                "action_type": "GAME_SELECT",
+                "response_type": "select",
+                "context": f"T{turn} Precombat Main (You-1a) YOUR_MAIN",
+                "message": "Select card to play or pass priority",
+                "choices": [
+                    {"index": 0, "id": "p1", "name": "Birds of Paradise", "action": "mana"},
+                    {"index": 1, "id": "p2", "name": "Elvish Mystic", "action": "mana"},
+                    {"index": 2, "id": "p3", "name": "Great Oak Guardian", "action": "activate"},
+                ],
+            },
+            {"choice": name},
+        )
+
+    # Five rounds, each of the three picked four times by the fourth.
+    orders = ["012", "102", "021", "012", "102"]
+    hits = [h for order in orders for i in order if (h := watch.saw("You", *pick(i)))]
+    assert hits == [LoopHit("You", "Birds of Paradise", 4)]
+    assert watch.iteration("You") is None, "no two rounds running alike"
+    assert [h for i in "0000" if (h := watch.saw("You", *pick(i, turn=8)))] == [LoopHit("You", "Birds of Paradise", 4)]
+
+
+def test_a_colour_and_a_player_are_never_what_is_looping():
+    """Report ffeb05e591's first two banners: "Blue 4 times", "matt 4 times".
+    Both are asked every time round and neither names a card."""
+    assert picked_name(guardian.color(1), {"choice": "1"}) is None
+    assert picked_name(guardian.player(5), {"choice": "0"}) is None
+    # The answers are still steps of the round, given again like any other.
+    step = loop_step(guardian.color(1), {"choice": "1"})
+    assert (step.key, step.label) == (None, "Blue") and replay_choice(step, guardian.color(9)) == "idx:1"
+    # A trigger picked to go first has its source behind it, and counts.
+    assert picked_name(guardian.order(4), {"choice": "0", "remember": "rest"}) == "Deadeye Navigator"
+
+
+def test_auto_order_is_given_again_by_the_triggers_own_text():
+    """ "Auto-order" is `{"choice": N, "remember": "rest"}`, and the watch
+    read every remembered answer as one that cannot be given again — so a
+    permanent re-entering with two triggers, which asks their order every
+    time round, made a round nothing could repeat. It is kept as the label
+    of the trigger put first and given back as `auto:<its index now>`."""
+    step = loop_step(guardian.order(4), action_args_for("auto:0"))
+    assert step.answer is not None and step.label == guardian.ROUND_LABELS[4]
+    assert replay_choice(step, guardian.order(12)) == "auto:0"
+    assert replay_choice(step, guardian.order(12, shuffled=True)) == "auto:1"
+    # Two triggers of one permanent have one name: the rule text in the label
+    # is what finds the right one.
+    twice = guardian.order(4)
+    twice["choices"][1]["name"] = "Deadeye Navigator"
+    first, second = (loop_step(twice, action_args_for(f"auto:{i}")) for i in (0, 1))
+    swapped = {**twice, "choices": [{**c, "index": 1 - c["index"]} for c in twice["choices"]]}
+    assert (replay_choice(first, swapped), replay_choice(second, swapped)) == ("auto:1", "auto:0")
+    # An answer the engine was told to remember for good is still not one:
+    # it is never asked again, so there is nothing to give it to.
+    ask = {"action_type": "GAME_ASK", "response_type": "boolean", "message": "Pay {1}?"}
+    assert loop_step(ask, action_args_for("always:yes")).answer is None
+
+
+def test_a_repeat_goes_through_the_loops_own_triggers():
+    """The whole round is its answers, the passes over its own stack among
+    them: armed after two rounds, a repeat gives all eight again on menus
+    that have moved, the order prompt and both passes included."""
+    watch = LoopWatch()
+    _guardian(watch, 2 * guardian.ROUND)
+    at = 2 * guardian.ROUND
+    rep = watch.repeat("You", 3, guardian.question(at, shuffle_from=at))
+    assert rep is not None and rep.label == "Great Oak Guardian"
+    given = []
+    for n in range(at, at + 3 * guardian.ROUND):
+        result = guardian.question(n, shuffle_from=at)
+        choice, why = rep.choice(result, watch.interruptions("You"))
+        assert choice is not None, (n, why)
+        given.append(action_args_for(choice))
+        watch.saw("You", result, action_args_for(choice))
+        rep.done += 1
+    assert given == guardian.ROUND_ARGS_SHUFFLED * 3 and rep.finished
+
+
+def test_lands_tapped_in_turn_and_one_activation_twice_are_not_rounds():
+    """What the count was there to keep out, kept out without it. Two lands
+    tapped one after the other, twice over, are a payment being put together:
+    no cast or activation among them. And one answer given twice is a round
+    of one, which is only a round once the count says so — the fourth time."""
+    lands = {
+        "action_type": "GAME_SELECT",
+        "response_type": "select",
+        "context": "T7 Precombat Main (You-1a) YOUR_MAIN",
+        "message": "Play spells and abilities",
+        "choices": [
+            {"index": 0, "id": "p1", "name": "Forest", "action": "mana"},
+            {"index": 1, "id": "p2", "name": "Island", "action": "mana"},
+            {"index": 2, "id": "p3", "name": "Shivan Dragon", "action": "activate"},
+        ],
+    }
+    watch = LoopWatch()
+    for choice in "0101":
+        assert watch.saw("You", lands, {"choice": choice}) is None
+        assert watch.iteration("You") is None
+    watch = LoopWatch()
+    for n in range(3):
+        assert watch.saw("You", lands, {"choice": "2"}) is None
+        assert watch.iteration("You") is None, f"firebreathing, {n + 1} times"
+    assert watch.saw("You", lands, {"choice": "2"}) == LoopHit("You", "Shivan Dragon", 4)
+    assert watch.iteration("You") is not None
 
 
 def test_a_remembered_answer_carries_its_keys_and_maps_to_the_engines_remember():

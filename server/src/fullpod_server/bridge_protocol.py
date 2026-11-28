@@ -650,7 +650,8 @@ def declined_mana_loss(result: dict, args: dict) -> bool:
 # the same action over and over with nothing between it. Four distinct repeats
 # is the threshold — over the nine goldens' 1,691 recorded decisions this key
 # fires nothing at K=3 and above; a synthetic combo trips it on its fourth
-# iteration.
+# iteration. The count is the banner's alone: a round is read off the answers
+# at its second pass, whatever has been counted (`LoopWatch.iteration`).
 LOOP_REPEATS = 4
 
 
@@ -682,16 +683,23 @@ def picked_name(result: dict, args: dict) -> str | None:
     questions answered `yes` over and over in an ordinary turn are the taxes
     and the optional triggers (paying {1} for an opponent's Rhystic Study four
     times is not a loop). A real loop's iteration contains a named action —
-    the activation or the cast — and that is what fires."""
+    the activation or the cast — and that is what fires.
+
+    So is an entry of a list question (`GAME_CHOOSE_CHOICE`: a colour of
+    mana, a creature type) and a player: a loop asks for them every time
+    round, and a banner that reads "Blue 4 times" or the person's own name
+    says nothing about what is looping (report ffeb05e591)."""
     if "choice" not in args:
         return None
     choice = str(args["choice"])
-    if choice in ("no", "yes"):
+    if choice in ("no", "yes") or result.get("action_type") == "GAME_CHOOSE_CHOICE":
         return None
     # `action_args_for` sends a choice's index (`idx:N`); the goldens' recorder
     # and pilots send its engine short id. Either names the same menu entry.
     for c in result.get("choices") or []:
         if isinstance(c, dict) and choice in (str(c.get("index")), str(c.get("id"))):
+            if c.get("target_type") == "player":
+                return None
             return str(c.get("name") or c.get("description") or c.get("text") or choice)
     return None
 
@@ -756,10 +764,15 @@ def question_key(result: dict) -> tuple:
 def _replayable_answer(result: dict, args: dict) -> tuple | None:
     """An accepted answer as something that can be given again: `yes`/`no`
     as they are, a pick or a payment by the labels of the entries picked
-    (their indexes and engine ids are this window's alone). None for an answer
-    with only ids behind it — attackers, blockers — or one nothing here reads
-    back (an amount, a pile, a remembered answer): an iteration with one in it
-    is not offered."""
+    (their indexes and engine ids are this window's alone), and "Auto-order"
+    by the label of the trigger put first — a permanent that re-enters with
+    two triggers asks their order every time round, and the label carries the
+    trigger's rule text, which is what tells two triggers of one source apart
+    (report ffeb05e591: Soulbond and an enters trigger, 24 Auto-orders in one
+    turn). None for an answer with only ids behind it — attackers, blockers —
+    or one nothing here reads back (an amount, a pile, an answer the engine
+    was told to remember: it is not asked that again): an iteration with one
+    in it is not offered."""
     by_index = {
         str(c.get(k)): c
         for c in (result.get("choices") or [])
@@ -773,6 +786,9 @@ def _replayable_answer(result: dict, args: dict) -> tuple | None:
             return ("choice", choice)
         picked = by_index.get(choice)
         return ("pick", _choice_label(picked)) if picked is not None else None
+    if set(args) == {"choice", "remember"} and args["remember"] == "rest":
+        picked = by_index.get(str(args["choice"]))
+        return ("auto", _choice_label(picked)) if picked is not None else None
     if set(args) == {"pay"} and isinstance(args["pay"], list):
         picked_all = [by_index.get(str(i)) for i in args["pay"]]
         if not picked_all or any(p is None for p in picked_all):
@@ -785,12 +801,29 @@ def _replayable_answer(result: dict, args: dict) -> tuple | None:
 class LoopStep:
     """One answer of a seat's, as the watch keeps it: the question, the answer
     in a form that can be given again (None: it cannot), the detector's own
-    key for it (None: not a counted action) and its line for the banner."""
+    key for it (None: not a counted action), its line for the banner, and
+    whether it is the seat doing something (`acts`: a cast, an activation or
+    a land picked at priority — never a mana source tapped, a target, a
+    payment or a pass)."""
 
     question: tuple
     answer: tuple | None
     key: tuple | None
     label: str
+    acts: bool = False
+
+
+def _acts(result: dict, args: dict) -> bool:
+    """The answer picked something to cast, play or activate. A mana source
+    tapped ahead of a cast (`action: mana`) is not that: two Forests tapped in
+    one window are a payment being put together, not a round of anything."""
+    choice = str(args.get("choice"))
+    return any(
+        isinstance(c, dict)
+        and choice in (str(c.get("index")), str(c.get("id")))
+        and c.get("action") not in (None, "mana")
+        for c in (result.get("choices") or [])
+    )
 
 
 def loop_step(result: dict, args: dict) -> LoopStep:
@@ -801,9 +834,11 @@ def loop_step(result: dict, args: dict) -> LoopStep:
         label = pay_label("pay:" + ",".join(str(i) for i in args["pay"]), result)
     elif answer[0] == "pick":
         label = str(answer[1])
+    elif answer[0] == "auto":
+        label = f"{answer[1]} first, the rest auto-ordered"
     else:
         label = next((o.label for o in options_for(result) if o.id == answer[1]), str(answer[1]))
-    return LoopStep(question_key(result), answer, loop_key(result, args), label)
+    return LoopStep(question_key(result), answer, loop_key(result, args), label, _acts(result, args))
 
 
 def replay_choice(step: LoopStep, result: dict) -> str | None:
@@ -830,9 +865,11 @@ def replay_choice(step: LoopStep, result: dict) -> str | None:
             return index
         return None
 
-    if kind == "pick":
+    if kind in ("pick", "auto"):
         index = take(str(what))
-        return f"idx:{index}" if index is not None else None
+        if index is None:
+            return None
+        return f"auto:{index}" if kind == "auto" else f"idx:{index}"
     indexes = [take(label) for label in what]
     if any(i is None for i in indexes):
         return None
@@ -907,14 +944,18 @@ class LoopWatch:
     (`seat_loop.say_loop`, after the engine accepted one): a banner nobody
     reads is not worth a false positive.
 
-    The hit itself acts on nothing: it is the banner. What can be built on it
-    is the iteration (`iteration`): the watch also keeps each seat's answers
-    in order (`_steps`, every accepted answer and not only the counted ones —
-    a loop's payment and its passes are part of going round), and once a seat
-    with a hit has gone round twice the same way, that round is what a
-    "Repeat ×N" gives again (`Repeat`). Nothing is offered to a seat the
-    detector has not fired for, so the goldens' zero holds for the offer
-    too."""
+    The hit itself acts on nothing: it is the banner. What acts is the
+    iteration (`iteration`): the watch also keeps each seat's answers in
+    order (`_steps`, every accepted answer and not only the counted ones — a
+    loop's payment and its passes are part of going round), and once a seat
+    has gone round twice the same way, that round is what a "Repeat ×N" gives
+    again (`Repeat`). The round does not wait for the count: a round of ten
+    answers would be gone round four times by hand before one of its keys
+    reached `repeats` (report ffeb05e591). The goldens read no round at all.
+
+    One banner a loop, not one a key: a seat is told once a turn by the
+    count (`saw`) and once for each round it is offered that the banner has
+    not already named (`banner`)."""
 
     repeats: int = LOOP_REPEATS
     _turn: int | None = None
@@ -923,6 +964,8 @@ class LoopWatch:
     _steps: dict[str, list[LoopStep]] = field(default_factory=dict)
     _offered: dict[str, set[frozenset]] = field(default_factory=dict)
     _answers: dict[str, int] = field(default_factory=dict)
+    # What each seat's banner last named this turn.
+    _told: dict[str, str] = field(default_factory=dict)
 
     def answered(self, seat: str) -> None:
         """One seat answered something — anything, a pass included. Every other
@@ -944,15 +987,17 @@ class LoopWatch:
 
     def forget(self, seat: str) -> None:
         """The seat did something that is not an answer to the engine's
-        question — took its mana back, undid the turn, armed a hold: the
-        answers before it and the ones after are not one run, so no iteration
-        is read across it. The counts stay; the banner is not about order."""
+        question — took its mana back, undid the turn, armed a hold over
+        other seats' turns: the answers before it and the ones after are not
+        one run, so no iteration is read across it. The counts stay; the
+        banner is not about order."""
         self._steps.pop(seat, None)
 
     def offer(self, seat: str) -> tuple[LoopStep, ...] | None:
         """The seat's round the first time it is there to be offered this
         turn (`iteration`), else None: one `loop.repeatable` a round, however
-        many more times the person goes round it by hand."""
+        many more times the person goes round it by hand. `banner` is the
+        banner it still needs, if any."""
         steps = self.iteration(seat)
         if steps is None:
             return None
@@ -964,7 +1009,10 @@ class LoopWatch:
 
     def saw(self, seat: str, result: dict, args: dict) -> LoopHit | None:
         """Count one seat's answer to one question; the hit on the repeat that
-        crosses the threshold, once per key per turn, else None."""
+        crosses the threshold, else None. A key crosses it once a turn, and a
+        seat is told by the count once a turn: every name a loop picks reaches
+        the threshold within a round of the first, and eleven banners said
+        one loop (report ffeb05e591)."""
         turn = parse_context(result.get("context"))["turn"]
         if turn is not None and turn != self._turn:
             # A new turn: whatever was repeating belongs to the turn it was in.
@@ -973,6 +1021,7 @@ class LoopWatch:
             self._fired.clear()
             self._steps.clear()
             self._offered.clear()
+            self._told.clear()
         self.answered(seat)
         steps = self._steps.setdefault(seat, [])
         steps.append(loop_step(result, args))
@@ -986,14 +1035,44 @@ class LoopWatch:
         if seen < self.repeats or key in fired:
             return None
         fired.add(key)
+        if seat in self._told:
+            return None
+        self._told[seat] = str(key[3])
         return LoopHit(seat, key[3], seen)
+
+    def _named(self, seat: str, steps: tuple[LoopStep, ...]) -> LoopStep:
+        """The step a round is called by: the cast or activation in it, else
+        the action the count fired on. `iteration` returns no round without
+        one or the other."""
+        fired = self._fired.get(seat) or set()
+        return next(
+            (s for s in steps if s.acts and s.key is not None),
+            next((s for s in steps if s.key in fired), steps[0]),
+        )
+
+    def banner(self, seat: str, steps: tuple[LoopStep, ...]) -> LoopHit | None:
+        """The banner an offered round still needs, or None when the seat's
+        banner already names it (the count got there first: Basalt Monolith's
+        fourth pick is a step before its second round is whole). The number
+        is how often the named action has been taken with nothing between."""
+        step = self._named(seat, steps)
+        if step.key is None:
+            return None
+        label = str(step.key[3])
+        if self._told.get(seat) == label:
+            return None
+        self._told[seat] = label
+        return LoopHit(seat, label, (self._counts.get(seat) or {}).get(step.key, 0))
 
     def iteration(self, seat: str) -> tuple[LoopStep, ...] | None:
         """The round the seat is going: its last answers, when they are the
         answers before them over again, in the order the next round starts —
-        or None while there is no such thing. Only for a seat the banner has
-        fired for this turn, and only a round that contains the action it
-        fired on and nothing that cannot be given again.
+        or None while there is no such thing. Only a round with nothing in
+        it that cannot be given again, and only one that is somebody doing
+        something: more than one answer with a cast or an activation among
+        them, or — one answer over and over, a round with no such pick in it —
+        the action the count has fired on this turn. Two lands tapped one
+        after the other are neither, and nor is a pass repeated.
 
         The banner counts one action, which is not one round: Basalt Monolith
         is picked twice a round (tap it, untap it), so the fourth pick is the
@@ -1004,9 +1083,7 @@ class LoopWatch:
         so tap-tap-untap is three steps and not the "tap" its last two answers
         look like, and a round is never mistaken for two of itself."""
         steps = self._steps.get(seat) or []
-        fired = self._fired.get(seat)
-        if not fired:
-            return None
+        fired = self._fired.get(seat) or set()
         best: tuple[int, int] | None = None  # (answers explained, period)
         for p in range(1, min(len(steps) // 2, _PERIOD_MAX) + 1):
             run = 0
@@ -1017,9 +1094,11 @@ class LoopWatch:
         if best is None:
             return None
         found = tuple(steps[-best[1] :])
-        if any(s.answer is None for s in found) or not any(s.key in fired for s in found):
+        if any(s.answer is None for s in found):
             return None
-        return found
+        if any(s.key in fired for s in found) or (len(found) > 1 and any(s.acts for s in found)):
+            return found
+        return None
 
     def repeat(self, seat: str, times: int, result: dict) -> Repeat | None:
         """The `Repeat` for the seat's round, armed at the question in
@@ -1028,12 +1107,11 @@ class LoopWatch:
         steps = self.iteration(seat)
         if steps is None or replay_choice(steps[0], result) is None:
             return None
-        fired = self._fired.get(seat) or set()
-        label = next(str(s.key[3]) for s in steps if s.key in fired)
+        named = self._named(seat, steps).key
         return Repeat(
             steps,
             max(1, min(int(times), REPEAT_MAX)),
-            label,
+            str(named[3]) if named is not None else steps[0].label,
             parse_context(result.get("context"))["turn"],
             self.interruptions(seat),
         )

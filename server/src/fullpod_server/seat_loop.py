@@ -313,14 +313,21 @@ async def say_loop(game: XMageGame, h: HumanSeat, result: dict, args: dict) -> N
     every seat's answers, the pilots' included, reset the others through
     `XMageGame.answer`. The fourth repeat of the same normalised action, within
     one turn and with no other seat answering in between, posts `loop.detected`
-    for the record and one `engine.message` for the person. The banner itself
-    never blocks, never changes an answer and never reaches the opponents
-    (`games.redact` drops it from their reads).
+    for the record and one `engine.message` for the person — the first such
+    action of the seat's turn, not each one. The banner itself never blocks,
+    never changes an answer and never reaches the opponents (`games.redact`
+    drops it from their reads).
 
     Once the seat has gone round the same way twice (`LoopWatch.offer`), one
     `loop.repeatable` names the round's steps: the banner's "Repeat ×N" is
-    offered from it, and `arm_repeat` is what a tap on it reaches."""
+    offered from it, and `arm_repeat` is what a tap on it reaches. A round
+    is read before any one action in it has been taken four times, so the
+    offer brings its own banner when the seat's does not already name the
+    round (`LoopWatch.banner`) — the client hangs "Repeat ×N" off the banner."""
     hit = game.loop_watch.saw(h.seat, result, args)
+    steps = game.loop_watch.offer(h.seat)
+    if steps is not None:
+        hit = game.loop_watch.banner(h.seat, steps) or hit
     if hit is not None:
         await game.stream.append("loop.detected", {"key_label": hit.label, "repeats": hit.repeats}, seat=h.seat)
         await game.stream.append(
@@ -331,7 +338,6 @@ async def say_loop(game: XMageGame, h: HumanSeat, result: dict, args: dict) -> N
             },
             seat=h.seat,
         )
-    steps = game.loop_watch.offer(h.seat)
     if steps is not None:
         await game.stream.append("loop.repeatable", {"steps": [s.label for s in steps]}, seat=h.seat)
 
@@ -344,6 +350,8 @@ def replayed_label(choice: str, result: dict) -> str:
     gets when the person gives it (the option's own, or `pay_label`)."""
     if choice.startswith("pay:"):
         return pay_label(choice, result)
+    if choice.startswith("auto:"):
+        return auto_order_label(choice, result)
     return next((o.label for o in options_for(result) if o.id == choice), choice)
 
 
@@ -436,7 +444,13 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 await game.stream.append(
                     "decision.taken", {"choice": "no", "label": f"Pass — {hold.label}"}, seat=h.seat
                 )
-                await game.answer(h, HELD_PASS)
+                passed = await game.answer(h, HELD_PASS)
+                if hold.kind == "stack_resolves" and passed.get("success"):
+                    # Letting a loop's own triggers resolve is a step of going
+                    # round it, as the pass by hand is: without these the
+                    # round has a hole where a "Repeat ×N" meets a window it
+                    # has no answer for (#99).
+                    await say_loop(game, h, result, {"choice": "no"})
                 result = await game.next_decision(h)
                 continue
             if hold.kind == "stack_resolves" and hold.responded(result):
@@ -545,8 +559,17 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             hold = make_pass_until(kind, result, h.user, game.prev_seat_user(h.seat, result))
             if hold is not None:
                 game.pass_until_by_seat[h.seat] = hold
-            game.loop_watch.forget(h.seat)
-            await game.answer(h, {"choice": "no"})
+            passed = await game.answer(h, {"choice": "no"})
+            if kind == "stack_resolves" and passed.get("success"):
+                # A hold over the stack the seat's own loop made is part of
+                # going round, where a hold over other seats' turns is the
+                # end of the run: the pass that arms it, and each one it
+                # gives (above), is a step like the pass by hand (#99, report
+                # ffeb05e591: armed every iteration, so no round was ever
+                # whole).
+                await say_loop(game, h, result, {"choice": "no"})
+            else:
+                game.loop_watch.forget(h.seat)
             result = await game.next_decision(h)
             continue
         if choice.startswith(REPEAT):

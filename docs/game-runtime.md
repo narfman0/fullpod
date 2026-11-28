@@ -262,7 +262,9 @@ option **greyed with a lock** rather than hidden.
   a win. Passes are not counted, and neither is a bare `yes` (a full-control
   turn is ten passed windows in one seat's turn, and paying an opponent's
   Rhystic Study four times is a tax, not a loop — a real iteration contains a
-  named action). What is counted is a human seat's answer the engine
+  named action), an entry of a list question (a colour of mana, a creature
+  type) or a player: a loop asks for those every time round, and "Blue 4
+  times" names nothing that is looping. What is counted is a human seat's answer the engine
   **accepted**, after the auto-passes and after `game.answer` said yes
   (`seat_loop.say_loop`): a cast the engine rejects and the person picks again
   is a rejection, and the goldens' only near-misses are exactly that. What
@@ -274,17 +276,27 @@ option **greyed with a lock** rather than hidden.
   there. It also resets at a turn boundary. The fourth repeat
   posts `loop.detected {key_label, repeats}` for the record and one
   `engine.message` for the person ("Looks like you've gone infinite — Kiki-Jiki,
-  Mirror Breaker 4 times with nothing between."), once per key per turn; the
-  client draws it over the table until the turn ends or it is dismissed.
+  Mirror Breaker 4 times with nothing between."); the client draws it over
+  the table until the turn ends or it is dismissed. **One banner a loop, not
+  one a key** (2026-11-28, #99): a seat is told by the count once a turn —
+  the first action to reach four — and after that only by a round it is
+  offered that the banner does not already name (below). Each key had its
+  own banner at first, and every name a loop picks reaches four within a
+  round of the first: report ffeb05e591's one loop was eleven banners, and
+  that game twenty-six.
   Both are seat-scoped and `games.redact` drops both from every other seat's
   socket and REST read — `key_label` is the name of a card that is as often as
   not in the looping seat's hand, so the privacy is server-side and not the
   client's log filter.
-  Four is where the false positives stop: over the nine goldens' 1,691
-  recorded decisions (2- and 4-seat games, no combo in any of them) this key
-  fires nothing at three repeats and above, and `test_bridge_protocol.py`
-  holds that zero — a new golden that trips it is a false positive to fix,
-  not a golden to re-record. That replay counts every seat's recorded row,
+  Four is the count's threshold: over the nine goldens' 1,691 recorded
+  decisions (2- and 4-seat games, no combo in any of them) this key fired
+  nothing at three repeats and above, and over today's eleven and 1,805
+  nothing at two either — but the goldens are pilot-played, with no mana
+  tapped by hand in any of them, which is thin ground to lower a count on:
+  it stays at four, and what comes sooner is the round (below).
+  `test_bridge_protocol.py` holds that zero, and that no round is read at
+  any recorded answer — a new golden that trips either is a false positive
+  to fix, not a golden to re-record. That replay counts every seat's recorded row,
   which is more than ships (the rejected retries included), so its zero bounds
   the live one; with the resets taken away it is 6, all of them one scripted
   seat re-picking a rejected cast, which is why the reset is fed from every
@@ -312,14 +324,50 @@ option **greyed with a lock** rather than hidden.
   labels paid with). The round is the period that explains the longest run of
   the latest answers, the shorter of two that explain the same
   (`LoopWatch.iteration`): tap-tap-untap is three steps, not the "tap" its
-  last two answers look like. It is offered only to a seat the banner has
-  fired for this turn, only when it contains the action the banner fired on,
-  and only when every step can be given again — attackers, blockers, an
-  amount and a remembered answer cannot, and a round with one is never
-  offered. The first time it is there, `loop.repeatable {steps}` says so
-  (once a round a turn; seat-scoped and dropped from other seats' reads like
-  the banner), and the client's banner grows "Repeat ×N" (default 10, at most
+  last two answers look like. It is offered only when every step can be
+  given again — attackers, blockers, an amount and an answer the engine was
+  told to remember for good cannot, and a round with one is never offered.
+  The first time it is there, `loop.repeatable {steps}` says so (once a
+  round a turn; seat-scoped and dropped from other seats' reads like the
+  banner), and the client's banner grows "Repeat ×N" (default 10, at most
   `REPEAT_MAX` = 100 a go).
+  **The round does not wait for the count** (2026-11-28, #99, report
+  ffeb05e591: Great Oak Guardian soulbonded to Deadeye Navigator, blinked 23
+  times by hand in a turn of 893 answers, and never offered). It was offered
+  only to a seat the banner had fired for, and a round of ten answers with
+  no action taken twice in it is gone round four times before any key
+  reaches four. The round is its own evidence: a menu, a stack and a window
+  that read the same after the round as before it are a state that came
+  back, which an ordinary turn does not do — a cast leaves the hand and a
+  tapped land leaves the menu. So a round is offered at its second identical
+  pass when it has more than one answer and a cast, an activation or a land
+  among them (`LoopStep.acts`; lands tapped in turn have none), and a round
+  of one answer, or one with no such pick, still waits for the count to fire
+  on something in it. The reporter's "two iterations" is this, not a lower
+  count. The offer brings its own banner when the seat's does not name the
+  round yet (`LoopWatch.banner`: `loop.detected` with the round's activation
+  and how often it has been taken), because the client hangs "Repeat ×N" off
+  the banner. Replayed over that game's own questions (the hold's passes
+  stood in for: the stream records the pass, not its window), the Guardian
+  round — fifteen answers — is read at event 678, its second pass, where
+  live nothing was offered until 2304; and the round's answers are the ones
+  the person went on to give for the next three rounds and, read again at
+  1083, for the eleven after that.
+  **Two things that are part of going round, and were not** (same report):
+  "Auto-order" on a trigger-order prompt is `{choice, remember: "rest"}`,
+  read as a remembered answer and so as one that cannot be given again — but
+  a permanent that re-enters with two triggers (Soulbond and its own) asks
+  their order every time. It is kept as the label of the trigger put first,
+  whose rule text tells two triggers of one source apart, and replayed as
+  `auto:<its index now>`. And **an "until the stack resolves" hold is a step,
+  not a break**: the pass that arms it and every pass it then gives are fed
+  to the watch like a pass by hand (`seat_loop`, the two places a hold
+  passes), where arming any hold used to `forget` the round — the reporter
+  armed one every iteration, so no round was ever whole — and its own
+  passes were never steps, so a repeat would have met the triggers' windows
+  with no answer. A hold over other seats' turns (`my_turn`,
+  `prev_end_step`) still ends the run. A repeat drops the seat's hold when
+  armed and passes each of those windows itself.
   **Arming** is the marker mechanism `pass_until` and `undo` use: the socket's
   `{"type": "repeat", "times": N}` answers the pending decision with
   `__repeat__:N`, and `seat_loop.arm_repeat` builds a `Repeat` — if that
@@ -341,8 +389,8 @@ option **greyed with a lock** rather than hidden.
   `engine.message` says it started (`repeat: {times, steps}`) and one how it
   ended (`repeat_ended`, `done`, `times`: "Repeated the Basalt Monolith loop
   3 of 10 times — another seat acted"); the client shows "Repeating… · Stop"
-  between them. A take-back, an undo or arming a hold breaks the run the
-  round is read from (`LoopWatch.forget`).
+  between them. A take-back, an undo or arming a hold over other seats'
+  turns breaks the run the round is read from (`LoopWatch.forget`).
   **The CPUs wait through a repeat as through a hold** (2026-11-27, #97,
   report e7b56107d8: "it pauses to let my opponents respond to every one").
   Every activation of a loop goes on the stack and the engine gives each CPU
@@ -366,7 +414,13 @@ option **greyed with a lock** rather than hidden.
   still too slow. The reporter's own shape, asking the opponents once whether
   they would respond to any of the hundred, has no equivalent for a CPU, which
   decides per priority.
-  Known limits: the repeat lives in the driver's memory, so a park ends it
+  Known limits: the round is an exact match, so a person who taps their
+  mana in another order each time round is offered nothing until two rounds
+  running are alike; an offer proves nothing about the loop — an ability
+  activated twice from floating mana, on a menu that did not move, reads as
+  a round and gets the banner's "gone infinite" two activations sooner than
+  the count gave it, and its repeat ends when the mana does (the payment is
+  then another question); the repeat lives in the driver's memory, so a park ends it
   without a closing line (the client reads a park as its end); a loop whose
   menu grows every round (a card drawn, a token made that the menu lists) is
   a different question each time and is neither detected nor repeatable; the
