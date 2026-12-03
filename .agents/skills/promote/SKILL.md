@@ -46,11 +46,11 @@ is in progress and labelled `fixed-on-main` (`docs/app-health.md`); it is
 closed only *after* a promotion carries it. One call per box:
 
 ```
-cd server && uv run python -m fullpod_server.client --base <base> --email "$FULLPOD_OWNER_EMAIL" reports list --state in_progress --json
+cd server && uv run python -m fullpod_server.client --base <base> reports list --state in_progress --json
 ```
 
-(Sign-in as everywhere else: `--email` while `open_signin` is on,
-otherwise `FULLPOD_TOKEN`. Boxes and bases: the `next` skill.)
+(Sign-in as everywhere else: `FULLPOD_TOKEN` from `.env`. Boxes and
+bases: the `next` skill.)
 
 Keep the records whose `labels` hold `fixed-on-main` and whose
 `external_ref` is in §1's range — `git merge-base --is-ancestor <ref>

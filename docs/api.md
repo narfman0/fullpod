@@ -323,7 +323,7 @@ itself gives a dropped seat), `PLAY_LANDS` (a land when offered, else
 pass), `FIRST`, `random_legal(seed)`, `scripted([...], then=PASS)`; or any
 `(request_data, events_so_far) -> option_id`.
 
-CLI: `python -m fullpod_server.client [--base URL] [--cookie C | --email E]
+CLI: `python -m fullpod_server.client [--base URL] [--token T | --cookie C | --email E]
 smoke [--turns N] [--table] [--spawn]` · `play [--game ID] [--config JSON]
 [--policy pass|lands|first|random] [--turns N] [--leave] [--events out.jsonl]`
 · `events GAME [--since N]` · `reports list|show|take|done|close|note`
@@ -333,7 +333,7 @@ deck's list from an export, which is what the removed sync did from the side of
 the 403 that answers; `decks.md` "The shelf as a CLI") · `credits
 list|show|grant` (`credits.md` "Granting") · `status [--json]
 [--wait-quiet SECONDS]` (what is live on a box; same record). Without
-`--cookie`/`--email` it mints the owner cookie locally — except `status`,
+`--token` (or `FULLPOD_TOKEN`), `--cookie` or `--email` it mints the owner cookie locally — except `status`,
 which reads a public route and signs in with nothing. `make smoke` = `smoke --turns 3 --spawn`
 (`SMOKE_BASE=http://host` to target a running server). Its sibling
 `python -m fullpod_server.load --games N [--turns T] [--cpus K] [--stagger S]

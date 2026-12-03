@@ -25,7 +25,7 @@ One `status` and one `reports list` per source, through the CLI (never
 
 ```
 cd server && uv run python -m fullpod_server.client --base <base> status
-cd server && uv run python -m fullpod_server.client --base <base> --email "$FULLPOD_OWNER_EMAIL" reports list
+cd server && uv run python -m fullpod_server.client --base <base> reports list
 ```
 
 `status` needs no sign-in and prints one line — engine, games running,
@@ -34,7 +34,7 @@ busy is visible before its queue is read.
 
 | source | base | sign-in |
 |---|---|---|
-| fullpod-dev | `https://fullpod-dev.fly.dev` | `--email` while `open_signin` is on there; else `FULLPOD_TOKEN` |
+| fullpod-dev | `https://fullpod-dev.fly.dev` | `FULLPOD_TOKEN` (an owner access token, in `.env`); `open_signin` is off there because other people use the box, so `--email` no longer signs in |
 
 Add prod as a second row when it exists; nothing else changes.
 
