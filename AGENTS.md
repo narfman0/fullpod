@@ -55,18 +55,37 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   GitHub, and the repository is private, so a player's words filed as an
   issue stay as private as the report they came from.
 
-- **The triage run fixes server-lane issues itself, on `main`** (owner
-  decision, 2026-09-30): an issue it files whose cause is in `server/` or
-  `web/` is worked in the same run — a worktree, `make check`, a rebase,
-  a fast-forward push with `Closes #N`, then `reports done` — and the
-  notice says what landed. Engine-lane issues (`engine`: anything under
-  `engine/mage`, a pin bump) are filed and left for the owner to assign:
-  that lane is serial and every pin bump re-records the goldens. No PR,
-  for the reason the 2026-09-29 decision gives: nothing tells the owner
-  about their own PR (`docs/app-health.md` "Being told").
+- **Agents work the issues the triage files** (owner decision,
+  2026-12-04; replaces "the triage run fixes server-lane issues itself"
+  of 2026-09-30, which its prompt never carried out): the triage labels
+  every issue it files `agent`, and `.github/workflows/agent.yml` takes
+  it from there. A fixer agent (Opus) works on a branch, the workflow
+  runs its own checks, and a reviewer agent (Fable) approves or asks for
+  changes. An approved fix lands on `main` with `Closes #N`; an engine
+  fix also pushes a fork commit and a `pin/<date>` tag and bumps the pin,
+  re-recording goldens only where the fix intends it. Server/web issues
+  run in parallel, engine issues one at a time. Two rounds at most, then
+  `needs-owner` and the branch `agent/issue-N`. The agents run on the
+  owner's subscription and hold no push credential. The owner hands any
+  other issue over by labelling it `agent`. See `docs/multi-agent.md`
+  "The agent workflow".
+
+- **`main` ships itself after a risk review, and the owner gets one
+  email, only when needed** (owner decision, 2026-12-04; amends the
+  2026-10-01 decision below): every two hours `.github/workflows/ship.yml`
+  checks what `main` has that the box lacks. When CI is green and nothing
+  is mid-run, a reviewer agent (Fable) judges the batch and either
+  promotes it the way the `promote` skill does or holds it. It holds
+  changes to the deploy, stored data, sign-in, money or secrets, an XMage
+  release refresh, and anything too large to place a regression in. A
+  hold, a `needs-owner` issue, a failed deploy or a red `main` becomes one
+  email through the box, sent only when something new needs the owner. See
+  `docs/multi-agent.md` "Shipping, and the one email".
 
 - **An agent promotes when the owner says "promote"** (owner decision,
-  2026-10-01; reverses "the owner pushes `deploy/dev`"): the word
+  2026-10-01; reverses "the owner pushes `deploy/dev`"; since 2026-12-04
+  `ship.yml` promotes routine batches on its own, above, and the word is
+  how the owner ships what it held, or ships sooner): the word
   itself, in the owner's own message for that task — "ship to dev",
   "deploy" or a question about the changelog gets the drafted entry and
   no push. On the word, the agent runs the `promote` skill end to end:
@@ -102,8 +121,10 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   the one-liner ("what changes, and why" in one sentence); the body is
   the task. `gh issue list` is the index — there is no index file, and
   an index would be the one thing every change touches again.
-- **The owner assigns work** (in the prompt), so there is no claim field
-  and the assignee stays empty. Work only the issue you were given.
+- **The owner assigns work** (in the prompt, or by labelling an issue
+  `agent` for the agent workflow), so there is no claim field and the
+  assignee stays empty. Work only the issue you were given, and leave an
+  `agent` issue to its run unless the owner hands it to you.
 - **Done means the issue is closed by the finishing commit**: `Closes
   #N` in the message, which GitHub acts on when the commit reaches
   `main`. Anything worth keeping becomes a `docs/` record (present tense:
@@ -117,8 +138,10 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   problem report on a box; the body quotes the report id and the
   reporter's words), `triage` (filed by the daily triage run and not yet
   read by the owner, who drops the label when they read it), the
-  report's own category (`rules` `ui` `opponent` `stuck` `idea`), and
-  `engine` (the serial lane). A new label is a decision, not a habit.
+  report's own category (`rules` `ui` `opponent` `stuck` `idea`),
+  `engine` (the serial lane), `agent` (the agent workflow works it) and
+  `needs-owner` (the agent workflow could not land it; removing the label
+  puts it back in the queue). A new label is a decision, not a habit.
 
 ## Working in parallel (owner decision, 2026-09-17; `docs/multi-agent.md`)
 
@@ -126,8 +149,9 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   tool's worktree mode); the main checkout is the owner's tree — never
   edit or commit in it.
 - Land your own work on `main`: `git fetch`, rebase onto `origin/main`,
-  `make check`, fast-forward push. Push to `deploy/dev` only on the
-  owner's word "promote" (below).
+  `make check`, fast-forward push. `deploy/dev` is pushed by `ship.yml`
+  after its risk review, or by an agent on the owner's word "promote"
+  (above).
 - Engine changes are one at a time and take their own `engine/mage` clone.
 
 ## Non-negotiable design rules

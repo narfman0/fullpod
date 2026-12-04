@@ -12,7 +12,10 @@ run which command*: the changelog prose is written by the model inside
 
 **The push needs the word.** You push `deploy/dev` only when the owner's
 own message for this task says "promote" (AGENTS.md, owner decision
-2026-10-01). "Ship to dev", "deploy", "patch notes" or a question about
+2026-10-01). Routine batches no longer wait for it: `ship.yml` promotes
+them itself after a risk review (AGENTS.md, 2026-12-04;
+`docs/multi-agent.md` "Shipping"), so by hand the word is for a batch it
+held, or for shipping sooner. "Ship to dev", "deploy", "patch notes" or a question about
 the next entry is not the word: run §1–4 and stop at the drafted entry,
 saying that "promote" is what makes you push. The word covers one
 promotion; the next one needs it again.
