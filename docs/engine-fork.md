@@ -471,6 +471,34 @@ button as `yes_detail` / `no_detail`. Done in the seat rather than in
 `CommandZoneObjectsTest.aDungeonSaysItsRooms` (take the initiative,
 venture twice, read the board and the fork).
 
+### The seat: face-down cards it may look at (2026-12-04)
+
+`Mage.Player.Seat` only ([#102](https://github.com/narfman0/fullpod/issues/102),
+`board-ui.md` "Face-down cards"). XMage's views name a face-down card
+only for its owner (`CardUtil.canShowAsControlled` is
+`getControllerOrOwnerId`, and an exiled card's is its owner), and "you
+may look at it" (Arvinox, the Mind Flail; Gonti; Hideaway; foretell) is a
+continuous `LOOK_AT_FACE_DOWN` permission the desktop client asks about
+when the card is clicked (`Player.lookAtFaceDownCard`). So the seat that
+controlled Arvinox read the cards it took as a bare "Face Down" in each
+opponent's exile, with no way to learn what they were. `viewFor` now
+asks the permission for every face-down card in exile the seat does not
+own (`DecisionRenderer.showLooks`) and builds the ones it passes as
+shown: the board and the cast option, which takes its name from the
+same view, say "Face Down: <name>". And a card castable from another
+seat's graveyard or exile is lit there (`playable`); the plays were
+always the viewer's, but only its own zones were checked. The test is
+`FaceDownLookTest`: Arvinox takes a Grizzly Bears off the bottom of the
+opponent's library; the seat's board names it and lights it in the
+opponent's exile, the cast option is "Face Down: Grizzly Bears" from
+exile, and four Mountains cast it. Without the change the board says
+"Face Down"; without the `playable` half the card is unlit.
+
+The known limit, unchanged: the owner's own view still names the card
+(the engine's rule above), though Arvinox's owner may not look. Hiding
+it would mean asking the permission for the owner too, and every
+face-down exile that lets its owner look without one would go dark.
+
 ## Building
 
 `make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH

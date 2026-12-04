@@ -197,6 +197,39 @@ async def test_emit_board_streams_the_annotation_and_a_spectator_reads_the_kind(
     assert "Delayed Blast Fireball" in json.dumps(redact(event, "You", ["You", "P2"]))
 
 
+async def test_a_card_in_someone_elses_exile_you_may_look_at_is_named_for_you_alone(tmp_path, index):
+    """#102: Arvinox exiles the bottom of each opponent's library face down,
+    and its controller may look at and cast them. The engine names such a
+    card on the looking seat's board (`DecisionRenderer.showLooks`), in its
+    owner's exile: it reads as the card there, lit, and every other viewer
+    gets the bare kind."""
+    stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
+    game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
+    game.card_index = index
+    game.seat_of_user = {"You-1": "You"}
+    h = HumanSeat(seat="You", user="You-1", dck=tmp_path / "x.dck", label="You")
+    result = _board()
+    result["board"][1]["exile"].append({"id": "q19", "name": "Face Down: Sol Ring", "playable": True})
+    await emit_board(game, h, result)
+    board = stream.board("You")
+    assert board is not None
+    assert board[1]["exile"][2] == {
+        "id": "q19",
+        "name": "Face Down: Sol Ring",
+        "playable": True,
+        "face_down": True,
+        "face_down_kind": "face down",
+        "printed_name": "Sol Ring",
+    }
+    (event,) = [e.to_dict() for e in stream.snapshot(0) if e.type == "board.state"]
+    for viewer in (None, "P2"):
+        shown = redact(event, viewer, ["You", "P2"])
+        assert shown is not None
+        text = json.dumps(shown)
+        assert "Sol Ring" not in text and '"q19"' in text
+    assert "Face Down: Sol Ring" in json.dumps(redact(event, "You", ["You", "P2"]))
+
+
 # ---- every seq --------------------------------------------------------------
 
 HIDDEN = ("Delayed Blast Fireball", "Akroma, Angel of Fury")  # only ever face down in these runs

@@ -846,6 +846,16 @@ by that name found nothing.
   seq. The known limit: a change to `original_card` alone on a card
   already face down would pass; the bridge takes it from the card
   underneath, which never changes while the card stays face down.
+- **A card you may look at is named for you, wherever it lies** (#102,
+  `engine-fork.md` "The seat: face-down cards it may look at"). The
+  engine names a face-down card for its owner; the seat also names one
+  it holds a look permission for — Arvinox's take from each opponent's
+  library sits in that opponent's exile as "Face Down: <name>" on its
+  controller's board, lit when castable, and the cast option carries the
+  same name. Annotation keys on the name, not on whose zone it is in, so
+  it gets `printed_name` like a foretold card; every other viewer gets
+  the bare kind, as above. The owner's own board still names it (the
+  engine's rule), which the rules would not.
 
 ## Log lines link to cards (2026-09-15)
 
