@@ -20,8 +20,12 @@ Do:
    prove that (stash the fix, run the test and watch it fail, restore).
 2. Update the `docs/` record that describes the behaviour you changed, in
    present tense (how it works now and why), as the docs already do.
-3. Run `make check` (server lint, OpenAPI types, server tests; web build and
-   tests) and make it pass. Run `cd server && uv run ruff format src tests`
+3. Run `env -u ANTHROPIC_API_KEY make check` (server lint, OpenAPI types,
+   server tests; web build and tests) and make it pass. The `env -u`
+   matters here: this runner sets `ANTHROPIC_API_KEY` to an empty string,
+   which turns the suite's LLM features off and fails 9 gating tests that
+   pass everywhere else (the workflow's own check runs without it).
+   Run `cd server && uv run ruff format src tests`
    first if you touched Python. A failure in a test you did not touch: run
    it on clean `main` (`git stash`) before acting on it, and leave it alone
    if it fails there too (say so in your report).
