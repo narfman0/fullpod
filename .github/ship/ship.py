@@ -43,8 +43,20 @@ BUSY_WORKFLOWS = ("agent.yml", "deploy-dev.yml", "engine-pin.yml")
 def sh(*args: str, check: bool = True, input: str | None = None, env: dict | None = None) -> str:
     p = subprocess.run(args, capture_output=True, text=True, input=input, env={**os.environ, **(env or {})})
     if check and p.returncode != 0:
-        raise SystemExit(f"{' '.join(args[:4])}…: exit {p.returncode}: {p.stderr.strip()[:500]}")
+        shown = " ".join(re.sub(r"x-access-token:[^@]+@", "x-access-token:***@", a) for a in args[:4])
+        raise SystemExit(f"{shown}…: exit {p.returncode}: {re.sub(r'x-access-token:[^@]+@', 'x-access-token:***@', p.stderr.strip()[:500])}")
     return p.stdout.strip()
+
+
+def origin() -> str:
+    """The repository with the run's token: the checkout keeps no credential
+    (persist-credentials: false), and the repository is private, so even a
+    fetch needs one."""
+    return f"https://x-access-token:{os.environ['GH_TOKEN']}@github.com/{os.environ['GITHUB_REPOSITORY']}.git"
+
+
+def fetch(*branches: str, check: bool = True) -> None:
+    sh("git", "fetch", "-q", origin(), *(f"+refs/heads/{b}:refs/remotes/origin/{b}" for b in branches), check=check)
 
 
 def gh_json(*args: str) -> Any:
@@ -80,7 +92,7 @@ def run_url(run_id: object) -> str:
 
 
 def load_state() -> dict:
-    sh("git", "fetch", "-q", "origin", f"+refs/heads/{STATE_BRANCH}:refs/remotes/origin/{STATE_BRANCH}", check=False)
+    fetch(STATE_BRANCH, check=False)
     raw = sh("git", "show", f"origin/{STATE_BRANCH}:state.json", check=False)
     try:
         return json.loads(raw) if raw else {}
@@ -94,9 +106,7 @@ def save_state(state: dict) -> None:
         sh("git", "-C", d, "init", "-q")
         sh("git", "-C", d, "add", "state.json")
         sh("git", "-C", d, "commit", "-q", "-m", f"ship state {now()}")
-        token = os.environ["GH_TOKEN"]
-        repo = os.environ["GITHUB_REPOSITORY"]
-        sh("git", "-C", d, "push", "-q", "-f", f"https://x-access-token:{token}@github.com/{repo}.git", f"HEAD:refs/heads/{STATE_BRANCH}")
+        sh("git", "-C", d, "push", "-q", "-f", origin(), f"HEAD:refs/heads/{STATE_BRANCH}")
 
 
 def load_items() -> list[dict]:
@@ -138,7 +148,7 @@ def look() -> None:
     since = state.get("since") or now()
     # A failed run is news for a day and a half, then it drops off the list.
     recent = max(since, (dt.datetime.now(dt.UTC) - dt.timedelta(hours=36)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    sh("git", "fetch", "-q", "origin", "main", "deploy/dev")
+    fetch("main", "deploy/dev")
     main = sh("git", "rev-parse", "origin/main")
     dev = sh("git", "rev-parse", "origin/deploy/dev")
     waiting = int(sh("git", "rev-list", "--count", f"{dev}..{main}"))
@@ -290,7 +300,7 @@ def promote() -> None:
     word, text = verdict()
     if word != "yes":
         raise SystemExit("promote without a yes verdict")
-    sh("git", "fetch", "-q", "origin", "main", "deploy/dev")
+    fetch("main", "deploy/dev")
     if sh("git", "rev-parse", "origin/main") != lk["main"] or sh("git", "rev-parse", "origin/deploy/dev") != lk["dev"]:
         summary("main or deploy/dev moved since the assessment; the next run assesses again.")
         return
@@ -325,12 +335,10 @@ def promote() -> None:
         sh("git", "add", "CHANGELOG.md")
         sh("git", "commit", "-q", "-m", f"changelog: {dt.date.today().isoformat()} promotion ({main_short})")
     head = sh("git", "rev-parse", "HEAD")
-    token, repo = os.environ["GH_TOKEN"], os.environ["GITHUB_REPOSITORY"]
-    origin = f"https://x-access-token:{token}@github.com/{repo}.git"
     if head != lk["main"]:
-        sh("git", "push", "-q", origin, f"{head}:refs/heads/main")
+        sh("git", "push", "-q", origin(), f"{head}:refs/heads/main")
         sh("gh", "workflow", "run", "ci.yml", "--ref", "main")
-    sh("git", "push", "-q", origin, f"{head}:refs/heads/deploy/dev")
+    sh("git", "push", "-q", origin(), f"{head}:refs/heads/deploy/dev")
     started = now()
     sh("gh", "workflow", "run", "deploy-dev.yml", "--ref", "deploy/dev")
     summary(f"Promoted {lk['waiting']} commit(s) to deploy/dev at {head[:12]}; deploying.")
