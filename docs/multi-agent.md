@@ -119,13 +119,14 @@ One run is one issue:
    log and adds commits, then gate and review again. After two rounds,
    or when the fixer gave up, the issue gets `needs-owner`, the branch
    `agent/issue-N` (and the fork's, for an engine fix) is pushed for a
-   person, and the run fails. Removing `needs-owner` puts the issue back
+   person, and `ship.yml` mails the owner about it (the run itself stays
+   green: a red run would be a second email). Removing `needs-owner` puts the issue back
    in the queue for the next daily run.
 
 Every run ends with a comment on the issue: landed (the commit) or not
-(why), with the report and the review folded in. The comments are the
-Actions bot's, so GitHub notifies the owner of them — unlike anything
-done with the owner's own token. The run's `.agent/` directory (ignored
+(why), with the report and the review folded in. They are the record,
+not the alarm: the owner reads mail from `ship.yml` only ("Shipping"
+below), and has GitHub's own email for this repository off. The run's `.agent/` directory (ignored
 by git: the issue, the report, the reviews, the gate log, both agents'
 transcripts) is uploaded as its artifact.
 
@@ -160,8 +161,53 @@ same.)
 (`CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`), so a run costs
 subscription usage, not API spend; an engine run is the long one (the
 XMage build, the harness and the goldens, up to five and a half hours).
-Nothing reaches a box: `deploy/dev` is still pushed only on the owner's
-"promote", whose agent runs `reports done` for the fixes it ships.
+What lands reaches the box through `ship.yml` ("Shipping" below).
+
+## Shipping, and the one email (owner decision, 2026-12-04)
+
+The agents filled `main` with reviewed fixes that then sat unshipped, and
+the owner's inbox filled with GitHub's mail about every comment, closed
+issue and red run. The owner's rule since: routine batches ship on their
+own once an agent has judged the risk, and the owner gets one email, only
+when a person is needed.
+
+`.github/workflows/ship.yml` runs every two hours (`.github/ship/ship.py`):
+
+1. **Look.** What `main` has that `deploy/dev` does not, and every item
+   that needs the owner: an issue with `needs-owner`, the last deploy
+   failed, CI failing on `main` twice (a first failure is re-run once: the
+   suite has known races), an `engine-pin/*` PR left open, a release
+   refresh (`refresh/xmage_*`) with conflicts, an agent run that could not
+   run (an expired subscription token looks like this).
+2. **Weigh.** When something waits, CI on `main` is green, no agent,
+   deploy or pin run is live, and this `main` was not held before, a
+   reviewer (`ASSESS_MODEL`, Fable) reads the range, the diff, the fork
+   commits, the closed issues with their fix and review comments, the box
+   and the reports in progress, against `.github/ship/assess.md`: ship
+   reviewed fixes; hold anything that touches the deploy, the store's
+   schema or stored data, sign-in, money or secrets, an upstream XMage
+   refresh, unexplained re-recorded goldens, or a batch too big to place a
+   regression in. It writes the verdict and, as the promote skill's §1–3,
+   the changelog lines and the reports each commit fixes.
+3. **Ship** on `PROMOTE: yes`, as the promote skill does by hand: `reports
+   done` for each fixed report, `changelog draft` (the one call on
+   `ANTHROPIC_API_KEY`), the entry committed to `main`, `deploy/dev` pushed
+   and `deploy-dev.yml` dispatched (a push with the repository token starts
+   no workflow), the box's build checked, and `reports close`, which mails
+   each reporter their fix is live. A hold is an item; that `main` is not
+   weighed again until it moves.
+4. **Mail** (`notify`) once, through the box, when an item is new since the
+   last mail, listing the new ones and the ones still open. A run with
+   nothing new sends nothing. The state (what was mailed, which `main` was
+   held) is `state.json` on the orphan branch `ops/state`.
+
+The owner's word still works: "promote" by hand ships whatever is waiting,
+held or not. What can still reach the owner besides this mail: the box's
+own digest (only when something broke, `app-health.md`), the triage's
+notice when the triage itself could not run, and reporters' replies.
+Known limit: the mail goes through the box, so a box that is down cannot
+send it; the ship run then fails, and GitHub's mail about a failed run is
+the fallback only if the owner left that on.
 
 ## Lanes for the singletons
 
@@ -170,7 +216,8 @@ Nothing reaches a box: `deploy/dev` is still pushed only on the owner's
   touch `engine/`.
 - *Lockfiles* (`uv.lock`, `package-lock.json`): dependency changes are
   their own tiny commits, landed first.
-- *The dev box*: `deploy/dev`, pushed on the owner's "promote" only,
+- *The dev box*: `deploy/dev`, pushed by `ship.yml` after its risk
+  review or on the owner's "promote",
   serialised by the deploy job's concurrency group.
 - *API spend*: a worktree server gets no `ANTHROPIC_API_KEY` unless the
   task needs LLM seats; smoke and CPU games are free.

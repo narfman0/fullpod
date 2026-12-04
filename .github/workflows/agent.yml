@@ -5,8 +5,8 @@
 # here, an engine fix as a fork commit, a `pin/<date>` tag and a pin bump.
 # Two rounds at most; then, or when the fixer gives up, the issue gets
 # `needs-owner` and the branch `agent/issue-N` is pushed for a person. Either
-# way the run comments on the issue, which is what tells the owner (GitHub
-# notifies nobody of their own actions, but these are the bot's).
+# way the run comments on the issue (the record); ship.yml is what mails the
+# owner, once, about a `needs-owner` issue.
 #
 # Lanes: a server/web issue runs as soon as it is labelled, one run per issue
 # in parallel. Engine issues are one queue (AGENTS.md: the engine lane is
@@ -373,8 +373,9 @@ jobs:
           if [ "$LANE" = engine ] && [ "$(git -C engine/mage rev-parse HEAD)" != "$OLD_PIN" ]; then
             git -C engine/mage push -q -f "https://x-access-token:${FORK_TOKEN}@github.com/narfman0/mage.git" "HEAD:refs/heads/agent/issue-$N"
           fi
-          echo "::error::#$N needs the owner"
-          exit 1
+          # Not a failed run: ship.yml mails the owner about `needs-owner`
+          # issues, once; a red run would be a second, noisier email.
+          echo "::warning::#$N needs the owner"
 
       - name: The run's files
         if: always() && env.N != ''

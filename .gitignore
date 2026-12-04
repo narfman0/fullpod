@@ -25,3 +25,5 @@ server/tests/goldens/*/work/
 
 # the agent workflow's scratch: the issue, reports, reviews (agent.yml)
 /.agent/
+# the ship workflow's scratch (ship.yml)
+/.ship/

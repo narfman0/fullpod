@@ -1,0 +1,140 @@
+# Shipping and the owner's one email (docs/multi-agent.md "Shipping";
+# owner decision 2026-12-04 in AGENTS.md). Every two hours:
+#
+# 1. Look (ship.py look): what main has that deploy/dev does not, and every
+#    thing that needs the owner. That means an issue with `needs-owner`, a
+#    failed deploy, CI failing twice on main, a pin PR or a release refresh
+#    left for a person, or an agent run that could not run.
+# 2. When main has something waiting, CI on it is green, nothing is mid-run
+#    (agents, a deploy, a pin) and this main was not held before, a
+#    reviewer agent (Fable) weighs the batch's risk against assess.md. On
+#    `PROMOTE: yes` the run promotes it as the promote skill does: reports
+#    done, the changelog entry, main and deploy/dev, the deploy, reports
+#    close. On `hold` it becomes an item for the owner.
+# 3. Notify (ship.py notify): one email through the box's `notify`, and
+#    only when an item is new since the last mail. Quiet otherwise.
+#
+# Secrets: CLAUDE_CODE_OAUTH_TOKEN (the reviewer, the owner's subscription);
+# FULLPOD_OWNER_TOKEN (an owner access token on fullpod-dev, label "ship
+# workflow (GitHub Actions)": reports and the notice); ANTHROPIC_API_KEY
+# (`changelog draft` only). None of them is on the reviewer's step.
+name: Ship
+
+on:
+  schedule:
+    - cron: "25 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write # dispatch ci.yml and deploy-dev.yml, re-run a failed CI
+  issues: read
+  pull-requests: read
+  id-token: write # the Claude Code action
+
+concurrency:
+  group: ship
+  cancel-in-progress: false
+
+env:
+  ASSESS_MODEL: claude-fable-5-2
+
+jobs:
+  ship:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Keep the scripts and prompt
+        run: |
+          S="$RUNNER_TEMP/ship"
+          cp -r .github/ship "$S"
+          echo "S=$S" >> "$GITHUB_ENV"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - run: uv sync --frozen --python 3.12
+        working-directory: server
+
+      - name: Look
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 "$S/ship.py" look
+
+      - name: Context for the reviewer
+        if: steps.look.outputs.assess == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FULLPOD_TOKEN: ${{ secrets.FULLPOD_OWNER_TOKEN }}
+        run: python3 "$S/ship.py" context
+      - name: Prompt
+        id: prompt
+        if: steps.look.outputs.assess == 'true'
+        run: |
+          { echo "text<<PROMPT_EOF"; cat "$S/assess.md"; echo "PROMPT_EOF"; } >> "$GITHUB_OUTPUT"
+      - name: Weigh the risk
+        if: steps.look.outputs.assess == 'true'
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompt.outputs.text }}
+          claude_args: |
+            --model ${{ env.ASSESS_MODEL }}
+            --max-turns 80
+            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(ls:*),Bash(wc:*)"
+      - name: Verdict
+        id: verdict
+        if: steps.look.outputs.assess == 'true'
+        run: |
+          cp "$RUNNER_TEMP/claude-execution-output.json" .ship/assess.exec.json 2>/dev/null || true
+          first=$(grep -m1 -v '^[[:space:]]*$' .ship/verdict.md 2>/dev/null | tr -d '\r*`' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || true)
+          if [ "$first" = "PROMOTE: yes" ]; then echo "ship=true" >> "$GITHUB_OUTPUT"; else echo "ship=false" >> "$GITHUB_OUTPUT"; fi
+          echo "Reviewer: ${first:-no verdict}" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo; cat .ship/verdict.md 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Promote
+        if: steps.verdict.outputs.ship == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FULLPOD_TOKEN: ${{ secrets.FULLPOD_OWNER_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 "$S/ship.py" promote
+      - name: Hold
+        if: steps.look.outputs.assess == 'true' && steps.verdict.outputs.ship != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 "$S/ship.py" hold
+
+      # The one email, after everything above has had its say. Runs even when
+      # a step above failed, so a broken promotion is still reported.
+      - name: Notify
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FULLPOD_TOKEN: ${{ secrets.FULLPOD_OWNER_TOKEN }}
+        run: |
+          if [ "${{ job.status }}" != success ]; then python3 "$S/ship.py" notify --failed; else python3 "$S/ship.py" notify; fi
+
+      - name: The run's files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ship
+          path: .ship/
+          include-hidden-files: true
+          if-no-files-found: ignore

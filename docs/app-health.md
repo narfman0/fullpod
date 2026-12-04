@@ -538,13 +538,12 @@ has to ask which box it is talking to. Tested in
 `tests/test_client_notify.py` (the paste sender records what Resend would
 have been handed).
 
-What the triage sends, and when: one notice per run that found untriaged
-feedback — the `status` line, each report with its verdict, the issue it
-filed, and for a server-lane issue the commit that fixed it — plus one
-when it reached the box but could not work the queue (a sign-in that
-failed, a capture it could not fetch). A run that finds nothing new sends
-nothing: silence means an empty queue, which is the common case and not
-worth an interruption.
+What the triage sends, and when: since 2026-12-04, only a notice that it
+could not do its job (the box unreachable, a sign-in that failed, `gh`
+missing, a capture it could not fetch). Feedback it triaged is not news
+for the owner any more: each issue it files is labelled `agent` and
+worked, and what needs a person reaches them as `ship.yml`'s one email
+(`multi-agent.md` "Shipping"). Silence is the common case.
 
 ### Fixing it (2026-09-30, the agent workflow since 2026-12-04)
 

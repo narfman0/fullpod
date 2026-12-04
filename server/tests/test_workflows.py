@@ -209,3 +209,32 @@ def test_the_fixer_is_handed_the_issue_itself():
     first run's fixer got an empty file and rightly gave up."""
     pick = next(s for s in _agent_steps() if s.get("name") == "Pick the issue")["run"]
     assert "--json number,title,labels,body" in pick and "--comments >" not in pick
+
+
+SHIP = WORKFLOWS / "ship.yml"
+
+
+def test_the_ship_reviewer_holds_no_credential():
+    """The risk reviewer reads diffs and issue text a player wrote; the owner's
+    box token, the API key and GitHub's token are on the workflow's own steps
+    only (docs/multi-agent.md "Shipping")."""
+    job = _load(SHIP)["jobs"]["ship"]
+    assert not any("TOKEN" in k or "secrets." in str(v) for k, v in job.get("env", {}).items())
+    steps = job["steps"]
+    agents = [s for s in steps if str(s.get("uses", "")).startswith("anthropics/claude-code-action")]
+    assert len(agents) == 1 and "env" not in agents[0]
+    assert set(re.findall(r"secrets\.(\w+)", str(agents[0]["with"]))) == {"CLAUDE_CODE_OAUTH_TOKEN"}
+    assert "Bash," not in agents[0]["with"]["claude_args"]
+    for step in steps:
+        if "FULLPOD_OWNER_TOKEN" in str(step) or "ANTHROPIC_API_KEY" in str(step):
+            assert step.get("name") in {"Context for the reviewer", "Promote", "Notify"}, step.get("name")
+    assert steps[0]["with"]["persist-credentials"] is False
+
+
+def test_the_ship_mail_goes_out_even_when_a_step_failed():
+    """A broken promotion is exactly what the owner must hear about; only a
+    cancel skips the mail."""
+    notify = next(s for s in _load(SHIP)["jobs"]["ship"]["steps"] if s.get("name") == "Notify")
+    assert "!cancelled()" in str(notify["if"]) and "--failed" in notify["run"]
+    assert (REPO / ".github" / "ship" / "assess.md").exists()
+    assert "/.ship/" in (REPO / ".gitignore").read_text().splitlines()
