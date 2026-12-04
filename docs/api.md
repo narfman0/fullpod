@@ -334,7 +334,8 @@ the 403 that answers; `decks.md` "The shelf as a CLI") · `credits
 list|show|grant` (`credits.md` "Granting") · `status [--json]
 [--wait-quiet SECONDS]` (what is live on a box; same record). Without
 `--token` (or `FULLPOD_TOKEN`), `--cookie` or `--email` it mints the owner cookie locally — except `status`,
-which reads a public route and signs in with nothing. `make smoke` = `smoke --turns 3 --spawn`
+which reads a public route and signs in with nothing. `--email` reads `/api/status` before it posts: with
+`open_signin` off it stops there, naming `FULLPOD_TOKEN`, rather than asking the box to mail a magic link. `make smoke` = `smoke --turns 3 --spawn`
 (`SMOKE_BASE=http://host` to target a running server). Its sibling
 `python -m fullpod_server.load --games N [--turns T] [--cpus K] [--stagger S]
 [--metrics URL] [--spawn]` runs N CPU games at once and prints what the box

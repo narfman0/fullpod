@@ -429,7 +429,9 @@ and events are untrusted input, never touch `main`).
 The consumer is `python -m fullpod_server.client --base <box> reports …`
 (sign-in as for every other verb: `--token` / `FULLPOD_TOKEN`, the local
 owner cookie, or `--email` on a box with `open_signin` on — fullpod-dev
-has it off, since other people use it), never a
+has it off, since other people use it, and the client reads `/api/status`
+first so an `--email` there fails naming `FULLPOD_TOKEN` instead of mailing
+the owner a magic link), never a
 hand-rolled `curl` (AGENTS.md: maintenance is CLI tools). Output is one
 line per item; the note text is a template constant in `client.py`,
 tested in `tests/test_client_reports.py`:
@@ -508,6 +510,11 @@ repository's only subscriber, so three triage PRs came and went unseen.
 `multi-agent.md` "The backlog is GitHub issues" — which removes the
 merge, not the need to be told: GitHub says nothing about your own
 issue either.)
+It signs in to fullpod-dev with `FULLPOD_TOKEN`, a token of its own
+(label "triage routine") set in the routine's cloud environment: until
+2026-12-04 it used `--email "$FULLPOD_OWNER_EMAIL"`, and once fullpod-dev
+turned `open_signin` off every sign-in failed, the failure notice
+included, so two mornings of reports went untriaged and unannounced.
 The queue's own mail does not cover it either: `reports close` emails the
 *reporter*, and a triage that takes a report or writes a note sends
 nothing to anyone.

@@ -16,7 +16,8 @@ second set of play endpoints.
 
 Sign-in: `token=` (a personal access token, `POST /api/auth/tokens` or the
 account sheet — the way for scripts and CI against a remote box), `cookie=`
-(a session cookie you already have), `email=` with the `open_signin` flag on (`POST /api/auth/request` sets the cookie), or
+(a session cookie you already have), `email=` with the `open_signin` flag on (`POST /api/auth/request` sets the cookie;
+with the flag off it fails before asking for a magic link), or
 `local_owner_cookie()` on the box that runs the server (mints the owner's
 cookie from `$FULLPOD_HOME/secret` — the dev / smoke path). `status` reads a
 public route and needs none of it.
@@ -125,6 +126,12 @@ class FullPodError(RuntimeError):
     pass
 
 
+OPEN_SIGNIN_OFF = (
+    "open sign-in is off on this server, so --email cannot sign in: use a personal access token "
+    "(--token, or FULLPOD_TOKEN in the environment; the account sheet or POST /api/auth/tokens mints one)"
+)
+
+
 @dataclass
 class PlayResult:
     game_id: str
@@ -182,13 +189,16 @@ class FullPod:
 
     async def sign_in(self, email: str) -> str:
         """Open sign-in (the `open_signin` flag): the response sets the session
-        cookie. With the flag off the server mails / couriers a magic link
-        instead; pass `cookie=` then."""
+        cookie. With the flag off the same POST mails / couriers the address a
+        magic link instead, so the public `/api/status` is read first and an
+        `email=` against such a box asks for nothing: a scheduled agent left on
+        `--email` would otherwise send the owner a link every run."""
+        features = (await self.status()).get("features") or {}
+        if not features.get("open_signin"):
+            raise FullPodError(OPEN_SIGNIN_OFF)
         body = await self._json("POST", "/api/auth/request", json={"email": email})
         if not body.get("signed_in"):
-            raise FullPodError(
-                "open sign-in is off on this server (a magic link was requested instead); pass cookie= or use local_owner_cookie()"
-            )
+            raise FullPodError(OPEN_SIGNIN_OFF + " (a magic link was requested: the flag went off mid-call)")
         from fullpod_server.auth import SESSION_COOKIE
 
         self.cookie = self._http.cookies.get(SESSION_COOKIE)
@@ -1014,7 +1024,7 @@ def main(argv: list[str] | None = None) -> int:
     auth = p.add_mutually_exclusive_group()
     auth.add_argument("--token", help="a personal access token (fp_…), or set FULLPOD_TOKEN")
     auth.add_argument("--cookie", help="a session cookie value")
-    auth.add_argument("--email", help="sign in with open_signin on")
+    auth.add_argument("--email", help="sign in with open_signin on (checked first: off, it asks for no link)")
     auth.add_argument("--local-owner", action="store_true", help="mint the owner cookie on this box (default)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sm = sub.add_parser("smoke", help="CPU game to turn N with no errors (make smoke)")
