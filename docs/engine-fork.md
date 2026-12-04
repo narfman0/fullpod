@@ -451,6 +451,26 @@ a hook where `ContinuousEffects.preventedByRuleModification` writes its
 line — and is done without one: the seat asks the same check silently and
 reads the line off the game log it already listens to.
 
+### The seat: a dungeon's rooms (2026-12-04)
+
+`Mage.Player.Seat` only ([#101](https://github.com/narfman0/fullpod/issues/101),
+`board-ui.md` "Emblems and dungeons"). `Dungeon.getRules` marks the room
+you are in and the rooms you can go to with `ICON_DUNGEON_ROOM_CURRENT` /
+`_NEXT` *inside* the rules, not after a `<hintstart/>` line, so the
+markers reached the board as rule text and no `room_current` hint was
+made. `Fmt.splitRules` takes a marker off any rule and makes the room's
+name a `room_current` / `room_next` hint. Venture's fork
+(`DungeonRoom.chooseNextRoom`) asks "Choose which room to go to in" with
+"dungeon: Undercity [3fa]" as the second line — no object goes by that
+name, so `source` had no id — and two bare room names as the buttons.
+When both buttons name rooms of the seat's dungeon, the seat says
+"Choose which room of Undercity to go to", makes the dungeon the
+`source` with its command-zone id, and puts each room's text on its
+button as `yes_detail` / `no_detail`. Done in the seat rather than in
+`DungeonRoom`, so a refresh has nothing to conflict on; the test is
+`CommandZoneObjectsTest.aDungeonSaysItsRooms` (take the initiative,
+venture twice, read the board and the fork).
+
 ## Building
 
 `make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH

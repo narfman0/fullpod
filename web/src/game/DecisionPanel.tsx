@@ -32,7 +32,24 @@ export function OptionButton({ o, card, ctx, onAnswer }: { o: DecisionOption; ca
   return (
     <button title={o.detail} {...withPeek(press, target && ctx.peek?.(target))} onClick={(e) => e.detail === 0 && onAnswer(o.id)}>
       <ManaText text={o.label} />
+      <AnswerDetail o={o} />
     </button>
+  );
+}
+
+/** What a two-way answer does, under its label: venture's fork carries each
+ *  room's text ("Forge — When you enter this room, put two +1/+1 counters on
+ *  target creature.") so the choice is not two bare room names (issue #101).
+ *  Only a yes/no answer shows it; elsewhere `detail` is rules text for the
+ *  tooltip. The label is not said twice. */
+export function AnswerDetail({ o }: { o: DecisionOption }) {
+  if (!o.detail || (o.id !== "yes" && o.id !== "no")) return null;
+  const lead = `${o.label} — `;
+  const text = o.detail.startsWith(lead) ? o.detail.slice(lead.length) : o.detail;
+  return (
+    <small className="answer-detail">
+      <ManaText text={text} />
+    </small>
   );
 }
 
@@ -207,6 +224,7 @@ function ConfirmButton({ o, onAnswer, onAlways }: { o: DecisionOption; onAnswer:
   return (
     <button className="pass-hold" title={`${o.label} — hold to answer this question the same way every time`} {...press} onClick={(e) => e.detail === 0 && onAnswer(o.id)}>
       <ManaText text={o.label} />
+      <AnswerDetail o={o} />
     </button>
   );
 }

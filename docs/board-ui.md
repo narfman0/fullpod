@@ -2442,7 +2442,17 @@ seat's `findCardView` knows them, so an emblem's ability is an
 command-zone strip beside the commander slots (there is no printed
 card), labelled EMBLEM / DUNGEON / PLANE; hold or right-click reads the
 rules in the sheet, a tap plays it when it glows. A dungeon's current
-room comes as a `room_current` hint and is the tile's title. The
+room comes as a `room_current` hint and the rooms you can go to next as
+`room_next` hints, each the room's name, with the markers the engine
+writes into the rules taken off them (#101; before, `ICON_DUNGEON_ROOM_…`
+was printed at the front of two or three rules and the tile said only
+"Undercity / DUNGEON"). The tile shows the current room under the
+dungeon's name; the sheet lists the rooms as rules and the hints under
+them. Venture's fork is a `confirm` whose two options are room names:
+the question names the dungeon ("Choose which room of Undercity to go
+to"), `source` is the dungeon's tile, and each option's `detail` is its
+room's text, shown under the name on the button (`AnswerDetail` — only a
+yes/no option shows its detail there; elsewhere it is the tooltip). The
 command-zone slots — commanders in the zone, and these — are on-board
 controls now (`useDecision`'s visible ids), so a commander cast is a tap
 on its slot rather than a button; a public library top has no slot yet

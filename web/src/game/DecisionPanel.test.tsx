@@ -35,3 +35,20 @@ describe("ButtonPanel on a refused target", () => {
     expect(screen.getByRole("button", { name: "Lidless Gaze" })).toBeInTheDocument();
   });
 });
+
+// #101: venture's fork offers two room names; each carries its room's text.
+describe("ButtonPanel on a dungeon's room choice", () => {
+  it("says under each room what entering it does, without saying the name twice", () => {
+    panel({
+      request_id: "r2",
+      kind: "confirm",
+      message: "Choose which room of Undercity to go to",
+      options: [
+        { id: "yes", label: "Forge", detail: "Forge — When you enter this room, put two +1/+1 counters on target creature." },
+        { id: "no", label: "Lost Well", detail: "Lost Well — When you enter this room, scry 2." },
+      ],
+    } as DecisionRequest);
+    expect(screen.getByRole("button", { name: /^Forge/ })).toHaveTextContent("ForgeWhen you enter this room, put two +1/+1 counters on target creature.");
+    expect(screen.getByRole("button", { name: /^Lost Well/ })).toHaveTextContent("Lost WellWhen you enter this room, scry 2.");
+  });
+});

@@ -691,6 +691,23 @@ def test_boolean_decision_uses_the_engines_labels():
     assert [(o.id, o.label) for o in options_for(result)] == [("yes", "Food"), ("no", "Treasure")]
     # One label alone is not a pair; keep the plain answers.
     assert [o.label for o in options_for({"response_type": "boolean", "yes_text": "Food"})] == ["Yes", "No"]
+    assert [o.detail for o in options_for(result)] == ["", ""]
+
+
+def test_dungeon_room_choice_says_what_each_room_does():
+    # Venture's fork (issue #101): the seat puts each room's text beside its name.
+    result = {
+        "response_type": "boolean",
+        "message": "Choose which room of Undercity to go to",
+        "yes_text": "Forge",
+        "no_text": "Lost Well",
+        "yes_detail": "Forge — When you enter this room, put two +1/+1 counters on target creature.",
+        "no_detail": "Lost Well — When you enter this room, scry 2.",
+    }
+    assert [o.to_dict() for o in options_for(result)] == [
+        {"id": "yes", "label": "Forge", "detail": result["yes_detail"]},
+        {"id": "no", "label": "Lost Well", "detail": result["no_detail"]},
+    ]
 
 
 def test_mana_source_choice_is_a_tappable_permanent():

@@ -1264,10 +1264,14 @@ def options_for(result: dict) -> list[DecisionOption]:
             return [DecisionOption("no", "Cancel")]
         # A two-way chooseUse ships the engine's button labels (Tireless
         # Provisioner: Food / Treasure); the ids stay yes/no for pilots and replays.
+        # Venture's fork carries each room's text as yes_detail / no_detail.
         yes_text = result.get("yes_text")
         no_text = result.get("no_text")
         if yes_text and no_text:
-            return [DecisionOption("yes", str(yes_text)), DecisionOption("no", str(no_text))]
+            return [
+                DecisionOption("yes", str(yes_text), str(result.get("yes_detail") or "")),
+                DecisionOption("no", str(no_text), str(result.get("no_detail") or "")),
+            ]
         return [DecisionOption("yes", "Yes"), DecisionOption("no", "No")]
 
     if response_type == "pile":

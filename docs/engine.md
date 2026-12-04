@@ -255,7 +255,7 @@ client; the shape is documented there): `action_type` (`GAME_ASK`,
 `index` / `id` (short id) / `name` / `action` (`cast`, `land`, `activate`,
 `mana`) / cost, the `special` choice for the engine's "Special" answer, `combat_phase`, `already_attacking`,
 `incoming_attackers` (with `min_blockers` for menace), a `blocker`
-choice's `can_block` / `block_reason`, `yes_text` / `no_text` (the engine's button labels),
+choice's `can_block` / `block_reason`, `yes_text` / `no_text` (the engine's button labels; on venture's fork `yes_detail` / `no_detail`, each room's text),
 `required`, a several-targets round's `chosen` / `done_text`, piles, amount bounds, `context` (`T7 Precombat Main/Precombat
 Main (You) YOUR_MAIN`), and the board (`Views`: every seat's life, hand
 for the seat itself, battlefield, graveyard, exile, mana pool, counters,

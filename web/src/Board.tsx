@@ -892,6 +892,7 @@ function EmblemSlot({ object, marks, handlers }: { object: CommandObject; marks:
       style={{ touchAction: "pan-x pan-y" }}
     >
       <span className="cmd-object-name">{object.name}</span>
+      {room && <span className="cmd-object-room">{room}</span>}
       <span className="cmd-label">{object.kind === "dungeon" ? "DUNGEON" : object.kind === "plane" ? "PLANE" : "EMBLEM"}</span>
     </div>
   );
