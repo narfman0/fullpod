@@ -2,6 +2,17 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-12-04 — 4deb50580f36
+
+This update fixes several game logic issues and improves the CPU's decision-making in complex combat and ability scenarios.
+
+**Fixes**
+- Fixed blocking with creatures that also have tap abilities—you can now properly assign them as blockers without issues
+- Dungeons now clearly show which room you're in and display what each room does instead of showing bare room names
+- Face-down exiled cards you can cast now show their name and highlight when they're castable
+- CPU no longer uselessly discards its hand or pays life for abilities that don't benefit it
+- CPU is smarter about passing in crowded board states instead of repeatedly wasting resources on ineffective actions
+
 ## 2026-11-28 — c6ec608e
 
 We've improved infinite loop detection to be more reliable and less spammy. The app now recognizes repeating loops much faster and won't interfere with certain actions you take within them.
