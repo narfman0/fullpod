@@ -499,6 +499,40 @@ The known limit, unchanged: the owner's own view still names the card
 it would mean asking the permission for the owner too, and every
 face-down exile that lets its owner look without one would go dark.
 
+### XMage's CPU: paying a card for nothing (2026-12-04)
+
+Report `273dc80986` ([#103](https://github.com/narfman0/fullpod/issues/103)):
+the CPU discarded its whole hand to Prognostic Sphinx ("Discard a card:
+hexproof until end of turn. Tap it.") with nothing aimed at it. The
+search's scores: a hand card is 5 (`HAND_CARD_SCORE`), hexproof on a
+3-power creature 4, and `ComputerPlayer6` takes `PASSIVITY_PENALTY` (5)
+off a pass at the root. With the Sphinx already tapped (attacked, or
+unable to attack or block anyway, so the activation's tap costs nothing
+in the evaluator) the first discard scored −1 against the pass's −5 and
+won outright; every later one, hexproof already there, tied with the pass
+at −5, and the root breaks a tie with a coin flip. `isNoOp` does not see
+it: the first activation does change the board.
+
+The fix is in the root's choice. The passivity penalty nudges the CPU to
+act rather than wait, and must not buy an activation whose cost is a
+real resource: an activated ability with a discard, sacrifice, pay-life
+or exile-from-hand cost (`paysAResource`; cycling's discard is its own
+cost class and draws a card, so is not one) now carries the same
+penalty as a pass and never wins a tie against an action that pays no
+resource. It is chosen only when what it buys is worth more than what it
+costs. Untapped and able to attack, the Sphinx's own tap already cost
+the activation 30–230, so the bug needed a tapped or summoning-sick
+Sphinx; the issue's reading (a card scoring exactly the penalty) was
+the second half of it.
+
+Tests: `Mage.Tests` `AI/basic/CostOnlyActionAITest` (the Sphinx attacks,
+and in the second main, tapped, with five uncastable cards in hand, the
+CPU keeps all five — before the fix it discards at least one every run;
+with a Doom Blade on the stack aimed at it, the CPU discards for
+hexproof and the Sphinx lives, before and after). The rest of `AI/**`
+passes (156 run, 22 skipped upstream) and no golden game changes. Not
+upstream yet; it would go as one PR with the test.
+
 ## Building
 
 `make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH
