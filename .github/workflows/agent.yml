@@ -141,7 +141,17 @@ jobs:
           echo "N=$n" >> "$GITHUB_ENV"
           echo "OLD_PIN=$(cat engine/mage.pin)" >> "$GITHUB_ENV"
           mkdir -p .agent
-          gh issue view "$n" --comments > .agent/issue.md
+          # `gh issue view` off a terminal prints the comments alone, never the
+          # title or body (the first run's fixer found an empty file).
+          {
+            gh issue view "$n" --json number,title,labels,body \
+              --jq '"#\(.number) \(.title)\nlabels: \([.labels[].name] | join(", "))\n\n\(.body)"'
+            echo
+            echo "## Comments"
+            gh issue view "$n" --json comments \
+              --jq '.comments[] | "\n### \(.author.login), \(.createdAt)\n\n\(.body)"'
+          } > .agent/issue.md
+          grep -q "^#$n " .agent/issue.md || { echo "::error::could not read #$n"; exit 1; }
           echo "Working #$n ($LANE lane): $(gh issue view "$n" --json title --jq .title)" | tee -a "$GITHUB_STEP_SUMMARY"
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -304,13 +314,13 @@ jobs:
       # The fixer never ran (the token, the model, the action itself): not the
       # issue's fault, so no label and no comment; the next run retries.
       - name: The fixer did not run
-        if: always() && (steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty')
+        if: ${{ !cancelled() && (steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty') }}
         run: |
           echo "::error::the fixer step failed without a commit; #$N is left as it was (see the Fix step's log)"
           exit 1
 
       - name: Tell the issue
-        if: always() && env.N != '' && !(steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty')
+        if: ${{ !cancelled() && env.N != '' && !(steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty') }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -350,7 +360,7 @@ jobs:
           fi
 
       - name: Hand it to the owner
-        if: always() && env.N != '' && steps.land.outputs.sha == '' && !(steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty')
+        if: ${{ !cancelled() && env.N != '' && steps.land.outputs.sha == '' && !(steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty') }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -377,7 +387,7 @@ jobs:
 
       # The engine queue: whatever happened to this issue, the next one goes.
       - name: Next engine issue
-        if: always() && env.N != '' && env.LANE == 'engine' && !(steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty')
+        if: ${{ !cancelled() && env.N != '' && env.LANE == 'engine' && !(steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty') }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

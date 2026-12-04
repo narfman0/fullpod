@@ -137,15 +137,24 @@ the group loses nothing. The engine lane waits while the fork's
 `fullpod` is not the pin (a refresh or a pin in flight). A daily run at
 12:40 UTC, after the triage, is the net for anything an event missed.
 
-**What the agents can touch.** The checkout has no credentials, `git
-push` and `gh` are denied to the fixer, the reviewer gets only reading
-tools and `git diff/log/show`, and no token is in the job's environment
-— `GH_TOKEN` and `ENGINE_FORK_TOKEN` are only on the steps that write to
-GitHub. The scripts and prompts are copied out of the tree before the
-fixer runs, so it cannot edit the gate it is judged by
-(`test_workflows.py` holds both). The issue text quotes players, which
-the prompts call untrusted; the residual risk is the subscription token
-itself, which the Claude Code action must hold in the fixer's process.
+**What the agents can touch.** The checkout has no credentials, the
+reviewer gets only reading tools and `git diff/log/show`, and no token
+is in the job's environment — `GH_TOKEN` and `ENGINE_FORK_TOKEN` are
+only on the steps that write to GitHub. The scripts and prompts are
+copied out of the tree before the fixer runs, so it cannot edit the gate
+it is judged by (`test_workflows.py` holds both). A known limit: the
+Claude Code action sets up a git credential helper of its own (the
+Claude GitHub app's token) for the length of each agent step, so a push
+from the fixer is prevented by its denied tools (`git push`, `gh`) and
+its prompt, not made impossible. The issue text quotes players, which
+the prompts call untrusted; the subscription token is held in the
+fixer's process too.
+
+**Cancelling a run.** The steps that label, comment and dispatch the
+next engine turn run on `!cancelled()`, so a cancelled run leaves the
+issue as it was. (With `always()` the first cancelled engine run handed
+its issue to the owner and dispatched the next turn, whose cancel did the
+same.)
 
 **Cost.** Both agents run on the owner's Claude subscription
 (`CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`), so a run costs

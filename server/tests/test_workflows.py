@@ -190,3 +190,22 @@ def test_the_agent_workflow_runs_only_files_that_exist():
     for name in prompts:
         assert "{{N}}" in (AGENT_DIR / name).read_text() or name == "fix-again.md", name
     assert "/.agent/" in (REPO / ".gitignore").read_text().splitlines()
+
+
+def test_a_cancelled_agent_run_writes_nothing_to_github():
+    """`always()` runs on a cancel too: the first cancelled engine run labelled
+    its issue `needs-owner`, commented, and dispatched the next turn, whose
+    cancel did the same. Only the artifact upload may run on a cancel."""
+    for step in _agent_steps():
+        cond = str(step.get("if", ""))
+        if "always()" in cond:
+            assert step.get("uses", "").startswith("actions/upload-artifact"), step.get("name")
+        if "GH_TOKEN" in step.get("env", {}) and step.get("name") not in {"Pick the issue", "Land"}:
+            assert "!cancelled()" in cond, step.get("name")
+
+
+def test_the_fixer_is_handed_the_issue_itself():
+    """Off a terminal `gh issue view --comments` prints the comments alone; the
+    first run's fixer got an empty file and rightly gave up."""
+    pick = next(s for s in _agent_steps() if s.get("name") == "Pick the issue")["run"]
+    assert "--json number,title,labels,body" in pick and "--comments >" not in pick
