@@ -12,6 +12,9 @@ on:
   # deploy-dev.yml runs these same jobs before a promotion, by calling this
   # workflow — so "what CI checks" has exactly one definition.
   workflow_call:
+  # agent.yml lands with the repository token, whose push starts no
+  # workflow, so it dispatches this run on main after landing.
+  workflow_dispatch:
 
 jobs:
   server:

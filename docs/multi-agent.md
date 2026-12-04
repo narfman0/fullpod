@@ -71,9 +71,10 @@ labels are the whole vocabulary — `feedback`, `triage`, the report
 categories (`rules` `ui` `opponent` `stuck` `idea`) and `engine`, with
 GitHub's stock labels deleted so the list *is* the vocabulary.
 `client.py reports take --issue N` replaced `--todo PATH`, and the
-triage run files an issue instead of opening a PR. Since 2026-09-30 it
-also lands the fix for a server-lane issue on `main` in the same run
-(`app-health.md` "Fixing it"); engine-lane issues it only files.
+triage run files an issue instead of opening a PR. From 2026-09-30 it
+was also to land the fix for a server-lane issue itself; its prompt
+never did, and since 2026-12-04 the agent workflow below works every
+issue it files, in both lanes.
 
 What it costs: the backlog is no longer in the working tree, so reading
 or writing it needs `gh` authenticated and a network (the triage run
@@ -81,6 +82,77 @@ already holds the token it used to open its PRs with); the
 cross-references in `docs/` are issue links rather than greppable slugs;
 and nothing was backfilled — the files deleted before the move stay only
 in git history.
+
+## The agent workflow (owner decision, 2026-12-04)
+
+The triage diagnosed reports and filed issues, and then nothing moved
+until the owner assigned each one to an agent by hand. Now an open issue
+labelled `agent` is worked by `.github/workflows/agent.yml`, and the
+triage labels every issue it files `agent`; the owner hands over any
+other issue the same way.
+
+One run is one issue:
+
+1. **Fix.** An agent (`FIX_MODEL`, Opus) on the branch `agent/issue-N`
+   cut from `main`, with the prompt in `.github/agent/fix.md` (and
+   `fix-engine.md` for an `engine` issue): find the cause, fix it with a
+   regression test it has watched fail, update the `docs/` record, pass
+   `make check`, commit ending `Closes #N`, and write
+   `.agent/report.md`. Giving up is allowed and commits nothing.
+2. **Gate.** `.github/agent/gate.sh`, the workflow's own run of the
+   checks on the commits alone (uncommitted work is stashed): `make
+   check`, and for an engine fix the engine build at the new pin, the
+   seat harness and the golden games. A change under `.github/` fails it.
+3. **Review.** A second agent (`REVIEW_MODEL`, Fable) reads the issue,
+   the fixer's report, the patches (`context.sh`) and the gate log, and
+   writes `.agent/review.md` starting `VERDICT: approve` or `VERDICT:
+   changes` with a numbered list (`review.md` says what it must check).
+4. **Land** (`land.sh`) when the gate passed and the review approves:
+   rebase onto `main` (re-running `make check` if `main` moved); for an
+   engine fix, fast-forward the fork's `fullpod` to the new pin and tag
+   it `pin/<date>`; fast-forward `main`, dispatch `ci.yml` on it (a push
+   with the repository token starts no workflow), and close the issue.
+   A pin bump the reviewer approved lands like any other fix: the owner
+   decided the reviewer may merge one, re-recorded goldens included,
+   when every difference is the change the issue asks for.
+5. **Otherwise** a second round: the fixer reads the review and the gate
+   log and adds commits, then gate and review again. After two rounds,
+   or when the fixer gave up, the issue gets `needs-owner`, the branch
+   `agent/issue-N` (and the fork's, for an engine fix) is pushed for a
+   person, and the run fails. Removing `needs-owner` puts the issue back
+   in the queue for the next daily run.
+
+Every run ends with a comment on the issue: landed (the commit) or not
+(why), with the report and the review folded in. The comments are the
+Actions bot's, so GitHub notifies the owner of them — unlike anything
+done with the owner's own token. The run's `.agent/` directory (ignored
+by git: the issue, the report, the reviews, the gate log, both agents'
+transcripts) is uploaded as its artifact.
+
+**Lanes.** A server/web issue runs when it is labelled, one run per
+issue, in parallel (`concurrency: agent-<N>`). Engine issues are one
+queue (`agent-engine`): a run takes the oldest open one, and when it is
+done dispatches the next turn — so GitHub cancelling a pending run in
+the group loses nothing. The engine lane waits while the fork's
+`fullpod` is not the pin (a refresh or a pin in flight). A daily run at
+12:40 UTC, after the triage, is the net for anything an event missed.
+
+**What the agents can touch.** The checkout has no credentials, `git
+push` and `gh` are denied to the fixer, the reviewer gets only reading
+tools and `git diff/log/show`, and no token is in the job's environment
+— `GH_TOKEN` and `ENGINE_FORK_TOKEN` are only on the steps that write to
+GitHub. The scripts and prompts are copied out of the tree before the
+fixer runs, so it cannot edit the gate it is judged by
+(`test_workflows.py` holds both). The issue text quotes players, which
+the prompts call untrusted; the residual risk is the subscription token
+itself, which the Claude Code action must hold in the fixer's process.
+
+**Cost.** Both agents run on the owner's Claude subscription
+(`CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`), so a run costs
+subscription usage, not API spend; an engine run is the long one (the
+XMage build, the harness and the goldens, up to five and a half hours).
+Nothing reaches a box: `deploy/dev` is still pushed only on the owner's
+"promote", whose agent runs `reports done` for the fixes it ships.
 
 ## Lanes for the singletons
 

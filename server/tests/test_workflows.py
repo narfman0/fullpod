@@ -143,3 +143,50 @@ def test_setup_engine_clones_the_remote_it_is_given(tmp_path):
     clone = root / "engine" / "mage"
     assert git(clone, "rev-parse", "HEAD") == pin
     assert git(clone, "remote", "get-url", "origin") == str(fork)
+
+
+AGENT = WORKFLOWS / "agent.yml"
+AGENT_DIR = REPO / ".github" / "agent"
+
+
+def _agent_steps() -> list[dict]:
+    return _load(AGENT)["jobs"]["work"]["steps"]
+
+
+def test_the_agents_hold_no_github_credential():
+    """The fixer runs any command in this job, on text a player wrote
+    (docs/multi-agent.md "The agent workflow"): no token at the job level,
+    none on an agent's step, and `git push` and `gh` denied to it. What writes
+    to GitHub is a step of the workflow's own."""
+    job = _load(AGENT)["jobs"]["work"]
+    assert not any("TOKEN" in k or "secrets." in str(v) for k, v in job.get("env", {}).items())
+    agents = [s for s in _agent_steps() if str(s.get("uses", "")).startswith("anthropics/claude-code-action")]
+    assert len(agents) == 4  # fix and review, two rounds
+    for step in agents:
+        assert "env" not in step, step["name"]
+        secrets = set(re.findall(r"secrets\.(\w+)", str(step["with"])))
+        assert secrets == {"CLAUDE_CODE_OAUTH_TOKEN"}, step["name"]
+        if "fix" in step["name"].lower():
+            assert "Bash(git push:*)" in step["with"]["claude_args"] and "Bash(gh:*)" in step["with"]["claude_args"]
+        else:  # the reviewer runs no shell beyond reading git
+            assert "Bash," not in step["with"]["claude_args"]
+    checkout = _agent_steps()[0]
+    assert checkout["uses"].startswith("actions/checkout") and checkout["with"]["persist-credentials"] is False
+    for step in _agent_steps():
+        if "ENGINE_FORK_TOKEN" in str(step):
+            assert step["name"] in {"Land", "Hand it to the owner"}, step["name"]
+
+
+def test_the_agent_workflow_runs_only_files_that_exist():
+    """Its scripts and prompts are copied out of the tree before an agent
+    runs (`$A`), so a missing one is a run that fails after the fix."""
+    text = AGENT.read_text()
+    scripts = set(re.findall(r'"\$A/([\w.-]+\.sh)"', text))
+    prompts = set(re.findall(r"sub ([\w.-]+\.md)", text))
+    assert {"gate.sh", "land.sh", "context.sh", "verdict.sh"} <= scripts
+    assert {"fix.md", "fix-engine.md", "fix-again.md", "review.md"} <= prompts
+    for name in scripts:
+        assert os.access(AGENT_DIR / name, os.X_OK), name
+    for name in prompts:
+        assert "{{N}}" in (AGENT_DIR / name).read_text() or name == "fix-again.md", name
+    assert "/.agent/" in (REPO / ".gitignore").read_text().splitlines()

@@ -1,0 +1,390 @@
+# The agent lane (docs/multi-agent.md "The agent workflow"; owner decision
+# 2026-12-04 in AGENTS.md): an open issue labelled `agent` is fixed by one
+# agent (FIX_MODEL), checked by this workflow itself, and reviewed by a second
+# agent (REVIEW_MODEL); an approved fix with passing checks lands on `main`
+# here, an engine fix as a fork commit, a `pin/<date>` tag and a pin bump.
+# Two rounds at most; then, or when the fixer gives up, the issue gets
+# `needs-owner` and the branch `agent/issue-N` is pushed for a person. Either
+# way the run comments on the issue, which is what tells the owner (GitHub
+# notifies nobody of their own actions, but these are the bot's).
+#
+# Lanes: a server/web issue runs as soon as it is labelled, one run per issue
+# in parallel. Engine issues are one queue (AGENTS.md: the engine lane is
+# serial): a run takes the oldest, and when it is done dispatches the next.
+# The daily schedule is a net for an event that ran nothing.
+#
+# The agents never hold a push credential: the checkout has none, `git push`
+# and `gh` are denied to them, and everything that writes to GitHub is a step
+# here, from scripts copied out of the tree before the agent runs. Secrets:
+# CLAUDE_CODE_OAUTH_TOKEN (the owner's subscription, `claude setup-token`);
+# ENGINE_FORK_TOKEN (engine-upstream.yml) to push the fork. Pushes made with
+# the repository token start no workflow, so the run dispatches ci.yml on
+# `main` after it lands.
+name: Agent
+
+on:
+  issues:
+    types: [opened, labeled]
+  schedule:
+    - cron: "40 12 * * *" # after the 11:00 UTC triage that labels its issues
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "issue number (default: every open `agent` issue)"
+        required: false
+      lane:
+        description: "only this lane: server or engine (default: both)"
+        required: false
+
+permissions:
+  contents: write
+  issues: write
+  actions: write # dispatch ci.yml and the next engine turn
+  id-token: write # the Claude Code action
+
+env:
+  FIX_MODEL: claude-opus-5-5
+  REVIEW_MODEL: claude-fable-5-2
+
+jobs:
+  plan:
+    if: >-
+      github.event_name != 'issues' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'agent') ||
+      (github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'agent'))
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Without it every agent step fails and each issue would be handed to
+      # the owner as if the fixer had given up.
+      - name: The subscription token is set
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: '[ -n "$TOKEN" ] || { echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not a repository secret (claude setup-token, then gh secret set)"; exit 1; }'
+      - id: plan
+        run: |
+          want="${{ github.event.issue.number || inputs.issue }}"
+          lane="${{ inputs.lane }}"
+          gh issue list --state open --label agent --limit 100 --json number,labels --jq '
+            [.[] | {n: .number, names: [.labels[].name]}
+                 | select(.names | index("needs-owner") | not)
+                 | {n, engine: (.names | index("engine") != null)}]' > queue.json
+          if [ -n "$want" ]; then
+            jq --argjson w "$want" 'map(select(.n == $w))' queue.json > q && mv q queue.json
+          fi
+          matrix=$(jq -c --arg lane "$lane" '
+            (if $lane == "engine" then [] else [.[] | select(.engine | not) | {lane: "server", issue: .n}] end)
+            + (if $lane != "server" and any(.[]; .engine) then [{lane: "engine", issue: 0}] else [] end)' queue.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "queue: $(jq -c . queue.json); runs: $matrix" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  work:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]' && needs.plan.outputs.matrix != ''
+    name: ${{ matrix.lane }} ${{ matrix.issue != 0 && matrix.issue || 'queue' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    concurrency:
+      group: agent-${{ matrix.lane == 'engine' && 'engine' || matrix.issue }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    # No token at the job level: the agents run in this job, so GH_TOKEN and
+    # the fork token are only on the steps that write to GitHub.
+    env:
+      LANE: ${{ matrix.lane }}
+      # A runner has no SSH key (test_workflows.py); the fork is read over
+      # HTTPS and pushed by land.sh with its own token.
+      FULLPOD_ENGINE_REMOTE: https://github.com/narfman0/mage.git
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Taken before any agent runs: the gate and the landing are what this
+      # commit of main says, whatever the working tree says later.
+      - name: Keep the scripts and prompts
+        run: |
+          A="$RUNNER_TEMP/agent"
+          cp -r .github/agent "$A"
+          chmod +x "$A"/*.sh
+          echo "A=$A" >> "$GITHUB_ENV"
+
+      - name: Pick the issue
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$LANE" = engine ]; then
+            n=$(gh issue list --state open --label agent --label engine --limit 100 --json number,labels \
+              --jq '[.[] | select([.labels[].name] | index("needs-owner") | not) | .number] | min // empty')
+            [ -n "$n" ] || { echo "No engine issue is waiting." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+            fork=$(gh api repos/narfman0/mage/branches/fullpod --jq .commit.sha)
+            if [ "$fork" != "$(cat engine/mage.pin)" ]; then
+              echo "::notice::the fork's fullpod (${fork:0:12}) is not engine/mage.pin: an engine refresh or pin is in flight, so the engine lane waits (the next schedule retries)"
+              exit 0
+            fi
+          else
+            n="${{ matrix.issue }}"
+            ok=$(gh issue view "$n" --json state,labels --jq '.state == "OPEN" and ([.labels[].name] | index("agent") != null) and ([.labels[].name] | index("needs-owner") == null)')
+            [ "$ok" = true ] || { echo "#$n is closed, unlabelled or waiting on the owner; nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+          fi
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+          echo "N=$n" >> "$GITHUB_ENV"
+          echo "OLD_PIN=$(cat engine/mage.pin)" >> "$GITHUB_ENV"
+          mkdir -p .agent
+          gh issue view "$n" --comments > .agent/issue.md
+          echo "Working #$n ($LANE lane): $(gh issue view "$n" --json title --jq .title)" | tee -a "$GITHUB_STEP_SUMMARY"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -q -c "agent/issue-$n"
+
+      - uses: astral-sh/setup-uv@v10.1.0
+        if: env.N != ''
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - if: env.N != ''
+        run: uv sync --frozen --python 3.12
+        working-directory: server
+      - uses: actions/setup-node@v7
+        if: env.N != ''
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - if: env.N != ''
+        run: npm ci
+        working-directory: web
+
+      - uses: actions/setup-java@v4
+        if: env.N != '' && env.LANE == 'engine'
+        with:
+          java-version: "21"
+          distribution: temurin
+      - uses: actions/cache@v4
+        if: env.N != '' && env.LANE == 'engine'
+        with:
+          path: |
+            ~/.m2-fullpod-engine/repository
+            !~/.m2-fullpod-engine/repository/org/mage
+          key: engine-m2-${{ runner.os }}-agent-${{ hashFiles('engine/mage.pin') }}
+          restore-keys: engine-m2-${{ runner.os }}-
+      - name: Build the engine at the pin, and branch the fork
+        if: env.N != '' && env.LANE == 'engine'
+        env:
+          MAVEN_OPTS: -Xmx8g
+        run: |
+          engine/setup-engine.sh
+          git -C engine/mage switch -q -c "agent/issue-$N"
+
+      - name: Prompts
+        id: prompts
+        if: env.N != ''
+        run: |
+          sub() { sed -e "s/{{N}}/$N/g" -e "s/{{ROUND}}/$2/g" "$A/$1"; }
+          sub fix.md 1 > "$A/fix-1.prompt"
+          if [ "$LANE" = engine ]; then sub fix-engine.md 1 >> "$A/fix-1.prompt"; fi
+          { cat "$A/fix-1.prompt"; sub fix-again.md 2; } > "$A/fix-2.prompt"
+          sub review.md 1 > "$A/review.prompt"
+          for p in fix-1 fix-2 review; do
+            { echo "${p//-/_}<<PROMPT_EOF"; cat "$A/$p.prompt"; echo "PROMPT_EOF"; } >> "$GITHUB_OUTPUT"
+          done
+
+      # ---- round 1 ----
+      - name: Fix (round 1)
+        id: f1
+        if: env.N != ''
+        continue-on-error: true
+        timeout-minutes: 150
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompts.outputs.fix_1 }}
+          claude_args: |
+            --model ${{ env.FIX_MODEL }}
+            --max-turns 400
+            --allowedTools "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,TodoWrite"
+            --disallowedTools "Bash(git push:*),Bash(gh:*),WebFetch,WebSearch"
+      - name: Gate (round 1)
+        id: g1
+        if: env.N != ''
+        run: |
+          cp "$RUNNER_TEMP/claude-execution-output.json" .agent/fix-1.exec.json 2>/dev/null || true
+          "$A/gate.sh" "$N" "$LANE" "$OLD_PIN"
+      - name: Context for the review (round 1)
+        if: env.N != '' && steps.g1.outputs.result != 'empty'
+        run: '"$A/context.sh" "$LANE" "$OLD_PIN"'
+      - name: Review (round 1)
+        if: env.N != '' && steps.g1.outputs.result != 'empty'
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompts.outputs.review }}
+          claude_args: |
+            --model ${{ env.REVIEW_MODEL }}
+            --max-turns 80
+            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git -C engine/mage diff:*),Bash(git -C engine/mage log:*),Bash(git -C engine/mage show:*),Bash(ls:*),Bash(wc:*)"
+      - name: Verdict (round 1)
+        id: d1
+        if: env.N != '' && steps.g1.outputs.result != 'empty'
+        run: |
+          cp "$RUNNER_TEMP/claude-execution-output.json" .agent/review-1.exec.json 2>/dev/null || true
+          "$A/verdict.sh" 1 "${{ steps.g1.outputs.result }}"
+
+      # ---- round 2: only when round 1 produced commits and did not pass ----
+      - name: Fix (round 2)
+        id: f2
+        if: env.N != '' && steps.g1.outputs.result != 'empty' && steps.d1.outputs.ok != 'true'
+        continue-on-error: true
+        timeout-minutes: 150
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompts.outputs.fix_2 }}
+          claude_args: |
+            --model ${{ env.FIX_MODEL }}
+            --max-turns 400
+            --allowedTools "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,TodoWrite"
+            --disallowedTools "Bash(git push:*),Bash(gh:*),WebFetch,WebSearch"
+      - name: Gate (round 2)
+        id: g2
+        if: steps.f2.outcome != 'skipped'
+        run: |
+          cp "$RUNNER_TEMP/claude-execution-output.json" .agent/fix-2.exec.json 2>/dev/null || true
+          "$A/gate.sh" "$N" "$LANE" "$OLD_PIN"
+      - name: Context for the review (round 2)
+        if: steps.g2.outcome == 'success' && steps.g2.outputs.result != 'empty'
+        run: '"$A/context.sh" "$LANE" "$OLD_PIN"'
+      - name: Review (round 2)
+        if: steps.g2.outcome == 'success' && steps.g2.outputs.result != 'empty'
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompts.outputs.review }}
+          claude_args: |
+            --model ${{ env.REVIEW_MODEL }}
+            --max-turns 80
+            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git -C engine/mage diff:*),Bash(git -C engine/mage log:*),Bash(git -C engine/mage show:*),Bash(ls:*),Bash(wc:*)"
+      - name: Verdict (round 2)
+        id: d2
+        if: steps.g2.outcome == 'success' && steps.g2.outputs.result != 'empty'
+        run: |
+          cp "$RUNNER_TEMP/claude-execution-output.json" .agent/review-2.exec.json 2>/dev/null || true
+          "$A/verdict.sh" 2 "${{ steps.g2.outputs.result }}"
+
+      # ---- the outcome ----
+      - name: Land
+        id: land
+        if: env.N != '' && (steps.d1.outputs.ok == 'true' || steps.d2.outputs.ok == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
+        run: |
+          "$A/land.sh" "$N" "$LANE" "$OLD_PIN"
+          gh workflow run ci.yml --ref main
+
+      # The fixer never ran (the token, the model, the action itself): not the
+      # issue's fault, so no label and no comment; the next run retries.
+      - name: The fixer did not run
+        if: always() && (steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty')
+        run: |
+          echo "::error::the fixer step failed without a commit; #$N is left as it was (see the Fix step's log)"
+          exit 1
+
+      - name: Tell the issue
+        if: always() && env.N != '' && !(steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LANDED: ${{ steps.land.outputs.sha }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          last=""
+          for f in .agent/review-1.md .agent/review-2.md; do if [ -f "$f" ]; then last="$f"; fi; done
+          body="$RUNNER_TEMP/comment.md"
+          {
+            if [ -n "$LANDED" ]; then
+              echo "**Landed on \`main\` in $LANDED** by the agent workflow (fixer \`$FIX_MODEL\`, reviewer \`$REVIEW_MODEL\`). Not deployed: the next \"promote\" ships it. [Run]($RUN)"
+            else
+              echo "**Not landed: needs the owner.** The agent workflow's fix did not pass (fixer \`$FIX_MODEL\`, reviewer \`$REVIEW_MODEL\`). The work so far is on the branch \`agent/issue-$N\`$([ "$LANE" = engine ] && echo " here and on the fork"). Remove \`needs-owner\` and the next daily run (or Actions → Agent → Run workflow) tries again. [Run]($RUN)"
+            fi
+            echo
+            echo "<details><summary>The fixer's report</summary>"; echo
+            cat .agent/report.md 2>/dev/null || echo "(no report written)"
+            echo; echo "</details>"
+            if [ -n "$last" ]; then
+              echo; echo "<details><summary>The review</summary>"; echo
+              cat "$last"
+              echo; echo "</details>"
+            fi
+            if [ -z "$LANDED" ]; then
+              for f in .agent/land.log .agent/gate.log; do
+                [ -s "$f" ] || continue
+                echo; echo "<details><summary>$(basename "$f") (tail)</summary>"; echo; echo '```'
+                tail -40 "$f"
+                echo '```'; echo "</details>"
+              done
+            fi
+          } > "$body"
+          gh issue comment "$N" --body-file "$body"
+          if [ -n "$LANDED" ] && [ "$(gh issue view "$N" --json state --jq .state)" = OPEN ]; then
+            gh issue close "$N" --reason completed
+          fi
+
+      - name: Hand it to the owner
+        if: always() && env.N != '' && steps.land.outputs.sha == '' && !(steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
+        run: |
+          gh issue edit "$N" --add-label needs-owner
+          if [ "$(git rev-list --count origin/main..HEAD)" != 0 ]; then
+            git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/agent/issue-$N"
+          fi
+          if [ "$LANE" = engine ] && [ "$(git -C engine/mage rev-parse HEAD)" != "$OLD_PIN" ]; then
+            git -C engine/mage push -q -f "https://x-access-token:${FORK_TOKEN}@github.com/narfman0/mage.git" "HEAD:refs/heads/agent/issue-$N"
+          fi
+          echo "::error::#$N needs the owner"
+          exit 1
+
+      - name: The run's files
+        if: always() && env.N != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-${{ matrix.lane }}-${{ env.N }}
+          path: .agent/
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+      # The engine queue: whatever happened to this issue, the next one goes.
+      - name: Next engine issue
+        if: always() && env.N != '' && env.LANE == 'engine' && !(steps.f1.outcome == 'failure' && steps.g1.outputs.result == 'empty')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          left=$(gh issue list --state open --label agent --label engine --limit 100 --json number,labels \
+            --jq '[.[] | select([.labels[].name] | index("needs-owner") | not)] | length')
+          if [ "$left" -gt 0 ]; then
+            gh workflow run agent.yml --ref main -f lane=engine
+            echo "$left engine issue(s) left; dispatched the next turn." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

@@ -22,3 +22,6 @@ server/tests/goldens/*/work/
 
 # Claude Code worktrees (a git repo each; never part of this one)
 .claude/worktrees/
+
+# the agent workflow's scratch: the issue, reports, reviews (agent.yml)
+/.agent/

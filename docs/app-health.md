@@ -546,27 +546,18 @@ failed, a capture it could not fetch). A run that finds nothing new sends
 nothing: silence means an empty queue, which is the common case and not
 worth an interruption.
 
-### Fixing it (2026-09-30)
+### Fixing it (2026-09-30, the agent workflow since 2026-12-04)
 
 The owner's wish on 2026-09-30 was a fix whenever a report comes in. The
 2026-09-29 decision had the run stop at the issue, so nothing moved
-until the owner assigned it — three triaged issues sat a day. Now the
-run finishes what is in its lane: an issue whose cause is in `server/`
-or `web/` is fixed in the same run, under the rules every agent works by
-(`AGENTS.md` "Working in parallel": a worktree, `make check`, rebase onto
-`origin/main`, a fast-forward push with `Closes #N`), then `reports done
-<id> --sha <sha> --what "…"` so the reporter reads it, and the notice
-names the commit. Landing on `main` directly rather than as a PR is the
-same reasoning as the issues: GitHub tells the owner nothing about their
-own PR, and `main` is what the owner reads before a promotion
-(`promote` skill) — nothing reaches a box without them.
-
-The engine lane stays the owner's: an issue labelled `engine` (anything
-under `engine/mage`, which means a fork commit, a pin bump and every
-golden re-recorded) is filed with its diagnosis and left to be assigned.
-What the run cannot verify it does not land: a fix it cannot cover with
-a test, or one whose `make check` fails, becomes a comment on the issue
-saying how far it got.
+until the owner assigned it — three triaged issues sat a day. The
+2026-09-30 answer was for the triage to fix server-lane issues itself,
+which its prompt never carried out. Since 2026-12-04 the triage labels
+every issue it files `agent`, and `.github/workflows/agent.yml` fixes
+it — both lanes, engine issues one at a time — with a second agent
+reviewing before anything lands on `main` (`multi-agent.md` "The agent
+workflow"). The issue's comments say what landed or why it waits on the
+owner; `reports done` stays with the promotion that ships the fix.
 
 The notice travels through the box, so a box that is *fully* down cannot
 send its own alarm — the run has nowhere to post and fails instead, and
