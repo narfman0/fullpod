@@ -533,6 +533,41 @@ hexproof and the Sphinx lives, before and after). The rest of `AI/**`
 passes (156 run, 22 skipped upstream) and no golden game changes. Not
 upstream yet; it would go as one PR with the test.
 
+### XMage's CPU: a search cut short, and the pass (2026-12-04)
+
+Report `569fc17b31` ([#104](https://github.com/narfman0/fullpod/issues/104)):
+in a four-player pod at turn 25 the CPU paid Spellskite's {U/P} with 2
+life again and again, from 27 life to 3. Each payment "retargeted" one of
+its own Syr Konrad triggers, which have no targets, so the ability
+resolved to "Target not changed". The issue suspected that the simulation
+did not pay the life. It does: the Sim Prio log shows the activation at
+−400. The cause is in the root's loop in `ComputerPlayer6.simulatePriority`.
+The loop stops when the search passes its node budget
+(`MAX_SIMULATED_NODES_PER_CALC`, 5000) or the think times out, and plays
+the best action scored so far. `optimize` sorts the pass last. On a big
+board with a stack to resolve, the first action's subtree can use the
+whole budget. The loop then stops before the pass has a score, and the
+first action wins whatever its own score was. Spellskite was first, at
+every priority.
+
+The root now scores the pass first (`scorePassFirst`), so every action
+has to beat a scored pass. With an empty stack the pass is a leaf and
+costs one node, so the usual main-phase choices keep almost the whole
+budget. With a stack, the pass is the baseline that every response must
+beat. The deeper levels are unchanged. The trade-off: on a board so big
+that the pass's own subtree uses the budget, the CPU now passes instead
+of playing an action it never compared with passing.
+
+Tests: `Mage.Tests` `AI/basic/SearchCutPassAITest`. A small node budget
+(`setMaxNodes`, for tests only) stands in for the big board. A creature
+dies and the CPU's own Konrad trigger is on the stack, with the CPU at 40
+life. Before the fix, the CPU ended at 36 (budget 8) and at 0 (budget
+2). After the fix it stays at 40 and the trigger deals its damage. With
+the full budget the CPU passes, before and after. Spellskite still takes
+a Lightning Bolt aimed at the CPU's Grizzly Bears. The rest of `AI/**`
+passes (159 run, 22 skipped upstream), and no golden game changes. Not
+upstream yet.
+
 ## Building
 
 `make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH
