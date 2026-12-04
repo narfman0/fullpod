@@ -249,24 +249,36 @@ export function useDecision({
     () => new Set((pending?.incoming_attackers ?? []).map((a) => a.id).filter((x): x is string => !!x)),
     [pending],
   );
+  // The blockers window's `blocker` options by card. The same decision
+  // carries everything else the person may do there (cast, a mana source,
+  // an "any player may activate" ability — on an attacker, even); only a
+  // `blocker` option is a creature that may block (report 32f3a1b6c0).
+  const blockerOpts = useMemo(() => {
+    const m = new Map<string, DecisionOption>();
+    if (kind !== "blockers") return m;
+    for (const [id, opts] of cardOptions) {
+      const o = opts.find((x) => x.ref?.kind === "blocker");
+      if (o) m.set(id, o);
+    }
+    return m;
+  }, [kind, cardOptions]);
   // Which attackers each blocker may block: the seat's `can_block` (the
-  // engine's own per-pair check), every incoming attacker from an engine
-  // that sends none. A blocker with none is dimmed with its reason.
+  // engine's own per-pair check), every incoming attacker for a blocker
+  // option that carries none. A blocker with none is dimmed with its reason.
   const legalBlocks = useMemo(() => {
     const m = new Map<string, Set<string>>();
-    if (kind !== "blockers") return m;
-    for (const [id, o] of refMap) m.set(id, new Set(o.ref?.can_block ?? incoming));
+    for (const [id, o] of blockerOpts) m.set(id, new Set(o.ref?.can_block ?? incoming));
     return m;
-  }, [kind, refMap, incoming]);
+  }, [blockerOpts, incoming]);
   const cantBlock = useMemo(
     () =>
       [...legalBlocks]
         .filter(([, can]) => can.size === 0)
         .map(([id]) => ({
-          card: byId.get(id) ?? ({ id, name: refMap.get(id)?.label ?? id } as BoardCard),
-          reason: refMap.get(id)?.ref?.block_reason ?? "can't block any attacker",
+          card: byId.get(id) ?? ({ id, name: blockerOpts.get(id)?.label ?? id } as BoardCard),
+          reason: blockerOpts.get(id)?.ref?.block_reason ?? "can't block any attacker",
         })),
-    [legalBlocks, byId, refMap],
+    [legalBlocks, byId, blockerOpts],
   );
   // The bar says each reason once, for however many creatures share it
   // (`blockReasons.ts`); the per-creature answer is on the card itself.
@@ -550,7 +562,18 @@ export function useDecision({
           return;
         }
         case "blockers": {
-          if (refMap.has(id)) {
+          // Pair first: with a blocker picked, a tap on an incoming attacker
+          // is about blocking it, whatever else that card offers (an "any
+          // player may activate" attacker is an option of yours too).
+          if (pendingBlocker && incoming.has(id)) {
+            if (legalBlocks.get(pendingBlocker)?.has(id)) {
+              const blocker = pendingBlocker;
+              setBlocks((prev) => new Map(prev).set(blocker, id));
+              setPendingBlocker(null);
+            }
+            return;
+          }
+          if (blockerOpts.has(id)) {
             // Your creature: pick it (or un-assign it if already blocking).
             if (blocks.has(id)) {
               setBlocks((prev) => {
@@ -564,16 +587,20 @@ export function useDecision({
             setPendingBlocker((cur) => (cur === id ? null : id));
             return;
           }
-          if (incoming.has(id) && pendingBlocker && legalBlocks.get(pendingBlocker)?.has(id)) {
-            const blocker = pendingBlocker;
-            setBlocks((prev) => new Map(prev).set(blocker, id));
-            setPendingBlocker(null);
+          // Anything else the window offers on a card (an ability, a mana
+          // source): what a tap does at priority — the card's menu for
+          // several, the one option answered otherwise.
+          if ((cardOptions.get(id)?.length ?? 0) > 1) {
+            setCardMenu((cur) => (cur === id ? null : id));
+            return;
           }
+          const opt = refMap.get(id);
+          if (opt) answer(opt.id);
           return;
         }
       }
     },
-    [pending, kind, refMap, cardOptions, answer, blocks, incoming, pendingBlocker, legalBlocks, chooseDefender, defenders, assignDefender, assigned, manaSelected, manaTally, tallyOf],
+    [pending, kind, refMap, cardOptions, answer, blocks, incoming, pendingBlocker, legalBlocks, blockerOpts, chooseDefender, defenders, assignDefender, assigned, manaSelected, manaTally, tallyOf],
   );
 
   const marks = useMemo<CardMarks>(() => {

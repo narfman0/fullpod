@@ -183,3 +183,93 @@ describe("useDecision mana payment", () => {
     expect(result.current.manaTally).toMatchObject({ made: 2, owed: 2, covered: true });
   });
 });
+
+// Blocking (docs/board-ui.md "Blocking"), report 32f3a1b6c0: Squallmonger
+// ("any player may activate") attacks, so the blockers window offers its
+// ability beside the two Zombies' `blocker` options. Only `blocker` options
+// are creatures that may block, and a tap on the attacker with a blocker
+// picked assigns the block.
+const BLOCK_BOARD = [
+  {
+    name: "matt",
+    seat: "You",
+    life: 40,
+    is_you: true,
+    battlefield: [
+      { id: "p413", name: "Zombie Token" },
+      { id: "p414", name: "Zombie Token" },
+      { id: "p20", name: "Island" },
+      { id: "p21", name: "Swamp" },
+    ],
+  },
+  { name: "Ghave", seat: "AI-1", life: 30, battlefield: [{ id: "p315", name: "Squallmonger" }] },
+] as unknown as BoardPlayer[];
+const BLOCK_PROMPT = {
+  request_id: "b1",
+  kind: "blockers",
+  message: "Select blockers",
+  incoming_attackers: [{ id: "p315", name: "Squallmonger" }],
+  options: [
+    { id: "idx:0", label: "Zombie Token", ref: { card: "p413", kind: "blocker", name: "Zombie Token", can_block: ["p315"] } },
+    { id: "idx:1", label: "Zombie Token", ref: { card: "p414", kind: "blocker", name: "Zombie Token", can_block: ["p315"] } },
+    { id: "idx:2", label: "Island — {T}: Add {U}.", ref: { card: "p20", kind: "mana", name: "Island" } },
+    { id: "idx:3", label: "Squallmonger — {2}: deals 1 damage…", ref: { card: "p315", kind: "activate", name: "Squallmonger" } },
+    { id: "idx:4", label: "Swamp — {T}: Add {B}.", ref: { card: "p21", kind: "mana", name: "Swamp" } },
+    { id: "no", label: "No blocks" },
+  ],
+} as unknown as DecisionRequest;
+
+function blockHook(sent: string[] = []) {
+  const byId = new Map(BLOCK_BOARD.flatMap((p) => p.battlefield ?? []).map((c) => [c.id!, c]));
+  return renderHook(() =>
+    useDecision({
+      pending: BLOCK_PROMPT,
+      board: BLOCK_BOARD,
+      seatOfLabel: {},
+      cards: new Map(),
+      byId,
+      deckCards: [],
+      stackItems: [],
+      highlight: new Set(),
+      sendDecision: (_id, choice) => sent.push(choice),
+    }),
+  );
+}
+
+describe("useDecision blocking", () => {
+  const [zombie1, zombie2] = BLOCK_BOARD[0].battlefield!;
+  const squallmonger = BLOCK_BOARD[1].battlefield![0];
+
+  it("a tap on an attacker that is also an option of yours assigns the block", () => {
+    const sent: string[] = [];
+    const { result } = blockHook(sent);
+    act(() => result.current.onTap(zombie1));
+    expect(result.current.pendingBlocker).toBe("p413");
+    act(() => result.current.onTap(squallmonger));
+    expect([...result.current.blocks]).toEqual([["p413", "p315"]]);
+    expect(result.current.pendingBlocker).toBeNull();
+    act(() => result.current.onTap(zombie2));
+    act(() => result.current.onTap(squallmonger));
+    expect([...result.current.blocks]).toEqual([
+      ["p413", "p315"],
+      ["p414", "p315"],
+    ]);
+    expect(sent).toEqual([]);
+  });
+
+  it("only blocker options enter the blocking maps", () => {
+    const { result } = blockHook();
+    expect([...result.current.legalBlocks.keys()]).toEqual(["p413", "p414"]);
+    expect(result.current.cantBlock).toEqual([]);
+    expect(result.current.nothingCanBlock).toBe(false);
+    expect(result.current.marks.dimmed?.has("p20")).toBe(false);
+  });
+
+  it("with no blocker picked, a tap on the attacker does what it does at priority", () => {
+    const sent: string[] = [];
+    const { result } = blockHook(sent);
+    act(() => result.current.onTap(squallmonger));
+    expect(result.current.pendingBlocker).toBeNull();
+    expect(sent).toEqual(["idx:3"]);
+  });
+});

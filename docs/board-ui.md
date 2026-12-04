@@ -1233,6 +1233,19 @@ attacker itself and the Slug blocked the wrong creature.
   not enough could). The board holds Declare (and Space) with "Boggart
   Brute needs 2 or more blockers" until it has enough or none.
 
+- **Only `blocker` options block, and a tap on an attacker pairs first.**
+  The blockers window carries everything else the person may do there
+  too — casts, mana sources, and an "any player may activate" ability
+  (Squallmonger, the Mongers), which can sit on the attacker itself.
+  The blocking maps (`legalBlocks`, the dimmed cards, the bar's reasons,
+  "Nothing you have can block") are built from `blocker` options only;
+  with a blocker picked, a tap on an incoming attacker is about blocking
+  it, whatever else the card offers; any other option on a card taps as
+  it does at priority (its menu for several). Report `32f3a1b6c0`: every
+  option's card read as "your creature", so the tap on Squallmonger
+  picked it as the blocker, dropped the Zombie and no block could be
+  made.
+
 `BlockLegalityTest` plays the three cases: a flyer against a ground and a
 reach creature, the same with a ground attacker beside it, and a menace
 attacker with one blocker.
