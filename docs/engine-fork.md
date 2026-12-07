@@ -568,6 +568,42 @@ a Lightning Bolt aimed at the CPU's Grizzly Bears. The rest of `AI/**`
 passes (159 run, 22 skipped upstream), and no golden game changes. Not
 upstream yet.
 
+### XMage's CPU: an X paid in life (2026-12-07)
+
+Report `4bcbaf140f` ([#105](https://github.com/narfman0/fullpod/issues/105)):
+at 31 life the CPU cast Toxic Deluge with X = 28 to kill a board whose
+biggest creature was 6/6. A non-mana X ("pay X life", "tap X", "sacrifice
+X") reaches `ComputerPlayer.makeChoiceAmount` through `announceX` with
+`isManaPay == false`. There it is a uniform draw over the whole range,
+0..life for a life X. The "Choosing a number" bound above sits on
+`getAmount` only, so it never covered this path. The search had the same
+gap: `SimulatedPlayer2.addVariableXOptions` enumerates only a mana X, so
+the simulated cast drew its own X and the real cast drew another. The
+search judged the cast at one price and the game charged a different one.
+
+- **Toxic Deluge's hint.** The card's cost is a `PayVariableLifeCost` with
+  an `isComputer()` branch in `announceXValue`, the same pattern as Wheel
+  of Misfortune. The CPU spends at most half its life. Within that, X is
+  the highest toughness among its opponents' creatures, so it kills every
+  creature of theirs it can afford to kill and pays nothing extra. The same
+  board always gives the same X, so the simulated cast and the real cast
+  pay the same. The search then decides whether the cast is worth that
+  price, counting the CPU's own creatures that die too.
+- **Any other life X.** With no hint, a life X (an unpaid
+  `PayVariableLifeCost` on the source) is still a draw, but over 0..half
+  its life rather than 0..life. It can still differ from the X the search
+  simulated. Other non-mana X costs and the mana X are unchanged. A card
+  where the number matters needs its own hint.
+
+Tests: `Mage.Tests` `AI/basic/LifeXAITest`. The opponent has a 6/4, a 2/2,
+a 4/4 and a 6/5, and the CPU has a 3/3. At 31 life the CPU casts with X = 5
+and ends at 26, with the opponent's board empty. At 8 life it pays 4, and
+only the 6/5 survives. Before the fix, three runs each failed: one paid
+14 life, and others did not cast or killed the wrong creatures. After the
+fix, three runs in a row pass. The rest of `AI/**` passes (161 run, 22
+skipped upstream), and so do the existing pay-X-life card tests. Not
+upstream yet.
+
 ## Building
 
 `make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH
