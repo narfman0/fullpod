@@ -2,6 +2,16 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-12-08 — b94a658ff990
+
+The computer opponent now plays life payment spells more carefully, treating its life total as a resource to preserve instead of spending recklessly.
+
+**Fixes**
+- Fixed AI spending almost all its life on Toxic Deluge — it now pays only what's needed to remove threats, capped at half its life total
+
+**Changes**
+- AI opponent now caps all 'pay X life' effects at half its life total
+
 ## 2026-12-04 — 4deb50580f36
 
 This update fixes several game logic issues and improves the CPU's decision-making in complex combat and ability scenarios.
