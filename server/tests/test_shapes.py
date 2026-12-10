@@ -63,10 +63,8 @@ READ_ROUTES = [
     "/api/reports/mine",
     "/api/reports",
     "/api/admin/flags",
-    "/api/admin/allowlist",
     "/api/admin/users",
     "/api/admin/pending-links",
-    "/api/admin/requests",
     "/api/admin/health",
     "/api/admin/metrics",
     "/api/admin/alerts",
@@ -104,10 +102,8 @@ def test_write_routes_match_their_shapes(client):
         "has_password": True,
     }
 
-    flag = client.post("/api/admin/flags/open_signin", json={"enabled": True})
+    flag = client.post("/api/admin/flags/ads", json={"enabled": True})
     assert flag.status_code == 200 and flag.json()["enabled"] is True, flag.text
-    assert client.post("/api/admin/allowlist", json={"email": "a@b.c"}).status_code == 200
-    assert client.delete("/api/admin/allowlist/a@b.c").status_code == 200
 
     rep = client.post("/api/reports", json={"note": "the board stuck", "category": "rules"})
     assert rep.status_code == 200, rep.text

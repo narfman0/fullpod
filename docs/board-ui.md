@@ -167,7 +167,7 @@ and the pod table's seat picker; either list `null` is one loading
 line), `NewGame.tsx` (the bracket buttons' title says "Loading the
 reviewed decks…" while they are disabled for that reason; the precon
 picker), `PodTable.tsx`, `Health.tsx` (problem reports), `Admin.tsx`
-(allowlist, people, pending links, access requests). The deckbuilder's
+(people, pending links). The deckbuilder's
 card find is the same rule in miniature: "No card matches." renders only
 once the search for the current text came back (`searching` in
 `Deckbuilder.tsx`), not in the gap while it is out or while the field is

@@ -35,22 +35,6 @@ class Flag:
 
 FLAGS: tuple[Flag, ...] = (
     Flag(
-        "open_signin",
-        "Open sign-in",
-        "Typing an email on the sign-in screen creates the account (if new) and signs in at once — "
-        "no verification link, no allowlist check. Addresses used this way are added to the allowlist "
-        "so they keep working when this is switched off again.",
-        caution="Anyone who knows an address can sign in as that person. Testing days on a private URL only.",
-    ),
-    Flag(
-        "open_signup",
-        "Open sign-up",
-        "Any address on the sign-in screen gets a sign-in link, not only allowlisted ones; the account is "
-        "created when the link is clicked, so the address is proven. Addresses that sign in this way join "
-        "the allowlist so they keep working when this is switched off again. Off, an address not on the "
-        "allowlist gets nothing and lands in Access requests.",
-    ),
-    Flag(
         "maintenance",
         "Maintenance mode",
         "New games are refused with 'back soon'; running games finish; the lobby shows a banner.",
@@ -130,8 +114,4 @@ class FlagStore:
 
     def public(self) -> dict[str, bool]:
         """The subset the signed-out client needs (GET /api/status)."""
-        return {
-            "open_signin": self.enabled("open_signin"),
-            "open_signup": self.enabled("open_signup"),
-            "maintenance": self.enabled("maintenance"),
-        }
+        return {"maintenance": self.enabled("maintenance")}

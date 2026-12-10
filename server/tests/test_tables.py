@@ -221,7 +221,6 @@ def test_invite_by_email_lands_on_the_table(client):
     t = client.post("/api/tables", json={"name": "Alice", "seats": 2}).json()
     r = client.post(f"/api/tables/{t['code']}/invite", json={"email": "Dana@Example.com"})
     assert r.status_code == 200 and r.json()["invited"] == "dana@example.com"
-    assert "dana@example.com" in client.get("/api/admin/allowlist").json()["emails"]
     links = client.get("/api/admin/pending-links").json()["links"]
     link = next(x["link"] for x in links if x["email"] == "dana@example.com")
     assert client.post(f"/api/tables/{t['code']}/invite", json={"email": "nope"}).status_code == 400

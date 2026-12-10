@@ -1,4 +1,4 @@
-"""Owner-only: feature flags, the allowlist, users, plans and roles, pending links,
+"""Owner-only: feature flags, users, plans and roles, pending links,
 health / metrics / alerts, and the admin view of problem reports
 (docs/soft-launch-auth.md, docs/app-health.md)."""
 
@@ -15,7 +15,7 @@ from fullpod_server.credits import credits
 from fullpod_server.deps import Owner, Svc
 from fullpod_server.features import llm_enabled
 from fullpod_server.health import alerts, metrics
-from fullpod_server.models import CreditGrant, EmailIn, FlagSet, NoticeIn, PlanIn, RoleIn
+from fullpod_server.models import CreditGrant, FlagSet, NoticeIn, PlanIn, RoleIn
 from fullpod_server.usage import ledger
 
 router = APIRouter(prefix="/api/admin")
@@ -35,24 +35,6 @@ async def admin_set_flag(key: str, body: FlagSet, ident: Owner, svc: Svc) -> S.F
         raise HTTPException(404, f"unknown flag {key!r}") from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
-
-
-@router.get("/allowlist")
-async def admin_allowlist(_: Owner, svc: Svc) -> S.Emails:
-    return {"emails": svc.allowlist.emails()}
-
-
-@router.post("/allowlist")
-async def admin_allow(body: EmailIn, _: Owner, svc: Svc) -> S.Emails:
-    email = body.email.strip().lower()
-    if "@" not in email:
-        raise HTTPException(400, "email required")
-    return {"emails": svc.allowlist.add(email)}
-
-
-@router.delete("/allowlist/{email}")
-async def admin_disallow(email: str, _: Owner, svc: Svc) -> S.Emails:
-    return {"emails": svc.allowlist.remove(email)}
 
 
 @router.post("/users/{user_id}/plan")
@@ -171,11 +153,6 @@ async def admin_users(_: Owner, svc: Svc) -> S.AdminUsers:
         for u in svc.users.list()
     ]
     return {"users": rows}
-
-
-@router.get("/requests")
-async def admin_requests(_: Owner, svc: Svc) -> S.AccessRequests:
-    return {"requests": svc.links.store.rows("access_requests")[-200:]}
 
 
 # ---- health (docs/app-health.md) ----

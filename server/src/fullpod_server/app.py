@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from fullpod_server import blobs, oplog, prom
 from fullpod_server.archive import GameArchive
-from fullpod_server.auth import AccessTokens, Allowlist, MagicLinks, UserStore, owner_email, secret
+from fullpod_server.auth import AccessTokens, MagicLinks, UserStore, owner_email, secret
 from fullpod_server.card_data import CardIndex
 from fullpod_server.changelog import ChangelogStore
 from fullpod_server.deck_gen import AIDeckStore
@@ -153,7 +153,6 @@ def build_services(*, engine: bool, driver_factory=None) -> Services:
         changelog=ChangelogStore(),
         token_art=TokenArtIndex(),
         users=UserStore(),
-        allowlist=Allowlist(),
         links=MagicLinks(),
         tokens=AccessTokens(),
         tables=tables,

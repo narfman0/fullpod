@@ -1,4 +1,25 @@
-# Private soft launch: accounts, magic links, allowlist, per-user budgets (design, 2026-09-15)
+# Accounts, magic links, open sign-up, per-user budgets (design, 2026-09-15)
+
+## Anyone signs up with a confirmed email (owner decision, 2026-12-09)
+
+Any address on the sign-in screen gets a magic link, and the account is
+created when the link is clicked: every account is an address its owner
+proved they read, and nobody is let in on the strength of typing one. This
+replaces the invite-only soft launch below, whose allowlist
+(`FULLPOD_ALLOWLIST` plus the owner's list on the Admin page, with access
+requests for everyone else) and `open_signin` flag (an email alone signed
+in as that address, no link) are removed: "I just want confirmed email
+users for all." Nothing about an existing account changes: it keeps its
+id, role, plan, password and tokens, and signs in exactly as before. What
+the old mechanism left in a box's store (the `auth/allowlist` document,
+the `access_requests` log, a stored `open_signin` value) is no longer read.
+Asking for a link creates nothing, so a typo or a stranger's address costs
+one email and no account; the limits are the link request's own (3 per
+address per 15 minutes, 20 per IP per hour) and, for money, the per-account
+budgets and plans. The sections below are the original design; where they
+mention the allowlist or `open_signin`, this section wins.
+
+## The original design
 
 Goal: a hosted Full Pod that only invited people can use, with every game
 and dollar attributed to a person. No OAuth, no new dependencies beyond
@@ -38,10 +59,10 @@ links remain the account-creation and reset path.
 ## Endpoints
 
 - `POST /api/auth/request {email}` → always `200 {ok: true}` (no account
-  enumeration). If the email is allowlisted, mint a token and hand the
-  link to the configured sender. Rate limit: 3 per email per 15 min, 20 per
-  IP per hour. Not allowlisted → append to `$FULLPOD_HOME/auth/requests.jsonl`
-  (the "request access" log) and do nothing else.
+  enumeration). Mint a token and hand the link to the configured sender —
+  for any address since 2026-12-09 (above); until then only allowlisted
+  ones, the rest logged as access requests. Rate limit: 3 per email per
+  15 min, 20 per IP per hour.
 - `GET /auth/verify?token=…` → validates + burns the token, upserts the
   user, sets the cookie, `302 /`. Expired/used → `302 /login?error=expired`.
 - `GET /api/me` → `{user_id, email, name, role, budget: {today_usd, cap}}`
@@ -68,11 +89,11 @@ links remain the account-creation and reset path.
   fallback. `GET /api/auth/tokens` lists, `DELETE /api/auth/tokens/{id}`
   revokes; the lobby's Account sheet does both. `client.py --token` /
   `FULLPOD_TOKEN` uses one. Same stdlib-only posture as the rest of auth.
-- Owner-only: `GET/POST/DELETE /api/admin/allowlist`, `GET
-  /api/admin/pending-links` (the paste-link sender lists unsent links),
-  `GET /api/admin/users` (per-user spend table from the ledger, with
-  each account's credit balance and a grant button — `credits.md`),
-  `GET /api/admin/requests` (access requests).
+- Owner-only: `GET /api/admin/pending-links` (the paste-link sender lists
+  unsent links), `GET /api/admin/users` (per-user spend table from the
+  ledger, with each account's credit balance and a grant button —
+  `credits.md`). The allowlist and access-request routes were removed
+  2026-12-09.
 
 Senders (Resend whenever `RESEND_API_KEY` is set, else paste):
 - `paste`: the link is written to the server log and to the
@@ -143,16 +164,15 @@ cookie (`/api/auth/*`, `/api/status`, `/healthz` are public); there is no
 auth-off mode. Magic links: `POST /api/auth/request` → `GET /auth/verify`,
 15-minute single-use hashed tokens, rate-limited; sender `paste` (link in
 the log + owner admin page), or Resend whenever `RESEND_API_KEY` is set
-(`FULLPOD_MAIL_FROM` for the from-address). Allowlist =
-`FULLPOD_ALLOWLIST` ∪ the owner-managed list; `FULLPOD_OWNER_EMAIL` is the
-owner. Decks and games are per account (legacy data → owner). Budgets:
+(`FULLPOD_MAIL_FROM` for the from-address). Any address gets a link
+(since 2026-12-09); `FULLPOD_OWNER_EMAIL` is the owner. Decks and games are per account (legacy data → owner). Budgets:
 `FULLPOD_USER_DAILY_BUDGET_USD` (2) / `FULLPOD_USER_MONTHLY_BUDGET_USD`
 (20) → 402 for LLM games and generation only; owner uncapped.
 Client: Login screen, account
-bar (sign out), owner Admin page (`#admin`: pending links, allowlist,
-people + spend, access requests, plan toggle), personal budget pill.
-Bootstrapping a fresh box: the owner requests a link, copies it from the
-server log, then turns on `open_signin` for everyone else. Plans
+bar (sign out), owner Admin page (`#admin`: pending links, people +
+spend, plan toggle), personal budget pill. Bootstrapping a fresh box
+without Resend: the owner requests a link and copies it from the server
+log. Plans
 (free/pro) are in `game-runtime.md`.
 
 ## Feature flags (2026-09-15)
@@ -166,24 +186,6 @@ client via `GET /api/status.features`. Rule: environment variables are for
 what is fixed at deploy time (keys, paths, sizes); anything an operator
 wants to flip while the server runs is a flag. Registered today:
 
-- **`open_signin`** (default off) — an email on the sign-in screen creates
-  the account if new and signs the browser in at once: no verification
-  link, no allowlist check. The address is added to the allowlist so it
-  keeps working after the flag is switched off. Rate-limited per IP like
-  link requests. This replaces `FULLPOD_DEV_LOGIN` (which echoed the magic
-  link to allowlisted requesters — same trust model, one more click). It
-  drops proof of email possession, so it is for testing days on a private
-  URL; the Admin page says so in red.
-- **`open_signup`** (default off; owner decision 2026-12-09: on for
-  fullpod-dev, "let anyone sign up") — any address on the sign-in screen
-  gets a magic link, not only allowlisted ones, and nothing lands in
-  access requests. The account is created when the link is clicked, so
-  unlike `open_signin` the address is proven, and the address joins the
-  allowlist then so it keeps working after the flag is switched off. The
-  sign-in screen says "sign in or sign up" and drops "ask the host".
-  The same rate limits as any link request hold (3 per address per 15
-  minutes, 20 per IP per hour). It defaults off so a new box (prod)
-  starts invite-only and its posture is a choice made there.
 - **`maintenance`** (default off) — new games refused with "back soon",
   running games finish, lobby banner. Replaces `FULLPOD_MAINTENANCE`.
 - **`llm_provider`** (`none` / `anthropic` / `openrouter`, default
@@ -208,6 +210,6 @@ wants to flip while the server runs is a flag. Registered today:
   per-account budgets still apply, so a tester is normally also pro. The
   owner's row can't be re-roled (it is `FULLPOD_OWNER_EMAIL`'s).
 
-Why keep the allowlist at all: it is the invitation mechanism when
-`open_signin` is off (the real soft-launch flow), and the list of who has
-ever been let in.
+Removed 2026-12-09 (top of this page): `open_signin`, which signed an
+address in with no link and so let anyone be anyone, the owner included.
+Sign-up is not a flag either: every box takes any confirmed address.

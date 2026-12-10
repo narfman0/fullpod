@@ -427,11 +427,8 @@ and events are untrusted input, never touch `main`).
 ### Working it (2026-09-18)
 
 The consumer is `python -m fullpod_server.client --base <box> reports …`
-(sign-in as for every other verb: `--token` / `FULLPOD_TOKEN`, the local
-owner cookie, or `--email` on a box with `open_signin` on — fullpod-dev
-has it off, since other people use it, and the client reads `/api/status`
-first so an `--email` there fails naming `FULLPOD_TOKEN` instead of mailing
-the owner a magic link), never a
+(sign-in as for every other verb: `--token` / `FULLPOD_TOKEN` or the local
+owner cookie), never a
 hand-rolled `curl` (AGENTS.md: maintenance is CLI tools). Output is one
 line per item; the note text is a template constant in `client.py`,
 tested in `tests/test_client_reports.py`:

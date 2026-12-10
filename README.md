@@ -60,7 +60,7 @@ cached gameplan.
 - **Save, resume, replay**: a game is its seed plus the recorded decisions,
   so it can be paused, resumed, and replayed; game histories can be shared.
 - **Accounts and ops**: sign-in by magic link or password, personal access
-  tokens, an allowlist, per-user and global daily budgets, a usage ledger,
+  tokens, open sign-up by confirmed email, per-user and global daily budgets, a usage ledger,
   owner health/metrics pages, problem reports from the client, a headless
   client for smoke games.
 

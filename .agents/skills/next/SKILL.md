@@ -34,7 +34,7 @@ busy is visible before its queue is read.
 
 | source | base | sign-in |
 |---|---|---|
-| fullpod-dev | `https://fullpod-dev.fly.dev` | `FULLPOD_TOKEN` (an owner access token, in `.env`); `open_signin` is off there because other people use the box, so `--email` no longer signs in |
+| fullpod-dev | `https://fullpod-dev.fly.dev` | `FULLPOD_TOKEN` (an owner access token, in `.env`) |
 
 Add prod as a second row when it exists; nothing else changes.
 

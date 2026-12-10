@@ -347,8 +347,6 @@ class Features(TypedDict):
     """`features()` plus the public flags; `llmLocked` only on /api/me's view."""
 
     llm: bool
-    open_signin: NotRequired[bool]
-    open_signup: NotRequired[bool]
     maintenance: NotRequired[bool]
     llmLocked: NotRequired[bool]
 
@@ -594,7 +592,6 @@ class LinkRequest(TypedDict):
     ok: bool
     sent: NotRequired[str]
     limited: NotRequired[bool]
-    signed_in: NotRequired[bool]
 
 
 class PasswordSet(TypedDict):
@@ -638,10 +635,6 @@ class FeatureFlag(TypedDict):
 
 class FeatureFlags(TypedDict):
     flags: list[FeatureFlag]
-
-
-class Emails(TypedDict):
-    emails: list[str]
 
 
 class PlanSet(TypedDict):
@@ -692,10 +685,6 @@ class AdminUser(TypedDict):
 
 class AdminUsers(TypedDict):
     users: list[AdminUser]
-
-
-class AccessRequests(TypedDict):
-    requests: list[dict[str, Any]]
 
 
 class OwnerAlert(TypedDict):

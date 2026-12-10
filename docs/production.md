@@ -65,7 +65,7 @@ deferral.
 
 | what | size | where it goes |
 |---|---|---|
-| `fullpod.sqlite3` — users, sessions, links, tokens, allowlist, decks, AI decks, gameplans, reviews, strengthen, tables, follows, flags, `ops`; the `usage`, `credits` and `access_requests` logs (`storage.py`) | 0.8 MB | Postgres (step 1) |
+| `fullpod.sqlite3` — users, sessions, links, tokens, decks, AI decks, gameplans, reviews, strengthen, tables, follows, flags, `ops`; the `usage` and `credits` logs (and `access_requests`, unread since sign-up opened) (`storage.py`) | 0.8 MB | Postgres (step 1) |
 | `games/<id>/` — `events.jsonl` (the stream: history, replay, share, review), the engine record `server_game_events.jsonl`, the seats' `.dck` files, `snapshot.bin` (the saved board a resume loads) | **636 MB, 225 games**; the largest three 39–54 MB, almost all of it `events.jsonl` | the bucket, zstd per file (step 5, built: every stopped game is uploaded, and this directory is a cache of it pruned by age and size; on `fullpod-dev` the backfill of the games from before is pending); a row in the `games` index (step 4, built: history, Spectate, the per-person counts, Health and the digest read it, not these directories); a park uploads the game inside its bound, a running game is checkpointed every turn, and a resume fetches a game that is not here (step 6, built) |
 | `games/reports/*.json` (and the older `games/<id>/reports/`) | 36 reports, 9 MB | the `reports` and `report_captures` collections (step 3, built; the files are imported once and then unread) |
 | `secret` — the cookie/token HMAC key, generated when `FULLPOD_SECRET` is unset | 4 KB | a provider secret (step 2) |
@@ -583,17 +583,16 @@ Designed, not built:
 
 ### Sign-in (built; the posture is a decision)
 
-As `fly.toml` stands prod is invite-only: `open_signin` is a flag that
-defaults off and is stored per box, so the dev box's setting never comes
-along; `open_signup` (anyone gets a link, proven by clicking it) defaults
-off the same way; an address not on the allowlist gets no link and lands in the
-owner's access requests; links are mailed through Resend
+Anyone may sign up on every box (owner decision, 2026-12-09): any address
+gets a magic link, mailed through Resend, and the account is created when
+it is clicked, so every account is a confirmed address. There is no
+allowlist and no sign-in without proof of the address
 (`soft-launch-auth.md`). Bootstrapping is the owner's first link, copied
 from the server log if Resend is not set up yet.
 
-Public is a different product decision, not a flag flip: the game behind
-an email wall is what the Fan Content Policy forbids once there are ads
-(`plans.md` "Ads"), and `open_signin` drops proof of the address. The
+Public is still a product decision beyond that: the game behind an email
+wall is what the Fan Content Policy forbids once there are ads
+(`plans.md` "Ads"). The
 model calls a player triggers themselves (a gameplan, a strengthen pass, a
 review) are counted per account per hour already (`credits.md` "How
 often", #66), in memory; the games-an-hour count is over the `games`

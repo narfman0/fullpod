@@ -174,7 +174,7 @@ export default function App() {
 
   if (me === false) {
     const err = new URLSearchParams(window.location.hash.replace(/^#login\??/, "")).get("error");
-    return <Login error={err} open={!!features.open_signin} signup={!!features.open_signup} />;
+    return <Login error={err} />;
   }
 
   if (view.screen === "replay") {

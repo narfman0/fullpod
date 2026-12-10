@@ -16,8 +16,7 @@ second set of play endpoints.
 
 Sign-in: `token=` (a personal access token, `POST /api/auth/tokens` or the
 account sheet — the way for scripts and CI against a remote box), `cookie=`
-(a session cookie you already have), `email=` with the `open_signin` flag on (`POST /api/auth/request` sets the cookie;
-with the flag off it fails before asking for a magic link), or
+(a session cookie you already have), or
 `local_owner_cookie()` on the box that runs the server (mints the owner's
 cookie from `$FULLPOD_HOME/secret` — the dev / smoke path). `status` reads a
 public route and needs none of it.
@@ -126,12 +125,6 @@ class FullPodError(RuntimeError):
     pass
 
 
-OPEN_SIGNIN_OFF = (
-    "open sign-in is off on this server, so --email cannot sign in: use a personal access token "
-    "(--token, or FULLPOD_TOKEN in the environment; the account sheet or POST /api/auth/tokens mints one)"
-)
-
-
 @dataclass
 class PlayResult:
     game_id: str
@@ -152,7 +145,6 @@ class PlayResult:
 class FullPod:
     base_url: str
     cookie: str | None = None
-    email: str | None = None
     token: str | None = None
     timeout: float = 30.0
     _http: httpx.AsyncClient = field(init=False)
@@ -166,8 +158,6 @@ class FullPod:
         self._http = httpx.AsyncClient(base_url=self.base_url, cookies=cookies, headers=headers, timeout=self.timeout)
 
     async def __aenter__(self) -> FullPod:
-        if self.cookie is None and self.token is None and self.email:
-            await self.sign_in(self.email)
         return self
 
     async def __aexit__(self, *exc) -> None:
@@ -186,23 +176,6 @@ class FullPod:
             # answer from the app — one error type, so callers that map
             # FullPodError to an exit code (status_cmd) keep their contract.
             raise FullPodError(f"{method} {path} -> {r.status_code}, not JSON: {r.text[:120]}") from exc
-
-    async def sign_in(self, email: str) -> str:
-        """Open sign-in (the `open_signin` flag): the response sets the session
-        cookie. With the flag off the same POST mails / couriers the address a
-        magic link instead, so the public `/api/status` is read first and an
-        `email=` against such a box asks for nothing: a scheduled agent left on
-        `--email` would otherwise send the owner a link every run."""
-        features = (await self.status()).get("features") or {}
-        if not features.get("open_signin"):
-            raise FullPodError(OPEN_SIGNIN_OFF)
-        body = await self._json("POST", "/api/auth/request", json={"email": email})
-        if not body.get("signed_in"):
-            raise FullPodError(OPEN_SIGNIN_OFF + " (a magic link was requested: the flag went off mid-call)")
-        from fullpod_server.auth import SESSION_COOKIE
-
-        self.cookie = self._http.cookies.get(SESSION_COOKIE)
-        return self.cookie or ""
 
     async def status(self) -> dict:
         return await self._json("GET", "/api/status")
@@ -1024,7 +997,6 @@ def main(argv: list[str] | None = None) -> int:
     auth = p.add_mutually_exclusive_group()
     auth.add_argument("--token", help="a personal access token (fp_…), or set FULLPOD_TOKEN")
     auth.add_argument("--cookie", help="a session cookie value")
-    auth.add_argument("--email", help="sign in with open_signin on (checked first: off, it asks for no link)")
     auth.add_argument("--local-owner", action="store_true", help="mint the owner cookie on this box (default)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sm = sub.add_parser("smoke", help="CPU game to turn N with no errors (make smoke)")
@@ -1128,11 +1100,10 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     cookie = args.cookie
-    email = args.email
     token = args.token or os.environ.get("FULLPOD_TOKEN") or None
     # `/api/status` is public, so `status` needs no secret and mints none: CI
     # and a stranger's terminal read a box the same way.
-    if cookie is None and email is None and token is None and args.cmd not in PUBLIC_CMDS:
+    if cookie is None and token is None and args.cmd not in PUBLIC_CMDS:
         cookie = local_owner_cookie()
 
     async def run() -> int:
@@ -1191,7 +1162,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             print("smoke: OK", file=sys.stderr)
             return 0
-        async with FullPod(args.base, cookie=cookie, email=email, token=token) as fp:
+        async with FullPod(args.base, cookie=cookie, token=token) as fp:
             if args.cmd == "status":
                 return await status_cmd(fp, args)
             if args.cmd == "reports":

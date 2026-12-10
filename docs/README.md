@@ -44,7 +44,7 @@ is the artifact linked from `../AGENTS.md`.
 - `configuration.md` — every environment variable, what was removed and
   why; the env-vs-feature-flag rule.
 - `soft-launch-auth.md` — accounts, magic links, passwords, personal
-  access tokens, allowlist, per-user budgets, admin.
+  access tokens, open sign-up by confirmed email, per-user budgets, admin.
 - `multiplayer-pods.md` — tables, join codes, N-human driver, per-seat
   streams, disconnect grace.
 - `changelog.md` — `CHANGELOG.md` per promotion, the Haiku-drafted CLI

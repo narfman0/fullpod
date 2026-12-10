@@ -17,7 +17,7 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 
 | route | body → response |
 |---|---|
-| `POST /api/auth/request` | `{email}` → `{ok, sent?: "paste"\|"resend", limited?}`; any address gets a link with the `open_signup` flag on, only allowlisted ones without it; with the `open_signin` flag on: `{ok, signed_in: true}` **and the cookie is set** (what the headless client uses) |
+| `POST /api/auth/request` | `{email}` → `{ok, sent?: "paste"\|"resend", limited?}`; any address gets a link (3 per address per 15 min, 20 per IP per hour); the account is created when it is clicked |
 | `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
 | `POST /api/auth/logout` | clears the cookie |
 | `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
@@ -40,7 +40,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 
 | route | response |
 |---|---|
-| `GET /api/status` | `{features: {llm, open_signin, open_signup, maintenance}, engine: ready\|warming\|down\|off, games_running, max_games, version: {sha, engine_pin, data}}` |
+| `GET /api/status` | `{features: {llm, maintenance}, engine: ready\|warming\|down\|off, games_running, max_games, version: {sha, engine_pin, data}}` |
 | `GET /healthz` | same body; `503` only when the engine is `down` (see `app-health.md`) |
 | `GET /api/changelog` | public, no auth needed: `{entries: [{date, sha, summary, fixes, changes}]}`, newest first, last 10 (`changelog.md`) |
 | `GET /api/usage` | the usage ledger summary (`cost-and-usage.md`), with `credit_liability_usd` — the balances we owe (`credits.md`) |
@@ -130,7 +130,7 @@ game_id, you_are_host, can_start: null\|reason}`.
 | `POST /api/tables/{code}/visibility` | host: `{visibility: public\|private}`, before or during the game (a playing game follows); `403` for anyone else |
 | `POST /api/tables/{code}/start` | → the view plus `game_id`; `409` with the reason from `can_start` |
 | `POST /api/tables/{code}/watch` | after the start: on a public table anyone signed in with the code watches read-only → `{game_id}`; on a private one `403` unless you sit at it (the owner may always watch) |
-| `POST /api/tables/{code}/invite` | host: `{email}` → allowlisted and sent a sign-in link that lands on this table |
+| `POST /api/tables/{code}/invite` | host: `{email}` → sent a sign-in link that lands on this table |
 | `POST` / `DELETE /api/tables/{code}/invite/{user_id}` | host: invite an account (or withdraw it) → the view, whose `invited: [{user_id, name}]` is the host's alone (`[]` for anyone else); `403` not the host, `404` unknown person, `400` yourself. No mail |
 
 `WS /ws/tables/{code}` pushes `{type: "table", table}` on every change and
@@ -138,11 +138,10 @@ closes once the table is `playing` or `done`.
 
 ## Owner admin
 
-`/api/admin/flags` (GET, `POST /{key} {enabled}` for a boolean flag, `{value}` for a choice), `/api/admin/allowlist`
-(GET, POST `{email}`, DELETE `/{email}`), `POST /api/admin/users/{id}/plan
+`/api/admin/flags` (GET, `POST /{key} {enabled}` for a boolean flag, `{value}` for a choice), `POST /api/admin/users/{id}/plan
 {plan}`, `POST /api/admin/users/{id}/role {role}` (friend or tester —
 `soft-launch-auth.md`), `/api/admin/users`, `/api/admin/pending-links`,
-`/api/admin/requests`, the credits family — `GET /api/admin/credits`
+the credits family — `GET /api/admin/credits`
 (every account's balance), `GET /api/admin/credits/{id}` (one account
 with its ledger) and `POST /api/admin/credits/{id} {usd, reason, note}`
 (grant, or take back with a negative amount; `credits.md`) — and the health family — `/api/admin/health`,
@@ -333,9 +332,8 @@ deck's list from an export, which is what the removed sync did from the side of
 the 403 that answers; `decks.md` "The shelf as a CLI") · `credits
 list|show|grant` (`credits.md` "Granting") · `status [--json]
 [--wait-quiet SECONDS]` (what is live on a box; same record). Without
-`--token` (or `FULLPOD_TOKEN`), `--cookie` or `--email` it mints the owner cookie locally — except `status`,
-which reads a public route and signs in with nothing. `--email` reads `/api/status` before it posts: with
-`open_signin` off it stops there, naming `FULLPOD_TOKEN`, rather than asking the box to mail a magic link. `make smoke` = `smoke --turns 3 --spawn`
+`--token` (or `FULLPOD_TOKEN`) or `--cookie` it mints the owner cookie locally — except `status`,
+which reads a public route and signs in with nothing. `make smoke` = `smoke --turns 3 --spawn`
 (`SMOKE_BASE=http://host` to target a running server). Its sibling
 `python -m fullpod_server.load --games N [--turns T] [--cpus K] [--stagger S]
 [--metrics URL] [--spawn]` runs N CPU games at once and prints what the box

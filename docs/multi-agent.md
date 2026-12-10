@@ -236,7 +236,7 @@ checkout's built `Mage.Player.Seat/db`; only a checkout without one needs
 `~/.fullpod`'s (read-only); `FULLPOD_MAGE_ROOT` at the main checkout's
 built `engine/mage` (the pin is read from beside it, so provenance names
 the engine that is running); `~/.m2-fullpod-engine` shared; a free
-`PORT`; `open_signin` set through `FlagStore` in the new home. Two
+`PORT`. Two
 servers on one box leave each other's engine alone: the startup orphan
 sweep kills only JVMs working under its own home (2026-09-17;
 `game-runtime.md`).

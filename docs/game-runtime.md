@@ -152,7 +152,7 @@ and why: `rearch.md`.
 ## Status, health, features
 
 - `GET /healthz` — liveness only (200 unless the engine is `down`).
-- `GET /api/status` — `{features:{llm, auth, maintenance, open_signin}, engine:
+- `GET /api/status` — `{features:{llm, maintenance}, engine:
   ready|warming|down|off, games_running}`. Public (no auth).
 - Game creation on a not-yet-ready engine is **held** (`_await_engine`, up
   to 150 s) rather than bounced; the wizard/table show "Warming up… starts
@@ -166,7 +166,7 @@ and why: `rearch.md`.
   toggle, ✦ hints, the usage pill and the generator; a "Warming up the
   engine…" pill polls `/api/status`.
 - Owner-toggled feature flags (`flags.py`, Admin page): `maintenance`
-  pauses new games; `open_signin` is in `soft-launch-auth.md`.
+  pauses new games; the rest are in `soft-launch-auth.md`.
 
 ## Plans
 

@@ -1,4 +1,4 @@
-"""Accounts, cookies, magic links, allowlist, ownership and per-user budgets."""
+"""Accounts, cookies, magic links, ownership and per-user budgets."""
 
 import json
 import time
@@ -8,7 +8,6 @@ from helpers import make_app, sign_in
 from starlette.testclient import TestClient
 
 from fullpod_server.auth import (
-    Allowlist,
     MagicLinks,
     PasteSender,
     ResendSender,
@@ -49,23 +48,18 @@ def test_session_cookie_round_trip_and_tamper(secret_env):
     assert read_cookie("garbage") is None and read_cookie(None) is None
 
 
-def test_users_allowlist_and_magic_link_flow(tmp_path, monkeypatch, secret_env):
+def test_users_and_magic_link_flow(tmp_path, monkeypatch, secret_env):
     monkeypatch.setenv("FULLPOD_OWNER_EMAIL", "Owner@Example.com")
-    monkeypatch.setenv("FULLPOD_ALLOWLIST", "friend@example.com")
     db = SqliteStore(tmp_path / "db.sqlite3")
-    users, allow = UserStore(db), Allowlist(db)
-    assert allow.allows("owner@example.com") and allow.allows("FRIEND@example.com") and not allow.allows("x@y.z")
-    allow.add("Third@example.com")
-    assert "third@example.com" in allow.emails()
-    allow.remove("third@example.com")
-    assert "third@example.com" not in allow.emails()
+    users = UserStore(db)
 
     sender = PasteSender(db)
     links = MagicLinks(db, sender)
-    assert links.request("x@y.z", "1.1.1.1", "http://h", allow) == {"ok": True}  # not allowlisted: logged only
-    assert db.rows("access_requests")[0]["email"] == "x@y.z" and sender.pending() == []
-    r = links.request("friend@example.com", "1.1.1.1", "http://h", allow)
+    assert links.request("not-an-email", "1.1.1.1", "http://h") == {"ok": True} and sender.pending() == []
+    # Any address gets a link; asking creates no account (clicking it does).
+    r = links.request("Friend@Example.com", "1.1.1.1", "http://h")
     assert r["sent"] == "paste" and len(sender.pending()) == 1
+    assert sender.pending()[0]["email"] == "friend@example.com" and users.by_email("friend@example.com") is None
     link = sender.pending()[0]["link"]
     token = link.split("token=")[1]
     assert links.verify("nope") is None
@@ -73,28 +67,14 @@ def test_users_allowlist_and_magic_link_flow(tmp_path, monkeypatch, secret_env):
     assert links.verify(token) is None  # single use
     # rate limit: 3 per email per window
     for _ in range(3):
-        links.request("friend@example.com", "2.2.2.2", "http://h", allow)
-    assert links.request("friend@example.com", "2.2.2.2", "http://h", allow).get("limited")
+        links.request("friend@example.com", "2.2.2.2", "http://h")
+    assert links.request("friend@example.com", "2.2.2.2", "http://h").get("limited")
 
     u = users.upsert_by_email("friend@example.com")
     assert u["role"] == "friend" and users.by_email("FRIEND@example.com")["user_id"] == u["user_id"]
     o = users.upsert_by_email("owner@example.com")
     assert o["user_id"] == "owner" and o["role"] == "owner"
     assert users.rename(u["user_id"], "  Bob the Builder of very long names ")["name"] == "Bob the Builder of very"
-
-
-def test_open_signin_creates_the_account_and_allowlists_it(tmp_path, monkeypatch, secret_env):
-    monkeypatch.delenv("FULLPOD_ALLOWLIST", raising=False)
-    db = SqliteStore(tmp_path / "db.sqlite3")
-    allow, users = Allowlist(db), UserStore(db)
-    links = MagicLinks(db, PasteSender(db))
-    assert links.open_signin("not-an-email", "1.1.1.1", allow, users) is None
-    user = links.open_signin("New@Example.com", "1.1.1.1", allow, users)
-    assert user["email"] == "new@example.com" and user["role"] == "friend" and user["plan"] == "free"
-    assert allow.allows("new@example.com")  # keeps working once the flag is off
-    assert links.open_signin("new@example.com", "1.1.1.1", allow, users)["user_id"] == user["user_id"]
-    # the request never made a magic-link token
-    assert not [k for k in db.list("auth") if k.get("expires")]
 
 
 @pytest.fixture
@@ -108,7 +88,6 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("FULLPOD_IMPORT_DECKS", str(tmp_path / "none"))
     monkeypatch.setenv("FULLPOD_SECRET", "test-secret")
     monkeypatch.setenv("FULLPOD_OWNER_EMAIL", "owner@example.com")
-    monkeypatch.setenv("FULLPOD_ALLOWLIST", "friend@example.com")
     reset_secret_cache()
     import importlib
 
@@ -141,7 +120,8 @@ def test_api_requires_session_and_scopes_data(client):
     assert client.get("/api/decks").status_code == 401
     assert client.get("/api/status").status_code == 200  # public
     assert client.get("/api/me").status_code == 401
-    assert client.post("/api/auth/request", json={"email": "stranger@x.y"}).json() == {"ok": True}
+    assert client.post("/api/auth/request", json={"email": "stranger@x.y"}).json() == {"ok": True, "sent": "paste"}
+    assert client.get("/api/me").status_code == 401  # a link on its way is not a session
 
     _login(client, "friend@example.com")
     me = client.get("/api/me").json()
@@ -166,7 +146,7 @@ def test_api_requires_session_and_scopes_data(client):
     assert client.get("/api/me").json()["mats"] == r.json()["mats"]
     deck = client.post("/api/decks", json={"paste": "1 Sol Ring", "name": "Pat's"}).json()
     assert [d["name"] for d in client.get("/api/decks").json()["decks"]] == ["Pat's"]
-    assert client.get("/api/admin/allowlist").status_code == 403  # friend, not owner
+    assert client.get("/api/admin/users").status_code == 403  # friend, not owner
     friend_cookies = dict(client.cookies)
 
     # A game the friend starts is theirs; the owner can also see it (with ?all=1).
@@ -188,12 +168,9 @@ def test_api_requires_session_and_scopes_data(client):
     assert client.get("/api/decks").json()["decks"] == []  # the friend's deck is not the owner's
     assert client.get(f"/api/decks/{deck['deck_id']}").status_code == 404
     assert client.delete(f"/api/decks/{deck['deck_id']}").status_code == 404
-    allow = client.post("/api/admin/allowlist", json={"email": "new@example.com"}).json()["emails"]
-    assert "new@example.com" in allow and "owner@example.com" in allow
-    assert client.delete("/api/admin/allowlist/new@example.com").json()["emails"].count("new@example.com") == 0
     users = client.get("/api/admin/users").json()["users"]
     assert {u["role"] for u in users} == {"owner", "friend"}
-    assert client.get("/api/admin/requests").json()["requests"][0]["email"] == "stranger@x.y"
+    assert "stranger@x.y" not in {u["email"] for u in users}  # asked for a link, never clicked it
     assert client.get("/api/admin/pending-links").json()["sender"] == "paste"
     # The owner's History is the owner's games; every game on the box is a choice (?all=1).
     assert not any(g["game_id"] == gid for g in client.get("/api/games").json()["games"])
@@ -232,14 +209,7 @@ def test_per_user_budget_blocks_llm_games_only(client, monkeypatch):
     assert client.post("/api/games", json={"opponents": [{"cpu": True}]}).status_code == 503
     assert client.get("/api/status").json()["features"]["maintenance"] is True
     flags = client.get("/api/admin/flags").json()["flags"]
-    assert [f["key"] for f in flags] == [
-        "open_signin",
-        "open_signup",
-        "maintenance",
-        "llm_provider",
-        "llm_owner_only",
-        "ads",
-    ]
+    assert [f["key"] for f in flags] == ["maintenance", "llm_provider", "llm_owner_only", "ads"]
     assert client.post("/api/admin/flags/nope", json={"enabled": True}).status_code == 404
     # a choice flag: `value` from its choices, 400 otherwise
     llm_flag = next(f for f in flags if f["key"] == "llm_provider")
@@ -251,51 +221,38 @@ def test_per_user_budget_blocks_llm_games_only(client, monkeypatch):
     assert client.get("/api/status").json()["features"]["llm"] is True
 
 
-def test_open_signin_flag_signs_in_without_a_link(client):
-    assert client.get("/api/status").json()["features"]["open_signin"] is False
-    r = client.post("/api/auth/request", json={"email": "stranger@example.com"})
-    assert r.json() == {"ok": True} and client.get("/api/me").status_code == 401  # off the list: silently nothing
-    _login(client, "owner@example.com")
-    assert client.post("/api/admin/flags/open_signin", json={"enabled": True}).json()["enabled"] is True
-    client.cookies.clear()
-    assert client.get("/api/status").json()["features"]["open_signin"] is True
-    assert client.post("/api/auth/request", json={"email": "nope"}).status_code == 400
-    r = client.post("/api/auth/request", json={"email": "stranger@example.com"})
-    assert r.json()["signed_in"] is True and "fp_session" in r.cookies
-    me = client.get("/api/me").json()
-    assert me["email"] == "stranger@example.com" and me["role"] == "friend"
+def test_anyone_signs_up_by_clicking_a_link_and_existing_accounts_keep_working(client):
+    """Every address gets a sign-in link; the account is made when it is
+    clicked. What the allowlist and the open sign-in flag left in a box's
+    store changes nothing: a stored `open_signin: true` signs no one in
+    without a link, and an account made before keeps its id."""
+    from fullpod_server.storage import default_store
 
+    store = default_store()
+    store.put("auth", "allowlist", {"emails": ["friend@example.com"]})
+    store.put("flags", "open_signin", {"value": True, "updated": 0, "updated_by": "owner@example.com"})
+    store.append("access_requests", {"email": "old@example.com", "ip": "1.1.1.1", "ts": 0})
+    before = UserStore(store).upsert_by_email("friend@example.com")
 
-def test_open_signup_flag_mails_any_address_a_link(client):
-    """Off (the default), an address off the allowlist gets no link and only an
-    access request; on, it gets a link like an allowlisted one, the account is
-    made when the link is clicked, and the address joins the allowlist."""
-    features = client.get("/api/status").json()["features"]
-    assert features["open_signup"] is False
-    assert client.post("/api/auth/request", json={"email": "jason@example.com"}).json() == {"ok": True}
-    _login(client, "owner@example.com")
-    assert "jason@example.com" not in [x["email"] for x in client.get("/api/admin/pending-links").json()["links"]]
-    assert client.get("/api/admin/requests").json()["requests"][-1]["email"] == "jason@example.com"
-    assert client.post("/api/admin/flags/open_signup", json={"enabled": True}).json()["enabled"] is True
-    client.cookies.clear()
-    assert client.get("/api/status").json()["features"]["open_signup"] is True
-    r = client.post("/api/auth/request", json={"email": "Jason@Example.com"}).json()
-    assert r["ok"] is True and r["sent"] == "paste" and "signed_in" not in r
+    assert "open_signin" not in client.get("/api/status").json()["features"]
+    r = client.post("/api/auth/request", json={"email": "Jason@Example.com"})
+    assert r.json() == {"ok": True, "sent": "paste"} and "fp_session" not in r.cookies
     assert client.get("/api/me").status_code == 401  # nothing until the link is clicked
-    _login(client, "owner@example.com")
-    link = next(
-        x["link"] for x in client.get("/api/admin/pending-links").json()["links"] if x["email"] == "jason@example.com"
-    )
-    assert "jason@example.com" not in [u["email"] for u in client.get("/api/admin/users").json()["users"]]
-    assert "jason@example.com" not in client.get("/api/admin/allowlist").json()["emails"]
-    client.cookies.clear()
-    v = client.get(link.split(link.split("/")[2])[1], follow_redirects=False)
-    assert v.status_code == 302 and "fp_session" in v.cookies
+    assert UserStore(store).by_email("jason@example.com") is None
+    _login(client, "jason@example.com")
     me = client.get("/api/me").json()
-    assert me["email"] == "jason@example.com" and me["role"] == "friend"
+    assert me["email"] == "jason@example.com" and me["role"] == "friend" and me["plan"] == "free"
+
+    client.cookies.clear()
+    _login(client, "friend@example.com")
+    assert client.get("/api/me").json()["user_id"] == before["user_id"]
+
     client.cookies.clear()
     _login(client, "owner@example.com")
-    assert "jason@example.com" in client.get("/api/admin/allowlist").json()["emails"]
+    assert client.get("/api/me").json()["role"] == "owner"
+    for path in ("/api/admin/allowlist", "/api/admin/requests"):
+        assert client.get(path).status_code == 404
+    assert client.post("/api/admin/flags/open_signin", json={"enabled": True}).status_code == 404
 
 
 def test_owner_email_is_required_to_start(monkeypatch):

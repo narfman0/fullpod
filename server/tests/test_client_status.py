@@ -31,7 +31,7 @@ def test_reading_and_its_line(monkeypatch):
     # fixture's 2026-09-15 snapshot turns "stale" a month after it was written.
     monkeypatch.setattr(c, "card_data_age", lambda data, now=now, age=c.card_data_age: age(data, now=now))
     api = {
-        "features": {"llm": True, "open_signin": False, "maintenance": True},
+        "features": {"llm": True, "maintenance": True},
         "engine": "ready",
         "games_running": 2,
         "games_pin_bound": 1,

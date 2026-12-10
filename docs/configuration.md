@@ -13,7 +13,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 `FULLPOD_START_ENGINE`, `FULLPOD_WARM_POOL`, `FULLPOD_ORPHAN_SWEEP`,
 `FULLPOD_DEFAULT_OPPONENT`, `FULLPOD_DATA_DIR`, `FULLPOD_DECKS_DIR`,
 `FULLPOD_AI_DECKS_DIR`, `FULLPOD_GAMEPLAN_DIR`, `FULLPOD_USAGE_LOG`,
-`FULLPOD_CLASSPATH_DIR`, `FULLPOD_ENGINE_DIR`; on 2026-09-16 (one-JVM engine): `FULLPOD_ENGINE`, `FULLPOD_SEAT_ROOT`, `FULLPOD_WARM_AI_BRIDGES`, `FULLPOD_JVM_HEAP_SERVER/_OBSERVER/_BRIDGE`.
+`FULLPOD_CLASSPATH_DIR`, `FULLPOD_ENGINE_DIR`; on 2026-09-16 (one-JVM engine): `FULLPOD_ENGINE`, `FULLPOD_SEAT_ROOT`, `FULLPOD_WARM_AI_BRIDGES`, `FULLPOD_JVM_HEAP_SERVER/_OBSERVER/_BRIDGE`; on 2026-12-09 (anyone signs up by confirmed email): `FULLPOD_ALLOWLIST`, and the `open_signin` flag.
 
 ## Required
 
@@ -97,10 +97,9 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_PATREON_SUPPORTER_CENTS` / `FULLPOD_PATREON_PRO_CENTS` | 400 / 1000 — the smallest monthly pledge worth each plan, and the price the sheet shows |
 | `FULLPOD_CREDIT_MARKUP` | 1.0 — what we charge per dollar of API spend |
 | `FULLPOD_CREDIT_OVERRUN_MULTIPLE` | 3 — how far past its reservation a game runs on an empty balance before its pilots go to autopilot |
-| `FULLPOD_ALLOWLIST` | comma-separated emails seeding the owner-managed allowlist |
 | `FULLPOD_PILOT_MODEL` / `FULLPOD_GAMEPLAN_MODEL` / `FULLPOD_DRAFT_MODEL` / `FULLPOD_REVIEW_MODEL` | the model per tier, in the active provider's namespace (Anthropic: Haiku / Sonnet / Opus / Sonnet — cheap per decision, stronger where the call is one-time and cached; OpenRouter: DeepSeek Flash per decision and for the review; `docs/llm-providers.md`) |
 
 ## Feature flags (Admin page, not env)
 
-`open_signin`, `open_signup`, `maintenance`, `llm_provider`, `llm_owner_only`, `ads` (`plans.md`) — see
+`maintenance`, `llm_provider`, `llm_owner_only`, `ads` (`plans.md`) — see
 `soft-launch-auth.md` § Feature flags.

@@ -24,41 +24,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/allowlist": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Admin Allowlist */
-        get: operations["admin_allowlist_api_admin_allowlist_get"];
-        put?: never;
-        /** Admin Allow */
-        post: operations["admin_allow_api_admin_allowlist_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/allowlist/{email}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Admin Disallow */
-        delete: operations["admin_disallow_api_admin_allowlist__email__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/admin/credits": {
         parameters: {
             query?: never;
@@ -282,23 +247,6 @@ export interface paths {
         };
         /** Admin Report */
         get: operations["admin_report_api_admin_reports__report_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Admin Requests */
-        get: operations["admin_requests_api_admin_requests_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1642,9 +1590,8 @@ export interface paths {
         put?: never;
         /**
          * Invite To Table
-         * @description The host invites a friend by email: the address joins the allowlist
-         *     and gets a sign-in link that lands on this table — so a friend who
-         *     isn't in yet never needs the owner to open Admin.
+         * @description The host invites a friend by email: the address gets a sign-in link
+         *     that lands on this table, and an account when it is clicked.
          */
         post: operations["invite_to_table_api_tables__code__invite_post"];
         delete?: never;
@@ -2120,13 +2067,6 @@ export interface components {
         Aborted: {
             /** Aborted */
             aborted: string;
-        };
-        /** AccessRequests */
-        AccessRequests: {
-            /** Requests */
-            requests: {
-                [key: string]: unknown;
-            }[];
         };
         /** AccessToken */
         AccessToken: {
@@ -2771,11 +2711,6 @@ export interface components {
              */
             email?: string;
         };
-        /** Emails */
-        Emails: {
-            /** Emails */
-            emails: string[];
-        };
         /**
          * EngineHealth
          * @description The engine state plus `SeatEngine.info()` when there is an engine.
@@ -2874,10 +2809,6 @@ export interface components {
             llmLocked?: boolean;
             /** Maintenance */
             maintenance?: boolean;
-            /** Open Signin */
-            open_signin?: boolean;
-            /** Open Signup */
-            open_signup?: boolean;
         };
         /** FlagSet */
         FlagSet: {
@@ -3247,8 +3178,6 @@ export interface components {
             ok: boolean;
             /** Sent */
             sent?: string;
-            /** Signed In */
-            signed_in?: boolean;
         };
         /**
          * LinkRequest
@@ -3261,8 +3190,6 @@ export interface components {
             ok: boolean;
             /** Sent */
             sent?: string;
-            /** Signed In */
-            signed_in?: boolean;
         };
         /**
          * LogRecord
@@ -4864,90 +4791,6 @@ export interface operations {
             };
         };
     };
-    admin_allowlist_api_admin_allowlist_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Emails"];
-                };
-            };
-        };
-    };
-    admin_allow_api_admin_allowlist_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EmailIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Emails"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_disallow_api_admin_allowlist__email__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                email: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Emails"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     admin_credits_api_admin_credits_get: {
         parameters: {
             query?: never;
@@ -5303,26 +5146,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_requests_api_admin_requests_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccessRequests"];
                 };
             };
         };

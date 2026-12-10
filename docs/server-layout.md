@@ -20,7 +20,7 @@ it that way. Code: `app.py`, `services.py`, `deps.py`, `models.py`,
   `Services`, so a test that patches `fullpod_server.app.X` before
   `make_app()` sees its value.
 - **`services.py`** — `Services`: the stores (`cards`, `decks`, `ai_decks`,
-  `precons`, `printings`, `users`, `allowlist`, `links`, `tokens`, `tables`,
+  `precons`, `printings`, `users`, `links`, `tokens`, `tables`,
   `flags`), the `registry`, the `engine` switch, and the deploy-time values.
   Methods that need several of them: `status()`, `engine_state()`,
   `await_engine()`, `health()`, `maintenance()`. One instance per app at
@@ -42,7 +42,7 @@ it that way. Code: `app.py`, `services.py`, `deps.py`, `models.py`,
   every response is in the OpenAPI document.
 - **`routes/`** — one `APIRouter` per domain, none importing `app.py`:
   `system` (status, healthz), `auth` (sign-in, passwords, tokens, `/api/me`),
-  `admin` (flags, allowlist, users, health/metrics/alerts, report admin),
+  `admin` (flags, users, health/metrics/alerts, report admin),
   `reports` (filing, the queue, approve, verify), `cards` (lookups,
   printings, precons, usage), `decks` (yours and the AI registry), `games`
   (history, streams, create, pause/resume/leave), `game_socket` (the game

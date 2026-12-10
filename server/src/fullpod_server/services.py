@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from fullpod_server.auth import AccessTokens, Allowlist, Identity, MagicLinks, UserStore
+from fullpod_server.auth import AccessTokens, Identity, MagicLinks, UserStore
 from fullpod_server.card_data import CardIndex
 from fullpod_server.changelog import ChangelogStore
 from fullpod_server.deck_gen import AIDeckStore
@@ -69,7 +69,6 @@ class Services:
     changelog: ChangelogStore
     token_art: TokenArtIndex
     users: UserStore
-    allowlist: Allowlist
     links: MagicLinks
     tokens: AccessTokens
     tables: TableStore

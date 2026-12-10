@@ -4,28 +4,23 @@ import { Health } from "./Health";
 import { Loading } from "./Loading";
 import type { AdminUser, FeatureFlag } from "./types";
 
-/** Owner-only: health (docs/app-health.md), feature flags, allowlist, pending magic links (paste sender), per-user spend, access requests. */
+/** Owner-only: health (docs/app-health.md), feature flags, pending magic links (paste sender), per-user spend. */
 export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (gameId: string) => void }) {
   const [flags, setFlags] = useState<FeatureFlag[]>([]);
   // Each list is null until its first response (#85): no "· 0", no "None" before the server said so.
-  const [emails, setEmails] = useState<string[] | null>(null);
-  const [newEmail, setNewEmail] = useState("");
   const [pending, setPending] = useState<{ email: string; link: string; ts: number }[] | null>(null);
   const [sender, setSender] = useState("");
   const [users, setUsers] = useState<AdminUser[] | null>(null);
-  const [requests, setRequests] = useState<{ email: string; ip: string; ts: number }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () =>
     Promise.all([
       admin.flags().then(setFlags),
-      admin.allowlist().then(setEmails),
       admin.pending().then((p) => {
         setPending(p.links);
         setSender(p.sender);
       }),
       admin.users().then(setUsers),
-      admin.requests().then(setRequests),
     ]).catch((e) => setError(String(e)));
   useEffect(() => {
     void refresh();
@@ -104,29 +99,6 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
               {Math.max(0, Math.round((p.ts + 15 * 60 - Date.now() / 1000) / 60))} min left ·{" "}
               <button className="link" onClick={() => copy(p.link)}>copy link</button>
             </div>
-          </li>
-        ))}
-      </ul>
-
-      <h2 className="decks-title">Allowlist{emails ? ` · ${emails.length}` : ""}</h2>
-      <form
-        className="gen-box"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!newEmail.trim()) return;
-          setEmails(await admin.allow(newEmail.trim()));
-          setNewEmail("");
-        }}
-      >
-        <input type="email" placeholder="friend@example.com" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
-        <button className="primary" disabled={!newEmail.trim()}>Invite</button>
-      </form>
-      {emails === null && <Loading />}
-      <ul className="recent-games">
-        {(emails ?? []).map((e) => (
-          <li key={e} className="recent-game admin-row">
-            <span>{e}</span>
-            <button className="x" title="Remove from the allowlist" onClick={async () => setEmails(await admin.disallow(e))}>×</button>
           </li>
         ))}
       </ul>
@@ -215,19 +187,6 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
           </tbody>
         </table>
       </div>
-
-      <h2 className="decks-title">Access requests{requests ? ` · ${requests.length}` : ""}</h2>
-      {requests === null && <Loading />}
-      {requests?.length === 0 && <p className="muted">Nobody outside the list has asked to sign in.</p>}
-      <ul className="recent-games">
-        {[...(requests ?? [])].reverse().slice(0, 50).map((r, i) => (
-
-          <li key={i} className="recent-game admin-row">
-            <span>{r.email} <span className="muted">· {new Date(r.ts * 1000).toLocaleString()}</span></span>
-            <button onClick={async () => setEmails(await admin.allow(r.email))}>Invite</button>
-          </li>
-        ))}
-      </ul>
     </main>
   );
 }

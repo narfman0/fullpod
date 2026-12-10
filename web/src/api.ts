@@ -131,8 +131,8 @@ export async function setMyMats(mats: MatPrefs): Promise<MatPrefs> {
   return (await post<{ mats: MatPrefs }>("/api/me/mats", mats)).mats;
 }
 
-/** Magic-link request; with the open_signin flag the server signs the browser in directly (`signed_in`). */
-export async function requestLink(email: string): Promise<{ ok: boolean; sent?: string; limited?: boolean; signed_in?: boolean }> {
+/** Magic-link request: any address gets a link; the account is made when it is clicked. */
+export async function requestLink(email: string): Promise<{ ok: boolean; sent?: string; limited?: boolean }> {
   return post("/api/auth/request", { email });
 }
 
@@ -154,13 +154,8 @@ export const admin = {
   flags: async (): Promise<FeatureFlag[]> => (await get<{ flags: FeatureFlag[] }>("/api/admin/flags")).flags,
   setFlag: async (key: string, value: boolean | string): Promise<FeatureFlag> =>
     post(`/api/admin/flags/${q(key)}`, typeof value === "boolean" ? { enabled: value } : { value }),
-  allowlist: async (): Promise<string[]> => (await get<{ emails: string[] }>("/api/admin/allowlist")).emails,
-  allow: async (email: string): Promise<string[]> =>
-    (await post<{ emails: string[] }>("/api/admin/allowlist", { email })).emails,
-  disallow: async (email: string): Promise<string[]> => (await del<{ emails: string[] }>(`/api/admin/allowlist/${q(email)}`)).emails,
   pending: async (): Promise<{ links: { email: string; link: string; ts: number }[]; sender: string }> => get("/api/admin/pending-links"),
   users: async (): Promise<AdminUser[]> => (await get<{ users: AdminUser[] }>("/api/admin/users")).users,
-  requests: async (): Promise<{ email: string; ip: string; ts: number }[]> => (await get<{ requests: { email: string; ip: string; ts: number }[] }>("/api/admin/requests")).requests,
   setPlan: async (userId: string, plan: string): Promise<void> => {
     await post(`/api/admin/users/${q(userId)}/plan`, { plan });
   },
@@ -769,7 +764,7 @@ export const tables = {
   setRules: async (code: string, rules: TableRules): Promise<TableView> => post(`/api/tables/${q(code)}/rules`, rules),
   /** Watch a started table's game read-only (anyone signed in with the code; a private table refuses). */
   watch: async (code: string): Promise<{ game_id: string }> => post(`/api/tables/${q(code)}/watch`),
-  /** Host only: allowlist an email and send it a sign-in link that lands on this table. */
+  /** Host only: send an email a sign-in link that lands on this table. */
   invite: async (code: string, email: string): Promise<{ invited: string; sent?: string }> => post(`/api/tables/${q(code)}/invite`, { email }),
   /** Host only: the table shows on this person's Play tab, joinable without the code. */
   invitePerson: async (code: string, userId: string): Promise<TableView> => post(`/api/tables/${q(code)}/invite/${q(userId)}`),

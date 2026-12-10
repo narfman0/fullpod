@@ -30,7 +30,7 @@ Ship (`PROMOTE: yes`) only when all of these hold:
 2. Nothing touches the deploy itself (`fly.toml`, `Dockerfile*`,
    `deploy.sh`, `deploy-dev.yml`). Nothing touches the store's schema or
    anything that rewrites or deletes stored games, users or reports. Nothing
-   touches sign-in, tokens or the allowlist. Nothing touches money (plans,
+   touches sign-in or tokens. Nothing touches money (plans,
    credits, Patreon, ads) or secrets.
 3. An engine pin that moves is fine when its fork commits are our own fixes
    and either no golden was re-recorded or the reviews explain every

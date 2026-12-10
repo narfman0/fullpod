@@ -28,24 +28,16 @@ const HEALTH = {
 describe("Admin lists before their first response", () => {
   it("says loading, then the empty lines and counts", async () => {
     const first = render(<Admin onClose={() => {}} />);
-    expect(screen.getByRole("heading", { name: "Access requests" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Allowlist" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "People" })).toBeInTheDocument();
-    expect(screen.queryByText(/Nobody outside the list/)).not.toBeInTheDocument();
     expect(screen.queryByText(/^None\. When someone/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole("status").length).toBeGreaterThanOrEqual(4);
+    expect(screen.getAllByRole("status").length).toBeGreaterThanOrEqual(2); // pending links, people
 
     vi.mocked(api.admin.flags).mockResolvedValue([]);
-    vi.mocked(api.admin.allowlist).mockResolvedValue([]);
     vi.mocked(api.admin.pending).mockResolvedValue({ links: [], sender: "" });
     vi.mocked(api.admin.users).mockResolvedValue([]);
-    vi.mocked(api.admin.requests).mockResolvedValue([]);
     first.unmount();
     render(<Admin onClose={() => {}} />);
-    expect(await screen.findByText(/Nobody outside the list/)).toBeInTheDocument();
-    expect(screen.getByText(/^None\. When someone/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Access requests · 0" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Allowlist · 0" })).toBeInTheDocument();
+    expect(await screen.findByText(/^None\. When someone/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "People · 0" })).toBeInTheDocument();
   });
 });

@@ -14,8 +14,7 @@ socket; a two-human pod starts in 0.0 s and reaches turn 3 in 0.7 s.
 Tables need to know who is who across phones: the auth session
 (`Identity {user_id, name}`). (The original design also had an anonymous
 per-browser cookie for an auth-off LAN mode; both were removed 2026-09-15 —
-sign-in is always on, and the `open_signin` flag makes a LAN phone a
-one-field sign-in.)
+sign-in is always on.)
 
 ## Table model and lifecycle
 
@@ -208,9 +207,9 @@ or four humans, never a second human on `fullpod-dev`. What landed:
   table's chat and never writes to it (`game-runtime.md` "Player chat");
   going private takes the chat away with the socket, like everything else.
 - **Invite by email.** The host's table page has an invite field → `POST
-  /api/tables/{code}/invite {email}` adds the address to the allowlist and
-  sends a magic link carrying `next: "#t/CODE"`, so the friend lands on
-  the table after signing in — no Admin needed once open sign-in is off.
+  /api/tables/{code}/invite {email}` sends a magic link carrying
+  `next: "#t/CODE"`, so the friend lands on the table after signing in
+  (and has an account from then on, like any sign-up).
 - **Phone layout at four seats** (390 × 844, three CPU opponents): no
   horizontal overflow, all four tiles render; the three opponent tiles
   take about half the height because long commander names wrap in the

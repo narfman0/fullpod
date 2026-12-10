@@ -1,10 +1,10 @@
-"""Accounts, sessions, magic links, allowlist (design: docs/soft-launch-auth.md).
+"""Accounts, sessions, magic links (design: docs/soft-launch-auth.md).
 
 Always on: `/api/*` and the game websocket need a signed `fp_session` cookie,
-minted by a magic link (`POST /api/auth/request` → `GET /auth/verify`) or
-directly when the `open_signin` feature flag is on (flags.py — owner-toggled
-from the Admin page). `FULLPOD_OWNER_EMAIL` names the owner and is required
-to start.
+minted by a magic link (`POST /api/auth/request` → `GET /auth/verify`), a
+password, or an access token. Any address may ask for a link; clicking it is
+what proves the address, and the account is created then.
+`FULLPOD_OWNER_EMAIL` names the owner and is required to start.
 
 Everything is stdlib: HMAC-SHA256 signatures with `FULLPOD_SECRET` (generated
 into `$FULLPOD_HOME/secret` when unset and the store is SQLite; required to
@@ -34,8 +34,7 @@ from fullpod_server.storage import DocumentStore, default_db_url, default_store
 logger = logging.getLogger(__name__)
 
 USERS = "users"
-AUTH = "auth"  # docs: allowlist, tokens, pending
-REQUESTS_LOG = "access_requests"
+AUTH = "auth"  # docs: tokens, pending
 SESSION_COOKIE = "fp_session"
 SESSION_DAYS = 90
 TOKEN_MINUTES = 15
@@ -367,35 +366,6 @@ def check_password(password: str, stored: str | None) -> bool:
         return False
 
 
-# ---------- allowlist ----------
-
-
-class Allowlist:
-    def __init__(self, store: DocumentStore | None = None):
-        self.store = store or default_store()
-
-    def _doc(self) -> list[str]:
-        doc = self.store.get(AUTH, "allowlist") or {}
-        return [e for e in doc.get("emails", []) if e]
-
-    def emails(self) -> list[str]:
-        env = [e.strip().lower() for e in os.environ.get("FULLPOD_ALLOWLIST", "").split(",") if e.strip()]
-        return sorted(set(env) | set(self._doc()) | ({owner_email()} if owner_email() else set()))
-
-    def allows(self, email: str) -> bool:
-        return email.strip().lower() in self.emails()
-
-    def add(self, email: str) -> list[str]:
-        emails = set(self._doc()) | {email.strip().lower()}
-        self.store.put(AUTH, "allowlist", {"emails": sorted(emails)})
-        return self.emails()
-
-    def remove(self, email: str) -> list[str]:
-        emails = set(self._doc()) - {email.strip().lower()}
-        self.store.put(AUTH, "allowlist", {"emails": sorted(emails)})
-        return self.emails()
-
-
 # ---------- magic links ----------
 
 
@@ -422,28 +392,16 @@ class MagicLinks:
         """Public face of the rate limiter (password sign-in shares it)."""
         return self._limited(key, limit, window)
 
-    def request(
-        self,
-        email: str,
-        ip: str,
-        public_url: str,
-        allowlist: Allowlist,
-        *,
-        next_hash: str | None = None,
-        open_signup: bool = False,
-    ) -> dict:
-        """Always returns ok (no account enumeration); side effects only for
-        allowlisted mail, or any address with `open_signup` (the flag).
-        `next_hash` (e.g. "#t/ABC123") is where the link lands after signing
-        in — a table invite."""
+    def request(self, email: str, ip: str, public_url: str, *, next_hash: str | None = None) -> dict:
+        """Mail any address a sign-in link (rate-limited). The account is made
+        only when the link is clicked (`/auth/verify`), so asking proves
+        nothing and creates nothing. `next_hash` (e.g. "#t/ABC123") is where
+        the link lands after signing in — a table invite."""
         email = email.strip().lower()
         if not email or "@" not in email:
             return {"ok": True}
         if self._limited(f"email:{email}", 3, 15 * 60) or self._limited(f"ip:{ip}", 20, 3600):
             return {"ok": True, "limited": True}
-        if not open_signup and not allowlist.allows(email):
-            self.store.append(REQUESTS_LOG, {"email": email, "ip": ip, "ts": time.time()})
-            return {"ok": True}
         raw = secrets.token_urlsafe(32)
         self.store.put(
             AUTH,
@@ -459,20 +417,6 @@ class MagicLinks:
         link = f"{public_url.rstrip('/')}/auth/verify?token={raw}"
         self.sender.send(email, link)
         return {"ok": True, "sent": self.sender.kind}
-
-    def open_signin(self, email: str, ip: str, allowlist: Allowlist, users: UserStore) -> dict | None:
-        """The `open_signin` feature flag: create the account and treat the
-        email as verified. Rate-limited per IP like link requests; the address
-        joins the allowlist so it still works once the flag is off. None =
-        refused (bad address or limited)."""
-        email = email.strip().lower()
-        if not email or "@" not in email or self._limited(f"ip:{ip}", 20, 3600):
-            return None
-        if not allowlist.allows(email):
-            allowlist.add(email)
-        user = users.upsert_by_email(email)
-        logger.info("open sign-in: %s from %s", email, ip)
-        return user
 
     def verify(self, raw: str) -> str | None:
         """Email for a valid token (burning it), else None."""

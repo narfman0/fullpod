@@ -249,20 +249,16 @@ async def watch_table(code: str, ident: Ident, svc: Svc) -> S.TableWatch:
 
 @router.post("/api/tables/{code}/invite")
 async def invite_to_table(code: str, body: EmailIn, request: Request, ident: Ident, svc: Svc) -> S.Invited:
-    """The host invites a friend by email: the address joins the allowlist
-    and gets a sign-in link that lands on this table — so a friend who
-    isn't in yet never needs the owner to open Admin."""
+    """The host invites a friend by email: the address gets a sign-in link
+    that lands on this table, and an account when it is clicked."""
     t = _table_or_404(svc, code)
     if t["host"] != person(ident):
         raise HTTPException(403, "only the host invites")
     email = body.email.strip().lower()
     if "@" not in email:
         raise HTTPException(400, "enter a valid email")
-    svc.allowlist.add(email)
     ip = request.client.host if request.client else "?"
-    out = await asyncio.to_thread(
-        svc.links.request, email, ip, public_url(request), svc.allowlist, next_hash=f"#t/{t['code']}"
-    )
+    out = await asyncio.to_thread(svc.links.request, email, ip, public_url(request), next_hash=f"#t/{t['code']}")
     return {"invited": email, **out}
 
 
