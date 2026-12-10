@@ -2,6 +2,13 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-12-10 — a772b31d
+
+We've cleaned up the account sheet and deck builder to show only the information relevant to you.
+
+**Changes**
+- Account sheet and deck builder now display only relevant information for your account
+
 ## 2026-12-10 — dd09a571
 
 Full Pod is now open to everyone—sign up with your email directly.
