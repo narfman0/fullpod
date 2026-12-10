@@ -2,6 +2,13 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-12-10 — dd09a571
+
+Full Pod is now open to everyone—sign up with your email directly.
+
+**Changes**
+- Anyone can now sign up with their email on the sign-in screen without needing an invite
+
 ## 2026-12-08 — b94a658ff990
 
 The computer opponent now plays life payment spells more carefully, treating its life total as a resource to preserve instead of spending recklessly.
