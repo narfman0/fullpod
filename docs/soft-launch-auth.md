@@ -202,6 +202,14 @@ wants to flip while the server runs is a flag. Registered today:
   the reason). For trying a model or a prompt before anyone else pays
   for it; the providers stay configured and warm underneath.
 
+  Hidden, not locked (owner decision, 2026-12-10: "invisible so people
+  don't even know it's there"): `/api/me.llm_visible` is false for those
+  accounts and `credits` null, so the client draws no LLM pilot seat, no
+  Gameplan tab or Strengthen, no review, no credit pill, balance or
+  Plans section; the public `/api/status` reports `llm: false` while the
+  flag is on. With the flag off, an account without credit still sees
+  the locked options (the upsell, `plans.md`).
+
   A **tester** (2026-09-19) is a role the owner gives an account from
   the People table on the Admin page (the role cell toggles friend ↔
   tester; `POST /api/admin/users/{id}/role {role}`): someone helping

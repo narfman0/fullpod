@@ -120,12 +120,14 @@ export default function App() {
     window.addEventListener("hashchange", openFromHash);
     return () => window.removeEventListener("hashchange", openFromHash);
   }, []);
-  // What this account may use: the server's switch AND the account's plan.
-  // llmLocked = the server could, the plan can't → the option shows grayed out.
+  // What this account may use, from /api/me (the public status says `llm`
+  // false while the features are held to the owner and testers).
+  // llmLocked = shown but not usable (no credit) → the option is grayed out;
+  // not `llm_visible` → no LLM control anywhere, not even locked.
   const effective: Features = {
     ...features,
-    llm: features.llm && (me ? me.llm_allowed : true),
-    llmLocked: features.llm && !!me && !me.llm_allowed,
+    llm: !!me && me.llm_allowed,
+    llmLocked: !!me && me.llm_visible && !me.llm_allowed,
   };
   // With accounts on, the display name lives on the account, not the browser.
   useEffect(() => {
@@ -253,6 +255,7 @@ export default function App() {
           setView({ screen: "lobby" });
         }}
         onClone={(deckId) => setView({ screen: "deckbuilder", source: { kind: "deck", deck_id: deckId } })}
+        llm={!!me && me.llm_visible}
       />
     );
   }

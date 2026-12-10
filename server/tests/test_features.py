@@ -36,11 +36,19 @@ def test_owner_only_flag_holds_llm_features_back_from_everyone_else(monkeypatch,
         pro = sign_in(c, "pro@example.com")
         UserStore().set_plan(pro, "pro")
         assert c.get("/api/me").json()["llm_allowed"] is True
+        assert c.get("/api/status").json()["features"]["llm"] is True  # switch off: public
         sign_in(c)
         assert c.post("/api/admin/flags/llm_owner_only", json={"enabled": True}).json()["enabled"] is True
         assert c.get("/api/me").json()["llm_allowed"] is True  # the owner keeps them
         sign_in(c, "pro@example.com")
-        assert c.get("/api/me").json()["llm_allowed"] is False
+        me = c.get("/api/me").json()
+        assert me["llm_allowed"] is False
+        # Hidden, not locked: nothing tells this account LLM features exist —
+        # no credit balance, and the public status says no LLM either.
+        assert me["llm_visible"] is False and me["credits"] is None
+        c.cookies.clear()
+        assert c.get("/api/status").json()["features"]["llm"] is False
+        sign_in(c, "pro@example.com")
         r = c.post("/api/games", json={"opponents": [{"cpu": False}]})
         assert r.status_code == 403 and "everyone but the host" in r.json()["detail"]
         # A tester is on the owner's side of the switch (plan still applies: pro here).
@@ -51,7 +59,8 @@ def test_owner_only_flag_holds_llm_features_back_from_everyone_else(monkeypatch,
         assert set_role("owner", "friend").status_code == 404  # the owner's row is fixed
         sign_in(c, "pro@example.com")
         me = c.get("/api/me").json()
-        assert me["role"] == "tester" and me["llm_allowed"] is True
+        assert me["role"] == "tester" and me["llm_allowed"] is True and me["llm_visible"] is True
+        assert me["credits"] is not None
         sign_in(c)
         assert set_role(pro, "friend").json()["role"] == "friend"
         sign_in(c, "pro@example.com")

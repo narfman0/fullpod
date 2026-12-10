@@ -28,8 +28,8 @@ const LIST = {
 const PRECON = { ...LIST, deck_id: "pc-1", name: "Corrupting Influence", strategy: "Poison and proliferate" } as unknown as PreconDeck;
 const MINE = { ...LIST, deck_id: "d-1", name: "My deck", user_id: "u-1" } as unknown as Deck;
 
-function open(source: DeckSource) {
-  return render(<Deckbuilder source={source} onClose={() => {}} onPlay={() => {}} onClone={() => {}} />);
+function open(source: DeckSource, llm = true) {
+  return render(<Deckbuilder source={source} onClose={() => {}} onPlay={() => {}} onClone={() => {}} llm={llm} />);
 }
 
 beforeEach(() => {
@@ -69,6 +69,16 @@ describe("Deckbuilder read-only view", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "−" }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Clone" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Strengthen/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Gameplan/ })).toBeInTheDocument();
+  });
+
+  it("draws no Gameplan tab and no Strengthen for an account LLM features are hidden from", async () => {
+    open({ kind: "deck", deck_id: "d-1" }, false);
+    expect(await screen.findByText("Sol Ring")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Strengthen/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Gameplan/ })).not.toBeInTheDocument();
   });
 });
 

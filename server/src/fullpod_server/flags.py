@@ -53,9 +53,9 @@ FLAGS: tuple[Flag, ...] = (
     Flag(
         "llm_owner_only",
         "LLM features for the owner and testers only",
-        "LLM opponents, deck generation and reviews are switched off for every other account (they see "
-        "the controls locked, as on the free plan); the owner and the accounts marked tester in People "
-        "below keep them. For trying a model or a prompt before anyone else pays for it.",
+        "LLM opponents, deck generation and reviews are switched off for every other account, and hidden "
+        "from it: no locked seat, no Gameplan or Strengthen, no review, no credit or plans, and the public "
+        "status says no LLM. The owner and the accounts marked tester in People below keep them.",
     ),
     Flag(
         "ads",

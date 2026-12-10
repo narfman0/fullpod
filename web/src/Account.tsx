@@ -86,7 +86,7 @@ export function AccountSheet({ me, onClose, onReplay, patreonOutcome }: { me: Me
         </div>
         {error && <p className="error">{error}</p>}
 
-        <PlansSection me={me} outcome={patreonOutcome} />
+        {me?.llm_visible && <PlansSection me={me} outcome={patreonOutcome} />}
 
         <h3>Your history</h3>
         <p className="muted">
@@ -107,7 +107,7 @@ export function AccountSheet({ me, onClose, onReplay, patreonOutcome }: { me: Me
 
         <MatSettings initial={me?.mats} onError={(e) => setError(String(e))} />
 
-        {credit && (
+        {credit && me?.llm_visible && (
           <>
             <h3>Credit</h3>
             <p className="muted">
@@ -142,44 +142,48 @@ export function AccountSheet({ me, onClose, onReplay, patreonOutcome }: { me: Me
           </>
         )}
 
-        <h3>Your reviews</h3>
-        <p className="muted">What you paid for stays here: a review opens even after its game's logs are deleted.</p>
-        {paid === null ? (
-          <p className="muted">Loading…</p>
-        ) : paid.length === 0 ? (
-          <p className="muted">None yet. "Review" on a finished game in History asks an AI coach what you could have done better.</p>
-        ) : (
-          <ul className="recent-games">
-            {paid.map((m) => {
-              const g = m.game;
-              const seats = g ? g.seats.map((s) => s.deck ?? s.label).join(" vs ") : `game ${m.review.game_id} (logs deleted)`;
-              return (
-                <li key={`${m.review.game_id}:${m.review.seat}`} className="recent-game">
-                  <div className="recent-main">
-                    <div className="recent-seats">{seats}</div>
-                    <div className="recent-meta muted">
-                      {new Date(m.review.created * 1000).toLocaleDateString()}
-                      {m.review.usd ? ` · $${m.review.usd.toFixed(2)}` : ""}
-                      {g?.result ? ` · ${g.result}` : ""}
-                    </div>
-                  </div>
-                  <div className="recent-actions">
-                    <button className="link" onClick={() => setOpen(m)}>Open</button>
-                    {g && onReplay && <button className="link" onClick={() => { onClose(); onReplay(m.review.game_id, m.review.seat); }}>Replay</button>}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {open && (
-          <ReviewSheet
-            gameId={open.review.game_id}
-            seat={open.review.seat}
-            initial={open.review}
-            onClose={() => setOpen(null)}
-            onJump={open.game && onReplay ? (seq) => { setOpen(null); onClose(); onReplay(open.review.game_id, open.review.seat, seq); } : undefined}
-          />
+        {me?.llm_visible && (
+          <>
+            <h3>Your reviews</h3>
+            <p className="muted">What you paid for stays here: a review opens even after its game's logs are deleted.</p>
+            {paid === null ? (
+              <p className="muted">Loading…</p>
+            ) : paid.length === 0 ? (
+              <p className="muted">None yet. "Review" on a finished game in History asks an AI coach what you could have done better.</p>
+            ) : (
+              <ul className="recent-games">
+                {paid.map((m) => {
+                  const g = m.game;
+                  const seats = g ? g.seats.map((s) => s.deck ?? s.label).join(" vs ") : `game ${m.review.game_id} (logs deleted)`;
+                  return (
+                    <li key={`${m.review.game_id}:${m.review.seat}`} className="recent-game">
+                      <div className="recent-main">
+                        <div className="recent-seats">{seats}</div>
+                        <div className="recent-meta muted">
+                          {new Date(m.review.created * 1000).toLocaleDateString()}
+                          {m.review.usd ? ` · $${m.review.usd.toFixed(2)}` : ""}
+                          {g?.result ? ` · ${g.result}` : ""}
+                        </div>
+                      </div>
+                      <div className="recent-actions">
+                        <button className="link" onClick={() => setOpen(m)}>Open</button>
+                        {g && onReplay && <button className="link" onClick={() => { onClose(); onReplay(m.review.game_id, m.review.seat); }}>Replay</button>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {open && (
+              <ReviewSheet
+                gameId={open.review.game_id}
+                seat={open.review.seat}
+                initial={open.review}
+                onClose={() => setOpen(null)}
+                onJump={open.game && onReplay ? (seq) => { setOpen(null); onClose(); onReplay(open.review.game_id, open.review.seat, seq); } : undefined}
+              />
+            )}
+          </>
         )}
 
         <h3>Your reports</h3>

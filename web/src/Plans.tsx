@@ -120,7 +120,7 @@ export function AdSlot({ onPlans }: { onPlans: () => void }) {
   return (
     <aside className="ad-slot" aria-label="Advertisement">
       <span className="ad-label muted">Ad</span>
-      <span className="ad-copy">Full Pod is free to play. Supporters remove ads and get credit for AI opponents.</span>
+      <span className="ad-copy">Full Pod is free to play. Supporters remove ads.</span>
       <button className="link" onClick={onPlans}>
         See plans
       </button>

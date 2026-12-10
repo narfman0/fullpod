@@ -38,8 +38,10 @@ it holds any credit — a signup grant, a top-up from the owner — and is
 refused (403, "need credit or a paid plan") at zero. That is what lets a
 credit pack, when there is a checkout, work for any account without a
 subscription. `/api/me`'s `llm_allowed` is this rule plus the server switch
-and the `llm_owner_only` flag; the client still shows the LLM option locked
-rather than hidden.
+and the `llm_owner_only` flag. Without credit the client shows the LLM
+option locked (the upsell); with `llm_owner_only` on, an account that isn't
+the owner or a tester is shown nothing at all (`llm_visible`, below the
+flag in `soft-launch-auth.md`).
 
 ## The monthly grant
 

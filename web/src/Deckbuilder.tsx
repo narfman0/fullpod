@@ -147,6 +147,7 @@ export function Deckbuilder({
   onClose,
   onPlay,
   onClone,
+  llm = false,
 }: {
   source: DeckSource;
   /** A one-line note the screen opens with — "Imported · 100 cards" from the
@@ -157,6 +158,9 @@ export function Deckbuilder({
   onPlay: (seat: SeatChoice) => void;
   /** A precon or generated deck cloned into your decks: reopen as the copy, editable. */
   onClone: (deckId: string) => void;
+  /** LLM features are shown to this account (`/api/me.llm_visible`): the
+   *  Gameplan tab and Strengthen. Without it neither is drawn at all. */
+  llm?: boolean;
 }) {
   // A deck that isn't yours is a view, not an editor: no search, no bulk
   // edit, no control that changes the list, no Save.
@@ -997,13 +1001,15 @@ export function Deckbuilder({
             <div className="db-view">
               <button className={view === "cards" ? "on" : ""} onClick={() => switchView("cards")}>Cards</button>
               <button className={view === "list" ? "on" : ""} onClick={() => switchView("list")}>List</button>
-              <button
-                className={view === "plan" ? "on" : ""}
-                title="The plan an AI pilot follows when it plays this deck as an opponent"
-                onClick={() => switchView("plan")}
-              >
-                Gameplan{plan.trim() ? " ·" : ""}
-              </button>
+              {llm && (
+                <button
+                  className={view === "plan" ? "on" : ""}
+                  title="The plan an AI pilot follows when it plays this deck as an opponent"
+                  onClick={() => switchView("plan")}
+                >
+                  Gameplan{plan.trim() ? " ·" : ""}
+                </button>
+              )}
             </div>
             {view !== "plan" && (
               <div className="db-sort" role="group" aria-label="Sort within a group">
@@ -1024,6 +1030,7 @@ export function Deckbuilder({
             {!readOnly && (!phone || moreOpen) && (
               <div className={phone ? "db-tools db-more-menu" : "db-tools"} onClick={phone ? () => setMoreOpen(false) : undefined}>
                 <button className="link" onClick={openBulk} title="Edit the whole list as text, Moxfield-style">✎ Edit as text</button>
+                {llm && (
                 <button
                   className="link db-strengthen"
                   disabled={busy || !savedId || unsaved}
@@ -1038,6 +1045,7 @@ export function Deckbuilder({
                 >
                   ✦ Strengthen
                 </button>
+                )}
                 {origin.moxfield ? (
                   <>
                     <a href={MOXFIELD_DECK_URL + origin.moxfield} target="_blank" rel="noreferrer" title="Open this deck on Moxfield">Moxfield ↗</a>

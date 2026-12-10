@@ -885,7 +885,7 @@ export function Lobby({
           >
             {me.has_password ? "Change password" : "Set password"}
           </button>
-          <GlyphButton glyph="account" label="Account" title="Account: your plan and credit, reports, reviews and access tokens" onClick={() => setShowAccount(true)} />
+          <GlyphButton glyph="account" label="Account" title={me?.llm_visible ? "Account: your plan and credit, reports, reviews and access tokens" : "Account: your reports, history, playmats and access tokens"} onClick={() => setShowAccount(true)} />
           <GlyphButton glyph="settings" label="Settings" onClick={() => setShowSettings(true)} />
           <GlyphButton glyph="idea" label="Send an idea" title="Send an idea — or a problem outside a game; same queue as in-game reports" onClick={() => openReport({})} />
           {me.role === "owner" && onAdmin && <button className="link" onClick={onAdmin}>Admin</button>}

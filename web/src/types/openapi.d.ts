@@ -2800,7 +2800,9 @@ export interface components {
         };
         /**
          * Features
-         * @description `features()` plus the public flags; `llmLocked` only on /api/me's view.
+         * @description `features()` plus the public flags; `llmLocked` only on the client's view.
+         *     `llm` is false while LLM features are held to the owner and testers, so a
+         *     signed-out visitor learns nothing; the account's own answer is /api/me.
          */
         Features: {
             /** Llm */
@@ -3291,6 +3293,8 @@ export interface components {
             history_visibility: "public" | "private";
             /** Llm Allowed */
             llm_allowed: boolean;
+            /** Llm Visible */
+            llm_visible: boolean;
             mats: components["schemas"]["MatPrefs"];
             /** Name */
             name: string;

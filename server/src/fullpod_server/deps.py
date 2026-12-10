@@ -117,6 +117,15 @@ def _has_llm_access(ident: Identity) -> bool:
     return credits().balance_usd(ident.user_id) > 0
 
 
+def llm_visible(ident: Identity) -> bool:
+    """Whether this account is shown LLM features at all. With `llm_owner_only`
+    on, everyone but the owner and the testers sees none of them — no locked
+    seat, no Generate, no review, no credit — so they don't know they exist
+    (owner decision, 2026-12-10). Visible but not allowed is the locked,
+    upsell view a free account without credit gets when the switch is off."""
+    return llm_enabled() and not _owner_only_now(ident)
+
+
 def llm_allowed(ident: Identity) -> bool:
     """LLM opponents/generation/review for this account: the server switch, a plan or a balance, and the owner-only flag."""
     return llm_enabled() and not _owner_only_now(ident) and _has_llm_access(ident)

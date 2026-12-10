@@ -13,7 +13,17 @@ from fullpod_server import patreon
 from fullpod_server import shapes as S
 from fullpod_server.auth import PASSWORD_MIN, SESSION_COOKIE, SESSION_DAYS, check_password, make_cookie, user_budgets
 from fullpod_server.credits import credits
-from fullpod_server.deps import Ident, Svc, identity_of, llm_allowed, public_url, request_user, set_cookie, shows_ads
+from fullpod_server.deps import (
+    Ident,
+    Svc,
+    identity_of,
+    llm_allowed,
+    llm_visible,
+    public_url,
+    request_user,
+    set_cookie,
+    shows_ads,
+)
 from fullpod_server.features import llm_enabled
 from fullpod_server.mats import normalize_prefs
 from fullpod_server.models import (
@@ -60,9 +70,10 @@ async def me(request: Request, svc: Svc) -> S.Me:
         "role": ident.role,
         "email": ident.email,
         "budget": None if ident.is_owner else {"daily_usd": daily, "monthly_usd": monthly, **spend},
-        "credits": await asyncio.to_thread(credits().view, ident.user_id) if llm_enabled() else None,
+        "credits": await asyncio.to_thread(credits().view, ident.user_id) if llm_visible(ident) else None,
         "plan": "owner" if ident.is_owner else ident.plan,
         "llm_allowed": llm_allowed(ident),
+        "llm_visible": llm_visible(ident),
         "ads": shows_ads(ident),
         "patreon": patreon.public_link(user),
         "has_password": bool(user.get("password")),

@@ -189,7 +189,14 @@ class Services:
     def status(self) -> dict:
         """`/api/status`: features, engine state, load, and what is deployed."""
         return {
-            "features": {**features(), **self.flags.public()},
+            # `llm` reads false while `llm_owner_only` holds the features
+            # back: this route is public, and the rest of the world is not to
+            # know they exist (deps.llm_visible). /api/me answers per account.
+            "features": {
+                **features(),
+                **({"llm": False} if self.flags.enabled("llm_owner_only") else {}),
+                **self.flags.public(),
+            },
             "engine": self.engine_state(),
             "games_running": self.games_running(),
             "max_games": self.max_games,

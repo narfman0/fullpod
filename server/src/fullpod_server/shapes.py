@@ -344,7 +344,9 @@ class Strengthen(TypedDict):
 
 
 class Features(TypedDict):
-    """`features()` plus the public flags; `llmLocked` only on /api/me's view."""
+    """`features()` plus the public flags; `llmLocked` only on the client's view.
+    `llm` is false while LLM features are held to the owner and testers, so a
+    signed-out visitor learns nothing; the account's own answer is /api/me."""
 
     llm: bool
     maintenance: NotRequired[bool]
@@ -561,9 +563,12 @@ class Me(TypedDict):
     budget: Budget | None
     credits: Credits | None
     """The balance LLM features draw down (docs/credits.md); None when the
-    server has no LLM provider and nothing can spend."""
+    server has no LLM provider and nothing can spend, or when LLM features
+    are hidden from this account (`llm_visible`)."""
     plan: Literal["free", "supporter", "pro", "owner"]
     llm_allowed: bool
+    llm_visible: bool
+    """False: show this account no LLM feature at all, not even locked (`deps.llm_visible`)."""
     ads: bool
     """Whether this account sees the ad slots (docs/plans.md "Ads")."""
     patreon: PatreonLink | None
