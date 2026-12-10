@@ -174,6 +174,16 @@ wants to flip while the server runs is a flag. Registered today:
   link to allowlisted requesters — same trust model, one more click). It
   drops proof of email possession, so it is for testing days on a private
   URL; the Admin page says so in red.
+- **`open_signup`** (default off; owner decision 2026-12-09: on for
+  fullpod-dev, "let anyone sign up") — any address on the sign-in screen
+  gets a magic link, not only allowlisted ones, and nothing lands in
+  access requests. The account is created when the link is clicked, so
+  unlike `open_signin` the address is proven, and the address joins the
+  allowlist then so it keeps working after the flag is switched off. The
+  sign-in screen says "sign in or sign up" and drops "ask the host".
+  The same rate limits as any link request hold (3 per address per 15
+  minutes, 20 per IP per hour). It defaults off so a new box (prod)
+  starts invite-only and its posture is a choice made there.
 - **`maintenance`** (default off) — new games refused with "back soon",
   running games finish, lobby banner. Replaces `FULLPOD_MAINTENANCE`.
 - **`llm_provider`** (`none` / `anthropic` / `openrouter`, default

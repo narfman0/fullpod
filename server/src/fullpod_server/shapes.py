@@ -348,6 +348,7 @@ class Features(TypedDict):
 
     llm: bool
     open_signin: NotRequired[bool]
+    open_signup: NotRequired[bool]
     maintenance: NotRequired[bool]
     llmLocked: NotRequired[bool]
 

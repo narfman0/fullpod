@@ -102,5 +102,5 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 
 ## Feature flags (Admin page, not env)
 
-`open_signin`, `maintenance`, `llm_provider`, `llm_owner_only`, `ads` (`plans.md`) — see
+`open_signin`, `open_signup`, `maintenance`, `llm_provider`, `llm_owner_only`, `ads` (`plans.md`) — see
 `soft-launch-auth.md` § Feature flags.

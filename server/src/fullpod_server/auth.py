@@ -423,17 +423,25 @@ class MagicLinks:
         return self._limited(key, limit, window)
 
     def request(
-        self, email: str, ip: str, public_url: str, allowlist: Allowlist, *, next_hash: str | None = None
+        self,
+        email: str,
+        ip: str,
+        public_url: str,
+        allowlist: Allowlist,
+        *,
+        next_hash: str | None = None,
+        open_signup: bool = False,
     ) -> dict:
         """Always returns ok (no account enumeration); side effects only for
-        allowlisted mail. `next_hash` (e.g. "#t/ABC123") is where the link
-        lands after signing in — a table invite."""
+        allowlisted mail, or any address with `open_signup` (the flag).
+        `next_hash` (e.g. "#t/ABC123") is where the link lands after signing
+        in — a table invite."""
         email = email.strip().lower()
         if not email or "@" not in email:
             return {"ok": True}
         if self._limited(f"email:{email}", 3, 15 * 60) or self._limited(f"ip:{ip}", 20, 3600):
             return {"ok": True, "limited": True}
-        if not allowlist.allows(email):
+        if not open_signup and not allowlist.allows(email):
             self.store.append(REQUESTS_LOG, {"email": email, "ip": ip, "ts": time.time()})
             return {"ok": True}
         raw = secrets.token_urlsafe(32)

@@ -585,7 +585,8 @@ Designed, not built:
 
 As `fly.toml` stands prod is invite-only: `open_signin` is a flag that
 defaults off and is stored per box, so the dev box's setting never comes
-along; an address not on the allowlist gets no link and lands in the
+along; `open_signup` (anyone gets a link, proven by clicking it) defaults
+off the same way; an address not on the allowlist gets no link and lands in the
 owner's access requests; links are mailed through Resend
 (`soft-launch-auth.md`). Bootstrapping is the owner's first link, copied
 from the server log if Resend is not set up yet.

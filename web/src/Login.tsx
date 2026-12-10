@@ -6,8 +6,10 @@ import { requestLink, signInPassword } from "./api";
  * left empty, the button emails a magic link — which is also the
  * forgot-password path. The server never says whether an email is allowed.
  * With the `open_signin` feature flag (Admin page) the email alone creates
- * the account and signs in at once — no link. */
-export function Login({ error, open }: { error?: string | null; open?: boolean }) {
+ * the account and signs in at once — no link. With `open_signup` any
+ * address gets a link (the account is made when it is clicked), so the
+ * screen offers sign-up and drops "if that address is on the list". */
+export function Login({ error, open, signup }: { error?: string | null; open?: boolean; signup?: boolean }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
@@ -46,7 +48,13 @@ export function Login({ error, open }: { error?: string | null; open?: boolean }
     <main className="lobby login">
       <div className="lobby-head">
         <h1>Full Pod</h1>
-        <p>{open ? "Testing build — enter an email to sign in." : "Private beta — sign in with your email."}</p>
+        <p>
+          {open
+            ? "Testing build — enter an email to sign in."
+            : signup
+              ? "Sign in or sign up with your email."
+              : "Private beta — sign in with your email."}
+        </p>
       </div>
       {error === "expired" && <div className="gen-error login-error">That link expired or was already used. Ask for a new one.</div>}
       {state !== "sent" ? (
@@ -77,13 +85,13 @@ export function Login({ error, open }: { error?: string | null; open?: boolean }
         <div className="login-sent">
           <p>
             {how === "resend"
-              ? "If that address is on the list, a sign-in link is on its way from login@blastedstudios.com — check spam if it isn't there in a minute. It works for 15 minutes."
-              : "If that address is on the list, the host has your sign-in link and will send it to you — it works for 15 minutes."}
+              ? `${signup ? "A" : "If that address is on the list, a"} sign-in link is on its way from login@blastedstudios.com — check spam if it isn't there in a minute. It works for 15 minutes.`
+              : `${signup ? "The host has your" : "If that address is on the list, the host has your"} sign-in link and will send it to you — it works for 15 minutes.`}
           </p>
           <button className="ghost" onClick={() => setState("idle")}>Use a different email</button>
         </div>
       )}
-      {!open && <p className="muted login-foot">No account? Ask the host to add your email.</p>}
+      {!open && !signup && <p className="muted login-foot">No account? Ask the host to add your email.</p>}
     </main>
   );
 }

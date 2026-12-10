@@ -125,7 +125,14 @@ async def auth_request(body: EmailIn, request: Request, response: Response, svc:
             raise HTTPException(400, "enter a valid email")
         set_cookie(response, SESSION_COOKIE, make_cookie(user["user_id"]), request, SESSION_DAYS)
         return {"ok": True, "signed_in": True}
-    return await asyncio.to_thread(svc.links.request, body.email, ip, public_url(request), svc.allowlist)
+    return await asyncio.to_thread(
+        svc.links.request,
+        body.email,
+        ip,
+        public_url(request),
+        svc.allowlist,
+        open_signup=svc.flags.enabled("open_signup"),
+    )
 
 
 @router.get("/auth/verify", response_class=RedirectResponse)
@@ -133,6 +140,10 @@ async def auth_verify(token: str, request: Request, svc: Svc) -> Response:
     doc = svc.links.verify_full(token)
     if not doc:
         return RedirectResponse("/#login?error=expired", status_code=302)
+    # An open sign-up proved the address: it joins the allowlist so its next
+    # link still comes once the flag is off again.
+    if svc.flags.enabled("open_signup") and not svc.allowlist.allows(doc["email"]):
+        svc.allowlist.add(doc["email"])
     user = svc.users.upsert_by_email(doc["email"])
     nxt = str(doc.get("next") or "")
     # An invite lands on its table; anything else on the lobby. Only a hash.

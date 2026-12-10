@@ -17,7 +17,7 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 
 | route | body → response |
 |---|---|
-| `POST /api/auth/request` | `{email}` → `{ok, sent?: "paste"\|"resend", limited?}`; with the `open_signin` flag on: `{ok, signed_in: true}` **and the cookie is set** (what the headless client uses) |
+| `POST /api/auth/request` | `{email}` → `{ok, sent?: "paste"\|"resend", limited?}`; any address gets a link with the `open_signup` flag on, only allowlisted ones without it; with the `open_signin` flag on: `{ok, signed_in: true}` **and the cookie is set** (what the headless client uses) |
 | `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
 | `POST /api/auth/logout` | clears the cookie |
 | `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
@@ -40,7 +40,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 
 | route | response |
 |---|---|
-| `GET /api/status` | `{features: {llm, open_signin, maintenance}, engine: ready\|warming\|down\|off, games_running, max_games, version: {sha, engine_pin, data}}` |
+| `GET /api/status` | `{features: {llm, open_signin, open_signup, maintenance}, engine: ready\|warming\|down\|off, games_running, max_games, version: {sha, engine_pin, data}}` |
 | `GET /healthz` | same body; `503` only when the engine is `down` (see `app-health.md`) |
 | `GET /api/changelog` | public, no auth needed: `{entries: [{date, sha, summary, fixes, changes}]}`, newest first, last 10 (`changelog.md`) |
 | `GET /api/usage` | the usage ledger summary (`cost-and-usage.md`), with `credit_liability_usd` — the balances we owe (`credits.md`) |

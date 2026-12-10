@@ -2876,6 +2876,8 @@ export interface components {
             maintenance?: boolean;
             /** Open Signin */
             open_signin?: boolean;
+            /** Open Signup */
+            open_signup?: boolean;
         };
         /** FlagSet */
         FlagSet: {

@@ -232,7 +232,14 @@ def test_per_user_budget_blocks_llm_games_only(client, monkeypatch):
     assert client.post("/api/games", json={"opponents": [{"cpu": True}]}).status_code == 503
     assert client.get("/api/status").json()["features"]["maintenance"] is True
     flags = client.get("/api/admin/flags").json()["flags"]
-    assert [f["key"] for f in flags] == ["open_signin", "maintenance", "llm_provider", "llm_owner_only", "ads"]
+    assert [f["key"] for f in flags] == [
+        "open_signin",
+        "open_signup",
+        "maintenance",
+        "llm_provider",
+        "llm_owner_only",
+        "ads",
+    ]
     assert client.post("/api/admin/flags/nope", json={"enabled": True}).status_code == 404
     # a choice flag: `value` from its choices, 400 otherwise
     llm_flag = next(f for f in flags if f["key"] == "llm_provider")
@@ -257,6 +264,38 @@ def test_open_signin_flag_signs_in_without_a_link(client):
     assert r.json()["signed_in"] is True and "fp_session" in r.cookies
     me = client.get("/api/me").json()
     assert me["email"] == "stranger@example.com" and me["role"] == "friend"
+
+
+def test_open_signup_flag_mails_any_address_a_link(client):
+    """Off (the default), an address off the allowlist gets no link and only an
+    access request; on, it gets a link like an allowlisted one, the account is
+    made when the link is clicked, and the address joins the allowlist."""
+    features = client.get("/api/status").json()["features"]
+    assert features["open_signup"] is False
+    assert client.post("/api/auth/request", json={"email": "jason@example.com"}).json() == {"ok": True}
+    _login(client, "owner@example.com")
+    assert "jason@example.com" not in [x["email"] for x in client.get("/api/admin/pending-links").json()["links"]]
+    assert client.get("/api/admin/requests").json()["requests"][-1]["email"] == "jason@example.com"
+    assert client.post("/api/admin/flags/open_signup", json={"enabled": True}).json()["enabled"] is True
+    client.cookies.clear()
+    assert client.get("/api/status").json()["features"]["open_signup"] is True
+    r = client.post("/api/auth/request", json={"email": "Jason@Example.com"}).json()
+    assert r["ok"] is True and r["sent"] == "paste" and "signed_in" not in r
+    assert client.get("/api/me").status_code == 401  # nothing until the link is clicked
+    _login(client, "owner@example.com")
+    link = next(
+        x["link"] for x in client.get("/api/admin/pending-links").json()["links"] if x["email"] == "jason@example.com"
+    )
+    assert "jason@example.com" not in [u["email"] for u in client.get("/api/admin/users").json()["users"]]
+    assert "jason@example.com" not in client.get("/api/admin/allowlist").json()["emails"]
+    client.cookies.clear()
+    v = client.get(link.split(link.split("/")[2])[1], follow_redirects=False)
+    assert v.status_code == 302 and "fp_session" in v.cookies
+    me = client.get("/api/me").json()
+    assert me["email"] == "jason@example.com" and me["role"] == "friend"
+    client.cookies.clear()
+    _login(client, "owner@example.com")
+    assert "jason@example.com" in client.get("/api/admin/allowlist").json()["emails"]
 
 
 def test_owner_email_is_required_to_start(monkeypatch):
