@@ -604,6 +604,44 @@ fix, three runs in a row pass. The rest of `AI/**` passes (161 run, 22
 skipped upstream), and so do the existing pay-X-life card tests. Not
 upstream yet.
 
+### XMage's CPU: the stack at the horizon (2026-12-11)
+
+Report `84b81cfc82` ([#107](https://github.com/narfman0/fullpod/issues/107)):
+with nothing aimed at it, the CPU discarded three cards to Nezahal, Primal
+Tide ("Discard three cards: exile it, return it at the next end step") in
+response to an opponent's creature spell, then three more with its own
+first activation still on the stack, while the opponent's Waste Not made
+a Zombie or drew a card for each discard. The think was a full search
+(81 nodes, not timed out), so neither #103's penalty nor #104's pass-first
+was involved. The cause is the search's horizon. A ply of
+`ComputerPlayer6`'s search is one priority decision, and each stack
+object costs a ply to resolve, so a leaf at depth 0 could still have
+objects on the stack, and it was scored as it stood. Passing resolved
+the creature spell, or the CPU's own exile, inside the horizon. The
+activation put its own Waste Not triggers on top, those used the plies,
+and the leaf was scored with the spell (or the exile) still unresolved,
+so it looked better than the pass.
+
+A leaf is now scored as "what happens if nobody does anything more"
+(`scoreLeaf`): on a copy of the game, the rest of the stack resolves with
+every player passing, with no new actions and no branching, and that
+position is scored. What the CPU adds to the stack can no longer hide
+what lies under it, and this holds for any cost (life, a sacrifice), not
+only a discard. The bounds: at most 20 objects per leaf, each resolution
+counts as a search node, a timed-out think stops resolving, and a trigger
+that needs a choice (target or option) is dropped there, as it already
+was at the horizon.
+
+Tests: `Mage.Tests` `AI/basic/StackHorizonAITest`. The CPU has Nezahal
+and six uncastable cards, and the opponent has Waste Not. When the
+opponent casts Grizzly Bears, the CPU keeps all six cards (before the
+fix: 0). With the CPU's first activation already on the stack, there is
+no second one (before: 0 cards left). When the opponent casts Murder on
+Nezahal, the CPU activates once and Nezahal is in exile (before: it
+activated twice, leaving one card). The rest of `AI/**` passes (165 run,
+22 skipped upstream), the seat harness passes, and no golden game
+changes. Not upstream yet.
+
 ## Building
 
 `make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH
