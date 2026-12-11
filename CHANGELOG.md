@@ -2,6 +2,18 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-12-11 — fad2caec35cc
+
+Improved support for spells with multiple cost types. Delve now works flexibly with mana payments, and the AI makes smarter decisions about responding to threats.
+
+**Fixes**
+- Delve spells now let you delve first then pay mana with lands, instead of lands disappearing when you try to delve after spending mana
+- AI opponent no longer wastes its hand discarding to Nezahal, Primal Tide when it won't help
+
+**Changes**
+- After convoke or improvise, you can still use lands and other tap-only sources to pay the rest of the cost—only sources with extra costs like sacrifices are restricted, and the prompt now tells you which is which
+- AI opponent now evaluates plays based on what happens after the stack fully resolves, so it won't burn resources responding to spells it can't actually stop
+
 ## 2026-12-10 — a772b31d
 
 We've cleaned up the account sheet and deck builder to show only the information relevant to you.
