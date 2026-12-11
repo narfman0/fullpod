@@ -13,6 +13,12 @@ AGENTS.md first and follow it, with these differences for this run:
   code, not verified: check it against the code before you follow it, and
   fix the cause you find.
 - `.agent/` is ignored by git; it is how you and the workflow talk.
+- This is one headless session: the run ends the moment you end your turn,
+  and nothing ever wakes you again. Never end a turn to wait for a build or a
+  test. A step longer than Bash's 10-minute limit (an engine rebuild, `make
+  goldens`) runs in the background with its output in a log file, and you
+  wait for it in the foreground: `sleep 540; tail -20 <log>`, repeated until
+  it is done.
 
 Do:
 

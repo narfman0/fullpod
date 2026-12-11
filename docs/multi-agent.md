@@ -157,6 +157,14 @@ issue as it was. (With `always()` the first cancelled engine run handed
 its issue to the owner and dispatched the next turn, whose cancel did the
 same.)
 
+**One session, no waiting.** Each fixer step is one headless Claude Code
+session, which ends when the agent ends its turn. The fixer is denied the
+tools that wait by ending the turn (`ScheduleWakeup`, the `Cron*` tools,
+`RemoteTrigger`, `PushNotification`), and its prompt has it wait for a long
+build in the foreground (`sleep`, then the log). A fixer that scheduled a
+wakeup while the engine rebuilt left #106's work uncommitted, and the gate
+found nothing to judge.
+
 **Cost.** Both agents run on the owner's Claude subscription
 (`CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`), so a run costs
 subscription usage, not API spend; an engine run is the long one (the

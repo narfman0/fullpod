@@ -224,7 +224,7 @@ jobs:
             --model ${{ env.FIX_MODEL }}
             --max-turns 400
             --allowedTools "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,TodoWrite"
-            --disallowedTools "Bash(git push:*),Bash(gh:*),WebFetch,WebSearch"
+            --disallowedTools "Bash(git push:*),Bash(gh:*),WebFetch,WebSearch,ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification"
       - name: Gate (round 1)
         id: g1
         if: env.N != ''
@@ -269,7 +269,7 @@ jobs:
             --model ${{ env.FIX_MODEL }}
             --max-turns 400
             --allowedTools "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,TodoWrite"
-            --disallowedTools "Bash(git push:*),Bash(gh:*),WebFetch,WebSearch"
+            --disallowedTools "Bash(git push:*),Bash(gh:*),WebFetch,WebSearch,ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification"
       - name: Gate (round 2)
         id: g2
         if: steps.f2.outcome != 'skipped'
