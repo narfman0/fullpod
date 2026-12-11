@@ -133,8 +133,9 @@ with an alternate payment on offer — convoke, delve, improvise, assist
 are the engine's *special actions*, one registered per payment round —
 is a person's to pay by hand (the silent path steps aside and nothing is
 cancelled while one exists); the prompt carries a `special` choice per
-action and the engine's order as `note` (`pin/2026-09-18g`,
-`board-ui.md` "Convoke and delve").
+action (`pin/2026-09-18g`), and, while Convoke or Improvise is on offer,
+a `note` saying which sources can still pay once it is used (any order
+pays since `pin/2026-12-11b`; `board-ui.md` "Convoke and delve").
 `AutoPayTest` is the planner on hand-built boards; `AutoPayGameTest` is
 the rule on the cards themselves, through the engine with cheated boards
 (a pilot's Kaalia off a Boros Signet and three lands; a person's seat
@@ -536,7 +537,7 @@ whatever it is, so nothing later carries the note; a pick made by a
 replay or by a combat batch is never noted. The candidates are as the
 engine lists them: the refused card is still offered.
 
-The mana prompt's `note` ("Tap sources first; …", above) is the only
+The mana prompt's `note` ("Once Convoke is used, …", above) is the only
 other use of the field and is unchanged; `bridge_protocol.decision_meta`
 passes either through.
 

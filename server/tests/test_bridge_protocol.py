@@ -524,7 +524,7 @@ def test_mana_prompt_special_action_is_a_button_with_its_reminder():
         "action_type": "GAME_PLAY_MANA",
         "response_type": "select",
         "message": "Pay {5}{G}{G}Siege Wurm",
-        "note": "Tap sources first; Convoke pays what is left — once used, lands can't pay for this spell.",
+        "note": "Once Convoke is used, only sources that just tap can pay the rest (no Signets or sacrifices).",
         "choices": [
             {"index": 0, "id": "p7", "name": "Forest", "choice_type": "tap_source", "ability": "{T}: Add {G}"},
             {
@@ -539,7 +539,7 @@ def test_mana_prompt_special_action_is_a_button_with_its_reminder():
     opts = options_for(result)
     assert [(o.id, o.label, o.ref) for o in opts][1] == ("idx:1", "Convoke", None)
     assert opts[1].detail.startswith("Convoke (")
-    assert decision_meta(result)["note"].startswith("Tap sources first")
+    assert decision_meta(result)["note"].startswith("Once Convoke is used")
     assert action_args_for("idx:1") == {"choice": "1"}
     assert not is_empty_priority_window(
         {"action_type": "GAME_SELECT", "response_type": "select", "choices": [result["choices"][1]]}

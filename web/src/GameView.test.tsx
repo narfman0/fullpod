@@ -302,7 +302,7 @@ describe("a refused target", () => {
   });
 
   it("leaves a mana prompt's note the advice it was", () => {
-    const advice = "Tap sources first; Delve pays what is left — once used, lands can't pay for this spell.";
+    const advice = "Once Convoke is used, only sources that just tap can pay the rest (no Signets or sacrifices).";
     socket(live(ev("decision.requested", { request_id: "m1", kind: "mana", message: "Pay {7}", cost: "{7}", note: advice, options: [{ id: "no", label: "Cancel" }] }, "You")));
     render(<GameView {...props} />);
     expect(document.querySelector(".decision-refused")).toBeNull();

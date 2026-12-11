@@ -68,17 +68,19 @@ def test_routine_answers_need_no_model():
     }
     assert routine(order, "AI1-x") == "auto:0"
     assert action_args_for("auto:0") == {"choice": "0", "remember": "rest"}
-    # A mana prompt offering the engine's special payment (delve) is the model's call.
-    delve = {
+    # A mana prompt offering the engine's special payment (convoke) is the model's call.
+    convoke = {
         "action_type": "GAME_PLAY_MANA",
         "response_type": "select",
-        "message": "Pay {7}Treasure Cruise",
-        "note": "Tap sources first; Delve pays what is left — once used, lands can't pay for this spell.",
-        "choices": [{"index": 0, "id": "special", "choice_type": "special", "name": "Delve", "ability": "Delve (…)"}],
+        "message": "Pay {5}{G}{G}Siege Wurm",
+        "note": "Once Convoke is used, only sources that just tap can pay the rest (no Signets or sacrifices).",
+        "choices": [
+            {"index": 0, "id": "special", "choice_type": "special", "name": "Convoke", "ability": "Convoke (…)"}
+        ],
     }
-    assert routine(delve, "AI1-x") is None
-    text, ids = render_question(delve)
-    assert ids == ["idx:0", "no"] and "(Tap sources first; Delve" in text and "idx:0: Delve — Delve (…)" in text
+    assert routine(convoke, "AI1-x") is None
+    text, ids = render_question(convoke)
+    assert ids == ["idx:0", "no"] and "(Once Convoke is used" in text and "idx:0: Convoke — Convoke (…)" in text
     # A target the engine refused and asked again (#94): the pilot is told it was refused, and why.
     refused = {
         "action_type": "GAME_TARGET",

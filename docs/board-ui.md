@@ -630,8 +630,8 @@ reliably there.
   given (without the "target" words unless it is one); it drew no note
   before.
 - **A mana prompt's note is advice, not a refusal**, and reads as it
-  did: muted, trailing the "Pay …" line ("Tap sources first; Delve pays
-  what is left…").
+  did: muted, trailing the "Pay …" line ("Once Convoke is used, only
+  sources that just tap can pay the rest…").
 - **A pilot is told the same** (`pilot.render_question`): "(your last
   pick was refused — … Pick something else, or decline if you can.)" in
   the question, so a model does not pick the refused target until its
@@ -2042,14 +2042,21 @@ person picks, offers only creatures that can still pay for something
 alongside those already picked, ends by itself at the last one, and is
 offered again on the mana prompt for what is still owed.
 
-**Sources first.** The engine's rule (`ActivatedManaAbilityImpl.canActivate`):
-once a special payment has been used on a spell, no mana ability may pay
-for it. So the order is tap what you want to tap and Pay, then Convoke /
-Delve for what is left; the other way round leaves the rest unpayable
-and Cancel the only exit (XMage's own client has the same trap). The
-prompt says so as its `note` ("Tap sources first; Convoke pays what is
-left — once used, lands can't pay for this spell"), shown in the action
-bar and in the pilots' prompt. A person's seat is always asked while a
+**Any order pays** (fullpod #106, `docs/engine-fork.md` "Special
+payments in any order"). Paying a cost is in any order (CR 601.2h), so
+Delve, then the lands, works as well as the lands, then Delve: after a
+delve every source stays on the prompt. After a Convoke or Improvise the
+sources whose only cost is tapping themselves (or paying life) — lands,
+mana creatures that weren't tapped for the convoke — stay too; what drops
+out is a source with any other cost (a Signet's {1}, a sacrifice), which
+could spend what the convoke just tapped. The prompt says so as its
+`note` while Convoke or Improvise is on offer ("Once Convoke is used,
+only sources that just tap can pay the rest (no Signets or
+sacrifices)."), shown in the action bar and in the pilots' prompt; a
+mana prompt with only Delve on offer has no note. Until
+`pin/2026-12-11b` XMage refused every mana ability once any special payment
+was used, so a delve first left the rest unpayable and Cancel the only
+exit (XMage's own client still does). A person's seat is always asked while a
 special payment exists — the payment is theirs to choose, so `AutoPay`'s
 silent path steps aside and nothing is cancelled for want of a source —
 and a pilot's mana prompt with a special choice is a model call rather

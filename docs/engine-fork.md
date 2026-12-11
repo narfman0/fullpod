@@ -642,6 +642,48 @@ activated twice, leaving one card). The rest of `AI/**` passes (165 run,
 22 skipped upstream), the seat harness passes, and no golden game
 changes. Not upstream yet.
 
+### Special payments in any order (2026-12-11)
+
+Report `3fc82a6952` ([#106](https://github.com/narfman0/fullpod/issues/106)):
+a person cast Murderous Cut ({4}{B}, delve) with four Swamps, chose Delve
+first, exiled one card, and the prompt for {3}{B} no longer offered the
+Swamps: Cancel was the only exit. Upstream, `DelveEffect`, `ConvokeEffect`
+and improvise set the spell's mana-ability step to `AFTER`, and
+`ActivatedManaAbilityImpl.canActivate` then refused every mana ability.
+Paying a cost is in any order (CR 601.2h), and the special payments are
+part of it, so that rule forbade legal play; XMage's own client has the
+same trap, and the seat only labelled it.
+
+`pin/2026-12-11b`: delve no longer moves the step, since a card it exiles
+can't also be used by a mana ability, so tapping lands after it is the
+same as tapping them first. After convoke or improvise, `canActivate`
+refuses only the mana abilities with a cost beyond tapping their own
+source and paying life (no mana cost, no sacrifice, no other permanent
+tapped). A land, or a mana creature the convoke left untapped, could have
+been tapped first with the same result, so it still pays. A Signet or an
+Eldrazi Scion could spend what the convoke just tapped, so it does not:
+that is upstream's reason for the rule (magefree #768), and its
+`test_Other_CantUseConvokeBeforeManaAbilities` still passes.
+`AlternateManaPaymentAbility.limitsManaAbilities` (default: the `AFTER`
+step; delve overrides it to false) says which payments leave that limit.
+`HumanPlayer`'s click-time message now fires only when a clicked source
+has no usable ability for that reason. The seat's mana prompt drops the
+old "Tap sources first" `note`. While Convoke or Improvise is on offer,
+it says what is left instead ("Once Convoke is used, only sources that
+just tap can pay the rest (no Signets or sacrifices)."). A prompt with
+only Delve has no note.
+
+Tests: `Mage.Tests` `DelveTest.test_PlayDelve_Manual_DelveBeforeLands`
+(Murderous Cut, two cards delved, then three Swamps) and
+`ConvokeTest.test_Other_LandsPayAfterConvoke` (Stoke the Flames, two
+creatures convoked, then two Mountains). Both failed before the fix ("Can't
+use choice in play mana") and pass after it. Seat harness
+`SpecialManaActionTest.delveBeforeLands` is the reported cast through the
+seat, and `convokeBeforeLands` is Siege Wurm, all four Bears convoked,
+then three Forests from the same prompt. Before the fix the Forests were
+gone from it. The existing sources-first test checks the new note. Not
+upstream yet.
+
 ## Building
 
 `make engine` (= `engine/setup-engine.sh`): clone at the pin over SSH
