@@ -227,7 +227,7 @@ def test_the_ship_reviewer_holds_no_credential():
     assert "Bash," not in agents[0]["with"]["claude_args"]
     for step in steps:
         if "FULLPOD_OWNER_TOKEN" in str(step) or "ANTHROPIC_API_KEY" in str(step):
-            assert step.get("name") in {"Context for the reviewer", "Promote", "Notify"}, step.get("name")
+            assert step.get("name") in {"Look", "Context for the reviewer", "Promote", "Notify"}, step.get("name")
     assert steps[0]["with"]["persist-credentials"] is False
 
 

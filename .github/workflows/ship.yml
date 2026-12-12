@@ -67,6 +67,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          # closes the reports a failed deploy left open, once they are live
+          FULLPOD_TOKEN: ${{ secrets.FULLPOD_OWNER_TOKEN }}
         run: python3 "$S/ship.py" look
 
       - name: Context for the reviewer

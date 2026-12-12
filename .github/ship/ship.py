@@ -141,6 +141,27 @@ def ci_on(sha: str) -> str:
     return f"failed:{run['databaseId']}"
 
 
+def close_when_live(state: dict) -> None:
+    """Close the reports a promotion recorded `done` but whose deploy failed,
+    once the box runs that deploy/dev (a re-run deploy, by hand or later).
+    A newer deploy/dev carries the fix too, so the box's build only has to
+    contain the promoted head."""
+    pending = state.get("close_when_live")
+    if not pending:
+        return
+    try:
+        live = json.loads(client("status", "--json", check=False) or "{}").get("sha") or ""
+    except ValueError:
+        return
+    if not live or subprocess.run(["git", "merge-base", "--is-ancestor", pending["dev"], live], capture_output=True).returncode != 0:
+        return
+    for rid in pending["reports"]:
+        print(client("reports", "close", rid, check=False))
+    summary(f"The box now runs {live[:12]}: closed {len(pending['reports'])} report(s) its failed deploy left open.")
+    state.pop("close_when_live")
+    save_state(state)
+
+
 def look() -> None:
     SHIP.mkdir(exist_ok=True)
     (SHIP / "items.json").write_text("[]")
@@ -152,6 +173,7 @@ def look() -> None:
     main = sh("git", "rev-parse", "origin/main")
     dev = sh("git", "rev-parse", "origin/deploy/dev")
     waiting = int(sh("git", "rev-list", "--count", f"{dev}..{main}"))
+    close_when_live(state)
 
     # Things that need the owner, whatever else happens this run.
     for issue in gh_json("issue", "list", "--state", "open", "--label", "needs-owner", "--json", "number,title,url"):
@@ -363,6 +385,13 @@ def promote() -> None:
             run_url(run_id),
             "Read the failing step; the box still runs what it ran before.",
         )
+        # The reports are done but not live: a later run closes them once
+        # the box runs this deploy/dev (look), so a re-run deploy still
+        # tells the reporters.
+        if done:
+            state = load_state()
+            state["close_when_live"] = {"dev": head, "reports": sorted(set(state.get("close_when_live", {}).get("reports", [])) | set(done))}
+            save_state(state)
         return
     live = json.loads(client("status", "--json"))
     summary(f"Deployed: the box runs {str(live.get('sha'))[:12]}, engine pin {str(live.get('engine_pin'))[:12]}.")

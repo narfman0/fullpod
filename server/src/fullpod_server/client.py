@@ -31,6 +31,7 @@ import contextlib
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -542,14 +543,31 @@ DONE_NOTE = "Done on main in {sha}: {what}. Reaches {host} with the next deploy.
 DONE_LABEL = "fixed-on-main"
 
 
+ISSUE_URL = re.compile(r"https://github\.com/([^/]+/[^/]+)/issues/(\d+)")
+
+
+def issue_path(issue: str) -> str:
+    """The REST path of an issue given as a number or a URL. A number is in
+    the repository `gh` resolves (the checkout's remote, or GH_REPO)."""
+    issue = str(issue).strip()
+    if m := ISSUE_URL.match(issue):
+        return f"repos/{m[1]}/issues/{m[2]}"
+    if issue.lstrip("#").isdigit():
+        return f"repos/{{owner}}/{{repo}}/issues/{issue.lstrip('#')}"
+    raise FullPodError(f"not an issue number or URL: {issue}")
+
+
 def issue_ref(issue: str) -> tuple[str, str]:
     """A backlog issue's title and URL (AGENTS.md "Open work"), read from `gh`
-    so the caller composes no part of the note. `issue` is a number or a URL."""
-    out = subprocess.run(["gh", "issue", "view", str(issue), "--json", "title,url"], capture_output=True, text=True)
+    so the caller composes no part of the note. `issue` is a number or a URL.
+    REST (`gh api`), not `gh issue view`: that one is GraphQL, which the
+    triage routine's cloud session is refused, so its `take` failed."""
+    path = issue_path(issue)
+    out = subprocess.run(["gh", "api", path], capture_output=True, text=True)
     if out.returncode != 0:
-        raise FullPodError(f"gh issue view {issue}: {out.stderr.strip() or out.returncode}")
+        raise FullPodError(f"gh api {path}: {out.stderr.strip() or out.returncode}")
     rec = json.loads(out.stdout)
-    return rec["title"], rec["url"]
+    return rec["title"], rec["html_url"]
 
 
 def take_note(issue: str) -> str:

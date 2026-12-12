@@ -28,17 +28,24 @@ def run(base: str, cookie: str, capsys, *argv: str) -> tuple[int, str]:
 
 def test_take_note(monkeypatch):
     """`take` reads the issue's title and URL from `gh`, so no caller writes
-    any part of the note (AGENTS.md: maintenance is CLI tools)."""
+    any part of the note (AGENTS.md: maintenance is CLI tools). Over REST:
+    `gh issue view` is GraphQL, which the triage's cloud session is refused."""
     seen = {}
 
     def fake_run(argv, **kw):
         seen["argv"] = argv
-        body = json.dumps({"title": "Keep on the mulligan does nothing", "url": "https://gh/issues/42"})
+        body = json.dumps({"title": "Keep on the mulligan does nothing", "html_url": "https://gh/issues/42"})
         return subprocess.CompletedProcess(argv, 0, body, "")
 
     monkeypatch.setattr(c.subprocess, "run", fake_run)
     assert c.take_note("42") == "Taking this as: Keep on the mulligan does nothing. (https://gh/issues/42)"
-    assert seen["argv"][:4] == ["gh", "issue", "view", "42"]
+    assert seen["argv"] == ["gh", "api", "repos/{owner}/{repo}/issues/42"]
+    c.take_note("https://github.com/narfman0/fullpod/issues/106")
+    assert seen["argv"] == ["gh", "api", "repos/narfman0/fullpod/issues/106"]
+    c.take_note("#7")
+    assert seen["argv"] == ["gh", "api", "repos/{owner}/{repo}/issues/7"]
+    with pytest.raises(c.FullPodError):
+        c.take_note("the mulligan one")
 
     monkeypatch.setattr(c.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "no issue 9"))
     with pytest.raises(c.FullPodError):

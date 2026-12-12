@@ -203,7 +203,10 @@ when a person is needed.
    and `deploy-dev.yml` dispatched (a push with the repository token starts
    no workflow), the box's build checked, and `reports close`, which mails
    each reporter their fix is live. A hold is an item; that `main` is not
-   weighed again until it moves.
+   weighed again until it moves. A deploy that fails (the live-games guard
+   is the usual one) leaves those reports `done` and records them in the
+   state; the first run that finds the box on that `deploy/dev` or later
+   (the failed deploy re-run by hand, say) closes them.
 4. **Mail** (`notify`) once, through the box, when an item is new since the
    last mail, listing the new ones and the ones still open. A run with
    nothing new sends nothing. The state (what was mailed, which `main` was
