@@ -94,7 +94,20 @@ The harness holds one serialized game,
 `SnapshotResumeTest`'s board saved by another process (`save-resume.md`
 "Snapshots"). A refresh that reshapes any class it names fails that test
 with the re-record command in the message; re-recording it is part of the
-refresh, not a regression.
+refresh, not a regression, and the refresh workflow does it
+(`.github/engine/harness.py`, since 2026-12-19; three rehearsals in a row
+had gone red on nothing else). Both paths run the harness through that
+script before they push: the clean rebase in the `refresh` job, which
+builds the seat modules for it, and the resolver's result in `resolve`.
+When every failure is that test saying "the fixture no longer reads", the
+script runs the test's own record command, commits the fixture file alone
+on top of the rebased branch ("Seat: the foreign snapshot re-recorded on
+<target> (<class> changed shape)"), and runs the harness again; the
+second result is the one reported, so a resume that breaks on the new
+file is still red. It does not re-record when anything else failed too,
+or commit when the record run fails or leaves the file unchanged. The
+run summary and the resolver's PR say when it happened and which class
+forced it. By hand the command is the one in the test's message.
 
 Two seams the resolver path leaves to whoever lands it (seen on the
 1.4.62 refresh, 2026-10-05): stage one is what pushes upstream's release

@@ -19,6 +19,12 @@
 # merge. The run still fails (GitHub mails a failed run to the owner); the
 # mail now points at a PR instead of a recipe.
 #
+# Both ways run the seat harness before anything is pushed
+# (.github/engine/harness.py). Its one serialized game stops reading
+# whenever upstream reshapes a class it names; when that is all that fails,
+# the fixture is re-recorded as a commit of its own on top of the rebased
+# branch and the harness runs again. Every other failure stays a failure.
+#
 # Secrets: ENGINE_FORK_TOKEN — a fine-grained personal access token for
 # narfman0/mage alone, Contents: read and write, Pull requests: read and
 # write (the resolver's PR). ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN,
@@ -55,7 +61,7 @@ env:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     outputs:
       rehearse: ${{ steps.mode.outputs.rehearse }}
       name: ${{ steps.upstream.outputs.name }}
@@ -69,6 +75,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      # For .github/engine/harness.py; the fork is cloned inside this tree.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Release or rehearsal
         id: mode
         run: |
@@ -181,6 +191,49 @@ jobs:
             exit 1
           fi
 
+      # A clean rebase can still leave the harness's one serialized game
+      # unreadable (upstream reshaped a class it names). Re-recording it is
+      # part of the refresh (docs/engine-refresh.md), and has to happen before
+      # the branch is pushed, so engine-pin.yml builds a head that already
+      # carries the new file. A build that fails here, or any other harness
+      # failure, is engine-pin.yml's to judge, as before: the branch is
+      # pushed either way.
+      - uses: actions/setup-java@v4
+        if: steps.base.outputs.current != 'true'
+        with:
+          java-version: "21"
+          distribution: temurin
+      # Third-party jars only, shared with engine-pin.yml's cache.
+      - uses: actions/cache@v4
+        if: steps.base.outputs.current != 'true'
+        with:
+          path: |
+            ~/.m2-fullpod-engine/repository
+            !~/.m2-fullpod-engine/repository/org/mage
+          key: engine-m2-${{ runner.os }}-refresh-${{ steps.base.outputs.head }}
+          restore-keys: engine-m2-${{ runner.os }}-
+      # Upstream's build and tests run from here on, so the clone gives up
+      # the fork token first (the fork is public; the push below names the
+      # token itself) and the steps get no repository token.
+      - name: Build the seat modules
+        id: build
+        if: steps.base.outputs.current != 'true'
+        continue-on-error: true
+        working-directory: mage
+        env:
+          GH_TOKEN: ""
+          MAVEN_OPTS: -Xmx4g  # Mage.Sets outgrows Maven's default heap on a runner (engine/setup-engine.sh)
+        run: |
+          git remote set-url origin https://github.com/narfman0/mage.git
+          mvn -q -B -Dmaven.repo.local="$HOME/.m2-fullpod-engine/repository" -DskipTests -Dmaven.build.cache.enabled=false install -pl Mage.Player.Seat -am
+      - name: Seat harness, re-recording the snapshot fixture if that is all that fails
+        id: harness
+        if: steps.base.outputs.current != 'true' && steps.build.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ""
+        run: python3 .github/engine/harness.py mage "${{ steps.upstream.outputs.name }}"
+
       # A release: pre-refresh/<tag> keeps the branch as it was (every pin is
       # a pin/* tag already, but the head need not be pinned yet), and the
       # lease refuses to overwrite a push that landed since the clone.
@@ -192,17 +245,22 @@ jobs:
         env:
           NEW: ${{ steps.upstream.outputs.target }}
           NAME: ${{ steps.upstream.outputs.name }}
+          FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
+          RERECORDED: ${{ steps.harness.outputs.rerecorded }}
         run: |
+          fork="https://x-access-token:${FORK_TOKEN}@github.com/narfman0/mage.git"
+          note=""
+          [ -z "$RERECORDED" ] || note=" The snapshot fixture was re-recorded on top ($RERECORDED changed shape)."
           if [ "${{ steps.mode.outputs.rehearse }}" = true ]; then
-            git push -q -f origin "fullpod:refs/heads/refresh/$NAME"
+            git push -q -f "$fork" "fullpod:refs/heads/refresh/$NAME"
             echo "sha=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
-            echo "Rehearsal: fullpod rebases clean onto $NAME ($NEW); pushed as refresh/$NAME at $(git rev-parse --short fullpod). fullpod untouched." >> "$GITHUB_STEP_SUMMARY"
+            echo "Rehearsal: fullpod rebases clean onto $NAME ($NEW); pushed as refresh/$NAME at $(git rev-parse --short fullpod). fullpod untouched.$note Seat harness here: ${{ steps.harness.outcome }}." >> "$GITHUB_STEP_SUMMARY"
           else
             git tag "pre-refresh/$NEW" "${{ steps.base.outputs.head }}"
-            git push -q origin "refs/tags/$NEW" "refs/tags/pre-refresh/$NEW"
-            git push -q --force-with-lease=fullpod:"${{ steps.base.outputs.head }}" origin fullpod
+            git push -q "$fork" "refs/tags/$NEW" "refs/tags/pre-refresh/$NEW"
+            git push -q --force-with-lease=fullpod:"${{ steps.base.outputs.head }}" "$fork" fullpod
             echo "sha=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
-            echo "Pushed fullpod at $(git rev-parse --short fullpod) on $NEW (was ${{ steps.base.outputs.head }}, kept as pre-refresh/$NEW)." >> "$GITHUB_STEP_SUMMARY"
+            echo "Pushed fullpod at $(git rev-parse --short fullpod) on $NEW (was ${{ steps.base.outputs.head }}, kept as pre-refresh/$NEW).$note Seat harness here: ${{ steps.harness.outcome }}." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Hand the new head to the pin workflow
@@ -246,6 +304,11 @@ jobs:
             !~/.m2-fullpod-engine/repository/org/mage
           key: engine-m2-${{ runner.os }}-resolve-${{ needs.refresh.outputs.head }}
           restore-keys: engine-m2-${{ runner.os }}-
+
+      # Taken before the agent runs: the harness that judges its result is
+      # what this commit of main says, whatever the working tree says later.
+      - name: Keep the harness script
+        run: cp .github/engine/harness.py "$RUNNER_TEMP/harness.py"
 
       - name: Clone the fork, no credentials
         run: |
@@ -318,7 +381,11 @@ jobs:
                from step 1 with the better resolution (a rebase is cheap; never amend
                or reorder commits after the rebase has finished). A test that fails
                for a reason upstream introduced, unrelated to your resolution: leave
-               it and say so.
+               it and say so. One such failure is expected and not yours to fix:
+               `SnapshotResumeTest` saying "the fixture no longer reads" means
+               upstream reshaped a serialized class; do not re-record the fixture
+               and do not redo the rebase for it, the workflow re-records it after
+               you as a commit of its own.
             4. Write `resolution.md` at the workspace root (not in `mage/`): one
                section per conflict — the fork commit, the files, what upstream had
                changed, what you kept and why — then the list of dropped commits with
@@ -366,11 +433,14 @@ jobs:
             cat ../resolution.md
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # When the only failures are the snapshot fixture no longer reading,
+      # harness.py re-records it as a commit of its own on refresh/<name> and
+      # runs the harness again; the outcome here is that last run's.
       - name: Seat harness on the result
         id: harness
         continue-on-error: true
         working-directory: mage
-        run: mvn -B -Dmaven.repo.local="$HOME/.m2-fullpod-engine/repository" -Dmaven.build.cache.enabled=false test -pl Mage.Player.Seat
+        run: python3 "$RUNNER_TEMP/harness.py" . "$NAME"
 
       - name: Push the branch, open the PR, dispatch the build-only pin run
         working-directory: mage
@@ -379,13 +449,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
           HARNESS: ${{ steps.harness.outcome }}
+          RERECORDED: ${{ steps.harness.outputs.rerecorded }}
         run: |
-          git push -q -f "https://x-access-token:$FORK_TOKEN@github.com/narfman0/mage.git" "refresh/$NAME"
+          git push -q -f "https://x-access-token:${FORK_TOKEN}@github.com/narfman0/mage.git" "refresh/$NAME"
           sha=$(git rev-parse HEAD)
           gh workflow run engine-pin.yml --ref "${{ github.ref_name }}" -f sha="$sha" -f upstream="$NAME" -f land=false
           body="$RUNNER_TEMP/body.md"
           {
             echo "Rebase of \`fullpod\` (${{ needs.refresh.outputs.head }}) onto \`$NEW\` (${NAME}), conflicts resolved by the refresh workflow's agent; seat harness on the result: **$HARNESS**."
+            [ -z "$RERECORDED" ] || echo "The harness's snapshot fixture no longer read on the target (\`$RERECORDED\` changed shape upstream), so the workflow re-recorded it: the last commit on this branch, the fixture file alone."
             echo "A build-only \`engine-pin.yml\` run was dispatched for \`$sha\` (harness and golden games; nothing lands)."
             echo "This branch is \`fullpod\` rewritten on top of the target, so the merge button cannot land it (its commits are the twins of fullpod's own). To land it, replace \`fullpod\` with it, keeping the old head as a tag, then run Engine pin on the new head:"
             echo '```'

@@ -687,6 +687,8 @@ commit that reshapes one breaks it with a message naming the fix:
 `mvn test -pl Mage.Player.Seat -Dtest=SnapshotResumeTest#recordForeignFixture
 -Dfullpod.recordForeignFixture=true` re-records it, moving the permanent
 zone to a random key before the write so the file still tests the heal.
+An upstream refresh runs that command itself when the unreadable fixture
+is all the harness fails on (`engine-refresh.md`).
 
 **Server.** Every game is created with `snapshot: true` (until 2026-10-01
 only a game with a CPU seat, or one already resumed from a snapshot; "Every

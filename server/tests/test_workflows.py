@@ -328,3 +328,59 @@ def test_the_ship_mail_goes_out_even_when_a_step_failed():
     assert "!cancelled()" in str(notify["if"]) and "--failed" in notify["run"]
     assert (REPO / ".github" / "ship" / "assess.md").exists()
     assert "/.ship/" in (REPO / ".gitignore").read_text().splitlines()
+
+
+UPSTREAM = WORKFLOWS / "engine-upstream.yml"
+REFRESH_PUSH = {
+    "refresh": "Push the branch and the tags",
+    "resolve": "Push the branch, open the PR, dispatch the build-only pin run",
+}
+
+
+def _refresh_steps(job: str) -> tuple[list[dict], dict, dict]:
+    """A refresh job's steps, its harness step and its push step."""
+    steps = _load(UPSTREAM)["jobs"][job]["steps"]
+    harness = next(s for s in steps if s.get("id") == "harness")
+    push = next(s for s in steps if s.get("name") == REFRESH_PUSH[job])
+    return steps, harness, push
+
+
+@pytest.mark.parametrize("job", ["refresh", "resolve"])
+def test_a_refresh_runs_the_harness_through_the_re_recording_script_before_it_pushes(job):
+    """Both ways a refresh can go (a clean rebase, the resolver's result) ran
+    plain `mvn test`, so a fixture upstream had made unreadable turned three
+    rehearsals red and would have left a release's pin unmerged (#108). The
+    script that re-records it (test_engine_harness.py) has to run before the
+    push, so the branch the pin workflow builds already carries the file."""
+    steps, harness, push = _refresh_steps(job)
+    assert (REPO / ".github" / "engine" / "harness.py").exists()
+    assert "harness.py" in harness["run"] and "mvn " not in harness["run"]
+    assert harness.get("continue-on-error") is True  # the push step reports the outcome
+    assert steps.index(harness) < steps.index(push)
+    assert "steps.harness.outputs.rerecorded" in str(push["env"]) and "$RERECORDED" in push["run"]
+
+
+def test_the_resolver_cannot_edit_the_harness_that_judges_it():
+    """The agent works in the checkout; the script is copied out first, as
+    agent.yml does with its gate."""
+    steps, harness, _ = _refresh_steps("resolve")
+    keep = next(s for s in steps if s.get("name") == "Keep the harness script")
+    agent = next(s for s in steps if s.get("id") == "agent")
+    assert steps.index(keep) < steps.index(agent) < steps.index(harness)
+    assert '"$RUNNER_TEMP/harness.py"' in keep["run"] and '"$RUNNER_TEMP/harness.py"' in harness["run"]
+
+
+def test_upstreams_build_runs_without_the_refresh_jobs_tokens():
+    """The refresh job clones the fork with its write token in the remote URL
+    and has the repository token in its environment. Building and testing the
+    rebased branch runs upstream's code, so the clone drops the token first
+    and those steps get an empty GH_TOKEN; the push names the token itself."""
+    steps, harness, push = _refresh_steps("refresh")
+    build = next(s for s in steps if s.get("id") == "build")
+    assert steps.index(build) < steps.index(harness)
+    assert build["run"].index("git remote set-url origin https://github.com/narfman0/mage.git") < build["run"].index(
+        "mvn "
+    )
+    assert build["env"]["GH_TOKEN"] == "" and harness["env"]["GH_TOKEN"] == ""
+    assert "steps.build.outcome == 'success'" in harness["if"]
+    assert " origin " not in push["run"] and "ENGINE_FORK_TOKEN" in str(push["env"])
