@@ -52,8 +52,7 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   task was for: two agents never collide on the backlog. This reverses
   the 2026-09-17 decision that declined issues (`docs/multi-agent.md`,
   which records why it changed); `gh` was already how this repo talks to
-  GitHub, and the repository is private, so a player's words filed as an
-  issue stay as private as the report they came from.
+  GitHub.
 
 - **Agents work the issues the triage files** (owner decision,
   2026-12-04; replaces "the triage run fixes server-lane issues itself"
@@ -142,7 +141,8 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   part into its own issue and link it.
 - **The labels are the whole vocabulary**: `feedback` (born from a
   problem report on a box; the body quotes the report id and the
-  reporter's words, never who they are), `triage` (filed by the daily triage run and not yet
+  reporter's words, never who they are), `triage` (filed by the daily
+  triage run and not yet
   read by the owner, who drops the label when they read it), the
   report's own category (`rules` `ui` `opponent` `stuck` `idea`),
   `engine` (the serial lane), `agent` (the agent workflow works it) and
