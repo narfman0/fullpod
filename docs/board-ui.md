@@ -509,6 +509,19 @@ Report. A seat knocked out at a table that plays on (`seat.out`) sees
 Text-only mode: every card image has a text fallback, so the board works
 with images blocked (legal posture: no bundled art, Scryfall hotlinks).
 
+A card's image and printed text come from one lookup by name
+(`/api/cards/by-name`, `useCardReader`), asked for once per name: a lookup
+on its way is shared by every board and log mention that wants it, and its
+answer is kept whichever board asked. Joining a game replays the whole
+record, hundreds of boards in a few seconds; while each board asked again
+for every unanswered name, a rejoin sent two to three thousand lookups and
+the browser refused the overflow (`net::ERR_INSUFFICIENT_RESOURCES`). Only
+a 404 is remembered as "not a card"; any other failure leaves the name to
+be asked for again when the board next changes (before 2026-12-18 every
+failure was remembered, so a refused lookup left a real card as text until
+the page was reloaded). Known limit: a failed lookup is not retried on a
+timer, so on a board that never changes again the card stays text.
+
 ## Mana glyphs
 
 `<ManaText>` swaps `{…}` tokens for Scryfall symbol SVGs

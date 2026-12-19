@@ -46,32 +46,49 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
   // re-runs whenever `cards` changes, so a miss it didn't remember was asked
   // again on every render, a request loop for as long as the name stayed up.
   const missesRef = useRef(new Set<string>());
+  // Lookups on their way, by name, so a name is asked for once however many
+  // boards arrive before the answer. Joining a game replays its whole record,
+  // hundreds of boards in a few seconds: each used to ask again for every
+  // name still unanswered and drop the answers a later board had overtaken,
+  // thousands of requests, more than the browser will hold at once.
+  const askingRef = useRef(new Map<string, Promise<Card | null>>());
+  // Only a 404 is a miss. A lookup that failed any other way (the browser
+  // refusing it, the network) says nothing about the name, and remembering it
+  // left a real card with no image or text for the rest of the game; it is
+  // asked for again when the board next changes.
+  const ask = useCallback((name: string): Promise<Card | null> => {
+    const asking = askingRef.current.get(name);
+    if (asking) return asking;
+    const lookup = getCardByName(name)
+      .then((c): Card | null => c)
+      .catch((e: unknown) => {
+        if (e instanceof Error && e.message.startsWith("404")) missesRef.current.add(name);
+        return null;
+      })
+      .finally(() => askingRef.current.delete(name));
+    askingRef.current.set(name, lookup);
+    return lookup;
+  }, []);
 
   // Lazily fetch card data (image + oracle text) for names on the board and stack.
+  // An answer is kept whichever board asked for it: the card is the same card.
   useEffect(() => {
     if (!board) return;
     const names = new Set<string>();
     // A face-down card of yours is fetched by the card it is (#83).
     for (const p of board) for (const c of faces(p)) names.add(printedName(c));
     for (const item of stackItems) names.add(item.source_card ?? item.name);
-    const missing = [...names].filter((n) => !cards.has(n) && !missesRef.current.has(n));
+    const missing = [...names].filter((n) => !cards.has(n) && !missesRef.current.has(n) && !askingRef.current.has(n));
     if (!missing.length) return;
-    let live = true;
-    Promise.all(missing.map((n) => getCardByName(n).then((c) => [n, c] as const).catch(() => [n, undefined] as const))).then(
-      (pairs) => {
-        for (const [n, c] of pairs) if (!c) missesRef.current.add(n);
-        if (!live || !pairs.some(([, c]) => c)) return;
-        setCards((prev) => {
-          const next = new Map(prev);
-          for (const [n, c] of pairs) if (c) next.set(n, c);
-          return next;
-        });
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [board, cards]);
+    void Promise.all(missing.map((n) => ask(n).then((c) => [n, c] as const))).then((pairs) => {
+      setCards((prev) => {
+        if (pairs.every(([n, c]) => !c || prev.has(n))) return prev;
+        const next = new Map(prev);
+        for (const [n, c] of pairs) if (c) next.set(n, c);
+        return next;
+      });
+    });
+  }, [board, cards, ask]);
 
   // Your deck's chosen printings (Moxfield-style) win over the default art —
   // on your cards. An opponent's copy of a card you run shows the default:
@@ -223,16 +240,11 @@ export function useCardReader({ board, stackItems, deckId }: { board: BoardPlaye
       const hit = cards.get(name);
       if (hit) return hit;
       if (missesRef.current.has(name)) return null;
-      try {
-        const c = await getCardByName(name);
-        setCards((prev) => new Map(prev).set(name, c));
-        return c;
-      } catch {
-        missesRef.current.add(name);
-        return null;
-      }
+      const c = await ask(name);
+      if (c) setCards((prev) => (prev.has(name) ? prev : new Map(prev).set(name, c)));
+      return c;
     },
-    [cards],
+    [cards, ask],
   );
   // Reading a card: hover peeks (desktop), hold / right-click opens the sheet.
   // The sheet replaces any peek, and nothing peeks while a sheet is up (its
