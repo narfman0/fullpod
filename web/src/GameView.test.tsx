@@ -310,6 +310,37 @@ describe("a refused target", () => {
   });
 });
 
+// Rejoin and Resume from History open the board with only the game id; the
+// deck then comes from the record, or your chosen printings, your deck's
+// token art and the rest-of-deck list are gone until the next game.
+describe("the deck a board opened without one reads", () => {
+  const joinedWith = (mine: Record<string, unknown>) => record({}).slice(0, -1).map((e) => (e.type === "seat.joined" && e.seat === "You" ? { ...e, data: { ...e.data, ...mine } } : e));
+  // `quietApi` gives every call an answer but keeps the calls earlier tests made.
+  beforeEach(() => {
+    vi.mocked(api.getDeck).mockClear();
+  });
+
+  it("is the one the record names for your seat", () => {
+    socket(joinedWith({ deck_id: "d-elves" }));
+    render(<GameView {...props} />);
+    expect(api.getDeck).toHaveBeenCalledWith("d-elves");
+  });
+
+  it("is the one the board was opened with, when it was", () => {
+    socket(joinedWith({ deck_id: "d-elves" }));
+    render(<GameView {...props} deckId="d-other" />);
+    expect(vi.mocked(api.getDeck).mock.calls).toEqual([["d-other"]]);
+  });
+
+  it("is none for a precon seat, and none for someone watching", () => {
+    socket(joinedWith({ precon_id: "pc-1" }));
+    render(<GameView {...props} />).unmount();
+    socket(joinedWith({ deck_id: "d-elves" }), null);
+    render(<GameView {...props} />);
+    expect(api.getDeck).not.toHaveBeenCalled();
+  });
+});
+
 describe("rematchFrom", () => {
   it("prefers the setup this tab started the game with", () => {
     const remembered = { mode: "single" as const, seat: { kind: "precon" as const, precon_id: "p1", name: "P1" }, opponents: [{ kind: "precon" as const, precon_id: "p2", name: "P2" }] };

@@ -65,6 +65,16 @@ function picked(d: Record<string, unknown> | undefined): SeatChoice | null {
   return null;
 }
 
+/** The deck of the player's own a seat is playing, as its `seat.joined`
+ *  names it (`deck_id`), for a board opened without one: Rejoin and Resume
+ *  from History know only the game. Undefined for a precon or registry deck,
+ *  and for a guest's seat, whose `seat.joined` names no deck. */
+export function seatDeckId(events: GameEvent[], seat: string | null | undefined): string | undefined {
+  if (!seat) return undefined;
+  const choice = picked(events.find((e) => e.type === "seat.joined" && e.seat === seat)?.data);
+  return choice?.kind === "deck" ? choice.deck_id : undefined;
+}
+
 export function rematchFrom(events: GameEvent[], { seat, deckId, remembered }: { seat: string | null; deckId?: string; remembered?: GameSetup | null }): Partial<GameSetup> {
   if (remembered) return remembered;
   const created = events.find((e) => e.type === "game.created")?.data ?? {};

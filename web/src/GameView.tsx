@@ -16,7 +16,7 @@ import { roundAt } from "./game/rounds";
 import { CPU_SPEEDS, cpuSpeedHint, cpuSpeedOf, rulesLabel } from "./TableRules";
 import { REPEAT_MAX, useGameRecord } from "./game/useGameRecord";
 import { GameOverModal } from "./game/GameOver";
-import { gameOverFrom, rematchFrom } from "./game/outcome";
+import { gameOverFrom, rematchFrom, seatDeckId } from "./game/outcome";
 import type { GameSetup } from "./NewGame";
 import { ReviewSheet } from "./Review";
 import { passUntilTitleFor } from "./game/passUntil";
@@ -123,6 +123,12 @@ export function GameView({
   // How many more times its "Repeat ×N" asks for (the server caps one repeat at REPEAT_MAX).
   const [repeatTimes, setRepeatTimes] = useState(10);
   const matFor = useMemo(() => matLookup(mats, showMats), [mats, showMats]);
+  // The deck this seat plays: the one the board was opened with, else the one
+  // the record names for the seat the server gave us. Rejoin and Resume from
+  // History open the board with only a game id, and without the deck there
+  // are no chosen printings, no deck token art and no rest-of-deck list.
+  const recordDeckId = useMemo(() => seatDeckId(events, mySeat), [events, mySeat]);
+  const seatDeck = deckId ?? recordDeckId;
   const {
     cards,
     deckCards,
@@ -145,7 +151,7 @@ export function GameView({
   } = useCardReader({
     board,
     stackItems,
-    deckId,
+    deckId: seatDeck,
   });
   const d = useDecision({ pending, board, seatOfLabel: ids.ofLabel, cards, byId, deckCards, stackItems, highlight, sendDecision, finished, connected: connection === "open" });
   const { kind, onBoard, answer, playerTargets } = d;

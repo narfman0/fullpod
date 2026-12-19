@@ -482,7 +482,13 @@ because the shelf had grown busy.
   bodies with bare names still load (`DeckCard.from_dict` upgrades on
   read); `DeckSummary.commanders` (lobby rows) stays names. In play your
   cards use your chosen art (`useCardReader` reads the seat deck's images,
-  commander included).
+  commander included). The seat deck is the one the board was opened with,
+  else the one the record names on your `seat.joined` (`seatDeckId`):
+  Rejoin and Resume from History open the board with only the game id, and
+  before 2026-12-18 that left a rejoined game with default art, no deck
+  token art and an empty rest-of-deck list. Limit: a guest's `seat.joined`
+  names no deck, so a guest who rejoins from History in a new tab still
+  gets default art.
   The board's image lookup takes the card's owner — the controller's name,
   or the board's `owner` field for a stolen permanent — and the chosen
   printing applies only to your own cards: an opponent's copy of a card
