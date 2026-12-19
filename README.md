@@ -125,3 +125,7 @@ Gameplay and card data stay free; no publisher marks, trade dress, or bundled
 card images (Scryfall-hotlinked at runtime only); Fan Content disclaimer
 everywhere; play feature kept separable from deck tools. Full checklist in the
 plan, §07.
+
+## License
+
+The code in this repository is MIT-licensed; see `LICENSE`.
