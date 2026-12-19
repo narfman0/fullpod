@@ -151,6 +151,23 @@ its prompt, not made impossible. The issue text quotes players, which
 the prompts call untrusted; the subscription token is held in the
 fixer's process too.
 
+**Whose words the agents read** (owner decision, 2026-12-19). Anyone
+with a GitHub account can open an issue and comment on any open one, and
+the issue file is the fixer's task. So `.github/agent/issue.py` writes
+it from what was written inside the repository only: a comment is kept
+when its author is the owner, a member or a collaborator, or the
+workflow's own bot (a run's "landed" and "not landed" comments), and the
+rest are left out and counted in a notice. An issue opened by anyone
+else is not worked at all, labelled `agent` or not: its author can edit
+the body after the label goes on, so the run comments why, adds
+`needs-owner` and stops (the engine queue moves on to the next). To have
+such a report fixed, the owner files an issue of their own. `ship.py`
+gives its reviewer the closed issues by the same rule (an outside
+issue's body is left out), and mails the owner about an `engine-pin/*`
+or `refresh/xmage_*` pull request only when its branch is in the
+repository itself, since a fork can name a branch anything.
+`test_workflows.py` holds the rule for both scripts.
+
 **Cancelling a run.** The steps that label, comment and dispatch the
 next engine turn run on `!cancelled()`, so a cancelled run leaves the
 issue as it was. (With `always()` the first cancelled engine run handed

@@ -137,21 +137,23 @@ jobs:
             ok=$(gh issue view "$n" --json state,labels --jq '.state == "OPEN" and ([.labels[].name] | index("agent") != null) and ([.labels[].name] | index("needs-owner") == null)')
             [ "$ok" = true ] || { echo "#$n is closed, unlabelled or waiting on the owner; nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
           fi
+          mkdir -p .agent
+          # The issue as the agents get it: only what the owner, a
+          # collaborator or this workflow's bot wrote (issue.py). An issue
+          # someone outside the repository opened is handed back, not worked.
+          rc=0
+          python3 "$A/issue.py" "$n" > .agent/issue.md || rc=$?
+          if [ "$rc" = 3 ]; then
+            gh issue comment "$n" --body "**Not worked: needs the owner.** This issue was opened from outside the repository, and its author can change the text at any time, so the agent workflow does not take it. To have it fixed, file an issue of your own that says what to do."
+            gh issue edit "$n" --add-label needs-owner
+            echo "::warning::#$n was opened from outside the repository; handed to the owner"
+            if [ "$LANE" = engine ]; then gh workflow run agent.yml --ref main -f lane=engine; fi
+            exit 0
+          fi
+          [ "$rc" = 0 ] && grep -q "^#$n " .agent/issue.md || { echo "::error::could not read #$n"; exit 1; }
           echo "n=$n" >> "$GITHUB_OUTPUT"
           echo "N=$n" >> "$GITHUB_ENV"
           echo "OLD_PIN=$(cat engine/mage.pin)" >> "$GITHUB_ENV"
-          mkdir -p .agent
-          # `gh issue view` off a terminal prints the comments alone, never the
-          # title or body (the first run's fixer found an empty file).
-          {
-            gh issue view "$n" --json number,title,labels,body \
-              --jq '"#\(.number) \(.title)\nlabels: \([.labels[].name] | join(", "))\n\n\(.body)"'
-            echo
-            echo "## Comments"
-            gh issue view "$n" --json comments \
-              --jq '.comments[] | "\n### \(.author.login), \(.createdAt)\n\n\(.body)"'
-          } > .agent/issue.md
-          grep -q "^#$n " .agent/issue.md || { echo "::error::could not read #$n"; exit 1; }
           echo "Working #$n ($LANE lane): $(gh issue view "$n" --json title --jq .title)" | tee -a "$GITHUB_STEP_SUMMARY"
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"

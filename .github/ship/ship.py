@@ -183,16 +183,19 @@ def look() -> None:
             f"{issue['title']}\n{issue['url']}",
             "Read the run's comment on the issue; fix it by hand, or remove `needs-owner` to let the agents try again.",
         )
-    for pr in gh_json("pr", "list", "--state", "open", "--json", "number,title,headRefName,url"):
-        if pr["headRefName"].startswith("engine-pin/"):
+    # A pull request from someone else's fork can carry any branch name and
+    # title; only the workflows' own branches, in the repository itself, are
+    # the owner's news.
+    for pr in gh_json("pr", "list", "--state", "open", "--json", "number,title,headRefName,url,isCrossRepository"):
+        if pr["headRefName"].startswith("engine-pin/") and not pr["isCrossRepository"]:
             add_item(
                 f"pin-pr:{pr['number']}",
                 f"An engine pin is waiting on you (PR #{pr['number']})",
                 f"{pr['title']}\n{pr['url']}",
                 "Its harness or goldens failed; the PR's verdict comment says why.",
             )
-    for pr in gh_json("pr", "list", "-R", FORK, "--state", "open", "--json", "number,title,headRefName,url"):
-        if pr["headRefName"].startswith("refresh/xmage_"):
+    for pr in gh_json("pr", "list", "-R", FORK, "--state", "open", "--json", "number,title,headRefName,url,isCrossRepository"):
+        if pr["headRefName"].startswith("refresh/xmage_") and not pr["isCrossRepository"]:
             add_item(
                 f"refresh-pr:{pr['number']}",
                 "An XMage release needs you: its rebase had conflicts",
@@ -246,6 +249,33 @@ def look() -> None:
 
 # ---- context ----
 
+# Anyone with a GitHub account can open an issue or a pull request here and
+# comment on any open issue. The reviewer reads only what was written from
+# inside the repository: the owner, a member, a collaborator, or the
+# workflows' own bot (the agent run's "landed" and "not landed" comments).
+INSIDE = {"OWNER", "MEMBER", "COLLABORATOR"}
+WORKFLOW_BOT = "github-actions[bot]"
+
+
+def trusted(item: dict) -> bool:
+    """Whether an issue or a comment (as REST returns it) was written from
+    inside the repository. The same rule as .github/agent/issue.py."""
+    user = item.get("user") or {}
+    return item.get("author_association") in INSIDE or (user.get("type") == "Bot" and user.get("login") == WORKFLOW_BOT)
+
+
+def issue_text(d: dict, comments: list[dict]) -> str:
+    """One closed issue for the reviewer: its body only when it was opened
+    from inside the repository, and only the comments that were."""
+    body = (d.get("body") or "") if trusted(d) else "(body left out: the issue was opened from outside the repository)"
+    out = f"# #{d['number']} ({d['state'].upper()}) {d['title']}\nlabels: {', '.join(label['name'] for label in d['labels'])}\n\n{body}\n"
+    kept = [c for c in comments if trusted(c)]
+    for c in kept:
+        out += f"\n## comment by {c['user']['login']}\n\n{c.get('body') or ''}\n"
+    if len(kept) != len(comments):
+        out += f"\n({len(comments) - len(kept)} comment(s) by accounts outside the repository left out)\n"
+    return out
+
 
 def context() -> None:
     lk = json.loads((SHIP / "look.json").read_text())
@@ -264,12 +294,12 @@ def context() -> None:
         )
         (SHIP / "engine.txt").write_text(f"engine pin {old_pin[:12]} -> {new_pin[:12]}\n{commits}\n")
     issues = sorted({int(n) for n in re.findall(r"(?:Closes|Fixes) #(\d+)", sh("git", "log", "--format=%B", rng))})
+    repo = os.environ["GITHUB_REPOSITORY"]
     with open(SHIP / "issues.md", "w") as f:
         for n in issues:
-            d = gh_json("issue", "view", str(n), "--json", "number,title,body,state,labels,comments")
-            f.write(f"# #{d['number']} ({d['state']}) {d['title']}\nlabels: {', '.join(l['name'] for l in d['labels'])}\n\n{d['body']}\n")
-            for c in d["comments"]:
-                f.write(f"\n## comment by {c['author']['login']}\n\n{c['body']}\n")
+            d = gh_json("api", f"repos/{repo}/issues/{n}")
+            comments = [json.loads(line) for line in sh("gh", "api", "--paginate", f"repos/{repo}/issues/{n}/comments?per_page=100", "--jq", ".[] | @json").splitlines() if line.strip()]
+            f.write(issue_text(d, comments))
             f.write("\n\n")
     (SHIP / "box.txt").write_text(client("status", check=False) + "\n")
     rows = []
