@@ -171,7 +171,14 @@ doses and upstream's new cards a month sooner.
 
 **Setup, once.** A fine-grained personal access token for `narfman0/mage`
 alone (Contents: read and write; Pull requests: read and write, for the
-resolver's PR), stored here as the repository secret `ENGINE_FORK_TOKEN`.
+resolver's PR; Workflows: read and write), stored here as the repository
+secret `ENGINE_FORK_TOKEN`. The Workflows permission is needed whenever
+upstream changes a file under its own `.github/workflows/` after the
+release the fork sits on: the rebased branch then carries that change,
+and GitHub rejects the push ("refusing to allow a Personal Access Token
+to create or update workflow ... without `workflow` scope"). The
+rehearsals of 2026-12-10 and 2026-12-17 stopped there; the permission was
+added on 2026-12-19.
 `ANTHROPIC_API_KEY` as a repository secret for the resolver and the
 verdict (a Claude subscription's `claude_code_oauth_token` from
 `claude setup-token` works instead; one line in each workflow). Everything

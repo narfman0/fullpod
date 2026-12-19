@@ -27,8 +27,11 @@
 #
 # Secrets: ENGINE_FORK_TOKEN — a fine-grained personal access token for
 # narfman0/mage alone, Contents: read and write, Pull requests: read and
-# write (the resolver's PR). ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN,
-# see below) for the resolver. The dispatch uses the repository token.
+# write (the resolver's PR), Workflows: read and write (a rebased branch
+# carries upstream's changes to its own .github/workflows, and GitHub
+# refuses such a push without it). ANTHROPIC_API_KEY (or
+# CLAUDE_CODE_OAUTH_TOKEN, see below) for the resolver. The dispatch uses
+# the repository token.
 name: Engine upstream refresh
 
 on:
