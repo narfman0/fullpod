@@ -2,7 +2,7 @@
 
 What changed for players, one promotion at a time.
 
-## 2026-12-19 — da658553
+## 2026-12-19 — 15de7577
 
 Card art and token art now persist correctly when you rejoin a game or reload the page during play.
 
@@ -10,7 +10,7 @@ Card art and token art now persist correctly when you rejoin a game or reload th
 - Rejoining a game or reloading the page now displays card images properly instead of showing plain name tiles until a second reload
 - Your chosen card art, token art, and rest-of-deck list are preserved when you resume a game from History
 
-## 2026-12-11 — fad2caec35cc
+## 2026-12-11 — 53fb9726520e
 
 Improved support for spells with multiple cost types. Delve now works flexibly with mana payments, and the AI makes smarter decisions about responding to threats.
 
@@ -22,21 +22,21 @@ Improved support for spells with multiple cost types. Delve now works flexibly w
 - After convoke or improvise, you can still use lands and other tap-only sources to pay the rest of the cost—only sources with extra costs like sacrifices are restricted, and the prompt now tells you which is which
 - AI opponent now evaluates plays based on what happens after the stack fully resolves, so it won't burn resources responding to spells it can't actually stop
 
-## 2026-12-10 — a772b31d
+## 2026-12-10 — 438b9418
 
 We've cleaned up the account sheet and deck builder to show only the information relevant to you.
 
 **Changes**
 - Account sheet and deck builder now display only relevant information for your account
 
-## 2026-12-10 — dd09a571
+## 2026-12-10 — a35cc471
 
 Full Pod is now open to everyone—sign up with your email directly.
 
 **Changes**
 - Anyone can now sign up with their email on the sign-in screen without needing an invite
 
-## 2026-12-08 — b94a658ff990
+## 2026-12-08 — e7f62886098c
 
 The computer opponent now plays life payment spells more carefully, treating its life total as a resource to preserve instead of spending recklessly.
 
@@ -46,7 +46,7 @@ The computer opponent now plays life payment spells more carefully, treating its
 **Changes**
 - AI opponent now caps all 'pay X life' effects at half its life total
 
-## 2026-12-04 — 4deb50580f36
+## 2026-12-04 — 1ad47969cf1c
 
 This update fixes several game logic issues and improves the CPU's decision-making in complex combat and ability scenarios.
 
@@ -57,7 +57,7 @@ This update fixes several game logic issues and improves the CPU's decision-maki
 - CPU no longer uselessly discards its hand or pays life for abilities that don't benefit it
 - CPU is smarter about passing in crowded board states instead of repeatedly wasting resources on ineffective actions
 
-## 2026-11-28 — c6ec608e
+## 2026-11-28 — 4c58ca5b
 
 We've improved infinite loop detection to be more reliable and less spammy. The app now recognizes repeating loops much faster and won't interfere with certain actions you take within them.
 
@@ -67,7 +67,7 @@ We've improved infinite loop detection to be more reliable and less spammy. The 
 - Passing a loop's own triggers with "Pass until the stack resolves" no longer prevents repetition
 - Reduced repetitive "infinite loop" banners to one per loop instead of one for each card involved
 
-## 2026-11-27 — a44e2c23
+## 2026-11-27 — bce6ccd1
 
 This update speeds up long repeated actions against AI opponents and adds four new precons to play with, plus some quality-of-life improvements to targeting and deck gameplans.
 
@@ -79,7 +79,7 @@ This update speeds up long repeated actions against AI opponents and adds four n
 - Pressing Done on "up to N" choices (like targeting, delve, or convoke) now only asks for confirmation once instead of twice
 - Gameplans for your own decks now use complete card text, both sides of two-faced cards, power/toughness, loyalty, and your commander's name — generate a new one to update an existing plan
 
-## 2026-11-26 — 02406a0e
+## 2026-11-26 — f1652811
 
 This update brings 335 new cards to Full Pod, including Star Trek and Star Trek Commander sets plus many classic commander staples, along with fixes for hundreds of card abilities.
 
@@ -88,7 +88,7 @@ This update brings 335 new cards to Full Pod, including Star Trek and Star Trek 
 - Hundreds of upstream rules fixes for cards and abilities
 - Convoke is now easier to use — pick multiple creatures at once instead of clicking one at a time, and you can tap lands first as before
 
-## 2026-11-25 — b59c9672
+## 2026-11-25 — a9427116
 
 This update fixes several tricky edge cases with mana production and infinite loops, and gives you better feedback when the game can't do what you're asking.
 
@@ -100,7 +100,7 @@ This update fixes several tricky edge cases with mana production and infinite lo
 **Changes**
 - Infinite loops now offer a Repeat xN option (up to 100x): once you've looped twice, you can fast-forward through multiple copies of your answers
 
-## 2026-11-03 — 3847c969
+## 2026-11-03 — a1193f0d
 
 Combat clarity improvements make it easier to follow multi-player attacks and see exactly what's happening at each combat step.
 
@@ -112,7 +112,7 @@ Combat clarity improvements make it easier to follow multi-player attacks and se
 **Changes**
 - Attackers now nudge toward the seat they're attacking when attacks are declared, making the target clearer at a glance
 
-## 2026-10-21 — d1bb4ed2
+## 2026-10-21 — 59c8eef5
 
 CPU opponents are now smarter about creature types and tribal synergies. They'll pick the right tribe when playing cards that let them choose one, and they handle legendary creatures more sensibly under the legend rule.
 
@@ -123,7 +123,7 @@ CPU opponents are now smarter about creature types and tribal synergies. They'll
 **Changes**
 - CPU opponents pick creature types strategically across ~45 cards including Icon of Ancestry, Cavern of Souls, Kindred Discovery, and Engineered Plague
 
-## 2026-10-15 — 775d5f09
+## 2026-10-15 — b08109e9
 
 We've streamlined spell payment and fixed premature "empty" messages throughout the app. The payment interface now suggests a smart default and handles your whole mana pool at once, while loading states are now shown honestly across decks, history, and other lists.
 
@@ -131,7 +131,7 @@ We've streamlined spell payment and fixed premature "empty" messages throughout 
 - Spell payment now suggests an optimal mana selection by default, prioritizing floating mana and cleanest sources — tap lands to adjust or tap mana chips to keep/spend colors, then hit Pay to pay everything at once
 - Lists throughout the app now show 'Loading…' while fetching data instead of incorrectly showing 'No decks yet', 'No games yet', or empty states before the server responds
 
-## 2026-10-15 — 58d2a706
+## 2026-10-15 — 30dcaee0
 
 The deck editor got a major UX overhaul with better phone support, clearer card feedback, and smarter layout so your whole deck fits on one screen.
 
@@ -144,7 +144,7 @@ The deck editor got a major UX overhaul with better phone support, clearer card 
 - Undo card removal — removed cards show a 'Removed X · Undo' toast for six seconds and restore with their printing and tags
 - The list view is optimized for singleton: cards sorted by mana value (with a name toggle), steppers only where you need them, and multi-column layout on wide screens so your whole deck fits at once
 
-## 2026-10-14 — d5425713
+## 2026-10-14 — 347538b9
 
 Better commander handling in the deck builder and deck import. We've made it easier to set and swap commanders, and it now works the way Moxfield does when you paste a decklist.
 
@@ -154,42 +154,42 @@ Better commander handling in the deck builder and deck import. We've made it eas
 - Swapping commanders puts your old commander back into the main deck instead of removing it
 - "Remove as commander" returns that card to your main deck rather than dropping it entirely
 
-## 2026-10-14 — 1c03ba70
+## 2026-10-14 — 07740505
 
 Android improvements make it easier to read cards without accidentally triggering text selection or sharing options.
 
 **Changes**
 - On Android, holding a card to read it no longer selects text or pops up the copy/share menu
 
-## 2026-10-09 — 03cde071
+## 2026-10-09 — 419c4d90
 
 Better use of space on mobile phones so you can see more cards at once.
 
 **Changes**
 - On mobile phones, your commander, graveyard, and exile zones now stack above your battlefield instead of beside it, giving your battlefield full width and letting you see more cards in each row
 
-## 2026-10-06 — 81fbfb6b
+## 2026-10-06 — 0fbc6c7f
 
 Infrastructure improvements for better reliability and data safety.
 
 **Changes**
 - All your account data and game records are now stored in the cloud, ensuring nothing is lost during server maintenance or updates
 
-## 2026-10-06 — fce55f95
+## 2026-10-06 — 4580afa6
 
 You can now see the full text of your foretold cards without giving away secrets to other players.
 
 **Fixes**
 - Clicking a foretold or face-down card you control now shows you its printed text, while other players and spectators continue to see only that it's foretold or face down
 
-## 2026-10-06 — bc8201c3
+## 2026-10-06 — b14cf97f
 
 We've fixed a performance issue that was causing the app to repeatedly query the server for token information during gameplay.
 
 **Fixes**
 - Fixed excessive server requests for token card data (Treasures and other tokens) that were causing performance issues during games
 
-## 2026-10-06 — 44511e5f
+## 2026-10-06 — 4583d557
 
 Games are now safer from unexpected interruptions. Your progress is saved to the server at the start of each turn, so you'll only lose at most the current turn if something goes wrong.
 
@@ -197,7 +197,7 @@ Games are now safer from unexpected interruptions. Your progress is saved to the
 - Games automatically save at the start of each turn, protecting your progress from server crashes or restarts
 - Paused games can now resume even after server maintenance or disk replacement
 
-## 2026-10-06 — 7d6b0f0c
+## 2026-10-06 — e5bbaf34
 
 Game replays are now preserved independently, and the server correctly updates its card database when the engine changes.
 
@@ -205,7 +205,7 @@ Game replays are now preserved independently, and the server correctly updates i
 - Finished games are backed up off the server, so replays and share links of old games keep working even if the server's disk is replaced
 - The server now uses the card database that matches its current engine, instead of keeping the one from its initial startup
 
-## 2026-10-06 — 86769c56
+## 2026-10-06 — 0c0e9e06
 
 A major performance overhaul makes replays nearly instant and keeps big token boards smooth, while fixing spectator privacy and improving how you see card details.
 
@@ -219,7 +219,7 @@ A major performance overhaul makes replays nearly instant and keeps big token bo
 - Opponent abilities (like Swiftfoot Boots or Urborg effects) now display as badges, matching how yours appear
 - Card detail sheets show printed text from the database, even for cards in graveyards and other hidden piles
 
-## 2026-10-06 — 6a88da58
+## 2026-10-06 — 0982a3e8
 
 We've improved performance and messaging across the app, plus fixed a data cleanup issue.
 
@@ -230,7 +230,7 @@ We've improved performance and messaging across the app, plus fixed a data clean
 - Gameplan generation, deck strengthening, and game reviews are now limited to 10 per hour—you'll see a clear message instead of an error code when you reach the limit
 - Game history, spectating, and player pages now load faster by using a smarter index instead of scanning all games
 
-## 2026-10-05 — 8b72307f
+## 2026-10-05 — 77221580
 
 We've added 17 more Commander precons to the app—including March of the Machine, Foundations, Secrets of Strixhaven, Turtle Power!, and the Hatsune Miku Secret Lair deck. You can now play with or against 160 precons in total.
 
@@ -239,7 +239,7 @@ We've added 17 more Commander precons to the app—including March of the Machin
 - Total precon collection now includes 160 decks for you to play with or against
 - All new precons include AI gameplans for computer-controlled pilots
 
-## 2026-10-05 — 7bf2f24d
+## 2026-10-05 — afa80656
 
 The game engine has been updated with support for about 375 additional cards from recent sets including Foundations Commander and Reality Fracture, plus a quality-of-life improvement to how Ichor Elixir works.
 
@@ -247,7 +247,7 @@ The game engine has been updated with support for about 375 additional cards fro
 - About 375 new cards added, including many from Foundations Commander, Reality Fracture, and other recent Commander sets
 - Ichor Elixir now lets you choose which planar die result to keep instead of which one to ignore
 
-## 2026-10-04 — 6171a356
+## 2026-10-04 — 00eaa2f2
 
 AI pilots on preconstructed decks now play with auto-generated gameplans that are reviewed for accuracy, making their plays more reliable and consistent with each card's actual rules text.
 
@@ -255,7 +255,7 @@ AI pilots on preconstructed decks now play with auto-generated gameplans that ar
 - AI pilots use pre-generated gameplans that are reviewed card-by-card, reducing misplays from misread abilities
 - Your first game against a precon deck starts instantly without waiting for gameplan generation
 
-## 2026-10-04 — 5e12bf3b
+## 2026-10-04 — 302f0c7a
 
 This update streamlines how you set up games and manage your account, with clearer plans and easier invites, plus some stability improvements.
 
@@ -267,7 +267,7 @@ This update streamlines how you set up games and manage your account, with clear
 - Server is now clearer about capacity — the lobby tells you when it's full, and rejected games show a message instead of slowing things down
 - Simultaneous games after server updates no longer crash — they'll both start properly
 
-## 2026-10-02 — 88c5cdce
+## 2026-10-02 — 5ff6a32e
 
 We've fixed several mana payment issues that were creating frustrating loops and false warnings when spending mana during a game.
 
@@ -280,7 +280,7 @@ We've fixed several mana payment issues that were creating frustrating loops and
 **Changes**
 - Paused games now display the correct turn number when resuming
 
-## 2026-10-01 — ca7f5425
+## 2026-10-01 — 8082a51a
 
 Gameplay improvements across resuming, targeting, and the game-end flow. Your games are now saved continuously and survive engine updates, and we've streamlined several interactions to be faster and less fiddly.
 
@@ -294,7 +294,7 @@ Gameplay improvements across resuming, targeting, and the game-end flow. Your ga
 - A target you picked while dividing damage can be taken back
 - Hovering over an opponent's name no longer swaps the table for their board — use arrow keys or press-and-hold to peek instead
 
-## 2026-10-01 — bb4b5d9a
+## 2026-10-01 — 86e9bdf3
 
 Better multiplayer stability and smarter AI opponents. We've fixed several issues that could stall or crash games, and added more reviewed decks for you to play against.
 
@@ -306,7 +306,7 @@ Better multiplayer stability and smarter AI opponents. We've fixed several issue
 **Changes**
 - Nine reviewed decks added to the new-game wizard, with three at each of brackets 2, 3, and 4
 
-## 2026-09-29 — 1ad4c072
+## 2026-09-29 — e1e65899
 
 Multi-source payment now works smoothly, and games resume with their exile zones intact. Plus improvements to AI timing controls and better clarity on pass behavior.
 
@@ -322,14 +322,14 @@ Multi-source payment now works smoothly, and games resume with their exile zones
 - Seats with the same label are now properly distinguished everywhere on the board — targeting, blocks, and commander damage all respect individual seats
 - Linked Moxfield decks keep their hyperlink and sync properly from the owner's machine
 
-## 2026-09-28 — 64b78132
+## 2026-09-28 — 763675e2
 
 Fixed a rare issue where the table could get stuck waiting after cancelling an ability or undoing a turn.
 
 **Fixes**
 - The table no longer hangs if you cancel an ability activation or undo a turn while the server is busy
 
-## 2026-09-28 — 9732842f
+## 2026-09-28 — f581fe7d
 
 Stack resolution is much faster and smoother, with better support for huge trigger chains and clearer information on your board.
 
@@ -344,7 +344,7 @@ Stack resolution is much faster and smoother, with better support for huge trigg
 - Mirror (your deck against itself) is now a choice on the new-game wizard's Opponents step, beside "Your decks…", rather than a button on the deck card
 - "Auto-order" and "Pass all" no longer reset between prompts, so they stay active until the step ends
 
-## 2026-09-26 — 318432bb
+## 2026-09-26 — 946ae64b
 
 Creatures now clearly display their printed power and toughness when it differs from their current stats, making it easier to understand why abilities trigger or don't trigger.
 
@@ -356,7 +356,7 @@ Creatures now clearly display their printed power and toughness when it differs 
 - The card sheet displays printed power and toughness alongside current stats whenever they differ
 - Power and toughness on the board are underlined in green when boosted above printed values and red when reduced, for both your creatures and opponents'
 
-## 2026-09-26 — 70ab92f9
+## 2026-09-26 — 740d9960
 
 Full Pod now lets you play against your own decks, with AI pilots following written strategies. Set up a gameplan for any deck and watch AI opponents pilot them intelligently in games.
 
@@ -368,7 +368,7 @@ Full Pod now lets you play against your own decks, with AI pilots following writ
 - Duplicate a deck to make variants easily—copies include its gameplan so you can tweak and play immediately
 - Gameplans travel with curated decks you clone, preserving the reviewed strategy from the curator
 
-## 2026-09-24 — d13eaea1
+## 2026-09-24 — a4bf1c83
 
 We've fixed several critical issues with the engine crashing and damage division, and made opponent mana easier to read at a glance.
 
@@ -382,7 +382,7 @@ We've fixed several critical issues with the engine crashing and damage division
 - If the engine does run out of memory, all games are paused and saved instead of lost, so you can resume them
 - Floating mana pools now display as a number when you have more than three of a single colour, with a multiplier to keep the display compact — hover the mana pool to see the full breakdown
 
-## 2026-09-23 — c9ecfad0
+## 2026-09-23 — 413b81e6
 
 This update fixes board focus duplication and mana doubler counting, and improves combat clarity with smarter blocking and attack tax handling.
 
@@ -394,7 +394,7 @@ This update fixes board focus duplication and mana doubler counting, and improve
 - Blocking now only offers legal block assignments, with unavailable blockers dimmed to show why
 - "Attack with everything" now properly pays attack taxes like Propaganda and Ghostly Prison, asking for each tax instead of failing silently
 
-## 2026-09-23 — 7efe5263
+## 2026-09-23 — 611e6609
 
 We fixed an issue where attack taxes weren't giving you the option to pay with your available mana sources, leaving you with only the choice to cancel your attack.
 
@@ -404,7 +404,7 @@ We fixed an issue where attack taxes weren't giving you the option to pay with y
 **Changes**
 - Mana sources in hand, such as Simian Spirit Guide, are now offered when you need to pay a cost
 
-## 2026-09-23 — 14da0509
+## 2026-09-23 — bce6c978
 
 CPU opponents are now smarter and faster, and you'll see what they're doing while they think.
 
@@ -418,7 +418,7 @@ CPU opponents are now smarter and faster, and you'll see what they're doing whil
 - The waiting bar now shows which CPU is thinking and for how long, or tells you when the game is being saved
 - CPU opponents make safer choices on other number-picking effects, staying well below their own life total
 
-## 2026-09-20 — 773cff5d
+## 2026-09-20 — 1b0eb2f8
 
 The Decks tab has been redesigned to make building, importing, and playing easier. We've improved organization, clearer labeling, and better accessibility throughout.
 
@@ -432,7 +432,7 @@ The Decks tab has been redesigned to make building, importing, and playing easie
 - Bracket mentions explain what a bracket is on hover, and group headings show "Bracket 3 · Upgraded — 4 decks"
 - The one-tap × that deleted a curated deck for everyone is gone — curated decks change only by commit
 
-## 2026-09-20 — b7e2c6e3
+## 2026-09-20 — c688d096
 
 Free practice games now persist through server updates and can be paused and resumed — with an AI pilot taking the computer's seat if you like.
 
@@ -441,7 +441,7 @@ Free practice games now persist through server updates and can be paused and res
 - Paused practice games can be resumed with an AI pilot in the computer's seat, giving you more control over how you play
 - Card details and hover peeks now show the same art printing that appears on the board
 
-## 2026-09-20 — 6bd1c4a8
+## 2026-09-20 — 6a9732d2
 
 History now lets you search and filter through all your games, with shareable filtered views and a cleaner interface across the app.
 
@@ -453,7 +453,7 @@ History now lets you search and filter through all your games, with shareable fi
 - Replay games have their own Share button in the header, so you can pass along a public game from inside its replay
 - Removed the prompt-cache hit rate from the usage pill and Health page — it wasn't a useful metric at current model sizes
 
-## 2026-09-20 — 0c3a030
+## 2026-09-20 — f1142cd
 
 This release brings a redesigned deck editor, a new Considering board for cards you're thinking about, and better ways to organize and keep track of your cards.
 
@@ -467,7 +467,7 @@ This release brings a redesigned deck editor, a new Considering board for cards 
 - Edit as text preserves your tags and includes a Considering section, so pasting a list back in keeps everything intact
 - Syncing from Moxfield now imports their maybeboard into your Considering board
 
-## 2026-09-19 — 87f36144
+## 2026-09-19 — 9a703d68
 
 A major update to the deck hub, game UI, and AI features. Pick from precons and curated AI decks, get AI suggestions to strengthen your deck, sync with Moxfield, and enjoy many quality-of-life improvements during play.
 
@@ -482,7 +482,7 @@ A major update to the deck hub, game UI, and AI features. Pick from precons and 
 - Cards you can't play now explain why: sorcery speed, tapped, unpayable cost, or missing mana
 - Four new precons added: Family Matters, Death Toll, Miracle Worker, and Dance of the Elements
 
-## 2026-09-19 — 3d1f1d58
+## 2026-09-19 — 9b694287
 
 Tester accounts: the host can keep AI features open for a few people while they are switched off for everyone else.
 
@@ -491,7 +491,7 @@ Tester accounts: the host can keep AI features open for a few people while they 
 - Testers retain access to LLM opponents, deck generation, and game reviews when AI features switch to owner-only for other players
 - Plan and budget limits still apply to all accounts
 
-## 2026-09-19 — 3d6ce90f
+## 2026-09-19 — eee68f7d
 
 Multiple quality-of-life improvements to multiplayer attack choices and timing controls, plus a new undo button for untapping mana during payment.
 
@@ -507,7 +507,7 @@ Multiple quality-of-life improvements to multiplayer attack choices and timing c
 - Full control (F) now stops at every window including upkeep, draw, and end of combat, so timing-sensitive plays like Sensei's Divining Top before your draw are always reachable
 - Game log now tracks which seats were attacked and who took back mana
 
-## 2026-09-18 — de47416f
+## 2026-09-18 — a74243cb
 
 A sweep of what the engine knows and the board didn't show: casting no longer stops on your own spell, convoke and delve can be paid, multi-target prompts show what you picked, and the board carries hints, damage, the monarch, emblems, revealed cards and more.
 
@@ -521,7 +521,7 @@ A sweep of what the engine knows and the board didn't show: casting no longer st
 - Revealed library tops (like from Courser of Kruphix) show on the board and can be played as normal land drops
 - Target and yes/no prompts now tell you which card is asking and highlight it on the stack
 
-## 2026-09-18 — 6dc2d2a
+## 2026-09-18 — a72de00
 
 Token art and card rules text render properly, the game you are in is a link you can reload or share, and card art and printings come from bundled data instead of live lookups.
 
@@ -535,7 +535,7 @@ Token art and card rules text render properly, the game you are in is a link you
 - Leaving or pausing a game takes you to History where you can Rejoin or Resume
 - Card art and printings load instantly from bundled data instead of live lookups, and work even when Scryfall is down
 
-## 2026-09-18 — 4cfa172
+## 2026-09-18 — ed70330
 
 Watch games live and dive deeper into your plays with new spectating and review tools. Also fixed: "Pass until my turn" no longer stops at the first opponent spell, and share links to running games no longer reveal hidden hands.
 
@@ -550,7 +550,7 @@ Watch games live and dive deeper into your plays with new spectating and review 
 - Your game reviews are saved to your account under Your reviews — they stick around even if you delete the game from History
 - Account page now scrolls properly on phones
 
-## 2026-09-18 — 96a4a910
+## 2026-09-18 — a3ce74e2
 
 Tutors only offer legal picks now, Pass can be held to skip ahead to a chosen window, and every seat gets its own playmat.
 
@@ -568,7 +568,7 @@ Tutors only offer legal picks now, Pass can be held to skip ahead to a chosen wi
 - New tables default to one free mulligan instead of strict London rules
 - You can now disable the "your report is closed" email from your Account settings
 
-## 2026-09-18 — 9c6f4f43
+## 2026-09-18 — ed881d3f
 
 Fixed stretched card art on hover and a mana-payment bug, tidied up the battlefield with stacked piles, gave tokens real card art, and added this changelog so you will see what changed after every update.
 

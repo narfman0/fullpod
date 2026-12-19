@@ -387,7 +387,7 @@ are the same work.
    game.resumed`; `dbtool games`: 257 rows, all stored, `agree yes`).
    The order of `game.stored` and `engine.log_uploaded` wasn't read off
    that restart: Fly's log buffer was full of a client's request loop
-   for a token's card (fixed in 008eb6f).
+   for a token's card (fixed in f2957ee).
    - **A park uploads the whole directory** — the saved board, the
      stream, the engine record and the ones earlier resumes rotated
      aside, the seats' decks, the pilots' logs and prompts — inside the
