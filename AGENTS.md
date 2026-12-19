@@ -130,13 +130,19 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   `main`. Anything worth keeping becomes a `docs/` record (present tense:
   how it works, the decisions behind it, known limits); there is no DONE
   section anywhere.
+- **A report is named by its id, never by who filed it** (owner
+  decision, 2026-12-19): an issue born from a report quotes the report id
+  and the reporter's words and calls them "the reporter" (or their seat,
+  "You"). Their name, handle and email are private data of the box the
+  report came from, where `reports show <id>` has them; none of it goes
+  in an issue, a comment, a commit message or `docs/`.
 - **Proposals and investigations are issues too**: a new idea is a new
   issue, filed like any other, never an edit to someone else's.
 - **Splitting is cheap**: when part of an issue is handed out, cut that
   part into its own issue and link it.
 - **The labels are the whole vocabulary**: `feedback` (born from a
   problem report on a box; the body quotes the report id and the
-  reporter's words), `triage` (filed by the daily triage run and not yet
+  reporter's words, never who they are), `triage` (filed by the daily triage run and not yet
   read by the owner, who drops the label when they read it), the
   report's own category (`rules` `ui` `opponent` `stuck` `idea`),
   `engine` (the serial lane), `agent` (the agent workflow works it) and

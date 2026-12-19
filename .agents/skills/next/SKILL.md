@@ -57,7 +57,9 @@ That is when a report becomes a task, not before:
 
 1. `gh issue create --label feedback --label <the report's category>` —
    the title is the task in one line; the body quotes the report id and
-   the reporter's words. The issue is the diagnosis.
+   the reporter's words, and calls them "the reporter": their name,
+   handle and email stay on the box (`AGENTS.md` "Open work"). The issue
+   is the diagnosis.
 2. `reports take <id> --issue <n>` (it reads the issue's title and URL
    from `gh` and moves the report to in progress).
 3. The finishing commit closes the issue (`Closes #<n>`); then

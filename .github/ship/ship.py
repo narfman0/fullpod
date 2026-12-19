@@ -50,8 +50,8 @@ def sh(*args: str, check: bool = True, input: str | None = None, env: dict | Non
 
 def origin() -> str:
     """The repository with the run's token: the checkout keeps no credential
-    (persist-credentials: false), and the repository is private, so even a
-    fetch needs one."""
+    (persist-credentials: false), so every fetch and push goes through this
+    URL."""
     return f"https://x-access-token:{os.environ['GH_TOKEN']}@github.com/{os.environ['GITHUB_REPOSITORY']}.git"
 
 
