@@ -2,6 +2,14 @@
 
 What changed for players, one promotion at a time.
 
+## 2026-12-19 — da658553
+
+Card art and token art now persist correctly when you rejoin a game or reload the page during play.
+
+**Changes**
+- Rejoining a game or reloading the page now displays card images properly instead of showing plain name tiles until a second reload
+- Your chosen card art, token art, and rest-of-deck list are preserved when you resume a game from History
+
 ## 2026-12-11 — fad2caec35cc
 
 Improved support for spells with multiple cost types. Delve now works flexibly with mana payments, and the AI makes smarter decisions about responding to threats.
