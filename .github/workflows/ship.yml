@@ -7,7 +7,7 @@
 #    left for a person, or an agent run that could not run.
 # 2. When main has something waiting, CI on it is green, nothing is mid-run
 #    (agents, a deploy, a pin) and this main was not held before, a
-#    reviewer agent (Fable) weighs the batch's risk against assess.md. On
+#    reviewer agent (Opus) weighs the batch's risk against assess.md. On
 #    `PROMOTE: yes` the run promotes it as the promote skill does: reports
 #    done, the changelog entry, main and deploy/dev, the deploy, reports
 #    close. On `hold` it becomes an item for the owner.
@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  ASSESS_MODEL: claude-fable-5-2
+  ASSESS_MODEL: claude-opus-5-5
 
 jobs:
   ship:

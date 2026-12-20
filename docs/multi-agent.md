@@ -103,7 +103,8 @@ One run is one issue:
    checks on the commits alone (uncommitted work is stashed): `make
    check`, and for an engine fix the engine build at the new pin, the
    seat harness and the golden games. A change under `.github/` fails it.
-3. **Review.** A second agent (`REVIEW_MODEL`, Fable) reads the issue,
+3. **Review.** A second agent (`REVIEW_MODEL`, Opus 5.5 since
+   2026-12-20, Fable before) reads the issue,
    the fixer's report, the patches (`context.sh`) and the gate log, and
    writes `.agent/review.md` starting `VERDICT: approve` or `VERDICT:
    changes` with a numbered list (`review.md` says what it must check).
@@ -206,7 +207,7 @@ when a person is needed.
    run (an expired subscription token looks like this).
 2. **Weigh.** When something waits, CI on `main` is green, no agent,
    deploy or pin run is live, and this `main` was not held before, a
-   reviewer (`ASSESS_MODEL`, Fable) reads the range, the diff, the fork
+   reviewer (`ASSESS_MODEL`, Opus 5.5 since 2026-12-20) reads the range, the diff, the fork
    commits, the closed issues with their fix and review comments, the box
    and the reports in progress, against `.github/ship/assess.md`: ship
    reviewed fixes; hold anything that touches the deploy, the store's

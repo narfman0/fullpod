@@ -59,7 +59,7 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   of 2026-09-30, which its prompt never carried out): the triage labels
   every issue it files `agent`, and `.github/workflows/agent.yml` takes
   it from there. A fixer agent (Opus) works on a branch, the workflow
-  runs its own checks, and a reviewer agent (Fable) approves or asks for
+  runs its own checks, and a reviewer agent (Opus) approves or asks for
   changes. An approved fix lands on `main` with `Closes #N`; an engine
   fix also pushes a fork commit and a `pin/<date>` tag and bumps the pin,
   re-recording goldens only where the fix intends it. Server/web issues
@@ -73,7 +73,7 @@ issue per task (rules below). Nothing here restates what `docs/` records.
   email, only when needed** (owner decision, 2026-12-04; amends the
   2026-10-01 decision below): every two hours `.github/workflows/ship.yml`
   checks what `main` has that the box lacks. When CI is green and nothing
-  is mid-run, a reviewer agent (Fable) judges the batch and either
+  is mid-run, a reviewer agent (Opus) judges the batch and either
   promotes it the way the `promote` skill does or holds it. It holds
   changes to the deploy, stored data, sign-in, money or secrets, an XMage
   release refresh, and anything too large to place a regression in. A

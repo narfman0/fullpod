@@ -500,7 +500,7 @@ Template and bounds are tested in `tests/test_client_engine_log.py`.
 
 A scheduled agent cannot reach the owner through the thing it produces.
 The daily triage routine (a cloud Claude Code routine, 11:00 UTC, model
-Fable) used to open a pull request with the owner's own GitHub token, and
+Opus 5.5 since 2026-12-20, Fable before) used to open a pull request with the owner's own GitHub token, and
 GitHub notifies nobody of their own action — the owner is also the
 repository's only subscriber, so three triage PRs came and went unseen.
 (Since 2026-09-29 it files an issue and opens no PR at all —

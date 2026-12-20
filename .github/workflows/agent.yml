@@ -44,7 +44,7 @@ permissions:
 
 env:
   FIX_MODEL: claude-opus-5-5
-  REVIEW_MODEL: claude-fable-5-2
+  REVIEW_MODEL: claude-opus-5-5
 
 jobs:
   plan:
