@@ -11,7 +11,8 @@ Four paths, two workflows. What every one has in common: nothing lands
 on `fullpod` or on `main` that the seat harness and the golden games have
 not passed on that exact commit.
 
-**Stage one — `engine-upstream.yml`** (Mondays, or Run workflow with a
+**Stage one — `engine-upstream.yml`** (daily at 06:17 UTC since
+2026-12-20, Mondays before; or Run workflow with a
 tag). Finds upstream's newest stable release (`gh release list
 --exclude-pre-releases`; betas are pre-releases, `master` is daily card
 churn), and the release the fork's `fullpod` sits on (`git describe --match
@@ -46,8 +47,13 @@ runs only by hand, before a release worth worrying about, and a
 scheduled run pays for a release once: the `once` job tags the fork
 `resolver-tried/<name>` before the agent's first attempt, and a
 scheduled run that finds the tag stops there and says so in its
-summary. Run workflow by hand to resolve it again. The Monday check
-itself costs nothing when the fork is already on the newest release.
+summary. Run workflow by hand to resolve it again. With that guard the
+release check runs daily (owner decision, 2026-12-20), so a release
+starts its way to a pin the morning after it is published rather than
+up to six days later: the look costs a minute of Actions time and no
+agent when the fork is already on the newest release, and a release
+that conflicts pays for one resolver attempt however many days it
+stays unlanded.
 
 **The resolver** (the `resolve` job; 2026-09-24). A conflict, in a
 release or a rehearsal, still fails the `refresh` job with the stopping
@@ -208,7 +214,7 @@ push, dispatch, and comment.
 `fullpod` (rebase); a clone with unpushed engine commits rebases onto the
 new head (`git rebase origin/fullpod`). The old head is `pre-refresh/<tag>`
 and every pin is a `pin/*` tag, so nothing is lost. Engine changes stay one
-at a time (`AGENTS.md`); the Monday schedule is the slot
+at a time (`AGENTS.md`); 06:17 UTC, when the daily check runs, is the slot
 to avoid. A `refresh/*` branch is a proposal: it is never built into a
 box, and a resolver PR left unmerged is overwritten by the next run of
 the same name.

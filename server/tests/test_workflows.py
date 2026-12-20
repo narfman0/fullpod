@@ -395,7 +395,7 @@ def test_the_resolver_is_paid_for_once_per_release_and_never_on_a_schedule_for_m
     `resolver-tried/<name>` tag says was already tried."""
     doc = _load(UPSTREAM)
     crons = [s["cron"] for s in doc["on"]["schedule"]]
-    assert crons == ["17 6 * * 1"]
+    assert crons == ["17 6 * * *"]
     assert "github.event.schedule" not in json.dumps(doc["jobs"]["refresh"])
     once, resolve = doc["jobs"]["once"], doc["jobs"]["resolve"]
     assert "once" in resolve["needs"] and "needs.once.outputs.go == 'true'" in resolve["if"]

@@ -1,6 +1,6 @@
 # Stage one of an engine refresh (docs/engine-refresh.md), two ways:
 #
-# - Mondays (or Run workflow): if magefree/mage has published a stable
+# - Daily (or Run workflow): if magefree/mage has published a stable
 #   release newer than the one the fork's `fullpod` branch sits on, rebase
 #   the branch onto it and push it — in the good case nobody touches
 #   anything. A clean push dispatches engine-pin.yml, which builds and tests
@@ -37,7 +37,7 @@ name: Engine upstream refresh
 
 on:
   schedule:
-    - cron: "17 6 * * 1"  # Mondays: the newest stable release (upstream releases every month or two)
+    - cron: "17 6 * * *"  # daily: the newest stable release (a minute's look; upstream releases every month or two)
   workflow_dispatch:
     inputs:
       tag:

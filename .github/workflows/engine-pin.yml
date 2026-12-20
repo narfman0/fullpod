@@ -48,7 +48,7 @@ concurrency:
 
 env:
   # The model that reads a changed golden (docs/engine-refresh.md "The verdict").
-  VERDICT_MODEL: claude-fable-5-2
+  VERDICT_MODEL: claude-opus-5-5
 
 jobs:
   # What a push to main gets, so the merge below is as vetted as any other
