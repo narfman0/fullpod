@@ -384,3 +384,22 @@ def test_upstreams_build_runs_without_the_refresh_jobs_tokens():
     assert build["env"]["GH_TOKEN"] == "" and harness["env"]["GH_TOKEN"] == ""
     assert "steps.build.outcome == 'success'" in harness["if"]
     assert " origin " not in push["run"] and "ENGINE_FORK_TOKEN" in str(push["env"])
+
+
+def test_the_resolver_is_paid_for_once_per_release_and_never_on_a_schedule_for_master():
+    """The resolver bills the API key (docs/engine-refresh.md "What the
+    resolver costs"). A Thursday rehearsal paid for it nearly every week on
+    branches nothing landed, and each Monday of November paid again for the
+    same release; so no schedule rehearses, and the resolve job waits on the
+    `once` job, which skips a scheduled run whose release the fork's
+    `resolver-tried/<name>` tag says was already tried."""
+    doc = _load(UPSTREAM)
+    crons = [s["cron"] for s in doc["on"]["schedule"]]
+    assert crons == ["17 6 * * 1"]
+    assert "github.event.schedule" not in json.dumps(doc["jobs"]["refresh"])
+    once, resolve = doc["jobs"]["once"], doc["jobs"]["resolve"]
+    assert "once" in resolve["needs"] and "needs.once.outputs.go == 'true'" in resolve["if"]
+    mark = next(s for s in once["steps"] if s.get("id") == "mark")
+    assert all("uses" not in s for s in once["steps"])  # no checkout: nothing of upstream's runs here
+    assert "resolver-tried/$NAME" in mark["run"] and "workflow_dispatch" in mark["run"]
+    assert mark["run"].index("ls-remote") < mark["run"].index("git/refs")  # look before marking

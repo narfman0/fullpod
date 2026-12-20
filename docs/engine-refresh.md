@@ -21,7 +21,8 @@ new tag, pushes it (`--force-with-lease`, so a push that landed since the
 clone is never overwritten), pushes the release tag and a
 `pre-refresh/<tag>` tag at the old head, and dispatches stage two.
 
-**The rehearsal** (Thursdays, or Run workflow with `rehearse`; 2026-09-24).
+**The rehearsal** (Run workflow with `rehearse`; 2026-09-24; by hand
+only since 2026-12-20, below).
 Upstream releases every month or two and the fork carries ~70 commits,
 68 files of them in core, so the release-day rebase would be the first
 time anyone learned which of them fight. The rehearsal is the same
@@ -33,6 +34,20 @@ and the goldens run on it too. Green means the next release will rebase
 clean and build; a conflict is found weeks before the release exists,
 and goes to the resolver like a real one. `tag` names any commit or tag
 in either mode.
+
+**What the resolver costs, and when it runs** (owner decision,
+2026-12-20). The resolver bills `ANTHROPIC_API_KEY` (kept over the
+subscription token so nothing here needs renewing every year), about
+$6–8 a run. Until 2026-12-20 the rehearsal ran every Thursday and
+master conflicted nearly every week, so most of that spend went on
+branches nothing landed; and every Monday of November paid again for
+the same release because the run's push kept failing. Now the rehearsal
+runs only by hand, before a release worth worrying about, and a
+scheduled run pays for a release once: the `once` job tags the fork
+`resolver-tried/<name>` before the agent's first attempt, and a
+scheduled run that finds the tag stops there and says so in its
+summary. Run workflow by hand to resolve it again. The Monday check
+itself costs nothing when the fork is already on the newest release.
 
 **The resolver** (the `resolve` job; 2026-09-24). A conflict, in a
 release or a rehearsal, still fails the `refresh` job with the stopping
@@ -161,7 +176,7 @@ bulk for the card index; the goldens boot a seat JVM the server's way, and
 deploys itself, so a landed pin reaches `fullpod-dev` with the owner's
 push to `deploy/dev`, as everything does. The rehearsal rebases onto
 `master`, which is what the next release will be cut from, but not the
-release itself: a conflict resolved on Thursday against master is
+release itself: a conflict resolved in a rehearsal against master is
 re-resolved on release day only if the same hunks moved again; the
 resolver PR's branch is the head start either way. Whether the fork
 should *land* master weekly rather than releases is an owner decision:
@@ -193,10 +208,10 @@ push, dispatch, and comment.
 `fullpod` (rebase); a clone with unpushed engine commits rebases onto the
 new head (`git rebase origin/fullpod`). The old head is `pre-refresh/<tag>`
 and every pin is a `pin/*` tag, so nothing is lost. Engine changes stay one
-at a time (`AGENTS.md`); the Monday and Thursday schedules are the slots
+at a time (`AGENTS.md`); the Monday schedule is the slot
 to avoid. A `refresh/*` branch is a proposal: it is never built into a
-box, and a resolver PR left unmerged is overwritten by the next rehearsal
-of the same name.
+box, and a resolver PR left unmerged is overwritten by the next run of
+the same name.
 
 ## By hand
 

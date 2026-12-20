@@ -5,11 +5,12 @@
 #   the branch onto it and push it — in the good case nobody touches
 #   anything. A clean push dispatches engine-pin.yml, which builds and tests
 #   the new head and lands the pin here.
-# - Thursdays (or Run workflow with `rehearse`): the same rebase onto
-#   upstream `master`'s newest green commit, pushed to `refresh/master-<date>`
-#   on the fork — never to `fullpod` — and built and tested by engine-pin.yml
-#   with `land` off. Nothing lands; the run says whether the next release
-#   will rebase clean, weeks before it exists.
+# - Run workflow with `rehearse` (by hand only; the Thursday schedule was
+#   dropped 2026-12-20): the same rebase onto upstream `master`'s newest
+#   green commit, pushed to `refresh/master-<date>` on the fork — never to
+#   `fullpod` — and built and tested by engine-pin.yml with `land` off.
+#   Nothing lands; the run says whether the next release will rebase clean,
+#   weeks before it exists.
 #
 # A conflict, either way, fails the `refresh` job with the stopping commit
 # and the conflicting files in the summary and pushes nothing; the `resolve`
@@ -37,7 +38,6 @@ name: Engine upstream refresh
 on:
   schedule:
     - cron: "17 6 * * 1"  # Mondays: the newest stable release (upstream releases every month or two)
-    - cron: "17 6 * * 4"  # Thursdays: rehearse against master
   workflow_dispatch:
     inputs:
       tag:
@@ -59,7 +59,7 @@ concurrency:
 
 env:
   # The model that resolves conflicts (docs/engine-refresh.md "The resolver").
-  RESOLVER_MODEL: claude-opus-5
+  RESOLVER_MODEL: claude-opus-5-5
 
 jobs:
   refresh:
@@ -87,7 +87,6 @@ jobs:
         run: |
           rehearse=false
           [ "${{ inputs.rehearse }}" = true ] && rehearse=true
-          [ "${{ github.event.schedule }}" = "17 6 * * 4" ] && rehearse=true
           echo "rehearse=$rehearse" >> "$GITHUB_OUTPUT"
 
       # Upstream tags every release xmage_<version>V<n>; betas are marked
@@ -275,6 +274,39 @@ jobs:
             -f sha="${{ steps.push.outputs.sha }}" -f upstream="${{ steps.upstream.outputs.name }}" -f land=$land
           echo "Dispatched engine-pin.yml for ${{ steps.push.outputs.sha }} (land=$land)." >> "$GITHUB_STEP_SUMMARY"
 
+  # The resolver is an Opus session billed to the API key (~$6–8 a run), so a
+  # scheduled run pays for a release once (owner decision, 2026-12-20): every
+  # Monday of November re-resolved the same unlanded release because its push
+  # failed. The first attempt leaves the tag `resolver-tried/<name>` on the
+  # fork; a scheduled run that finds it stops before the agent. Run workflow
+  # by hand to try again. Nothing here runs upstream's code.
+  once:
+    needs: refresh
+    if: always() && needs.refresh.outputs.conflict == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.mark.outputs.go }}
+    steps:
+      - name: Resolved before, or mark it tried
+        id: mark
+        env:
+          FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
+          NAME: ${{ needs.refresh.outputs.name }}
+          HEAD: ${{ needs.refresh.outputs.head }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          tag="resolver-tried/$NAME"
+          if [ "$EVENT" != workflow_dispatch ] && git ls-remote --exit-code https://github.com/narfman0/mage.git "refs/tags/$tag" >/dev/null; then
+            echo "The resolver already had $NAME (tag \`$tag\` on the fork); a scheduled run does not pay for it again. Run the workflow by hand to retry." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          GH_TOKEN="$FORK_TOKEN" gh api -X POST repos/narfman0/mage/git/refs -f "ref=refs/tags/$tag" -f "sha=$HEAD" >/dev/null 2>&1 \
+            || GH_TOKEN="$FORK_TOKEN" gh api -X PATCH "repos/narfman0/mage/git/refs/tags/$tag" -f "sha=$HEAD" -F force=true >/dev/null \
+            || echo "::warning::could not tag $tag on the fork; the next scheduled run may resolve $NAME again"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
   # The conflict path. An agent redoes the rebase in a clone of the fork and
   # resolves each conflict from the fork commit's own message and
   # docs/engine-fork.md, one commit per fix, then runs the seat harness. It
@@ -282,8 +314,8 @@ jobs:
   # cannot push; the steps after it push `refresh/<name>`, open the PR and
   # dispatch the build-only pin run with the workflow's own credentials.
   resolve:
-    needs: refresh
-    if: always() && needs.refresh.outputs.conflict == 'true'
+    needs: [refresh, once]
+    if: always() && needs.refresh.outputs.conflict == 'true' && needs.once.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -467,7 +499,7 @@ jobs:
             echo "git -C engine/mage fetch origin && git -C engine/mage tag pre-refresh/$NAME origin/fullpod && git -C engine/mage push origin pre-refresh/$NAME"
             echo "git -C engine/mage push --force-with-lease=fullpod:\$(git -C engine/mage rev-parse origin/fullpod) origin origin/refresh/$NAME:fullpod"
             echo '```'
-            echo "The PR then shows as merged. Not landing it is fine too: the next rehearsal overwrites the branch."
+            echo "The PR then shows as merged. Not landing it is fine too: a later run of the same name overwrites the branch."
             echo
             cat ../resolution.md
             echo
