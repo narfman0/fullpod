@@ -10,6 +10,8 @@ from helpers import boards, index_games, make_app, recv_until, sign_in
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from fullpod_server.auth import OWNER_ID
+
 CARDS = [
     {
         "oracle_id": "o1",
@@ -905,6 +907,33 @@ def test_a_resumed_ai_seat_keeps_the_plan_it_was_playing(tmp_path, monkeypatch):
         assert "gameplan" not in app.state.registry.get("gen1").driver.kw["ai_decks"][0]
 
 
+def test_an_ownerless_record_resumes_as_the_box_owners_and_seats_no_stranger(tmp_path, monkeypatch):
+    """#123: a record from before owners were stamped (no owner, no seat
+    people) comes back as the box owner's, with them in the host's seat — a
+    game with no owner treated any signed-in account as its host: seat
+    "You", their hand in its questions, their answers taken."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    _paused_game(tmp_path, "legacy1", decisions=3)  # owner None, seat_people {"You": None}
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)  # the box owner resumes it
+        assert client.post("/api/games/legacy1/resume").status_code == 200
+        game = app.state.registry.get("legacy1")
+        assert game.owner == OWNER_ID and game.seat_people() == {"You": OWNER_ID}
+        assert client.get("/api/games/legacy1").json()["my_seat"] == "You"
+        client.cookies.clear()
+        sign_in(client, "mallory@example.com")  # a stranger who has the id
+        assert client.get("/api/games/legacy1").status_code == 404
+        assert client.get("/api/games/legacy1/events").status_code == 404
+        assert client.post("/api/games/legacy1/pause").status_code == 404
+        with pytest.raises(WebSocketDisconnect), client.websocket_connect("/ws/games/legacy1") as ws:
+            ws.receive_json()  # closed: not their game
+        client.cookies.clear()
+        sign_in(client)
+        client.delete("/api/games/legacy1")
+
+
 def test_resume_rebuilds_every_human_seat_of_a_table(tmp_path, monkeypatch):
     """Phase 5 (docs/save-resume.md): a table's guests come back on resume —
     their decks from the game dir, their names and people from game.created —
@@ -929,7 +958,9 @@ def test_resume_rebuilds_every_human_seat_of_a_table(tmp_path, monkeypatch):
         assert r.status_code == 200, r.text
         game = app.state.registry.get("pod1")
         assert game.human_seats == ["You", "P2", "P3"]
-        assert game.seat_people() == {"You": None, "P2": guest, "P3": "someone-else"}
+        # An owner-less record (from before owners were stamped) is the box owner's (#123).
+        assert game.owner == OWNER_ID
+        assert game.seat_people() == {"You": OWNER_ID, "P2": guest, "P3": "someone-else"}
         assert game.abandon_after == app.state.registry.abandon_after  # a table, not a solo game
         kw = game.driver.kw
         assert kw["guests"] == [

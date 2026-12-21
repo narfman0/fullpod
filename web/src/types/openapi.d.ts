@@ -972,8 +972,12 @@ export interface paths {
         /**
          * Skip Seat
          * @description The host skips a present-but-idle player's decision: answered with the
-         *     safe default (pass / no blocks), the same path the disconnect grace uses.
-         *     Says so on the stream so the table knows it wasn't the player.
+         *     safe default (pass / no blocks; Deny for undo consent), the same path the
+         *     disconnect grace uses. Only a decision the seat has sat on for the idle
+         *     threshold (`FULLPOD_IDLE_SEAT_S`) — the server's check, not the
+         *     client's: a seat with nothing that old pending is 409, so a host can't
+         *     answer a guest's question the moment it is asked. Says so on the stream
+         *     so the table knows it wasn't the player.
          */
         post: operations["skip_seat_api_games__game_id__skip_post"];
         delete?: never;

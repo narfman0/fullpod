@@ -281,9 +281,10 @@ async def table_allows_undo(game: XMageGame, h: HumanSeat, turns: int) -> bool:
     the game gets a confirm through the router, beside whatever it was
     asked; the rollback goes ahead when all allow, and the first deny
     cancels it for everyone. A seat that is out is not asked; one whose
-    person has dropped is auto-answered after the disconnect grace with the
-    first option, Allow (`Game._auto_answer`, `router.safe_default`). Against AI seats alone —
-    the usual game — nobody is asked."""
+    person has dropped is auto-answered after the disconnect grace, and one
+    the host skips is answered, with Deny — the question's own default
+    (`router.safe_default`): nobody's veto is spent for them. Against AI
+    seats alone — the usual game — nobody is asked."""
     others = [s for s in game.human_seats if s.seat != h.seat and s.seat not in game.out_seats]
     if not others:
         return True
@@ -297,6 +298,7 @@ async def table_allows_undo(game: XMageGame, h: HumanSeat, turns: int) -> bool:
                 f"{h.label} wants to undo to {where} — allow it?",
                 options,
                 meta={"kind": "confirm", "undo_request": True},
+                default=UNDO_DENY,
             )
             for o in others
         )

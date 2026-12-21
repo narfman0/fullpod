@@ -54,6 +54,12 @@ class DecisionRouter:
     _seats: dict[str, str] = field(default_factory=dict)
     _options: dict[str, list[DecisionOption]] = field(default_factory=dict)
     _accepts: dict[str, Callable[[str], bool]] = field(default_factory=dict)
+    # When each pending request was asked (the loop's clock): a host's Skip
+    # answers only the ones a seat has sat on past the idle threshold.
+    _asked: dict[str, float] = field(default_factory=dict)
+    # A request's own do-nothing answer, when the first-option rule would be
+    # wrong (undo consent: an absent or skipped seat never says Allow).
+    _defaults: dict[str, str] = field(default_factory=dict)
 
     async def ask(
         self,
@@ -64,6 +70,7 @@ class DecisionRouter:
         meta: dict | None = None,
         labeler: Callable[[str], str | None] | None = None,
         accepts: Callable[[str], bool] | None = None,
+        default: str | None = None,
     ) -> str:
         """Emit decision.requested, wait for the seat's answer, emit decision.taken.
 
@@ -72,16 +79,23 @@ class DecisionRouter:
         `labeler` names composite answers (e.g. "atk:p1,p2") for the log.
         `accepts` says which answers besides the offered option ids a browser
         may send (the composed ones, `atk:p1,p2`); `offers` asks it.
+        `default` is the answer `safe_default` gives — a skip or the
+        disconnect grace — instead of the guessed one.
         Returns the chosen option id. Raises TimeoutError if timeout elapses.
         """
         assert options, "a decision needs at least one option"
         request_id = uuid.uuid4().hex
-        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[str] = loop.create_future()
         self._pending[request_id] = future
+        self._asked[request_id] = loop.time()
         self._seats[request_id] = seat
         self._options[request_id] = list(options)
         if accepts is not None:
             self._accepts[request_id] = accepts
+        if default is not None:
+            assert any(o.id == default for o in options), "a default must be one of the options"
+            self._defaults[request_id] = default
         await self.stream.append(
             "decision.requested",
             {
@@ -99,6 +113,8 @@ class DecisionRouter:
             self._seats.pop(request_id, None)
             self._options.pop(request_id, None)
             self._accepts.pop(request_id, None)
+            self._asked.pop(request_id, None)
+            self._defaults.pop(request_id, None)
         label = next((o.label for o in options if o.id == choice), None)
         if label is None and labeler is not None:
             # A label is for the log; one that can't be worked out never
@@ -148,15 +164,28 @@ class DecisionRouter:
         except Exception:
             return False
 
-    def pending_for(self, seat: str) -> list[str]:
-        return [rid for rid, s in self._seats.items() if s == seat and not self._pending[rid].done()]
+    def pending_for(self, seat: str, idle_for: float | None = None) -> list[str]:
+        """A seat's unanswered requests; with `idle_for`, only the ones asked
+        at least that many seconds ago."""
+        now = asyncio.get_running_loop().time() if idle_for is not None else 0.0
+        return [
+            rid
+            for rid, s in self._seats.items()
+            if s == seat
+            and not self._pending[rid].done()
+            and (idle_for is None or now - self._asked.get(rid, now) >= idle_for)
+        ]
 
     def safe_default(self, request_id: str) -> str | None:
-        """The do-nothing answer for a pending decision: decline/pass/no blocks,
-        else the first option. Used for a seat whose player has dropped."""
+        """The do-nothing answer for a pending decision: the request's own
+        `default` when it was asked with one (undo consent's is Deny), else
+        decline/pass/no blocks, else the first option. Used for a seat whose
+        player has dropped, and for one the host skips."""
         options = self._options.get(request_id)
         if not options:
             return None
+        if request_id in self._defaults:
+            return self._defaults[request_id]
         for o in options:
             if o.id == "no":
                 return o.id

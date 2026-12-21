@@ -108,7 +108,13 @@ kind, request_id}`, and their `decision.taken` keeps only its
 `request_id` and `hidden: true` — a tutor's, a library search's or a
 mulligan's answer is labelled with the card it took, so the log leaves
 another person's picks out and shows what they did through the engine's
-own lines (#113). A line the engine says to one seat ("Couldn't pay for
+own lines (#113). An AI seat's `decision.taken` is hidden the same way
+for every reader (#123): an LLM pilot's names the card it tutored,
+bottomed or put on top, and nothing on the event says which picks were
+public, so none is shown — the engine's lines say what it did (XMage's
+CPU seats record no `decision.taken`). Its `ai.thought`, the pilot's
+reasoning, which can name its hand, is dropped until the game is over.
+A line the engine says to one seat ("Couldn't pay for
 …", which names a hand card) is `private` and goes to that seat only. The
 game's `seed` and `deck_hashes` leave `game.created` and `game.resumed`
 for every seat, your own included — the engine shuffles from the seed, so

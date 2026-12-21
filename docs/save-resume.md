@@ -379,7 +379,10 @@ again. A missing guest deck refuses the resume with a plain message. Resuming
 is for the game's own people only — the owner, the creator and everyone in
 `seat_people`; a stranger who can read a public game gets 404 from the
 resume route, and the game's LLM seats stay the creator's to pay for
-(`credits.md` "Who pays").
+(`credits.md` "Who pays"). A record from before owners were stamped (no
+`owner`, no `seat_people`) was the box owner's — the only player then —
+so it comes back owned by them with them in seat "You" (#123): a live
+game with no owner used to seat any signed-in account as its host.
 
 ## Phase 6 (2026-09-16): the divergence survey, and what it found
 

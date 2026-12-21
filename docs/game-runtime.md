@@ -473,8 +473,10 @@ option **greyed with a lock** rather than hidden.
   the rollback); the first deny cancels it (`undo.denied {denied_by}` and
   a log line "Undo denied by …") and the requester's own question is
   asked again. A seat that is out isn't asked; one whose person has
-  dropped is answered by the disconnect grace with the router's safe
-  default, the first option — Allow. The requester's waiting bar reads
+  dropped (the disconnect grace) or whom the host skips is answered with
+  the router's safe default, which for this question is its own `default`,
+  Deny (#123: it was the first option, Allow, so a host could skip a
+  guest's veto through their own undo). The requester's waiting bar reads
   "Asking the table to allow the undo…" meanwhile. The engine
   forgets the question the seat held when it rolls back (`pin/2026-09-17r`):
   `rollbackTurns` aborts the player's wait and asks afresh from the

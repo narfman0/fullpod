@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from fullpod_server.archive import GameArchive
+from fullpod_server.auth import OWNER_ID
 from fullpod_server.bridge_protocol import EngineGameDied
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
@@ -175,12 +176,14 @@ class Game:
         said.append(now)
         return True
 
-    def skip(self, seat: str) -> list[str]:
+    def skip(self, seat: str, idle_for: float) -> list[str]:
         """Answer a seat's pending decisions with the safe default — what the
         disconnect grace does, on demand, for a player who is present but not
-        answering. Returns the request ids answered."""
+        answering. Only the ones asked at least `idle_for` seconds ago: a
+        decision the seat was just given is theirs to make. Returns the
+        request ids answered."""
         done = []
-        for rid in self.router.pending_for(seat):
+        for rid in self.router.pending_for(seat, idle_for=idle_for):
             choice = self.router.safe_default(rid)
             if choice is not None and self.router.answer(rid, choice, seat=seat):
                 done.append(rid)
@@ -707,10 +710,14 @@ class GameRegistry:
                 spec["gameplan"] = plan
                 spec["gameplan_hash"] = (plans.get(seat) or {}).get("hash", "")
             ai_decks.append(spec)
-        owner = created.get("owner")
+        # A record from before owners were stamped has neither an owner nor
+        # seat people: it was the box owner's (the only player then), so it
+        # comes back as theirs with them in the host's seat. A game with no
+        # owner would seat anyone who asked (`routes.games.my_seat`, #123).
+        owner = created.get("owner") or OWNER_ID
         seat_people = created.get("seat_people") or {}
         seat_labels = created.get("seat_labels") or {}
-        host_person = seat_people.get("You")
+        host_person = seat_people.get("You") or owner
         # Every human seat comes back (docs/save-resume.md phase 5): the
         # guests' decklists are in the game dir (guest<N>.dck, written at
         # creation), their names and people in game.created. Seat order is

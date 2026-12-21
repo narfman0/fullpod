@@ -361,3 +361,79 @@ def test_a_seats_system_line_is_private():
     assert line["data"]["private"] is True
     assert redact(line, "You", ["You", "P2"]) == line
     assert redact(line, "P2", ["You", "P2"]) is None and redact(line, None, ["You", "P2"]) is None
+
+
+AI_PICK = "Tutored By The Pilot"
+AI_THOUGHT = "I hold the Counterspell in hand for their commander"
+
+
+class PilotAtTheTable:
+    """Two people and an LLM pilot (AI-1): the pilot's library search
+    arrives the way the engine record forwards it (`engine_record.
+    forward_engine_event` names the card it took), then its reasoning
+    (`ai.thought`), then the host is left waiting on a question."""
+
+    def __init__(self, stream, router, **kw):
+        self.stream, self.router, self.kw = stream, router, kw
+
+    async def run(self):
+        import asyncio
+        from types import SimpleNamespace
+
+        from fullpod_server.decisions import DecisionOption
+        from fullpod_server.engine_record import forward_engine_event
+
+        guests = self.kw.get("guests") or []
+        await self.stream.append(
+            "game.created",
+            {
+                "players": ["You", "P2", "AI-1"],
+                "owner": self.kw.get("owner"),
+                "visibility": self.kw.get("visibility"),
+                "seat_people": {"You": self.kw.get("host_person"), "P2": guests[0]["person"] if guests else None},
+                "human_seats": ["You", "P2"],
+            },
+        )
+        record = SimpleNamespace(
+            resume_from=None, ai_seats=[SimpleNamespace(user="AI1-x", seat="AI-1")], stream=self.stream
+        )
+        decision = {"type": "uuid", "id": "p77", "name": AI_PICK}
+        await forward_engine_event(
+            record, {"type": "decision", "seq": 7, "player": "AI1-x", "query_type": "PICK_TARGET", "response": decision}
+        )
+        await self.stream.append("ai.thought", {"text": AI_THOUGHT, "option": "idx:2"}, seat="AI-1")
+        await self.router.ask("You", "Search your library for a card", [DecisionOption("t1", "Island")])
+        await self.router.ask("You", "What do you play?", [DecisionOption("no", "Pass")])
+        await asyncio.sleep(3600)
+
+
+def test_an_ai_seats_picks_and_thoughts_are_hidden_until_the_game_ends(app_env):
+    """#123: an LLM pilot's `decision.taken` names the card it tutored and
+    its `ai.thought` can name its hand; neither reaches a person at the
+    table, a spectator or a share reader while the game runs. The replay of
+    the finished game reads them whole."""
+    with TestClient(make_app(driver_factory=PilotAtTheTable)) as c:
+        t = table_game(c, visibility="public")
+        gid = t["game_id"]
+
+        def ai_events(events):
+            return [e for e in events if e.get("seat") == "AI-1"]
+
+        guest = c.get(f"/api/games/{gid}/events").json()["events"]
+        assert [e["type"] for e in ai_events(guest)] == ["decision.taken"]  # the thought is dropped
+        assert ai_events(guest)[0]["data"]["hidden"] is True
+        assert AI_PICK not in json.dumps(guest) and AI_THOUGHT not in json.dumps(guest)
+        with c.websocket_connect(f"/ws/games/{gid}") as ws:
+            assert recv_until(ws, "decision.taken")["data"]["hidden"] is True
+        c.cookies.clear()
+        c.cookies.update(t["host_cookies"])
+        host = json.dumps(c.get(f"/api/games/{gid}/events").json()["events"])
+        assert AI_PICK not in host and AI_THOUGHT not in host
+        c.cookies.clear()
+        shared = json.dumps(c.get(f"/api/share/games/{gid}/events").json()["events"])
+        assert AI_PICK not in shared and AI_THOUGHT not in shared
+
+        game = c.app.state.services.registry.get(gid)
+        c.portal.call(game.stream.append, "game.finished", {"result": "over"})
+        replay = json.dumps(c.get(f"/api/share/games/{gid}/events").json()["events"])
+        assert AI_PICK in replay and AI_THOUGHT in replay

@@ -65,7 +65,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | variable | default |
 |---|---|
 | `FULLPOD_DISCONNECT_GRACE_S` | 90 — a dropped table seat auto-passes after this |
-| `FULLPOD_IDLE_SEAT_S` | 300 — a connected seat's unanswered decision is "taking a while" after this and the host may Skip it (`multiplayer-pods.md`); the browser check runs with 2 |
+| `FULLPOD_IDLE_SEAT_S` | 300 — a connected seat's unanswered decision is "taking a while" after this and the host may Skip it — the server refuses a Skip before then (`multiplayer-pods.md`); the browser check runs with 2 |
 | `FULLPOD_ABANDON_S` / `FULLPOD_ABANDON_SOLO_S` | 600 / 600 — park (or, when it can't be resumed, end) a game this long after its last human socket closed; a solo game that can't be parked waits instead (`game-runtime.md` Lifecycle). Solo was 3600 until 2026-10-01 (#25) |
 | `FULLPOD_STUCK_S` | 300 — a running game quiet this long with no human decision pending is flagged stuck (`app-health.md`) |
 | `FULLPOD_MAX_GAMES` | 3 — games the box runs at once; a start past it is a 503 (`game-runtime.md` "A full box"); 0 = no cap. Size it with `FULLPOD_JVM_HEAP_SEAT` |

@@ -456,3 +456,99 @@ def test_the_ops_loop_looks_for_idle_tables_once_a_minute_not_every_tick(tmp_pat
 
         time.sleep(0.4)  # ~40 ticks
     assert len(sweeps) == 1
+
+
+class _GuestAsked:
+    """A two-person table whose driver asks the guest (P2) to block, then
+    whether the host may undo — the consent question exactly as
+    `seat_loop.table_allows_undo` asks it — and records what came back."""
+
+    def __init__(self, stream, router, **kw):
+        self.stream, self.router, self.kw = stream, router, kw
+        self.answers: list[str] = []
+
+    async def run(self):
+        import asyncio
+
+        from fullpod_server.decisions import DecisionOption
+        from fullpod_server.seat_loop import UNDO_ALLOW, UNDO_DENY
+
+        guests = self.kw.get("guests") or []
+        await self.stream.append(
+            "game.created",
+            {
+                "players": ["You", "P2"],
+                "owner": self.kw.get("owner"),
+                "seat_people": {"You": self.kw.get("host_person"), "P2": guests[0]["person"]},
+                "human_seats": ["You", "P2"],
+            },
+        )
+        blockers = [DecisionOption("b1", "Block with the Wall"), DecisionOption("no", "No blocks")]
+        self.answers.append(await self.router.ask("P2", "Declare blockers", blockers, meta={"kind": "blockers"}))
+        self.answers.append(
+            await self.router.ask(
+                "P2",
+                "Alice wants to undo to the start of this turn — allow it?",
+                [DecisionOption(UNDO_ALLOW, "Allow"), DecisionOption(UNDO_DENY, "Deny")],
+                meta={"kind": "confirm", "undo_request": True},
+                default=UNDO_DENY,
+            )
+        )
+        await asyncio.sleep(3600)
+
+
+def _answered(game, n):
+    import time
+
+    for _ in range(250):
+        if len(game.driver.answers) >= n:
+            return game.driver.answers
+        time.sleep(0.02)
+    raise AssertionError(f"only {game.driver.answers} answered")
+
+
+def test_the_host_skips_only_an_idle_seat_and_never_allows_an_undo_for_it(client):
+    """#123: Skip is the server's idle check, not the client's — a guest's
+    question the moment it is asked is theirs (409), one sat on past
+    FULLPOD_IDLE_SEAT_S is the host's to skip — and a skipped undo consent
+    is Deny, never the first option, Allow."""
+    import time
+
+    from fullpod_server.seat_loop import UNDO_DENY
+
+    svc = client.app.state.services
+    svc.registry.driver_factory = _GuestAsked
+    _as(client, "alice@example.com")  # a host who is not the box owner
+    host_cookies = dict(client.cookies)
+    code = client.post("/api/tables", json={"name": "Alice", "seats": 2}).json()["code"]
+    _as(client, "bob@example.com")
+    client.post(f"/api/tables/{code}/join", json={"name": "Bob"})
+    client.post(f"/api/tables/{code}/ready", json={"ready": True})
+    client.cookies.clear()
+    client.cookies.update(host_cookies)
+    client.post(f"/api/tables/{code}/ready", json={"ready": True})
+    gid = client.post(f"/api/tables/{code}/start").json()["game_id"]
+    game = svc.registry.get(gid)
+    for _ in range(250):
+        if any(e.type == "decision.requested" and e.seat == "P2" for e in game.stream.snapshot()):
+            break
+        time.sleep(0.02)
+
+    r = client.post(f"/api/games/{gid}/skip", json={"seat": "P2"})
+    assert r.status_code == 409, r.text  # asked a moment ago, under the 300 s default
+    time.sleep(0.1)
+    assert game.driver.answers == []
+
+    svc.idle_seat_s = 0.2
+    time.sleep(0.3)
+    r = client.post(f"/api/games/{gid}/skip", json={"seat": "P2"})
+    assert r.status_code == 200 and len(r.json()["skipped"]) == 1, r.text
+    assert _answered(game, 1) == ["no"]
+
+    svc.idle_seat_s = 0
+    for _ in range(250):
+        r = client.post(f"/api/games/{gid}/skip", json={"seat": "P2"})
+        if r.status_code == 200 and r.json()["skipped"]:
+            break
+        time.sleep(0.02)
+    assert _answered(game, 2)[1] == UNDO_DENY

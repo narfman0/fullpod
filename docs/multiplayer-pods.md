@@ -64,7 +64,9 @@ asyncio broadcast.
   request — every other human gets "X wants to undo to the start of this
   turn — allow it?" as a confirm laid over whatever they were asked; all
   must allow, the first deny cancels it and the log says who (`game-runtime.md`
-  "Undo").
+  "Undo"). A seat that is skipped or dropped is answered Deny — the
+  question's own default, never its first option — so a host can't spend
+  a guest's veto for them (#123).
 
 ## Client
 
@@ -190,7 +192,13 @@ or four humans, never a second human on `fullpod-dev`. What landed:
   taking a while"; the host (seat "You", or the owner) gets **Skip** →
   `POST /api/games/{id}/skip {seat}`, which answers that seat's pending
   decisions with the safe default — the same path the disconnect grace
-  uses — and says so on the stream. The idle player's own tab flashes
+  uses — and says so on the stream. The threshold is the server's check
+  too, not only the client's (#123): the router remembers when each
+  question was asked, Skip answers only the ones older than
+  `FULLPOD_IDLE_SEAT_S`, and a seat with nothing that old pending is 409 —
+  before this a host could answer a guest's blockers the moment they were
+  asked. The disconnect grace has no such check: a dropped seat is
+  answered for as soon as its grace is up. The idle player's own tab flashes
   "Your turn" in its title and the phone buzzes (`navigator.vibrate`)
   three quarters of the way there. The socket's hello carries the
   threshold, so the client and the server agree without a build. Watched

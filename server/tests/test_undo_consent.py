@@ -71,10 +71,34 @@ async def test_one_deny_cancels_and_names_who(tmp_path):
     assert any(e.type == "engine.message" and e.data["text"] == "Undo denied by Guest 2" for e in stream.snapshot(0))
 
 
-def test_a_dropped_seat_allows_by_default():
-    """The disconnect grace answers with the router's safe default: the first option, Allow."""
+async def test_a_dropped_or_skipped_seat_denies(tmp_path):
+    """#123: the disconnect grace and the host's Skip answer with the
+    router's safe default, and undo consent's is Deny — never the first
+    option, Allow — so nobody's veto is spent for them."""
+    game, stream = _game(tmp_path, guests=1)
+    task = asyncio.create_task(table_allows_undo(game, game.human_seats[0], 0))
+    asked = await _asked(stream, 1)
+    rid = asked[0].data["request_id"]
+    assert game.router.safe_default(rid) == UNDO_DENY
+    assert game.router.answer(rid, game.router.safe_default(rid), seat="P2")
+    assert await task is False
+    assert any(e.type == "undo.denied" for e in stream.snapshot(0))
+
+
+async def test_pending_for_counts_only_requests_asked_long_enough_ago():
+    """What a Skip may answer: the seat's requests asked at least `idle_for`
+    seconds ago (#123); without it, every pending one (the disconnect grace)."""
     from fullpod_server.decisions import DecisionOption
 
     router = DecisionRouter(stream=EventStream())
-    router._options["r"] = [DecisionOption(UNDO_ALLOW, "Allow"), DecisionOption(UNDO_DENY, "Deny")]
-    assert router.safe_default("r") == UNDO_ALLOW
+    task = asyncio.create_task(router.ask("P2", "Block?", [DecisionOption("no", "No blocks")]))
+    for _ in range(100):
+        if router.pending_for("P2"):
+            break
+        await asyncio.sleep(0.01)
+    [rid] = router.pending_for("P2")
+    assert router.pending_for("P2", idle_for=60) == []
+    await asyncio.sleep(0.05)
+    assert router.pending_for("P2", idle_for=0.05) == [rid]
+    assert router.answer(rid, "no", seat="P2")
+    assert await task == "no"

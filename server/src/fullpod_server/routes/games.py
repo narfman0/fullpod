@@ -68,8 +68,8 @@ def my_seat(game, ident: Identity | None) -> str | None:
     for seat, who in people.items():
         if who and who == me:
             return seat
-    if not any(people.values()) and game.owner in (None, ident.user_id):
-        return "You"  # legacy games without seat people: the owner is the human
+    if not any(people.values()) and game.owner == ident.user_id:
+        return "You"  # a game without seat people: its owner is the human (never "anyone" — #123)
     return None
 
 
@@ -79,7 +79,7 @@ def may_touch(game, ident: Identity | None) -> bool:
     signed out — never touches anything."""
     if ident is None:
         return False
-    return ident.is_owner or game.owner in (None, ident.user_id) or my_seat(game, ident) is not None
+    return ident.is_owner or game.owner == ident.user_id or my_seat(game, ident) is not None
 
 
 def may_see(game, ident: Identity | None) -> bool:
@@ -126,18 +126,28 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     reader learns only `seeded`), and, for another human's seat, what its
     `decision.taken` picked: a tutor's, a search's or a mulligan's answer is
     labelled with the card it took, so the event keeps only its request id
-    and `hidden` (#113)."""
+    and `hidden` (#113). An AI seat's picks are hidden the same way (#123):
+    an LLM pilot's `decision.taken` names the card it tutored, bottomed or
+    put on top, and nothing on the event says which picks were public, so
+    none is shown — what the AI did is in the engine's own lines. Its
+    `ai.thought` (the pilot's reasoning, which can name its hand) is
+    dropped for every seat until the game is finished, when the record is
+    read whole."""
     if event.get("type") in ("game.created", "game.resumed") and (
         "seed" in (event.get("data") or {}) or "deck_hashes" in (event.get("data") or {})
     ):
         data = {k: v for k, v in event["data"].items() if k not in ("seed", "deck_hashes")}
         event = {**event, "data": {**data, "seeded": event["data"].get("seed") is not None}}
     ev_seat = event.get("seat")
-    if ev_seat is None or ev_seat == seat or ev_seat not in human_seats:
+    if ev_seat is None or ev_seat == seat:
         return event
     data = event.get("data") or {}
     if event.get("type") == "decision.taken":
         return {**event, "data": {"request_id": data.get("request_id"), "hidden": True}}
+    if event.get("type") == "ai.thought":
+        return None
+    if ev_seat not in human_seats:
+        return event
     if event.get("type") in ("loop.detected", "loop.repeatable") or (
         event.get("type") == "engine.message" and (data.get("loop") or data.get("private"))
     ):
@@ -773,8 +783,12 @@ async def pause_game(game_id: str, ident: Ident, svc: Svc) -> S.GamePaused:
 @router.post("/api/games/{game_id}/skip")
 async def skip_seat(game_id: str, body: SkipSeat, ident: Ident, svc: Svc) -> S.Skipped:
     """The host skips a present-but-idle player's decision: answered with the
-    safe default (pass / no blocks), the same path the disconnect grace uses.
-    Says so on the stream so the table knows it wasn't the player."""
+    safe default (pass / no blocks; Deny for undo consent), the same path the
+    disconnect grace uses. Only a decision the seat has sat on for the idle
+    threshold (`FULLPOD_IDLE_SEAT_S`) — the server's check, not the
+    client's: a seat with nothing that old pending is 409, so a host can't
+    answer a guest's question the moment it is asked. Says so on the stream
+    so the table knows it wasn't the player."""
     game = svc.registry.get(game_id)
     if game is None or not may_see(game, ident):
         raise HTTPException(404, "unknown game")
@@ -782,7 +796,9 @@ async def skip_seat(game_id: str, body: SkipSeat, ident: Ident, svc: Svc) -> S.S
         raise HTTPException(403, "only the host skips a seat")
     if body.seat not in game.human_seats or body.seat == my_seat(game, ident):
         raise HTTPException(400, "skip names another human seat")
-    answered = game.skip(body.seat)
+    answered = game.skip(body.seat, idle_for=svc.idle_seat_s)
+    if not answered and game.router.pending_for(body.seat):
+        raise HTTPException(409, "that seat hasn't been idle long enough to skip")
     if answered:
         labels = next((e.data.get("seat_labels", {}) for e in game.stream.snapshot() if e.type == "game.created"), {})
         await game.stream.append(
