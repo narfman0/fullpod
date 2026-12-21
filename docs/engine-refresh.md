@@ -66,10 +66,14 @@ own message and `engine-fork.md` — one commit per fix, a commit upstream
 now carries dropped and named — builds and runs the seat harness, and
 writes `resolution.md`: one section per conflict, the dropped commits,
 the harness reading. It cannot push (the clone's remote is the plain
-URL; the checkout keeps no token) and holds no secret. The steps after
-it check the clone is at a finished rebase with a clean tree on top of
-the target, run the harness once more, push `refresh/<name>` with the
-fork token, dispatch stage two with `land` off, and open a PR on the
+URL; the checkout keeps no token), holds no secret but the API key, and
+is handed the job's read-only repository token rather than the Claude
+app's write token; its job can write nothing (`multi-agent.md` "What the
+agents can touch"). The steps after it check the clone is at a finished
+rebase with a clean tree on top of the target, run the harness once more
+and bundle the branch. A job of its own, `resolve-push`, takes the
+bundle into a fresh clone with git hooks off, pushes `refresh/<name>`
+with the fork token, dispatches stage two with `land` off, and opens a PR on the
 fork (`refresh/<name>` → `fullpod`) whose body is the resolution and the
 harness result. The run still fails — GitHub mails a failed run to the
 owner — and the mail now points at a PR with the reading done. Landing
@@ -106,9 +110,11 @@ one reading per failed golden: an upstream rules or card change the
 golden should now record (which upstream commit, which card or rule), a
 regression in one of ours (which commit, which hunk), or unclear and
 what would settle it — then one line of advice (re-record which, or fix
-what). It changes nothing and posts nothing itself; the workflow puts
-the reading in the run summary and, when a pin PR exists, as a comment
-on it. Re-recording a golden stays a reviewed change (`engine.md`
+what). It changes nothing and posts nothing itself: its job's token
+only reads, and the action is handed that token rather than the Claude
+app's. The workflow puts the reading in the run summary and, from a job
+of its own (`verdict-post`), as a comment on the pin PR when one exists.
+The agent's transcript never leaves the runner. Re-recording a golden stays a reviewed change (`engine.md`
 "Golden games").
 
 The harness holds one serialized game,

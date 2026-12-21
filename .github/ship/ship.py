@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The ship workflow's logic (ship.yml; docs/multi-agent.md "Shipping").
 
-Stdlib only, run from the repo root from a copy taken before any agent
-runs. Talks to GitHub through `gh` (GH_TOKEN) and to the box through
+Stdlib only, run from the repo root of a checkout no agent has run in
+(ship.yml's `look` and `finish` jobs; the reviewer has a job of its own).
+Talks to GitHub through `gh` (GH_TOKEN) and to the box through
 `fullpod_server.client` (FULLPOD_TOKEN, the owner's), never curl.
 
     ship.py look      what is waiting, whether it can be assessed now, and
@@ -162,6 +163,24 @@ def close_when_live(state: dict) -> None:
     save_state(state)
 
 
+def shown_title(d: dict) -> str:
+    """An issue's title as the owner's mail and the reviewer see it: an
+    outsider can edit the title of their issue at any time, even after it is
+    closed, so only a title written from inside the repository is shown."""
+    return d["title"] if trusted(d) else "(title left out: the issue was opened from outside the repository)"
+
+
+def needs_owner_item(issue: dict) -> tuple[str, str, str, str]:
+    """The owner's item for an open `needs-owner` issue (as REST returns it)."""
+    n = issue["number"]
+    return (
+        f"needs-owner:{n}",
+        f"#{n} needs you: the agents could not land it",
+        f"{shown_title(issue)}\n{issue['html_url']}",
+        "Read the run's comment on the issue; fix it by hand, or remove `needs-owner` to let the agents try again.",
+    )
+
+
 def look() -> None:
     SHIP.mkdir(exist_ok=True)
     (SHIP / "items.json").write_text("[]")
@@ -175,14 +194,14 @@ def look() -> None:
     waiting = int(sh("git", "rev-list", "--count", f"{dev}..{main}"))
     close_when_live(state)
 
-    # Things that need the owner, whatever else happens this run.
-    for issue in gh_json("issue", "list", "--state", "open", "--label", "needs-owner", "--json", "number,title,url"):
-        add_item(
-            f"needs-owner:{issue['number']}",
-            f"#{issue['number']} needs you: the agents could not land it",
-            f"{issue['title']}\n{issue['url']}",
-            "Read the run's comment on the issue; fix it by hand, or remove `needs-owner` to let the agents try again.",
-        )
+    # Things that need the owner, whatever else happens this run. Over REST,
+    # which says who opened each issue: agent.yml labels an outsider's issue
+    # `needs-owner`, and its author can retitle it at any time.
+    repo = os.environ["GITHUB_REPOSITORY"]
+    for line in sh("gh", "api", "--paginate", f"repos/{repo}/issues?state=open&labels=needs-owner&per_page=100", "--jq", ".[] | @json").splitlines():
+        issue = json.loads(line) if line.strip() else {}
+        if issue and "pull_request" not in issue:
+            add_item(*needs_owner_item(issue))
     # A pull request from someone else's fork can carry any branch name and
     # title; only the workflows' own branches, in the repository itself, are
     # the owner's news.
@@ -265,16 +284,28 @@ def trusted(item: dict) -> bool:
 
 
 def issue_text(d: dict, comments: list[dict]) -> str:
-    """One closed issue for the reviewer: its body only when it was opened
-    from inside the repository, and only the comments that were."""
+    """One closed issue for the reviewer: its title and body only when it was
+    opened from inside the repository, and only the comments that were."""
     body = (d.get("body") or "") if trusted(d) else "(body left out: the issue was opened from outside the repository)"
-    out = f"# #{d['number']} ({d['state'].upper()}) {d['title']}\nlabels: {', '.join(label['name'] for label in d['labels'])}\n\n{body}\n"
+    out = f"# #{d['number']} ({d['state'].upper()}) {shown_title(d)}\nlabels: {', '.join(label['name'] for label in d['labels'])}\n\n{body}\n"
     kept = [c for c in comments if trusted(c)]
     for c in kept:
         out += f"\n## comment by {c['user']['login']}\n\n{c.get('body') or ''}\n"
     if len(kept) != len(comments):
         out += f"\n({len(comments) - len(kept)} comment(s) by accounts outside the repository left out)\n"
     return out
+
+
+def report_row(r: dict) -> dict:
+    """A report in progress as the reviewer reads it: named by its id only,
+    never by who filed it (AGENTS.md), and the player's words under a key that
+    says what they are. The reviewer quotes them in fixes.txt, so they stay."""
+    note = r.get("latest_note") or {}
+    return {
+        "id": r.get("id"),
+        "labels": r.get("labels"),
+        "untrusted_player_words": {"note": (r.get("note") or "")[:300], "latest_note": (note.get("text") or "")[:300]},
+    }
 
 
 def context() -> None:
@@ -308,9 +339,7 @@ def context() -> None:
             r = json.loads(line)
         except ValueError:
             continue
-        note = r.get("latest_note") or {}
-        rows.append({"id": r.get("id"), "reporter": r.get("reporter"), "note": (r.get("note") or "")[:300],
-                     "latest_note": (note.get("text") or "")[:300], "labels": r.get("labels")})
+        rows.append(report_row(r))
     (SHIP / "reports.json").write_text(json.dumps(rows, indent=1) + "\n")
     for name in ("verdict.md", "fixes.txt", "notes.txt", "done.tsv"):
         (SHIP / name).unlink(missing_ok=True)

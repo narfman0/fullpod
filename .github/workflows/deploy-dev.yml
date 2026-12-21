@@ -137,7 +137,7 @@ jobs:
           echo "::error::live game(s) that can't cross the engine pin still running after $((WAIT_S / 60)) min, and this promotion moves the pin, which ends them. Promote when they are over, or re-run this workflow with over_live_games."
           exit 1
 
-      - uses: superfly/flyctl-actions/setup-flyctl@1.6  # the one moving dependency; keep it pinned
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1  # 1.6, pinned to its commit: a tag can be moved
 
       # -y: the checkout is clean, so the dirty-tree prompt has nothing to warn
       # about. deploy.sh polls /healthz and fails the job if it never comes up.

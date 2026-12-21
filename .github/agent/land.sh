@@ -1,56 +1,103 @@
 #!/usr/bin/env bash
-# Land an approved agent fix (agent.yml): rebase onto main (re-running
-# `make check` when main moved), push an engine fix's fork commit to
-# `fullpod` and tag it `pin/<date>`, then fast-forward `main`. Run from a copy
-# taken before the agent ran. Needs GH_TOKEN (contents: write here) and, for
-# the engine lane, FORK_TOKEN. Prints the landed sha to $GITHUB_OUTPUT.
+# The agent workflow's writes to git (agent-run.yml, the `finish` job), from
+# a fresh checkout of `main` that no agent has run in. What the `work` job
+# hands over is git bundles: the fix on `agent/issue-N` (product.bundle) and,
+# for an engine fix, the fork's commits on `agent/issue-N` (engine.bundle,
+# on top of the old pin). Nothing in them runs here: the job's git has hooks
+# off (core.hooksPath=/dev/null) and no system config, and its HOME is new.
 #
-#   land.sh <issue> <server|engine> <old-pin>
+#   land.sh land    <issue> <server|engine> <old-pin> <bundles> <head>
+#       Rebase the fix onto `main` (work rebased and checked it; this only
+#       catches `main` moving in between, and CI on `main` checks that),
+#       for an engine fix fast-forward the fork's `fullpod` to the new pin
+#       and tag it `pin/<date>`, then fast-forward `main`. Prints the landed
+#       sha to $GITHUB_OUTPUT. Refuses a fix that touches .github/.
+#   land.sh handoff <issue> <server|engine> <old-pin> <bundles>
+#       Push the work so far to `agent/issue-N` here and on the fork.
+#
+# Needs GH_TOKEN (contents: write) and, for the engine lane, FORK_TOKEN.
+# LAND_ORIGIN, LAND_FORK and LAND_FORK_READ replace the GitHub URLs
+# (test_workflows.py runs it against local repositories).
 set -euo pipefail
-N="$1" LANE="$2" OLD_PIN="$3"
-origin="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-fork="https://x-access-token:${FORK_TOKEN:-}@github.com/narfman0/mage.git"
-fork_done=false
+MODE="$1" N="$2" LANE="$3" OLD_PIN="$4" B="$5" HEAD_SHA="${6:-}"
+origin="${LAND_ORIGIN:-https://x-access-token:${GH_TOKEN:-}@github.com/${GITHUB_REPOSITORY:-}.git}"
+fork="${LAND_FORK:-https://x-access-token:${FORK_TOKEN:-}@github.com/narfman0/mage.git}"
+fork_read="${LAND_FORK_READ:-https://github.com/narfman0/mage.git}"
+mkdir -p .agent
+say() { echo "$*" | tee -a .agent/land.log; }
 
-# Uncommitted leftovers never land (.agent/ is ignored, so it stays).
-git stash -q --include-untracked || true
+# The fork's commits, in a repository of their own: the old pin alone
+# (depth 1), then the bundle on top of it. Prints the repository's path.
+fork_repo() {
+  local e
+  e=$(mktemp -d)
+  git init -q --bare "$e"
+  git -C "$e" fetch -q --depth=1 "$fork_read" "$OLD_PIN"
+  git -C "$e" fetch -q "$B/engine.bundle" "refs/heads/agent/issue-$N:refs/heads/fix"
+  echo "$e"
+}
+
+if [ "$MODE" = handoff ]; then
+  if [ -f "$B/product.bundle" ]; then
+    git fetch -q "$B/product.bundle" "refs/heads/agent/issue-$N:refs/agent/fix"
+    git push -q -f "$origin" "refs/agent/fix:refs/heads/agent/issue-$N"
+    echo "Pushed agent/issue-$N"
+  fi
+  if [ "$LANE" = engine ] && [ -f "$B/engine.bundle" ]; then
+    e=$(fork_repo)
+    git -C "$e" push -q -f "$fork" "refs/heads/fix:refs/heads/agent/issue-$N"
+    echo "Pushed agent/issue-$N on the fork"
+  fi
+  exit 0
+fi
+
+[ "$MODE" = land ] || { echo "land.sh: land or handoff, not $MODE" >&2; exit 2; }
+[ -f "$B/product.bundle" ] || { say "::error::no commits were handed over"; exit 1; }
+git fetch -q "$B/product.bundle" "refs/heads/agent/issue-$N:refs/agent/fix"
+[ "$(git rev-parse refs/agent/fix)" = "$HEAD_SHA" ] || { say "::error::the bundle is not the commit the work job approved ($HEAD_SHA)"; exit 1; }
+git checkout -q --detach refs/agent/fix
+fork_done=false
 
 for try in 1 2 3; do
   git fetch -q "$origin" main
   if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
     git rebase -q FETCH_HEAD || {
       git rebase --abort
-      echo "::error::rebasing onto main conflicts; the fix needs the owner" | tee .agent/land.log
+      say "::error::main moved after the checks and the fix no longer rebases onto it; the fix needs the owner"
       exit 1
     }
-    make check >.agent/land-check.log 2>&1 || {
-      echo "::error::make check fails after rebasing onto main (.agent/land-check.log)" | tee .agent/land.log
-      tail -40 .agent/land-check.log
-      exit 1
-    }
+    echo "main moved after the checks; rebased without re-running them (CI on main runs them)" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
   fi
-  pin=$(cat engine/mage.pin)
+  # The gate refuses this in `work`; it is checked again where it lands.
+  if grep -q '^\.github/' <<<"$(git diff --name-only FETCH_HEAD HEAD)"; then
+    say "::error::the change touches .github/, which the agents may not"
+    exit 1
+  fi
+  pin=$(git show HEAD:engine/mage.pin)
   if [ "$LANE" = engine ] && [ "$pin" != "$OLD_PIN" ] && [ "$fork_done" = false ]; then
+    [ -f "$B/engine.bundle" ] || { say "::error::the pin moves but no fork commits were handed over"; exit 1; }
+    e=$(fork_repo)
+    [ "$(git -C "$e" rev-parse refs/heads/fix)" = "$pin" ] || { say "::error::the fork's commits do not end at the new pin ($pin)"; exit 1; }
     # Fast-forward only: a fork that moved since the run started refuses it.
-    git -C engine/mage push -q "$fork" "$pin:refs/heads/fullpod"
+    git -C "$e" push -q "$fork" "$pin:refs/heads/fullpod"
     date=$(date -u +%F)
-    taken=$(git -C engine/mage ls-remote --tags "$fork" "refs/tags/pin/$date*" | sed -e 's#.*refs/tags/##' -e 's/\^{}$//' | sort -u)
+    taken=$(git ls-remote --tags "$fork_read" "refs/tags/pin/$date*" | sed -e 's#.*refs/tags/##' -e 's/\^{}$//' | sort -u)
     for letter in "" b c d e f g h i j k l m n o p q r s t u v w x y z; do
       grep -qx "pin/$date$letter" <<<"$taken" || { tag="pin/$date$letter"; break; }
     done
-    git -C engine/mage tag "$tag" "$pin"
-    git -C engine/mage push -q "$fork" "refs/tags/$tag"
-    echo "Fork: fullpod and $tag at ${pin:0:12}" | tee -a "$GITHUB_STEP_SUMMARY"
+    git -C "$e" tag "$tag" "$pin"
+    git -C "$e" push -q "$fork" "refs/tags/$tag"
+    echo "Fork: fullpod and $tag at ${pin:0:12}" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     fork_done=true
   fi
-  if git push -q "$origin" HEAD:main; then
+  if git push -q "$origin" HEAD:refs/heads/main; then
     sha=$(git rev-parse HEAD)
-    echo "sha=$sha" >>"$GITHUB_OUTPUT"
-    echo "Landed #$N on main at ${sha:0:12} (try $try)" | tee -a "$GITHUB_STEP_SUMMARY"
+    echo "sha=$sha" >>"${GITHUB_OUTPUT:-/dev/null}"
+    echo "Landed #$N on main at ${sha:0:12} (try $try)" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     exit 0
   fi
   echo "main moved during the push; again"
 done
-echo "::error::could not push to main in three tries" | tee .agent/land.log
-[ "$fork_done" = false ] || echo "The fork's fullpod is at ${pin:0:12} but main's pin is not: land the pin by hand (engine-pin.yml on that commit)." | tee -a .agent/land.log
+say "::error::could not push to main in three tries"
+[ "$fork_done" = false ] || say "The fork's fullpod is at ${pin:0:12} but main's pin is not: land the pin by hand (engine-pin.yml on that commit)."
 exit 1

@@ -1,0 +1,471 @@
+# One run of the agent lane (agent.yml calls it, once per issue or engine
+# turn; docs/multi-agent.md "The agent workflow"). Two jobs, so that what an
+# agent wrote never shares a runner with a credential that writes:
+#
+# - `work`: the fixer, the workflow's own gate, the reviewer, two rounds at
+#   most; then the approved fix is rebased onto `main` and checked again.
+#   Its repository token is read-only (contents, issues), and it is also the
+#   token the Claude Code action hands the agents (`github_token`), so the
+#   agents never get the Claude app's write token. The only other secret is
+#   the subscription. What leaves the job: the commits as git bundles, the
+#   report and reviews, the gate log, and a one-word outcome.
+# - `finish`: a fresh checkout of `main` that runs nothing the agents
+#   wrote. It applies the bundles, lands (land.sh) or pushes the branch for
+#   the owner, comments, labels, and dispatches the next engine turn. Its
+#   git runs with hooks off and no system config.
+name: Agent run
+
+on:
+  workflow_call:
+    inputs:
+      lane:
+        type: string
+        required: true
+      issue:
+        type: number
+        required: true
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+      ENGINE_FORK_TOKEN:
+        required: false
+
+env:
+  FIX_MODEL: claude-opus-5-5
+  REVIEW_MODEL: claude-opus-5-5
+
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      n: ${{ steps.pick.outputs.n }}
+      outside: ${{ steps.pick.outputs.outside }}
+      old_pin: ${{ steps.pick.outputs.old_pin }}
+      outcome: ${{ steps.outcome.outputs.outcome }}
+      head: ${{ steps.bundle.outputs.head }}
+    env:
+      LANE: ${{ inputs.lane }}
+      # A runner has no SSH key (test_workflows.py); the fork is read over
+      # HTTPS here and pushed by `finish` with its own token.
+      FULLPOD_ENGINE_REMOTE: https://github.com/narfman0/mage.git
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Taken before any agent runs: the gate and the prompts are what this
+      # commit of main says, whatever the working tree says later.
+      - name: Keep the scripts and prompts
+        run: |
+          A="$RUNNER_TEMP/agent"
+          cp -r .github/agent "$A"
+          chmod +x "$A"/*.sh
+          echo "A=$A" >> "$GITHUB_ENV"
+
+      - name: Pick the issue
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$LANE" = engine ]; then
+            n=$(gh issue list --state open --label agent --label engine --limit 100 --json number,labels \
+              --jq '[.[] | select([.labels[].name] | index("needs-owner") | not) | .number] | min // empty')
+            [ -n "$n" ] || { echo "No engine issue is waiting." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+            fork=$(gh api repos/narfman0/mage/branches/fullpod --jq .commit.sha)
+            if [ "$fork" != "$(cat engine/mage.pin)" ]; then
+              echo "::notice::the fork's fullpod (${fork:0:12}) is not engine/mage.pin: an engine refresh or pin is in flight, so the engine lane waits (the next schedule retries)"
+              exit 0
+            fi
+          else
+            n="${{ inputs.issue }}"
+            ok=$(gh issue view "$n" --json state,labels --jq '.state == "OPEN" and ([.labels[].name] | index("agent") != null) and ([.labels[].name] | index("needs-owner") == null)')
+            [ "$ok" = true ] || { echo "#$n is closed, unlabelled or waiting on the owner; nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+          fi
+          mkdir -p .agent
+          # The issue as the agents get it: only what the owner, a
+          # collaborator or this workflow's bot wrote (issue.py). An issue
+          # someone outside the repository opened is handed back, not
+          # worked: `finish` comments and labels it.
+          rc=0
+          python3 "$A/issue.py" "$n" > .agent/issue.md || rc=$?
+          if [ "$rc" = 3 ]; then
+            echo "outside=$n" >> "$GITHUB_OUTPUT"
+            echo "::warning::#$n was opened from outside the repository; handed to the owner"
+            exit 0
+          fi
+          [ "$rc" = 0 ] && grep -q "^#$n " .agent/issue.md || { echo "::error::could not read #$n"; exit 1; }
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+          echo "old_pin=$(cat engine/mage.pin)" >> "$GITHUB_OUTPUT"
+          echo "N=$n" >> "$GITHUB_ENV"
+          echo "OLD_PIN=$(cat engine/mage.pin)" >> "$GITHUB_ENV"
+          echo "Working #$n ($LANE lane): $(gh issue view "$n" --json title --jq .title)" | tee -a "$GITHUB_STEP_SUMMARY"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -q -c "agent/issue-$n"
+
+      # No cache is saved from this job: the agents' code runs here, and a
+      # cache saved after it would be restored by every other workflow.
+      - uses: astral-sh/setup-uv@v10.1.0
+        if: env.N != ''
+        with:
+          enable-cache: true
+          save-cache: false
+          cache-dependency-glob: server/uv.lock
+      - if: env.N != ''
+        run: uv sync --frozen --python 3.12
+        working-directory: server
+      - uses: actions/setup-node@v7
+        if: env.N != ''
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - if: env.N != ''
+        run: npm ci
+        working-directory: web
+
+      - uses: actions/setup-java@v4
+        if: env.N != '' && env.LANE == 'engine'
+        with:
+          java-version: "21"
+          distribution: temurin
+      - uses: actions/cache/restore@v4
+        if: env.N != '' && env.LANE == 'engine'
+        with:
+          path: |
+            ~/.m2-fullpod-engine/repository
+            !~/.m2-fullpod-engine/repository/org/mage
+          key: engine-m2-${{ runner.os }}-agent-${{ hashFiles('engine/mage.pin') }}
+          restore-keys: engine-m2-${{ runner.os }}-
+      - name: Build the engine at the pin, and branch the fork
+        if: env.N != '' && env.LANE == 'engine'
+        env:
+          MAVEN_OPTS: -Xmx8g
+        run: |
+          engine/setup-engine.sh
+          git -C engine/mage switch -q -c "agent/issue-$N"
+
+      - name: Prompts
+        id: prompts
+        if: env.N != ''
+        run: |
+          sub() { sed -e "s/{{N}}/$N/g" -e "s/{{ROUND}}/$2/g" "$A/$1"; }
+          sub fix.md 1 > "$A/fix-1.prompt"
+          if [ "$LANE" = engine ]; then sub fix-engine.md 1 >> "$A/fix-1.prompt"; fi
+          { cat "$A/fix-1.prompt"; sub fix-again.md 2; } > "$A/fix-2.prompt"
+          sub review.md 1 > "$A/review.prompt"
+          for p in fix-1 fix-2 review; do
+            { echo "${p//-/_}<<PROMPT_EOF"; cat "$A/$p.prompt"; echo "PROMPT_EOF"; } >> "$GITHUB_OUTPUT"
+          done
+
+      # Every agent step: the job's read-only token as the action's
+      # `github_token` (so no OIDC exchange for the Claude app's write
+      # token), and the subprocess scrub on, so the agent's shell does not
+      # inherit the subscription token. The execution log
+      # (claude-execution-output.json) never leaves the runner.
+      # ---- round 1 ----
+      - name: Fix (round 1)
+        id: f1
+        if: env.N != ''
+        continue-on-error: true
+        timeout-minutes: 150
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompts.outputs.fix_1 }}
+          claude_args: |
+            --model ${{ env.FIX_MODEL }}
+            --max-turns 400
+            --allowedTools "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,TodoWrite"
+            --disallowedTools "Bash(git push:*),Bash(gh:*),WebFetch,WebSearch,ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification"
+      - name: Gate (round 1)
+        id: g1
+        if: env.N != ''
+        run: '"$A/gate.sh" "$N" "$LANE" "$OLD_PIN"'
+      - name: Context for the review (round 1)
+        if: env.N != '' && steps.g1.outputs.result != 'empty'
+        run: '"$A/context.sh" "$LANE" "$OLD_PIN"'
+      - name: Review (round 1)
+        if: env.N != '' && steps.g1.outputs.result != 'empty'
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompts.outputs.review }}
+          claude_args: |
+            --model ${{ env.REVIEW_MODEL }}
+            --max-turns 80
+            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git -C engine/mage diff:*),Bash(git -C engine/mage log:*),Bash(git -C engine/mage show:*),Bash(ls:*),Bash(wc:*)"
+      - name: Verdict (round 1)
+        id: d1
+        if: env.N != '' && steps.g1.outputs.result != 'empty'
+        run: '"$A/verdict.sh" 1 "${{ steps.g1.outputs.result }}"'
+
+      # ---- round 2: only when round 1 produced commits and did not pass ----
+      - name: Fix (round 2)
+        id: f2
+        if: env.N != '' && steps.g1.outputs.result != 'empty' && steps.d1.outputs.ok != 'true'
+        continue-on-error: true
+        timeout-minutes: 150
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompts.outputs.fix_2 }}
+          claude_args: |
+            --model ${{ env.FIX_MODEL }}
+            --max-turns 400
+            --allowedTools "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,TodoWrite"
+            --disallowedTools "Bash(git push:*),Bash(gh:*),WebFetch,WebSearch,ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification"
+      - name: Gate (round 2)
+        id: g2
+        if: steps.f2.outcome != 'skipped'
+        run: '"$A/gate.sh" "$N" "$LANE" "$OLD_PIN"'
+      - name: Context for the review (round 2)
+        if: steps.g2.outcome == 'success' && steps.g2.outputs.result != 'empty'
+        run: '"$A/context.sh" "$LANE" "$OLD_PIN"'
+      - name: Review (round 2)
+        if: steps.g2.outcome == 'success' && steps.g2.outputs.result != 'empty'
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompts.outputs.review }}
+          claude_args: |
+            --model ${{ env.REVIEW_MODEL }}
+            --max-turns 80
+            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git -C engine/mage diff:*),Bash(git -C engine/mage log:*),Bash(git -C engine/mage show:*),Bash(ls:*),Bash(wc:*)"
+      - name: Verdict (round 2)
+        id: d2
+        if: steps.g2.outcome == 'success' && steps.g2.outputs.result != 'empty'
+        run: '"$A/verdict.sh" 2 "${{ steps.g2.outputs.result }}"'
+
+      # ---- ready to land: on today's main, checked again if main moved ----
+      - name: Rebase onto main
+        id: ready
+        if: env.N != '' && (steps.d1.outputs.ok == 'true' || steps.d2.outputs.ok == 'true')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$A/ready.sh"'
+
+      # What `finish` gets of the work: the commits as bundles (kept a day),
+      # never the working tree, its .git or this runner's home.
+      - name: Bundle the commits
+        id: bundle
+        if: ${{ !cancelled() && env.N != '' }}
+        run: |
+          B="$RUNNER_TEMP/bundles"
+          mkdir -p "$B"
+          if [ "$(git rev-list --count origin/main..HEAD)" != 0 ]; then
+            git bundle create -q "$B/product.bundle" "agent/issue-$N" ^origin/main
+            echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$LANE" = engine ] && [ -d engine/mage ] && [ "$(git -C engine/mage rev-parse HEAD)" != "$OLD_PIN" ]; then
+            git -C engine/mage bundle create -q "$B/engine.bundle" "agent/issue-$N" "^$OLD_PIN"
+          fi
+          ls -la "$B"
+      - name: Hand the commits over
+        if: ${{ !cancelled() && env.N != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-bundles-${{ inputs.lane }}-${{ env.N }}
+          path: ${{ runner.temp }}/bundles/
+          retention-days: 1
+          if-no-files-found: ignore
+
+      # The fixer never ran (the token, the model, the action itself, or a
+      # setup step before it): not the issue's fault, so `finish` does
+      # nothing and the run fails; the next run retries.
+      - name: Outcome
+        id: outcome
+        if: ${{ !cancelled() && env.N != '' }}
+        env:
+          FIXER: ${{ steps.f1.outcome }}
+          GATE: ${{ steps.g1.outputs.result }}
+          READY: ${{ steps.ready.outcome }}
+        run: |
+          if [ "$FIXER" != success ] && { [ "$GATE" = empty ] || [ -z "$GATE" ]; }; then outcome=broken
+          elif [ "$READY" = success ]; then outcome=land
+          else outcome=handoff
+          fi
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+          echo "Outcome: $outcome" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$outcome" = broken ]; then
+            echo "::error::the fixer step failed without a commit; #$N is left as it was (see the Fix step's log)"
+            exit 1
+          fi
+
+      # The record, public with the run: what the agents wrote for people to
+      # read and the checks' log. Never a transcript
+      # (claude-execution-output.json): it carries every command's output.
+      - name: The run's files
+        if: always() && env.N != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-${{ inputs.lane }}-${{ env.N }}
+          path: |
+            .agent/report.md
+            .agent/review-*.md
+            .agent/gate.log
+            .agent/land.log
+            .agent/land-check.log
+          if-no-files-found: ignore
+
+  finish:
+    needs: work
+    if: ${{ !cancelled() && (needs.work.outputs.outside != '' || needs.work.outputs.outcome == 'land' || needs.work.outputs.outcome == 'handoff') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      issues: write
+      actions: write # dispatch ci.yml and the next engine turn
+    env:
+      LANE: ${{ inputs.lane }}
+      N: ${{ needs.work.outputs.n }}
+      OLD_PIN: ${{ needs.work.outputs.old_pin }}
+      OUTCOME: ${{ needs.work.outputs.outcome }}
+      GH_REPO: ${{ github.repository }}
+      # Git here never runs a hook or reads a config the run did not write.
+      GIT_CONFIG_NOSYSTEM: "1"
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: A home of its own
+        run: |
+          mkdir -p "$RUNNER_TEMP/home"
+          {
+            echo "HOME=$RUNNER_TEMP/home"
+            echo "B=$RUNNER_TEMP/bundles"
+            echo "GIT_AUTHOR_NAME=github-actions[bot]"
+            echo "GIT_AUTHOR_EMAIL=41898282+github-actions[bot]@users.noreply.github.com"
+            echo "GIT_COMMITTER_NAME=github-actions[bot]"
+            echo "GIT_COMMITTER_EMAIL=41898282+github-actions[bot]@users.noreply.github.com"
+          } >> "$GITHUB_ENV"
+
+      - name: Not worked, opened from outside
+        if: needs.work.outputs.outside != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT: ${{ needs.work.outputs.outside }}
+        run: |
+          gh issue comment "$OUT" --body "**Not worked: needs the owner.** This issue was opened from outside the repository, and its author can change the text at any time, so the agent workflow does not take it. To have it fixed, file an issue of your own that says what to do."
+          gh issue edit "$OUT" --add-label needs-owner
+          if [ "$LANE" = engine ]; then gh workflow run agent.yml --ref main -f lane=engine; fi
+
+      - uses: actions/download-artifact@v4
+        if: env.N != ''
+        continue-on-error: true
+        with:
+          name: agent-${{ inputs.lane }}-${{ env.N }}
+          path: .agent
+      - uses: actions/download-artifact@v4
+        if: env.N != ''
+        continue-on-error: true
+        with:
+          name: agent-bundles-${{ inputs.lane }}-${{ env.N }}
+          path: ${{ runner.temp }}/bundles
+
+      - name: Land
+        id: land
+        if: env.OUTCOME == 'land'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
+          HEAD_SHA: ${{ needs.work.outputs.head }}
+        run: |
+          .github/agent/land.sh land "$N" "$LANE" "$OLD_PIN" "$B" "$HEAD_SHA"
+          gh workflow run ci.yml --ref main
+
+      - name: Tell the issue
+        if: ${{ !cancelled() && (env.OUTCOME == 'land' || env.OUTCOME == 'handoff') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANDED: ${{ steps.land.outputs.sha }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          last=""
+          for f in .agent/review-1.md .agent/review-2.md; do if [ -f "$f" ]; then last="$f"; fi; done
+          body="$RUNNER_TEMP/comment.md"
+          {
+            if [ -n "$LANDED" ]; then
+              echo "**Landed on \`main\` in $LANDED** by the agent workflow (fixer \`$FIX_MODEL\`, reviewer \`$REVIEW_MODEL\`). Not deployed: the next \"promote\" ships it. [Run]($RUN)"
+            else
+              echo "**Not landed: needs the owner.** The agent workflow's fix did not pass (fixer \`$FIX_MODEL\`, reviewer \`$REVIEW_MODEL\`). The work so far is on the branch \`agent/issue-$N\`$([ "$LANE" = engine ] && echo " here and on the fork"). Remove \`needs-owner\` and the next daily run (or Actions → Agent → Run workflow) tries again. [Run]($RUN)"
+            fi
+            echo
+            echo "<details><summary>The fixer's report</summary>"; echo
+            cat .agent/report.md 2>/dev/null || echo "(no report written)"
+            echo; echo "</details>"
+            if [ -n "$last" ]; then
+              echo; echo "<details><summary>The review</summary>"; echo
+              cat "$last"
+              echo; echo "</details>"
+            fi
+            if [ -z "$LANDED" ]; then
+              for f in .agent/land.log .agent/gate.log; do
+                [ -s "$f" ] || continue
+                echo; echo "<details><summary>$(basename "$f") (tail)</summary>"; echo; echo '```'
+                tail -40 "$f"
+                echo '```'; echo "</details>"
+              done
+            fi
+          } > "$body"
+          gh issue comment "$N" --body-file "$body"
+          if [ -n "$LANDED" ] && [ "$(gh issue view "$N" --json state --jq .state)" = OPEN ]; then
+            gh issue close "$N" --reason completed
+          fi
+
+      - name: Hand it to the owner
+        if: ${{ !cancelled() && (env.OUTCOME == 'land' || env.OUTCOME == 'handoff') && steps.land.outputs.sha == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
+        run: |
+          gh issue edit "$N" --add-label needs-owner
+          .github/agent/land.sh handoff "$N" "$LANE" "$OLD_PIN" "$B"
+          # Not a failed run: ship.yml mails the owner about `needs-owner`
+          # issues, once; a red run would be a second, noisier email.
+          echo "::warning::#$N needs the owner"
+
+      # The engine queue: whatever happened to this issue, the next one goes.
+      - name: Next engine issue
+        if: ${{ !cancelled() && env.N != '' && env.LANE == 'engine' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          left=$(gh issue list --state open --label agent --label engine --limit 100 --json number,labels \
+            --jq '[.[] | select([.labels[].name] | index("needs-owner") | not)] | length')
+          if [ "$left" -gt 0 ]; then
+            gh workflow run agent.yml --ref main -f lane=engine
+            echo "$left engine issue(s) left; dispatched the next turn." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

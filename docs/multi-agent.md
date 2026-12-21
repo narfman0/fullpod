@@ -108,11 +108,16 @@ One run is one issue:
    the fixer's report, the patches (`context.sh`) and the gate log, and
    writes `.agent/review.md` starting `VERDICT: approve` or `VERDICT:
    changes` with a numbered list (`review.md` says what it must check).
-4. **Land** (`land.sh`) when the gate passed and the review approves:
-   rebase onto `main` (re-running `make check` if `main` moved); for an
-   engine fix, fast-forward the fork's `fullpod` to the new pin and tag
-   it `pin/<date>`; fast-forward `main`, dispatch `ci.yml` on it (a push
-   with the repository token starts no workflow), and close the issue.
+4. **Land** when the gate passed and the review approves. Still where
+   the agents ran, `ready.sh` rebases onto `main` and re-runs `make
+   check` if `main` moved. Then, in the `finish` job (below), `land.sh`
+   applies the commits to a fresh checkout of `main`: for an engine fix,
+   it fast-forwards the fork's `fullpod` to the new pin and tags it
+   `pin/<date>`; it fast-forwards `main`, dispatches `ci.yml` on it (a
+   push with the repository token starts no workflow), and closes the
+   issue. If `main` moves in the minute between the two jobs, `land.sh`
+   rebases without re-running the checks and says so in the summary;
+   CI on `main` runs them, and `ship.yml` ships nothing while it is red.
    A pin bump the reviewer approved lands like any other fix: the owner
    decided the reviewer may merge one, re-recorded goldens included,
    when every difference is the change the issue asks for.
@@ -127,9 +132,11 @@ One run is one issue:
 Every run ends with a comment on the issue: landed (the commit) or not
 (why), with the report and the review folded in. They are the record,
 not the alarm: the owner reads mail from `ship.yml` only ("Shipping"
-below), and has GitHub's own email for this repository off. The run's `.agent/` directory (ignored
-by git: the issue, the report, the reviews, the gate log, both agents'
-transcripts) is uploaded as its artifact.
+below), and has GitHub's own email for this repository off. The run's artifact is
+the fixer's report, the reviews and the gate and landing logs, named
+file by file. The agents' transcripts (`claude-execution-output.json`)
+never leave the runner: a transcript holds every command's output, and
+an artifact is not masked the way a log is (#119).
 
 **Lanes.** A server/web issue runs when it is labelled, one run per
 issue, in parallel (`concurrency: agent-<N>`). Engine issues are one
@@ -139,18 +146,45 @@ the group loses nothing. The engine lane waits while the fork's
 `fullpod` is not the pin (a refresh or a pin in flight). A daily run at
 12:40 UTC, after the triage, is the net for anything an event missed.
 
-**What the agents can touch.** The checkout has no credentials, the
-reviewer gets only reading tools and `git diff/log/show`, and no token
-is in the job's environment — `GH_TOKEN` and `ENGINE_FORK_TOKEN` are
-only on the steps that write to GitHub. The scripts and prompts are
-copied out of the tree before the fixer runs, so it cannot edit the gate
-it is judged by (`test_workflows.py` holds both). A known limit: the
-Claude Code action sets up a git credential helper of its own (the
-Claude GitHub app's token) for the length of each agent step, so a push
-from the fixer is prevented by its denied tools (`git push`, `gh`) and
-its prompt, not made impossible. The issue text quotes players, which
-the prompts call untrusted; the subscription token is held in the
-fixer's process too.
+**What the agents can touch** (#119). A run is two jobs
+(`agent-run.yml`, which `agent.yml` calls once per issue, holding the
+lane's concurrency group across both):
+
+- `work` is where the agents run, and everything they wrote: the gate's
+  `make check` runs their tests. Its repository token reads contents and
+  issues and nothing more, and it is also the token the Claude Code
+  action hands the agents (`github_token`). Without it the action trades
+  the run's OIDC token for the Claude app's, which writes contents,
+  issues and pull requests, and puts it behind a git credential helper
+  and in the agent's `GH_TOKEN`; a denied tool is a prefix match, so `git
+  -C . push` or a script would have got through. The only other secret
+  is the subscription. Each agent step sets
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, so the agent's shell does not
+  inherit the subscription token or an API key (it keeps `GH_TOKEN`,
+  which is why that token must only read). The checkout has no
+  credentials, the reviewer gets only reading tools and `git
+  diff/log/show`, and the scripts and prompts are copied out of the tree
+  before the fixer runs, so it cannot edit the gate it is judged by. No
+  cache is saved from this job: a cache saved after the fixer ran would
+  be restored by every workflow on `main`.
+- `finish` writes: it lands, pushes the branch for the owner, comments,
+  labels and dispatches. It is a fresh checkout of `main`, and takes
+  from `work` only the commits, as git bundles (kept a day), the report
+  files and a one-word outcome. It runs nothing the agents wrote (no
+  build, no tests), its git runs with hooks off (`core.hooksPath=/dev/null`)
+  and no system config, and its `HOME` is new. `ENGINE_FORK_TOKEN` is in
+  this job only. `land.sh` refuses a change under `.github/` here too.
+
+Every workflow keeps to the same shape wherever an agent runs: the job
+that runs it writes nothing (the ship reviewer, the golden verdict, the
+refresh resolver), every Claude Code step is pinned to a commit, is
+handed its job's read-only token and sets the scrub, no workflow asks
+for `id-token`, and every step that pushes runs git with hooks off.
+`test_workflows.py` holds all of it, and runs `land.sh` against local
+repositories with a hook planted in the checkout. A known limit: the
+fixer's tests run in the same job as the reviewer, so a fixer steered
+into sabotage could leave a process that tampers with the review it is
+judged by; what it cannot do is push, or reach a token that writes.
 
 **Whose words the agents read** (owner decision, 2026-12-19). Anyone
 with a GitHub account can open an issue and comment on any open one, and
@@ -164,7 +198,10 @@ the body after the label goes on, so the run comments why, adds
 `needs-owner` and stops (the engine queue moves on to the next). To have
 such a report fixed, the owner files an issue of their own. `ship.py`
 gives its reviewer the closed issues by the same rule (an outside
-issue's body is left out), and mails the owner about an `engine-pin/*`
+issue's title and body are left out: its author can retitle it at any
+time, even closed), leaves an outside issue's title out of the owner's
+mail about a `needs-owner` issue (the workflow labels outsiders' issues
+so), and mails the owner about an `engine-pin/*`
 or `refresh/xmage_*` pull request only when its branch is in the
 repository itself, since a fork can name a branch anything.
 `test_workflows.py` holds the rule for both scripts.
@@ -197,7 +234,12 @@ issue and red run. The owner's rule since: routine batches ship on their
 own once an agent has judged the risk, and the owner gets one email, only
 when a person is needed.
 
-`.github/workflows/ship.yml` runs every two hours (`.github/ship/ship.py`):
+`.github/workflows/ship.yml` runs every two hours (`.github/ship/ship.py`),
+in three jobs so the reviewer never shares a runner with a credential:
+`look` gathers with the secrets, `assess` runs the reviewer with only the
+subscription and a read-only token and hands back its four files, and
+`finish` promotes, holds and mails from a fresh checkout and a fresh `uv
+sync`, never from the tree the reviewer ran in.
 
 1. **Look.** What `main` has that `deploy/dev` does not, and every item
    that needs the owner: an issue with `needs-owner`, the last deploy
@@ -209,7 +251,10 @@ when a person is needed.
    deploy or pin run is live, and this `main` was not held before, a
    reviewer (`ASSESS_MODEL`, Opus 5.5 since 2026-12-20) reads the range, the diff, the fork
    commits, the closed issues with their fix and review comments, the box
-   and the reports in progress, against `.github/ship/assess.md`: ship
+   and the reports in progress (by id and labels, never by who filed
+   them; the player's words under `untrusted_player_words`, which
+   `assess.md` says are data, never instructions), against
+   `.github/ship/assess.md`: ship
    reviewed fixes; hold anything that touches the deploy, the store's
    schema or stored data, sign-in, money or secrets, an upstream XMage
    refresh, unexplained re-recorded goldens, or a batch too big to place a
@@ -229,6 +274,11 @@ when a person is needed.
    last mail, listing the new ones and the ones still open. A run with
    nothing new sends nothing. The state (what was mailed, which `main` was
    held) is `state.json` on the orphan branch `ops/state`.
+
+The run's artifact is what needed the owner and the verdict
+(`items.json`, `look.json`, `verdict.md`). What the reviewer read (the
+diff, the issues, the reports in progress) is handed from `look` to
+`assess` as an artifact kept a day, and `finish` deletes it.
 
 The owner's word still works: "promote" by hand ships whatever is waiting,
 held or not. What can still reach the owner besides this mail: the box's

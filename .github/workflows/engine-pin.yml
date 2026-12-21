@@ -40,7 +40,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  id-token: write  # the Claude Code action
 
 concurrency:
   group: engine-pin
@@ -169,6 +168,12 @@ jobs:
           HARNESS: ${{ steps.harness.outcome }}
           GOLDENS: ${{ steps.goldens.outcome }}
           FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
+          # The build and the games ran fork code in this tree: no hook it
+          # could have left runs with the tokens.
+          GIT_CONFIG_NOSYSTEM: "1"
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
         run: |
           green=false
           [ "$HARNESS" = success ] && [ "$GOLDENS" = success ] && green=true
@@ -251,12 +256,16 @@ jobs:
     if: always() && needs.pin.result != 'skipped' && needs.pin.outputs.goldens == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The agent reads upstream's commit messages, which anyone can write, so
+    # its job can write nothing: a read-only token, which is also the one the
+    # action hands the agent (`github_token`, not the Claude app's write
+    # token). `verdict-post` posts what it wrote.
+    permissions:
+      contents: read
     env:
       SHA: ${{ needs.target.outputs.sha }}
-      PR: ${{ needs.pin.outputs.pr }}
     steps:
-      # No credentials in the checkout, and the token only on the steps that
-      # need it: the agent reads, it never writes to GitHub.
+      # No credentials in the checkout.
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -292,9 +301,12 @@ jobs:
             echo "::error::the key does not see model $MODEL; the API said: $(echo "$models" | head -c 300)"; exit 1; }
           echo "key ok, $MODEL available"
       - name: Read the changed goldens
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
           # A run dispatched by another workflow has the Actions bot as its
           # actor, which the action refuses unless allowed (seen 2026-09-24).
           allowed_bots: github-actions
@@ -324,20 +336,38 @@ jobs:
             fix what. Plain prose in the voice of `docs/`, under 400 words. Change
             nothing else and post nothing yourself.
 
-      - name: The agent's execution log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: verdict-log
-          path: ${{ runner.temp }}/claude-execution-output.json
-          if-no-files-found: ignore
-      - name: Post the verdict
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # The verdict only: the execution log (claude-execution-output.json)
+      # carries every command's output and never leaves the runner.
+      - name: Hand over the verdict
         run: |
           [ -f verdict.md ] || { echo "::warning::no verdict.md written"; exit 0; }
           { echo "## Golden verdict"; cat verdict.md; } >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "$PR" ]; then
-            { echo "**Golden verdict** (read by the pin workflow's agent; it changed nothing):"; echo; cat verdict.md; } > "$RUNNER_TEMP/comment.md"
-            gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
-          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: golden-verdict
+          path: verdict.md
+          if-no-files-found: ignore
+
+  verdict-post:
+    needs: [pin, verdict]
+    if: needs.verdict.result == 'success' && needs.pin.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: golden-verdict
+          path: ${{ runner.temp }}/verdict
+      - name: Post the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ needs.pin.outputs.pr }}
+        run: |
+          v="$RUNNER_TEMP/verdict/verdict.md"
+          [ -f "$v" ] || { echo "no verdict to post"; exit 0; }
+          { echo "**Golden verdict** (read by the pin workflow's agent; it changed nothing):"; echo; cat "$v"; } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"

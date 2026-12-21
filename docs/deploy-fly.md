@@ -499,7 +499,8 @@ token's account's (`multiplayer-pods.md` "Visibility"). It covers what health ca
 engine booting in the container, a game created, decisions flowing. A
 failing smoke fails the job but the deploy has already happened — the
 signal is "don't trust this box", not a rollback. `setup-flyctl` is pinned
-(`@1.6`), the last moving action in the repo.
+to the commit of its `1.6` tag, since a tag can be moved and this step
+holds the Fly token.
 
 Card data refreshes on its own schedule (the oracle workflow, weekly —
 `docs/derived-data.md`), and its age is on `/api/status` and the Admin
