@@ -285,6 +285,28 @@ def test_a_crashed_game_stays_redacted(app_env):
         _assert_redacted(_shared(c, gid))
 
 
+def test_a_driver_crash_puts_a_fixed_line_on_the_stream_not_the_exception(app_env):
+    """#128: a crash's exception text went on the stream as the `error`
+    line, and a public game's stream is read with no account; an exception
+    can carry what isn't public (`NotEnoughCredit` states the owner's
+    shortfall). The stream says a fixed line; the detail is logged."""
+    from fullpod_server.game import DRIVER_CRASHED
+
+    with TestClient(make_app(driver_factory=CrashingTable)) as c:
+        t = table_game(c, driver_waits_for="board.state", visibility="public")
+        gid = t["game_id"]
+        game = c.app.state.services.registry.get(gid)
+        deadline = time.time() + 5
+        while time.time() < deadline and game.running:
+            time.sleep(0.02)
+        c.cookies.clear()
+        r = c.get(f"/api/share/games/{gid}/events")
+        assert r.status_code == 200
+        errors = [e["data"]["message"] for e in r.json()["events"] if e["type"] == "error"]
+        assert errors == [DRIVER_CRASHED]
+        assert "engine went away" not in r.text and "RuntimeError" not in r.text
+
+
 def test_the_owner_reads_a_paused_game_they_dont_sit_at_whole(app_env, resumable):
     with TestClient(make_app(driver_factory=TwoHumans)) as c:
         # alice hosts, bob sits: the owner is at neither seat

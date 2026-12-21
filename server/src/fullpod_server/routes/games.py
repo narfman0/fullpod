@@ -11,6 +11,7 @@ import contextlib
 import json
 import logging
 import random
+import weakref
 from collections.abc import Awaitable, Callable
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -457,19 +458,48 @@ def strip_boards(events: list[dict]) -> list[dict]:
     return out
 
 
-# A signed-out read's charge (`routes/share.py`): awaited before a read that
-# costs a whole record — refuses with 429 past the address's limit.
+# A read's charge: awaited before a read that costs a whole record, when
+# the reader has no seat in the game — refuses with 429 past the limit.
+# Signed out it is the address's (`routes/share.py`); signed in, the
+# account's (`stranger_charge`).
 Charge = Callable[[], Awaitable[None]] | None
+
+# A live game's `?since=` tail at most this long is free (#128): a viewer's
+# 2 s poll reads a handful of events; a longer slice — `since=1` is the
+# whole record — costs what a first load does and is charged like one.
+LIVE_TAIL_EVENTS = 200
+
+# Reads that cost a whole record by a signed-in account with no seat in the
+# game, per account an hour (#128): the same read a share link makes, with
+# the same limit as an address (`share.SHARE_READS_PER_HOUR`).
+STRANGER_READS_PER_HOUR = 120
+
+
+def stranger_charge(svc: Services, ident: Identity) -> Charge:
+    """The charge of a signed-in read: the account's, through the
+    store-backed limiter the sign-in routes use. The owner reads any record
+    (`whole_record`) and is never charged; the data functions charge only
+    a reader with no seat."""
+    if ident.is_owner:
+        return None
+    key = f"reads:{ident.user_id}"
+
+    async def charge() -> None:
+        if await asyncio.to_thread(svc.links.limited, key, STRANGER_READS_PER_HOUR, 3600):
+            raise HTTPException(429, "Too many replays opened from this account — try again in a while")
+
+    return charge
 
 
 async def game_events_data(
     game_id: str, ident: Identity | None, svc: Services, since: int, boards: int, charge: Charge = None
 ) -> dict | Response:
     """A game's events, live from memory or from disk, with the visibility
-    rule. A finished game's body is the same for every reader (it is read
-    whole), so it is encoded once and kept (`replay_cache`, #126); `charge`
-    is awaited before anything that reads a whole record — not a cache hit,
-    not a live game's tail (`?since=` on a game in memory)."""
+    rule. A finished game's first load (`since=0`) is the same for every
+    reader (it is read whole), so it is encoded once and kept
+    (`replay_cache`, #126); `charge` is awaited, for a reader with no seat,
+    before anything that reads a whole record — not a kept body, not a
+    live game's short tail (`LIVE_TAIL_EVENTS`, #128)."""
     since = max(0, since)
     game = svc.registry.get(game_id)
     if game is not None:
@@ -479,35 +509,70 @@ async def game_events_data(
         humans = list(game.human_seats)
         finished = stream_finished(game)
         # Read here, with no await before the key: the key is the seq it ends at.
-        live = [e.to_dict() for e in game.stream.snapshot(since)]
+        since = min(since, game.stream.last_seq + 1)
+        live = game.stream.snapshot(since)
+        costly = len(live) > LIVE_TAIL_EVENTS
         gen: tuple | None = ("live", game.stream.last_seq, game.stream.last_ts) if finished else None
     else:
         s = await visible_record(svc, game_id, ident)
         seat = record_seat(s, ident)
         humans = list(s.get("human_seats") or ["You"])
         finished = bool(s["finished"])
+        costly = True  # any read from disk reads the whole file
         gen = await asyncio.to_thread(_file_gen, svc, game_id) if finished else None
-    key = (game_id, gen, since, bool(boards)) if gen is not None else None
+    key = (game_id, gen, bool(boards)) if gen is not None and since == 0 else None
     if key is not None and (hit := replay_cache.get(key)) is not None:
         return Response(hit, media_type="application/json")
-    if charge is not None and not (game is not None and since > 0):
+    if charge is not None and seat is None and costly:
         await charge()
-    if game is not None:
-        events = live
-    else:
-        events = await asyncio.to_thread(load_events, svc, game_id, since)
-    events = visible_events(events, seat, humans, whole_record(finished, seat, ident))
-    if not boards:
-        out = {"events": strip_boards(events)}
-    else:
-        # Boards as deltas, a record from before #76 included: the replay folds
-        # the one download (`board_delta.as_deltas`).
-        out = {"events": await asyncio.to_thread(board_delta.as_deltas, events, since)}
-    if key is None:
-        return out
-    body = await asyncio.to_thread(_GAME_EVENTS.dump_json, out)
-    replay_cache.put(key, body)
+    async with encode_slot() if costly else contextlib.nullcontext():
+        whole = whole_record(finished, seat, ident)
+        if not costly:
+            events = visible_events(_as_dicts(live), seat, humans, whole)
+        elif game is not None:
+            events = await asyncio.to_thread(lambda: visible_events(_as_dicts(live), seat, humans, whole))
+        else:
+            events = await asyncio.to_thread(
+                lambda: visible_events(load_events(svc, game_id, since), seat, humans, whole)
+            )
+        if not boards:
+            out = {"events": strip_boards(events)}
+        else:
+            # Boards as deltas, a record from before #76 included: the replay folds
+            # the one download (`board_delta.as_deltas`).
+            out = {"events": await asyncio.to_thread(board_delta.as_deltas, events, since)}
+        if not costly and key is None:
+            return out
+        # Encoded off the loop: a whole record handed back as a dict is
+        # validated and encoded on it.
+        body = await asyncio.to_thread(_GAME_EVENTS.dump_json, out)
+    if key is not None:
+        replay_cache.put(key, body)
     return Response(body, media_type="application/json")
+
+
+def _as_dicts(events: list) -> list[dict]:
+    return [e.to_dict() for e in events]
+
+
+# Whole-record encodes at once, box-wide (#128). Each runs in a thread but
+# is pure Python, so it holds the GIL: 32 at once (measured, a 20 MB
+# record) left the event loop seconds behind and a running game's
+# `stream.append` waiting as long; two at once still left it about half a
+# second behind. Past this many a read waits its turn; the games being
+# played don't.
+ENCODES_AT_ONCE = 1
+_encode_slots: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def encode_slot() -> asyncio.Semaphore:
+    """This event loop's `ENCODES_AT_ONCE` semaphore (one per loop: the
+    tests run an app per loop)."""
+    loop = asyncio.get_running_loop()
+    slots = _encode_slots.get(loop)
+    if slots is None:
+        slots = _encode_slots[loop] = asyncio.Semaphore(ENCODES_AT_ONCE)
+    return slots
 
 
 _GAME_EVENTS = TypeAdapter(S.GameEvents)
@@ -527,7 +592,7 @@ async def game_events(game_id: str, ident: Ident, svc: Svc, since: int = 0, boar
     Boards are `board_delta`s to fold in order (docs/replay-notation.md
     "Boards are changesets"); `?boards=0` leaves them out (fetch one whole
     with /board?at=)."""
-    return await game_events_data(game_id, ident, svc, since, boards)
+    return await game_events_data(game_id, ident, svc, since, boards, stranger_charge(svc, ident))
 
 
 async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Services, charge: Charge = None) -> dict:
@@ -544,9 +609,9 @@ async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Se
         whole = whole_record(stream_finished(game), seat_of_reader, ident)
     else:
         s = await visible_record(svc, game_id, ident)
-        if charge is not None:
-            await charge()
         seat_of_reader = record_seat(s, ident)
+        if charge is not None and seat_of_reader is None:
+            await charge()
         humans = list(s.get("human_seats") or ["You"])
         whole = whole_record(s["finished"], seat_of_reader, ident)
         path = await asyncio.to_thread(lambda: svc.game_dir(game_id) / "events.jsonl")
@@ -565,7 +630,7 @@ async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Se
 async def game_board(game_id: str, at: int, ident: Ident, svc: Svc) -> S.BoardAt:
     """The whole board of the board.state at seq `at` (a `board_ref`),
     folded from the stream's deltas."""
-    return await game_board_data(game_id, at, ident, svc)
+    return await game_board_data(game_id, at, ident, svc, stranger_charge(svc, ident))
 
 
 async def game_info_data(game_id: str, ident: Identity | None, svc: Services, charge: Charge = None) -> dict:
@@ -612,12 +677,13 @@ async def game_info_data(game_id: str, ident: Identity | None, svc: Services, ch
             "winner": (finished or {}).get("winner"),
         }
     s = await visible_record(svc, game_id, ident)
-    if charge is not None:
+    mine = record_seat(s, ident)
+    if charge is not None and mine is None:
         await charge()
-    events = await asyncio.to_thread(load_events, svc, game_id)
+    async with encode_slot():
+        events = await asyncio.to_thread(load_events, svc, game_id)
     created = next((e["data"] for e in events if e["type"] == "game.created"), {})
     humans = created.get("human_seats") or ["You"]
-    mine = record_seat(s, ident)
     return {
         "game_id": game_id,
         "live": False,
@@ -639,7 +705,7 @@ async def game_info_data(game_id: str, ident: Identity | None, svc: Services, ch
 
 @router.get("/api/games/{game_id}")
 async def game_info(game_id: str, ident: Ident, svc: Svc) -> S.GameInfo:
-    return await game_info_data(game_id, ident, svc)
+    return await game_info_data(game_id, ident, svc, stranger_charge(svc, ident))
 
 
 @router.post("/api/games/{game_id}/visibility")

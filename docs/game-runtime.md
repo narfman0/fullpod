@@ -600,7 +600,10 @@ and the bar keeps the generic line (`engine.md` "The server side").
   is far under it) and is closed with 4429 past it — the client waits out
   its backoff and tries again, without asking after the game. The join
   page's table socket (`/ws/tables/{code}`) has a count of its own with the
-  same cap (#126); past it the page polls the table instead. A frame over
+  same cap (#126); past it the page polls the table instead. The join
+  page sends nothing on it, but the server reads it all the same, so a
+  closed tab's disconnect frees its slot at once rather than when the
+  table next changes (#128). A frame over
   64 KiB (`WS_MAX_BYTES`) closes the socket with 1009: the largest message
   a client sends, a decision naming every attacker on a big board or a chat
   line of 500 four-byte characters, is about 2 KB. uvicorn runs with the
@@ -707,7 +710,7 @@ another is live — cannot arise. What the seat engine can do instead:
   closed" with the JVM running. The client's limit is now its own
   (`SeatClient.LINE_LIMIT`, 16 MiB; a snapshot of the same board is
   megabytes), a reader exception is logged (`engine.reader_failed`) and
-  surfaced as "seat host reply could not be read (…)", and since the
+  raised as "seat host reply could not be read (…)", and since the
   seats live on in the JVM the next call opens a new socket
   (`engine.reconnected`): a read that was waiting — `next_decision`,
   `state`, `ping` — is asked again on it, an answer is not (the host took
@@ -731,6 +734,14 @@ another is live — cannot arise. What the seat engine can do instead:
   never a result: before `pin/2026-09-24a` it was announced as "Winner:
   Game is a draw". Pinned by `test_seat_game.py`
   "a_dead_game_thread_is_a_crash_on_the_stream_not_a_draw".
+- **Any other driver crash** puts one fixed `error` line on the stream
+  (`game.DRIVER_CRASHED`: "The game stopped on an error. Nobody won; the
+  details are in the server log.") and the exception goes to the log
+  (`game.crashed` and its trace). Its text never reaches the stream: a
+  public game's stream is read with no account, and an exception can
+  carry what isn't public (`NotEnoughCredit` states the owner's
+  shortfall, #128). Pinned by `test_spectate.py`
+  "a_driver_crash_puts_a_fixed_line_on_the_stream_not_the_exception".
 
 The player's own connection — the browser's socket, the one they would
 call "reconnecting" — is "Connection honesty" below: it heartbeats,

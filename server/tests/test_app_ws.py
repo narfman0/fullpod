@@ -711,6 +711,34 @@ def test_one_account_holds_a_bounded_number_of_table_sockets(tmp_path, monkeypat
             hello(again)
 
 
+def test_a_closed_table_socket_frees_its_slot_while_the_table_is_quiet(tmp_path, monkeypatch):
+    """#128: the table socket never read from the client, so a closed tab
+    held its slot until the table next changed, and a dozen reloads of a
+    quiet join page locked the account out. The disconnect is read now and
+    frees the slot at once."""
+    import contextlib
+    import time
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    from fullpod_server.routes.game_socket import MAX_SOCKETS_PER_ACCOUNT
+
+    app = make_app()
+    with TestClient(app) as client:
+        tester = sign_in(client, "tester@example.com")
+        code = client.post("/api/tables", json={"name": "Tester", "seats": 2}).json()["code"]
+        with contextlib.ExitStack() as stack:
+            for _ in range(MAX_SOCKETS_PER_ACCOUNT):
+                ws = stack.enter_context(client.websocket_connect(f"/ws/tables/{code}"))
+                assert json.loads(ws.receive_text())["type"] == "table"
+                ws.close()  # the tab goes; the table does not change
+            deadline = time.time() + 5
+            while app.state.table_sockets.get(tester) and time.time() < deadline:
+                time.sleep(0.02)
+            assert not app.state.table_sockets.get(tester)
+            with client.websocket_connect(f"/ws/tables/{code}") as again:
+                assert json.loads(again.receive_text())["type"] == "table"
+
+
 def test_the_served_websocket_frame_cap_is_the_one_the_route_enforces():
     """#122: uvicorn's own default is 16 MiB a frame and 32 queued, read into
     memory before any route sees them. The Dockerfile's CMD and `make server`

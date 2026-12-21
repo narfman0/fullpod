@@ -1150,8 +1150,16 @@ async def _run_driver(driver, stream: EventStream) -> None:
             # game.finished), with the engine's own reason.
             await stream.append("error", {"message": engine_died_message(exc), "engine_died": True})
         else:
-            await stream.append("error", {"message": f"{type(exc).__name__}: {exc}"})
+            # A fixed line: the stream is public for a public game, and an
+            # exception's text is not (#128 — `NotEnoughCredit` states the
+            # owner's shortfall). The detail is in the log above.
+            await stream.append("error", {"message": DRIVER_CRASHED})
         raise
+
+
+# What the stream says when the driver stops on anything but the engine's
+# own death (`_run_driver`).
+DRIVER_CRASHED = "The game stopped on an error. Nobody won; the details are in the server log."
 
 
 def engine_died_message(exc: BaseException) -> str:

@@ -390,12 +390,30 @@ async def table_socket(ws: WebSocket, code: str) -> None:
         await _serve_table(ws, svc, t, person(ident))
 
 
+async def _until_closed(ws: WebSocket) -> None:
+    """Read the socket until the client goes (#128). The join page sends
+    nothing, but without a read a closed tab's disconnect is never seen,
+    and its socket — and its `socket_slot` — is held until the table next
+    changes, so a dozen reloads could lock the account out. Anything a
+    client does send is read and dropped."""
+    while True:
+        msg = await ws.receive()
+        if msg["type"] == "websocket.disconnect":
+            return
+
+
 async def _serve_table(ws: WebSocket, svc, t: dict, me: str) -> None:
     q = svc.tables.hub.subscribe(t["table_id"])
+    closed = asyncio.create_task(_until_closed(ws))
     try:
         await ws.send_text(json.dumps({"type": "table", "table": public_view(t, me)}))
         while True:
-            await q.get()  # wake-up only; the fresh table is re-read below
+            # Wake on a table change (the fresh table is re-read below) or the client leaving.
+            changed = asyncio.create_task(q.get())
+            await asyncio.wait({changed, closed}, return_when=asyncio.FIRST_COMPLETED)
+            if not changed.done():
+                changed.cancel()
+                break
             full = svc.tables.get(t["table_id"]) or t
             await ws.send_text(json.dumps({"type": "table", "table": public_view(full, me)}))
             if full.get("status") in ("playing", "done"):
@@ -403,4 +421,5 @@ async def _serve_table(ws: WebSocket, svc, t: dict, me: str) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        closed.cancel()
         svc.tables.hub.unsubscribe(t["table_id"], q)

@@ -27,8 +27,9 @@ router = APIRouter(prefix="/api/share")
 
 # Signed-out reads that cost a whole record, per address an hour (#126): a
 # replay's first load is one info read and one events read; a live game's
-# tail polls (`?since=` on a game in memory) and a finished game's events
-# served from `replay_cache` are free. Far over a viewer's real use.
+# short tail (`?since=` on a game in memory, at most `LIVE_TAIL_EVENTS`,
+# #128) and a finished game's first load served from `replay_cache` are
+# free. Far over a viewer's real use.
 SHARE_READS_PER_HOUR = 120
 
 

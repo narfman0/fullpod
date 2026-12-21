@@ -221,3 +221,178 @@ def test_signed_out_reads_that_cost_a_record_are_rate_limited_per_address(app_en
         # A signed-in read is not a share read: never charged.
         sign_in(c, "alice@example.com")
         assert c.get("/api/games/open1/events", headers=here).status_code == 200
+
+
+# ---------- #128: the kept bodies and the charge, for a game in memory ----------
+
+
+class LongPublicGame:
+    """A public game of `EVENTS` engine lines and boards in the registry:
+    finished (`finish`) or still running."""
+
+    EVENTS = 300
+    finish = True
+
+    def __init__(self, stream, router, **kw):
+        self.stream, self.router, self.kw = stream, router, kw
+
+    async def run(self):
+        import asyncio
+
+        await self.stream.append(
+            "game.created",
+            {
+                "players": ["You", "AI-1"],
+                "owner": self.kw.get("owner"),
+                "visibility": self.kw.get("visibility"),
+                "seat_people": {"You": self.kw.get("host_person")},
+                "human_seats": ["You"],
+                "seed": 1,
+            },
+        )
+        for i in range(self.EVENTS // 2):
+            await self.stream.append("board.state", {"board": [{"name": "x", "life": 40 - i % 40}]}, seat="You")
+            await self.stream.append("engine.message", {"text": f"line {i}"})
+        if self.finish:
+            await self.stream.append("game.finished", {"result": "over"})
+            return
+        await asyncio.sleep(3600)
+
+
+class LongRunningGame(LongPublicGame):
+    finish = False
+
+
+def _start_public(c, finished: bool) -> str:
+    """A public `LongPublicGame` started by a tester, once it has every
+    line; the client is signed out after."""
+    import time
+
+    sign_in(c, "tester@example.com")
+    r = c.post("/api/games", json={"opponents": [{"cpu": True}], "visibility": "public"})
+    assert r.status_code == 200, r.text
+    gid = r.json()["game_id"]
+    want = LongPublicGame.EVENTS + (2 if finished else 1)
+    deadline = time.time() + 20
+    while len(c.app.state.services.registry.get(gid).stream.snapshot()) < want:
+        assert time.time() < deadline, "the game never wrote its lines"
+        time.sleep(0.02)
+    c.cookies.clear()
+    return gid
+
+
+def test_the_kept_bodies_are_bounded_in_count(monkeypatch):
+    """#128: the byte cap alone let a million tiny bodies (and their keys)
+    stay; the count is capped too."""
+    monkeypatch.setattr(replay_cache, "MAX_ENTRIES", 3)
+    for k in range(10):
+        replay_cache.put((f"g{k}",), b"{}")
+    assert replay_cache.count() == 3
+    assert replay_cache.get(("g9",)) is not None and replay_cache.get(("g0",)) is None
+
+
+def test_a_huge_since_keeps_nothing_and_reads_an_empty_tail(app_env, monkeypatch):
+    """#128: `?since=` was part of the kept body's key, so every distinct
+    value (a 4000-digit one costs ~2 KB of key) was a new entry, signed out
+    and free. Only the replay's first load (`since=0`) is kept now, and
+    `since` past the end is the end."""
+    with TestClient(make_app(driver_factory=LongPublicGame)) as c:
+        gid = _start_public(c, finished=True)
+        replay_cache.clear()
+        huge = 10**4000
+        for k in range(30):
+            r = c.get(f"/api/share/games/{gid}/events?since={huge + k}")
+            assert r.status_code == 200 and r.json() == {"events": []}
+        for since in (1, 5, 299):
+            assert c.get(f"/api/share/games/{gid}/events?since={since}").status_code == 200
+        assert replay_cache.count() == 0
+        whole = c.get(f"/api/share/games/{gid}/events")
+        assert whole.status_code == 200 and replay_cache.count() == 1
+        assert c.get(f"/api/share/games/{gid}/events").content == whole.content
+
+
+def test_since_1_on_a_running_public_game_is_charged(app_env, monkeypatch):
+    """#128: any `?since=` on a game in memory skipped the charge, and
+    `since=1` is the whole record: a long slice is charged like a first
+    load, signed out per address."""
+    monkeypatch.setattr(share, "SHARE_READS_PER_HOUR", 3)
+    monkeypatch.setenv("FLY_APP_NAME", "fullpod-test")
+    here = {"Fly-Client-IP": "203.0.113.7"}
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        codes = [c.get(f"/api/share/games/{gid}/events?since=1", headers=here).status_code for _ in range(5)]
+        assert codes == [200, 200, 200, 429, 429]
+        assert c.get(f"/api/share/games/{gid}/events", headers=here).status_code == 429
+
+
+def test_a_live_viewers_short_tail_is_not_charged(app_env, monkeypatch):
+    """#128: a live viewer polls `?since=<next seq>` every 2 s; a tail of a
+    few events is free, so the poll never reaches the limit."""
+    monkeypatch.setattr(share, "SHARE_READS_PER_HOUR", 1)
+    monkeypatch.setenv("FLY_APP_NAME", "fullpod-test")
+    here = {"Fly-Client-IP": "203.0.113.7"}
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        first = c.get(f"/api/share/games/{gid}/events", headers=here)
+        assert first.status_code == 200  # the one charged read
+        tail_from = first.json()["events"][-1]["seq"] - 10
+        for _ in range(30):
+            r = c.get(f"/api/share/games/{gid}/events?since={tail_from}", headers=here)
+            assert r.status_code == 200 and len(r.json()["events"]) == 11
+        assert c.get(f"/api/share/games/{gid}/events?since=1", headers=here).status_code == 429
+
+
+def test_a_signed_in_strangers_long_reads_are_charged_per_account(app_env, monkeypatch):
+    """#128: a signed-in account with no seat reads a public game the same
+    way a share link does, so a read that costs a whole record is charged
+    to the account (`STRANGER_READS_PER_HOUR`); the seated player and the
+    owner are never charged."""
+    from fullpod_server.routes import games as routes
+
+    monkeypatch.setattr(routes, "STRANGER_READS_PER_HOUR", 2)
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        sign_in(c, "bob@example.com")
+        codes = [c.get(f"/api/games/{gid}/events?since=1").status_code for _ in range(3)]
+        assert codes == [200, 200, 429]
+        sign_in(c, "carol@example.com")  # another account has its own count
+        assert c.get(f"/api/games/{gid}/events").status_code == 200
+        sign_in(c, "tester@example.com")  # seated
+        for _ in range(4):
+            assert c.get(f"/api/games/{gid}/events").status_code == 200
+        sign_in(c)  # the owner
+        for _ in range(4):
+            assert c.get(f"/api/games/{gid}/events").status_code == 200
+
+
+def test_whole_record_encodes_run_one_at_a_time(app_env, monkeypatch):
+    """#128: each whole-record read encodes in a thread, but holds the GIL;
+    32 at once (a 20 MB record) left the event loop seconds behind and a
+    running game's appends waiting as long. Past `ENCODES_AT_ONCE` a read
+    waits its turn."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fullpod_server import board_delta
+
+    lock = threading.Lock()
+    state = {"now": 0, "most": 0}
+    real = board_delta.as_deltas
+
+    def slow(events, since):
+        with lock:
+            state["now"] += 1
+            state["most"] = max(state["most"], state["now"])
+        time.sleep(0.05)
+        with lock:
+            state["now"] -= 1
+        return real(events, since)
+
+    monkeypatch.setattr(board_delta, "as_deltas", slow)
+    with TestClient(make_app(driver_factory=LongPublicGame)) as c:
+        gid = _start_public(c, finished=True)
+        with ThreadPoolExecutor(8) as pool:
+            codes = list(pool.map(lambda k: c.get(f"/api/share/games/{gid}/events?since={k}").status_code, range(1, 9)))
+        assert codes == [200] * 8
+        assert state["most"] == 1

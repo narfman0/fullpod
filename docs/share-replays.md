@@ -123,19 +123,39 @@ with no cookie at all.
   every `/events` parses, redacts and delta-encodes the whole stream (0.7 s
   and 4 MB out for a 20 MB record). A finished game is read whole by
   everyone, so its body is the same bytes for every reader and is encoded
-  once (`replay_cache.py`): kept in memory keyed by the game, `since`,
-  `boards` and the record's generation — a game in memory by its last
+  once (`replay_cache.py`): only the first load (`since=0`) is kept —
+  a `?since=` tail is a few events, cheap to make, and keying on it let
+  every distinct value add an entry, a 4000-digit one included (#128) —
+  keyed by the game, `boards` and the record's generation — a game in memory by its last
   event, one on disk by its `events.jsonl`'s inode, size and mtime, so any
   write to the record (a visibility change, a recompact, a re-fetch) is a
-  new key — at most 32 MB of them, least recently read out first. An
-  unfinished game's body is redacted for its reader and is never kept.
+  new key — at most 32 MB and 256 of them, least recently read out
+  first. An unfinished game's body is redacted for its reader and is
+  never kept. `since` is clamped to the stream's end before it is used.
   A share read that costs a whole record — an info or board read from
-  disk, an events read not served from memory, unless it is a live game's
-  `?since=` tail — is charged to the reader's address (`client_ip`:
-  Fly-Client-IP on Fly, an IPv6 address by its /64) through the
-  store-backed limiter the sign-in routes use; past
-  `SHARE_READS_PER_HOUR` (120) it is `429`. Opening a replay is two such
-  reads.
+  disk, an events read from disk, an events read of a game in memory of
+  more than `LIVE_TAIL_EVENTS` (200) events (`since=1` is the whole
+  record), anything not served kept — is charged to the reader's address
+  (`client_ip`: Fly-Client-IP on Fly, an IPv6 address by its /64)
+  through the store-backed limiter the sign-in routes use; past
+  `SHARE_READS_PER_HOUR` (120) it is `429`, and a refused read writes no
+  counter. Opening a replay is two such reads; a live viewer's 2 s poll
+  of the tail is a few events and free. A signed-in account with no
+  seat in the game reads the same way and is charged the same, to the
+  account (`STRANGER_READS_PER_HOUR`, 120, #128); a seated player and
+  the owner are never charged.
+  A read that costs a whole record runs one at a time box-wide
+  (`ENCODES_AT_ONCE`), parsing, redacting and encoding off the event
+  loop: it is pure Python and holds the GIL, so many at once starve the
+  loop and the games being played; past it a read waits its turn.
+  Measured (#128, a 20 MB record, 32 at a time, one address): before,
+  any `?since=` on a game in memory was free, 160 reads all answered,
+  the event loop lagged p90 9.2 s and a running game's append p90
+  1.8 s; and since a finished game stays in the registry until the
+  machine stops, its kept entries grew with every distinct `since`
+  (30,000 requests in 40 s, 30,000 entries, RSS +63 MB). After: 120
+  answered and 40 were `429`, loop lag p90 0.25 s, append p90 0.21 s;
+  30,000 huge-`since` requests keep nothing (RSS +8 MB).
 - **Client.** `#share/<game_id>` (`App.tsx`) renders `Replay` before the
   `/api/me` check — no login screen, no lobby underneath it — with
   `share={true}` swapping the two fetches to the `/api/share/...` routes

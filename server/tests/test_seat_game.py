@@ -9,7 +9,7 @@ import pytest
 from fullpod_server.bridge_protocol import EngineGameDied, make_pass_until
 from fullpod_server.decisions import DecisionRouter
 from fullpod_server.events import EventStream
-from fullpod_server.game import _run_driver
+from fullpod_server.game import DRIVER_CRASHED, _run_driver
 from fullpod_server.seat_engine import SeatClient
 from fullpod_server.seat_loop import human_loop, human_loops
 from fullpod_server.seats import AISeat
@@ -164,9 +164,8 @@ async def test_a_dead_engine_socket_surfaces_on_the_stream_as_an_error(tmp_path)
     with pytest.raises(ConnectionError):
         await _run_driver(Driver(), stream)
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
-    assert [e["data"]["message"] for e in events if e["type"] == "error"] == [
-        "ConnectionError: seat host connection closed"
-    ]
+    # A fixed line, not the exception's text (#128); the text is logged.
+    assert [e["data"]["message"] for e in events if e["type"] == "error"] == [DRIVER_CRASHED]
 
 
 DIED = {
