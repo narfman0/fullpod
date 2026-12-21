@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fullpod_server.archive import GameArchive
+from fullpod_server.archive import GameArchive, valid_id
 from fullpod_server.auth import OWNER_ID
 from fullpod_server.bridge_protocol import EngineGameDied
 from fullpod_server.decisions import DecisionRouter
@@ -375,7 +375,11 @@ class GameRegistry:
     def game_dir(self, game_id: str) -> Path:
         """Every reader's way to a game's directory (`GameArchive.game_dir`):
         the local one, fetched from the bucket when it is not here. Blocks
-        on a fetch — call it off the event loop."""
+        on a fetch — call it off the event loop. An id that is not a game id
+        (`archive.valid_id`: `..`, a path) is a directory no game has — a
+        game id has no dot — so it never reaches outside `data_dir` (#126)."""
+        if not valid_id(game_id):
+            return self.data_dir / ".no-such-game"
         if self.archive is None:
             return self.data_dir / game_id
         return self.archive.game_dir(game_id)

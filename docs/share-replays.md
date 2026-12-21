@@ -119,6 +119,23 @@ with no cookie at all.
   `/api/cards/by-name/`, so card images and oracle text still render for a
   signed-out viewer) from the session middleware. No other route changed
   its auth requirement.
+- **What a read costs** (#126). A large record costs real CPU to read:
+  every `/events` parses, redacts and delta-encodes the whole stream (0.7 s
+  and 4 MB out for a 20 MB record). A finished game is read whole by
+  everyone, so its body is the same bytes for every reader and is encoded
+  once (`replay_cache.py`): kept in memory keyed by the game, `since`,
+  `boards` and the record's generation — a game in memory by its last
+  event, one on disk by its `events.jsonl`'s inode, size and mtime, so any
+  write to the record (a visibility change, a recompact, a re-fetch) is a
+  new key — at most 32 MB of them, least recently read out first. An
+  unfinished game's body is redacted for its reader and is never kept.
+  A share read that costs a whole record — an info or board read from
+  disk, an events read not served from memory, unless it is a live game's
+  `?since=` tail — is charged to the reader's address (`client_ip`:
+  Fly-Client-IP on Fly, an IPv6 address by its /64) through the
+  store-backed limiter the sign-in routes use; past
+  `SHARE_READS_PER_HOUR` (120) it is `429`. Opening a replay is two such
+  reads.
 - **Client.** `#share/<game_id>` (`App.tsx`) renders `Replay` before the
   `/api/me` check — no login screen, no lobby underneath it — with
   `share={true}` swapping the two fetches to the `/api/share/...` routes

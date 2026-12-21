@@ -640,6 +640,72 @@ def test_only_a_participant_reports_on_a_recorded_game(tmp_path, monkeypatch):
         )
 
 
+def test_an_account_files_a_bounded_number_of_reports(tmp_path, monkeypatch):
+    """#126: each report copies up to a few hundred KB of capture into the
+    store and lands in the owner's queue, so an account files at most
+    `REPORTS_PER_HOUR` an hour and holds at most `OPEN_REPORTS_MAX` open;
+    past either it is 429 and nothing is stored. The owner is not limited."""
+    from test_api import _paused_game
+
+    from fullpod_server.routes import reports as routes
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    with TestClient(make_app()) as c:
+        alice = sign_in(c, "alice@example.com")
+        _paused_game(tmp_path, "mine", owner=alice, decisions=0)
+        index_games(c)
+        store = c.app.state.services.reports
+        for _ in range(routes.REPORTS_PER_HOUR):
+            assert c.post("/api/reports", json={"game_id": "mine", "note": "x"}).status_code == 200
+        r = c.post("/api/reports", json={"game_id": "mine", "note": "x"})
+        assert r.status_code == 429, r.text
+        r = c.post("/api/reports", json={"note": "an idea", "category": "idea"})
+        assert r.status_code == 429, "the limit is the account's, with a game or without"
+        assert len(store.list(100, user_id=alice)) == routes.REPORTS_PER_HOUR
+        # Another account is not counted against this one, and the owner is never limited.
+        sign_in(c, "bob@example.com")
+        assert c.post("/api/reports", json={"note": "an idea", "category": "idea"}).status_code == 200
+        sign_in(c)
+        for _ in range(routes.REPORTS_PER_HOUR + 1):
+            assert c.post("/api/reports", json={"game_id": "mine", "note": "x"}).status_code == 200
+
+        # The open cap holds past the hour: an account with OPEN_REPORTS_MAX
+        # open reports files no more until some close.
+        monkeypatch.setattr(routes, "REPORTS_PER_HOUR", 1000)
+        carol = sign_in(c, "carol@example.com")
+        for _ in range(routes.OPEN_REPORTS_MAX):
+            assert c.post("/api/reports", json={"note": "an idea", "category": "idea"}).status_code == 200
+        assert c.post("/api/reports", json={"note": "an idea", "category": "idea"}).status_code == 429
+        sign_in(c)
+        rid = store.list(1, user_id=carol)[0]["id"]
+        assert c.patch(f"/api/reports/{rid}", json={"state": "closed"}).status_code == 200
+        sign_in(c, "carol@example.com")
+        assert c.post("/api/reports", json={"note": "an idea", "category": "idea"}).status_code == 200
+
+
+def test_a_report_names_a_game_only_by_a_game_id(tmp_path, monkeypatch):
+    """#126: `game_id` on a report is a path component (`svc.game_dir`), so
+    one that is not a game id — `..`, a path — is 404 before anything reads
+    the disk, and `GameRegistry.game_dir` never leaves the games directory."""
+    from fullpod_server.game import GameRegistry
+
+    data = tmp_path / "games"
+    data.mkdir()
+    # A record one level up: `../outside` would have reached it.
+    _write_stream(tmp_path / "outside", [("game.created", {"players": ["You"], "visibility": "public"}, None)], 1.0)
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", data)
+    with TestClient(make_app()) as c:
+        sign_in(c)  # the owner: past every participant check
+        for bad in ("../outside", "..", "a/b", "x" * 65):
+            r = c.post("/api/reports", json={"game_id": bad, "note": "x"})
+            assert r.status_code == 404, (bad, r.text)
+    registry = GameRegistry(data)
+    for bad in ("../outside", "..", "a/b", ""):
+        assert registry.game_dir(bad).parent == data
+        assert not registry.game_dir(bad).exists()
+    assert registry.game_dir("abc123abc123") == data / "abc123abc123"
+
+
 def _legacy(path, rid: str, **fields) -> None:
     path.mkdir(parents=True, exist_ok=True)
     rec = {"id": rid, "ts": 1_000_000, "game_id": "abc123abc123", "user": "a@b.c", "events": [], **fields}

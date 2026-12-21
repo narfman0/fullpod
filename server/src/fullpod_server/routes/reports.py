@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fullpod_server import board_delta
 from fullpod_server import reports as rp
 from fullpod_server import shapes as S
+from fullpod_server.archive import valid_id
 from fullpod_server.deps import Ident, Owner, Svc, public_url
 from fullpod_server.history import is_participant
 from fullpod_server.models import NoteIn, ReportIn, ReportPatch, Verify
@@ -134,6 +135,26 @@ async def verify_report(report_id: str, body: Verify, request: Request, ident: I
     return rp.summary(rec)
 
 
+# How many reports one account files (#126): each copies up to a few hundred
+# KB of capture into the store and lands in the owner's queue, so an account
+# files at most REPORTS_PER_HOUR an hour and holds at most OPEN_REPORTS_MAX
+# open at once — far over a tester's real use. The owner is not limited.
+REPORTS_PER_HOUR = 10
+OPEN_REPORTS_MAX = 20
+
+
+def _refuse_past_limits(svc: Services, ident) -> None:
+    """429 when the account has too many open reports or filed too many in
+    the last hour. Blocking (store reads and a write): call it off the loop.
+    The open count first, so a refusal leaves no rate hit behind."""
+    if ident.is_owner:
+        return
+    if len(svc.reports.list(OPEN_REPORTS_MAX, user_id=ident.user_id)) >= OPEN_REPORTS_MAX:
+        raise HTTPException(429, f"You have {OPEN_REPORTS_MAX} open reports — wait for some to be closed first")
+    if svc.links.limited(f"report:{ident.user_id}", REPORTS_PER_HOUR, 3600):
+        raise HTTPException(429, f"That's {REPORTS_PER_HOUR} reports this hour — try again later")
+
+
 @router.post("")
 async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Svc) -> S.ReportFiled:
     """Report a problem (in game, from History) or an idea (no game): the
@@ -141,6 +162,9 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
     pending decision and the game's provenance so the report reproduces
     itself and outlives the game's logs (docs/app-health.md)."""
     game_id = body.game_id or None
+    if game_id is not None and not valid_id(game_id):
+        raise HTTPException(404, "unknown game")
+    await asyncio.to_thread(_refuse_past_limits, svc, ident)
     game = svc.registry.get(game_id) if game_id else None
     game_dir: Path | None = None
     all_events: list[dict] = []

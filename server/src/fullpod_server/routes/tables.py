@@ -37,6 +37,7 @@ from fullpod_server.models import (
     Visibility,
 )
 from fullpod_server.routes.decks import own_deck
+from fullpod_server.routes.game_socket import socket_slot
 from fullpod_server.routes.games import person, resolve_ai_deck
 from fullpod_server.routes.people import played_with
 from fullpod_server.services import Services
@@ -369,7 +370,18 @@ async def table_socket(ws: WebSocket, code: str) -> None:
         await ws.close(code=4004, reason="unknown table")
         return
     await ws.accept()
-    me = person(ident)
+    # One account's table sockets are capped like its game sockets (#126):
+    # each holds a subscription for as long as the table is open. Past the
+    # cap it closes with 4429 (after accept, so the code arrives) and the
+    # join page polls instead, as it does on any close.
+    with socket_slot(ws, "table_sockets", ident.user_id) as held:
+        if not held:
+            await ws.close(code=4429, reason="too many open table sockets")
+            return
+        await _serve_table(ws, svc, t, person(ident))
+
+
+async def _serve_table(ws: WebSocket, svc, t: dict, me: str) -> None:
     q = svc.tables.hub.subscribe(t["table_id"])
     try:
         await ws.send_text(json.dumps({"type": "table", "table": public_view(t, me)}))

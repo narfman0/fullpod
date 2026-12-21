@@ -437,3 +437,36 @@ def test_an_ai_seats_picks_and_thoughts_are_hidden_until_the_game_ends(app_env):
         c.portal.call(game.stream.append, "game.finished", {"result": "over"})
         replay = json.dumps(c.get(f"/api/share/games/{gid}/events").json()["events"])
         assert AI_PICK in replay and AI_THOUGHT in replay
+
+
+def test_another_seats_repeat_lines_keep_the_count_and_lose_the_loops_labels():
+    """#126: the "Repeat ×N" lines (`Repeat.armed` / `.ended`) carry the
+    round's step labels and the banner's label — the card the seat keeps
+    picking, which `loop.repeatable` and the banner are dropped for. Another
+    seat, a spectator and a share reader get the count only; the seat
+    itself gets its own lines whole (the client's "Repeating… · Stop")."""
+    from fullpod_server.bridge_protocol import LoopStep, Repeat
+    from fullpod_server.routes.games import redact
+
+    secret, banner = "Search: Demonic Tutor Target", "Isochron Scepter"
+    steps = (
+        LoopStep(question=("q1",), answer=("idx:0",), key=("k",), label="Cast Dramatic Reversal", acts=True),
+        LoopStep(question=("q2",), answer=("idx:3",), key=None, label=secret),
+    )
+    rep = Repeat(steps, 5, banner, 7, 0)
+    humans = ["You", "P2"]
+    armed = {"seq": 2, "type": "engine.message", "seat": "You", "data": {**rep.armed(), "game_seq": 40}}
+    rep.done = 4  # two rounds of five
+    ended = {"seq": 3, "type": "engine.message", "seat": "You", "data": rep.ended("another seat acted")}
+    assert redact(armed, "You", humans) == armed and redact(ended, "You", humans) == ended
+    for reader in ("P2", None):
+        a, e = redact(armed, reader, humans), redact(ended, reader, humans)
+        assert secret not in json.dumps([a, e]) and banner not in json.dumps([a, e])
+        assert a["data"] == {"text": "Repeating a loop ×5", "repeat": {"times": 5}, "game_seq": 40}
+        assert e["data"] == {"text": "Repeated a loop 2 of 5 times", "repeat_ended": True, "done": 2, "times": 5}
+    rep.done = 10
+    whole = redact({"seq": 4, "type": "engine.message", "seat": "You", "data": rep.ended()}, None, humans)
+    assert whole["data"]["text"] == "Repeated a loop 5 times"
+    # An AI seat's gameplan is dropped for every reader while the game runs (#126).
+    plan = {"seq": 5, "type": "ai.gameplan", "seat": "AI-1", "data": {"deck": "Brew", "plan": "the secret plan"}}
+    assert redact(plan, "You", humans) is None and redact(plan, None, humans) is None

@@ -308,6 +308,12 @@ for how long and what the snapshot cost; `engine.perf` / `engine.busy` stay
 out of the 50-event window). No game → an idea with none of that. Only a
 participant (or the owner) may report a game — live or recorded, public
 or not: a public game's replay is anyone's, its capture is not (#112).
+A `game_id` that is not a game id (`archive.valid_id`) is `404` before
+anything reads the disk. Each report stores up to a few hundred KB of
+capture and lands in the owner's queue, so one account files at most
+`REPORTS_PER_HOUR` (10) an hour — the store-backed limiter the sign-in
+routes use — and holds at most `OPEN_REPORTS_MAX` (20) open; past either
+it is `429` and nothing is stored. The owner is not limited (#126).
 
 The capture is stored whole, unredacted: it is what reproduces the
 problem, and it reads past the reporter's seat — every seat's board with

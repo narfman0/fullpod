@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from collections.abc import Iterator
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -38,12 +39,33 @@ WS_MAX_QUEUE = 4
 MAX_SOCKETS_PER_ACCOUNT = 12
 
 
-def open_sockets(ws: WebSocket) -> dict[str, int]:
-    """Open game sockets by account id, for this app (`MAX_SOCKETS_PER_ACCOUNT`)."""
+def open_sockets(ws: WebSocket, pool: str = "game_sockets") -> dict[str, int]:
+    """Open sockets by account id, for this app (`MAX_SOCKETS_PER_ACCOUNT`):
+    `game_sockets` (`/ws/games`) or `table_sockets` (`/ws/tables`)."""
     state = ws.app.state
-    if not hasattr(state, "game_sockets"):
-        state.game_sockets = {}
-    return state.game_sockets
+    if not hasattr(state, pool):
+        setattr(state, pool, {})
+    return getattr(state, pool)
+
+
+@contextlib.contextmanager
+def socket_slot(ws: WebSocket, pool: str, user_id: str) -> Iterator[bool]:
+    """One of the account's `MAX_SOCKETS_PER_ACCOUNT` slots in `pool` for as
+    long as the block runs: yields False (nothing held) when they are all
+    taken, and the caller closes the socket with 4429."""
+    sockets = open_sockets(ws, pool)
+    if sockets.get(user_id, 0) >= MAX_SOCKETS_PER_ACCOUNT:
+        yield False
+        return
+    sockets[user_id] = sockets.get(user_id, 0) + 1
+    try:
+        yield True
+    finally:
+        left = sockets.get(user_id, 1) - 1
+        if left > 0:
+            sockets[user_id] = left
+        else:
+            sockets.pop(user_id, None)
 
 
 def seat_label(game, seat: str) -> str:
@@ -79,19 +101,11 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
     # subscription and up to `WS_MAX_QUEUE` frames of `WS_MAX_BYTES`, and any
     # public game takes a watcher, so the count is capped. The cap sits far
     # over a player's real use (a game in two tabs, a third watching another).
-    sockets = open_sockets(ws)
-    if sockets.get(ident.user_id, 0) >= MAX_SOCKETS_PER_ACCOUNT:
-        await ws.close(code=4429, reason="too many open game sockets")
-        return
-    sockets[ident.user_id] = sockets.get(ident.user_id, 0) + 1
-    try:
+    with socket_slot(ws, "game_sockets", ident.user_id) as held:
+        if not held:
+            await ws.close(code=4429, reason="too many open game sockets")
+            return
         await _serve(ws, svc, game, game_id, ident, since)
-    finally:
-        left = sockets.get(ident.user_id, 1) - 1
-        if left > 0:
-            sockets[ident.user_id] = left
-        else:
-            sockets.pop(ident.user_id, None)
 
 
 async def _serve(ws: WebSocket, svc, game, game_id: str, ident, since: int) -> None:

@@ -407,7 +407,9 @@ option **greyed with a lock** rather than hidden.
   `engine.message` says it started (`repeat: {times, steps}`) and one how it
   ended (`repeat_ended`, `done`, `times`: "Repeated the Basalt Monolith loop
   3 of 10 times — another seat acted"); the client shows "Repeating… · Stop"
-  between them. A take-back, an undo or arming a hold over other seats'
+  between them. Every other reader gets both lines with the count only
+  ("Repeating a loop ×10", no `steps`; `games.public_repeat`, #126), as the
+  banner and `loop.repeatable` are not sent to them at all. A take-back, an undo or arming a hold over other seats'
   turns breaks the run the round is read from (`LoopWatch.forget`).
   **The CPUs wait through a repeat as through a hold** (2026-11-27, #97,
   report e7b56107d8: "it pauses to let my opponents respond to every one").
@@ -596,7 +598,9 @@ and the bar keeps the generic line (`engine.md` "The server side").
   public game, so one account holds at most 12 game sockets across every
   game (`MAX_SOCKETS_PER_ACCOUNT`; a game in two tabs and a third watching
   is far under it) and is closed with 4429 past it — the client waits out
-  its backoff and tries again, without asking after the game. A frame over
+  its backoff and tries again, without asking after the game. The join
+  page's table socket (`/ws/tables/{code}`) has a count of its own with the
+  same cap (#126); past it the page polls the table instead. A frame over
   64 KiB (`WS_MAX_BYTES`) closes the socket with 1009: the largest message
   a client sends, a decision naming every attacker on a big board or a chat
   line of 500 four-byte characters, is about 2 KB. uvicorn runs with the

@@ -11,10 +11,12 @@ import contextlib
 import json
 import logging
 import random
+from collections.abc import Awaitable, Callable
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import TypeAdapter
 
-from fullpod_server import board_delta, face_down
+from fullpod_server import board_delta, face_down, replay_cache
 from fullpod_server import shapes as S
 from fullpod_server.archive import FetchFailed
 from fullpod_server.auth import OWNER_ID, Identity
@@ -111,7 +113,8 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     picking, which is as often as not a card in their hand
     (`game-runtime.md` "Decisions in play"), and a `private` message — "You
     look at: …" names cards in that seat's library (`seat_loop.say_looks`).
-    The socket and the REST reads
+    That seat's "Repeat ×N" lines pass without the loop's labels
+    (`public_repeat`, #126). The socket and the REST reads
     (`/events`, `/board`) apply the same rule, so scrubbing a live game back
     never shows a spectator more than watching it did. A finished game's
     record is read whole, as the replay always has (docs/share-replays.md);
@@ -130,9 +133,10 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     an LLM pilot's `decision.taken` names the card it tutored, bottomed or
     put on top, and nothing on the event says which picks were public, so
     none is shown — what the AI did is in the engine's own lines. Its
-    `ai.thought` (the pilot's reasoning, which can name its hand) is
-    dropped for every seat until the game is finished, when the record is
-    read whole."""
+    `ai.thought` (the pilot's reasoning, which can name its hand) and its
+    `ai.gameplan` (the plan for a deck that may be a player's own, #126)
+    are dropped for every seat until the game is finished, when the record
+    is read whole."""
     if event.get("type") in ("game.created", "game.resumed") and (
         "seed" in (event.get("data") or {}) or "deck_hashes" in (event.get("data") or {})
     ):
@@ -144,7 +148,7 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     data = event.get("data") or {}
     if event.get("type") == "decision.taken":
         return {**event, "data": {"request_id": data.get("request_id"), "hidden": True}}
-    if event.get("type") == "ai.thought":
+    if event.get("type") in ("ai.thought", "ai.gameplan"):
         return None
     if ev_seat not in human_seats:
         return event
@@ -152,6 +156,8 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
         event.get("type") == "engine.message" and (data.get("loop") or data.get("private"))
     ):
         return None
+    if event.get("type") == "engine.message" and (data.get("repeat") or data.get("repeat_ended")):
+        return {**event, "data": public_repeat(data)}
     if event.get("type") == "board.state":
         data = {k: v for k, v in data.items() if k != "looked_at"}
         if "revealed" in data:
@@ -168,6 +174,24 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
             "data": {"seat": ev_seat, "kind": data.get("kind"), "request_id": data.get("request_id")},
         }
     return event
+
+
+def public_repeat(data: dict) -> dict:
+    """Another seat's "Repeat ×N" lines without what the loop is: the round's
+    step labels (`repeat.steps`) and the banner's label in the text name the
+    card the seat keeps picking, as `loop.repeatable` and the banner do
+    (#126). The count stays, and the text says the same without the label."""
+    times = int(data.get("times") or (data.get("repeat") or {}).get("times") or 0)
+    noun = "time" if times == 1 else "times"
+    if data.get("repeat_ended"):
+        done = int(data.get("done") or 0)
+        text = f"Repeated a loop {times} {noun}" if done >= times else f"Repeated a loop {done} of {times} {noun}"
+        out = {"text": text, "repeat_ended": True, "done": done, "times": times}
+    else:
+        out = {"text": f"Repeating a loop ×{times}", "repeat": {"times": times}}
+    if "game_seq" in data:
+        out["game_seq"] = data["game_seq"]
+    return out
 
 
 def whole_record(finished: bool, seat: str | None, ident: Identity | None) -> bool:
@@ -410,28 +434,67 @@ def strip_boards(events: list[dict]) -> list[dict]:
     return out
 
 
-async def _events_for(svc: Services, game_id: str, ident: Identity | None, since: int = 0) -> list[dict]:
-    """A game's events, live from memory or from disk, with the visibility rule."""
+# A signed-out read's charge (`routes/share.py`): awaited before a read that
+# costs a whole record — refuses with 429 past the address's limit.
+Charge = Callable[[], Awaitable[None]] | None
+
+
+async def game_events_data(
+    game_id: str, ident: Identity | None, svc: Services, since: int, boards: int, charge: Charge = None
+) -> dict | Response:
+    """A game's events, live from memory or from disk, with the visibility
+    rule. A finished game's body is the same for every reader (it is read
+    whole), so it is encoded once and kept (`replay_cache`, #126); `charge`
+    is awaited before anything that reads a whole record — not a cache hit,
+    not a live game's tail (`?since=` on a game in memory)."""
+    since = max(0, since)
     game = svc.registry.get(game_id)
     if game is not None:
         if not may_see(game, ident):
             raise HTTPException(404, "unknown game")
-        events = [e.to_dict() for e in game.stream.snapshot(max(0, since))]
         seat = my_seat(game, ident)
-        return visible_events(events, seat, list(game.human_seats), whole_record(stream_finished(game), seat, ident))
-    s = await visible_record(svc, game_id, ident)
-    events = await asyncio.to_thread(load_events, svc, game_id, max(0, since))
-    seat = record_seat(s, ident)
-    return visible_events(events, seat, list(s.get("human_seats") or ["You"]), whole_record(s["finished"], seat, ident))
-
-
-async def game_events_data(game_id: str, ident: Identity | None, svc: Services, since: int, boards: int) -> dict:
-    events = await _events_for(svc, game_id, ident, since)
+        humans = list(game.human_seats)
+        finished = stream_finished(game)
+        # Read here, with no await before the key: the key is the seq it ends at.
+        live = [e.to_dict() for e in game.stream.snapshot(since)]
+        gen: tuple | None = ("live", game.stream.last_seq, game.stream.last_ts) if finished else None
+    else:
+        s = await visible_record(svc, game_id, ident)
+        seat = record_seat(s, ident)
+        humans = list(s.get("human_seats") or ["You"])
+        finished = bool(s["finished"])
+        gen = await asyncio.to_thread(_file_gen, svc, game_id) if finished else None
+    key = (game_id, gen, since, bool(boards)) if gen is not None else None
+    if key is not None and (hit := replay_cache.get(key)) is not None:
+        return Response(hit, media_type="application/json")
+    if charge is not None and not (game is not None and since > 0):
+        await charge()
+    if game is not None:
+        events = live
+    else:
+        events = await asyncio.to_thread(load_events, svc, game_id, since)
+    events = visible_events(events, seat, humans, whole_record(finished, seat, ident))
     if not boards:
-        return {"events": strip_boards(events)}
-    # Boards as deltas, a record from before #76 included: the replay folds
-    # the one download (`board_delta.as_deltas`).
-    return {"events": await asyncio.to_thread(board_delta.as_deltas, events, max(0, since))}
+        out = {"events": strip_boards(events)}
+    else:
+        # Boards as deltas, a record from before #76 included: the replay folds
+        # the one download (`board_delta.as_deltas`).
+        out = {"events": await asyncio.to_thread(board_delta.as_deltas, events, since)}
+    if key is None:
+        return out
+    body = await asyncio.to_thread(_GAME_EVENTS.dump_json, out)
+    replay_cache.put(key, body)
+    return Response(body, media_type="application/json")
+
+
+_GAME_EVENTS = TypeAdapter(S.GameEvents)
+
+
+def _file_gen(svc: Services, game_id: str) -> tuple:
+    """What a recorded game's `events.jsonl` is right now (`replay_cache`):
+    a rewrite renamed over it is a new inode even when it keeps the mtime."""
+    st = (svc.game_dir(game_id) / "events.jsonl").stat()
+    return ("file", st.st_ino, st.st_size, st.st_mtime_ns)
 
 
 @router.get("/api/games/{game_id}/events")
@@ -444,7 +507,7 @@ async def game_events(game_id: str, ident: Ident, svc: Svc, since: int = 0, boar
     return await game_events_data(game_id, ident, svc, since, boards)
 
 
-async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Services) -> dict:
+async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Services, charge: Charge = None) -> dict:
     """The board of the board.state at `at`, whole: folded from the start of
     the stream (`board_delta.BoardIndex`, cached per game in memory), under
     the visibility rule a live game's reads apply."""
@@ -458,6 +521,8 @@ async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Se
         whole = whole_record(stream_finished(game), seat_of_reader, ident)
     else:
         s = await visible_record(svc, game_id, ident)
+        if charge is not None:
+            await charge()
         seat_of_reader = record_seat(s, ident)
         humans = list(s.get("human_seats") or ["You"])
         whole = whole_record(s["finished"], seat_of_reader, ident)
@@ -480,7 +545,7 @@ async def game_board(game_id: str, at: int, ident: Ident, svc: Svc) -> S.BoardAt
     return await game_board_data(game_id, at, ident, svc)
 
 
-async def game_info_data(game_id: str, ident: Identity | None, svc: Services) -> dict:
+async def game_info_data(game_id: str, ident: Identity | None, svc: Services, charge: Charge = None) -> dict:
     """What a client needs before (or instead of) reading the stream: seats
     and labels, which seat is mine, status, turn, last seq, who it waits on."""
     game = svc.registry.get(game_id)
@@ -524,6 +589,8 @@ async def game_info_data(game_id: str, ident: Identity | None, svc: Services) ->
             "winner": (finished or {}).get("winner"),
         }
     s = await visible_record(svc, game_id, ident)
+    if charge is not None:
+        await charge()
     events = await asyncio.to_thread(load_events, svc, game_id)
     created = next((e["data"] for e in events if e["type"] == "game.created"), {})
     humans = created.get("human_seats") or ["You"]

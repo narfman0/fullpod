@@ -673,6 +673,44 @@ def test_one_account_holds_a_bounded_number_of_game_sockets(tmp_path, monkeypatc
         client.delete(f"/api/games/{theirs}")
 
 
+def test_one_account_holds_a_bounded_number_of_table_sockets(tmp_path, monkeypatch):
+    """#126: the join page's socket (`/ws/tables/{code}`) holds a
+    subscription for as long as the table is open, so one account's are
+    capped like its game sockets — past `MAX_SOCKETS_PER_ACCOUNT` it closes
+    with 4429 (and the page polls), and closing one frees a slot."""
+    import contextlib
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    from starlette.websockets import WebSocketDisconnect
+
+    from fullpod_server.routes.game_socket import MAX_SOCKETS_PER_ACCOUNT
+
+    def hello(ws) -> dict:
+        msg = json.loads(ws.receive_text())
+        assert msg["type"] == "table"
+        return msg
+
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client, "tester@example.com")
+        code = client.post("/api/tables", json={"name": "Tester", "seats": 2}).json()["code"]
+        with contextlib.ExitStack() as stack:
+            for _ in range(MAX_SOCKETS_PER_ACCOUNT):
+                hello(stack.enter_context(client.websocket_connect(f"/ws/tables/{code}")))
+            with client.websocket_connect(f"/ws/tables/{code}") as over:
+                with pytest.raises(WebSocketDisconnect) as info:
+                    over.receive_text()
+                assert info.value.code == 4429
+            # Another account is not counted against this one.
+            sign_in(client, "dave@example.com")
+            with client.websocket_connect(f"/ws/tables/{code}") as theirs:
+                hello(theirs)
+            sign_in(client, "tester@example.com")
+        assert app.state.table_sockets == {}
+        with client.websocket_connect(f"/ws/tables/{code}") as again:
+            hello(again)
+
+
 def test_the_served_websocket_frame_cap_is_the_one_the_route_enforces():
     """#122: uvicorn's own default is 16 MiB a frame and 32 queued, read into
     memory before any route sees them. The Dockerfile's CMD and `make server`

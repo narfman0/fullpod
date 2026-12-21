@@ -66,3 +66,20 @@ def _fresh_games_index():
         for doc in store.list(collection):
             store.delete(collection, doc["game_id"])
     yield
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rates():
+    """Every test starts with no rate counters: the suite shares one store
+    and one user id per email, so an hourly limit (reports filed, a share
+    link's reads from the test client's address) would otherwise count an
+    earlier test's calls against this one. The share bodies kept in memory
+    (`replay_cache`) go too."""
+    from fullpod_server import replay_cache
+    from fullpod_server.auth import RATES
+    from fullpod_server.storage import default_store
+
+    store = default_store()
+    for doc in store.list(RATES):
+        store.delete(RATES, doc["id"])
+    replay_cache.clear()
