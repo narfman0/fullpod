@@ -43,7 +43,14 @@ from fullpod_server.routes.game_socket import socket_slot
 from fullpod_server.routes.games import gate_new_plans, new_plans, person, resolve_ai_deck
 from fullpod_server.routes.people import played_with
 from fullpod_server.services import Services
-from fullpod_server.tables import is_invited, open_view, public_view
+from fullpod_server.tables import (
+    INVITES_PER_HOUR,
+    MAX_OPEN_TABLES,
+    TABLES_PER_HOUR,
+    is_invited,
+    open_view,
+    public_view,
+)
 
 router = APIRouter()
 
@@ -108,17 +115,21 @@ async def my_tables(ident: Ident, svc: Svc) -> S.Tables:
     so a private table is never found by a stranger
     (docs/multiplayer-pods.md "Invite and join without a code")."""
     me = person(ident)
-    open_tables = svc.tables.open_to(me)
     # Having played together is the same fact from either seat, so the
-    # caller's own games answer it for every host at once.
-    met = set(await played_with(svc, me)) if open_tables else set()
-    joinable = [
-        open_view(t, me)
-        for t in open_tables
-        if is_invited(t, me) or t["host"] in met or svc.follows.is_following(t["host"], me)
-    ]
+    # caller's own games answer it for every host at once; who follows the
+    # caller is one read. The tables are asked for those hosts and the
+    # caller's invites only, in a thread — never every open table on the
+    # box, one store read each, on the loop (#132).
+    met = await played_with(svc, me)
+
+    def read() -> tuple[list[dict], list[dict]]:
+        hosts = set(met) | set(svc.follows.followers(me))
+        return svc.tables.open_to(me, hosts), svc.tables.open_for(me)
+
+    open_tables, mine = await asyncio.to_thread(read)
+    joinable = [open_view(t, me) for t in open_tables]
     joinable.sort(key=lambda v: not v["invited"])
-    return {"tables": [public_view(t, me) for t in svc.tables.open_for(me)], "joinable": joinable}
+    return {"tables": [public_view(t, me) for t in mine], "joinable": joinable}
 
 
 @router.post("/api/tables")
@@ -126,7 +137,15 @@ async def create_table(ident: Ident, svc: Svc, body: TableCreate | None = None) 
     body = body or TableCreate()
     name = (body.name or ident.name or "Host")[:24]
     visibility = normalize_visibility(body.visibility, "private")
-    return _view(svc.tables.create(person(ident), name, body.seats or 2, visibility), ident, svc)
+    me = person(ident)
+    if not ident.is_owner:
+        # What one account may open (#132): every lobby it can reach reads them.
+        if await asyncio.to_thread(svc.tables.open_hosted_by, me) >= MAX_OPEN_TABLES:
+            raise HTTPException(409, f"You have {MAX_OPEN_TABLES} open tables — start or leave one first")
+        if await asyncio.to_thread(svc.links.limited, f"tables:{me}", TABLES_PER_HOUR, 3600):
+            raise HTTPException(429, f"That's {TABLES_PER_HOUR} tables this hour — try again later")
+    t = await asyncio.to_thread(svc.tables.create, me, name, body.seats or 2, visibility)
+    return _view(t, ident, svc)
 
 
 @router.get("/api/tables/{code}")
@@ -278,8 +297,16 @@ async def invite_person(code: str, user_id: str, ident: Ident, svc: Svc) -> S.Ta
     user = svc.users.get(user_id)
     if user is None:
         raise HTTPException(404, "unknown person")
+    host = person(ident)
+    if not ident.is_owner and not is_invited(t, user_id):
+        # Only someone the host knows (#132): an invite puts the table on the
+        # invitee's Play tab, so a stranger's id is not enough.
+        if not svc.follows.is_following(host, user_id) and user_id not in await played_with(svc, host):
+            raise HTTPException(403, "invite someone you follow or have played with")
+        if await asyncio.to_thread(svc.links.limited, f"invites:{host}", INVITES_PER_HOUR, 3600):
+            raise HTTPException(429, f"That's {INVITES_PER_HOUR} invites this hour — try again later")
     name = user.get("name") or user_id
-    return _view(_mutate(svc.tables.invite, t, person(ident), user_id, name), ident)
+    return _view(_mutate(svc.tables.invite, t, host, user_id, name), ident)
 
 
 @router.delete("/api/tables/{code}/invite/{user_id}")

@@ -259,3 +259,32 @@ follow and who you have played with (`share-replays.md`); now tables use it.
 - **Limits.** The lobby learns of a new table on its next refresh — no
   push, no presence, no notification. An invitation to a table that
   fills or starts simply stops being listed.
+
+## What one account may open and ask (2026-12-21, #132)
+
+Every lobby load reads the tables it may join, so what one account adds
+to that set is bounded, and a lobby reads only its own part of it:
+
+- **A host holds at most three tables open** (`MAX_OPEN_TABLES`, open or
+  starting; a fourth is `409`) and opens at most 20 an hour
+  (`TABLES_PER_HOUR`, `429`). A playing table does not count: a paused
+  game keeps its table. The owner is not capped.
+- **An invitation is for someone the host knows**: the host follows the
+  invitee or has played with them (the same people the table page
+  offers), else `403`. A table asks at most 12 people
+  (`MAX_INVITES_PER_TABLE`, `409`) and a host sends at most 30 invitations
+  an hour (`INVITES_PER_HOUR`, `429`; asking someone already asked is
+  free). Following needs no approval, so the cap, not the relation, is
+  what bounds how many tables a stranger can put on one Play tab: three
+  per host at a time.
+- **The lobby's reads are filtered in the store.** A table document
+  carries `people` (the seated accounts) and `invited_ids`, rewritten on
+  every save; `GET /api/tables` asks for open tables whose `invited_ids`
+  holds the caller, open tables hosted by people who follow the caller or
+  played with them (one read of the caller's followers, the games they
+  already read), and the tables the caller sits at — three filtered
+  reads, in a thread. It used to list every open table on the box and ask
+  the store about each host, on the event loop. Tables saved before the
+  fields existed get them at boot (`backfill_ids`).
+- **Closed tables are deleted** a week after they close, by the daily
+  sweep (`prune_done`); nothing reads a closed table.

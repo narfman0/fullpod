@@ -24,6 +24,17 @@ MAX_SEATS = 4
 OPEN_STATUSES = ("open", "starting", "playing")
 # An open table nobody touched for this long is closed by the ops loop.
 TABLE_IDLE_S = 6 * 3600
+# A closed table is deleted this long after it closed (the daily sweep).
+TABLE_KEEP_DONE_S = 7 * 86400
+# What one account may open and ask (#132): every lobby load reads the open
+# tables it may join, so they are capped per host, and so are the invites
+# that put a table on someone else's Play tab. The owner is not capped.
+MAX_OPEN_TABLES = 3  # open or starting, per host: a 4th is 409
+TABLES_PER_HOUR = 20  # per host
+MAX_INVITES_PER_TABLE = 12
+INVITES_PER_HOUR = 30  # per host
+# A lobby asks for the tables of the hosts it knows this many at a time.
+_HOSTS_PER_QUERY = 200
 
 
 # The table's rules as the engine plays them unless the host says otherwise
@@ -73,27 +84,48 @@ class TableStore:
         return next((t for t in self.store.list(COLLECTION, where={"code": code}) if t.get("status") != "done"), None)
 
     def open_for(self, person_id: str) -> list[dict]:
-        """Tables this person sits at that haven't finished (lobby "your tables")."""
+        """Tables this person sits at that haven't finished (lobby "your tables"):
+        one read filtered to them (`people`, the seated accounts)."""
         return [
             t
-            for t in self.store.list(COLLECTION, where={"status": OPEN_STATUSES})
+            for t in self.store.list(COLLECTION, where={"status": OPEN_STATUSES, "people": person_id})
             if any(s.get("person") == person_id for s in t["seats"])
         ]
 
-    def open_to(self, person_id: str) -> list[dict]:
-        """Open tables with a seat free that this person does not sit at yet —
-        the candidates for the lobby's "join without a code" list. Whether one
-        is shown is the route's question (`routes.tables.my_tables`): the
-        person was invited, or the host knows them."""
-        return [
-            t
-            for t in self.store.list(COLLECTION, where={"status": "open"})
-            if len(t["seats"]) < t["size"] and not any(s.get("person") == person_id for s in t["seats"])
-        ]
+    def open_to(self, person_id: str, hosts: set[str] | list[str] = ()) -> list[dict]:
+        """Open tables with a seat free that this person does not sit at yet
+        and may join without the code (`routes.tables.my_tables`): the host
+        invited them (`invited_ids`), or the host is one of `hosts` — the
+        people the caller knows. Filtered reads only: never every open table
+        on the box (#132)."""
+        found: dict[str, dict] = {}
+        for t in self.store.list(COLLECTION, where={"status": "open", "invited_ids": person_id}):
+            found[t["table_id"]] = t
+        known = sorted(set(hosts) - {person_id})
+        for i in range(0, len(known), _HOSTS_PER_QUERY):
+            for t in self.store.list(
+                COLLECTION, where={"status": "open", "host": tuple(known[i : i + _HOSTS_PER_QUERY])}
+            ):
+                found[t["table_id"]] = t
+        return sorted(
+            (
+                t
+                for t in found.values()
+                if len(t["seats"]) < t["size"] and not any(s.get("person") == person_id for s in t["seats"])
+            ),
+            key=lambda t: t.get("created") or 0,
+        )
+
+    def open_hosted_by(self, host: str) -> int:
+        """How many tables this account hosts that are open or starting."""
+        return len(self.store.list(COLLECTION, where={"status": ("open", "starting"), "host": host}))
 
     # ---- mutations (each persists + fans out) ----
     def _save(self, t: dict) -> dict:
         t["updated"] = time.time()
+        # Who sits and who is asked, as plain ids the lobby's reads filter by.
+        t["people"] = [s["person"] for s in t["seats"] if s.get("person")]
+        t["invited_ids"] = [i["person"] for i in t.get("invited") or []]
         self.store.put(COLLECTION, t["table_id"], t)
         self.hub.publish(t["table_id"], public_view(t))
         return t
@@ -161,6 +193,7 @@ class TableStore:
         assert t["status"] == "open", "the game already started"
         invited = t.setdefault("invited", [])
         if self._seat_of(t, person) is None and not is_invited(t, person):
+            assert len(invited) < MAX_INVITES_PER_TABLE, f"a table asks at most {MAX_INVITES_PER_TABLE} people"
             invited.append({"person": person, "name": name})
         return self._save(t)
 
@@ -282,6 +315,33 @@ class TableStore:
         for t in self.store.list(COLLECTION, where={"status": ("open", "starting")}):
             if float(t.get("updated") or t.get("created") or 0) < cutoff:
                 self.mark_done(t)
+                n += 1
+        return n
+
+    def prune_done(self, keep_s: float = TABLE_KEEP_DONE_S, now: float | None = None) -> int:
+        """Delete tables closed more than `keep_s` ago (the daily sweep); nothing reads them."""
+        cutoff = (now if now is not None else time.time()) - keep_s
+        n = 0
+        for t in self.store.list(COLLECTION, where={"status": "done"}):
+            if float(t.get("updated") or t.get("created") or 0) < cutoff:
+                n += self.store.delete(COLLECTION, t["table_id"])
+        return n
+
+    def backfill_ids(self) -> int:
+        """Open tables saved before `people`/`invited_ids` existed get them
+        (once, at boot): the lobby's reads filter by them."""
+        n = 0
+        for t in self.store.list(COLLECTION, where={"status": OPEN_STATUSES}):
+            if "people" not in t or "invited_ids" not in t:
+                self.store.put(
+                    COLLECTION,
+                    t["table_id"],
+                    {
+                        **t,
+                        "people": [s["person"] for s in t["seats"] if s.get("person")],
+                        "invited_ids": [i["person"] for i in t.get("invited") or []],
+                    },
+                )
                 n += 1
         return n
 

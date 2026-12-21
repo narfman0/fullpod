@@ -601,3 +601,113 @@ def test_the_host_skips_only_an_idle_seat_and_never_allows_an_undo_for_it(client
             break
         time.sleep(0.02)
     assert _answered(game, 2)[1] == UNDO_DENY
+
+
+def test_one_account_holds_three_open_tables_and_opens_a_few_an_hour(client, monkeypatch):
+    """#132: one account opened tables without a cap or a rate limit, and
+    every lobby read them. A host holds at most `MAX_OPEN_TABLES` open (a
+    4th is 409) and opens at most `TABLES_PER_HOUR`; the owner neither."""
+    _as(client, "mallory@example.com")
+    codes = [client.post("/api/tables", json={"name": "M"}).json()["code"] for _ in range(3)]
+    r = client.post("/api/tables", json={"name": "M"})
+    assert r.status_code == 409 and "3 open tables" in r.json()["detail"]
+    assert client.post(f"/api/tables/{codes[0]}/leave").status_code == 200  # closes it: the host was alone
+    assert client.post("/api/tables", json={"name": "M"}).status_code == 200
+    monkeypatch.setattr("fullpod_server.routes.tables.TABLES_PER_HOUR", 5)
+    for code in codes[1:]:
+        client.post(f"/api/tables/{code}/leave")
+    assert client.post("/api/tables", json={"name": "M"}).status_code == 200  # the hour's 5th
+    assert client.post("/api/tables", json={"name": "M"}).status_code == 429
+    _as(client, None)
+    assert all(client.post("/api/tables", json={"name": "O"}).status_code == 200 for _ in range(6))
+
+
+def test_an_invite_is_for_someone_the_host_knows_and_is_capped(client, monkeypatch):
+    """#132: any account could invite any account id, putting its tables on a
+    stranger's Play tab. The host must follow the invitee or have played
+    with them, a table asks at most `MAX_INVITES_PER_TABLE` people, and a
+    host sends at most `INVITES_PER_HOUR` invites."""
+    bob = _as(client, "bob@example.com")
+    cara = _as(client, "cara@example.com")
+    dan = _as(client, "dan@example.com")
+    _as(client, "mallory@example.com")
+    code = client.post("/api/tables", json={"name": "M", "seats": 4}).json()["code"]
+    r = client.post(f"/api/tables/{code}/invite/{bob}")
+    assert r.status_code == 403 and "follow or have played" in r.json()["detail"]
+    _as(client, "bob@example.com")
+    assert _joinable(client) == []
+    _as(client, "mallory@example.com")
+    for who in (bob, cara, dan):
+        client.post(f"/api/users/{who}/follow")
+    assert client.post(f"/api/tables/{code}/invite/{bob}").status_code == 200
+    assert client.post(f"/api/tables/{code}/invite/{bob}").status_code == 200  # again: idempotent, free
+    monkeypatch.setattr("fullpod_server.tables.MAX_INVITES_PER_TABLE", 2)
+    assert client.post(f"/api/tables/{code}/invite/{cara}").status_code == 200
+    r = client.post(f"/api/tables/{code}/invite/{dan}")
+    assert r.status_code == 409 and "at most 2" in r.json()["detail"]
+    monkeypatch.setattr("fullpod_server.routes.tables.INVITES_PER_HOUR", 4)
+    client.delete(f"/api/tables/{code}/invite/{cara}")
+    assert client.post(f"/api/tables/{code}/invite/{dan}").status_code == 200  # the 4th asked this hour
+    client.delete(f"/api/tables/{code}/invite/{dan}")
+    assert client.post(f"/api/tables/{code}/invite/{cara}").status_code == 429
+    # what a friend still gets: the invited table on their Play tab
+    _as(client, "bob@example.com")
+    assert [(t["code"], t["invited"]) for t in _joinable(client)] == [(code, True)]
+
+
+def test_a_lobby_reads_only_the_tables_it_may_join(client, monkeypatch):
+    """#132: every lobby load listed every open table on the box and asked
+    the store `is_following` once per table, on the event loop. It asks for
+    the tables of its invites and of the hosts it knows, filtered in the
+    store, and nothing per table."""
+    from fullpod_server.social import FollowStore
+    from fullpod_server.storage import default_store
+
+    bob = _as(client, "bob@example.com")
+    for i in range(12):  # strangers' tables
+        _as(client, f"host{i}@example.com")
+        client.post("/api/tables", json={"name": f"H{i}", "seats": 3})
+    _as(client, "friend@example.com")
+    client.post(f"/api/users/{bob}/follow")
+    code = client.post("/api/tables", json={"name": "F", "seats": 3}).json()["code"]
+    store = default_store()
+    wheres = []
+    real = store.list
+
+    def listing(collection, where=None):
+        if collection == "tables":
+            wheres.append(dict(where or {}))
+        return real(collection, where)
+
+    monkeypatch.setattr(store, "list", listing)
+    gets = {"n": 0}
+    real_is = FollowStore.is_following
+
+    def is_following(self, a, b):
+        gets["n"] += 1
+        return real_is(self, a, b)
+
+    monkeypatch.setattr(FollowStore, "is_following", is_following)
+    _as(client, "bob@example.com")
+    assert [t["code"] for t in _joinable(client)] == [code]
+    assert gets["n"] == 0 and wheres
+    assert all({"people", "invited_ids", "host"} & set(w) for w in wheres), wheres
+
+
+def test_open_tables_from_before_the_lobby_ids_are_backfilled_and_closed_ones_pruned(tmp_path):
+    from fullpod_server.storage import SqliteStore
+    from fullpod_server.tables import TableStore
+
+    store = TableStore(SqliteStore(tmp_path / "t.sqlite3"))
+    t = store.create("u1", "Ann", 3)
+    t = store.invite(t, "u1", "u2", "Bo")
+    legacy = {k: v for k, v in t.items() if k not in ("people", "invited_ids")}
+    store.store.put("tables", t["table_id"], legacy)
+    assert store.open_to("u2") == [] and store.open_for("u1") == []
+    assert store.backfill_ids() == 1 and store.backfill_ids() == 0
+    assert [x["table_id"] for x in store.open_to("u2")] == [t["table_id"]]
+    assert [x["table_id"] for x in store.open_for("u1")] == [t["table_id"]]
+    done = store.mark_done(store.create("u3", "Cy", 2))
+    assert store.prune_done(keep_s=3600, now=done["updated"] + 60) == 0
+    assert store.prune_done(keep_s=3600, now=done["updated"] + 7200) == 1
+    assert store.get(done["table_id"]) is None and store.get(t["table_id"]) is not None

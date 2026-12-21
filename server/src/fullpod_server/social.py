@@ -50,6 +50,10 @@ class FollowStore:
         rows = self.store.list(FOLLOWS, where={"follower": follower})
         return [r["followee"] for r in sorted(rows, key=lambda r: r.get("created") or 0)]
 
+    def followers(self, followee: str) -> list[str]:
+        """Who follows `followee` (one filtered read)."""
+        return [r["follower"] for r in self.store.list(FOLLOWS, where={"followee": followee})]
+
 
 def history_visibility(user: dict | None) -> str:
     v = (user or {}).get("history_visibility")

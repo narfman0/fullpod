@@ -135,7 +135,7 @@ game_id, you_are_host, can_start: null\|reason}`.
 | route | body |
 |---|---|
 | `GET /api/tables` | `{tables: [...], joinable: [{code, host_name, seats: [name], size, invited}]}` — the ones you sit at, and the open ones you may join without the code: the host invited you, follows you, or has played with you (invitations first) |
-| `POST /api/tables` | `{name?, seats?: 2-4, visibility?: public\|private}` — host; private by default (the game it starts is private too) |
+| `POST /api/tables` | `{name?, seats?: 2-4, visibility?: public\|private}` — host; private by default (the game it starts is private too). `409` with three of yours open, `429` past 20 an hour (the owner is not capped; `multiplayer-pods.md` "What one account may open and ask") |
 | `GET /api/tables/{code}` · `GET /api/tables/{code}/qr.svg` | |
 | `POST /api/tables/{code}/join` | `{name?}` |
 | `POST /api/tables/{code}/leave` | |
@@ -147,7 +147,7 @@ game_id, you_are_host, can_start: null\|reason}`.
 | `POST /api/tables/{code}/start` | → the view plus `game_id`; `409` with the reason from `can_start`; LLM seats gate the host as `POST /api/games` does, asked again at start (`403` without LLM access now, `402`, `429`) |
 | `POST /api/tables/{code}/watch` | after the start: on a public table anyone signed in with the code watches read-only → `{game_id}`; on a private one `403` unless you sit at it (the owner may always watch) |
 | `POST /api/tables/{code}/invite` | host: `{email}` → sent a sign-in link that lands on this table |
-| `POST` / `DELETE /api/tables/{code}/invite/{user_id}` | host: invite an account (or withdraw it) → the view, whose `invited: [{user_id, name}]` is the host's alone (`[]` for anyone else); `403` not the host, `404` unknown person, `400` yourself. No mail |
+| `POST` / `DELETE /api/tables/{code}/invite/{user_id}` | host: invite an account (or withdraw it) → the view, whose `invited: [{user_id, name}]` is the host's alone (`[]` for anyone else); `403` not the host or someone the host neither follows nor has played with, `404` unknown person, `400` yourself, `409` past 12 asked, `429` past 30 invitations an hour. No mail |
 
 `WS /ws/tables/{code}` pushes `{type: "table", table}` on every change and
 closes once the table is `playing` or `done`; `4429` (after accept) when the

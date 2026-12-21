@@ -93,6 +93,9 @@ async def ops_loop(svc: Services, server) -> None:
                 n = await asyncio.to_thread(svc.reports.sweep, svc.report_keep_days)
                 if n:
                     log_event(logger, "reports.swept", removed=n, keep_days=svc.report_keep_days)
+                n = await asyncio.to_thread(svc.tables.prune_done)
+                if n:
+                    log_event(logger, "tables.pruned", removed=n)
             if time.monotonic() - last_backup >= BACKUP_INTERVAL_S:
                 last_backup = time.monotonic()
                 await _upload_pending(svc)
