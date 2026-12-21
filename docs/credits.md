@@ -82,7 +82,9 @@ their `ref` so they land exactly once — there is nothing scheduled
 - **monthly**, by plan (`FULLPOD_MONTHLY_CREDIT_USD`, default 5, for pro;
   `FULLPOD_SUPPORTER_MONTHLY_CREDIT_USD`, default 1, for supporter), ref
   `monthly:<YYYY-MM>`; a plan that rises mid-month is granted the difference
-  under `monthly:<YYYY-MM>:<plan>` (`plans.md`). The per-user monthly cap is
+  under `monthly:<YYYY-MM>:<plan>`; the part a Patreon pledge pays for is
+  keyed by the Patreon account, `monthly:<YYYY-MM>:patreon:<id>`, so a pledge
+  is paid once a month across every account that links it (`plans.md`). The per-user monthly cap is
   the safety net over the balance, not the allowance.
 
 The rest is the owner's, and it is a CLI first (AGENTS.md: server

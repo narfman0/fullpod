@@ -43,6 +43,38 @@ def test_monthly_grant_follows_the_plan_and_tops_up_on_an_upgrade(led, monkeypat
     assert led.balance_usd(uid) == pytest.approx(5.0)
 
 
+def test_the_pledges_part_of_the_monthly_grant_is_keyed_by_the_patreon_account(led, monkeypatch):  # noqa: F811
+    monkeypatch.delenv("FULLPOD_MONTHLY_CREDIT_USD", raising=False)
+    monkeypatch.delenv("FULLPOD_SUPPORTER_MONTHLY_CREDIT_USD", raising=False)
+    pledge = {"id": "p1", "plan": "pro", "status": "active_patron", "cents": 1000}
+    a = led.users.upsert_by_email("a@example.com")
+    b = led.users.upsert_by_email("b@example.com")
+    led.users.set_plan(b["user_id"], "supporter")  # the owner gave b supporter by hand
+    paid = led.ensure_grants({**a, "patreon": pledge})
+    assert [r["delta_usd"] for r in paid] == [5.0] and paid[0]["ref"].endswith(":patreon:p1")
+    # the same pledge on b: b's own supporter credit, nothing from the pledge
+    paid = led.ensure_grants({**led.users.get(b["user_id"]), "patreon": pledge})
+    assert [r["delta_usd"] for r in paid] == [1.0] and ":patreon:" not in paid[0]["ref"]
+    assert led.balance_usd(b["user_id"]) == pytest.approx(1.0)
+    # a different pledge is its own month
+    other = {**pledge, "id": "p2"}
+    paid = led.ensure_grants({**led.users.get(b["user_id"]), "patreon": other})
+    assert [r["delta_usd"] for r in paid] == [4.0] and paid[0]["ref"].endswith(":patreon:p2")
+
+
+def test_a_grant_paid_before_the_pledge_key_is_neither_paid_again_nor_taken(led, monkeypatch):  # noqa: F811
+    """A month's grant posted under the old per-account ref stands: the
+    account is owed nothing more, and nothing is clawed back."""
+    monkeypatch.delenv("FULLPOD_MONTHLY_CREDIT_USD", raising=False)
+    from datetime import UTC, datetime
+
+    a = led.users.upsert_by_email("early@example.com")
+    month = datetime.now(UTC).strftime("%Y-%m")
+    led.post(a["user_id"], 5.0, "grant", ref=f"monthly:{month}")
+    assert led.ensure_grants({**a, "patreon": {"id": "p9", "plan": "pro"}}) == []
+    assert led.balance_usd(a["user_id"]) == pytest.approx(5.0)
+
+
 def test_a_game_is_priced_per_llm_seat(led):  # noqa: F811
     assert estimate_usd("game", 3) == pytest.approx(3 * estimate_usd("game"))
     assert estimate_usd("review", 0) == estimate_usd("review")

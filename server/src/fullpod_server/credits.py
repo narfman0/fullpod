@@ -241,7 +241,13 @@ class CreditLedger:
         to schedule — and from several requests at once, so the check and the
         append happen under one lock. A plan that rises mid-month is granted
         the difference (ref `monthly:<YYYY-MM>:<plan>`), so the month's total
-        is the highest plan's allowance however the account got there."""
+        is the highest plan's allowance however the account got there.
+
+        The part a Patreon pledge pays for — above what the plan the owner set
+        by hand is worth — is keyed by the Patreon account, not this one (ref
+        `monthly:<YYYY-MM>:patreon:<id>`): a pledge pays its plan's credit
+        once a month in all, so linking it, collecting, unlinking and linking
+        it again from the next account farms nothing (docs/plans.md)."""
         user_id = user["user_id"]
         posted = []
         signup = signup_credit_usd()
@@ -256,9 +262,23 @@ class CreditLedger:
                 posted.append(self._post(user_id, signup, "grant", ref="signup", by="system"))
             ref = f"monthly:{month}"
             mine = [r for r in self.rows(user_id) if r.get("ref") == ref or str(r.get("ref")).startswith(ref + ":")]
-            owed = round(monthly - sum(float(r.get("delta_usd") or 0) for r in mine), 6)
-            if owed > 0:
-                posted.append(self._post(user_id, owed, "grant", ref=f"{ref}:{plan}" if mine else ref, by="system"))
+            had = sum(float(r.get("delta_usd") or 0) for r in mine)
+            owed = round(monthly - had, 6)
+            if owed <= 0:
+                return posted
+            # What the account is owed without its pledge: the owner's plan.
+            by_hand = round(max(0.0, monthly_credit_usd(_hand_plan(user)) - had), 6)
+            if by_hand > 0:
+                posted.append(self._post(user_id, by_hand, "grant", ref=f"{ref}:{plan}" if mine else ref, by="system"))
+            pledge = (user.get("patreon") or {}) if owed > by_hand else {}
+            if pledge.get("id") and pledge.get("plan") in ("supporter", "pro"):
+                pledge_ref = f"{ref}:patreon:{pledge['id']}"
+                paid = sum(
+                    float(r.get("delta_usd") or 0) for r in self.store.rows(CREDITS_LOG, where={"ref": pledge_ref})
+                )
+                left = round(min(owed - by_hand, monthly_credit_usd(pledge["plan"]) - paid), 6)
+                if left > 0:
+                    posted.append(self._post(user_id, left, "grant", ref=pledge_ref, by="system"))
         return posted
 
     # ---- views ----
@@ -272,6 +292,12 @@ class CreditLedger:
             "month_charged_usd": round(self.month_charged_usd(user_id), 4),
             "estimates_usd": dict(ESTIMATE_USD),
         }
+
+
+def _hand_plan(user: dict) -> str:
+    """The plan an account has without its Patreon pledge: what the owner set
+    by hand (`effective_plan` is the higher of the two)."""
+    return effective_plan({k: v for k, v in user.items() if k != "patreon"})
 
 
 _CREDITS: CreditLedger | None = None

@@ -54,6 +54,17 @@ granted the difference under `monthly:<YYYY-MM>:<plan>`; one that falls keeps
 what it was granted. The month's total is therefore the highest plan's
 allowance however the account moved, so flipping between plans farms nothing.
 
+The part a Patreon pledge pays for — the grant above what the plan the owner
+set by hand is worth — belongs to the Patreon account, not to the account
+that holds the link: it is posted under `monthly:<YYYY-MM>:patreon:<id>`
+(the Patreon user id) and paid at most once a month in all, however many
+accounts link that Patreon account in turn. Linking a pledge, collecting,
+unlinking and linking it from the next account therefore pays the next
+account nothing that month; the account paid keeps its credit after an
+unlink. A grant posted before the pledge was the key (under
+`monthly:<YYYY-MM>`) stands as it is: the account is owed nothing more that
+month, and nothing is taken back.
+
 ## A game is priced per LLM seat
 
 `estimate_usd("game", units)` — the measured $0.06 is a Haiku 1v1, and a pod
@@ -106,7 +117,8 @@ set up, or "the host sets plans by hand for now" where it is not.
 ## Tests
 
 `tests/test_plans.py`: the effective plan; the monthly grant per plan and the
-mid-month top-up; per-seat pricing in the estimate, the reservation and the
+mid-month top-up; the pledge's part keyed by the Patreon account, and a grant
+posted under the old key neither paid again nor taken; per-seat pricing in the estimate, the reservation and the
 402; a free account gaining and using LLM access by holding credit; the
 owner setting supporter; `ads` following the flag and the plan; the public
 sheet. `web/src/Plans.test.tsx`: the section marks the account's plan, shows

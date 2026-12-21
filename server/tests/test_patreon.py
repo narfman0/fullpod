@@ -231,3 +231,33 @@ def test_recheck_reads_a_stale_link_again(client, configured, monkeypatch):  # n
     monkeypatch.setattr(patreon, "refresh", revoked)
     me = c.get("/api/me").json()
     assert me["plan"] == "free" and me["patreon"]["status"] == "unlinked"
+
+
+def _link(c) -> str:
+    state = httpx.URL(c.post("/api/patreon/link").json()["url"]).params["state"]
+    r = c.get("/auth/patreon/callback", params={"code": "c", "state": state}, follow_redirects=False)
+    return r.headers["location"]
+
+
+def test_one_pledge_pays_its_monthly_credit_once_however_many_accounts_link_it(client, configured, monkeypatch):  # noqa: F811
+    """Link, collect the month's credit, unlink, link from the next account:
+    the pledge's credit is the Patreon account's, once a month, not each
+    account's that held it."""
+    monkeypatch.setenv("FULLPOD_MONTHLY_CREDIT_USD", "5")
+    c = client
+    fake_patreon(monkeypatch, {"id": "777", "name": "Pat", "status": "active_patron", "cents": 1000})
+    balances = []
+    for i in range(3):
+        c.cookies.clear()
+        sign_in(c, f"farm{i}@example.com")
+        assert _link(c) == "/#account?patreon=linked"
+        assert c.get("/api/me").json()["plan"] == "pro"  # the plan moves with the link
+        balances.append(c.get("/api/me").json()["credits"]["balance_usd"])
+        assert c.post("/api/patreon/unlink").json() == {"ok": True}
+    assert balances == [5.0, 0.0, 0.0]
+    # the first account keeps what it was paid; linking back pays nothing more
+    c.cookies.clear()
+    sign_in(c, "farm0@example.com")
+    assert c.get("/api/me").json()["credits"]["balance_usd"] == 5.0
+    assert _link(c) == "/#account?patreon=linked"
+    assert c.get("/api/me").json()["credits"]["balance_usd"] == 5.0

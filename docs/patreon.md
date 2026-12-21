@@ -43,6 +43,9 @@ the plans sheet shows.
 One Patreon account links to one account here (`taken` otherwise): a pledge
 is not shared by linking it twice. `POST /api/patreon/unlink` forgets the
 link and with it the pledge's plan; cancelling the pledge is done on Patreon.
+The link can then move to another account, but the pledge's monthly credit
+does not move with it: that is keyed by the Patreon account and paid once a
+month in all (`plans.md` "The monthly grant").
 
 The refresh token is the only secret kept, and it never leaves the server:
 `/api/me` and the owner's People table carry `public_link` (name, status,
@@ -97,6 +100,8 @@ a 503.
 `tests/test_patreon.py`: the thresholds; the identity document; the state's
 signature, binding and expiry; a refused token as `Unlinked`; the round trip
 over HTTP (the plan moving, the token staying private from `/api/me` and the
-People table, the second account refused, unlink); the webhook's signature
+People table, the second account refused, unlink); one pledge linked,
+collected and unlinked account after account paying its month's credit
+once; the webhook's signature
 and each event; the re-check on a stale link — a lapse found, Patreon down,
 the grant revoked.
