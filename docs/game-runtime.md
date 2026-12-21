@@ -592,6 +592,17 @@ and the bar keeps the generic line (`engine.md` "The server side").
   game the server no longer had, forever. The client also treats 4401 as
   final and, after two drops in a row, asks `GET /api/games/{id}` whether
   the game still exists before retrying more.
+- **A socket is bounded** (#122): any signed-in account may watch any
+  public game, so one account holds at most 12 game sockets across every
+  game (`MAX_SOCKETS_PER_ACCOUNT`; a game in two tabs and a third watching
+  is far under it) and is closed with 4429 past it — the client waits out
+  its backoff and tries again, without asking after the game. A frame over
+  64 KiB (`WS_MAX_BYTES`) closes the socket with 1009: the largest message
+  a client sends, a decision naming every attacker on a big board or a chat
+  line of 500 four-byte characters, is about 2 KB. uvicorn runs with the
+  same `--ws-max-size` and `--ws-max-queue 4` (the Dockerfile's CMD,
+  `make server`), against its defaults of 16 MiB and 32 frames, which let
+  one account take the server from 88 MB to over 800 MB in seconds.
 - **Leaving ends the game on the engine too**: abort and pause send the
   engine `end_game`, which ends the game and frees its seats. (Before the
   one-JVM engine, an abandoned game's CPU players kept playing each other

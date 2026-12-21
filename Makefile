@@ -100,7 +100,7 @@ golden:
 # account; the first sign-in link is printed in the log). ANTHROPIC_API_KEY
 # turns LLM opponents on; without it every opponent is XMage's free AI.
 server: web
-	cd server && uv run uvicorn fullpod_server.app:app --host $(HOST) --port $(PORT)
+	cd server && uv run uvicorn fullpod_server.app:app --host $(HOST) --port $(PORT) --ws-max-size 65536 --ws-max-queue 4
 
 # Vite dev server with HMR (also reachable on the LAN), proxying API to :8484.
 dev:

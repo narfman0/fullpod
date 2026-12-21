@@ -171,8 +171,13 @@ more above; a box with no log yet answers `exists: false`, not 404
 
 ## The game websocket: `WS /ws/games/{game_id}?since=<seq>`
 
-Refused before the upgrade (an HTTP 403 to the client) with close codes
-`4004` unknown game, `4401` not signed in, `4403` not your game.
+Accepted, then closed with `4004` unknown game, `4401` not signed in,
+`4403` not your game, or `4429` when the account already holds
+`MAX_SOCKETS_PER_ACCOUNT` (12) game sockets across every game. A client
+message over `WS_MAX_BYTES` (64 KiB; the largest real one is a few KB)
+closes the socket with `1009`; uvicorn is started with the same
+`--ws-max-size` and `--ws-max-queue 4`, so on the box it is refused before
+it is buffered (`routes/game_socket.py`, #122).
 
 **Server → client**, one JSON object per message:
 

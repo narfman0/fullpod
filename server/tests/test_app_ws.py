@@ -592,3 +592,102 @@ def test_forget_answers_reaches_the_driver_and_says_so(tmp_path, monkeypatch):
                 raise AssertionError("no engine.message for the forget")
             assert forgotten == ["You"]
         client.delete(f"/api/games/{game_id}")
+
+
+def test_a_frame_over_the_cap_closes_the_socket_and_the_largest_real_ones_still_work(tmp_path, monkeypatch):
+    """#122: the largest messages a client sends — a decision naming every
+    attacker on a big board, a chat line at its cap in four-byte characters —
+    are handled as ever; a frame over `WS_MAX_BYTES` closes the socket with
+    1009 instead of being read."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    from starlette.websockets import WebSocketDisconnect
+
+    from fullpod_server.routes.game_socket import CHAT_MAX_CHARS, WS_MAX_BYTES
+
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            rid = recv_until(ws, "decision.requested")["data"]["request_id"]
+            attack = "atk:" + ",".join(f"p{i}>P{i % 4 + 1}" for i in range(250))
+            ws.send_text(json.dumps({"type": "decision", "request_id": rid, "choice": attack}))
+            assert "isn't one this question takes" in _recv_error(ws)  # refused as an answer, socket open
+            line = "\U0001f409" * CHAT_MAX_CHARS
+            ws.send_text(json.dumps({"type": "chat", "text": line}, ensure_ascii=False))
+            assert recv_until(ws, "chat.message")["data"]["text"] == line
+            ws.send_text(json.dumps({"type": "ping", "pad": "x" * WS_MAX_BYTES}))
+            with pytest.raises(WebSocketDisconnect) as info:
+                for _ in range(50):
+                    ws.receive_text()
+            assert info.value.code == 1009
+        client.delete(f"/api/games/{game_id}")
+
+
+def test_one_account_holds_a_bounded_number_of_game_sockets(tmp_path, monkeypatch):
+    """#122: any public game takes a watcher, so one account's open game
+    sockets are capped. A player's real use — their game in two tabs and a
+    third watching someone else's — is far under it; past it the socket
+    closes with 4429, and closing one frees a slot."""
+    import contextlib
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    from starlette.websockets import WebSocketDisconnect
+
+    from fullpod_server.routes.game_socket import MAX_SOCKETS_PER_ACCOUNT
+
+    def hello(ws) -> dict:
+        msg = json.loads(ws.receive_text())
+        assert msg["type"] == "seat"
+        return msg
+
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client, "dave@example.com")
+        theirs = client.post("/api/games", json={}).json()["game_id"]
+        sign_in(client, "tester@example.com")
+        mine = client.post("/api/games", json={}).json()["game_id"]
+        with contextlib.ExitStack() as stack:
+            tab1 = stack.enter_context(client.websocket_connect(f"/ws/games/{mine}"))
+            tab2 = stack.enter_context(client.websocket_connect(f"/ws/games/{mine}"))
+            watching = stack.enter_context(client.websocket_connect(f"/ws/games/{theirs}"))
+            assert hello(tab1)["seat"] == hello(tab2)["seat"] == "You"
+            assert hello(watching)["seat"] is None
+            for _ in range(MAX_SOCKETS_PER_ACCOUNT - 3):
+                hello(stack.enter_context(client.websocket_connect(f"/ws/games/{theirs}")))
+            with client.websocket_connect(f"/ws/games/{theirs}") as over:
+                with pytest.raises(WebSocketDisconnect) as info:
+                    over.receive_text()
+                assert info.value.code == 4429
+            # Another account is not counted against this one.
+            sign_in(client, "dave@example.com")
+            with client.websocket_connect(f"/ws/games/{theirs}") as owner_tab:
+                assert hello(owner_tab)["seat"] == "You"
+            sign_in(client, "tester@example.com")
+        # Every socket closed: the count is back to nothing.
+        assert app.state.game_sockets == {}
+        with client.websocket_connect(f"/ws/games/{mine}") as again:
+            assert hello(again)["seat"] == "You"
+        client.delete(f"/api/games/{mine}")
+        sign_in(client, "dave@example.com")
+        client.delete(f"/api/games/{theirs}")
+
+
+def test_the_served_websocket_frame_cap_is_the_one_the_route_enforces():
+    """#122: uvicorn's own default is 16 MiB a frame and 32 queued, read into
+    memory before any route sees them. The Dockerfile's CMD and `make server`
+    pass `WS_MAX_BYTES` and `WS_MAX_QUEUE`, so a frame over the cap is refused
+    at the protocol layer on the box and locally."""
+    import re
+    from pathlib import Path
+
+    from fullpod_server.routes.game_socket import WS_MAX_BYTES, WS_MAX_QUEUE
+
+    root = Path(__file__).resolve().parents[2]
+    cmd = next(line for line in (root / "Dockerfile").read_text().splitlines() if line.startswith("CMD "))
+    served = " ".join(json.loads(cmd[4:]))
+    make = (root / "Makefile").read_text()
+    server_target = re.search(r"^server:.*\n\t(.*)$", make, re.M).group(1)
+    for command in (served, server_target):
+        assert f"--ws-max-size {WS_MAX_BYTES}" in command, command
+        assert f"--ws-max-queue {WS_MAX_QUEUE}" in command, command

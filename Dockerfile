@@ -157,4 +157,6 @@ ENV FULLPOD_HOME=/data \
     FULLPOD_TOKEN_ART=/opt/fullpod/seed/token-art.json
 EXPOSE 8484
 HEALTHCHECK --interval=30s --timeout=5s --start-period=180s CMD curl -fsS http://127.0.0.1:8484/healthz || exit 1
-CMD ["/opt/fullpod/server/.venv/bin/uvicorn", "fullpod_server.app:app", "--host", "0.0.0.0", "--port", "8484"]
+# Websocket frames are capped at what the client ever sends, with headroom
+# (`routes/game_socket.WS_MAX_BYTES`, #122); the default is 16 MiB.
+CMD ["/opt/fullpod/server/.venv/bin/uvicorn", "fullpod_server.app:app", "--host", "0.0.0.0", "--port", "8484", "--ws-max-size", "65536", "--ws-max-queue", "4"]

@@ -25,6 +25,26 @@ CHAT_MAX_CHARS = 500
 CHAT_BURST = 5
 CHAT_WINDOW_S = 10.0
 
+# The largest message a client sends (#122), measured from `web/src/api.ts`:
+# a decision whose composed answer lists every attacker or blocker on the
+# board (`atk:p12>P2,…`, `blk:p7:p2,…`, `amts:3,1,…`) — under 2 KB at 200
+# creatures, since the ids are the bridge's short `p<n>` — or a chat line of
+# `CHAT_MAX_CHARS` four-byte characters, 2 KB. A frame over `WS_MAX_BYTES` is
+# refused with 1009. The same number is uvicorn's `--ws-max-size` (the
+# Dockerfile's CMD and `make server`), which refuses it before it is
+# buffered; `--ws-max-queue` holds a socket to `WS_MAX_QUEUE` unread frames.
+WS_MAX_BYTES = 64 * 1024
+WS_MAX_QUEUE = 4
+MAX_SOCKETS_PER_ACCOUNT = 12
+
+
+def open_sockets(ws: WebSocket) -> dict[str, int]:
+    """Open game sockets by account id, for this app (`MAX_SOCKETS_PER_ACCOUNT`)."""
+    state = ws.app.state
+    if not hasattr(state, "game_sockets"):
+        state.game_sockets = {}
+    return state.game_sockets
+
 
 def seat_label(game, seat: str) -> str:
     """The name this seat plays under, as `game.created` recorded it."""
@@ -55,6 +75,26 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
     if not may_see(game, ident):
         await ws.close(code=4403, reason="not your game")
         return
+    # One account's sockets, across every game (#122): each holds a pump, a
+    # subscription and up to `WS_MAX_QUEUE` frames of `WS_MAX_BYTES`, and any
+    # public game takes a watcher, so the count is capped. The cap sits far
+    # over a player's real use (a game in two tabs, a third watching another).
+    sockets = open_sockets(ws)
+    if sockets.get(ident.user_id, 0) >= MAX_SOCKETS_PER_ACCOUNT:
+        await ws.close(code=4429, reason="too many open game sockets")
+        return
+    sockets[ident.user_id] = sockets.get(ident.user_id, 0) + 1
+    try:
+        await _serve(ws, svc, game, game_id, ident, since)
+    finally:
+        left = sockets.get(ident.user_id, 1) - 1
+        if left > 0:
+            sockets[ident.user_id] = left
+        else:
+            sockets.pop(ident.user_id, None)
+
+
+async def _serve(ws: WebSocket, svc, game, game_id: str, ident, since: int) -> None:
     seat = my_seat(game, ident)
     human_seats: list[str] = list(game.human_seats)
     # Tell the client which seat it is (None = spectator); the client keys
@@ -109,7 +149,13 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
     pump = asyncio.create_task(pump_events())
     try:
         while True:
-            msg = json.loads(await ws.receive_text())
+            raw = await ws.receive_text()
+            if len(raw.encode()) > WS_MAX_BYTES:
+                # Nothing the client sends comes near it (the module notes);
+                # 1009 is the protocol's "message too big".
+                await ws.close(code=1009, reason="message too big")
+                return
+            msg = json.loads(raw)
             kind = msg.get("type")
             if kind == "decision":
                 # Only an answer the question takes (`DecisionRouter.offers`):

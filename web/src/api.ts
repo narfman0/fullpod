@@ -616,7 +616,10 @@ export function useGameSocket(gameId: string | null) {
         // into a bare 1006, and a bare 1006 must not mean "retry forever"
         // when the game is really gone.
         const failures = ++closeStreak;
-        const ask = ev.code === 4004 || failures >= 2;
+        // 4429 is this account holding too many game sockets at once (other
+        // tabs): the game is fine, so it only waits out the backoff for one
+        // of them to close.
+        const ask = ev.code === 4004 || (failures >= 2 && ev.code !== 4429);
         retry = setTimeout(async () => {
           retry = null;
           if (ask) {
