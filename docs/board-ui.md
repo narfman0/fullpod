@@ -1032,7 +1032,7 @@ several sources").
 
 ## The rest of your deck, dimmed (2026-09-19)
 
-The other half of the tutor feedback (Matt, 2026-09-18: "showing all of
+The other half of the tutor feedback (a tester, 2026-09-18: "showing all of
 the contents of your library when you are tutoring… while also still
 allowing you to see the contents"). A typed search offers exactly the
 legal cards (`docs/engine.md` "A typed library search only offers what's
@@ -1384,7 +1384,7 @@ driver's rules below; it changes none of them.
 
 ## Hold Pass: "Pass until…" a chosen window (2026-09-18)
 
-Playtester feedback (a friend of Matt's, relayed 2026-09-18): floating mana
+Playtester feedback (a tester's friend, relayed 2026-09-18): floating mana
 for an instant on an opponent's turn, deciding nothing on the stack is
 worth a response, then wanting to hold that mana until just before your
 own turn — which meant tapping Pass at every smart stop between here and
@@ -1854,8 +1854,8 @@ payment spends the floating mana first.**
   floating pool as mana glyphs (`mana_pool` on `BoardPlayer`) so a tapped
   source is visibly banked rather than lost.
 
-**A deep pool reads as a number** (2026-09-24). Playtested against Matt,
-who gave his opponents a great deal of mana: thirty-odd identical pips in
+**A deep pool reads as a number** (2026-09-24). Playtested against a tester
+who gave their opponents a great deal of mana: thirty-odd identical pips in
 the seat-head chip, which nobody reads as "30". Past three of a colour a
 run of glyphs stops being a quantity you can see, so `floatingMana`
 collapses that colour to a multiplier — `{W}{U}{B}×12`, at most three
@@ -1869,17 +1869,17 @@ colour is one hover away. `×N` needs no new markup: `ManaText` passes a
 non-token run through as a span, which `.pctr-pool` keeps tight against the
 glyph it multiplies.
 
-**Open mana is filled in** (2026-09-24, Matt's report `cf5ce91fdf`). An
+**Open mana is filled in** (2026-09-24, report `cf5ce91fdf`). An
 opponent's pool only matters when it could be spent against you, and that
 is exactly when it is off their own turn: pools empty at the end of every
 step, so mana an opponent floats on their own turn is them mid-payment —
 bookkeeping — while mana on a seat that is not active is theirs to answer
 you with. Checked against the game the report came from (`789a0c98154f`,
 229 board states): an opponent's pool was non-empty in 144 of them, and
-every one of the 144 was on Matt's turn, never the owner's — Yurlok of
+every one of the 144 was on the tester's turn, never the owner's — Yurlok of
 Scorch Thrash handing each player {B}{R}{G} — and the CPUs did spend it in
 response (Dihada's pool drops from {R}{R}{B}{B}{G}{G} to {R}{R}{G} at
-seq 534 with Matt still active). Outside that kind of deck an XMage CPU
+seq 534 with the tester still active). Outside that kind of deck an XMage CPU
 taps as it pays, so an opponent's pool is almost never seen at all; the
 rule costs nothing when it doesn't fire. So the chip is **filled** in the
 accent (`.pool-open`) — the only solid chip in a seat head, where every
