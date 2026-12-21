@@ -5,9 +5,9 @@ Optional fields default to the same "absent" the dict-reading code used, and
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from fullpod_server.features import llm_enabled
 from fullpod_server.gameplan import MAX_PLAN_CHARS
@@ -16,6 +16,24 @@ from fullpod_server.seats import cpu_speed_of
 
 class Body(BaseModel):
     model_config = ConfigDict(extra="ignore")
+
+
+# Field caps on what a request can store (#118): each sits well over the
+# largest real value (a card name is under 150 characters, a Scryfall image
+# URL under 200, a 100-card list with set codes and tags under 10 KB pasted)
+# and far under what would make a stored row a cost on every read. The whole
+# body has its own ceiling (`body_limit.py`).
+MAX_URL = 1000
+MAX_CARD_NAME = 200
+MAX_TAGS = 10
+MAX_TAG = 40
+MAX_LIST = 250  # a mainboard, or a considering list: 100 cards is a deck
+MAX_PASTE = 50_000  # characters: a full list exported from Moxfield with every category is ~10 KB
+MAX_MATS = 200  # commanders with their own playmat
+Url = Annotated[str, StringConstraints(max_length=MAX_URL)]
+CardName = Annotated[str, StringConstraints(max_length=MAX_CARD_NAME)]
+Tag = Annotated[str, StringConstraints(max_length=MAX_TAG)]
+Short = Annotated[str, StringConstraints(max_length=40)]
 
 
 # ---- account ----
@@ -51,17 +69,17 @@ class TokenCreate(Body):
 
 
 class TokenArtChoiceIn(Body):
-    set: str = ""
-    collector_number: str = ""
-    image: str = ""
-    image_small: str = ""
+    set: Short = ""
+    collector_number: Short = ""
+    image: Url = ""
+    image_small: Url = ""
 
 
 class TokenArtSet(Body):
     """A token-art override, player- or deck-level (`docs/decks.md "Token art"`):
     `choice` omitted (or null) clears it back to the system default."""
 
-    signature: str = ""
+    signature: str = Field(default="", max_length=MAX_CARD_NAME)
     choice: TokenArtChoiceIn | None = None
 
 
@@ -69,7 +87,7 @@ class MatChoiceIn(Body):
     """One playmat choice: a felt id from `mats.MATS` or "auto" (from the
     commander's colour identity), and whether the commander's art shows over it."""
 
-    style: str = "auto"
+    style: Short = "auto"
     art: bool = False
 
 
@@ -77,7 +95,10 @@ class MatsSet(Body):
     """`POST /api/me/mats`: the whole preference record (`docs/board-ui.md "Playmats"`)."""
 
     default: MatChoiceIn | None = None
-    by_commander: dict[str, MatChoiceIn] = Field(default_factory=dict)
+    # Keyed by `mats.commander_key`: one name, or two partners'.
+    by_commander: dict[Annotated[str, StringConstraints(max_length=2 * MAX_CARD_NAME + 8)], MatChoiceIn] = Field(
+        default_factory=dict, max_length=MAX_MATS
+    )
     share: bool = True
 
 
@@ -207,21 +228,21 @@ class CpuSpeed(Body):
 
 
 class DeckParse(Body):
-    text: str = ""
+    text: str = Field(default="", max_length=MAX_PASTE)
 
 
 class DeckCardIn(Body):
     """A deck line from the builder (mainboard or commander); the chosen
     printing rides along."""
 
-    name: str
+    name: CardName
     count: int = 1
-    set_code: str | None = None
-    collector_number: str | None = None
-    image: str | None = None
-    image_small: str | None = None
+    set_code: Short | None = None
+    collector_number: Short | None = None
+    image: Url | None = None
+    image_small: Url | None = None
     # The player's own notes on the line ("ramp", "cut?"); `docs/decks.md` "Tags".
-    tags: list[str] = Field(default_factory=list)
+    tags: list[Tag] = Field(default_factory=list, max_length=MAX_TAGS)
 
 
 class StrengthenRequest(Body):
@@ -231,7 +252,7 @@ class StrengthenRequest(Body):
     ("more interaction", "faster")."""
 
     bracket: int | None = None
-    goal: str = ""
+    goal: str = Field(default="", max_length=1000)
 
 
 class MoxfieldLink(Body):
@@ -239,7 +260,7 @@ class MoxfieldLink(Body):
     maintained on, as its URL or bare public id — a link to follow, never
     fetched. An empty `url` unlinks."""
 
-    url: str = ""
+    url: Url = ""
 
 
 class DeckSave(Body):
@@ -251,15 +272,15 @@ class DeckSave(Body):
     refused: export the list there and paste that (`docs/decks.md`)."""
 
     deck_id: str | None = None
-    name: str | None = None
-    paste: str | None = None
+    name: str | None = Field(default=None, max_length=MAX_CARD_NAME)
+    paste: str | None = Field(default=None, max_length=MAX_PASTE)
     precon_id: str | None = None
     ai_deck_id: str | None = None
     # A bare name still works (clients from before commanders carried a printing).
-    commanders: list[DeckCardIn | str] = Field(default_factory=list)
-    mainboard: list[DeckCardIn] = Field(default_factory=list)
+    commanders: list[DeckCardIn | CardName] = Field(default_factory=list, max_length=4)
+    mainboard: list[DeckCardIn] = Field(default_factory=list, max_length=MAX_LIST)
     # Cards being thought about, outside the 100 (`docs/decks.md` "Considering").
-    considering: list[DeckCardIn] = Field(default_factory=list)
+    considering: list[DeckCardIn] = Field(default_factory=list, max_length=MAX_LIST)
     # The plan an AI pilot follows when it plays this deck (`docs/decks.md`
     # "Gameplan"). Absent = keep what the stored deck has; "" clears it.
     gameplan: str | None = Field(default=None, max_length=MAX_PLAN_CHARS)

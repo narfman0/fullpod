@@ -2576,7 +2576,8 @@ image that doesn't load leaves the felt alone.
 
 **Whose mat, who sees it.** The choice is the player's, per account, not
 per browser: `UserStore.set_mats` / `POST /api/me/mats` / `Me.mats` —
-`{default, by_commander: {key: choice}, share}`, a choice being `{style:
+`{default, by_commander: {key: choice}, share}` (at most 200 commanders,
+`models.MAX_MATS`), a choice being `{style:
 <felt id> | "auto", art: bool}` (`mats.normalize_prefs`; `auto` = the
 felt of the commander's colour identity). The `by_commander` key is the
 commander's name, partners both names sorted (`commander_key`). Set on the

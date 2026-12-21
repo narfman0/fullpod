@@ -31,6 +31,24 @@ TOKEN_LAYOUTS = {"token", "double_faced_token"}
 _TOKEN_SUFFIX = re.compile(r"\s+token$", re.IGNORECASE)
 
 
+# Token-art overrides one account (or one deck) keeps (#118). A deck makes a
+# handful of tokens; a player picking art for every token they ever see is
+# still far under this. Past it the oldest pick goes, so a stored row stays
+# bounded however many requests set one.
+MAX_OVERRIDES = 300
+
+
+def set_override(overrides: dict, signature: str, choice: dict | None) -> dict:
+    """`overrides` with `signature` set to `choice` (None clears it), newest
+    last, and at most `MAX_OVERRIDES` of them."""
+    art = {k: v for k, v in overrides.items() if k != signature}
+    if choice is not None:
+        art[signature] = choice
+    while len(art) > MAX_OVERRIDES:
+        art.pop(next(iter(art)))
+    return art
+
+
 def signature(name: str, power: str | None = None, toughness: str | None = None) -> str:
     """The key art is grouped and overridden by. The two sides name a token
     differently: XMage says "Beast Token" (673 of its 782 token classes end

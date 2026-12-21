@@ -118,7 +118,8 @@ absent from the record and the wire when empty (`clean_tags`: trimmed, a
 leading `#` dropped, no blanks, no repeats, order kept). The text editor
 writes them the way Moxfield does, as `#tag` suffixes after the printing
 (`1 Sol Ring (CMM) 123 #ramp #cut?`), and the parser reads them back, so
-a re-pasted list keeps its tags. Nothing else reads them: not the engine,
+a re-pasted list keeps its tags. A line takes up to ten, 40 characters each
+(`models.DeckCardIn`, `api.md` conventions). Nothing else reads them: not the engine,
 the pilot, the gameplan or Strengthen.
 
 ## The Moxfield link
@@ -626,6 +627,11 @@ from the reader sheet the first time you actually see the token in a game
 (`CardSheet`'s "Token art" picker), not hunted for in the deckbuilder
 beforehand. A copy (`copy: true`) is a different, smaller case: its name is
 a real printed card's name, so default art already resolves for it.
+
+Each map keeps at most 300 picks (`token_art.MAX_OVERRIDES`,
+`set_override`): a re-pick moves to the newest, and past the cap the oldest
+pick goes back to the default. Every pick is its own small request, so the
+cap is on the count, not the body (#118).
 
 ## Engine-supported cards
 

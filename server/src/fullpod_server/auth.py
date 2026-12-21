@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from fullpod_server.mats import normalize_prefs
 from fullpod_server.paths import home
 from fullpod_server.storage import DocumentStore, default_db_url, default_store
+from fullpod_server.token_art import set_override
 
 logger = logging.getLogger(__name__)
 
@@ -300,12 +301,7 @@ class UserStore:
         user = self.get(user_id)
         if user is None:
             return None
-        art = dict(user.get("token_art") or {})
-        if choice is None:
-            art.pop(signature, None)
-        else:
-            art[signature] = choice
-        user["token_art"] = art
+        user["token_art"] = set_override(dict(user.get("token_art") or {}), signature, choice)
         self.store.put(USERS, user_id, user)
         return user
 

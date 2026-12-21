@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fullpod_server import blobs, oplog, prom
 from fullpod_server.archive import GameArchive
 from fullpod_server.auth import AccessTokens, MagicLinks, UserStore, owner_email, secret
+from fullpod_server.body_limit import BodyLimit
 from fullpod_server.card_data import CardIndex
 from fullpod_server.changelog import ChangelogStore
 from fullpod_server.deck_gen import AIDeckStore
@@ -298,6 +299,10 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
             # read of the person's row per request, not one per check.
             request.state.user = user
         return await call_next(request)
+
+    # Added last, so outermost: a body over the cap is refused before sign-in
+    # or any route reads it (`body_limit.py`).
+    app.add_middleware(BodyLimit)
 
     for r in (
         system,

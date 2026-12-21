@@ -13,6 +13,19 @@ the status. Assertion-style validation errors are `400`; "you can't see
 that" is a `404` (no enumeration); a rule ("table is full") is `409`;
 LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 
+Every HTTP request body, signed in or not, is capped at 512 KB
+(`body_limit.py`): over it the answer is `413` and no route runs — refused
+from `Content-Length`, or, for a chunked body, as soon as the bytes pass
+the cap. The largest body the client really sends, a builder save of a full
+deck with a 100-card considering list, every line with its printing and
+tags, and a full gameplan, is about 105 KB; with both lists at their
+250-line cap it is still about 230 KB.
+The fields a request stores have caps of their own (`models.py`, `422`
+past them): a pasted list 50,000 characters, a mainboard or considering
+list 250 lines, ten tags a line of 40 characters each, a card name 200
+characters, an image URL 1,000, 200 playmats by commander, a token-art
+signature 200 characters.
+
 ## Sign-in and account
 
 | route | body → response |

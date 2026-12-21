@@ -18,6 +18,7 @@ from pathlib import Path
 from fullpod_server.card_data import CardIndex, fold_name
 from fullpod_server.paths import data_path
 from fullpod_server.storage import DocumentStore, default_store
+from fullpod_server.token_art import set_override
 
 # Legacy per-deck JSON files (imported once into the document store).
 DECKS_DIR = data_path("decks")
@@ -503,10 +504,7 @@ class DeckStore:
         deck = self.get(deck_id)
         if deck is None:
             return None
-        if choice is None:
-            deck.token_art.pop(signature, None)
-        else:
-            deck.token_art[signature] = choice
+        deck.token_art = set_override(deck.token_art, signature, choice)
         return self.save(deck)
 
     def import_legacy_files(self, decks_dir: Path = DECKS_DIR) -> int:

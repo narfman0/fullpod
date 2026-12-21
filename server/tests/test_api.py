@@ -1563,3 +1563,120 @@ def test_usage_summary_is_the_owners_alone(client):
     assert c.get("/api/me/credits").status_code == 200
     sign_in(c)  # the owner
     assert "by_user" in c.get("/api/usage").json()
+
+
+# ---- request size (#118) ----
+
+SCRYFALL = "https://cards.scryfall.io/normal/front/6/a/6ad8011d-3471-4369-9d68-b264cc027487.jpg?1562550085"
+
+
+def _full_line(i: int) -> dict:
+    return {
+        "name": f"A Card With A Long Enough Name Number {i:03d}",
+        "count": 1,
+        "set_code": "cmm",
+        "collector_number": f"{i}★",
+        "image": SCRYFALL,
+        "image_small": SCRYFALL.replace("normal", "small"),
+        "tags": ["ramp", "card draw", "removal", "cut?", "win condition"],
+    }
+
+
+def test_the_largest_real_bodies_still_save(client):
+    """What the product really sends at its largest goes through: a builder
+    save of a full deck with a full considering list, every line with its
+    printing and tags, and a gameplan at its cap; a 100-card Moxfield export
+    with set codes and categories, pasted; a problem report with a full
+    console tail."""
+    from fullpod_server.body_limit import MAX_BODY_BYTES
+    from fullpod_server.gameplan import MAX_PLAN_CHARS
+
+    built = {
+        "name": "A deck name that is long enough to be annoying, as some are",
+        "commanders": [_full_line(900), _full_line(901)],
+        "mainboard": [_full_line(i) for i in range(98)],
+        "considering": [_full_line(i) for i in range(100, 200)],
+        "gameplan": "Ramp early, then win. " * (MAX_PLAN_CHARS // 22),
+    }
+    size = len(json.dumps(built).encode())
+    assert size > 100_000 and size < MAX_BODY_BYTES // 2  # well under the cap, with room to grow
+    r = client.post("/api/decks", json=built)
+    assert r.status_code == 200, r.text[:300]
+    assert len(r.json()["mainboard"]) == 98
+
+    paste = (
+        "\n".join(f"1 Sol Ring (CMM) {i} *F* #Ramp #!Mana Rocks #Card Advantage" for i in range(99))
+        + "\n\nSIDEBOARD:\n"
+        + "\n".join(f"1 Lightning Bolt (2X2) {i} #Maybe" for i in range(150))
+    )
+    assert client.post("/api/decks/parse", json={"text": paste}).status_code == 200
+    assert client.post("/api/decks", json={"paste": paste, "name": "Moxfield export"}).status_code == 200
+
+    report = {"note": "the board froze " * 100, "category": "stuck", "console": ["warn: " + "x" * 494] * 30}
+    assert client.post("/api/reports", json=report).status_code == 200
+
+
+def test_an_oversized_body_is_refused_before_anything_reads_it(client):
+    """The probe's 5 MB playmat record and 60,000-line paste are refused
+    whole, and so is a body over the cap that never says how long it is."""
+    from fullpod_server.auth import UserStore
+    from fullpod_server.body_limit import MAX_BODY_BYTES
+
+    me = client.get("/api/me").json()["user_id"]
+    big = {f"Commander {i:07d} " + "x" * 200: {"style": "felt", "art": True} for i in range(20000)}
+    r = client.post("/api/me/mats", json={"by_commander": big})
+    assert r.status_code == 413
+    assert len(json.dumps(UserStore().get(me))) < 10_000  # nothing was stored
+    paste = "\n".join(f"1 Sol Ring #{'t' * 50}" for _ in range(60000))
+    assert client.post("/api/decks", json={"paste": paste, "name": "big"}).status_code == 413
+    assert all(d["name"] != "big" for d in client.get("/api/decks").json()["decks"])
+
+    # chunked: no Content-Length to check up front
+    def chunks():
+        yield b'{"paste": "'
+        for _ in range(MAX_BODY_BYTES // 1000 + 2):
+            yield b"1 Sol Ring\\n" * 90
+        yield b'"}'
+
+    r = client.post("/api/decks", content=chunks(), headers={"content-type": "application/json"})
+    assert r.status_code == 413
+    # public routes too
+    assert client.post("/api/auth/request", content=b"x" * (MAX_BODY_BYTES + 1)).status_code == 413
+
+
+def test_fields_that_are_stored_have_caps(client):
+    """Under the body cap, the stored fields have their own: a playmat per
+    commander up to 200, a paste of 50,000 characters, 250 lines and ten
+    tags a line."""
+    MAX_MATS, MAX_PASTE, MAX_LIST, MAX_TAGS = 200, 50_000, 250, 10  # noqa: N806 — models.py's, as documented
+
+    mats = {f"Commander {i}": {"style": "auto", "art": False} for i in range(MAX_MATS + 1)}
+    assert client.post("/api/me/mats", json={"by_commander": mats}).status_code == 422
+    mats.popitem()
+    assert client.post("/api/me/mats", json={"by_commander": mats}).status_code == 200
+    long_paste = "1 Sol Ring\n" * (MAX_PASTE // 11 + 1)
+    assert client.post("/api/decks", json={"paste": long_paste}).status_code == 422
+    assert client.post("/api/decks/parse", json={"text": long_paste}).status_code == 422
+    line = {"name": "Sol Ring", "count": 1}
+    assert client.post("/api/decks", json={"name": "x", "mainboard": [line] * (MAX_LIST + 1)}).status_code == 422
+    tagged = {**line, "tags": [f"t{i}" for i in range(MAX_TAGS + 1)]}
+    assert client.post("/api/decks", json={"name": "x", "mainboard": [tagged]}).status_code == 422
+    sig = client.post("/api/me/token-art", json={"signature": "x" * 1000, "choice": {"image": "i"}})
+    assert sig.status_code == 422
+
+
+def test_token_art_overrides_stay_bounded(client):
+    """Each pick is one small request, so the cap is on how many are kept:
+    past it the oldest goes."""
+    from fullpod_server.token_art import MAX_OVERRIDES, set_override
+
+    art: dict = {}
+    for i in range(MAX_OVERRIDES + 5):
+        art = set_override(art, f"tok{i}", {"image": f"i{i}"})
+    assert len(art) == MAX_OVERRIDES and "tok0" not in art and f"tok{MAX_OVERRIDES + 4}" in art
+    art = set_override(art, "tok10", {"image": "again"})  # a re-pick is the newest
+    assert list(art)[-1] == "tok10" and len(art) == MAX_OVERRIDES
+    assert "tok10" not in set_override(art, "tok10", None)
+    for i in range(MAX_OVERRIDES + 2):
+        client.post("/api/me/token-art", json={"signature": f"beast|{i}/{i}", "choice": {"image": "i"}})
+    assert len(client.get("/api/me").json().get("token_art") or {}) <= MAX_OVERRIDES
