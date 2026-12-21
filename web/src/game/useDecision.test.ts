@@ -5,7 +5,7 @@ import { useDecision } from "./useDecision";
 
 const SKRELV = "Skrelv, Defector Mite (CPU)";
 const BOARD = [
-  { name: "matt", seat: "You", life: 40, is_you: true },
+  { name: "tester", seat: "You", life: 40, is_you: true },
   { name: SKRELV, seat: "AI-1", life: 27 },
   { name: SKRELV, seat: "AI-2", life: 33 },
 ] as BoardPlayer[];
@@ -33,7 +33,7 @@ describe("useDecision playerTargets", () => {
       kind: "target",
       message: "Select target player",
       options: [
-        { id: "idx:0", label: "matt", ref: { kind: "target", player: "matt", seat: "You" } },
+        { id: "idx:0", label: "tester", ref: { kind: "target", player: "tester", seat: "You" } },
         { id: "idx:1", label: SKRELV, ref: { kind: "target", player: SKRELV, seat: "AI-1" } },
         { id: "idx:2", label: SKRELV, ref: { kind: "target", player: SKRELV, seat: "AI-2" } },
       ],
@@ -51,9 +51,9 @@ describe("useDecision playerTargets", () => {
         request_id: "r1",
         kind: "target",
         message: "Select target player",
-        options: [{ id: "idx:0", label: "matt", ref: { kind: "target", player: "matt" } }],
+        options: [{ id: "idx:0", label: "tester", ref: { kind: "target", player: "tester" } }],
       } as DecisionRequest,
-      { matt: "You" },
+      { tester: "You" },
     );
     expect(d.playerTargets.get("You")?.id).toBe("idx:0");
   });
@@ -65,7 +65,7 @@ describe("useDecision playerTargets", () => {
 // by the tap and the other through the card's menu; floating mana is a chip.
 const MANA_BOARD = [
   {
-    name: "matt",
+    name: "tester",
     seat: "You",
     life: 40,
     is_you: true,
@@ -191,7 +191,7 @@ describe("useDecision mana payment", () => {
 // picked assigns the block.
 const BLOCK_BOARD = [
   {
-    name: "matt",
+    name: "tester",
     seat: "You",
     life: 40,
     is_you: true,

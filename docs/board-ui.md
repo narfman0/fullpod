@@ -1198,14 +1198,14 @@ prompt and the declaration carries on after it.
 Every attacker on the table carries the ⚔ badge for as long as its combat
 group is on the board — any seat's attack, at any window, not only your
 own declaration or the attackers on you at your blockers window — and
-the badge says whom it attacks: `⚔ → matt` where the card has room (a
-ring tile's mini card shows the ⚔ alone), "Attacking matt" as its title
+the badge says whom it attacks: `⚔ → tester` where the card has room (a
+ring tile's mini card shows the ⚔ alone), "Attacking tester" as its title
 on hover, and a planeswalker or battle as `Jace (Kraum)`. Hovering the
 badge lights the defending seat's head (`.defending-lit`). The source is
 `board.state.combat` (`api.md`), whose groups name each defender by seat
 id; `game/combat.ts` folds the newest board's groups into the decision's
 marks (`withAttacks`: `attacking` plus `attacks`, attacker id → defender).
-XMage's own log line ("… attacks matt, Kraum with 3 creatures") is left
+XMage's own log line ("… attacks tester, Kraum with 3 creatures") is left
 as it is.
 
 ## Blocking: only the blocks the rules allow (2026-09-23)

@@ -8,7 +8,7 @@ const SKRELV = "Skrelv, Defector Mite (CPU)";
 // Two seats with one label (report fe89b4428f), told apart only by `seat`;
 // their lives differ so a test can see which board it is looking at.
 const BOARD = [
-  { name: "matt", seat: "You", life: 40, is_you: true, turn_order: 0 },
+  { name: "tester", seat: "You", life: 40, is_you: true, turn_order: 0 },
   {
     name: SKRELV,
     seat: "AI-1",
@@ -94,9 +94,9 @@ describe("attackers name their defender (#89)", () => {
     const board = BOARD.map((p) =>
       p.seat === "AI-2" ? { ...p, battlefield: [{ id: "p1", name: "Grizzly Bears", types: ["Creature"], tapped: true }] } : p,
     ) as BoardPlayer[];
-    const marks = { ...NO_MARKS, attacking: new Set(["p1"]), attacks: new Map([["p1", { seat: "You", label: "matt" }]]) };
+    const marks = { ...NO_MARKS, attacking: new Set(["p1"]), attacks: new Map([["p1", { seat: "You", label: "tester" }]]) };
     const { container } = render(<Table board={board} images={() => undefined} marks={marks} handlers={handlers} focus={null} setFocus={() => {}} seatOfUser={USERS} />);
-    const badge = screen.getByTitle("Attacking matt");
+    const badge = screen.getByTitle("Attacking tester");
     expect(badge.textContent).toContain("⚔");
     const head = container.querySelector<HTMLElement>('.seat-head[data-seat-id="You"]');
     expect(head?.classList.contains("defending-lit")).toBe(false);

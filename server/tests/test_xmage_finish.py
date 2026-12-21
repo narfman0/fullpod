@@ -93,8 +93,8 @@ def test_seat_labels_are_unique_within_a_game():
     client reads the turn line only up to the first ")" (`rounds.ts`)."""
     from fullpod_server.xmage_game import unique_labels
 
-    assert unique_labels(["matt", "Anhelo (CPU)", "Skrelv (CPU)", "Skrelv (CPU)"]) == [
-        "matt",
+    assert unique_labels(["tester", "Anhelo (CPU)", "Skrelv (CPU)", "Skrelv (CPU)"]) == [
+        "tester",
         "Anhelo (CPU)",
         "Skrelv (CPU)",
         "Skrelv 2 (CPU)",
@@ -209,7 +209,7 @@ async def test_board_players_and_player_options_carry_their_seat_id(tmp_path):
     from fullpod_server.xmage_game import make_prettifier
 
     game, stream = _game(tmp_path)
-    game.display = {"You-1": "matt", "CPU1-1": "Skrelv (CPU)", "CPU2-1": "Skrelv (CPU)"}
+    game.display = {"You-1": "tester", "CPU1-1": "Skrelv (CPU)", "CPU2-1": "Skrelv (CPU)"}
     game.seat_of_user = {"You-1": "You", "CPU1-1": "AI-1", "CPU2-1": "AI-2"}
     stream.rewrite = make_prettifier(game.display)
     h = _seat(tmp_path)
@@ -217,7 +217,7 @@ async def test_board_players_and_player_options_carry_their_seat_id(tmp_path):
     await emit_board(game, h, {"board": board, "game_seq": 1})
     ((_, seated_board),) = folded(stream.snapshot(0))
     assert [(p["name"], p.get("seat")) for p in seated_board] == [
-        ("matt", "You"),
+        ("tester", "You"),
         ("Skrelv (CPU)", "AI-1"),
         ("Skrelv (CPU)", "AI-2"),
         ("Nobody", None),  # a name the game does not know gets no seat, never a guess

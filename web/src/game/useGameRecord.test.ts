@@ -32,7 +32,7 @@ describe("useGameRecord pending", () => {
 // #91: the loop banner's "Repeat ×N" and the "Repeating… · Stop" behind it.
 describe("useGameRecord loop notice", () => {
   const record = (events: GameEvent[]) => renderHook(() => useGameRecord(events, "You", ["You"])).result.current;
-  const turn = (n: number) => ev("engine.message", { text: `— Turn ${n} (matt) —` });
+  const turn = (n: number) => ev("engine.message", { text: `— Turn ${n} (tester) —` });
   const detected = (label: string) => ev("loop.detected", { key_label: label, repeats: 4 }, "You");
   const STEPS = ["Basalt Monolith (activate)", "{T}: Add {C}{C}{C}.", "Basalt Monolith (activate)", "Pay with Colorless ×3"];
   const repeatable = () => ev("loop.repeatable", { steps: STEPS }, "You");

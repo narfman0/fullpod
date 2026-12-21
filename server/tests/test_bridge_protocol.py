@@ -1621,7 +1621,7 @@ def test_the_count_tells_a_seat_once_a_turn():
 
 
 def test_a_colour_and_a_player_are_never_what_is_looping():
-    """Report ffeb05e591's first two banners: "Blue 4 times", "matt 4 times".
+    """Report ffeb05e591's first two banners: "Blue 4 times", "tester 4 times".
     Both are asked every time round and neither names a card."""
     assert picked_name(guardian.color(1), {"choice": "1"}) is None
     assert picked_name(guardian.player(5), {"choice": "0"}) is None

@@ -106,7 +106,7 @@ async def test_the_same_deck_in_two_seats_gets_two_names(tmp_path, monkeypatch):
     game = _game(
         tmp_path,
         ai_decks=[skrelv, skrelv, {"name": "Yarok Value", "cards": ["59 Forest", "SB: 1 Yarok, the Desecrated"]}],
-        player_name="matt",
+        player_name="tester",
         host_person="u1",
     )
     plan = await game._assemble_seats(random.Random(7))
@@ -121,7 +121,7 @@ async def test_the_same_deck_in_two_seats_gets_two_names(tmp_path, monkeypatch):
     # The maps everything downstream reads are one-to-one, both ways.
     assert len(set(plan.seat_labels.values())) == len(plan.seat_labels) == 4
     assert len(set(game.display.values())) == len(game.display) == 4
-    assert plan.human_label == "matt"  # the player keeps the name they typed
+    assert plan.human_label == "tester"  # the player keeps the name they typed
 
 
 async def test_a_guest_who_types_an_opponents_name_is_numbered(tmp_path, monkeypatch):

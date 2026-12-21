@@ -3,7 +3,7 @@ import { NO_MARKS } from "../Board";
 import type { GameEvent } from "../types";
 import { combatAttacks, withAttacks } from "./combat";
 
-const LABELS: Record<string, string> = { You: "matt", "AI-2": "Kraum", "AI-3": "Mayael" };
+const LABELS: Record<string, string> = { You: "tester", "AI-2": "Kraum", "AI-3": "Mayael" };
 const seatLabel = (seat?: string) => (seat ? LABELS[seat] ?? seat : "");
 const board = (combat: unknown): GameEvent => ({ seq: 9, ts: 0, type: "board.state", data: { combat } }) as GameEvent;
 
@@ -18,8 +18,8 @@ describe("combatAttacks", () => {
       ]),
       seatLabel,
     );
-    expect(attacks.get("p1")).toEqual({ seat: "You", label: "matt" });
-    expect(attacks.get("p2")?.label).toBe("matt");
+    expect(attacks.get("p1")).toEqual({ seat: "You", label: "tester" });
+    expect(attacks.get("p2")?.label).toBe("tester");
     expect(attacks.get("p3")).toEqual({ seat: "AI-2", label: "Kraum" });
     expect(attacks.get("p4")).toEqual({ seat: "AI-3", label: "Jace (Mayael)" });
     expect(attacks.get("p5")).toEqual({ seat: undefined, label: "Somebody" });

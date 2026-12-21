@@ -33,7 +33,7 @@ def _card(cid, name, **kw):
 
 def _board(**over):
     you = {
-        "name": "matt",
+        "name": "tester",
         "seat": "You",
         "is_you": True,
         "life": 40,
@@ -124,7 +124,7 @@ def test_players_joining_leaving_and_reordering():
     assert _roundtrip(prev, joined) == {"seats": ["AI-1", "You", "P2"], "add": {"P2": third}}
     # An older record's players without `seat` key by name.
     named = [{k: v for k, v in p.items() if k != "seat"} for p in prev]
-    assert _roundtrip([], named)["seats"] == ["matt", "Rival (CPU)"]
+    assert _roundtrip([], named)["seats"] == ["tester", "Rival (CPU)"]
 
 
 def test_cards_without_ids_are_a_field_set_whole():
@@ -264,12 +264,12 @@ def test_review_reads_a_delta_stream():
     a = _board()
     enc = bd.encode(None, {"board": a})
     events = [
-        {"seq": 0, "type": "game.created", "data": {"human_seats": ["You"], "seat_labels": {"You": "matt"}}},
-        {"seq": 1, "type": "engine.message", "data": {"text": "— Turn 1 (matt) —"}},
+        {"seq": 0, "type": "game.created", "data": {"human_seats": ["You"], "seat_labels": {"You": "tester"}}},
+        {"seq": 1, "type": "engine.message", "data": {"text": "— Turn 1 (tester) —"}},
         {"seq": 2, "type": "board.state", "seat": "You", "data": enc.data},
     ]
     text = build_transcript(events, "You")
-    assert "matt 40 life, 2 in hand, battlefield: Sol Ring, Forest | Rival (CPU) 40 life" in text
+    assert "tester 40 life, 2 in hand, battlefield: Sol Ring, Forest | Rival (CPU) 40 life" in text
 
 
 # ---- redaction -----------------------------------------------------------

@@ -8,8 +8,8 @@ import type { GameEvent } from "./types";
 
 vi.mock("./api");
 
-// A duel the stream has finished: matt (seat "You") against a CPU seat.
-const MATT = "matt";
+// A duel the stream has finished: tester (seat "You") against a CPU seat.
+const TESTER = "tester";
 const SKRELV = "Skrelv, Defector Mite (CPU)";
 let seq = 0;
 const ev = (type: string, data: Record<string, unknown>, seat?: string): GameEvent => ({ seq: ++seq, ts: seq, type, data, ...(seat ? { seat } : {}) });
@@ -19,7 +19,7 @@ function record(finished: Record<string, unknown>): GameEvent[] {
   return [
     ev("game.created", {
       players: ["You", "AI-1"],
-      seat_labels: { You: MATT, "AI-1": SKRELV },
+      seat_labels: { You: TESTER, "AI-1": SKRELV },
       seat_users: { You: "You-1", "AI-1": "CPU1-1" },
       human_seats: ["You"],
       cpu_seats: ["AI-1"],
@@ -28,12 +28,12 @@ function record(finished: Record<string, unknown>): GameEvent[] {
     }),
     ev("seat.joined", { deck: "My Elves" }, "You"),
     ev("seat.joined", { deck: "Skrelv Poison", ai_deck_id: "b3-skrelv", cpu: true }, "AI-1"),
-    ev("engine.message", { text: `— Turn 1 (${MATT}) —` }),
+    ev("engine.message", { text: `— Turn 1 (${TESTER}) —` }),
     ev(
       "board.state",
       {
         board: [
-          { name: MATT, seat: "You", life: 40, is_you: true, turn_order: 0 },
+          { name: TESTER, seat: "You", life: 40, is_you: true, turn_order: 0 },
           { name: SKRELV, seat: "AI-1", life: 0, turn_order: 1 },
         ],
       },
@@ -75,7 +75,7 @@ afterEach(() => sessionStorage.clear());
 
 describe("the game-over popup", () => {
   it("says You won when the winner is the viewer's seat", () => {
-    socket(record({ result: `Winner: ${MATT}`, winner: MATT }));
+    socket(record({ result: `Winner: ${TESTER}`, winner: TESTER }));
     render(<GameView {...props} />);
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("You won");
@@ -98,15 +98,15 @@ describe("the game-over popup", () => {
   });
 
   it("gives a spectator the winner's name with Replay and Lobby only", () => {
-    socket(record({ result: `Winner: ${MATT}`, winner: MATT }), null);
+    socket(record({ result: `Winner: ${TESTER}`, winner: TESTER }), null);
     render(<GameView {...props} />);
-    expect(screen.getByRole("dialog")).toHaveTextContent(`${MATT} won`);
+    expect(screen.getByRole("dialog")).toHaveTextContent(`${TESTER} won`);
     const actions = [...screen.getByRole("dialog").querySelectorAll(".game-over-actions button")].map((b) => b.textContent);
     expect(actions).toEqual(["Replay", "← Lobby"]);
   });
 
   it("stays closed once dismissed, and the strip brings it back", () => {
-    const events = record({ result: `Winner: ${MATT}`, winner: MATT });
+    const events = record({ result: `Winner: ${TESTER}`, winner: TESTER });
     socket(events);
     const { rerender, unmount } = render(<GameView {...props} />);
     act(() => {
@@ -129,7 +129,7 @@ describe("the game-over popup", () => {
 
   it("Play again hands the wizard the same table", () => {
     const onNewGame = vi.fn();
-    const events = record({ result: `Winner: ${MATT}`, winner: MATT });
+    const events = record({ result: `Winner: ${TESTER}`, winner: TESTER });
     socket(events);
     render(<GameView {...props} deckId="d-elves" onNewGame={onNewGame} />);
     fireEvent.click(screen.getByRole("button", { name: "Play again" }));
@@ -199,7 +199,7 @@ describe("a look at cards", () => {
   const live = (...more: GameEvent[]) => [...record({}).slice(0, -1), ...more];
   const PILE = { name: "Kinnan, Bonder Prodigy", cards: [{ name: "Island", id: "p11" }, { name: "Sol Ring", id: "p12" }] };
   const players = (life: number) => [
-    { name: MATT, seat: "You", life, is_you: true, turn_order: 0 },
+    { name: TESTER, seat: "You", life, is_you: true, turn_order: 0 },
     { name: SKRELV, seat: "AI-1", life: 40, turn_order: 1 },
   ];
   const board = (life: number, piles?: unknown[]) => ev("board.state", { board: players(life), ...(piles ? { looked_at: piles } : {}) }, "You");
@@ -344,11 +344,11 @@ describe("the deck a board opened without one reads", () => {
 describe("rematchFrom", () => {
   it("prefers the setup this tab started the game with", () => {
     const remembered = { mode: "single" as const, seat: { kind: "precon" as const, precon_id: "p1", name: "P1" }, opponents: [{ kind: "precon" as const, precon_id: "p2", name: "P2" }] };
-    expect(rematchFrom(record({ winner: MATT }), { seat: "You", remembered })).toBe(remembered);
+    expect(rematchFrom(record({ winner: TESTER }), { seat: "You", remembered })).toBe(remembered);
   });
 
   it("picks the same precon again when the record names one, and deals a random seat at random", () => {
-    const events = record({ winner: MATT });
+    const events = record({ winner: TESTER });
     events[1] = ev("seat.joined", { deck: "Evasive Maneuvers", precon_id: "evasive" }, "You");
     events[2] = ev("seat.joined", { deck: "Animated Army", precon_id: "army", random: true, cpu: true }, "AI-1");
     const setup = rematchFrom(events, { seat: "You" });
@@ -359,7 +359,7 @@ describe("rematchFrom", () => {
   });
 
   it("deals a seat an older record does not name at random", () => {
-    const events = record({ winner: MATT });
+    const events = record({ winner: TESTER });
     events[2] = ev("seat.joined", { deck: "Some Precon", cpu: false }, "AI-1");
     const setup = rematchFrom(events, { seat: "You" });
     expect(setup.seat).toEqual({ kind: "random" });
