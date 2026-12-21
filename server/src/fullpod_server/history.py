@@ -153,6 +153,7 @@ def summarize_game(game_dir: Path, stream: str = "events.jsonl") -> dict | None:
     # resume after it starts a new session, so it is cleared there.
     saved: dict | None = None
     cpu_seats: list[str] = []
+    cpu_to_llm: set[str] = set()  # XMage-AI seats a resume handed to an LLM pilot (`game.resumed.cpu_to_llm`)
     visibility = "private"  # a record from before visibility existed was never readable by strangers
     with path.open(encoding="utf-8") as fh:
         for line in fh:
@@ -186,6 +187,7 @@ def summarize_game(game_dir: Path, stream: str = "events.jsonl") -> dict | None:
                     snapshot_resumes += 1
                 session_pin = (data.get("engine") or {}).get("pin") or session_pin
                 crossed = bool(data.get("engine_pin_from"))
+                cpu_to_llm |= set(data.get("cpu_to_llm") or [])
                 pin_crossings += int(crossed)
                 saved = None
             elif t == "game.parked":
@@ -232,6 +234,7 @@ def summarize_game(game_dir: Path, stream: str = "events.jsonl") -> dict | None:
         "pin_crossings": pin_crossings,
         "crossed_diverged": crossed_diverged,
         "cpu_seats": sorted(set(cpu_seats) | set(created.get("cpu_seats") or [])),
+        "cpu_to_llm": sorted(cpu_to_llm),
         "overlapped": overlapped,
         "diverged": diverged,
         "resumes": resumes,

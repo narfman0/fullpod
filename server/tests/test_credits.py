@@ -252,3 +252,59 @@ def test_credit_only_gates_llm_work(client):
     friend = sign_in(client, "cheap@example.com")
     UserStore().set_plan(friend, "pro")
     assert client.post("/api/games", json={"opponents": [{"cpu": True}]}).status_code == 200  # XMage's AI is free
+
+
+def test_a_hold_the_balance_cannot_cover_is_refused(led):
+    """#109: a game's reservation is taken under the same rule `check_credit`
+    gates on (`strict`), so parking and resuming a game on an empty account
+    can't buy a fresh overrun allowance each time; the owner is uncapped and
+    the non-strict hold is unchanged."""
+    from fullpod_server.credits import NotEnoughCredit
+
+    uid = _uid(led)
+    with pytest.raises(NotEnoughCredit):
+        led.reserve(uid, "game", "broke", 1, strict=True)
+    assert led.reservation("broke") is None and led.reserved_usd(uid) == 0.0
+    assert led.reserve("owner", "game", "owners", 3, strict=True).estimate_usd == pytest.approx(0.18)
+    led.grant(uid, 0.10, by="owner")
+    held = led.reserve(uid, "game", "one-seat", 1, strict=True)
+    assert led.available_usd(uid) == pytest.approx(0.04)
+    with pytest.raises(NotEnoughCredit):  # what is left after the first hold doesn't cover a second
+        led.reserve(uid, "game", "another", 1, strict=True)
+    assert led.reserve(uid, "game", "one-seat", 1, strict=True) is held  # the same game keeps its hold
+
+
+async def test_an_llm_game_on_an_empty_balance_never_starts(led, tmp_path, monkeypatch):
+    """#109: `XMageGame.run` reserves strictly — an LLM seat on an account
+    whose balance can't cover it stops before the engine is asked for
+    anything; a CPU-only game reserves nothing and is never refused."""
+    from fullpod_server import xmage_game
+    from fullpod_server.credits import NotEnoughCredit
+    from fullpod_server.decisions import DecisionRouter
+    from fullpod_server.events import EventStream
+
+    monkeypatch.setattr(xmage_game, "credits", lambda: led)
+    monkeypatch.setattr(xmage_game.llm, "require", lambda: None)
+    started = []
+
+    async def _run(self, rng):
+        started.append(self.owner)
+
+    async def _cleanup(self):
+        pass
+
+    monkeypatch.setattr(xmage_game.XMageGame, "_run", _run)
+    monkeypatch.setattr(xmage_game.XMageGame, "_cleanup", _cleanup)
+    uid = _uid(led)
+
+    def game(name, cpu):
+        stream = EventStream(jsonl_path=tmp_path / f"{name}.jsonl")
+        (tmp_path / name).mkdir()
+        return xmage_game.XMageGame(
+            stream, DecisionRouter(stream=stream), tmp_path / name, ai_decks=[{"cpu": cpu}], owner=uid
+        )
+
+    with pytest.raises(NotEnoughCredit):
+        await game("llm-broke", cpu=False).run()
+    await game("cpu-broke", cpu=True).run()
+    assert started == [uid] and led.reservation("cpu-broke") is None

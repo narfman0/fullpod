@@ -615,7 +615,7 @@ export function Lobby({
           <h2 className="decks-title">Recent games</h2>
           {games === null && <Loading />}
           {games?.length === 0 && <p className="muted">No games yet — ▶ New game picks your deck and opponents.</p>}
-          <GameList games={(games ?? []).slice(0, 8)} onReplay={onReplay} onRejoin={onRejoin} onResume={resume} llm={llm} />
+          <GameList games={(games ?? []).slice(0, 8)} onReplay={onReplay} onRejoin={onRejoin} onResume={resume} llm={llm} me={me?.user_id} />
         </section>
       )}
 
@@ -838,6 +838,7 @@ export function Lobby({
             onHide={async (id, hidden) => { await peopleApi.hideGame(id, hidden); await refresh(); }}
             showSpend={llm}
             me={me?.user_id}
+            isOwner={me?.role === "owner"}
             following={following}
             onFollow={follow}
             onReview={llm ? (id, seat) => setReviewing({ gameId: id, seat }) : undefined}
@@ -952,7 +953,7 @@ function fmtDuration(s: number | null | undefined): string {
   return s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
 }
 
-function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, llm, onDelete, onHide, showSpend, me, following, onFollow, povFor, onReview, reportsByGame, onOpenAccount }: {
+function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, llm, onDelete, onHide, showSpend, me, isOwner, following, onFollow, povFor, onReview, reportsByGame, onOpenAccount }: {
   games: GameSummary[];
   /** Your open reports by game (docs/app-health.md): the row says where one got to. */
   reportsByGame?: Map<string, ProblemReport>;
@@ -974,6 +975,8 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, ll
   showSpend?: boolean;
   /** Your user id: the people at other seats get a follow link. */
   me?: string;
+  /** You are the box's owner: you may delete anyone's game (docs/api.md). */
+  isOwner?: boolean;
   following?: Set<string>;
   onFollow?: (userId: string) => Promise<void>;
   /** Someone else's history: replays open from this person's seat. */
@@ -988,6 +991,10 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, ll
         // Every game is running, paused (resumable or read-only), or ended.
         const paused = !g.live && !g.finished;
         const reported = reportsByGame?.get(g.game_id);
+        // Whose game it is (a record from before owners were stamped is the
+        // owner's): only its creator spends credit on a pilot in the CPU's seat,
+        // and only the creator or the owner deletes it — a guest hides it.
+        const created = !!me && (g.owner ?? "owner") === me;
         const status = g.live ? "live" : g.aborted ? "aborted" : g.finished ? (spectating ? "done" : g.winner && you && g.winner === you.label ? "won" : g.winner ? "lost" : "done") : g.resume?.resumable ? "paused" : "readonly";
         return (
           <li key={g.game_id} className={`recent-game status-${status}`} title={g.resume?.why ?? g.result ?? ""}>
@@ -1045,7 +1052,7 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, ll
                   {resumeLabel(g)}
                 </button>
               )}
-              {onResume && paused && g.resume?.resumable && llm && (g.cpu_seats?.length ?? 0) > 0 && (
+              {onResume && paused && g.resume?.resumable && llm && created && (g.cpu_seats?.length ?? 0) > 0 && (
                 <button className="link" title="Continue from the saved board with an AI pilot in the CPU's seat (docs/save-resume.md)" onClick={() => void onResume(g.game_id, "llm")}>Resume vs AI pilot</button>
               )}
               {onReplay && !g.live && g.turns > 0 && <button className="link" onClick={() => onReplay(g.game_id, pov)}>Replay</button>}
@@ -1064,7 +1071,7 @@ function GameList({ games, onReplay, onWatch, spectating, onRejoin, onResume, ll
                 />
               )}
               <GlyphButton glyph="report" label="Report" title="Report: something went wrong in this game? Attach its trace to a note for the host." onClick={() => openReport({ gameId: g.game_id, seat: you?.seat })} />
-              {onDelete && !g.live && <button className="x" title="Delete this game's logs" onClick={() => onDelete(g.game_id)}>×</button>}
+              {onDelete && !g.live && (created || isOwner) && <button className="x" title="Delete this game's logs" onClick={() => onDelete(g.game_id)}>×</button>}
             </div>
           </li>
         );

@@ -373,9 +373,13 @@ engine's name-order mapping lands each recorded player on the same seat
 (`WarmPool._tag` is monotone and zero-padded for exactly this; bridges are
 handed out FIFO). The `table` read-only reason is gone; the abandon window
 parks any resumable game, table or solo. A guest can see and resume the
-paused game (`_history_visible` admits everyone in `seat_people`), and the
+paused game (`history_visible` admits everyone in `seat_people`), and the
 table's join page still routes them to the same game id when it is running
-again. A missing guest deck refuses the resume with a plain message.
+again. A missing guest deck refuses the resume with a plain message. Resuming
+is for the game's own people only — the owner, the creator and everyone in
+`seat_people`; a stranger who can read a public game gets 404 from the
+resume route, and the game's LLM seats stay the creator's to pay for
+(`credits.md` "Who pays").
 
 ## Phase 6 (2026-09-16): the divergence survey, and what it found
 
@@ -708,7 +712,9 @@ characters), which is what a board from before ids is matched by.
 at a snapshot resume: the spec keeps `was_cpu` (the username stays
 `CPU<n>-…`), the label loses "(CPU)", the gameplan is prepared as for a new AI
 seat, and `game.resumed` lists the seats under `cpu_to_llm` so the next resume
-keeps the pilot. History offers "Resume vs AI pilot" beside Resume when a
+keeps the pilot. Only the game's creator may ask (it is their credit), and
+their account is gated as for a new LLM game (`credits.md` "Who pays").
+History offers "Resume vs AI pilot" beside Resume to the creator when a
 provider is configured. A finished or left game deletes its snapshot.
 
 **Verified (2026-09-20)** with `server/tests/e2e/resume.py --cpu` (free: no

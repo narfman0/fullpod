@@ -330,9 +330,12 @@ class XMageGame:
             # Pay as you go (docs/credits.md): a game is open-ended, so what a
             # typical one costs, per LLM seat, is held against the account that started it
             # until the game ends. Its own charges eat into the hold as they
-            # land; `_cleanup` releases whatever is left.
+            # land; `_cleanup` releases whatever is left. The routes check the
+            # balance first (`deps.check_budget`); `strict` is the backstop that
+            # refuses a hold the balance can't cover, so a pause/resume cycle
+            # never buys a fresh overrun allowance on an empty account.
             if self.owner:
-                credits().reserve(self.owner, "game", self.game_dir.name, llm_seats)
+                credits().reserve(self.owner, "game", self.game_dir.name, llm_seats, strict=True)
         rng = random.Random()
         try:
             await self._run(rng)

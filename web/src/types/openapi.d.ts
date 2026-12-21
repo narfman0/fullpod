@@ -863,7 +863,13 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete History */
+        /**
+         * Delete History
+         * @description Delete a finished or parked game everywhere. Only its host (the
+         *     creator) or the owner may: anyone else — a stranger at a public game, a
+         *     table's guest — gets 404, as for a game they cannot see. A guest who
+         *     wants it out of their own history hides it (`POST /api/games/{id}/hide`).
+         */
         delete: operations["delete_history_api_games__game_id__history_delete"];
         options?: never;
         head?: never;
@@ -903,9 +909,15 @@ export interface paths {
         put?: never;
         /**
          * Resume Game
-         * @description Continue a paused game (docs/save-resume.md). Refused, with the
-         *     reason, unless the resume model says resumable. `?opponent=llm` hands
-         *     an XMage-AI seat to an LLM pilot at a saved-board resume ("Snapshots").
+         * @description Continue a paused game (docs/save-resume.md). Only the game's own
+         *     people may — the owner, its creator, anyone seated at it — and anyone
+         *     else gets the 404 a private game gives a stranger: a public game is
+         *     there to be watched, not restarted. Refused, with the reason, unless the
+         *     resume model says resumable. `?opponent=llm` hands an XMage-AI seat to
+         *     an LLM pilot at a saved-board resume ("Snapshots"); only the creator may
+         *     ask, because the creator's credit pays for it. Whenever the resumed game
+         *     seats an LLM pilot, the creator's account is gated exactly as a new game
+         *     is (`require_llm`, `check_budget` per LLM seat).
          *     Other games may be
          *     running: each seeded game has its own generator on the engine. A board
          *     that picks itself up after a promotion (docs/game-runtime.md "A promotion

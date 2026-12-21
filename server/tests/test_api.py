@@ -6,7 +6,7 @@ import time
 from functools import partial
 
 import pytest
-from helpers import boards, make_app, recv_until, sign_in
+from helpers import boards, index_games, make_app, recv_until, sign_in
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -618,7 +618,11 @@ def test_one_person_takes_only_their_share_of_the_box(client):
     assert client.delete(f"/api/games/{second}").status_code == 200
     r = client.post("/api/games", json={})
     assert r.status_code == 429 and "in an hour" in r.json()["detail"]
-    # A parked game coming back is not a new one.
+    # A parked game coming back is not a new one. (Its AI seat is an LLM
+    # pilot, gated on bob's credit like a new LLM game, #109.)
+    from fullpod_server.credits import credits
+
+    credits().grant(bob, 1.0, by="test")
     svc.data_dir.mkdir(parents=True, exist_ok=True)
     _paused_game(svc.data_dir, "bobs", decisions=2, owner=bob)
     assert client.post("/api/games/bobs/resume").status_code == 200
@@ -665,6 +669,39 @@ def test_game_events_and_history_delete(client):
     assert client.get("/api/games").json()["games"][0]["usd"] == 0.0
     assert client.delete(f"/api/games/{gid}/history").json()["deleted"] is True
     assert client.get(f"/api/games/{gid}/events").status_code == 404
+
+
+def test_only_the_host_or_the_owner_deletes_a_games_history(tmp_path, monkeypatch):
+    """#110: deleting is everywhere and for good, so reading a game is not
+    enough. A stranger at a public game and a table's guest get the 404 a
+    game they can't see gives — the guest hides it from their own history
+    instead — while the host and the owner delete."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        host = sign_in(client, "delete-host@example.com")
+        guest = sign_in(client, "delete-guest@example.com")
+        dirs = {}
+        for gid, public in (("del-pub", True), ("del-priv", False), ("del-owner", True)):
+            d = dirs[gid] = _paused_game(tmp_path, gid, owner=host, guests={"P2": guest})
+            with (d / "events.jsonl").open("a") as fh:
+                fh.write(json.dumps({"seq": 30, "ts": 5.0, "type": "game.finished", "data": {"result": "won"}}) + "\n")
+            if public:
+                _make_public(d)
+        sign_in(client, "delete-stranger@example.com")
+        r = client.delete("/api/games/del-pub/history")
+        assert r.status_code == 404 and r.json()["detail"] == "unknown game"
+        sign_in(client, "delete-guest@example.com")
+        for gid in ("del-pub", "del-priv"):
+            assert client.delete(f"/api/games/{gid}/history").status_code == 404
+            assert (dirs[gid] / "events.jsonl").exists()
+        assert client.post("/api/games/del-priv/hide", json={"hidden": True}).json()["hidden"] is True
+        sign_in(client, "delete-host@example.com")
+        assert client.delete("/api/games/del-pub/history").json()["deleted"] is True
+        assert client.delete("/api/games/del-priv/history").json()["deleted"] is True
+        sign_in(client)  # the owner
+        assert client.delete("/api/games/del-owner/history").json()["deleted"] is True
+        assert not any((d / "events.jsonl").exists() for d in dirs.values())
 
 
 def test_parse_deck_text_round_trip(client):
@@ -1202,6 +1239,129 @@ def test_a_swap_is_remembered_by_the_next_resume(tmp_path, monkeypatch):
         assert client.post("/api/games/cpu3/resume").status_code == 200
         spec = app.state.registry.get("cpu3").driver.kw["ai_decks"][0]
         assert spec["cpu"] is False and spec["was_cpu"] is True
+
+
+def _make_public(d):
+    """A parked game's record, made public (as a solo game is by default)."""
+    events = [json.loads(line) for line in (d / "events.jsonl").read_text().splitlines()]
+    events[0]["data"]["visibility"] = "public"
+    (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+
+
+def test_only_a_games_own_people_resume_it(tmp_path, monkeypatch):
+    """#109: a public game is there to be watched, not restarted. A stranger
+    who can read it gets the 404 a private game gives them — so they can't
+    take a box's slots on someone else's account either — while the owner,
+    the creator and a seated guest resume as before."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    app = make_app()
+    with TestClient(app) as client:
+        app.state.services.user_max_games = 1
+        creator = sign_in(client, "resume-creator@example.com")
+        guest = sign_in(client, "resume-guest@example.com")
+        for gid in ("pub-a", "pub-b", "pub-c", "pub-d"):
+            d = _paused_game(tmp_path, gid, cpu=True, owner=creator, guests={"P2": guest})
+            (d / "snapshot.bin").write_bytes(b"x")
+            _make_public(d)
+        index_games(client)
+        sign_in(client, "resume-stranger@example.com")
+        assert client.get("/api/games/pub-a").status_code == 200  # readable: it's public
+        for gid in ("pub-a", "pub-b"):
+            r = client.post(f"/api/games/{gid}/resume")
+            assert r.status_code == 404 and r.json()["detail"] == "unknown game"
+            assert client.post(f"/api/games/{gid}/resume?opponent=llm").status_code == 404
+        assert app.state.registry.running() == []
+        sign_in(client, "resume-creator@example.com")
+        assert client.post("/api/games/pub-a/resume").status_code == 200
+        sign_in(client, "resume-guest@example.com")
+        assert client.post("/api/games/pub-b/resume").status_code == 200
+        sign_in(client)  # the owner
+        assert client.post("/api/games/pub-c/resume").status_code == 200
+        assert {g.game_id: g.owner for g in app.state.registry.running()} == {
+            "pub-a": creator,
+            "pub-b": creator,
+            "pub-c": creator,
+        }
+
+
+def test_a_resumed_games_llm_seats_are_gated_on_the_creators_account(tmp_path, monkeypatch):
+    """#109: a resume that seats an LLM pilot — `?opponent=llm`, or a record
+    whose AI seat already was one — passes the gates a new game does
+    (`require_llm`, `check_budget` per LLM seat), on the account that pays:
+    the creator's. Only the creator may hand the CPU's seat to a pilot, and
+    `llm_owner_only` holds for a resume as for a new game."""
+    from fullpod_server.credits import credits
+    from fullpod_server.flags import FlagStore
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setenv("FULLPOD_SIGNUP_CREDIT_USD", "0")
+    monkeypatch.setenv("FULLPOD_MONTHLY_CREDIT_USD", "0")
+    app = make_app()
+    with TestClient(app) as client:
+        creator = sign_in(client, "llm-resume-creator@example.com")
+        guest = sign_in(client, "llm-resume-guest@example.com")
+        for gid in ("cpu-pod", "cpu-pod2"):
+            d = _paused_game(tmp_path, gid, cpu=True, owner=creator, guests={"P2": guest})
+            (d / "snapshot.bin").write_bytes(b"x")
+        _paused_game(tmp_path, "llm-pod", owner=creator, guests={"P2": guest})  # AI-1 is an LLM seat
+
+        # No credit on the creator's account: neither the creator nor a guest
+        # can start the LLM seat; the CPU-only resume needs none.
+        sign_in(client, "llm-resume-creator@example.com")
+        r = client.post("/api/games/cpu-pod/resume?opponent=llm")
+        assert r.status_code == 403 and "credit or a paid plan" in r.json()["detail"]
+        sign_in(client, "llm-resume-guest@example.com")
+        r = client.post("/api/games/llm-pod/resume")
+        assert r.status_code == 403 and "credit or a paid plan" in r.json()["detail"]
+        assert app.state.registry.running() == []
+
+        # A guest may not hand the creator's CPU seat to a pilot, credit or not.
+        credits().grant(creator, 1.0, by="test")
+        credits().grant(guest, 1.0, by="test")
+        r = client.post("/api/games/cpu-pod/resume?opponent=llm")
+        assert r.status_code == 403 and "only the player who started" in r.json()["detail"]
+        # With credit on the creator's account, the guest picks the pod back up
+        # (after a promotion, say); the game, and its spend, stay the creator's.
+        assert client.post("/api/games/llm-pod/resume").status_code == 200
+        live = app.state.registry.get("llm-pod")
+        assert live.owner == creator and live.driver.kw["ai_decks"][0]["cpu"] is False
+
+        # The owner-only switch: a friend's resume seats no pilot, their own
+        # game or not; the CPU-only resume still works.
+        FlagStore().set("llm_owner_only", True, by="test")
+        try:
+            sign_in(client, "llm-resume-creator@example.com")
+            r = client.post("/api/games/cpu-pod2/resume?opponent=llm")
+            assert r.status_code == 403 and "switched off" in r.json()["detail"]
+            assert client.post("/api/games/cpu-pod2/resume").status_code == 200
+            assert app.state.registry.get("cpu-pod2").driver.kw["ai_decks"][0]["cpu"] is True
+        finally:
+            FlagStore().set("llm_owner_only", False, by="test")
+
+
+def test_a_resume_is_priced_per_llm_seat_on_the_creators_balance(tmp_path, monkeypatch):
+    """#109: what an empty balance can't start as a new game it can't restart
+    by resuming a parked one either — 402 before anything runs, the same
+    `check_budget` a new game takes."""
+    from fullpod_server.auth import UserStore
+    from fullpod_server.credits import credits
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setenv("FULLPOD_SIGNUP_CREDIT_USD", "0")
+    monkeypatch.setenv("FULLPOD_MONTHLY_CREDIT_USD", "0")
+    app = make_app()
+    with TestClient(app) as client:
+        payer = sign_in(client, "llm-resume-pro@example.com")
+        UserStore().set_plan(payer, "pro")  # LLM features by plan, and no credit behind them
+        _paused_game(tmp_path, "pro-llm", owner=payer)
+        r = client.post("/api/games/pro-llm/resume")
+        assert r.status_code == 402 and "Not enough credit" in r.json()["detail"]
+        assert app.state.registry.running() == []
+        credits().grant(payer, 1.0, by="test")
+        assert client.post("/api/games/pro-llm/resume").status_code == 200
 
 
 # ---- every game keeps a saved board (#25, docs/save-resume.md "Snapshots") ----

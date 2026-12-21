@@ -24,6 +24,8 @@ from fullpod_server.deps import (
     Ident,
     Svc,
     check_budget,
+    identity_of,
+    require_llm,
     require_not_maintenance,
     resolve_cpu,
 )
@@ -591,11 +593,43 @@ async def set_cpu_speed(game_id: str, body: CpuSpeed, ident: Ident, svc: Svc) ->
     return {"game_id": game_id, "cpu_speed": body.cpu_speed, "seats": seats}
 
 
+def llm_seats_on_resume(summary: dict, opponent: str | None) -> int:
+    """How many AI seats an LLM pilot plays once this record is resumed:
+    every AI seat with `?opponent=llm`, else the ones that were never
+    XMage's CPU plus the ones an earlier resume handed over (`cpu_to_llm`) —
+    the rule `GameRegistry.resume` seats them by."""
+    ai = [s["seat"] for s in summary.get("seats") or [] if str(s.get("seat", "")).startswith("AI-")]
+    if opponent == "llm":
+        return len(ai)
+    cpu = set(summary.get("cpu_seats") or []) - set(summary.get("cpu_to_llm") or [])
+    return sum(seat not in cpu for seat in ai)
+
+
+def resume_payer(svc: Services, summary: dict, ident: Identity) -> Identity:
+    """Whose account a resumed game's LLM seats spend: the creator's, who
+    chose them, whichever of the game's people resumes it — a table's guest
+    picking the host's pod back up after a promotion pays nothing
+    (docs/credits.md "Who pays")."""
+    creator = summary.get("owner") or OWNER_ID
+    if creator == ident.user_id:
+        return ident
+    user = svc.users.get(creator)
+    if user is None:
+        raise HTTPException(409, "this game's LLM seats belong to an account that no longer exists")
+    return identity_of(user)
+
+
 @router.post("/api/games/{game_id}/resume")
 async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None = None) -> S.GameResumed:
-    """Continue a paused game (docs/save-resume.md). Refused, with the
-    reason, unless the resume model says resumable. `?opponent=llm` hands
-    an XMage-AI seat to an LLM pilot at a saved-board resume ("Snapshots").
+    """Continue a paused game (docs/save-resume.md). Only the game's own
+    people may — the owner, its creator, anyone seated at it — and anyone
+    else gets the 404 a private game gives a stranger: a public game is
+    there to be watched, not restarted. Refused, with the reason, unless the
+    resume model says resumable. `?opponent=llm` hands an XMage-AI seat to
+    an LLM pilot at a saved-board resume ("Snapshots"); only the creator may
+    ask, because the creator's credit pays for it. Whenever the resumed game
+    seats an LLM pilot, the creator's account is gated exactly as a new game
+    is (`require_llm`, `check_budget` per LLM seat).
     Other games may be
     running: each seeded game has its own generator on the engine. A board
     that picks itself up after a promotion (docs/game-runtime.md "A promotion
@@ -604,12 +638,16 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
     asks again on the far side of the wait, so the second seat of a table
     resuming through the same boot gets the rejoin 409."""
 
-    def refuse_unless_resumable() -> None:
+    def refuse_unless_resumable() -> dict:
         if svc.registry.get(game_id) is not None:
             raise HTTPException(409, "this game is already running — rejoin it")
-        state = resume_state(history_visible(svc, game_id, ident), False, svc.engine_pin())
+        summary = history_visible(svc, game_id, ident)
+        if not ident.is_owner and not is_participant(summary, ident.user_id):
+            raise HTTPException(404, "unknown game")
+        state = resume_state(summary, False, svc.engine_pin())
         if not state["resumable"]:
             raise HTTPException(409, state["why"])
+        return summary
 
     # Off the loop the first time: the record may come from the bucket.
     await asyncio.to_thread(refuse_unless_resumable)
@@ -620,11 +658,17 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
     # second seat catches up with the first: ask again, with nothing awaited
     # between the answer and `resume`, so the late one rejoins the game the
     # first one started instead of rotating its record aside under it.
-    refuse_unless_resumable()
+    summary = refuse_unless_resumable()
     if opponent is not None and opponent != "llm":
         raise HTTPException(422, "opponent must be llm")
     if opponent == "llm" and not llm_enabled():
         raise HTTPException(409, "no LLM provider is configured — the CPU keeps its seat")
+    if opponent == "llm" and (summary.get("owner") or OWNER_ID) != ident.user_id:
+        raise HTTPException(403, "only the player who started this game can hand the CPU's seat to an LLM pilot")
+    if units := llm_seats_on_resume(summary, opponent):
+        payer = resume_payer(svc, summary, ident)
+        require_llm(payer)
+        check_budget(svc, payer, units=units)  # priced per LLM seat, like a new game (docs/credits.md)
     svc.require_room(ident, new=False)
     try:
         game = svc.registry.resume(game_id, opponent=opponent, engine_pin=svc.engine_pin())
@@ -637,9 +681,14 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
 
 @router.delete("/api/games/{game_id}/history")
 async def delete_history(game_id: str, ident: Ident, svc: Svc) -> S.Deleted:
+    """Delete a finished or parked game everywhere. Only its host (the
+    creator) or the owner may: anyone else — a stranger at a public game, a
+    table's guest — gets 404, as for a game they cannot see. A guest who
+    wants it out of their own history hides it (`POST /api/games/{id}/hide`)."""
     if svc.registry.get(game_id) is not None:
         raise HTTPException(409, "game is still running — leave it first")
-    await visible_record(svc, game_id, ident)
+    if not record_host(await visible_record(svc, game_id, ident), ident):
+        raise HTTPException(404, "unknown game")
     # A reported game's directory is the reproduction (the full stream,
     # the engine record); it stays until the report is closed.
     if await asyncio.to_thread(svc.reports.has_open, game_id):

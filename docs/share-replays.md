@@ -25,6 +25,11 @@ account can make it private; a participant can hide one game.
 So "hide" is a participant's tool (a guest can't make the host's game
 private, but can leave it out of their own listing), and "make my history
 private" is an account's; neither changes what a replay link opens.
+Reading is never acting, either: a public game is readable by anyone, but
+only its own people (the owner, the creator, a seated guest) resume it and
+only its host or the owner deletes its history — anyone else gets the 404 a
+private game gives them (`api.md`). A guest who wants it gone hides it, and
+History shows the delete × only to the creator and the owner.
 
 ## Data
 

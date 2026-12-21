@@ -40,6 +40,10 @@ CREDITS_LOG = "credits"
 REASONS = ("grant", "purchase", "charge", "refund", "adjust")
 
 
+class NotEnoughCredit(Exception):
+    """A reservation the account's available credit does not cover (`reserve(strict=True)`)."""
+
+
 def _f(var: str, default: str) -> float:
     return float(os.environ.get(var, default).strip() or default)
 
@@ -172,14 +176,23 @@ class CreditLedger:
 
     # ---- reserve, charge, settle ----
 
-    def reserve(self, user_id: str, kind: str, ref: str, units: int = 1) -> Reservation:
+    def reserve(self, user_id: str, kind: str, ref: str, units: int = 1, *, strict: bool = False) -> Reservation:
         """Hold what `units` of `kind` typically cost against `user_id` until `settle`.
         Reserving the same ref twice keeps the first hold (a resumed game is
-        the same game)."""
+        the same game). `strict` refuses a new hold the account's available
+        credit does not cover (`NotEnoughCredit`), so starting and parking a
+        game over and over cannot buy a fresh overrun allowance each time; the
+        owner is uncapped."""
         with self._lock:
             held = self._reservations.get(ref)
             if held is None:
-                held = self._reservations[ref] = Reservation(ref, user_id, kind, estimate_usd(kind, units))
+                need = estimate_usd(kind, units)
+                if strict and user_id != OWNER_ID and self.available_usd(user_id) < need:
+                    raise NotEnoughCredit(
+                        f"Not enough credit for this game's LLM seats (about ${need:.2f}); "
+                        "free XMage-AI games still work."
+                    )
+                held = self._reservations[ref] = Reservation(ref, user_id, kind, need)
             return held
 
     def settle(self, ref: str) -> Reservation | None:

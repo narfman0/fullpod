@@ -37,8 +37,14 @@ else — their balance is real — but is never refused.
 A game is open-ended: nobody knows what it will cost when it starts. So the
 account's balance holds what a typical one costs for as long as it runs:
 
-- `credits().reserve(user, "game", game_id)` when the driver starts a game
-  with LLM seats; the hold is `ESTIMATE_USD["game"]`.
+- `credits().reserve(user, "game", game_id, seats, strict=True)` when the
+  driver starts (or resumes) a game with LLM seats; the hold is
+  `ESTIMATE_USD["game"]` per seat. `strict` refuses a hold the balance minus
+  the account's other holds does not cover (`NotEnoughCredit`, the game
+  stops before the engine is asked for anything; the owner is uncapped). The
+  routes have already 402'd such a start, so this is the backstop: without
+  it, parking and resuming a game on an empty balance would buy a fresh
+  overrun allowance every session.
 - The game's own charges eat into its hold as they land, so a balance is
   never counted against twice: what is still held is
   `max(0, estimate − charged)`.
@@ -70,6 +76,29 @@ with an `error` event saying so, exactly as the budget stop already did.
 A free-plan account with no balance is refused before any of this
 (`require_llm`, 403); one that holds credit — a signup grant, a top-up — has
 LLM features until it is spent (`plans.md`).
+
+## Who pays
+
+A game's LLM spend is its creator's (`game.owner`): the pilots' usage rows
+name that account, the reservation is held against it, and the autopilot
+stop reads its balance. That holds across a park: a resumed game is the
+same game and still the creator's, whichever of its people resumes it, so a
+table's guest who picks the host's pod back up after a promotion pays
+nothing and needs no credit. What keeps that from being a way to spend
+someone else's credit is who may resume and what a resume checks
+(`POST /api/games/{id}/resume`, `api.md`):
+
+- Only the game's own people resume it — the owner, the creator, anyone
+  seated; anyone else gets 404, public game or not.
+- A resume that seats an LLM pilot — `?opponent=llm`, or a record whose AI
+  seats already were pilots — passes the creator's account through
+  `require_llm` and `check_budget` per LLM seat, exactly as a new game
+  does, so `llm_owner_only` and an empty balance hold for a resume too.
+- `?opponent=llm` is a new spend, not the continuation of one, so only the
+  creator may ask for it.
+
+Billing whoever resumes was the other shape; it would have refused a guest
+without credit the pod they were seated at.
 
 ## Granting
 

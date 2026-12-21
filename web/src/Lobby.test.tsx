@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { Lobby, resumeLabel } from "./Lobby";
 import { quietApi } from "./test/api";
-import type { Me } from "./types";
+import type { GameSummary, Me } from "./types";
 
 vi.mock("./api");
 
@@ -134,5 +134,62 @@ describe("usage summary", () => {
   it("is fetched for the owner", () => {
     as("owner");
     expect(api.getUsage).toHaveBeenCalled();
+  });
+});
+
+// A table's guest sees the host's game in their History, but it isn't theirs
+// to delete (they hide it) or to spend credit on (#109, #110, docs/api.md):
+// the × and "Resume vs AI pilot" are the creator's (and the ×, the owner's).
+describe("History actions follow whose game it is", () => {
+  const row = (game_id: string, owner: string) =>
+    ({
+      game_id,
+      owner,
+      seats: [
+        { seat: "You", label: "Host", deck: "Host deck" },
+        { seat: "AI-1", label: "Rival", deck: "Their deck" },
+      ],
+      seat_people: { You: owner },
+      cpu_seats: ["AI-1"],
+      live: false,
+      finished: false,
+      aborted: false,
+      turns: 3,
+      visibility: "public",
+      resume: { state: "paused", resumable: true, reason: null, why: "picks up from the saved board" },
+      snapshot: true,
+      saved: null,
+    }) as unknown as GameSummary;
+
+  function openHistory(me: Partial<Me>) {
+    window.history.replaceState(null, "", "/#history");
+    vi.mocked(api.listGamesPage).mockResolvedValue({ games: [row("mine", "tester-1"), row("hosts", "host-1")], next: null });
+    return render(
+      <Lobby
+        me={me as Me}
+        onResume={async () => {}}
+        playerName="Tester"
+        setPlayerName={() => {}}
+        onNewGame={() => {}}
+        onEdit={() => {}}
+        onView={() => {}}
+        onNew={() => {}}
+      />,
+    );
+  }
+
+  it("offers delete and the AI pilot only on the games you created", async () => {
+    openHistory({ user_id: "tester-1", role: "friend" });
+    await screen.findByRole("heading", { name: "Your games · 2" });
+    expect(screen.getAllByTitle("Delete this game's logs")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Resume vs AI pilot" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Resume" })).toHaveLength(2);
+  });
+
+  it("lets the owner delete anyone's game, but not spend their credit", async () => {
+    openHistory({ user_id: "owner", role: "owner" });
+    await screen.findByRole("heading", { name: "Your games · 2" });
+    expect(screen.getAllByTitle("Delete this game's logs")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Resume vs AI pilot" })).not.toBeInTheDocument();
   });
 });
