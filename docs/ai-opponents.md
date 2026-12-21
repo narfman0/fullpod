@@ -213,7 +213,10 @@ combo unless every piece is listed and the printed text supports it,
 prefer fewer correct instructions. The driver appends the plan to the
 pilot's default prompt as `--system-prompt`, so it sits in the prompt-cache
 prefix; an `ai.gameplan` event carries it in the stream. Generation
-failure is an `error` event and the game plays on. Generated decks get
+failure is an `error` event ("gameplan unavailable", the provider's words
+only in the server log) and the game plays on. A plan the driver writes
+for a seat is the game creator's call, charged and counted as theirs
+(`credits.md` "Who pays"). Generated decks get
 theirs at creation.
 
 **Every bundled precon carries a reviewed plan** (2026-10-04):
@@ -410,6 +413,9 @@ native Anthropic adapter put `cache_control` inside `tool_result.content`,
 the API returned 400 on every call, and the AI passed all game. Fixed in
 the fork (marker on the `tool_result` block; regression test). Decision:
 pilot `llm_error` events are surfaced in the game log (first failure, then
-every 10th) and `permanent_llm_failure` / `auto_pilot_mode` are always
+every 10th — a fixed "LLM error #n — the model call failed"; the
+provider's own words stay in the seat's `<user>_llm.jsonl` and the server
+log, because the stream is public and an error body can name the account
+or the key, #125) and `permanent_llm_failure` / `auto_pilot_mode` are always
 shown, so silent passing cannot masquerade as bad play. Measured after the
 fix: 93 calls, 0 errors, 84/93 prompt-cache hits.

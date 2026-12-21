@@ -1105,6 +1105,11 @@ export interface paths {
          *     or clearing an existing one requires `current` (a session cookie alone
          *     shouldn't be enough to lock the account's owner out). Forgot it? A
          *     magic link signs in without it; then set a new one here.
+         *
+         *     Each check and hash is a scrypt, run off the event loop as sign-in's
+         *     is, and an account gets 10 of these calls in 15 minutes (429), counted
+         *     before the scrypt: a session is no licence to guess the current
+         *     password, or to keep the box's CPU busy, without end.
          */
         post: operations["set_password_api_me_password_post"];
         delete?: never;

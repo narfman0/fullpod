@@ -85,10 +85,11 @@ def overrun_multiple() -> float:
 ESTIMATE_USD = {"game": 0.06, "review": 0.10, "strengthen": 0.30, "gameplan": 0.05}
 
 
-def estimate_usd(kind: str, units: int = 1) -> float:
+def estimate_usd(kind: str, units: int = 1, plans: int = 0) -> float:
     """What `units` of `kind` are expected to cost; an unnamed kind is priced
-    as a game. A game's unit is one LLM seat."""
-    return round(ESTIMATE_USD.get(kind, ESTIMATE_USD["game"]) * max(1, units), 6)
+    as a game. A game's unit is one LLM seat; `plans` is how many gameplans it
+    will generate for its seats first (a player's own deck with none yet)."""
+    return round(ESTIMATE_USD.get(kind, ESTIMATE_USD["game"]) * max(1, units) + ESTIMATE_USD["gameplan"] * plans, 6)
 
 
 @dataclass
@@ -176,8 +177,11 @@ class CreditLedger:
 
     # ---- reserve, charge, settle ----
 
-    def reserve(self, user_id: str, kind: str, ref: str, units: int = 1, *, strict: bool = False) -> Reservation:
-        """Hold what `units` of `kind` typically cost against `user_id` until `settle`.
+    def reserve(
+        self, user_id: str, kind: str, ref: str, units: int = 1, *, strict: bool = False, plans: int = 0
+    ) -> Reservation:
+        """Hold what `units` of `kind` typically cost against `user_id` until `settle`,
+        plus `plans` gameplans the work will generate (`estimate_usd`).
         Reserving the same ref twice keeps the first hold (a resumed game is
         the same game). `strict` refuses a new hold the account's available
         credit does not cover (`NotEnoughCredit`), so starting and parking a
@@ -186,7 +190,7 @@ class CreditLedger:
         with self._lock:
             held = self._reservations.get(ref)
             if held is None:
-                need = estimate_usd(kind, units)
+                need = estimate_usd(kind, units, plans)
                 if strict and user_id != OWNER_ID and self.available_usd(user_id) < need:
                     raise NotEnoughCredit(
                         f"Not enough credit for this game's LLM seats (about ${need:.2f}); "

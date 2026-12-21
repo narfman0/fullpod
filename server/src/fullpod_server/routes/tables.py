@@ -19,6 +19,7 @@ from fullpod_server.deps import (
     client_ip,
     identity_or_none,
     public_url,
+    require_llm,
     require_not_maintenance,
     resolve_cpu,
     ws_services,
@@ -38,7 +39,7 @@ from fullpod_server.models import (
 )
 from fullpod_server.routes.decks import own_deck
 from fullpod_server.routes.game_socket import socket_slot
-from fullpod_server.routes.games import person, resolve_ai_deck
+from fullpod_server.routes.games import gate_new_plans, new_plans, person, resolve_ai_deck
 from fullpod_server.routes.people import played_with
 from fullpod_server.services import Services
 from fullpod_server.tables import is_invited, open_view, public_view
@@ -299,6 +300,12 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
     humans = [s for s in t["seats"] if s["kind"] == "human"]
     ai_seats = [s for s in t["seats"] if s["kind"] != "human"]
     if llm_seats := sum(s["kind"] == "ai" for s in ai_seats):
+        # Asked again at start, not only when the seat was added: a host whose
+        # role, plan or credit access has gone since cannot start the LLM
+        # seats they added earlier. With no provider key the seats fall back
+        # to XMage's AI below, as they always have.
+        if llm_enabled():
+            require_llm(ident)
         check_budget(svc, ident, units=llm_seats)
     else:
         require_not_maintenance(svc)
@@ -334,8 +341,10 @@ async def start_table(code: str, ident: Ident, svc: Svc) -> S.TableStarted:
     ]
     if not ai_decks and len(humans) < 2:
         raise HTTPException(409, "need at least two seats")
+    plans = await asyncio.to_thread(new_plans, ai_decks)
     await svc.await_engine()
     svc.require_room(ident)
+    gate_new_plans(svc, ident, llm_seats, plans)
     svc.tables.mark_starting(t)
     try:
         game = svc.registry.create(

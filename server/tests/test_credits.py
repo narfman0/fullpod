@@ -308,3 +308,39 @@ async def test_an_llm_game_on_an_empty_balance_never_starts(led, tmp_path, monke
         await game("llm-broke", cpu=False).run()
     await game("cpu-broke", cpu=True).run()
     assert started == [uid] and led.reservation("cpu-broke") is None
+
+
+async def test_a_game_that_writes_a_plan_holds_for_it(led, tmp_path, monkeypatch):
+    """#125: an LLM seat on a player's own list with no plan written or cached
+    makes the driver generate one, charged to the game's owner — so the strict
+    hold covers the seat and that plan, and a seat whose plan came with it is
+    held for the seat alone."""
+    from fullpod_server import xmage_game
+    from fullpod_server.credits import NotEnoughCredit
+    from fullpod_server.decisions import DecisionRouter
+    from fullpod_server.events import EventStream
+
+    monkeypatch.setattr(xmage_game, "credits", lambda: led)
+    monkeypatch.setattr(xmage_game.llm, "require", lambda: None)
+
+    async def nothing(self, *a):
+        pass
+
+    monkeypatch.setattr(xmage_game.XMageGame, "_run", nothing)
+    monkeypatch.setattr(xmage_game.XMageGame, "_cleanup", nothing)
+    uid = _uid(led)
+    deck = {"name": "Mine", "cards": ["1 [LEA:1] Sol Ring", "SB: 1 [MAR:63] Dauthi Voidwalker"]}
+
+    def game(name, spec):
+        stream = EventStream(jsonl_path=tmp_path / f"{name}.jsonl")
+        (tmp_path / name).mkdir()
+        return xmage_game.XMageGame(stream, DecisionRouter(stream=stream), tmp_path / name, ai_decks=[spec], owner=uid)
+
+    led.grant(uid, 0.10, by="owner")
+    with pytest.raises(NotEnoughCredit):
+        await game("unplanned", deck).run()
+    await game("planned", {**deck, "gameplan": "## Deck identity\nmine"}).run()
+    assert led.reservation("planned").estimate_usd == pytest.approx(0.06)
+    led.grant(uid, 0.10, by="owner")
+    await game("unplanned-2", deck).run()
+    assert led.reservation("unplanned-2").estimate_usd == pytest.approx(0.11)

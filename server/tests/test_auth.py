@@ -713,3 +713,58 @@ def test_password_sign_in_hashes_once_whether_or_not_the_account_exists(client, 
         calls.clear()
         r = client.post("/api/auth/password", json={"email": email, "password": "wrongwrong"})
         assert r.status_code == 401 and len(calls) == 1, email
+
+
+def test_a_password_change_runs_its_scrypt_off_the_loop_and_is_limited(client, monkeypatch):
+    """#125: every scrypt `POST /api/me/password` runs (checking `current`,
+    hashing the new one) is off the event loop, as sign-in's is, so a flood
+    of them never stalls the games; and an account gets 10 calls in 15
+    minutes, refused before any scrypt, so a session is no unlimited guess at
+    the current password."""
+    import asyncio
+
+    import fullpod_server.auth as auth_mod
+
+    _login(client, "friend@example.com")
+    real = auth_mod.hashlib.scrypt
+    on_loop, calls = [], []
+
+    def watching(*a, **k):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            pass
+        calls.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(auth_mod.hashlib, "scrypt", watching)
+    assert client.post("/api/me/password", json={"password": "long-enough-pw"}).status_code == 200
+    for _ in range(9):
+        r = client.post("/api/me/password", json={"password": "guessed-pw", "current": "a-guess"})
+        assert r.status_code == 403
+    assert len(calls) == 10 and on_loop == []
+    calls.clear()
+    r = client.post("/api/me/password", json={"password": "guessed-pw", "current": "long-enough-pw"})
+    assert r.status_code == 429 and calls == []
+    # Another account has its own count.
+    client.cookies.clear()
+    _login(client, "other@example.com")
+    assert client.post("/api/me/password", json={"password": "long-enough-pw"}).status_code == 200
+
+
+def test_the_session_cookie_is_secure_whenever_the_public_url_is_https(client, monkeypatch):
+    """#125: behind a proxy that ends TLS (Fly's) the request's own scheme is
+    `http`, so the public URL's scheme decides `Secure` too."""
+    uid = UserStore().upsert_by_email("cookie@example.com")["user_id"]
+    UserStore().set_password(uid, "long-enough-pw")
+
+    def cookie():
+        r = client.post("/api/auth/password", json={"email": "cookie@example.com", "password": "long-enough-pw"})
+        assert r.status_code == 200
+        return r.headers["set-cookie"].lower()
+
+    monkeypatch.delenv("FULLPOD_PUBLIC_URL", raising=False)
+    assert "secure" not in cookie()  # plain http on a LAN mirror: a Secure cookie would never come back
+    monkeypatch.setenv("FULLPOD_PUBLIC_URL", "https://pod.example")
+    assert "; secure" in cookie()

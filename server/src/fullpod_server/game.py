@@ -327,6 +327,45 @@ class Game:
                 await self.task
 
 
+def resume_ai_decks(game_dir: Path, events: list, opponent: str | None) -> list[dict]:
+    """The AI seats' specs a resume seats, from the record: each seat's deck
+    as it was, CPU or LLM pilot as `opponent` and earlier resumes leave it."""
+    created = next((e.data for e in events if e.type == "game.created"), {})
+    joined = {e.seat: e.data for e in events if e.type == "seat.joined"}
+    llm_now: set[str] = set()
+    for e in events:
+        if e.type == "game.resumed":
+            llm_now |= set(e.data.get("cpu_to_llm") or [])
+    # The plan each AI seat is playing is on the stream (`ai.gameplan`, the
+    # whole text), so it comes back with the seat: a golden deck's reviewed
+    # plan is never regenerated behind the game's back (docs/golden-decks.md
+    # — the repo is the source of truth, and nothing is generated for one),
+    # and no seat's plan silently changes halfway through a game.
+    plans = {e.seat: e.data for e in events if e.type == "ai.gameplan"}
+    ai_decks = []
+    for seat in created.get("players") or []:
+        if not seat.startswith("AI-"):
+            continue
+        j = joined.get(seat) or {}
+        dck = _dck_for(game_dir, j.get("deck"), prefix=f"ai{seat[3:]}-")
+        was_cpu = bool(j.get("cpu"))
+        spec = {
+            "name": j.get("deck") or seat,
+            "strategy": j.get("strategy", ""),
+            "ai_deck_id": j.get("ai_deck_id"),
+            "deck_id": j.get("deck_id"),
+            "cards": dck.read_text().splitlines() if dck else [],
+            "cpu": was_cpu and seat not in llm_now and opponent != "llm",
+            # The engine username stays the CPU's (the saved board names it).
+            "was_cpu": was_cpu,
+        }
+        if plan := (plans.get(seat) or {}).get("plan"):
+            spec["gameplan"] = plan
+            spec["gameplan_hash"] = (plans.get(seat) or {}).get("hash", "")
+        ai_decks.append(spec)
+    return ai_decks
+
+
 @dataclass
 class GameRegistry:
     data_dir: Path
@@ -639,6 +678,25 @@ class GameRegistry:
     def running(self) -> list[Game]:
         return [g for g in self.games.values() if g.running]
 
+    def plans_on_resume(self, game_id: str, opponent: str | None = None) -> int:
+        """How many AI seats a resume would generate a gameplan for: an LLM
+        seat the record has no plan for (it was XMage's CPU until now) whose
+        list's plan is not cached — the route gates and prices those as a new
+        game's (`routes.games.gate_new_plans`)."""
+        from types import SimpleNamespace
+
+        from fullpod_server.gameplan import needs_generation
+
+        game_dir = self.game_dir(game_id)
+        wanted = {"game.created", "seat.joined", "game.resumed", "ai.gameplan"}
+        events = []
+        with open(game_dir / "events.jsonl") as fh:  # the few events it reads, no board fold
+            for line in fh:
+                raw = json.loads(line)
+                if raw.get("type") in wanted:
+                    events.append(SimpleNamespace(type=raw["type"], seat=raw.get("seat"), data=raw.get("data") or {}))
+        return sum(needs_generation(d) for d in resume_ai_decks(game_dir, events, opponent))
+
     def resume(self, game_id: str, opponent: str | None = None, engine_pin: str | None = None) -> Game:
         """Bring a paused game back (docs/save-resume.md): same id, same event
         stream, a fresh engine game from the recorded seed and decklists, the
@@ -682,38 +740,8 @@ class GameRegistry:
             hold_seq, total = 0, 0  # nothing to replay: the board comes back whole
         if opponent is not None and not (from_snapshot and summary.get("cpu_seats")):
             raise ValueError("only a game with an XMage-AI seat resumed from its saved board can change opponent")
-        llm_now: set[str] = set()
-        for e in events:
-            if e.type == "game.resumed":
-                llm_now |= set(e.data.get("cpu_to_llm") or [])
         human_deck = _dck_for(game_dir, (joined.get("You") or {}).get("deck"))
-        # The plan each AI seat is playing is on the stream (`ai.gameplan`, the
-        # whole text), so it comes back with the seat: a golden deck's reviewed
-        # plan is never regenerated behind the game's back (docs/golden-decks.md
-        # — the repo is the source of truth, and nothing is generated for one),
-        # and no seat's plan silently changes halfway through a game.
-        plans = {e.seat: e.data for e in events if e.type == "ai.gameplan"}
-        ai_decks = []
-        for seat in created.get("players") or []:
-            if not seat.startswith("AI-"):
-                continue
-            j = joined.get(seat) or {}
-            dck = _dck_for(game_dir, j.get("deck"), prefix=f"ai{seat[3:]}-")
-            was_cpu = bool(j.get("cpu"))
-            spec = {
-                "name": j.get("deck") or seat,
-                "strategy": j.get("strategy", ""),
-                "ai_deck_id": j.get("ai_deck_id"),
-                "deck_id": j.get("deck_id"),
-                "cards": dck.read_text().splitlines() if dck else [],
-                "cpu": was_cpu and seat not in llm_now and opponent != "llm",
-                # The engine username stays the CPU's (the saved board names it).
-                "was_cpu": was_cpu,
-            }
-            if plan := (plans.get(seat) or {}).get("plan"):
-                spec["gameplan"] = plan
-                spec["gameplan_hash"] = (plans.get(seat) or {}).get("hash", "")
-            ai_decks.append(spec)
+        ai_decks = resume_ai_decks(game_dir, events, opponent)
         # A record from before owners were stamped has neither an owner nor
         # seat people: it was the box owner's (the only player then), so it
         # comes back as theirs with them in the host's seat. A game with no

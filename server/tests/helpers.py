@@ -69,9 +69,10 @@ class FakeProvider(Provider):
         "review": "fake-review",
     }
 
-    def __init__(self, answers=()):
+    def __init__(self, answers=(), usd: float | None = None):
         self.answers = list(answers)
         self.calls: list[dict] = []
+        self.usd = usd  # what each call reports it cost, as OpenRouter does
 
     def available(self):
         return True
@@ -85,6 +86,7 @@ class FakeProvider(Provider):
             model=self.model(tier),
             provider=self.name,
             tool_input=answer if isinstance(answer, dict) else None,
+            usd=self.usd,
         )
 
     def complete(self, tier, system, user, *, max_tokens, timeout, tool=None, cache_system=False):

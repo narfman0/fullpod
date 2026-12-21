@@ -28,8 +28,12 @@ Every LLM spend already has a payer: AI seats are charged to the human who
 started the game. So charging is the seam, not a feature — `UsageLedger.record`
 posts a matching `charge` for every usage row that lands with a real
 account, at cost times `FULLPOD_CREDIT_MARKUP` (default 1.0, so a margin is
-a config change). A row with no account behind it (a gameplan warmed at
-boot, an unpriced model) charges nothing. The owner is charged like anyone
+a config change). A row with no account behind it (a gameplan generated
+from the CLI, an unpriced model) charges nothing. A gameplan the driver
+writes for an AI seat — an LLM seat on a player's own deck with no plan
+written onto it or cached — is the game's: its row names the game's
+creator and the game, so it is charged under the game's reservation and
+counts against the per-user caps like the pilots' calls (#125). The owner is charged like anyone
 else — their balance is real — but is never refused.
 
 ## Reserve, then settle
@@ -96,6 +100,14 @@ someone else's credit is who may resume and what a resume checks
   does, so `llm_owner_only` and an empty balance hold for a resume too.
 - `?opponent=llm` is a new spend, not the continuation of one, so only the
   creator may ask for it.
+- A seat that will need a new gameplan (`gameplan.needs_generation`: an
+  LLM seat whose list came with no plan and has none cached — a precon's
+  and a golden deck's reviewed plans come with them, so in practice a
+  player's own deck) is priced on top of the seats — `check_budget(...,
+  plans=n)` and the strict reservation both add `estimate_usd("gameplan")`
+  per plan — and counts as one of the payer's hourly generations ("How
+  often"). That holds for a new game, a table start and a resume that hands
+  the CPU's seat to a pilot (`routes.games.gate_new_plans`).
 
 Billing whoever resumes was the other shape; it would have refused a guest
 without credit the pod they were seated at.
@@ -157,7 +169,10 @@ on its own count so a run of reviews never blocks a gameplan. Past it, a
 two sheets show as it is (`web/src/reason.ts`). The count is asked on the
 miss path only and last, after the plan gate and the budget gate: a cached
 answer is free and does not count, and neither does a request those gates
-refuse. `Services.require_generation_room` is the check, over the same
+refuse. A game that will write a plan for an LLM seat on the player's
+own deck (the game's plan, "Who pays") counts one gameplan per such seat
+against its payer, asked after every other refusal of the start, so a game
+that never starts spends no count. `Services.require_generation_room` is the check, over the same
 in-memory sliding window the games-an-hour limit and sign-in use
 (`MagicLinks.limited`, key `gen:<kind>:<user>`); a refusal bumps
 `fullpod_generations_refused_total{kind}`. The owner is exempt; 0 turns it

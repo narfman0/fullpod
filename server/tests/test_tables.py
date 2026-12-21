@@ -436,6 +436,54 @@ def test_the_host_seats_an_ai_on_one_of_their_own_decks(client):
     assert spec["deck_id"] == mine["deck_id"] and spec["name"] == "Mine"
 
 
+def test_a_table_start_gates_its_llm_seats_as_a_new_game(client, monkeypatch):
+    """#125: the start asks what `POST /api/games` asks, not only what was
+    asked when each seat was added: `require_llm` again (a host whose access
+    has gone since — here the owner-only switch — starts no pilot), and an LLM
+    seat on the host's own deck with no plan written or cached is priced and
+    counted as one of the host's hourly generations, as the plan it makes the
+    driver write is the host's."""
+    from fullpod_server.auth import UserStore
+    from fullpod_server.credits import credits
+    from fullpod_server.flags import FlagStore
+
+    monkeypatch.setattr("fullpod_server.credits._CREDITS", None)
+    monkeypatch.setattr("fullpod_server.usage._LEDGER", None)
+    monkeypatch.setenv("FULLPOD_SIGNUP_CREDIT_USD", "0")
+    monkeypatch.setenv("FULLPOD_MONTHLY_CREDIT_USD", "0")
+    client.app.state.services.user_generations_per_hour = 1
+    host = sign_in(client, "table-host@example.com")
+    UserStore().set_plan(host, "pro")
+    credits().grant(host, 1.0, by="owner")
+
+    def deck(n):
+        body = {"name": f"Mine {n}", "commanders": [{"name": "Sol Ring", "count": 1}]}
+        body["mainboard"] = [{"name": "Sol Ring", "count": n}]
+        return client.post("/api/decks", json=body).json()["deck_id"]
+
+    def table(ai_deck=None):
+        code = client.post("/api/tables", json={"name": "Host"}).json()["code"]
+        v = client.post(f"/api/tables/{code}/ai", json={"cpu": False, **({"deck": ai_deck} if ai_deck else {})})
+        assert v.status_code == 200, v.text
+        client.post(f"/api/tables/{code}/ready", json={"ready": True})
+        return code
+
+    first, second = table({"kind": "deck", "deck_id": deck(1)}), table({"kind": "deck", "deck_id": deck(2)})
+    assert client.post(f"/api/tables/{first}/start").status_code == 200
+    r = client.post(f"/api/tables/{second}/start")
+    assert r.status_code == 429 and "gameplans in an hour" in r.json()["detail"]
+    assert client.get(f"/api/tables/{second}").json()["status"] == "open"
+
+    code = table()  # a random precon: its reviewed plan comes with it
+    FlagStore().set("llm_owner_only", True, by="test")
+    try:
+        r = client.post(f"/api/tables/{code}/start")
+        assert r.status_code == 403 and "switched off" in r.json()["detail"]
+    finally:
+        FlagStore().set("llm_owner_only", False, by="test")
+    assert client.post(f"/api/tables/{code}/start").status_code == 200
+
+
 def test_the_ops_loop_looks_for_idle_tables_once_a_minute_not_every_tick(tmp_path, monkeypatch):
     import asyncio
 

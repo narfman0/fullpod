@@ -234,13 +234,21 @@ async def set_password(body: PasswordIn, ident: Ident, svc: Svc) -> S.PasswordSe
     """Set, change, or clear ("") the signed-in user's password. Changing
     or clearing an existing one requires `current` (a session cookie alone
     shouldn't be enough to lock the account's owner out). Forgot it? A
-    magic link signs in without it; then set a new one here."""
-    existing = (svc.users.get(ident.user_id) or {}).get("password")
-    if existing and not check_password(body.current, existing):
-        raise HTTPException(403, "current password is wrong")
+    magic link signs in without it; then set a new one here.
+
+    Each check and hash is a scrypt, run off the event loop as sign-in's
+    is, and an account gets 10 of these calls in 15 minutes (429), counted
+    before the scrypt: a session is no licence to guess the current
+    password, or to keep the box's CPU busy, without end."""
     if body.password and len(body.password) < PASSWORD_MIN:
         raise HTTPException(400, f"password must be at least {PASSWORD_MIN} characters")
-    svc.users.set_password(ident.user_id, body.password or None)
+    existing = (await asyncio.to_thread(svc.users.get, ident.user_id) or {}).get("password")
+    scrypts = existing or body.password  # clearing a password nobody set costs nothing
+    if scrypts and await asyncio.to_thread(svc.links.limited, f"pwset:{ident.user_id}", 10, 15 * 60):
+        raise HTTPException(429, "too many password changes — wait a bit and try again")
+    if existing and not await asyncio.to_thread(check_password, body.current, existing):
+        raise HTTPException(403, "current password is wrong")
+    await asyncio.to_thread(svc.users.set_password, ident.user_id, body.password or None)
     return {"ok": True, "has_password": bool(body.password)}
 
 

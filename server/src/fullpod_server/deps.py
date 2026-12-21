@@ -165,14 +165,16 @@ def require_not_maintenance(svc: Services) -> None:
         raise HTTPException(503, "Full Pod is in maintenance mode — back soon")
 
 
-def check_budget(svc: Services, ident: Identity | None = None, kind: str = "game", units: int = 1) -> None:
+def check_budget(
+    svc: Services, ident: Identity | None = None, kind: str = "game", units: int = 1, plans: int = 0
+) -> None:
     """Refuse LLM spend the box or the account cannot afford (402), before it
     starts and never mid-game. In order: the box's own daily cap (our money,
     always first), then this account's balance minus what its running work
     already holds (docs/credits.md), then the per-user caps as the safety net
     over the balance. `kind` is what is about to be paid for — a game, a
     review — and prices the check; `units` is how many of it (a game is priced
-    per LLM seat)."""
+    per LLM seat), `plans` how many gameplans a game generates first."""
     require_not_maintenance(svc)
     if not llm_enabled():
         return  # nothing can spend
@@ -185,7 +187,7 @@ def check_budget(svc: Services, ident: Identity | None = None, kind: str = "game
             "running games finish, new games and generation wait until tomorrow.",
         )
     if ident is not None and not ident.is_owner:
-        check_credit(svc, ident, kind, units)
+        check_credit(svc, ident, kind, units, plans)
         daily, monthly = user_budgets()
         mine = ledger().user_summary(ident.user_id)
         if daily is not None and mine["today_usd"] >= daily:
@@ -202,14 +204,14 @@ def check_budget(svc: Services, ident: Identity | None = None, kind: str = "game
             )
 
 
-def check_credit(svc: Services, ident: Identity, kind: str = "game", units: int = 1) -> None:
+def check_credit(svc: Services, ident: Identity, kind: str = "game", units: int = 1, plans: int = 0) -> None:
     """The balance gate (docs/credits.md): the standing grants are posted
     first, then what is left after the reservations on this account's running
     work must cover one more `kind`."""
     user = svc.users.get(ident.user_id)
     if user is not None:
         credits().ensure_grants(user)
-    need = estimate_usd(kind, units)
+    need = estimate_usd(kind, units, plans)
     have = credits().available_usd(ident.user_id)
     if have >= need:
         return
@@ -262,12 +264,18 @@ def public_url(request: Request) -> str:
 
 
 def set_cookie(resp: Response, name: str, value: str, request: Request, days: int) -> None:
+    """`Secure` whenever the box is served over https: the request's own
+    scheme says `http` behind a proxy that ends TLS (Fly's), so the public
+    URL's scheme counts too, and a cookie set there never travels in clear."""
+    secure = request.url.scheme == "https" or os.environ.get("FULLPOD_PUBLIC_URL", "").strip().lower().startswith(
+        "https://"
+    )
     resp.set_cookie(
         name,
         value,
         max_age=days * 86400,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=secure,
         path="/",
     )

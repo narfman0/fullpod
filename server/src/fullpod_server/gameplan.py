@@ -189,15 +189,19 @@ def build_prompt(
     return system, user
 
 
-def _default_generate(system: str, user: str, *, account: str | None = None) -> str:
+def _default_generate(system: str, user: str, *, account: str | None = None, game_id: str | None = None) -> str:
     from fullpod_server.usage import ledger
 
     # Thinking counts against `max_tokens` on the current models (deck_gen._default_generate):
     # a plan is ~1.5k tokens, the rest is room to think before writing it.
     completion = llm.require().complete("gameplan", system, user, max_tokens=8000, timeout=300)
-    # A plan a player asked for from the deckbuilder is theirs on the ledger;
-    # one a game generated for its seat has no account (the game is the row).
-    ledger().record_completion("gameplan", completion, **({"user": account} if account else {}))
+    # Every plan is someone's on the ledger, so it is charged and counted
+    # against their caps: the player's who asked for it from the deckbuilder,
+    # or the owner's of the game that generated it for a seat, under that
+    # game's reservation (`game_id`). Only a call with no account behind it
+    # (the CLI, a boot-time warm) is the house's.
+    attrs = {k: v for k, v in (("user", account), ("game_id", game_id)) if v}
+    ledger().record_completion("gameplan", completion, **attrs)
     return completion.text.strip()
 
 
@@ -215,16 +219,17 @@ def get_or_generate(
     generate: Callable[[str, str], str] | None = None,
     account: str | None = None,
     commanders: list[str] | None = None,
+    game_id: str | None = None,
 ) -> dict:
     """Return {"plan", "hash", "cached", "model", "deck_name", "commanders"}; generates +
-    caches on a miss. `account` is who asked, for the ledger (a player from the
-    builder). `commanders`: the deck's, named to the model and part of the key."""
+    caches on a miss. `account` is who pays for a miss, for the ledger (a player
+    from the builder, a game's owner for its seat; `game_id` is that game).
+    `commanders`: the deck's, named to the model and part of the key."""
     store = store or default_store()
     if generate is None:
-        generate = functools.partial(_default_generate, account=account)
+        generate = functools.partial(_default_generate, account=account, game_id=game_id)
     h = deck_hash(entries, commanders)
-    data = store.get(PLAN_COLLECTION, h)
-    if data and data.get("version") == GAMEPLAN_VERSION and data.get("plan"):
+    if data := _cached(store, h):
         return {**data, "cached": True}
     system, user = build_prompt(deck_name, entries, lookup, commanders)
     plan = generate(system, user)
@@ -243,6 +248,27 @@ def get_or_generate(
     }
     store.put(PLAN_COLLECTION, h, data)
     return {**data, "cached": False}
+
+
+def _cached(store: DocumentStore, h: str) -> dict | None:
+    data = store.get(PLAN_COLLECTION, h)
+    return data if data and data.get("version") == GAMEPLAN_VERSION and data.get("plan") else None
+
+
+def needs_generation(spec: dict | None, store: DocumentStore | None = None) -> bool:
+    """Will the game driver call the model for this AI seat's plan? Only for
+    an LLM seat whose list came with no plan (a precon's and a golden deck's
+    reviewed plans travel with them, as does a player's own written plan)
+    and whose plan is not cached — in practice a player's own deck, the one
+    list a player can change at will. The routes gate and price a game on it
+    (`routes.games.gate_new_plans`); a random precon (`None`) never does."""
+    if not spec or spec.get("cpu") or spec.get("gameplan") or not spec.get("cards"):
+        return False
+    from fullpod_server.mats import dck_commanders
+
+    cards = list(spec["cards"])
+    h = deck_hash(entries_from_dck(cards), dck_commanders("\n".join(cards)))
+    return _cached(store or default_store(), h) is None
 
 
 def import_legacy_plans(store: DocumentStore | None = None, cache_dir: Path = CACHE_DIR) -> int:

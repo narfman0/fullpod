@@ -34,6 +34,7 @@ from fullpod_server.deps import (
 from fullpod_server.events import EventStream
 from fullpod_server.features import llm_enabled
 from fullpod_server.game import normalize_visibility
+from fullpod_server.gameplan import needs_generation
 from fullpod_server.history import (
     TURN_RE,
     game_filter,
@@ -367,6 +368,28 @@ async def resolve_ai_deck(
         # XMage's built-in AI pilots this seat: no LLM, no gameplan, no pilot process.
         deck = {**(deck or {}), "cpu": True}
     return deck
+
+
+def new_plans(ai_decks: list[dict | None]) -> int:
+    """How many of these AI seats the driver will generate a gameplan for
+    (`gameplan.needs_generation`): a player's own deck with no plan written
+    or cached. A precon's or golden deck's reviewed plan comes with it."""
+    return sum(needs_generation(d) for d in ai_decks)
+
+
+def gate_new_plans(svc: Services, payer: Identity, llm_seats: int, plans: int) -> None:
+    """A game that will generate `plans` gameplans for its seats is gated as
+    the deckbuilder's own gameplan button is, on the account that pays for
+    the game: its balance must cover the seats and the plans (402), and each
+    plan is one of its hourly generations (429). The plan is charged to it
+    when the driver writes it (`XMageGame._prepare_gameplan`). Called after
+    every other refusal, so a game that never starts never spends a count;
+    the owner is uncapped by both."""
+    if not plans:
+        return
+    check_budget(svc, payer, units=llm_seats, plans=plans)
+    for _ in range(plans):
+        svc.require_generation_room(payer, "gameplan")
 
 
 # ---- routes ----
@@ -726,8 +749,15 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
             raise HTTPException(409, state["why"])
         return summary
 
+    def new_plans_on_resume() -> int:
+        # A seat handed from XMage's CPU to an LLM pilot has no plan on the
+        # record: on a deck of the creator's own with none cached, the driver
+        # generates one. Read here, off the loop (the whole record), once.
+        summary = refuse_unless_resumable()
+        return svc.registry.plans_on_resume(game_id, opponent) if llm_seats_on_resume(summary, opponent) else 0
+
     # Off the loop the first time: the record may come from the bucket.
-    await asyncio.to_thread(refuse_unless_resumable)
+    plans = await asyncio.to_thread(new_plans_on_resume)
     # Warming is a wait, down is a 503 with the reason; either way the
     # registry's "the engine is not running" assertion never becomes a 500.
     await svc.await_engine()
@@ -742,11 +772,14 @@ async def resume_game(game_id: str, ident: Ident, svc: Svc, opponent: str | None
         raise HTTPException(409, "no LLM provider is configured — the CPU keeps its seat")
     if opponent == "llm" and (summary.get("owner") or OWNER_ID) != ident.user_id:
         raise HTTPException(403, "only the player who started this game can hand the CPU's seat to an LLM pilot")
+    payer = None
     if units := llm_seats_on_resume(summary, opponent):
         payer = resume_payer(svc, summary, ident)
         require_llm(payer)
         check_budget(svc, payer, units=units)  # priced per LLM seat, like a new game (docs/credits.md)
     svc.require_room(ident, new=False)
+    if payer is not None:
+        gate_new_plans(svc, payer, units, plans)
     try:
         game = svc.registry.resume(game_id, opponent=opponent, engine_pin=svc.engine_pin())
     except ValueError as exc:
@@ -816,7 +849,9 @@ async def create_game(ident: Ident, svc: Svc, config: GameCreate | None = None) 
         for o, cpu in zip(cfg.opponents, cpu_seats, strict=True)
     ]
 
+    plans = await asyncio.to_thread(new_plans, ai_decks)
     svc.require_room(ident)
+    gate_new_plans(svc, ident, cpu_seats.count(False), plans)
     game = svc.registry.create(
         human_deck_dck=deck_dck,
         human_deck_name=deck_name,

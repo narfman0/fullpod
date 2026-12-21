@@ -41,7 +41,9 @@ links remain the account-creation and reset path.
   Postgres) the box refuses to start without `FULLPOD_SECRET`: the
   accounts outlive any one machine's disk, so a key generated onto it
   would sign everyone out and void every access token on a restore or on
-  a second machine. There it is a provider secret. HttpOnly, SameSite=Lax, Secure when the request is HTTPS,
+  a second machine. There it is a provider secret. HttpOnly, SameSite=Lax, Secure when the request is HTTPS
+  or `FULLPOD_PUBLIC_URL` is (behind Fly's proxy, which ends TLS, the
+  request itself reads `http`),
   90-day expiry, refreshed on use. No server-side session table needed.
 - Magic link tokens: `secrets.token_urlsafe(32)`, stored **hashed**
   (`sha256`) with `{email, expires (15 min), used}` in
@@ -75,7 +77,8 @@ links remain the account-creation and reset path.
 - Passwords (2026-09-15, owner request: "why am I checking email"):
   optional and additive — `POST /api/me/password {password, current?}`
   sets/changes/clears one (signed-in; `current` required when one exists;
-  min 8 chars), then `POST /api/auth/password {email, password}` signs in
+  min 8 chars; 10 calls per account per 15 minutes, counted before any
+  scrypt, then 429; every scrypt off the event loop), then `POST /api/auth/password {email, password}` signs in
   without touching the inbox (uniform 401 in uniform time, rate-limited
   30/IP/hr, then 10/email/15min). Stored as `scrypt$<salt>$<hash>` on the user row (stdlib
   scrypt, n=2^14 r=8 p=1; never serialized to any API response). Forgot it

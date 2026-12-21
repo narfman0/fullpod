@@ -1395,6 +1395,42 @@ def test_a_resume_is_priced_per_llm_seat_on_the_creators_balance(tmp_path, monke
         assert client.post("/api/games/pro-llm/resume").status_code == 200
 
 
+def test_a_resume_that_hands_a_seat_to_a_pilot_pays_for_and_counts_its_plan(tmp_path, monkeypatch):
+    """#125: the CPU's seat handed to an LLM pilot at a resume has no plan on
+    the record, so the driver writes one for its list: priced on top of the
+    seat (402) and counted as one of the creator's hourly generations (429),
+    as a new game's is. A seat whose plan is on the record is neither."""
+    from fullpod_server.auth import UserStore
+    from fullpod_server.credits import credits
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setattr("fullpod_server.app.engine_pin", lambda: "abc")
+    monkeypatch.setenv("FULLPOD_SIGNUP_CREDIT_USD", "0")
+    monkeypatch.setenv("FULLPOD_MONTHLY_CREDIT_USD", "0")
+    app = make_app()
+    with TestClient(app) as client:
+        creator = sign_in(client, "plan-resume@example.com")
+        UserStore().set_plan(creator, "pro")
+        app.state.services.user_generations_per_hour = 1
+        for gid in ("cpu-a", "cpu-b"):
+            d = _paused_game(tmp_path, gid, cpu=True, owner=creator)
+            (d / "snapshot.bin").write_bytes(b"x")
+        d = _paused_game(tmp_path, "cpu-planned", cpu=True, owner=creator, gameplan=("reg1", "## Plan", "h"))
+        (d / "snapshot.bin").write_bytes(b"x")
+
+        credits().grant(creator, 0.06, by="owner")  # the seat, not its plan
+        r = client.post("/api/games/cpu-a/resume?opponent=llm")
+        assert r.status_code == 402 and "Not enough credit" in r.json()["detail"]
+        assert client.post("/api/games/cpu-planned/resume?opponent=llm").status_code == 200
+
+        credits().grant(creator, 1.0, by="owner")
+        assert client.post("/api/games/cpu-a/resume?opponent=llm").status_code == 200
+        r = client.post("/api/games/cpu-b/resume?opponent=llm")
+        assert r.status_code == 429 and "gameplans in an hour" in r.json()["detail"]
+        # The CPU keeps its seat for free.
+        assert client.post("/api/games/cpu-b/resume").status_code == 200
+
+
 # ---- every game keeps a saved board (#25, docs/save-resume.md "Snapshots") ----
 
 
@@ -1729,6 +1765,91 @@ def test_a_persons_own_model_calls_are_counted_by_the_hour(client, monkeypatch):
     mine = client.post("/api/decks", json={"paste": lists[2], "name": "Mine"}).json()["deck_id"]
     assert client.post(f"/api/decks/{mine}/gameplan").status_code == 200
     assert len(fake.calls) == 3
+
+
+def test_an_llm_seat_on_your_own_deck_pays_for_and_counts_its_plan(client, monkeypatch, tmp_path):
+    """#125: an LLM opponent on one of your own decks with no plan written or
+    cached makes the driver generate one. That call is the game's: the route
+    prices it on top of the seat (402) and counts it as one of your hourly
+    generations (429), as the deckbuilder's gameplan button does, and the
+    driver charges it to you under the game's reservation. A seat whose plan
+    comes with it — a precon's reviewed plan, one you wrote — is neither
+    priced nor counted, and the owner is capped by neither."""
+    import asyncio
+
+    from helpers import FakeProvider
+
+    from fullpod_server import llm
+    from fullpod_server import xmage_game as xg
+    from fullpod_server.auth import UserStore
+    from fullpod_server.credits import credits
+    from fullpod_server.decisions import DecisionRouter
+    from fullpod_server.events import EventStream
+    from fullpod_server.gameplan import SECTIONS
+    from fullpod_server.seats import AISeat
+    from fullpod_server.usage import ledger
+
+    # The ledgers on this test's database (the fixture's), not an earlier test's.
+    monkeypatch.setattr("fullpod_server.credits._CREDITS", None)
+    monkeypatch.setattr("fullpod_server.usage._LEDGER", None)
+    monkeypatch.setenv("FULLPOD_SIGNUP_CREDIT_USD", "0")
+    monkeypatch.setenv("FULLPOD_MONTHLY_CREDIT_USD", "0")
+    full_plan = "\n".join(f"## {s}\ntext" for s in SECTIONS)
+    fake = FakeProvider([full_plan] * 4, usd=0.04)
+    monkeypatch.setattr(llm, "_all", lambda: [fake])
+    svc = client.app.state.services
+    svc.user_generations_per_hour = 1
+
+    def game(opponent: dict):
+        return client.post("/api/games", json={"opponents": [{**opponent, "cpu": False}]})
+
+    bob = sign_in(client, "bob@example.com")
+    UserStore().set_plan(bob, "pro")
+    other_list = "2 Sol Ring\n1 Lightning Bolt\n\n1 Dauthi Voidwalker"
+    mine = client.post("/api/decks", json={"paste": MY_LIST, "name": "Mine"}).json()["deck_id"]
+    other = client.post("/api/decks", json={"paste": other_list, "name": "Other"}).json()["deck_id"]
+    # One seat's hold ($0.06) is not enough for the seat and its plan.
+    credits().grant(bob, 0.06, by="owner")
+    r = game({"deck_id": mine})
+    assert r.status_code == 402 and "Not enough credit" in r.json()["detail"]
+    # A precon carries its reviewed plan: the seat alone, no count.
+    precon = next(p for p in svc.precons.ids() if svc.precons.get(p, svc.cards.get).get("gameplan"))
+    assert game({"precon_id": precon}).status_code == 200
+
+    credits().grant(bob, 1.0, by="owner")
+    r = game({"deck_id": mine})
+    assert r.status_code == 200, r.text
+    # The hour's one generation is spent: another new plan is refused.
+    r = game({"deck_id": other})
+    assert r.status_code == 429 and "gameplans in an hour" in r.json()["detail"]
+    # A plan written onto the deck travels with the seat: nothing to generate.
+    client.post("/api/decks", json={"deck_id": other, "paste": other_list, "name": "Other", "gameplan": full_plan})
+    assert game({"deck_id": other}).status_code == 200
+
+    # The driver's miss is bob's: charged, under the game's id, on his caps.
+    gid = client.post("/api/games", json={"opponents": [{"deck_id": mine, "cpu": True}]}).json()["game_id"]
+    spec = {**_spec_of(client, gid), "cpu": False}
+    gdir = tmp_path / gid
+    gdir.mkdir()
+    stream = EventStream(jsonl_path=gdir / "events.jsonl")
+    driver = xg.XMageGame(stream, DecisionRouter(stream=stream), gdir, card_index=svc.cards, owner=bob)
+    (gdir / "ai1.dck").write_text("\n".join(spec["cards"]) + "\n")
+    before = credits().balance_usd(bob)
+    seat = AISeat(seat="AI-1", user="AI1-x", deck=spec, dck=gdir / "ai1.dck", label="Mine")
+    asyncio.run(driver._prepare_gameplan(seat))
+    rows = [x for x in ledger().rows() if x.get("kind") == "gameplan" and x.get("game_id") == gid]
+    assert [x["user"] for x in rows] == [bob]
+    assert credits().balance_usd(bob) < before
+    assert ledger().user_summary(bob)["today_usd"] > 0
+    # Now cached: the same list is free and uncounted.
+    assert game({"deck_id": mine}).status_code == 200
+
+    # The owner: no balance to cover, no hourly count.
+    sign_in(client)
+    theirs_list = "3 Sol Ring\n1 Lightning Bolt\n\n1 Dauthi Voidwalker"
+    theirs = client.post("/api/decks", json={"paste": theirs_list, "name": "T"}).json()["deck_id"]
+    assert game({"deck_id": theirs}).status_code == 200
+    assert game({"deck_id": theirs}).status_code == 200
 
 
 def test_cloning_a_golden_deck_brings_its_reviewed_plan(client, tmp_path):

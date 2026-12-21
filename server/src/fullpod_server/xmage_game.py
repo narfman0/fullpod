@@ -33,6 +33,7 @@ from fullpod_server.gameplan import (
     compose_system_prompt,
     entries_from_dck,
     get_or_generate,
+    needs_generation,
 )
 from fullpod_server.history import SNAPSHOT_FILE
 from fullpod_server.mats import dck_commanders, seat_mat
@@ -334,8 +335,12 @@ class XMageGame:
             # balance first (`deps.check_budget`); `strict` is the backstop that
             # refuses a hold the balance can't cover, so a pause/resume cycle
             # never buys a fresh overrun allowance on an empty account.
+            # A seat whose plan the driver will generate (a player's own deck
+            # with none written or cached) is held for too: that call is the
+            # owner's (`_prepare_gameplan`).
             if self.owner:
-                credits().reserve(self.owner, "game", self.game_dir.name, llm_seats, strict=True)
+                plans = await asyncio.to_thread(lambda: sum(needs_generation(d) for d in specs_preview))
+                credits().reserve(self.owner, "game", self.game_dir.name, llm_seats, strict=True, plans=plans)
         rng = random.Random()
         try:
             await self._run(rng)
@@ -704,6 +709,10 @@ class XMageGame:
                     # Every face of a card, where the index can say (#98).
                     getattr(self.card_index, "whole", self.card_index.get),
                     commanders=dck_commanders("\n".join(deck["cards"])),
+                    # A miss is the game owner's call, charged under this
+                    # game's reservation and counted against their caps.
+                    account=self.owner or None,
+                    game_id=self.game_dir.name,
                 )
             seat.prompt_path = self.game_dir / f"{seat.seat}-system-prompt.md"
             seat.prompt_path.write_text(compose_system_prompt(PILOT_RULES, deck["name"], plan["plan"]))
@@ -713,12 +722,12 @@ class XMageGame:
                 seat=seat.seat,
             )
         except Exception as exc:  # the game is the product: play on without a plan, loudly
-            logger.exception("gameplan generation failed")
+            # The provider's own words stay in the server log: the stream is
+            # public (a public game's watchers, a shared replay), and an
+            # error body can carry account or key details.
+            logger.exception("gameplan generation failed (%s)", type(exc).__name__)
             await self.stream.append(
-                "error",
-                {
-                    "message": f"{seat.label}: gameplan unavailable ({type(exc).__name__}: {exc}); the AI plays without one"
-                },
+                "error", {"message": f"{seat.label}: gameplan unavailable; the AI plays without one"}
             )
             seat.prompt_path = None
 

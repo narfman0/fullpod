@@ -375,14 +375,45 @@ async def test_a_seat_without_a_plan_has_one_written_for_its_commander(tmp_path,
     game_dir = tmp_path / "g-abc124"
     game_dir.mkdir()
     stream = EventStream(jsonl_path=game_dir / "events.jsonl")
+    game = xg.XMageGame(stream, DecisionRouter(stream=stream), game_dir, card_index=index, owner="u-tester")
+    dck = game_dir / "ai1.dck"
+    dck.write_text("\n".join(CARDS) + "\n")
+    seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "Someone's", "cards": list(CARDS)}, dck=dck, label="Meren")
+    await game._prepare_gameplan(seat)
+
+    # The call is the game owner's, under the game's reservation (#125).
+    assert [(name, kw) for name, _, kw in asked] == [
+        ("Someone's", {"commanders": ["Meren of Clan Nel Toth"], "account": "u-tester", "game_id": "g-abc124"})
+    ]
+    assert asked[0][1] == index.whole
+
+
+async def test_a_failed_plan_says_so_without_the_providers_words(tmp_path, index, monkeypatch):
+    """The stream is public (a public game's watchers, a shared replay): a
+    plan the provider refused is announced in a fixed sentence, and what the
+    provider said stays in the server log (#125)."""
+    from fullpod_server import xmage_game as xg
+    from fullpod_server.decisions import DecisionRouter
+    from fullpod_server.events import EventStream
+    from fullpod_server.seats import AISeat
+
+    def refused(*a, **k):
+        raise RuntimeError("401 key sk-or-secret for org org-secret is over its limit")
+
+    monkeypatch.setattr(xg, "get_or_generate", refused)
+    game_dir = tmp_path / "g-abc125"
+    game_dir.mkdir()
+    stream = EventStream(jsonl_path=game_dir / "events.jsonl")
     game = xg.XMageGame(stream, DecisionRouter(stream=stream), game_dir, card_index=index)
     dck = game_dir / "ai1.dck"
     dck.write_text("\n".join(CARDS) + "\n")
     seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "Someone's", "cards": list(CARDS)}, dck=dck, label="Meren")
     await game._prepare_gameplan(seat)
 
-    assert [(name, kw) for name, _, kw in asked] == [("Someone's", {"commanders": ["Meren of Clan Nel Toth"]})]
-    assert asked[0][1] == index.whole
+    errors = [e.data["message"] for e in stream.snapshot() if e.type == "error"]
+    assert errors == ["Meren: gameplan unavailable; the AI plays without one"]
+    assert "secret" not in (game_dir / "events.jsonl").read_text()
+    assert seat.prompt_path is None
 
 
 def test_a_draft_whose_name_is_taken_lands_beside_the_committed_deck(tmp_path, monkeypatch, index):

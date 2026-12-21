@@ -254,13 +254,16 @@ async def test_illegal_answer_is_reprompted_then_defaulted(tmp_path):
     assert pilot.stats.invalid == 3
 
     async def broken(prompt):
-        raise RuntimeError("api down")
+        raise RuntimeError("api down: org org-secret over its limit")
 
     pilot._call_model = broken  # type: ignore[method-assign]
     assert await pilot.decide(PRIORITY, question, ids) == "no"
     assert pilot.stats.llm_errors == 1 and seat.llm_errors == 1
     events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
     assert any(e["type"] == "error" and "LLM error #1" in e["data"]["message"] for e in events)
+    # The provider's words stay in the pilot log: the stream is public (#125).
+    assert "org-secret" not in (tmp_path / "events.jsonl").read_text()
+    assert "org-secret" in (tmp_path / f"{seat.user}_llm.jsonl").read_text()
 
 
 async def test_the_pilot_log_carries_both_clocks(tmp_path):

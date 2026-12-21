@@ -572,8 +572,12 @@ class LLMPilot:
                 message=msg,
             )
             if self.stats.llm_errors == 1 or self.stats.llm_errors % 10 == 0:
+                # The provider's words (`msg`) stay in the pilot log and the
+                # server log: the stream is public, and an error body can name
+                # the account, the key's limits or the request.
                 await self.game.stream.append(
-                    "error", {"message": f"{self.seat.label}: LLM error #{self.stats.llm_errors}: {msg}"}
+                    "error",
+                    {"message": f"{self.seat.label}: LLM error #{self.stats.llm_errors} — the model call failed"},
                 )
             if self.stats.consecutive_errors >= MAX_CONSECUTIVE_ERRORS and not self.stats.gave_up:
                 self.stats.gave_up = self.seat.gave_up = True
