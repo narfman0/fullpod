@@ -1442,7 +1442,9 @@ export interface paths {
         put?: never;
         /**
          * Verify Report
-         * @description The reporter's answer once something was done: closed, or back to no status with why.
+         * @description The reporter's answer once something was done: closed, or back to no
+         *     status with why. Taken only when it moves a report the owner has moved
+         *     (409 otherwise), and never a mail to the reporter.
          */
         post: operations["verify_report_api_reports__report_id__verify_post"];
         delete?: never;

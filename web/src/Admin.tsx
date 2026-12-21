@@ -28,6 +28,11 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
     return () => clearInterval(t);
   }, []);
 
+  // A couriered link is a path when the server has no FULLPOD_PUBLIC_URL: it
+  // never builds one from a request's Host header (#121), so this page, on the
+  // server's own address, makes it whole.
+  const whole = (link: string) => new URL(link, window.location.origin).href;
+
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -97,7 +102,7 @@ export function Admin({ onClose, onReplay }: { onClose: () => void; onReplay?: (
             <div className="recent-seats">{p.email}</div>
             <div className="recent-meta muted">
               {Math.max(0, Math.round((p.ts + 15 * 60 - Date.now() / 1000) / 60))} min left ·{" "}
-              <button className="link" onClick={() => copy(p.link)}>copy link</button>
+              <button className="link" onClick={() => copy(whole(p.link))}>copy link</button>
             </div>
           </li>
         ))}

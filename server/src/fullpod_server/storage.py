@@ -62,6 +62,7 @@ class DocumentStore(Protocol):
     def get(self, collection: str, doc_id: str) -> dict | None: ...
     def put(self, collection: str, doc_id: str, doc: dict) -> None: ...
     def delete(self, collection: str, doc_id: str) -> bool: ...
+    def delete_older(self, collection: str, before: float) -> int: ...
     def list(self, collection: str, where: Where | None = None) -> list[dict]: ...
     def count(self, collection: str) -> int: ...
     def append(self, log: str, row: dict) -> None: ...
@@ -160,6 +161,13 @@ class SqliteStore:
         with self._write_lock:
             cur = self._conn().execute("DELETE FROM documents WHERE collection=? AND id=?", (collection, doc_id))
             return cur.rowcount > 0
+
+    def delete_older(self, collection: str, before: float) -> int:
+        """Delete every document in `collection` last written before `before`
+        (epoch seconds), in one statement; how many went."""
+        with self._write_lock:
+            cur = self._conn().execute("DELETE FROM documents WHERE collection=? AND updated<?", (collection, before))
+            return cur.rowcount
 
     def list(self, collection: str, where: Where | None = None) -> list[dict]:
         sql, params = self._where_sql(where)
@@ -354,6 +362,16 @@ class PostgresStore:
         def q(cur):
             cur.execute("DELETE FROM documents WHERE collection=%s AND id=%s", (collection, doc_id))
             return cur.rowcount > 0
+
+        return self._run(q)
+
+    def delete_older(self, collection: str, before: float) -> int:
+        """Delete every document in `collection` last written before `before`
+        (epoch seconds), in one statement; how many went."""
+
+        def q(cur):
+            cur.execute("DELETE FROM documents WHERE collection=%s AND updated<%s", (collection, before))
+            return cur.rowcount
 
         return self._run(q)
 

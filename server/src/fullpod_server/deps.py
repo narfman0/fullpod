@@ -4,6 +4,7 @@ LLM/plan gate and the budget check, and two small response helpers."""
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 from collections.abc import Mapping
@@ -228,12 +229,29 @@ def client_ip(request: Request) -> str:
     (`FLY_APP_NAME` is set in every Machine) the socket peer is Fly's proxy,
     which puts the real client in `Fly-Client-IP`; anywhere else (the LAN
     mirror, `make server`) that header is the client's own word and is
-    ignored, and the socket peer is the client (docs/soft-launch-auth.md)."""
+    ignored, and the socket peer is the client (docs/soft-launch-auth.md).
+    An IPv6 address is its /64: one line or VPS holds the whole prefix, so
+    keying the address would hand out 2**64 buckets (#121)."""
+    raw = ""
     if os.environ.get("FLY_APP_NAME"):
-        fly = request.headers.get("fly-client-ip", "").strip()
-        if fly:
-            return fly[:64]
-    return request.client.host if request.client else "?"
+        raw = request.headers.get("fly-client-ip", "").strip()
+    if not raw:
+        raw = request.client.host if request.client else "?"
+    return rate_key_ip(raw)
+
+
+def rate_key_ip(raw: str) -> str:
+    """`raw` as the rate limits key it: IPv4 as is, IPv6 as its /64 (an
+    IPv4-mapped one as the IPv4), anything unparseable cut to 64 chars."""
+    try:
+        addr = ipaddress.ip_address(raw.split("%", 1)[0])
+    except ValueError:
+        return raw[:64]
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.IPv6Network((addr, 64), strict=False))
+    return str(addr)
 
 
 def public_url(request: Request) -> str:

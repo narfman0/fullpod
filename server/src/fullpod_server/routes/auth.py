@@ -23,7 +23,6 @@ from fullpod_server.deps import (
     identity_of,
     llm_allowed,
     llm_visible,
-    public_url,
     request_user,
     set_cookie,
     shows_ads,
@@ -134,7 +133,7 @@ async def set_my_mats(body: MatsSet, ident: Ident, svc: Svc) -> S.Mats:
 
 @router.post("/api/auth/request")
 async def auth_request(body: EmailIn, request: Request, response: Response, svc: Svc) -> S.LinkRequest:
-    return await asyncio.to_thread(svc.links.request, body.email, client_ip(request), public_url(request))
+    return await asyncio.to_thread(svc.links.request, body.email, client_ip(request))
 
 
 # The link in the email opens this page; its button is what signs in. A GET

@@ -258,9 +258,7 @@ async def invite_to_table(code: str, body: EmailIn, request: Request, ident: Ide
     email = body.email.strip().lower()
     if "@" not in email:
         raise HTTPException(400, "enter a valid email")
-    out = await asyncio.to_thread(
-        svc.links.request, email, client_ip(request), public_url(request), next_hash=f"#t/{t['code']}"
-    )
+    out = await asyncio.to_thread(svc.links.request, email, client_ip(request), next_hash=f"#t/{t['code']}")
     return {"invited": email, **out}
 
 

@@ -55,9 +55,9 @@ def test_users_and_magic_link_flow(tmp_path, monkeypatch, secret_env):
 
     sender = PasteSender(db)
     links = MagicLinks(db, sender)
-    assert links.request("not-an-email", "1.1.1.1", "http://h") == {"ok": True} and sender.pending() == []
+    assert links.request("not-an-email", "1.1.1.1") == {"ok": True} and sender.pending() == []
     # Any address gets a link; asking creates no account (clicking it does).
-    r = links.request("Friend@Example.com", "1.1.1.1", "http://h")
+    r = links.request("Friend@Example.com", "1.1.1.1")
     assert r["sent"] == "paste" and len(sender.pending()) == 1
     assert sender.pending()[0]["email"] == "friend@example.com" and users.by_email("friend@example.com") is None
     link = sender.pending()[0]["link"]
@@ -67,8 +67,8 @@ def test_users_and_magic_link_flow(tmp_path, monkeypatch, secret_env):
     assert links.verify(token) is None  # single use
     # rate limit: 3 per email per window
     for _ in range(3):
-        links.request("friend@example.com", "2.2.2.2", "http://h")
-    assert links.request("friend@example.com", "2.2.2.2", "http://h").get("limited")
+        links.request("friend@example.com", "2.2.2.2")
+    assert links.request("friend@example.com", "2.2.2.2").get("limited")
 
     u = users.upsert_by_email("friend@example.com")
     assert u["role"] == "friend" and users.by_email("FRIEND@example.com")["user_id"] == u["user_id"]
@@ -520,25 +520,111 @@ def test_rate_limits_live_in_the_store_and_refusals_leave_no_counter(tmp_path, m
     db = SqliteStore(tmp_path / "db.sqlite3")
     links = MagicLinks(db, PasteSender(db))
     for i in range(20):
-        assert not links.request(f"a{i}@example.com", "9.9.9.9", "http://h").get("limited")
+        assert not links.request(f"a{i}@example.com", "9.9.9.9").get("limited")
     restarted = MagicLinks(db, PasteSender(db))
-    assert restarted.request("fresh@example.com", "9.9.9.9", "http://h").get("limited")
+    assert restarted.request("fresh@example.com", "9.9.9.9").get("limited")
     before = db.count("ratelimit")
     for i in range(50):
-        restarted.request(f"{i}-{'x' * 200}@example.com", "9.9.9.9", "http://h")
+        restarted.request(f"{i}-{'x' * 200}@example.com", "9.9.9.9")
     assert db.count("ratelimit") == before
     assert all(len(d["id"]) == 64 and "example" not in json.dumps(d) for d in db.list("ratelimit"))
 
 
-def test_rate_counters_past_their_window_are_swept(tmp_path, monkeypatch, secret_env):
+def test_rate_counters_are_swept_by_one_statement_and_never_by_a_request(tmp_path, monkeypatch, secret_env):
+    """A hit is one read and one write, whatever the store holds: the sweep
+    used to run inside a sign-in request, under the limiter's lock, one
+    DELETE per expired counter (#121). Now the ops loop sweeps, in one
+    statement, everything past the longest window."""
     db = SqliteStore(tmp_path / "db.sqlite3")
     links = MagicLinks(db, PasteSender(db))
     links.limited("pw:old@example.com", 10, 60)
-    assert db.count("ratelimit") == 1
-    later = time.time() + 2 * 3600
+    later = time.time() + 2 * 86400
     monkeypatch.setattr(time, "time", lambda: later)
+    calls = []
+    for name in ("list", "delete", "delete_older"):
+        real = getattr(db, name)
+        monkeypatch.setattr(db, name, lambda *a, _n=name, _r=real, **k: (calls.append(_n), _r(*a, **k))[1])
     links.limited("pw:new@example.com", 10, 60)
+    assert calls == [] and db.count("ratelimit") == 2  # the request swept nothing
+    assert links.rate.sweep() == 1 and calls == ["delete_older"]
     assert db.count("ratelimit") == 1  # the old one is gone, the new one kept
+    with pytest.raises(ValueError):
+        links.limited("x", 1, 2 * 86400)  # a window the sweep would cut short
+
+
+def test_the_ops_loop_sweeps_rate_counters_once_an_hour(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fullpod_server import ops
+
+    swept = []
+    svc = SimpleNamespace(links=SimpleNamespace(rate=SimpleNamespace(sweep=lambda: swept.append(1) or 0)))
+    asyncio.run(ops._sweep_rate_counters(svc))
+    assert swept == [1] and ops.RATE_SWEEP_INTERVAL_S >= 3600
+
+
+def test_one_ipv6_slash_64_is_one_rate_bucket(client, monkeypatch):
+    """Keyed on the whole address, one /64 (any VPS or home line) was 2**64
+    buckets: link requests and password guesses were never limited (#121)."""
+    monkeypatch.setenv("FLY_APP_NAME", "fullpod-test")
+    for i in range(20):
+        assert not _ask(client, i, **{"fly-client-ip": f"2001:db8:1:2::{i:x}"}).get("limited")
+    assert _ask(client, 20, **{"fly-client-ip": "2001:db8:1:2:dead::1"}).get("limited")
+    assert not _ask(client, 21, **{"fly-client-ip": "2001:db8:1:3::1"}).get("limited")  # another line
+    statuses = [
+        client.post(
+            "/api/auth/password",
+            json={"email": f"acct{i % 20}@example.net", "password": "guess"},
+            headers={"fly-client-ip": f"2001:db8:9:9::1:{i:x}"},
+        ).status_code
+        for i in range(31)
+    ]
+    assert statuses[:30] == [401] * 30 and statuses[30] == 429
+
+    from fullpod_server.deps import rate_key_ip
+
+    assert rate_key_ip("2001:db8:1:2::1") == rate_key_ip("2001:db8:1:2:ffff::9") == "2001:db8:1:2::/64"
+    assert rate_key_ip("2001:db8:1:3::1") != rate_key_ip("2001:db8:1:2::1")
+    assert rate_key_ip("::ffff:203.0.113.5") == "203.0.113.5" and rate_key_ip("203.0.113.5") == "203.0.113.5"
+    assert rate_key_ip("not-an-ip" * 20) == ("not-an-ip" * 20)[:64]
+
+
+def test_a_couriered_link_never_follows_the_host_header(client, monkeypatch):
+    """No mail provider and no FULLPOD_PUBLIC_URL (local dev, a self-hosted
+    box): the pending link is a path the Admin page makes whole on its own
+    address, so a forged Host can't put another site's link on it (#121)."""
+    monkeypatch.delenv("FULLPOD_PUBLIC_URL", raising=False)
+    client.post("/api/auth/request", json={"email": "friend@example.com"}, headers={"host": "evil.example"})
+    link = _pending_link("friend@example.com")
+    assert link.startswith("/auth/verify?token=") and "evil" not in link
+    monkeypatch.setenv("FULLPOD_PUBLIC_URL", "https://pod.example/")
+    client.post("/api/auth/request", json={"email": "other@example.com"}, headers={"host": "evil.example"})
+    assert _pending_link("other@example.com").startswith("https://pod.example/auth/verify?token=")
+
+
+def test_every_mail_counts_against_the_daily_cap_and_mail_to_the_owner_never_does(tmp_path, monkeypatch, secret_env):
+    """A notice (a report's closing email) is a Resend mail like a link: it
+    spends the same day's cap, and past the cap it is held; the owner's own
+    link and notices go out whatever the count (#121)."""
+    monkeypatch.setenv("FULLPOD_OWNER_EMAIL", "owner@example.com")
+    monkeypatch.setenv("FULLPOD_PUBLIC_URL", "https://pod.example")
+    monkeypatch.setenv("FULLPOD_MAIL_DAILY_CAP", "2")
+    db = SqliteStore(tmp_path / "db.sqlite3")
+    sent = []
+    links = MagicLinks(db, ResendSender("re_x", "f", post=sent.append))
+    assert links.sender.notify("a@example.com", "s", "t") is True
+    assert links.request("b@example.com", "1.0.0.2")["sent"] == "resend"
+    assert links.sender.notify("c@example.com", "s", "t") is False
+    assert links.request("d@example.com", "1.0.0.4").get("limited")
+    assert links.sender.notify("Owner@Example.com", "digest", "t") is True
+    assert links.request("owner@example.com", "1.0.0.5")["sent"] == "resend"
+    assert [m["to"][0].lower() for m in sent] == [
+        "a@example.com",
+        "b@example.com",
+        "owner@example.com",
+        "owner@example.com",
+    ]
 
 
 def test_sign_in_bodies_are_bounded(client):
@@ -573,11 +659,11 @@ def test_emailed_links_never_come_from_the_host_header(tmp_path, monkeypatch, se
     sent = []
     links = MagicLinks(db, ResendSender("re_x", "Full Pod <login@example.com>", post=sent.append))
     monkeypatch.setenv("FULLPOD_PUBLIC_URL", "https://pod.example")
-    links.request("owner@example.com", "1.1.1.1", "http://evil.example")
+    links.request("owner@example.com", "1.1.1.1")
     assert "https://pod.example/auth/verify?token=" in sent[-1]["text"] and "evil" not in sent[-1]["text"]
     monkeypatch.delenv("FULLPOD_PUBLIC_URL")
     with pytest.raises(RuntimeError):
-        links.request("friend@example.com", "1.1.1.1", "http://evil.example")
+        links.request("friend@example.com", "1.1.1.1")
     assert len(sent) == 1
 
 
@@ -597,10 +683,10 @@ def test_sign_in_mail_has_a_daily_cap_the_owner_is_outside_of(tmp_path, monkeypa
     db = SqliteStore(tmp_path / "db.sqlite3")
     sent = []
     links = MagicLinks(db, ResendSender("re_x", "f", post=sent.append))
-    assert links.request("a@example.com", "1.0.0.1", "x")["sent"] == "resend"
-    assert links.request("b@example.com", "1.0.0.2", "x")["sent"] == "resend"
-    assert links.request("c@example.com", "1.0.0.3", "x").get("limited")
-    assert links.request("owner@example.com", "1.0.0.4", "x")["sent"] == "resend"
+    assert links.request("a@example.com", "1.0.0.1")["sent"] == "resend"
+    assert links.request("b@example.com", "1.0.0.2")["sent"] == "resend"
+    assert links.request("c@example.com", "1.0.0.3").get("limited")
+    assert links.request("owner@example.com", "1.0.0.4")["sent"] == "resend"
     assert [m["to"] for m in sent] == [["a@example.com"], ["b@example.com"], ["owner@example.com"]]
 
 

@@ -406,8 +406,9 @@ DEFAULT_MAIL_DAILY_CAP = 50  # Resend's free tier is 100 a day, and the key is s
 
 
 def mail_daily_cap() -> int:
-    """At most this many sign-in emails in any 24 hours (`FULLPOD_MAIL_DAILY_CAP`,
-    0 = no cap); the owner's own link is never held by it."""
+    """At most this many emails — sign-in links and notices alike — in any
+    24 hours (`FULLPOD_MAIL_DAILY_CAP`, 0 = no cap); mail to the owner is
+    never held by it."""
     try:
         return max(0, int(os.environ.get("FULLPOD_MAIL_DAILY_CAP", DEFAULT_MAIL_DAILY_CAP)))
     except ValueError:
@@ -418,27 +419,35 @@ class RateLimiter:
     """Sliding-window counters for the sign-in routes, kept in the document
     store so a restart or a second machine doesn't reset them (issue #115).
     A counter is one document under the sha256 of its key, so a long email
-    costs 64 bytes; it is written only when a hit is allowed, and counters
-    past their window are deleted by a sweep at most once an hour. Only the
-    sign-in routes call this: one read and one write each.
+    costs 64 bytes; it is written only when a hit is allowed. Only the
+    sign-in routes and the mail cap call this: one read and one write each,
+    and nothing else — the counters past every window are deleted by
+    `sweep`, which the ops loop runs once an hour (issue #121), never a
+    request.
 
+    A hit holds a lock for its key's stripe only (one of `STRIPES`), so a
+    slow store round trip on one counter never queues sign-ins on another.
     The read-then-write is not atomic across machines, so two at once can
     each let one more through; these limits are about abuse, not exact counts."""
 
-    SWEEP_EVERY_S = 3600
+    SWEEP_EVERY_S = 3600.0
+    # The longest window any caller uses (the mail cap's day): a counter not
+    # written for this long has no hit left in any window.
+    MAX_WINDOW_S = 86400.0
+    STRIPES = 64
 
     def __init__(self, store: DocumentStore):
         self.store = store
-        self._lock = threading.Lock()
-        self._swept = 0.0
+        self._locks = [threading.Lock() for _ in range(self.STRIPES)]
 
     def hit(self, key: str, limit: int, window: float) -> bool:
         """True when `key` already has `limit` hits in the last `window`
         seconds (refused, nothing written); else records one and returns False."""
+        if window > self.MAX_WINDOW_S:
+            raise ValueError(f"rate window {window}s is longer than the sweep keeps ({self.MAX_WINDOW_S}s)")
         now = time.time()
         doc_id = _h(key)
-        with self._lock:
-            self._sweep(now)
+        with self._locks[int(doc_id[:8], 16) % self.STRIPES]:
             doc = self.store.get(RATES, doc_id) or {}
             hits = [float(t) for t in doc.get("hits", []) if now - float(t) < window]
             if len(hits) >= limit:
@@ -447,13 +456,10 @@ class RateLimiter:
             self.store.put(RATES, doc_id, {"id": doc_id, "hits": hits, "expires": now + window})
             return False
 
-    def _sweep(self, now: float) -> None:
-        if now - self._swept < self.SWEEP_EVERY_S:
-            return
-        self._swept = now
-        for doc in self.store.list(RATES):
-            if float(doc.get("expires") or 0) < now and doc.get("id"):
-                self.store.delete(RATES, doc["id"])
+    def sweep(self, now: float | None = None) -> int:
+        """Delete every counter not written for `MAX_WINDOW_S`: one statement
+        (`delete_older`), no read. The ops loop's, once an hour."""
+        return self.store.delete_older(RATES, (now if now is not None else time.time()) - self.MAX_WINDOW_S)
 
 
 # ---------- magic links ----------
@@ -462,20 +468,29 @@ class RateLimiter:
 class MagicLinks:
     """Single-use, 15-minute tokens stored hashed; the sender decides delivery."""
 
+    PATH = "/auth/verify?token="
+
     def __init__(self, store: DocumentStore | None = None, sender: Sender | None = None):
         self.store = store or default_store()
-        self.sender = sender or make_sender(self.store)
         self.rate = RateLimiter(self.store)
+        self.sender = sender or make_sender(self.store)
+        # Every mail the sender sends counts against the day's cap (#121).
+        self.sender.bind(self.rate)
 
     def limited(self, key: str, limit: int, window: float) -> bool:
         """Public face of the rate limiter (password sign-in shares it)."""
         return self.rate.hit(key, limit, window)
 
-    def request(self, email: str, ip: str, public_url: str, *, next_hash: str | None = None) -> dict:
+    def request(self, email: str, ip: str, *, next_hash: str | None = None) -> dict:
         """Mail any address a sign-in link (rate-limited). The account is made
         only when the link is used (`POST /auth/verify`), so asking proves
         nothing and creates nothing. `next_hash` (e.g. "#t/ABC123") is where
-        the link lands after signing in — a table invite."""
+        the link lands after signing in — a table invite.
+
+        A link is never built from the request's Host header: anyone can
+        send that one (#115, #121). It is `FULLPOD_PUBLIC_URL` + the path,
+        or — a couriered link with no public URL — the path alone, which
+        the Admin page shows against its own address."""
         email = email.strip().lower()
         if not email or "@" not in email:
             return {"ok": True}
@@ -483,18 +498,14 @@ class MagicLinks:
         # leaves no counter behind (issue #115).
         if self.rate.hit(f"ip:{ip}", 20, 3600) or self.rate.hit(f"email:{email}", 3, 15 * 60):
             return {"ok": True, "limited": True}
-        if self.sender.kind == "resend":
-            # An emailed link is never built from the request's Host header:
-            # anyone can send that one (issue #115). create_app refuses to
-            # start with RESEND_API_KEY and no FULLPOD_PUBLIC_URL.
-            public_url = os.environ.get("FULLPOD_PUBLIC_URL", "").strip()
-            if not public_url:
-                raise RuntimeError("FULLPOD_PUBLIC_URL is required to email sign-in links")
-            cap = mail_daily_cap()
-            if cap and email != owner_email() and self.rate.hit("mail:day", cap, 86400):
-                logger.warning("sign-in mail held: %d sent in the last 24 h (FULLPOD_MAIL_DAILY_CAP)", cap)
-                return {"ok": True, "limited": True}
+        base = os.environ.get("FULLPOD_PUBLIC_URL", "").strip().rstrip("/")
+        if self.sender.kind == "resend" and not base:
+            # create_app refuses to start with RESEND_API_KEY and no FULLPOD_PUBLIC_URL.
+            raise RuntimeError("FULLPOD_PUBLIC_URL is required to email sign-in links")
         raw = secrets.token_urlsafe(32)
+        # The cap is spent before the token is written, so a held link leaves nothing behind.
+        if self.sender.held(email):
+            return {"ok": True, "limited": True}
         self.store.put(
             AUTH,
             f"token:{_h(raw)}",
@@ -506,8 +517,7 @@ class MagicLinks:
                 **({"next": next_hash} if next_hash else {}),
             },
         )
-        link = f"{public_url.rstrip('/')}/auth/verify?token={raw}"
-        self.sender.send(email, link)
+        self.sender.send(email, f"{base}{self.PATH}{raw}")
         return {"ok": True, "sent": self.sender.kind}
 
     def verify(self, raw: str) -> str | None:
@@ -600,19 +610,35 @@ def _h(raw: str) -> str:
 
 
 class Sender:
+    """Delivers sign-in links (`send`) and notices (`notify`). `held` is the
+    day's mail cap: a sender that mails anything counts every message
+    against it (#121); one that only couriers never holds."""
+
     kind = "none"
+
+    def bind(self, rate: RateLimiter) -> None:
+        """The limiter the cap counts on (`MagicLinks` hands over its own)."""
+
+    def held(self, email: str) -> bool:
+        """Whether one more mail to `email` is over the day's cap (counting it
+        when it is not)."""
+        return False
 
     def send(self, email: str, link: str) -> None:  # pragma: no cover - interface
         raise NotImplementedError
 
-    def notify(self, email: str, subject: str, text: str) -> None:
-        """An owner notice (the daily health digest). Without a mail provider
-        it goes to the log and the admin page, like the magic links do."""
+    def notify(self, email: str, subject: str, text: str) -> bool:
+        """A notice (the daily health digest, a report's closing). Without a
+        mail provider it goes to the log and the admin page, like the magic
+        links do. False when the day's cap held it."""
         logger.warning("NOTICE for %s: %s\n%s", email, subject, text)
+        return True
 
 
 class PasteSender(Sender):
-    """No mail provider: the link is logged and listed on the owner's admin page."""
+    """No mail provider: the link is logged and listed on the owner's admin
+    page. Without `FULLPOD_PUBLIC_URL` the link is a path, and the page
+    shows it against its own address."""
 
     kind = "paste"
 
@@ -620,7 +646,8 @@ class PasteSender(Sender):
         self.store = store
 
     def send(self, email: str, link: str) -> None:
-        logger.warning("MAGIC LINK for %s: %s", email, link)
+        where = "" if link.startswith("http") else " (on this server's own address)"
+        logger.warning("MAGIC LINK for %s: %s%s", email, link, where)
         doc = self.store.get(AUTH, "pending") or {"links": []}
         links = [x for x in doc["links"] if time.time() - x["ts"] < TOKEN_MINUTES * 60 and x["email"] != email]
         links.append({"email": email, "link": link, "ts": time.time()})
@@ -630,25 +657,46 @@ class PasteSender(Sender):
         doc = self.store.get(AUTH, "pending") or {"links": []}
         return [x for x in doc["links"] if time.time() - x["ts"] < TOKEN_MINUTES * 60]
 
-    def notify(self, email: str, subject: str, text: str) -> None:
+    def notify(self, email: str, subject: str, text: str) -> bool:
         super().notify(email, subject, text)
         doc = self.store.get(AUTH, "notices") or {"notices": []}
         notices = doc["notices"][-9:] + [{"email": email, "subject": subject, "text": text, "ts": time.time()}]
         self.store.put(AUTH, "notices", {"notices": notices})
+        return True
 
     def notices(self) -> list[dict]:
         return list((self.store.get(AUTH, "notices") or {"notices": []})["notices"])
 
 
 class ResendSender(Sender):
+    """Mail through Resend. Every message — a sign-in link or a notice — is
+    one of the day's `FULLPOD_MAIL_DAILY_CAP` (the `mail:day` counter), so
+    nothing a stranger can trigger spends Resend's daily quota past it;
+    mail to the owner is outside the cap and never held."""
+
     kind = "resend"
 
-    def __init__(self, api_key: str, sender: str, post=None):
+    def __init__(self, api_key: str, sender: str, post=None, rate: RateLimiter | None = None):
         self.api_key = api_key
         self.sender = sender
         self.post = post or self._post
+        self.rate = rate
+
+    def bind(self, rate: RateLimiter) -> None:
+        if self.rate is None:
+            self.rate = rate
+
+    def held(self, email: str) -> bool:
+        cap = mail_daily_cap()
+        if not cap or self.rate is None or email.strip().lower() == owner_email():
+            return False
+        if self.rate.hit("mail:day", cap, 86400):
+            logger.warning("mail held: %d sent in the last 24 h (FULLPOD_MAIL_DAILY_CAP)", cap)
+            return True
+        return False
 
     def send(self, email: str, link: str) -> None:
+        """A sign-in link; the caller (`MagicLinks.request`) has asked `held` first."""
         self.post(
             {
                 "from": self.sender,
@@ -658,8 +706,11 @@ class ResendSender(Sender):
             }
         )
 
-    def notify(self, email: str, subject: str, text: str) -> None:
+    def notify(self, email: str, subject: str, text: str) -> bool:
+        if self.held(email):
+            return False
         self.post({"from": self.sender, "to": [email], "subject": subject, "text": text})
+        return True
 
     def _post(self, body: dict) -> None:
         # Resend is behind Cloudflare, which rejects urllib's default User-Agent

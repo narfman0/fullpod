@@ -1,7 +1,7 @@
 """Background housekeeping (docs/app-health.md), one loop the lifespan runs
 beside the app: the engine watchdog, the keepalive that holds the box up
 while a game runs, the stuck-game detector, the daily digest, the
-idle-table sweep, the report sweep, and the bucket's three (docs/production.md
+idle-table sweep, the report sweep, the rate-counter sweep, and the bucket's three (docs/production.md
 step 5): the uploads a game's own stop didn't finish, the cache's prune and
 the nightly store dump. Every step is guarded so one failure can't stop the
 others. Its knobs are read here (`FULLPOD_DIGEST_HOUR`,
@@ -38,6 +38,9 @@ PRUNE_INTERVAL_S = 3600.0
 # process), and idle tables are looked for once a minute.
 BACKUP_RECHECK_S = 600.0
 TABLE_SWEEP_INTERVAL_S = 60.0
+# The sign-in rate counters past every window: one DELETE, no read, an hour
+# apart (auth.RateLimiter.sweep; issue #121 took it out of the request).
+RATE_SWEEP_INTERVAL_S = 3600.0
 
 
 async def ops_loop(svc: Services, server) -> None:
@@ -50,6 +53,7 @@ async def ops_loop(svc: Services, server) -> None:
     swept_day = ""
     last_backup = 0.0
     last_table_sweep = 0.0
+    last_rate_sweep = 0.0
     # The first prune an hour after boot: a boot is busy enough.
     last_prune = time.monotonic()
     while True:
@@ -80,6 +84,9 @@ async def ops_loop(svc: Services, server) -> None:
                 n_tables = await asyncio.to_thread(svc.tables.sweep_idle)
                 if n_tables:
                     log_event(logger, "tables.swept", closed=n_tables)
+            if time.monotonic() - last_rate_sweep >= RATE_SWEEP_INTERVAL_S:
+                last_rate_sweep = time.monotonic()
+                await _sweep_rate_counters(svc)
             today = datetime.now(UTC).date().isoformat()
             if swept_day != today:
                 swept_day = today
@@ -110,6 +117,12 @@ def _upload_crash_log(server, uploads: set[asyncio.Task]) -> None:
     task = asyncio.create_task(server.upload_log("crash", segment()), name="engine-log-upload")
     uploads.add(task)
     task.add_done_callback(uploads.discard)
+
+
+async def _sweep_rate_counters(svc: Services) -> None:
+    n = await asyncio.to_thread(svc.links.rate.sweep)
+    if n:
+        log_event(logger, "ratelimit.swept", removed=n)
 
 
 async def _ping_engine(svc: Services, server) -> None:

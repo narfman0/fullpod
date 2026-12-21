@@ -19,7 +19,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 
 | variable | meaning |
 |---|---|
-| `FULLPOD_OWNER_EMAIL` | the owner account; the server refuses to start without it. First sign-in: request a link, copy it from the log. |
+| `FULLPOD_OWNER_EMAIL` | the owner account; the server refuses to start without it. First sign-in: request a link, copy it from the log (without `FULLPOD_PUBLIC_URL` it is a path: open it on the server's own address, e.g. `http://localhost:8484/auth/verify?token=…`). |
 
 ## Keys (presence switches the feature on)
 
@@ -28,7 +28,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `ANTHROPIC_API_KEY` | LLM opponents, deck generation, gameplans through Anthropic (`llm-providers.md`). Env wins; `""` forces off; unset falls back to `.env` at the repo root on a dev box. |
 | `OPENROUTER_API_KEY` | the same through OpenRouter. Keys initialize providers; the `llm_provider` flag (Admin page: `none` / `anthropic` / `openrouter`) says which configured one model calls go through, or none (`llm-providers.md` "Selection"). |
 | `RESEND_API_KEY` | magic links are emailed through Resend instead of couriered from the log/Admin page. `FULLPOD_MAIL_FROM` sets the from-address; it must be on a domain verified in that Resend account (we share grimoire's key and its verified `blastedstudios.com`, sending as `Full Pod <login@blastedstudios.com>`). |
-| `FULLPOD_MAIL_DAILY_CAP` | at most this many sign-in emails in any 24 hours (default 50, under Resend's free 100 a day; 0 = no cap). Past it a link request answers `limited`; the owner's own link is never held (`soft-launch-auth.md` "Sign-in under attack"). |
+| `FULLPOD_MAIL_DAILY_CAP` | at most this many emails — sign-in links and notices alike — in any 24 hours (default 50, under Resend's free 100 a day; 0 = no cap). Past it a link request answers `limited` and a notice is dropped; mail to the owner is never held (`soft-launch-auth.md` "Sign-in under attack"). |
 | `FULLPOD_SECRET` | HMAC secret for cookies/tokens. Unset on a SQLite store, it is generated into `$FULLPOD_HOME/secret`; **required to start when `FULLPOD_DB_URL` is a network store** (Postgres), since a key on one machine's disk would sign everyone out on a restore or a second machine (`soft-launch-auth.md` "Identity model"). |
 
 ## Paths and storage
@@ -56,7 +56,7 @@ Removed on 2026-09-15 (don't reintroduce): `FULLPOD_LLM`, `FULLPOD_AUTH`,
 | `FULLPOD_XMAGE_CARDS` | `$FULLPOD_HOME/xmage-cards.txt` | engine-implemented card list; seeded likewise |
 | `FULLPOD_MTGJSON_CACHE` | `$FULLPOD_HOME/mtgjson` | where `precon_sync` keeps MTGJSON's deck files (dev only; `decks.md` "Precons") |
 | `FULLPOD_IMPORT_DECKS` | `~/workspace/mtg/decks` | dev-box decklists auto-imported at startup |
-| `FULLPOD_PUBLIC_URL` | request host | magic links are built from it; must track the app name on Fly. **Required to start when `RESEND_API_KEY` is set**: an emailed link is never built from the request's `Host` header (anyone can send that one); a box that couriers links from the log/Admin page may leave it unset. An https value also switches on the keepalive (next row) |
+| `FULLPOD_PUBLIC_URL` | request host (never for a sign-in link) | magic links are built from it; must track the app name on Fly. **Required to start when `RESEND_API_KEY` is set**: an emailed link is never built from the request's `Host` header (anyone can send that one); a box that couriers links from the log/Admin page may leave it unset, and then each link is a path the Admin page makes whole on its own address. An https value also switches on the keepalive (next row) |
 | `FULLPOD_KEEPALIVE_URL` | `wss://<FULLPOD_PUBLIC_URL host>/ws/keepalive` when that URL is https, else off | the websocket the app holds open to its own box through the proxy while a game runs, so autostop leaves it alone (`deploy-fly.md` "Idle → $0"); set empty to switch it off |
 | `FULLPOD_KEEPALIVE_GRACE_S` | 180 | how long the box stays held after the last game ends — the rematch starts on a warm engine |
 

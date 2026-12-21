@@ -101,7 +101,10 @@ links remain the account-creation and reset path.
 
 Senders (Resend whenever `RESEND_API_KEY` is set, else paste):
 - `paste`: the link is written to the server log and to the
-  owner's pending-links page; the owner sends it by text/Discord. Zero
+  owner's pending-links page; the owner sends it by text/Discord. Without
+  `FULLPOD_PUBLIC_URL` the link is the path alone and the Admin page makes
+  it whole on its own address (local dev: put `http://localhost:8484` in
+  front of the logged path). Zero
   external dependencies — this is how the first 3–5 friends get in.
 - `resend`: `POST https://api.resend.com/emails` with `RESEND_API_KEY`,
   from `FULLPOD_MAIL_FROM` (needs a verified sending domain; free tier is
@@ -174,31 +177,45 @@ someone else.
   it is ignored and the socket peer is the client (`deps.client_ip`).
   Fly's docs describe the header as the client "from the perspective of
   Fly Proxy" without saying in so many words that a client-sent one is
-  replaced; `X-Forwarded-For` is the one they warn is spoofable.
+  replaced; `X-Forwarded-For` is the one they warn is spoofable. An IPv6
+  address is keyed as its /64 (an IPv4-mapped one as the IPv4): one line
+  or VPS holds the whole prefix, so the full address would be 2**64
+  buckets (issue #121).
 - **Counters in the store.** Every limit (link requests, password tries,
   the mail cap) is a sliding window in the document store's `ratelimit`
   collection (`auth.RateLimiter`), one document per key under the key's
   sha256, so a restart or a second machine keeps the count and a 100 KB
   address costs 64 bytes. The IP's limit is checked before the address's
   and a refused request writes nothing, so one IP leaves at most its own
-  limit's worth of counters; counters past their window are deleted by a
-  sweep that runs on a sign-in request at most once an hour. Only the
-  sign-in routes read it (one read and one write per check). Two machines
-  checking the same key at once can each let one more through.
+  limit's worth of counters. A check is one read and one write under a
+  lock for its key's stripe only, so a slow round trip on one counter
+  never queues sign-ins on another; nothing else happens in a request.
+  The ops loop deletes every counter not written for a day (the longest
+  window) once an hour, in one statement (`DocumentStore.delete_older`,
+  no read; issue #121). Two machines checking the same key at once can
+  each let one more through.
 - **Bounded bodies.** An email is at most 254 characters and a password
   1 024 (`models.py`); longer is a 422 before anything is hashed or stored.
 - **A daily cap on mail.** With Resend, at most `FULLPOD_MAIL_DAILY_CAP`
-  (50) sign-in emails go out in any 24 hours, below Resend's free 100 a
-  day (the key is shared). Past it a request answers `{ok, limited: true}`
-  and the log says why. The owner's own link is never held by it, so a
-  flood cannot lock the owner out.
+  (50) emails go out in any 24 hours, below Resend's free 100 a day (the
+  key is shared). Every message counts — a sign-in link and a notice (a
+  report's closing email) alike: the cap lives in the sender
+  (`ResendSender.held`), so no caller can go round it. Past it a link
+  request answers `{ok, limited: true}`, a notice is dropped, and the log
+  says why. Mail to the owner — their own link, the digest, a triage
+  notice — is outside the cap and never held, so a flood cannot lock the
+  owner out. Nothing a reporter does on their own sends mail: the closing
+  email goes out only when the owner closes a report, once per report
+  (`app-health.md` "Reporter loop").
 - **Emailed links name this box, not the request's host.** A box that
   emails links (`RESEND_API_KEY` set) refuses to start without
   `FULLPOD_PUBLIC_URL`, and builds every emailed link from it; the
   request's `Host` header, which anyone can set, never reaches an email.
-  A box that couriers links (paste) still falls back to the request's host
-  when the variable is unset: the link goes only to the log and the
-  owner's Admin page, where the owner sees the host before passing it on.
+  No link is ever built from the request's host (issue #121): a box that
+  couriers links (paste) without the variable keeps the path alone
+  (`/auth/verify?token=…`), which the Admin page copies against its own
+  address and the log line marks as "on this server's own address" — so a
+  forged request can't put another site's link on the pending list.
 - **Uniform time.** A password sign-in runs one scrypt whether the account
   exists, has no password, or has the wrong one (against a throwaway hash
   for the first two), so the answer's timing says nothing about which

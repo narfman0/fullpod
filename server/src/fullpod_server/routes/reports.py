@@ -23,14 +23,16 @@ logger = logging.getLogger("fullpod_server.app")
 router = APIRouter(prefix="/api/reports")
 
 
-async def _after_state_change(svc: Services, rec: dict, request: Request) -> None:
-    """Tell the reporter (closed, unless they turned the emails off) and the
-    webhook; never fail the request."""
-    msg = rp.reporter_message(rec, public_url(request))
+async def _after_state_change(svc: Services, rec: dict, request: Request, *, by_owner: bool) -> None:
+    """Tell the reporter and the webhook; never fail the request. The
+    reporter hears only when the owner closed their report, once per report,
+    unless they turned the emails off: their own verify is never a mail, so
+    nothing a reporter does on their own sends one (#121)."""
+    msg = rp.reporter_message(rec, public_url(request)) if by_owner else None
     if msg is not None:
         user = svc.users.get(str(rec.get("user_id") or ""))
         email = (user or {}).get("email")
-        if email and rp.report_emails(user):
+        if email and rp.report_emails(user) and await asyncio.to_thread(svc.reports.claim_closing_notice, rec["id"]):
             try:
                 await asyncio.to_thread(svc.links.sender.notify, email, *msg)
             except Exception:
@@ -100,7 +102,7 @@ async def patch_report(report_id: str, body: ReportPatch, request: Request, iden
             rec = _or_404(await asyncio.to_thread(svc.reports.set_state, report_id, body.state, by=ident.user_id))
         except rp.Transition as e:
             raise HTTPException(409, str(e)) from e
-        await _after_state_change(svc, rec, request)
+        await _after_state_change(svc, rec, request, by_owner=True)
     if rec is None:
         rec = _or_404(await asyncio.to_thread(svc.reports.load, report_id))
     return rp.summary(rec)
@@ -116,7 +118,9 @@ async def add_report_note(report_id: str, body: NoteIn, ident: Owner, svc: Svc) 
 
 @router.post("/{report_id}/verify")
 async def verify_report(report_id: str, body: Verify, request: Request, ident: Ident, svc: Svc) -> S.ProblemReport:
-    """The reporter's answer once something was done: closed, or back to no status with why."""
+    """The reporter's answer once something was done: closed, or back to no
+    status with why. Taken only when it moves a report the owner has moved
+    (409 otherwise), and never a mail to the reporter."""
     rec = _or_404(await asyncio.to_thread(svc.reports.load, report_id))
     if not ident.is_owner and rec.get("user_id") != ident.user_id:
         raise HTTPException(404, "unknown report")
@@ -126,7 +130,7 @@ async def verify_report(report_id: str, body: Verify, request: Request, ident: I
         )
     except rp.Transition as e:
         raise HTTPException(409, str(e)) from e
-    await _after_state_change(svc, rec, request)
+    await _after_state_change(svc, rec, request, by_owner=ident.is_owner)
     return rp.summary(rec)
 
 

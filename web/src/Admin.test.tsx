@@ -58,3 +58,27 @@ describe("Health's report list before its first response", () => {
     expect(screen.getByRole("heading", { name: "Problem reports · 0" })).toBeInTheDocument();
   });
 });
+
+// The server sends a couriered link as a path when it has no public URL
+// (#121): the page copies it against its own address, never another host.
+describe("Pending sign-in links", () => {
+  it("copies a path link against this page's own address, and a whole one as is", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const ts = Date.now() / 1000;
+    vi.mocked(api.admin.pending).mockResolvedValue({
+      links: [
+        { email: "a@example.com", link: "/auth/verify?token=abc", ts },
+        { email: "b@example.com", link: "https://pod.example/auth/verify?token=def", ts },
+      ],
+      sender: "paste",
+    });
+    render(<Admin onClose={() => {}} />);
+    const buttons = await screen.findAllByRole("button", { name: "copy link" });
+    buttons[0].click();
+    buttons[1].click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+    expect(writeText.mock.calls[0][0]).toBe(`${window.location.origin}/auth/verify?token=abc`);
+    expect(writeText.mock.calls[1][0]).toBe("https://pod.example/auth/verify?token=def");
+  });
+});

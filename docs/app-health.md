@@ -414,15 +414,20 @@ interprets it.
   game it is about: a badge ("reported", "reported · in progress") whose
   title carries the newest note and which opens the Account sheet, the list.
   A closed report is done for ever and leaves that list, so it leaves the
-  row with it. Closing a report emails the reporter what was done (Resend when
-  configured, else the notice is logged and listed for the owner) unless
+  row with it. The owner closing a report emails the reporter what was done
+  (Resend when configured, else the notice is logged and listed for the
+  owner) once per report — a reopen and a second close stay quiet — unless
   they turned that off — `report_emails` on the user document, absent =
   on, `POST /api/me/report-emails {enabled}`, one button under "Your
   reports" in the sheet; the email itself says so. The notes reach the
   sheet either way, and the webhook never depends on it. `POST
   /api/reports/{id}/verify {worked, note?}` lets a reporter close one or
   send it back to no status with a reason (an API for the consumer's
-  "test this"; the sheet doesn't surface it today).
+  "test this"; the sheet doesn't surface it today). It is taken only when
+  it moves a report the owner has moved (409 on a `new` one, or one already
+  where the answer puts it), so each answer needs an owner move first, and
+  it never mails anyone: a reporter alone could once flip a report closed
+  and back without limit, each close an email past the day's cap (#121).
 - `FULLPOD_REPORT_WEBHOOK`: POST `{report_id, state, game_id}` on every
   state change, best effort; off by default — one owner polls.
 

@@ -418,21 +418,40 @@ class ReportStore:
 
     def verify(self, report_id: str, *, worked: bool, by: str, note: str = "") -> dict | None:
         """The reporter's answer once something was done: closes it, or sets it
-        back to no status with the note attached so the reason is on record."""
+        back to no status with the note attached so the reason is on record.
+        Only an answer that moves it is taken, and never from no status: a
+        report the owner hasn't touched has nothing to verify, and sent back
+        it is `new` again, so each answer needs an owner move first (#121 —
+        the reporter can't flip one back and forth on their own)."""
         target = "closed" if worked else "new"
 
         def fn(rec: dict) -> None:
             cur = rec["state"]
-            if cur == "new" and target == "new":
+            if cur == "new":
                 raise Transition("nothing to verify yet")
+            if cur == target:
+                raise Transition(f"already {cur}")
             if note.strip():
                 rec["notes"].append({"ts": time.time(), "author": by, "text": note.strip()[:4000]})
-            if cur != target:
-                rec["history"].append({"ts": time.time(), "by": by, "from": cur, "to": target, "verify": worked})
-                rec["state"] = target
-                log_event(logger, "report.state", report_id=rec["id"], state=target, by=by, verify=worked)
+            rec["history"].append({"ts": time.time(), "by": by, "from": cur, "to": target, "verify": worked})
+            rec["state"] = target
+            log_event(logger, "report.state", report_id=rec["id"], state=target, by=by, verify=worked)
 
         return self._mutate(report_id, fn)
+
+    def claim_closing_notice(self, report_id: str) -> bool:
+        """Whether the reporter may be sent this report's closing email now:
+        true once per report, the first time it is asked while closed (the
+        claim is written, so a reopen and a second close stay quiet, #121)."""
+        claimed: list[bool] = []
+
+        def fn(rec: dict) -> None:
+            if rec["state"] in NOTIFY_REPORTER and not rec.get("closing_notice"):
+                rec["closing_notice"] = time.time()
+                claimed.append(True)
+
+        self._mutate(report_id, fn)
+        return bool(claimed)
 
     # ---- the files reports used to be ----
 

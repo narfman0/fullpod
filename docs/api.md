@@ -30,7 +30,7 @@ signature 200 characters.
 
 | route | body → response |
 |---|---|
-| `POST /api/auth/request` | `{email}` (≤ 254 chars) → `{ok, sent?: "paste"\|"resend", limited?}`; any address gets a link (20 per IP per hour, 3 per address per 15 min, at most `FULLPOD_MAIL_DAILY_CAP` emailed a day); the account is created when it is clicked |
+| `POST /api/auth/request` | `{email}` (≤ 254 chars) → `{ok, sent?: "paste"\|"resend", limited?}`; any address gets a link (20 per IP — an IPv6 /64 — per hour, 3 per address per 15 min, at most `FULLPOD_MAIL_DAILY_CAP` emails a day, notices included); the link is `FULLPOD_PUBLIC_URL` + `/auth/verify?token=…`, or the path alone on a couriering box without one, never the request's host; the account is created when it is clicked |
 | `GET /auth/verify?token=` | the magic link: a page whose one button POSTs back; expired/used → `302 /#login?error=expired` |
 | `POST /auth/verify?token=` | same-site only (`Sec-Fetch-Site`/`Origin`, else 403): burns the token, sets the cookie, `303 /` (`soft-launch-auth.md` "Sign-in under attack") |
 | `POST /api/auth/logout` | clears the cookie |
@@ -119,7 +119,7 @@ Until a game is **finished** — running, paused, parked or crashed alike — `/
 | `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`). A game is reported only by someone who sat at it or created it, or the owner — `404` for anyone else, a public game included |
 | `GET /api/reports/mine` | your reports, newest first, with `state`, `latest_note` |
 | `GET /api/reports/{id}` | one report with `latest_note`: any, whole, for the owner; your own with the capture emptied — `events: []`, `pending: []`, `provenance: {}`, no `perf` (it reads past your seat: every hand, the seed, every decklist) |
-| `POST /api/reports/{id}/verify` | `{worked, note?}` — the reporter closes it, or sends it back to `new` with the note |
+| `POST /api/reports/{id}/verify` | `{worked, note?}` — the reporter closes it, or sends it back to `new` with the note; 409 on a `new` report or one already there; never mails the reporter (`app-health.md` "Reporter loop") |
 | `GET /api/reports?state=new&limit=` | owner: the work queue, oldest first, each with its full capture and `latest_note` (the last of `notes`, as on the reporter's list; a `Triaged …` marker is read there — `app-health.md` "Being told") |
 | `PATCH /api/reports/{id}` | owner: `{state?: new\|in_progress\|closed, labels?, external_ref?}`; an unknown state is `409` |
 | `POST /api/reports/{id}/notes` | owner: `{text}` appended to the notes log |

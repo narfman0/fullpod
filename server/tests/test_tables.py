@@ -225,7 +225,8 @@ def test_invite_by_email_lands_on_the_table(client):
     link = next(x["link"] for x in links if x["email"] == "dana@example.com")
     assert client.post(f"/api/tables/{t['code']}/invite", json={"email": "nope"}).status_code == 400
     # The link opens the confirm page; its button signs Dana in and lands on the table, not the lobby.
-    path = link.split(link.split("/")[2])[1]
+    path = link  # no FULLPOD_PUBLIC_URL: the server sends the path alone (#121)
+    assert path.startswith("/auth/verify?token=")
     assert client.get(path, follow_redirects=False).status_code == 200
     v = client.post(path, headers={"sec-fetch-site": "same-origin"}, follow_redirects=False)
     assert v.status_code == 303 and v.headers["location"] == f"/#t/{t['code']}"

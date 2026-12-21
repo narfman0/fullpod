@@ -877,6 +877,40 @@ def test_report_queue_api(tmp_path, monkeypatch):
         assert owner  # the token belonged to the owner; its actions are logged as the owner
 
 
+def test_a_reporter_cannot_make_the_box_send_mail(tmp_path, monkeypatch):
+    """The reporter's own verify flipped a report closed and back without
+    limit, and every close emailed them through Resend, past the day's cap
+    (#121). Now their verify sends nothing, is taken only when it moves a
+    report the owner moved, and the owner's close emails them once."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("FULLPOD_PUBLIC_URL", "https://pod.example")
+    sent: list[dict] = []
+    app = make_app(driver_factory=scripted_driver)
+    with TestClient(app) as client:
+        app.state.services.links.sender.post = sent.append
+        sign_in(client)
+        raw = client.post("/api/auth/tokens", json={"label": "owner"}).json()["token"]
+        owner = TestClient(client.app, headers={"Authorization": f"Bearer {raw}"})
+        client.cookies.clear()
+        sign_in(client, "tester@example.com")
+        rid = client.post("/api/reports", json={"note": "an idea", "category": "idea"}).json()["id"]
+        verify = lambda worked: client.post(f"/api/reports/{rid}/verify", json={"worked": worked}).status_code  # noqa: E731
+        # Untouched by the owner: nothing to verify, either way.
+        assert verify(True) == 409 and verify(False) == 409
+        assert owner.patch(f"/api/reports/{rid}", json={"state": "in_progress"}).status_code == 200
+        assert verify(True) == 200 and verify(True) == 409  # closed by the reporter, once
+        assert verify(False) == 200 and verify(False) == 409  # back to new: the owner's move again
+        assert [verify(w) for w in (True, False) * 60] == [409] * 120
+        assert sent == []  # the reporter's own answers mail nobody
+        # The owner closes it: the reporter hears, once per report.
+        assert owner.patch(f"/api/reports/{rid}", json={"state": "closed"}).status_code == 200
+        assert [m["to"] for m in sent] == [["tester@example.com"]] and "closed" in sent[0]["subject"]
+        owner.patch(f"/api/reports/{rid}", json={"state": "new"})
+        owner.patch(f"/api/reports/{rid}", json={"state": "closed"})
+        assert len(sent) == 1
+
+
 def test_digest_news_only_when_something_broke():
     """The digest goes out only when something broke (owner decision,
     2026-10-10): an error every day it stays up, a warning or an anomalous
