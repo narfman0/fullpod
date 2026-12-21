@@ -17,10 +17,25 @@ tag). Finds upstream's newest stable release (`gh release list
 --exclude-pre-releases`; betas are pre-releases, `master` is daily card
 churn), and the release the fork's `fullpod` sits on (`git describe --match
 'xmage_*'` — the fork carries upstream's release tags, so no state file
-records the base). Same tag: done. Otherwise it rebases `fullpod` onto the
-new tag, pushes it (`--force-with-lease`, so a push that landed since the
-clone is never overwritten), pushes the release tag and a
-`pre-refresh/<tag>` tag at the old head, and dispatches stage two.
+records the base). Same tag: done. Otherwise the `refresh` job rebases
+`fullpod` onto the new tag in a clone of the public fork, builds the seat
+modules and runs the harness, and hands the branch on as a git bundle;
+the `refresh-push` job pushes it (`--force-with-lease`, so a push that
+landed since the clone is never overwritten), pushes the release tag and
+a `pre-refresh/<tag>` tag at the old head, and dispatches stage two.
+
+**Who holds what** (#124). The job that builds and runs upstream's code
+holds nothing that writes: a read-only repository token, in the one step
+that asks GitHub for the release, and no secret; a clone without
+credentials; caches restored and never saved. The job that pushes builds
+nothing and takes nothing on that job's word: in a fresh clone, with git
+hooks off, it does the rebase again (`.github/engine/take-refresh.sh`)
+and takes from the bundle at most one commit on top, the re-recorded
+fixture (below), and only when the rest of the bundle's tree is the one
+its own rebase made. A release tag is upstream's to choose: it reaches
+the shell through `env:`, never `${{ }}` in a script, and only in the
+shape `xmage_[0-9A-Za-z._-]+` (a commit id, for a rehearsal's target);
+anything else stops the run.
 
 **The rehearsal** (Run workflow with `rehearse`; 2026-09-24; by hand
 only since 2026-12-20, below).
@@ -69,13 +84,21 @@ the harness reading. It cannot push (the clone's remote is the plain
 URL; the checkout keeps no token), holds no secret but the API key, and
 is handed the job's read-only repository token rather than the Claude
 app's write token; its job can write nothing (`multi-agent.md` "What the
-agents can touch"). The steps after it check the clone is at a finished
+agents can touch"). Its tools are the git subcommands a rebase needs,
+Maven, and reading and editing files; its shell runs in Claude Code's
+sandbox. The steps after it check the clone is at a finished
 rebase with a clean tree on top of the target, run the harness once more
 and bundle the branch. A job of its own, `resolve-push`, takes the
-bundle into a fresh clone with git hooks off, pushes `refresh/<name>`
+bundle into a fresh clone with git hooks off and checks it there
+(`.github/engine/check-resolved.sh`): the branch sits on the target,
+adds no more commits than the fork carries (plus the fixture), and
+changes no file that no fork commit changes, so not the fork's own
+`.github/` (whose workflows run with the fork's secrets) unless one of
+ours does, and no symlink or submodule. Then it pushes `refresh/<name>`
 with the fork token, dispatches stage two with `land` off, and opens a PR on the
 fork (`refresh/<name>` → `fullpod`) whose body is the resolution and the
-harness result. The run still fails — GitHub mails a failed run to the
+harness result. The resolution reaches the PR and the summary only when
+it holds nothing shaped like a token (`.github/agent/tokens.sh`). The run still fails — GitHub mails a failed run to the
 owner — and the mail now points at a PR with the reading done. Landing
 it is the owner's, and it is never the merge button: the branch is
 `fullpod` rewritten on top of the target, so its commits are the twins
@@ -91,11 +114,18 @@ and the run fails with that in its summary and nothing pushed.
 with a sha, or with nothing for the head of `fullpod`, for any other
 engine bump; `land` off = build and test only, nothing pushed, and then
 any commit of the fork is accepted, not only one on `fullpod`). The only
-CI that builds the engine: `engine/setup-engine.sh`
-at that sha (the script a dev box runs), the seat harness, `make goldens`;
-then a one-file commit bumping `engine/mage.pin` on `engine-pin/<pin>`, a
-PR, and — when harness and goldens both passed — the `pin/<date>` tag
-pushed to the fork and the PR rebase-merged. The same `ci.yml` checks run
+CI that builds the engine. The `build` job runs `engine/setup-engine.sh`
+at that sha (the script a dev box runs), the seat harness and `make
+goldens`, and holds nothing that writes: a read-only token in no step's
+environment, a checkout without credentials, no secret, and caches it
+restores but never saves. The `land` job then works from a fresh
+checkout of `main` and a fresh bare clone of the fork in which nothing
+was built, with git hooks off: a one-file commit bumping
+`engine/mage.pin` on `engine-pin/<pin>`, a PR, and — when harness and
+goldens both passed — the `pin/<date>` tag pushed to the fork and the PR
+rebase-merged. The workflow grants no permission at the top; each job
+names its own. The `sha` and `upstream` inputs reach the shell through
+`env:` and are checked for their shape first. The same `ci.yml` checks run
 first in the workflow, since a branch pushed with the repository token
 gets no PR checks of its own. When something failed, the PR stays open
 saying what, no tag is pushed, and the run fails: a golden that no longer
@@ -113,8 +143,14 @@ what would settle it — then one line of advice (re-record which, or fix
 what). It changes nothing and posts nothing itself: its job's token
 only reads, and the action is handed that token rather than the Claude
 app's. The workflow puts the reading in the run summary and, from a job
-of its own (`verdict-post`), as a comment on the pin PR when one exists.
-The agent's transcript never leaves the runner. Re-recording a golden stays a reviewed change (`engine.md`
+of its own (`verdict-post`), as a comment on the pin PR when one exists
+(it runs when `land` failed, which is when the PR stays open). Neither
+place is masked the way a log is, so a reading that holds anything
+shaped like a token is not posted (`tokens.sh`, checked again from a
+fresh checkout before the comment). The agent reads and runs only `git
+log`, `git show` and `gh api` on the two repositories' commits, and its
+shell runs in Claude Code's sandbox (`multi-agent.md` "What the agents
+can touch"). The agent's transcript never leaves the runner. Re-recording a golden stays a reviewed change (`engine.md`
 "Golden games").
 
 The harness holds one serialized game,
@@ -212,9 +248,19 @@ verdict (a Claude subscription's `claude_code_oauth_token` from
 else in this repository — the dispatch, the branch, the PR, the merge —
 uses the repository token. Failed-run mail is GitHub's default
 notification for the owner (Settings → Notifications → Actions, if it
-ever goes quiet). The agents hold no GitHub token: the checkouts they
-run in keep no credentials, and the token is set only on the steps that
-push, dispatch, and comment.
+ever goes quiet). The agents hold no GitHub token that writes: the
+checkouts they run in keep no credentials, and the writing tokens are
+set only on the steps that push, dispatch, and comment, in jobs where
+nothing was built.
+
+**Caches** (#124). Maven runs plugin jars from `~/.m2` unchecked, and a
+cache is whatever the last job that saved its key left. So the engine's
+third-party jars are saved by one job, `browser-checks.yml`, which
+builds `main`'s own pin with no secret; every job that builds a fork
+commit or runs an agent restores and never saves; a job that holds a
+secret restores only an exact key (the one `browser-checks.yml` saves for
+`main`'s pin), never by prefix; and a job that pushes, tags, opens a PR
+or dispatches restores nothing. `test_workflows.py` holds all four.
 
 **Working on the engine while a refresh lands.** Stage one rewrites
 `fullpod` (rebase); a clone with unpushed engine commits rebases onto the

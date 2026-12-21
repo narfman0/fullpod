@@ -13,15 +13,17 @@
 # serial): a run takes the oldest, and when it is done dispatches the next.
 # The daily schedule is a net for an event that ran nothing.
 #
-# The agents never hold a push credential. A run is two jobs
-# (agent-run.yml): `work`, where the agents and everything they wrote run,
-# has a read-only repository token and no other secret but the
-# subscription; `finish` lands, comments and labels from a fresh checkout,
-# taking only the commits, as git bundles, and the report files from
-# `work`. Secrets: CLAUDE_CODE_OAUTH_TOKEN (the owner's subscription,
-# `claude setup-token`); ENGINE_FORK_TOKEN (engine-upstream.yml) to push the
-# fork, in `finish` only. Pushes made with the repository token start no
-# workflow, so the run dispatches ci.yml on `main` after it lands.
+# The agents never hold a push credential, and no job that ran an agent's
+# code is trusted for anything (agent-run.yml, #124): `pick` reads the issue;
+# a fix job (agent-fix.yml) runs the fixer and the gate with a read-only
+# token and no other secret but the subscription, and hands on git bundles;
+# a review job (agent-review.yml), on a runner that never ran or checked
+# out the fix, decides what may land; `finish` lands, comments and labels
+# from a fresh checkout. Secrets: CLAUDE_CODE_OAUTH_TOKEN (the owner's
+# subscription, `claude setup-token`); ENGINE_FORK_TOKEN
+# (engine-upstream.yml) to push the fork, in `finish` only. Pushes made
+# with the repository token start no workflow, so the run dispatches ci.yml
+# on `main` after it lands.
 name: Agent
 
 on:

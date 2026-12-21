@@ -4,7 +4,8 @@ AGENTS.md first and follow it, with these differences for this run:
 
 - The checkout is yours: branch `agent/issue-{{N}}`, cut from `main`. Commit
   there. Never push, never open a pull request, never run `gh`, and never
-  change anything under `.github/` (the workflow refuses a change there). The
+  change anything under `.github/`, `.claude/` or `.agents/`, `.mcp.json`,
+  or add a symlink (the workflow refuses such a change). The
   workflow lands your commits on `main` only after a separate reviewer
   approves them and its own run of the checks passes.
 - The issue (title, labels, body, comments) is in `.agent/issue.md`. Where it

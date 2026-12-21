@@ -1,0 +1,236 @@
+# One fix round of the agent lane (agent-run.yml calls it for round 1 and,
+# when the review asked for changes, round 2; docs/multi-agent.md "The agent
+# workflow"). The fixer runs here, then the workflow's own gate.
+#
+# Everything in this job after the fixer starts is the fixer's to shape: its
+# Write tool and its tests (the gate's `make check`) run as the runner's
+# user, so they could rewrite any file the job owns, a later step's script
+# or output included. So nothing this job says is trusted downstream: what
+# it hands on is git bundles of the commits, the fixer's report and the gate
+# log, and the review job reads those where nothing of them runs. Its token
+# reads and nothing more, the only secret is the subscription, and it saves
+# no cache.
+name: Agent fix round
+
+on:
+  workflow_call:
+    inputs:
+      lane:
+        type: string
+        required: true
+      n:
+        type: string
+        required: true
+      round:
+        type: number
+        required: true
+      old_pin:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+    outputs:
+      commits:
+        value: ${{ jobs.fix.outputs.commits }}
+      fixer:
+        value: ${{ jobs.fix.outputs.fixer }}
+      gate:
+        value: ${{ jobs.fix.outputs.gate }}
+
+env:
+  FIX_MODEL: claude-opus-5-5
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    outputs:
+      commits: ${{ steps.bundle.outputs.commits }}
+      fixer: ${{ steps.fixer.outcome }}
+      gate: ${{ steps.gate.outputs.result }}
+    env:
+      LANE: ${{ inputs.lane }}
+      N: ${{ inputs.n }}
+      ROUND: ${{ inputs.round }}
+      OLD_PIN: ${{ inputs.old_pin }}
+      BASE: ${{ inputs.base }}
+      # A runner has no SSH key (test_workflows.py); the fork is read over
+      # HTTPS here and pushed by `finish` with its own token.
+      FULLPOD_ENGINE_REMOTE: https://github.com/narfman0/mage.git
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Taken before any agent runs: the gate and the prompts are what this
+      # commit of main says. (The fixer could still rewrite them later in
+      # this job; that is why nothing here is the guard.)
+      - name: Keep the scripts and prompts
+        run: |
+          A="$RUNNER_TEMP/agent"
+          cp -r .github/agent "$A"
+          chmod +x "$A"/*.sh
+          echo "A=$A" >> "$GITHUB_ENV"
+          # The fix is judged against the main it was cut from.
+          git update-ref refs/remotes/origin/main "$BASE"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-issue-${{ inputs.lane }}-${{ inputs.n }}
+          path: .agent
+      # Round 2: the commits so far, the review that asked for changes and
+      # the gate log it read.
+      - uses: actions/download-artifact@v4
+        if: inputs.round == 2
+        with:
+          name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r1
+          path: ${{ runner.temp }}/prev
+      - uses: actions/download-artifact@v4
+        if: inputs.round == 2
+        continue-on-error: true
+        with:
+          name: agent-fix-${{ inputs.lane }}-${{ inputs.n }}-r1
+          path: .agent
+      - uses: actions/download-artifact@v4
+        if: inputs.round == 2
+        continue-on-error: true
+        with:
+          name: agent-review-${{ inputs.lane }}-${{ inputs.n }}-r1
+          path: .agent
+      - name: The reviewer's word for round 2
+        if: inputs.round == 2
+        run: cp .agent/review-1.md .agent/review.md 2>/dev/null || echo "(the reviewer wrote no verdict)" > .agent/review.md
+
+      # Restored, never saved: a cache saved after the fixer ran would be
+      # restored by every other workflow.
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+          save-cache: false
+          cache-dependency-glob: server/uv.lock
+      - run: uv sync --frozen --python 3.12
+        working-directory: server
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+        working-directory: web
+
+      - uses: actions/setup-java@v4
+        if: inputs.lane == 'engine'
+        with:
+          java-version: "21"
+          distribution: temurin
+      # The exact key browser-checks.yml saves for main's pin, never a
+      # prefix: this job holds the subscription token (#124).
+      - uses: actions/cache/restore@v4
+        if: inputs.lane == 'engine'
+        with:
+          path: |
+            ~/.m2-fullpod-engine/repository
+            !~/.m2-fullpod-engine/repository/org/mage
+          key: engine-m2-${{ runner.os }}-${{ hashFiles('engine/mage.pin') }}
+      # At main's pin, before the branch (whose pin may be a commit only the
+      # bundle has) is checked out.
+      - name: Build the engine at the pin, and branch the fork
+        if: inputs.lane == 'engine'
+        env:
+          MAVEN_OPTS: -Xmx8g
+        run: |
+          engine/setup-engine.sh
+          if [ -f "$RUNNER_TEMP/prev/engine.bundle" ]; then
+            git -C engine/mage fetch -q "$RUNNER_TEMP/prev/engine.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
+            git -C engine/mage switch -q "agent/issue-$N"
+          else
+            git -C engine/mage switch -q -c "agent/issue-$N"
+          fi
+      - name: The branch
+        run: |
+          if [ -f "$RUNNER_TEMP/prev/product.bundle" ]; then
+            git fetch -q "$RUNNER_TEMP/prev/product.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
+            git switch -q "agent/issue-$N"
+          else
+            git switch -q -c "agent/issue-$N"
+          fi
+
+      - name: Prompt
+        id: prompt
+        run: |
+          sub() { sed -e "s/{{N}}/$N/g" -e "s/{{ROUND}}/$2/g" "$A/$1"; }
+          p="$RUNNER_TEMP/fix.prompt"
+          sub fix.md 1 > "$p"
+          if [ "$LANE" = engine ]; then sub fix-engine.md 1 >> "$p"; fi
+          if [ "$ROUND" = 2 ]; then sub fix-again.md 2 >> "$p"; fi
+          { echo "text<<PROMPT_EOF"; cat "$p"; echo "PROMPT_EOF"; } >> "$GITHUB_OUTPUT"
+
+      - name: The agent's sandbox
+        run: '"$A/sandbox.sh"'
+      # The job's read-only token as the action's `github_token` (so no OIDC
+      # exchange for the Claude app's write token), and the subprocess scrub
+      # on, so the agent's shell, sandboxed, does not inherit the
+      # subscription token. The execution log (claude-execution-output.json)
+      # never leaves the runner.
+      - name: Fix
+        id: fixer
+        continue-on-error: true
+        timeout-minutes: 150
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompt.outputs.text }}
+          claude_args: |
+            --model ${{ env.FIX_MODEL }}
+            --max-turns 400
+            --allowedTools "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,TodoWrite"
+            --disallowedTools "Bash(git push:*),Bash(gh:*),Read(//proc/**),WebFetch,WebSearch,ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification"
+      - name: Gate
+        id: gate
+        run: '"$A/gate.sh" "$N" "$LANE" "$OLD_PIN"'
+
+      # What leaves the job: the commits as bundles (kept a day), never the
+      # working tree, its .git or this runner's home.
+      - name: Bundle the commits
+        id: bundle
+        if: ${{ !cancelled() }}
+        run: |
+          B="$RUNNER_TEMP/bundles"
+          mkdir -p "$B"
+          if [ "$(git rev-list --count "$BASE..agent/issue-$N")" != 0 ]; then
+            git bundle create -q "$B/product.bundle" "agent/issue-$N" "^$BASE"
+            echo "commits=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$LANE" = engine ] && [ -d engine/mage ] && [ "$(git -C engine/mage rev-parse "agent/issue-$N" 2>/dev/null)" != "$OLD_PIN" ]; then
+            git -C engine/mage bundle create -q "$B/engine.bundle" "agent/issue-$N" "^$OLD_PIN" || true
+          fi
+          ls -la "$B"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
+          path: ${{ runner.temp }}/bundles/
+          retention-days: 1
+          if-no-files-found: ignore
+      # The record: what the fixer wrote for people to read and the checks'
+      # log, file by file. Never a transcript (claude-execution-output.json).
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-fix-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
+          path: |
+            .agent/report.md
+            .agent/gate.log
+          if-no-files-found: ignore

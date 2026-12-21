@@ -71,10 +71,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # No cache: this job holds secrets and a write token, and a cache is
+      # whatever the last job that saved it left (#124).
       - uses: astral-sh/setup-uv@v10.1.0
         with:
-          enable-cache: true
-          cache-dependency-glob: server/uv.lock
+          enable-cache: false
       - run: uv sync --frozen --python 3.12
         working-directory: server
 
@@ -147,6 +148,8 @@ jobs:
         id: prompt
         run: |
           { echo "text<<PROMPT_EOF"; cat .github/ship/assess.md; echo "PROMPT_EOF"; } >> "$GITHUB_OUTPUT"
+      - name: The agent's sandbox
+        run: .github/agent/sandbox.sh
       - name: Weigh the risk
         continue-on-error: true
         timeout-minutes: 45
@@ -163,6 +166,7 @@ jobs:
             --model ${{ env.ASSESS_MODEL }}
             --max-turns 80
             --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(ls:*),Bash(wc:*)"
+            --disallowedTools "Read(//proc/**),Grep(//proc/**)"
       - name: Hand back the verdict
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -199,10 +203,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # No cache: this job holds secrets and a write token, and a cache is
+      # whatever the last job that saved it left (#124).
       - uses: astral-sh/setup-uv@v10.1.0
         with:
-          enable-cache: true
-          cache-dependency-glob: server/uv.lock
+          enable-cache: false
       - run: uv sync --frozen --python 3.12
         working-directory: server
       - uses: actions/download-artifact@v4
@@ -220,6 +225,12 @@ jobs:
         id: verdict
         if: needs.look.outputs.assess == 'true'
         run: |
+          # The reviewer's files go into the changelog, an issue and the
+          # owner's mail, none of them masked like a log: any that holds
+          # something shaped like a token is dropped, and no verdict holds.
+          for f in .ship/verdict.md .ship/fixes.txt .ship/notes.txt .ship/done.tsv; do
+            .github/agent/tokens.sh "$f" || rm -f .ship/verdict.md .ship/fixes.txt .ship/notes.txt .ship/done.tsv
+          done
           first=$(grep -m1 -v '^[[:space:]]*$' .ship/verdict.md 2>/dev/null | tr -d '\r*`' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || true)
           if [ "$first" = "PROMOTE: yes" ]; then echo "ship=true" >> "$GITHUB_OUTPUT"; else echo "ship=false" >> "$GITHUB_OUTPUT"; fi
           echo "Reviewer: ${first:-no verdict}" | tee -a "$GITHUB_STEP_SUMMARY"

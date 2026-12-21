@@ -48,9 +48,8 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
-  actions: write  # dispatch engine-pin.yml
+# Each job names what it needs (#124).
+permissions: {}
 
 concurrency:
   group: engine-refresh
@@ -61,9 +60,15 @@ env:
   RESOLVER_MODEL: claude-opus-5-5
 
 jobs:
+  # Rebases, builds and runs upstream's code, so it holds nothing that
+  # writes: a read-only token kept out of the build, a clone of the public
+  # fork without credentials, caches restored and never saved. What it hands
+  # on is a bundle that `refresh-push` checks against its own rebase.
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
     outputs:
       rehearse: ${{ steps.mode.outputs.rehearse }}
       name: ${{ steps.upstream.outputs.name }}
@@ -73,9 +78,13 @@ jobs:
       conflict: ${{ steps.rebase.outputs.conflict }}
       stopped: ${{ steps.rebase.outputs.stopped }}
       files: ${{ steps.rebase.outputs.files }}
+      current: ${{ steps.base.outputs.current }}
+      harness: ${{ steps.harness.outcome }}
+      rerecorded: ${{ steps.harness.outputs.rerecorded }}
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
+      # Inputs reach the shell as data (#124).
+      TAG_IN: ${{ inputs.tag }}
+      REHEARSE_IN: ${{ inputs.rehearse }}
     steps:
       # For .github/engine/harness.py; the fork is cloned inside this tree.
       - uses: actions/checkout@v7
@@ -85,7 +94,7 @@ jobs:
         id: mode
         run: |
           rehearse=false
-          [ "${{ inputs.rehearse }}" = true ] && rehearse=true
+          [ "$REHEARSE_IN" = true ] && rehearse=true
           echo "rehearse=$rehearse" >> "$GITHUB_OUTPUT"
 
       # Upstream tags every release xmage_<version>V<n>; betas are marked
@@ -93,11 +102,20 @@ jobs:
       # A rehearsal takes master's newest commit whose build passed
       # (upstream's maven.yml), so a broken day on master is not our
       # conflict; `tag` names either explicitly.
+      # Every name that leaves this step is checked for the shape it must
+      # have (a release tag is upstream's to choose, and the names reach
+      # git, shell and branch names below).
       - name: The commit to rebase onto
         id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REHEARSE: ${{ steps.mode.outputs.rehearse }}
         run: |
-          tag="${{ inputs.tag }}"
-          if [ "${{ steps.mode.outputs.rehearse }}" = true ]; then
+          tag="$TAG_IN"
+          if [ -n "$tag" ] && ! [[ "$tag" =~ ^(xmage_[0-9A-Za-z._-]+|[0-9a-f]{7,40})$ ]]; then
+            echo "::error::'tag' is neither an xmage_* tag nor a commit id"; exit 1
+          fi
+          if [ "$REHEARSE" = true ]; then
             if [ -z "$tag" ]; then
               for sha in $(gh api 'repos/magefree/mage/commits?sha=master&per_page=30' --jq '.[].sha'); do
                 ok=$(gh api "repos/magefree/mage/commits/$sha/check-runs" --jq '[.check_runs[] | select(.name | startswith("build")) | .conclusion] | index("success") != null')
@@ -110,14 +128,12 @@ jobs:
               xmage_*) ;;
               *) tag=$(gh api "repos/magefree/mage/commits/$tag" --jq .sha) || { echo "::error::'$tag' is not a commit upstream"; exit 1; } ;;
             esac
+            [[ "$tag" =~ ^(xmage_[0-9A-Za-z._-]+|[0-9a-f]{40})$ ]] || { echo "::error::unexpected upstream commit"; exit 1; }
             echo "target=$tag" >> "$GITHUB_OUTPUT"
             echo "name=master-$(date -u +%F)" >> "$GITHUB_OUTPUT"
           else
             [ -n "$tag" ] || tag=$(gh release list --repo magefree/mage --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
-            case "$tag" in
-              xmage_*) ;;
-              *) echo "::error::unexpected upstream tag '$tag'"; exit 1 ;;
-            esac
+            [[ "$tag" =~ ^xmage_[0-9A-Za-z._-]+$ ]] || { echo "::error::unexpected upstream tag (not ^xmage_[0-9A-Za-z._-]+$)"; exit 1; }
             echo "target=$tag" >> "$GITHUB_OUTPUT"
             echo "name=$tag" >> "$GITHUB_OUTPUT"
           fi
@@ -130,8 +146,7 @@ jobs:
         env:
           TARGET: ${{ steps.upstream.outputs.target }}
         run: |
-          git clone -q --filter=blob:none --branch fullpod \
-            "https://x-access-token:${{ secrets.ENGINE_FORK_TOKEN }}@github.com/narfman0/mage.git" mage
+          git clone -q --filter=blob:none --branch fullpod https://github.com/narfman0/mage.git mage
           cd mage
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -204,8 +219,9 @@ jobs:
         with:
           java-version: "21"
           distribution: temurin
-      # Third-party jars only, shared with engine-pin.yml's cache.
-      - uses: actions/cache@v4
+      # Third-party jars only, restored and never saved: browser-checks.yml,
+      # which builds main's pin, is the one job that saves them.
+      - uses: actions/cache/restore@v4
         if: steps.base.outputs.current != 'true'
         with:
           path: |
@@ -213,71 +229,134 @@ jobs:
             !~/.m2-fullpod-engine/repository/org/mage
           key: engine-m2-${{ runner.os }}-refresh-${{ steps.base.outputs.head }}
           restore-keys: engine-m2-${{ runner.os }}-
-      # Upstream's build and tests run from here on, so the clone gives up
-      # the fork token first (the fork is public; the push below names the
-      # token itself) and the steps get no repository token.
+      # Upstream's build and tests run from here on; the job's only token is
+      # read-only and in the one step above that asks GitHub.
       - name: Build the seat modules
         id: build
         if: steps.base.outputs.current != 'true'
         continue-on-error: true
         working-directory: mage
         env:
-          GH_TOKEN: ""
           MAVEN_OPTS: -Xmx4g  # Mage.Sets outgrows Maven's default heap on a runner (engine/setup-engine.sh)
         run: |
-          git remote set-url origin https://github.com/narfman0/mage.git
           mvn -q -B -Dmaven.repo.local="$HOME/.m2-fullpod-engine/repository" -DskipTests -Dmaven.build.cache.enabled=false install -pl Mage.Player.Seat -am
       - name: Seat harness, re-recording the snapshot fixture if that is all that fails
         id: harness
         if: steps.base.outputs.current != 'true' && steps.build.outcome == 'success'
         continue-on-error: true
         env:
-          GH_TOKEN: ""
-        run: python3 .github/engine/harness.py mage "${{ steps.upstream.outputs.name }}"
+          NAME: ${{ steps.upstream.outputs.name }}
+        run: python3 .github/engine/harness.py mage "$NAME"
 
+      # What `refresh-push` gets: the rebased branch as a bundle on top of
+      # the target. Not the clone, its .git or this runner's home.
+      - name: Bundle the branch
+        if: steps.base.outputs.current != 'true'
+        working-directory: mage
+        env:
+          NEW: ${{ steps.upstream.outputs.target }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/handover"
+          git bundle create -q "$RUNNER_TEMP/handover/refresh.bundle" fullpod "^$NEW"
+      - uses: actions/upload-artifact@v4
+        if: steps.base.outputs.current != 'true'
+        with:
+          name: refresh-handover
+          path: ${{ runner.temp }}/handover/
+          retention-days: 1
+
+  # The writes, from a fresh clone in which nothing was built: the rebase
+  # done again here (take-refresh.sh), and the bundle taken only where its
+  # tree is that rebase's, plus at most the re-recorded fixture. Then the
+  # push and the pin run.
+  refresh-push:
+    needs: refresh
+    if: needs.refresh.result == 'success' && needs.refresh.outputs.current != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write # dispatch engine-pin.yml
+    env:
+      REHEARSE: ${{ needs.refresh.outputs.rehearse }}
+      NEW: ${{ needs.refresh.outputs.target }}
+      NAME: ${{ needs.refresh.outputs.name }}
+      HARNESS: ${{ needs.refresh.outputs.harness }}
+      RERECORDED: ${{ needs.refresh.outputs.rerecorded }}
+      REF: ${{ github.ref_name }}
+      GIT_CONFIG_NOSYSTEM: "1"
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/engine
+          path: fp
+      - uses: actions/download-artifact@v4
+        with:
+          name: refresh-handover
+          path: ${{ runner.temp }}/handover
+      - name: Clone the fork, and take the branch
+        id: take
+        run: |
+          [[ "$NEW" =~ ^(xmage_[0-9A-Za-z._-]+|[0-9a-f]{40})$ ]] && [[ "$NAME" =~ ^(xmage_[0-9A-Za-z._-]+|master-[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]] \
+            || { echo "::error::the refresh job handed over names of the wrong shape"; exit 1; }
+          git clone -q --filter=blob:none --branch fullpod https://github.com/narfman0/mage.git mage
+          cd mage
+          git remote add upstream https://github.com/magefree/mage.git
+          git config remote.upstream.promisor true  # see the refresh job
+          git config remote.upstream.partialclonefilter blob:none
+          case "$NEW" in
+            xmage_*) git fetch -q --no-tags upstream tag "$NEW" ;;
+            *) git fetch -q --no-tags upstream "$NEW" ;;
+          esac
+          base=$(git describe --tags --match 'xmage_*' --abbrev=0 fullpod)
+          head=$(git rev-parse fullpod)
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          ../fp/.github/engine/take-refresh.sh "$base" "$NEW" "$RUNNER_TEMP/handover/refresh.bundle"
       # A release: pre-refresh/<tag> keeps the branch as it was (every pin is
       # a pin/* tag already, but the head need not be pinned yet), and the
       # lease refuses to overwrite a push that landed since the clone.
       # A rehearsal: its own branch, fullpod untouched.
       - name: Push the branch and the tags
-        if: steps.base.outputs.current != 'true'
         id: push
         working-directory: mage
         env:
-          NEW: ${{ steps.upstream.outputs.target }}
-          NAME: ${{ steps.upstream.outputs.name }}
           FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
-          RERECORDED: ${{ steps.harness.outputs.rerecorded }}
-          # The build and the harness ran upstream's code in this tree: no hook it
-          # could have left runs with the tokens.
-          GIT_CONFIG_NOSYSTEM: "1"
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: core.hooksPath
-          GIT_CONFIG_VALUE_0: /dev/null
+          WAS: ${{ steps.take.outputs.head }}
         run: |
           fork="https://x-access-token:${FORK_TOKEN}@github.com/narfman0/mage.git"
           note=""
           [ -z "$RERECORDED" ] || note=" The snapshot fixture was re-recorded on top ($RERECORDED changed shape)."
-          if [ "${{ steps.mode.outputs.rehearse }}" = true ]; then
+          if [ "$REHEARSE" = true ]; then
             git push -q -f "$fork" "fullpod:refs/heads/refresh/$NAME"
             echo "sha=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
-            echo "Rehearsal: fullpod rebases clean onto $NAME ($NEW); pushed as refresh/$NAME at $(git rev-parse --short fullpod). fullpod untouched.$note Seat harness here: ${{ steps.harness.outcome }}." >> "$GITHUB_STEP_SUMMARY"
+            echo "Rehearsal: fullpod rebases clean onto $NAME ($NEW); pushed as refresh/$NAME at $(git rev-parse --short fullpod). fullpod untouched.$note Seat harness there: $HARNESS." >> "$GITHUB_STEP_SUMMARY"
           else
-            git tag "pre-refresh/$NEW" "${{ steps.base.outputs.head }}"
+            git tag "pre-refresh/$NEW" "$WAS"
             git push -q "$fork" "refs/tags/$NEW" "refs/tags/pre-refresh/$NEW"
-            git push -q --force-with-lease=fullpod:"${{ steps.base.outputs.head }}" "$fork" fullpod
+            git push -q --force-with-lease=fullpod:"$WAS" "$fork" fullpod
             echo "sha=$(git rev-parse fullpod)" >> "$GITHUB_OUTPUT"
-            echo "Pushed fullpod at $(git rev-parse --short fullpod) on $NEW (was ${{ steps.base.outputs.head }}, kept as pre-refresh/$NEW).$note Seat harness here: ${{ steps.harness.outcome }}." >> "$GITHUB_STEP_SUMMARY"
+            echo "Pushed fullpod at $(git rev-parse --short fullpod) on $NEW (was $WAS, kept as pre-refresh/$NEW).$note Seat harness there: $HARNESS." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Hand the new head to the pin workflow
-        if: steps.base.outputs.current != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ steps.push.outputs.sha }}
         run: |
           land=true
-          [ "${{ steps.mode.outputs.rehearse }}" = true ] && land=false
-          gh workflow run engine-pin.yml --ref "${{ github.ref_name }}" \
-            -f sha="${{ steps.push.outputs.sha }}" -f upstream="${{ steps.upstream.outputs.name }}" -f land=$land
-          echo "Dispatched engine-pin.yml for ${{ steps.push.outputs.sha }} (land=$land)." >> "$GITHUB_STEP_SUMMARY"
+          [ "$REHEARSE" = true ] && land=false
+          gh workflow run engine-pin.yml --ref "$REF" -f sha="$SHA" -f upstream="$NAME" -f land=$land
+          echo "Dispatched engine-pin.yml for $SHA (land=$land)." >> "$GITHUB_STEP_SUMMARY"
 
   # The resolver is an Opus session billed to the API key (~$6–8 a run), so a
   # scheduled run pays for a release once (owner decision, 2026-12-20): every
@@ -289,6 +368,7 @@ jobs:
     needs: refresh
     if: always() && needs.refresh.outputs.conflict == 'true'
     runs-on: ubuntu-latest
+    permissions: {}
     timeout-minutes: 5
     outputs:
       go: ${{ steps.mark.outputs.go }}
@@ -335,6 +415,7 @@ jobs:
       OLD: ${{ needs.refresh.outputs.base }}
       NEW: ${{ needs.refresh.outputs.target }}
       NAME: ${{ needs.refresh.outputs.name }}
+      WAS: ${{ needs.refresh.outputs.head }}
     steps:
       # No credentials in the checkout either: the agent runs in this tree.
       - uses: actions/checkout@v7
@@ -344,19 +425,20 @@ jobs:
         with:
           java-version: "21"
           distribution: temurin
-      # Third-party jars only, shared with engine-pin.yml's cache.
-      - uses: actions/cache@v4
+      # Third-party jars only, restored and never saved (see `refresh`), and
+      # by the exact key browser-checks.yml saves for main's pin, never a
+      # prefix: this job holds the API key (#124).
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.m2-fullpod-engine/repository
             !~/.m2-fullpod-engine/repository/org/mage
-          key: engine-m2-${{ runner.os }}-resolve-${{ needs.refresh.outputs.head }}
-          restore-keys: engine-m2-${{ runner.os }}-
+          key: engine-m2-${{ runner.os }}-${{ hashFiles('engine/mage.pin') }}
 
       # Taken before the agent runs: the harness that judges its result is
       # what this commit of main says, whatever the working tree says later.
       - name: Keep the harness script
-        run: cp .github/engine/harness.py "$RUNNER_TEMP/harness.py"
+        run: cp .github/engine/harness.py .github/agent/tokens.sh "$RUNNER_TEMP/"
 
       - name: Clone the fork, no credentials
         run: |
@@ -371,7 +453,7 @@ jobs:
             xmage_*) git fetch -q --no-tags upstream tag "$NEW" ;;
             *) git fetch -q --no-tags upstream "$NEW" ;;
           esac
-          [ "$(git rev-parse fullpod)" = "${{ needs.refresh.outputs.head }}" ] || {
+          [ "$(git rev-parse fullpod)" = "$WAS" ] || {
             echo "::error::fullpod moved since the refresh job cloned it; re-run the workflow"; exit 1; }
 
       # Before spending a build on it: the key is valid and its organization
@@ -387,6 +469,8 @@ jobs:
           echo "$models" | grep -q "\"id\": *\"$MODEL\"" || {
             echo "::error::the key does not see model $MODEL; the API said: $(echo "$models" | head -c 300)"; exit 1; }
           echo "key ok, $MODEL available"
+      - name: The agent's sandbox
+        run: .github/agent/sandbox.sh
       - name: Resolve the conflicts
         id: agent
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -402,7 +486,8 @@ jobs:
           claude_args: |
             --model ${{ env.RESOLVER_MODEL }}
             --max-turns 150
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git:*),Bash(mvn:*),Bash(cat:*),Bash(ls:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(diff:*),Bash(find:*),Bash(wc:*),Bash(sed:*),Bash(java:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git checkout:*),Bash(git switch:*),Bash(git rebase:*),Bash(git add:*),Bash(git rm:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git branch:*),Bash(git merge-base:*),Bash(git ls-files:*),Bash(mvn -q -B:*),Bash(mvn -B:*),Bash(ls:*),Bash(wc:*)"
+            --disallowedTools "Read(//proc/**),Grep(//proc/**)"
           prompt: |
             You are refreshing Full Pod's XMage fork. The fork is `mage/` in this
             workspace (branch `fullpod`, a plain clone with no push credentials — you
@@ -411,7 +496,8 @@ jobs:
             automated rebase stopped on the fork commit "${{ needs.refresh.outputs.stopped }}"
             with conflicts in: ${{ needs.refresh.outputs.files }}. Read `docs/engine-fork.md`
             and `docs/engine-refresh.md` first: they say what each fork commit is for and
-            the rules of a refresh.
+            the rules of a refresh. Your tools are git (the subcommands a rebase needs),
+            Maven, and the reading tools (Read, Glob, Grep); edit with Edit and Write.
 
             Do, in `mage/`:
             1. `git checkout -b refresh/${{ env.NAME }} fullpod`, then
@@ -463,18 +549,21 @@ jobs:
           fi
           git rev-parse --verify -q "refresh/$NAME" >/dev/null || {
             echo "unresolved=true" >> "$GITHUB_OUTPUT"
-            { echo "## Not resolved"; cat ../resolution.md; } >> "$GITHUB_STEP_SUMMARY"
+            if "$RUNNER_TEMP/tokens.sh" ../resolution.md; then
+              { echo "## Not resolved"; cat ../resolution.md; } >> "$GITHUB_STEP_SUMMARY"
+            fi
             echo "::error::the agent did not produce refresh/$NAME"; exit 1; }
           [ -z "$(git status --porcelain)" ] || { echo "::error::uncommitted changes left in the clone"; exit 1; }
           git checkout -q "refresh/$NAME"
           [ "$(git merge-base --is-ancestor "$NEW" HEAD && echo yes)" = yes ] || { echo "::error::refresh/$NAME is not on $NEW"; exit 1; }
+          # resolution.md reaches the summary and the PR in resolve-push,
+          # after its token check.
           {
             echo "## refresh/$NAME on $NEW"
             echo "Fork commits before: $(git rev-list --count "$OLD..fullpod"); after: $(git rev-list --count "$NEW..HEAD")."
             echo '```'
             git log --oneline "$NEW..HEAD"
             echo '```'
-            cat ../resolution.md
           } >> "$GITHUB_STEP_SUMMARY"
 
       # When the only failures are the snapshot fixture no longer reading,
@@ -516,11 +605,20 @@ jobs:
       OLD: ${{ needs.refresh.outputs.base }}
       NEW: ${{ needs.refresh.outputs.target }}
       NAME: ${{ needs.refresh.outputs.name }}
+      WAS: ${{ needs.refresh.outputs.head }}
+      REF: ${{ github.ref_name }}
       GIT_CONFIG_NOSYSTEM: "1"
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: core.hooksPath
       GIT_CONFIG_VALUE_0: /dev/null
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/engine
+            .github/agent
+          path: fp
       - uses: actions/download-artifact@v4
         with:
           name: resolver-handover
@@ -537,9 +635,17 @@ jobs:
             *) git fetch -q --no-tags upstream "$NEW" ;;
           esac
           git fetch -q "$RUNNER_TEMP/handover/refresh.bundle" "refs/heads/refresh/$NAME:refs/heads/refresh/$NAME"
+          [ "$(git rev-parse fullpod)" = "$WAS" ] || { echo "::error::fullpod moved since the refresh job cloned it; re-run the workflow"; exit 1; }
+          # The resolver's branch is an agent's work on upstream's text: it
+          # goes to the fork only when it stays inside the fork's own changes.
+          ../fp/.github/engine/check-resolved.sh "$OLD" "$NEW" "refresh/$NAME"
           git checkout -q "refresh/$NAME"
-          [ "$(git rev-parse HEAD)" = "$(cat "$RUNNER_TEMP/handover/head")" ] || { echo "::error::the bundle is not the branch the resolve job left"; exit 1; }
-          cp "$RUNNER_TEMP/handover/resolution.md" ../resolution.md
+          if ../fp/.github/agent/tokens.sh "$RUNNER_TEMP/handover/resolution.md"; then
+            cp "$RUNNER_TEMP/handover/resolution.md" ../resolution.md
+          else
+            echo "(the resolver's notes are withheld: they hold something shaped like a token)" > ../resolution.md
+          fi
+          { echo "## The resolver's notes"; cat ../resolution.md; } >> "$GITHUB_STEP_SUMMARY"
       - name: Push the branch, open the PR, dispatch the build-only pin run
         working-directory: mage
         env:
@@ -551,10 +657,10 @@ jobs:
         run: |
           git push -q -f "https://x-access-token:${FORK_TOKEN}@github.com/narfman0/mage.git" "refresh/$NAME"
           sha=$(git rev-parse HEAD)
-          gh workflow run engine-pin.yml --ref "${{ github.ref_name }}" -f sha="$sha" -f upstream="$NAME" -f land=false
+          gh workflow run engine-pin.yml --ref "$REF" -f sha="$sha" -f upstream="$NAME" -f land=false
           body="$RUNNER_TEMP/body.md"
           {
-            echo "Rebase of \`fullpod\` (${{ needs.refresh.outputs.head }}) onto \`$NEW\` (${NAME}), conflicts resolved by the refresh workflow's agent; seat harness on the result: **$HARNESS**."
+            echo "Rebase of \`fullpod\` ($WAS) onto \`$NEW\` (${NAME}), conflicts resolved by the refresh workflow's agent; seat harness on the result: **$HARNESS**."
             [ -z "$RERECORDED" ] || echo "The harness's snapshot fixture no longer read on the target (\`$RERECORDED\` changed shape upstream), so the workflow re-recorded it: the last commit on this branch, the fixture file alone."
             echo "A build-only \`engine-pin.yml\` run was dispatched for \`$sha\` (harness and golden games; nothing lands)."
             echo "This branch is \`fullpod\` rewritten on top of the target, so the merge button cannot land it (its commits are the twins of fullpod's own). To land it, replace \`fullpod\` with it, keeping the old head as a tag, then run Engine pin on the new head:"

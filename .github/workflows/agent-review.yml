@@ -1,0 +1,138 @@
+# One review round of the agent lane (agent-run.yml; docs/multi-agent.md
+# "The agent workflow"). A fresh runner that has run nothing the fixer
+# wrote: a checkout of the main the fix was cut from, the fix fetched from
+# its bundle as a branch that is never checked out (a .claude/ in it would
+# be the reviewer's settings and hooks), the patches made from it, and the
+# reviewer reading them. What this job says (`ok`, and the commit it read
+# as `head`) is what `finish` lands, so it holds the read-only token only
+# and its git runs no hook.
+name: Agent review round
+
+on:
+  workflow_call:
+    inputs:
+      lane:
+        type: string
+        required: true
+      n:
+        type: string
+        required: true
+      round:
+        type: number
+        required: true
+      old_pin:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
+      gate:
+        description: "the fix job's gate result (its own word: the reviewer reads the log too)"
+        type: string
+        required: true
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+    outputs:
+      ok:
+        value: ${{ jobs.review.outputs.ok }}
+      head:
+        value: ${{ jobs.review.outputs.head }}
+
+env:
+  REVIEW_MODEL: claude-opus-5-5
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      ok: ${{ steps.verdict.outputs.ok }}
+      head: ${{ steps.take.outputs.head }}
+    env:
+      LANE: ${{ inputs.lane }}
+      N: ${{ inputs.n }}
+      ROUND: ${{ inputs.round }}
+      OLD_PIN: ${{ inputs.old_pin }}
+      BASE: ${{ inputs.base }}
+      GIT_CONFIG_NOSYSTEM: "1"
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Keep the scripts and prompts
+        run: |
+          A="$RUNNER_TEMP/agent"
+          cp -r .github/agent "$A"
+          chmod +x "$A"/*.sh
+          echo "A=$A" >> "$GITHUB_ENV"
+          git update-ref refs/remotes/origin/main "$BASE"
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-issue-${{ inputs.lane }}-${{ inputs.n }}
+          path: .agent
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: agent-fix-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
+          path: .agent
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
+          path: ${{ runner.temp }}/bundles
+
+      # The commits as refs, not a checkout; for an engine fix the fork's
+      # commits on a depth-1 fetch of the old pin, as land.sh takes them.
+      - name: Take the commits
+        id: take
+        run: |
+          B="$RUNNER_TEMP/bundles"
+          git fetch -q "$B/product.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
+          echo "head=$(git rev-parse "refs/heads/agent/issue-$N")" >> "$GITHUB_OUTPUT"
+          if [ "$LANE" = engine ] && [ -f "$B/engine.bundle" ]; then
+            git init -q engine/mage
+            git -C engine/mage fetch -q --depth=1 https://github.com/narfman0/mage.git "$OLD_PIN"
+            git -C engine/mage fetch -q "$B/engine.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
+          fi
+          "$A/context.sh" "$LANE" "$OLD_PIN" "agent/issue-$N"
+      - name: Prompt
+        id: prompt
+        run: |
+          { echo "text<<PROMPT_EOF"; sed -e "s/{{N}}/$N/g" "$A/review.md"; echo "PROMPT_EOF"; } >> "$GITHUB_OUTPUT"
+
+      - name: The agent's sandbox
+        run: '"$A/sandbox.sh"'
+      - name: Review
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: github-actions
+          prompt: ${{ steps.prompt.outputs.text }}
+          claude_args: |
+            --model ${{ env.REVIEW_MODEL }}
+            --max-turns 80
+            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git -C engine/mage diff:*),Bash(git -C engine/mage log:*),Bash(git -C engine/mage show:*),Bash(ls:*),Bash(wc:*)"
+            --disallowedTools "Read(//proc/**),Grep(//proc/**)"
+      - name: Verdict
+        id: verdict
+        env:
+          GATE: ${{ inputs.gate }}
+        run: '"$A/verdict.sh" "$ROUND" "$GATE"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-review-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
+          path: .agent/review-${{ inputs.round }}.md
+          if-no-files-found: ignore

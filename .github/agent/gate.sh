@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# The agent workflow's own checks after each fix round (agent.yml; the
+# The agent workflow's own checks after each fix round (agent-fix.yml; the
 # agent's word that it ran them is not enough). Run from the repo root, from
-# a copy the workflow took before the agent ran, so the agent cannot edit the
-# gate it is judged by. Writes .agent/gate.log, whose last line is the
-# result, and `result=pass|fail|empty` to $GITHUB_OUTPUT. Always exits 0: the
-# workflow decides what a result means.
+# a copy the workflow took before the agent ran. It runs in the fixer's own
+# job, so it is the fixer's feedback, not the guard: the review job reads
+# the change where nothing of it ran, and land.sh judges its scope again.
+# Writes .agent/gate.log, whose last line is the result, and
+# `result=pass|fail|empty` to $GITHUB_OUTPUT. Always exits 0: the workflow
+# decides what a result means.
 #
 #   gate.sh <issue> <server|engine> [old-pin]
 set -uo pipefail
@@ -34,9 +36,10 @@ fi
 if [ "$(git rev-list --count origin/main..HEAD)" = 0 ]; then
   result empty
 fi
-touched=$(git diff --name-only origin/main...HEAD)
-if grep -q '^\.github/' <<<"$touched"; then
-  say "FAILED: the change touches .github/, which the agent may not: $(grep '^\.github/' <<<"$touched" | tr '\n' ' ')"
+# shellcheck source=scope.sh
+. "$(dirname "$0")/scope.sh"
+if ! refused=$(scope_refused "$(git merge-base origin/main HEAD)" HEAD); then
+  say "FAILED: the change reaches outside what the agent may change (land.sh refuses it too): $(tr '\n' ' ' <<<"$refused")"
   result fail
 fi
 git log --format=%B origin/main..HEAD | grep -q "Closes #$N\b" || say "note: no commit says Closes #$N; the workflow closes the issue itself"

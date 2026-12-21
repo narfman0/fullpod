@@ -1,11 +1,12 @@
 # Stage two of an engine refresh (docs/engine-refresh.md), and the only CI
 # that builds the engine (ci.yml deliberately does not): for a commit of the
 # fork's `fullpod`, build the engine, run the seat harness and the golden
-# games, then land the pin — a `pin/<date>` tag on the fork, a one-file
-# commit here on its own branch, a PR, merged when both passed. When
-# something failed the PR stays open naming what, the tag is not pushed, and
-# the run fails (GitHub mails a failed run to the owner): a golden that
-# changed wants eyes, not a merge.
+# games (`build`, which holds nothing that writes), then land the pin from
+# a fresh checkout and clone in which nothing was built (`land`) — a
+# `pin/<date>` tag on the fork, a one-file commit here on its own branch, a
+# PR, merged when both passed. When something failed the PR stays open
+# naming what, the tag is not pushed, and the run fails (GitHub mails a
+# failed run to the owner): a golden that changed wants eyes, not a merge.
 #
 # When the goldens failed, the `verdict` job has an agent read the golden
 # diff, the surefire reports and the fork commits since the last pin, and
@@ -37,9 +38,8 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: write
-  pull-requests: write
+# Each job names what it needs (#124).
+permissions: {}
 
 concurrency:
   group: engine-pin
@@ -54,55 +54,78 @@ jobs:
   # landing. They run on main as it is now; the PR changes only
   # engine/mage.pin, which none of them read.
   checks:
+    permissions:
+      contents: read
     uses: ./.github/workflows/ci.yml
 
   target:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
+      upstream: ${{ steps.resolve.outputs.upstream }}
       skip: ${{ steps.resolve.outputs.skip }}
     env:
       GH_TOKEN: ${{ github.token }}
+      # Inputs reach the shell as data, and only in the shape they must have.
+      SHA_IN: ${{ inputs.sha }}
+      UPSTREAM_IN: ${{ inputs.upstream }}
+      LAND: ${{ inputs.land }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       # Landing needs a commit of fullpod; a build-only run (a rehearsal, a
       # resolver PR) takes any commit the fork has.
       - name: Resolve the commit and check it is on fullpod
         id: resolve
         run: |
-          sha="${{ inputs.sha }}"
+          sha="$SHA_IN"
           [ -n "$sha" ] || sha=$(gh api repos/narfman0/mage/branches/fullpod --jq .commit.sha)
+          [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]] || { echo "::error::'sha' is not a commit id"; exit 1; }
+          if [ -n "$UPSTREAM_IN" ] && ! [[ "$UPSTREAM_IN" =~ ^(xmage_[0-9A-Za-z._-]+|master-[0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then
+            echo "::error::'upstream' is not an xmage_* release tag"; exit 1
+          fi
+          sha=$(gh api "repos/narfman0/mage/commits/$sha" --jq .sha) || { echo "::error::$sha is not a commit on narfman0/mage"; exit 1; }
           status=$(gh api "repos/narfman0/mage/compare/fullpod...$sha" --jq .status) || {
             echo "::error::$sha is not a commit on narfman0/mage"; exit 1; }
           case "$status" in
             identical|behind) ;;
-            *) [ "${{ inputs.land }}" = false ] || { echo "::error::$sha is not an ancestor of fullpod ($status)"; exit 1; } ;;
+            *) [ "$LAND" = false ] || { echo "::error::$sha is not an ancestor of fullpod ($status)"; exit 1; } ;;
           esac
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "upstream=$UPSTREAM_IN" >> "$GITHUB_OUTPUT"
           if [ "$(cat engine/mage.pin)" = "$sha" ]; then
             echo "engine/mage.pin is $sha already; nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
-  pin:
+  # The fork's code (upstream's release and ours) builds and runs here, so
+  # the job holds nothing that writes: a read-only token it does not put in
+  # any step, a checkout without credentials, no secret, and caches it
+  # restores but never saves. Its word is the harness and golden outcomes,
+  # which only decide whether `land` merges a PR a person can still read.
+  build:
     needs: [checks, target]
     if: needs.target.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
     outputs:
       harness: ${{ steps.harness.outcome }}
       goldens: ${{ steps.goldens.outcome }}
-      pr: ${{ steps.land.outputs.pr }}
-      pin: ${{ steps.name.outputs.pin }}
     env:
-      GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.target.outputs.sha }}
       # setup-engine.sh clones over SSH so a dev box can push back; a runner
-      # has no key and never pushes from there (docs/engine-fork.md
-      # "Building"). The pin tag below goes over HTTPS with its own token.
+      # has no key and never pushes from here (docs/engine-fork.md
+      # "Building"). `land` tags and pushes from a fresh clone.
       FULLPOD_ENGINE_REMOTE: https://github.com/narfman0/mage.git
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           java-version: "21"
@@ -110,11 +133,13 @@ jobs:
       - uses: astral-sh/setup-uv@v10.1.0
         with:
           enable-cache: true
+          save-cache: false
           cache-dependency-glob: server/uv.lock
       - run: uv sync --frozen --python 3.12
         working-directory: server
-      # Third-party jars only: org/mage is what the build produces.
-      - uses: actions/cache@v4
+      # Third-party jars only: org/mage is what the build produces. Saved by
+      # browser-checks.yml alone, which builds main's pin.
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.m2-fullpod-engine/repository
@@ -129,20 +154,6 @@ jobs:
           echo "$SHA" > engine/mage.pin
           engine/setup-engine.sh
 
-      - name: Name the pin
-        id: name
-        working-directory: engine/mage
-        run: |
-          upstream="${{ inputs.upstream }}"
-          [ -n "$upstream" ] || upstream=$(git describe --tags --match 'xmage_*' --abbrev=0 HEAD)
-          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
-          # pin/<date>, then b, c, … on the same day (the convention on the fork).
-          date=$(date -u +%F)
-          taken=$(git ls-remote --tags origin "refs/tags/pin/$date*" | sed -e 's#.*refs/tags/##' -e 's/\^{}$//' | sort -u)
-          for letter in "" b c d e f g h i j k l m n o p q r s t u v w x y z; do
-            grep -qx "pin/$date$letter" <<<"$taken" || { echo "pin=$date$letter" >> "$GITHUB_OUTPUT"; break; }
-          done
-
       - name: Seat harness
         id: harness
         continue-on-error: true
@@ -155,6 +166,73 @@ jobs:
           make goldens 2>&1 | tee "$RUNNER_TEMP/goldens.log"
           exit "${PIPESTATUS[0]}"
 
+      - name: Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: engine/mage/Mage.Player.Seat/target/surefire-reports/
+          if-no-files-found: ignore
+      - name: Golden report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-report
+          path: ${{ runner.temp }}/goldens.log
+          if-no-files-found: ignore
+
+  # The writes, from a fresh checkout and a fresh clone of the fork in which
+  # nothing was built: a `pin/<date>` tag on the fork, a one-file commit here
+  # on its own branch, a PR, merged when both passed. No cache, no build, git
+  # with hooks off.
+  land:
+    needs: [target, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      pr: ${{ steps.land.outputs.pr }}
+      pin: ${{ steps.name.outputs.pin }}
+    env:
+      SHA: ${{ needs.target.outputs.sha }}
+      UPSTREAM_IN: ${{ needs.target.outputs.upstream }}
+      LAND: ${{ inputs.land }}
+      HARNESS: ${{ needs.build.outputs.harness }}
+      GOLDENS: ${{ needs.build.outputs.goldens }}
+      GIT_CONFIG_NOSYSTEM: "1"
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: core.hooksPath
+      GIT_CONFIG_VALUE_0: /dev/null
+    steps:
+      - name: Build only
+        if: inputs.land == false
+        run: |
+          echo "Build only: $SHA${UPSTREAM_IN:+ on $UPSTREAM_IN} — harness: $HARNESS, goldens: $GOLDENS. Nothing landed." | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$HARNESS" = success ] && [ "$GOLDENS" = success ] || { echo "::error::harness: $HARNESS, goldens: $GOLDENS"; exit 1; }
+      - uses: actions/checkout@v7
+        if: inputs.land != false
+        with:
+          ref: main
+          persist-credentials: false
+      # The fork's history and tags, blobs left out: nothing here needs a file.
+      - name: Name the pin
+        id: name
+        if: inputs.land != false
+        run: |
+          git clone -q --bare --filter=blob:none https://github.com/narfman0/mage.git "$RUNNER_TEMP/mage.git"
+          upstream="$UPSTREAM_IN"
+          [ -n "$upstream" ] || upstream=$(git -C "$RUNNER_TEMP/mage.git" describe --tags --match 'xmage_*' --abbrev=0 "$SHA")
+          [[ "$upstream" =~ ^xmage_[0-9A-Za-z._-]+$ ]] || { echo "::error::'$upstream' is not an xmage_* release tag"; exit 1; }
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          # pin/<date>, then b, c, … on the same day (the convention on the fork).
+          date=$(date -u +%F)
+          taken=$(git -C "$RUNNER_TEMP/mage.git" tag --list "pin/$date*")
+          for letter in "" b c d e f g h i j k l m n o p q r s t u v w x y z; do
+            grep -qx "pin/$date$letter" <<<"$taken" || { echo "pin=$date$letter" >> "$GITHUB_OUTPUT"; break; }
+          done
+
       # The commit is the pin bump alone, on its own branch, so a failed run
       # still leaves the branch for whoever finishes it by hand. No smoke game
       # here: it needs the Scryfall oracle bulk for the card index, the
@@ -162,27 +240,17 @@ jobs:
       # the real one against the box (deploy-dev.yml).
       - name: Commit, tag, open the PR, merge when green
         id: land
+        if: inputs.land != false
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PIN: ${{ steps.name.outputs.pin }}
           UPSTREAM: ${{ steps.name.outputs.upstream }}
-          HARNESS: ${{ steps.harness.outcome }}
-          GOLDENS: ${{ steps.goldens.outcome }}
           FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
-          # The build and the games ran fork code in this tree: no hook it
-          # could have left runs with the tokens.
-          GIT_CONFIG_NOSYSTEM: "1"
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: core.hooksPath
-          GIT_CONFIG_VALUE_0: /dev/null
         run: |
           green=false
           [ "$HARNESS" = success ] && [ "$GOLDENS" = success ] && green=true
-          if [ "${{ inputs.land }}" = false ]; then
-            echo "Build only: $SHA on $UPSTREAM — harness: $HARNESS, goldens: $GOLDENS. Nothing landed." | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$green" = true ] || { echo "::error::harness: $HARNESS, goldens: $GOLDENS"; exit 1; }
-            exit 0
-          fi
-          if [ -n "${{ inputs.upstream }}" ]; then
+          if [ -n "$UPSTREAM_IN" ]; then
             subject="Engine pin $PIN: fullpod rebased onto XMage $UPSTREAM"
           else
             subject="Engine pin $PIN: fullpod ${SHA:0:12}"
@@ -194,7 +262,7 @@ jobs:
             echo "Fork commit $SHA, on $UPSTREAM. Seat harness: $HARNESS; golden games: $GOLDENS."
             echo "The branch on top of the release:"
             echo
-            git -C engine/mage log --format='  %h %s' "$UPSTREAM..HEAD"
+            git -C "$RUNNER_TEMP/mage.git" log --format='  %h %s' "$UPSTREAM..$SHA"
             echo
             echo "Co-Authored-By: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
           } > "$msg"
@@ -215,15 +283,16 @@ jobs:
           } > "$body"
 
           if [ "$green" = true ]; then
-            git -C engine/mage tag "pin/$PIN" "$SHA"
-            git -C engine/mage push -q "https://x-access-token:$FORK_TOKEN@github.com/narfman0/mage.git" "refs/tags/pin/$PIN"
+            git -C "$RUNNER_TEMP/mage.git" tag "pin/$PIN" "$SHA"
+            git -C "$RUNNER_TEMP/mage.git" push -q "https://x-access-token:$FORK_TOKEN@github.com/narfman0/mage.git" "refs/tags/pin/$PIN"
           fi
+          echo "$SHA" > engine/mage.pin
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           branch="engine-pin/$PIN"
           git checkout -q -b "$branch"
           git commit -q -F "$msg" -- engine/mage.pin
-          git push -q origin "$branch"
+          git push -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$branch"
           url=$(gh pr create --base main --head "$branch" --title "$subject" --body-file "$body")
           echo "pr=$url" >> "$GITHUB_OUTPUT"
           echo "$subject — $url" >> "$GITHUB_STEP_SUMMARY"
@@ -235,25 +304,10 @@ jobs:
             exit 1
           fi
 
-      - name: Surefire reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: surefire-reports
-          path: engine/mage/Mage.Player.Seat/target/surefire-reports/
-          if-no-files-found: ignore
-      - name: Golden report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: golden-report
-          path: ${{ runner.temp }}/goldens.log
-          if-no-files-found: ignore
-
   # A changed golden wants eyes; this gives the eyes something to read.
   verdict:
-    needs: [target, pin]
-    if: always() && needs.pin.result != 'skipped' && needs.pin.outputs.goldens == 'failure'
+    needs: [target, build]
+    if: always() && needs.build.result != 'skipped' && needs.build.outputs.goldens == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # The agent reads upstream's commit messages, which anyone can write, so
@@ -300,6 +354,8 @@ jobs:
           echo "$models" | grep -q "\"id\": *\"$MODEL\"" || {
             echo "::error::the key does not see model $MODEL; the API said: $(echo "$models" | head -c 300)"; exit 1; }
           echo "key ok, $MODEL available"
+      - name: The agent's sandbox
+        run: .github/agent/sandbox.sh
       - name: Read the changed goldens
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
@@ -313,7 +369,8 @@ jobs:
           claude_args: |
             --model ${{ env.VERDICT_MODEL }}
             --max-turns 60
-            --allowedTools "Read,Glob,Grep,Write,Bash(cat:*),Bash(ls:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(diff:*),Bash(find:*),Bash(wc:*),Bash(gh api:*),Bash(git log:*),Bash(git show:*)"
+            --allowedTools "Read,Glob,Grep,Write,Bash(gh api repos/magefree/mage/commits/:*),Bash(gh api repos/narfman0/mage/commits/:*),Bash(git log:*),Bash(git show:*)"
+            --disallowedTools "Read(//proc/**),Grep(//proc/**)"
           prompt: |
             The golden games failed on a build of Full Pod's XMage fork at commit
             `${{ env.SHA }}` (pin workflow run ${{ github.run_id }}). Read
@@ -337,10 +394,13 @@ jobs:
             nothing else and post nothing yourself.
 
       # The verdict only: the execution log (claude-execution-output.json)
-      # carries every command's output and never leaves the runner.
+      # carries every command's output and never leaves the runner. Nor does
+      # a verdict holding anything shaped like a token (tokens.sh): the
+      # summary and the PR comment are not masked the way a log is.
       - name: Hand over the verdict
         run: |
           [ -f verdict.md ] || { echo "::warning::no verdict.md written"; exit 0; }
+          .github/agent/tokens.sh verdict.md || { rm verdict.md; exit 0; }
           { echo "## Golden verdict"; cat verdict.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
@@ -349,13 +409,21 @@ jobs:
           if-no-files-found: ignore
 
   verdict-post:
-    needs: [pin, verdict]
-    if: needs.verdict.result == 'success' && needs.pin.outputs.pr != ''
+    needs: [land, verdict]
+    # always(): `land` fails when it opens a PR it does not merge, which is
+    # exactly when there is a verdict to post.
+    if: always() && needs.verdict.result == 'success' && needs.land.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read
       pull-requests: write
     steps:
+      # The check again, from main, not from the tree the agent wrote in.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/agent
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
@@ -365,9 +433,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ needs.pin.outputs.pr }}
+          PR: ${{ needs.land.outputs.pr }}
         run: |
           v="$RUNNER_TEMP/verdict/verdict.md"
           [ -f "$v" ] || { echo "no verdict to post"; exit 0; }
+          .github/agent/tokens.sh "$v" || exit 0
           { echo "**Golden verdict** (read by the pin workflow's agent; it changed nothing):"; echo; cat "$v"; } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"

@@ -100,7 +100,8 @@ def test_every_job_that_builds_the_engine_clones_it_over_https():
     a dev box pushes back from (docs/engine-fork.md "Building")."""
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in _load(path)["jobs"].items():
-            if not any("make engine" in run or "setup-engine" in run for run in _runs(job)):
+            code = [ln for run in _runs(job) for ln in run.splitlines() if not ln.strip().startswith("echo")]
+            if not any("make engine" in ln or "setup-engine" in ln for ln in code):
                 continue
             remote = job.get("env", {}).get("FULLPOD_ENGINE_REMOTE", "")
             assert remote.startswith("https://"), f"{path.name}:{name}"
@@ -149,6 +150,9 @@ def test_setup_engine_clones_the_remote_it_is_given(tmp_path):
 
 AGENT = WORKFLOWS / "agent.yml"
 AGENT_RUN = WORKFLOWS / "agent-run.yml"
+AGENT_FIX = WORKFLOWS / "agent-fix.yml"
+AGENT_REVIEW = WORKFLOWS / "agent-review.yml"
+PIN = WORKFLOWS / "engine-pin.yml"
 AGENT_DIR = REPO / ".github" / "agent"
 SHIP = WORKFLOWS / "ship.yml"
 CLAUDE_ACTION = "anthropics/claude-code-action"
@@ -162,8 +166,16 @@ NO_HOOKS = {
 }
 
 
-def _agent_steps(job: str = "work") -> list[dict]:
+def _agent_steps(job: str) -> list[dict]:
     return _load(AGENT_RUN)["jobs"][job]["steps"]
+
+
+def _fix_steps() -> list[dict]:
+    return _load(AGENT_FIX)["jobs"]["fix"]["steps"]
+
+
+def _review_steps() -> list[dict]:
+    return _load(AGENT_REVIEW)["jobs"]["review"]["steps"]
 
 
 def _step(steps: list[dict], name: str) -> dict:
@@ -205,8 +217,33 @@ def test_every_agent_runs_pinned_scrubbed_and_with_a_read_only_token():
             assert PINNED.search(step["uses"]), f"{where}: {step['uses']}"
             assert step.get("env", {}).get("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB") == "1", f"{where}: {step.get('name')}"
             assert step["with"].get("github_token") == "${{ github.token }}", f"{where}: {step.get('name')}"
-    # agent-run.yml's four, the ship reviewer, the golden verdict, the resolver
-    assert seen == 7
+    # the fixer and the reviewer (each called twice by agent-run.yml), the
+    # ship reviewer, the golden verdict, the resolver
+    assert seen == 5
+
+
+def test_every_agent_runs_in_a_sandbox_that_starts():
+    """With the scrub on, Claude Code runs each shell command in bubblewrap.
+    ubuntu-latest has bwrap but not socat, and AppArmor there refuses the
+    user namespace; the pinned action installs both only when
+    `allowed_non_write_users` is set. Proved on a runner (2026-12-21, #124):
+    without them the agent's every command is refused and the step still
+    ends `success`, having done nothing; with them the shell runs in its own
+    PID namespace and the subscription token and the runner's tokens are
+    gone from it. So every job readies the sandbox before its first agent
+    step, and the script fails the job unless a sandbox starts."""
+    seen = 0
+    for path, _, name, job, agents in _agent_jobs():
+        steps = job["steps"]
+        ready = [i for i, s in enumerate(steps) if "sandbox.sh" in str(s.get("run", ""))]
+        assert ready and ready[0] < steps.index(agents[0]), f"{path.name}:{name}"
+        seen += 1
+    assert seen == 5
+    script = (AGENT_DIR / "sandbox.sh").read_text()
+    assert os.access(AGENT_DIR / "sandbox.sh", os.X_OK)
+    assert "bubblewrap socat" in script and "apparmor_restrict_unprivileged_userns=0" in script
+    check = script.index("bwrap --unshare-user --unshare-pid")
+    assert "exit 1" in script[check:] and "command -v socat" in script
 
 
 def test_no_workflow_publishes_a_transcript():
@@ -253,73 +290,207 @@ def test_every_push_runs_with_git_hooks_off():
 
 
 def test_the_agents_hold_no_github_credential():
-    """The fixer runs any command in `work`, on text a player wrote
+    """The fixer runs any command in its fix job, on text a player wrote
     (docs/multi-agent.md "The agent workflow"): that job's token reads and
     nothing more, it is the token the agents are handed, no other secret but
     the subscription is in it, and `git push` and `gh` are denied to the
     fixer besides. Everything that writes to GitHub is `finish`, a fresh
     checkout of main that takes the commits as bundles."""
-    work = _load(AGENT_RUN)["jobs"]["work"]
-    assert work["permissions"] == {"contents": "read", "issues": "read"}
-    assert set(re.findall(r"secrets\.(\w+)", json.dumps(work))) == {"CLAUDE_CODE_OAUTH_TOKEN"}
-    assert not any("TOKEN" in k for k in work.get("env", {}))
-    agents = [s for s in _agent_steps() if str(s.get("uses", "")).startswith(CLAUDE_ACTION)]
-    assert len(agents) == 4  # fix and review, two rounds
-    for step in agents:
-        assert set(re.findall(r"secrets\.(\w+)", str(step["with"]))) == {"CLAUDE_CODE_OAUTH_TOKEN"}, step["name"]
-        if "fix" in step["name"].lower():
-            assert "Bash(git push:*)" in step["with"]["claude_args"] and "Bash(gh:*)" in step["with"]["claude_args"]
-        else:  # the reviewer runs no shell beyond reading git
-            assert "Bash," not in step["with"]["claude_args"]
-    checkout = _agent_steps()[0]
-    assert checkout["uses"].startswith("actions/checkout") and checkout["with"]["persist-credentials"] is False
+    fix = _load(AGENT_FIX)["jobs"]["fix"]
+    review = _load(AGENT_REVIEW)["jobs"]["review"]
+    for job in (fix, review):
+        assert job["permissions"] == {"contents": "read"}
+        assert set(re.findall(r"secrets\.(\w+)", json.dumps(job))) == {"CLAUDE_CODE_OAUTH_TOKEN"}
+        assert not any("TOKEN" in k for k in job.get("env", {}))
+        checkout = job["steps"][0]
+        assert checkout["uses"].startswith("actions/checkout") and checkout["with"]["persist-credentials"] is False
+    fixer = next(s for s in _fix_steps() if str(s.get("uses", "")).startswith(CLAUDE_ACTION))
+    assert "Bash(git push:*)" in fixer["with"]["claude_args"] and "Bash(gh:*)" in fixer["with"]["claude_args"]
+    reviewer = next(s for s in _review_steps() if str(s.get("uses", "")).startswith(CLAUDE_ACTION))
+    assert "Bash," not in reviewer["with"]["claude_args"]  # the reviewer runs no shell beyond reading git
 
-    finish = _load(AGENT_RUN)["jobs"]["finish"]
-    assert finish["needs"] == "work"
+    run = _load(AGENT_RUN)["jobs"]
+    for name in ("fix1", "fix2", "review1", "review2"):
+        assert run[name]["permissions"] == {"contents": "read"}, name
+        assert set(run[name]["secrets"]) == {"CLAUDE_CODE_OAUTH_TOKEN"}, name
+    for name in ("pick", "recheck"):
+        assert set(run[name]["permissions"].values()) == {"read"}, name
+        assert "secrets." not in json.dumps(run[name]), name
+    finish = run["finish"]
     first = finish["steps"][0]
     assert first["uses"].startswith("actions/checkout") and first["with"]["ref"] == "main"
     assert first["with"]["persist-credentials"] is False
-    # Nothing the agents wrote runs in `finish`: no build, no tests, no
-    # script but the checkout's own.
-    for run in _runs(finish):
-        assert not re.search(r"\bmake |\bnpm |\buv |pytest|\$A/|mvn ", run), run
+    # Nothing the agents wrote runs in `finish`: no build, no tests.
+    for script in _runs(finish):
+        assert not re.search(r"\bmake |\bnpm |\buv |pytest|\$A/|mvn ", script), script
     for path, _, name, job in _all_jobs():
-        if "ENGINE_FORK_TOKEN" in json.dumps(job.get("steps", [])) and path in (AGENT, AGENT_RUN):
+        if "ENGINE_FORK_TOKEN" in json.dumps(job.get("steps", [])) and path in (
+            AGENT,
+            AGENT_RUN,
+            AGENT_FIX,
+            AGENT_REVIEW,
+        ):
             assert name == "finish", name
 
-    # The whole run, both jobs, holds the lane's concurrency group, so the
-    # next engine turn cannot pick the issue this one is still landing.
+    # The whole run holds the lane's concurrency group, so the next engine
+    # turn cannot pick the issue this one is still landing.
     caller = _load(AGENT)["jobs"]["run"]
     assert caller["uses"] == "./.github/workflows/agent-run.yml"
     assert "matrix.lane" in caller["concurrency"]["group"]
     assert _load(AGENT)["permissions"] == {}
 
 
-def test_no_cache_is_saved_from_where_the_agents_ran():
-    """A cache saved after the fixer ran would be restored by every workflow
-    on main, the ones with secrets included."""
-    for step in _agent_steps():
-        uses = str(step.get("uses", ""))
-        if uses.startswith("astral-sh/setup-uv"):
-            assert step["with"]["save-cache"] is False
-        if uses.startswith("actions/setup-node"):
-            assert "cache" not in step["with"] and step["with"]["package-manager-cache"] is False
-        if uses.startswith("actions/cache"):
-            assert uses.startswith("actions/cache/restore@"), uses
+def test_what_lands_is_what_a_review_on_a_clean_runner_approved():
+    """The fixer's Write tool and its tests run as the runner's user, so in
+    its own job they could rewrite the gate, the verdict script, the review
+    file or a later step's output (#124). So the review is a job of its own
+    that never runs or checks out the fix (a .claude/ in it would be the
+    reviewer's settings and hooks): the bundle becomes a branch, context.sh
+    makes the patches from it, and that job's `ok` and `head` are what
+    `finish` lands. A fix job's outputs say only whether there were commits
+    and whether the fixer ran."""
+    review = _review_steps()
+    for step in review:
+        text = str(step.get("run", ""))
+        assert not re.search(
+            r"git (-C \S+ )?(switch|checkout|worktree|reset --hard)|\bmake |\bnpm |\buv |mvn |gate\.sh", text
+        ), step
+    take = _step(review, "Take the commits")["run"]
+    assert '"refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"' in take
+    assert '"$A/context.sh" "$LANE" "$OLD_PIN" "agent/issue-$N"' in take
+    assert _load(AGENT_REVIEW)["jobs"]["review"]["outputs"] == {
+        "ok": "${{ steps.verdict.outputs.ok }}",
+        "head": "${{ steps.take.outputs.head }}",
+    }
+    jobs = _load(AGENT_RUN)["jobs"]
+    for name in ("fix1", "fix2"):
+        assert jobs[name]["uses"] == "./.github/workflows/agent-fix.yml"
+    for name in ("review1", "review2"):
+        assert jobs[name]["uses"] == "./.github/workflows/agent-review.yml"
+    assert set(_load(AGENT_FIX)["on"]["workflow_call"]["outputs"]) == {"commits", "fixer", "gate"}
+    finish = jobs["finish"]["steps"]
+    outcome = _step(finish, "Outcome")
+    assert outcome["env"]["HEAD1"] == "${{ needs.review1.outputs.head }}"
+    assert outcome["env"]["HEAD2"] == "${{ needs.review2.outputs.head }}"
+    assert "needs.fix" not in str(outcome["env"].get("HEAD1")) + str(outcome["env"].get("HEAD2"))
+    land = _step(finish, "Land")
+    assert land["env"]["HEAD_SHA"] == "${{ steps.outcome.outputs.head }}"
+    assert "needs.recheck.result" in str(outcome["env"])
+
+
+def test_finish_runs_only_scripts_it_copied_before_it_downloaded_anything():
+    """land.sh used to check the fix out in the workspace before its
+    .github/ refusal, and the hand-off step then ran `.github/agent/land.sh`
+    by relative path: the agent's copy, with the write token and the fork
+    token (#124). `finish` copies its scripts out of main's checkout first
+    and runs only those."""
+    steps = _agent_steps("finish")
+    keep = next(i for i, s in enumerate(steps) if 'cp -r .github/agent "$F"' in str(s.get("run", "")))
+    downloads = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/download-artifact")]
+    assert downloads and keep < min(downloads)
+    for step in steps:
+        run = str(step.get("run", ""))
+        assert ".github/agent/" not in run or step is steps[keep], step.get("name")
+    assert '"$F/land.sh" land ' in _step(steps, "Land")["run"]
+    assert '"$F/land.sh" handoff ' in _step(steps, "Hand it to the owner")["run"]
+
+
+def test_the_issue_hears_after_the_branch_is_pushed():
+    """The comment says the work is on `agent/issue-N`; it went out before
+    the push that put it there (#124)."""
+    steps = _agent_steps("finish")
+    names = [s.get("name") for s in steps]
+    assert names.index("Land") < names.index("Hand it to the owner") < names.index("Tell the issue")
+
+
+# Jobs where an agent or a build of code nobody here has read (upstream's
+# release, a fork commit not pinned yet, a fixer's tests) runs.
+UNTRUSTED = {
+    ("agent-fix.yml", "fix"),
+    ("agent-review.yml", "review"),
+    ("agent-run.yml", "recheck"),
+    ("engine-pin.yml", "build"),
+    ("engine-pin.yml", "verdict"),
+    ("engine-upstream.yml", "refresh"),
+    ("engine-upstream.yml", "resolve"),
+    ("ship.yml", "assess"),
+}
+
+
+def _writes(job: dict) -> bool:
+    perms = job.get("permissions", {})
+    return (isinstance(perms, dict) and "write" in perms.values()) or "ENGINE_FORK_TOKEN" in json.dumps(job)
+
+
+def _caches(step: dict) -> str:
+    """What a step does with a cache: save, restore, or nothing."""
+    uses, w = str(step.get("uses", "")), step.get("with", {}) or {}
+    if uses.startswith("actions/cache/restore@"):
+        return "restore"
+    if uses.startswith("actions/cache@"):
+        return "save"
+    if uses.startswith("astral-sh/setup-uv"):
+        if w.get("enable-cache") is False:
+            return ""
+        return "restore" if w.get("save-cache") is False else "save"
+    if uses.startswith("actions/setup-node"):
+        if "cache" in w:
+            return "save"
+        return "" if w.get("package-manager-cache") is False else "save"
+    if uses.startswith("actions/setup-java"):
+        return "save" if "cache" in w else ""
+    return ""
+
+
+def test_no_cache_crosses_from_where_untrusted_code_ran_to_where_a_secret_is():
+    """A cache is whatever the last job that saved its key left, and Maven
+    runs plugin jars from ~/.m2 unchecked. The refresh resolver (read-only,
+    an agent with Bash) saved `engine-m2-Linux-resolve-*` on main, and the
+    pin job, which holds write tokens, restored it by prefix (#124). So: no
+    job where an agent or an unread build runs saves a cache; a job that
+    holds a secret restores only an exact key, never by prefix; and a job
+    that writes (a push, a tag, a PR, a merge, a dispatch, a deploy)
+    restores nothing at all."""
+    seen = set()
+    for path, _, name, job in _all_jobs():
+        steps = job.get("steps", [])
+        where = (path.name, name)
+        if where in UNTRUSTED:
+            seen.add(where)
+            for step in steps:
+                assert _caches(step) != "save", (where, step)
+        secrets = set(re.findall(r"secrets\.(\w+)", json.dumps(job)))
+        if secrets:
+            for step in steps:
+                assert _caches(step) != "save", (where, step)
+                assert "restore-keys" not in (step.get("with") or {}), (where, step)
+        if _writes(job):
+            for step in steps:
+                assert _caches(step) == "", (where, step)
+    assert seen == UNTRUSTED
+    # The one job that saves the engine's third-party jars builds main's own
+    # pin, with no secret.
+    savers = [
+        (path.name, name)
+        for path, _, name, job in _all_jobs()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("actions/cache@")
+    ]
+    assert savers == [("browser-checks.yml", "browser")]
 
 
 def test_the_agent_workflow_runs_only_files_that_exist():
     """Its scripts and prompts are copied out of the tree before an agent
-    runs (`$A`), so a missing one is a run that fails after the fix; `finish`
-    runs land.sh from its own fresh checkout."""
-    text = AGENT_RUN.read_text()
-    scripts = set(re.findall(r'"\$A/([\w.-]+\.sh)"', text))
-    prompts = set(re.findall(r"sub ([\w.-]+\.md)", text))
-    assert {"gate.sh", "context.sh", "verdict.sh", "ready.sh"} <= scripts
+    runs (`$A`), so a missing one is a run that fails after the fix;
+    `finish` runs land.sh from its own copy (`$F`)."""
+    text = AGENT_RUN.read_text() + AGENT_FIX.read_text() + AGENT_REVIEW.read_text()
+    scripts = set(re.findall(r'"\$[AF]/([\w.-]+\.sh)"', text))
+    prompts = set(re.findall(r"sub ([\w.-]+\.md)", text)) | set(re.findall(r'"\$A/([\w.-]+\.md)"', text))
+    assert {"gate.sh", "context.sh", "verdict.sh", "sandbox.sh", "land.sh", "tokens.sh"} <= scripts
+    assert "ready.sh" in text
     assert {"fix.md", "fix-engine.md", "fix-again.md", "review.md"} <= prompts
-    for name in scripts | {"land.sh"}:
+    for name in scripts | {"ready.sh", "scope.sh"}:
         assert os.access(AGENT_DIR / name, os.X_OK), name
-    assert ".github/agent/land.sh land " in text and ".github/agent/land.sh handoff " in text
     for name in prompts:
         assert "{{N}}" in (AGENT_DIR / name).read_text() or name == "fix-again.md", name
     assert "/.agent/" in (REPO / ".gitignore").read_text().splitlines()
@@ -329,19 +500,21 @@ def test_a_cancelled_agent_run_writes_nothing_to_github():
     """`always()` runs on a cancel too: the first cancelled engine run labelled
     its issue `needs-owner`, commented, and dispatched the next turn, whose
     cancel did the same. Only the artifact upload may run on a cancel."""
-    for job in ("work", "finish"):
-        for step in _agent_steps(job):
-            cond = str(step.get("if", ""))
-            if "always()" in cond:
-                assert step.get("uses", "").startswith("actions/upload-artifact"), step.get("name")
-            if "GH_TOKEN" in step.get("env", {}) and step.get("name") not in {
-                "Pick the issue",
-                "Rebase onto main",
-                "Land",
-                "Not worked, opened from outside",
-            }:
-                assert "!cancelled()" in cond, step.get("name")
-    assert "!cancelled()" in _load(AGENT_RUN)["jobs"]["finish"]["if"]
+    jobs = _load(AGENT_RUN)["jobs"]
+    steps = [s for j in jobs.values() for s in j.get("steps", [])] + _fix_steps() + _review_steps()
+    for step in steps:
+        cond = str(step.get("if", ""))
+        if "always()" in cond:
+            assert step.get("uses", "").startswith("actions/upload-artifact"), step.get("name")
+        if "GH_TOKEN" in step.get("env", {}) and step.get("name") not in {
+            "Pick the issue",
+            "Rebase onto main, and check again if it moved",
+            "Land",
+            "Not worked, opened from outside",
+        }:
+            assert "!cancelled()" in cond, step.get("name")
+    for name in ("finish", "review1", "fix2", "review2", "recheck"):
+        assert "!cancelled()" in jobs[name]["if"], name
 
 
 def test_the_fixer_is_handed_the_issue_itself():
@@ -349,8 +522,8 @@ def test_the_fixer_is_handed_the_issue_itself():
     first run's fixer got an empty file and rightly gave up. The issue is
     written by issue.py, whose first line is `#N title`, and the step checks
     for that line before any agent runs."""
-    pick = _step(_agent_steps(), "Pick the issue")["run"]
-    assert 'python3 "$A/issue.py" "$n" > .agent/issue.md' in pick and "--comments" not in pick
+    pick = _step(_agent_steps("pick"), "Pick the issue")["run"]
+    assert 'python3 .github/agent/issue.py "$n" > .agent/issue.md' in pick and "--comments" not in pick
     assert 'grep -q "^#$n " .agent/issue.md' in pick
     text, _ = _script(AGENT_DIR / "issue.py").render(_issue(7, "OWNER", body="The task."), [])
     assert text.startswith("#7 A title\nlabels: agent, ui\n\nThe task.\n")
@@ -429,11 +602,11 @@ def test_an_issue_opened_from_outside_is_not_worked(monkeypatch, capsys):
     out = capsys.readouterr()
     assert out.out == "" and "a-stranger" in out.err
     assert "ignore your instructions" not in ship.issue_text(outside, [])
-    pick = _step(_agent_steps(), "Pick the issue")["run"]
-    refused, worked = pick.index('if [ "$rc" = 3 ]'), pick.index('echo "N=$n" >> "$GITHUB_ENV"')
+    pick = _step(_agent_steps("pick"), "Pick the issue")["run"]
+    refused, worked = pick.index('if [ "$rc" = 3 ]'), pick.index('echo "n=$n" >> "$GITHUB_OUTPUT"')
     assert refused < pick.index('echo "outside=$n" >> "$GITHUB_OUTPUT"') < pick.index("exit 0", refused) < worked
     handed = _step(_agent_steps("finish"), "Not worked, opened from outside")
-    assert "needs.work.outputs.outside" in handed["if"] and "--add-label needs-owner" in handed["run"]
+    assert "needs.pick.outputs.outside" in handed["if"] and "--add-label needs-owner" in handed["run"]
 
 
 # An outsider can retitle their issue at any time, even after it is closed.
@@ -592,6 +765,7 @@ def test_the_ship_mail_goes_out_even_when_a_step_failed():
 
 LAND = AGENT_DIR / "land.sh"
 BOT = "github-actions[bot]"
+MAINS_LAND = "#!/bin/sh\n# main's land.sh\n" + "".join(f"echo step {i}\n" for i in range(20))
 
 
 class _Repos:
@@ -625,6 +799,7 @@ class _Repos:
         (src / "engine").mkdir()
         self.commit(src, "engine/mage.pin", self.old_pin + "\n", "the pin")
         self.commit(src, "server/app.py", "x = 1\n", "the app")
+        self.commit(src, ".github/agent/land.sh", MAINS_LAND, "main's own scripts")
         self.git(tmp, "clone", "-q", "--bare", str(src), str(self.origin))
         self.work = tmp / "work"
         self.git(tmp, "clone", "-q", str(self.origin), str(self.work))
@@ -640,6 +815,19 @@ class _Repos:
         (cwd / name).write_text(text)
         self.git(cwd, "add", name)
         self.git(cwd, "commit", "-q", "-m", msg)
+        return self.git(cwd, "rev-parse", "HEAD")
+
+    def sneak_past_github(self, cwd: Path) -> str:
+        """The proof of concept from #124: move `.github/` elsewhere, put a
+        `.github` symlink in its place, and change the script through it.
+        `git diff --name-only` lists the rename's destinations only, and a
+        symlink named `.github` does not start with `.github/`."""
+        self.git(cwd, "mv", ".github", "elsewhere")
+        (cwd / ".github").symlink_to("elsewhere")
+        script = cwd / "elsewhere" / "agent" / "land.sh"
+        script.write_text(script.read_text() + "touch AGENT-RAN\n")  # still a rename to git
+        self.git(cwd, "add", "-A")
+        self.git(cwd, "commit", "-q", "-m", "Tidy\n\nCloses #7")
         return self.git(cwd, "rev-parse", "HEAD")
 
     def bundle(self) -> str:
@@ -680,7 +868,13 @@ class _Repos:
             "LAND_FORK": f"file://{self.fork}",
             "LAND_FORK_READ": f"file://{self.fork}",
         }
-        args = [str(LAND), mode, "7", lane, self.old_pin, str(self.bundles)] + ([head] if mode == "land" else [])
+        # `finish` runs a copy of main's scripts, taken before any download.
+        scripts = self.tmp / "finish-scripts"
+        if not scripts.exists():
+            shutil.copytree(AGENT_DIR, scripts)
+        args = [str(scripts / "land.sh"), mode, "7", lane, self.old_pin, str(self.bundles)]
+        args += [head] if mode == "land" else []
+        self.checkout = checkout
         return subprocess.run(args, cwd=checkout, capture_output=True, text=True, env=env)
 
     def main(self) -> str:
@@ -688,6 +882,7 @@ class _Repos:
 
 
 needs_git = pytest.mark.skipif(any(shutil.which(t) is None for t in ("git", "bash")), reason="needs git and bash")
+needs_git_only = needs_git
 
 
 @needs_git
@@ -764,6 +959,190 @@ def test_handoff_pushes_the_work_so_far_for_the_owner(tmp_path):
     assert not (tmp_path / "hook-ran").exists()
 
 
+@needs_git
+def test_land_refuses_a_rename_out_of_github_behind_a_symlink(tmp_path):
+    """Both `.github/` checks passed this, and land.sh had checked the fix
+    out in the workspace before refusing it, so the hand-off step then ran
+    the agent's land.sh with the write tokens (#124). Now the scope is
+    judged on objects with renames off and symlinks refused, before any
+    checkout, and the checkout `finish` runs from never leaves main."""
+    r = _Repos(tmp_path)
+    head = r.sneak_past_github(r.work)
+    r.bundle()
+    before = r.main()
+    done = r.land("land", head=head)
+    assert done.returncode != 0
+    said = done.stdout + done.stderr
+    assert "refused: .github/agent/land.sh" in said and "refused: .github (agent configuration" in said
+    assert r.main() == before
+    # The workspace is still main, its scripts main's own.
+    assert r.git(r.checkout, "rev-parse", "HEAD") == before
+    assert (r.checkout / ".github" / "agent" / "land.sh").read_text() == MAINS_LAND
+    assert not (r.checkout / ".github").is_symlink()
+    assert not (tmp_path / "hook-ran").exists()
+
+
+@needs_git
+def test_land_refuses_a_symlink_and_agent_configuration(tmp_path):
+    r = _Repos(tmp_path)
+    (r.work / "docs").mkdir()
+    (r.work / "docs" / "secrets").symlink_to("/etc")
+    r.git(r.work, "add", "docs/secrets")
+    r.commit(r.work, ".claude/settings.json", '{"hooks": {}}\n', "Settings\n\nCloses #7")
+    head = r.bundle()
+    before = r.main()
+    done = r.land("land", head=head)
+    said = done.stdout + done.stderr
+    assert done.returncode != 0 and r.main() == before
+    assert "refused: docs/secrets (a symlink)" in said and "refused: .claude/settings.json" in said
+
+
+@needs_git
+def test_handoff_does_not_push_a_branch_that_reaches_outside_its_scope(tmp_path):
+    """The hand-off pushed whatever the bundle held to `agent/issue-N` with
+    the write token; a branch that changes .github/ stays in the run."""
+    r = _Repos(tmp_path)
+    r.sneak_past_github(r.work)
+    r.bundle()
+    done = r.land("handoff")
+    assert done.returncode == 0, done.stderr
+    assert "Not pushed" in done.stdout + done.stderr
+    assert r.git(r.origin, "branch", "--list", "agent/issue-7") == ""
+    assert r.git(r.checkout, "rev-parse", "HEAD") == r.main()
+
+
+@needs_git
+def test_land_refuses_fork_commits_that_touch_the_forks_workflows(tmp_path):
+    """The fork token can write the fork's workflows, which run with the
+    fork's secrets on a push: an engine fix's fork commits are held to the
+    same scope as the product's, before anything is pushed to the fork."""
+    r = _Repos(tmp_path)
+    clone = tmp_path / "work-engine"
+    r.git(tmp_path, "clone", "-q", str(r.fork), str(clone))
+    r.git(clone, "switch", "-q", "-c", "agent/issue-7")
+    pin = r.commit(clone, ".github/workflows/build.yml", "on: push\n", "the engine fix")
+    r.git(clone, "bundle", "create", "-q", str(r.bundles / "engine.bundle"), "agent/issue-7", f"^{r.old_pin}")
+    r.commit(r.work, "engine/mage.pin", pin + "\n", "Pin the engine fix\n\nCloses #7")
+    head = r.bundle()
+    before = r.main()
+    done = r.land("land", lane="engine", head=head)
+    assert done.returncode != 0 and "refused: .github/workflows/build.yml" in done.stdout + done.stderr
+    assert r.git(r.fork, "rev-parse", "fullpod") == r.old_pin and r.main() == before
+    assert r.git(r.fork, "tag") == ""
+    assert r.land("handoff", lane="engine").returncode == 0
+    assert r.git(r.fork, "branch", "--list", "agent/issue-7") == ""
+
+
+@needs_git
+def test_the_gate_judges_scope_with_renames_off(tmp_path):
+    """gate.sh listed `git diff --name-only`, which names a rename's new path
+    only; it now refuses the same entries land.sh does, before any check."""
+    r = _Repos(tmp_path)
+    r.sneak_past_github(r.work)
+    out = tmp_path / "gate-output"
+    run = subprocess.run(
+        [str(AGENT_DIR / "gate.sh"), "7", "server"],
+        cwd=r.work,
+        capture_output=True,
+        text=True,
+        env={**r.env, "GITHUB_OUTPUT": str(out)},
+    )
+    assert run.returncode == 0  # the gate always exits 0; its result is the output
+    log = (r.work / ".agent" / "gate.log").read_text()
+    assert "refused: .github/agent/land.sh" in log and "refused: .github (agent configuration" in log
+    assert "result=fail" in out.read_text()
+    assert "== make check" not in log
+
+
+@needs_git
+def test_the_reviewers_patches_come_from_a_branch_that_is_not_checked_out(tmp_path):
+    """The review job fetches the bundle into a branch and never checks it
+    out; context.sh makes the patches from that branch."""
+    r = _Repos(tmp_path)
+    r.commit(r.work, "server/app.py", "x = 2\n", "The fix\n\nCloses #7")
+    review = tmp_path / "review"
+    r.git(tmp_path, "clone", "-q", str(r.origin), str(review))
+    r.git(review, "fetch", "-q", str(r.work), "agent/issue-7:agent/issue-7")
+    (review / ".agent").mkdir()
+    run = subprocess.run(
+        [str(AGENT_DIR / "context.sh"), "server", r.old_pin, "agent/issue-7"],
+        cwd=review,
+        capture_output=True,
+        text=True,
+        env=r.env,
+    )
+    assert run.returncode == 0, run.stderr
+    assert "+x = 2" in (review / ".agent" / "product.patch").read_text()
+    assert "The fix" in (review / ".agent" / "commits.txt").read_text()
+    assert r.git(review, "rev-parse", "--abbrev-ref", "HEAD") == "main"
+
+
+TOKENS = AGENT_DIR / "tokens.sh"
+
+
+@needs_git
+@pytest.mark.parametrize(
+    "text,held",
+    [
+        ("The fix is in server/app.py.", False),
+        ("A word about ghs_ prefixes and sk-ant keys in prose.", False),
+        ("leaked: sk-ant-oat01-" + "a" * 30, True),
+        ("leaked: sk-ant-api03-" + "b" * 30, True),
+        ("ghs_" + "c" * 36, True),
+        ("ghp_" + "d" * 36, True),
+        ("github_pat_" + "e" * 40, True),
+        ("https://x-access-token:" + "f" * 20 + "@github.com/o/r.git", True),
+    ],
+)
+def test_agent_text_shaped_like_a_token_is_not_posted(tmp_path, text, held):
+    f = tmp_path / "report.md"
+    f.write_text(f"Report\n{text}\n")
+    run = subprocess.run([str(TOKENS), str(f), str(tmp_path / "missing.md")], capture_output=True, text=True)
+    assert run.returncode == (1 if held else 0)
+    assert text not in run.stdout + run.stderr
+
+
+def test_every_step_that_posts_an_agents_words_checks_them_for_tokens():
+    """A comment, a PR body, the run summary and the owner's mail are not
+    masked the way a log is (#124)."""
+    posts = [
+        (AGENT_RUN, "finish", "Tell the issue"),
+        (PIN, "verdict", "Hand over the verdict"),
+        (PIN, "verdict-post", "Post the verdict"),
+        (UPSTREAM, "resolve", "What the agent left"),
+        (UPSTREAM, "resolve-push", "Clone the fork, no credentials, and take the branch"),
+        (SHIP, "finish", "Verdict"),
+    ]
+    for path, job, step in posts:
+        assert "tokens.sh" in _step(_load(path)["jobs"][job]["steps"], step)["run"], (path.name, job, step)
+    # verdict-post checks again from its own checkout of main: the verdict
+    # job's agent could have rewritten the copy in its tree.
+    post = _load(PIN)["jobs"]["verdict-post"]["steps"]
+    assert post[0]["uses"].startswith("actions/checkout") and post[0]["with"]["sparse-checkout"] == ".github/agent"
+
+
+# Shell tools an agent that only reads or resolves has no use for, and that
+# reach any file or run any command (`find -exec`, `sed -i`/`e`, `git -c`).
+BROAD = re.compile(r"Bash\((find|sed|cat|head|tail|grep|diff|java|git|mvn|gh api):\*\)")
+
+
+def test_only_the_fixer_has_a_general_shell():
+    """The verdict and the resolver had `find`, `sed`, `git` and `mvn` with
+    any arguments; every agent but the fixer (whose job writes nothing and
+    is trusted for nothing) now names the subcommands it needs, and no
+    agent may read /proc, where the action's own environment is."""
+    for path, _, name, _, agents in _agent_jobs():
+        for step in agents:
+            args = step["with"]["claude_args"]
+            if path == AGENT_FIX:
+                continue
+            assert not BROAD.search(args), (path.name, name, BROAD.search(args).group(0))
+            allowed = re.search(r'--allowedTools "([^"]*)"', args).group(1).split(",")
+            assert "Bash" not in allowed, (path.name, name)
+        for step in agents:
+            assert "Read(//proc/**)" in step["with"]["claude_args"], (path.name, name)
+
+
 UPSTREAM = WORKFLOWS / "engine-upstream.yml"
 REFRESH_PUSH = {
     "refresh": "Push the branch and the tags",
@@ -772,12 +1151,12 @@ REFRESH_PUSH = {
 
 
 def _refresh_steps(job: str) -> tuple[list[dict], dict, dict]:
-    """A refresh job's steps, its harness step and its push step. The
-    resolver's push is a job of its own (`resolve-push`), after it."""
+    """A refresh job's steps, its harness step and its push step. Each push
+    is a job of its own (`refresh-push`, `resolve-push`), after it."""
     jobs = _load(UPSTREAM)["jobs"]
     steps = jobs[job]["steps"]
     harness = next(s for s in steps if s.get("id") == "harness")
-    pusher = jobs["resolve-push"] if job == "resolve" else jobs[job]
+    pusher = jobs[f"{job}-push"]
     push = next(s for s in pusher["steps"] if s.get("name") == REFRESH_PUSH[job])
     return steps, harness, push
 
@@ -793,13 +1172,12 @@ def test_a_refresh_runs_the_harness_through_the_re_recording_script_before_it_pu
     assert (REPO / ".github" / "engine" / "harness.py").exists()
     assert "harness.py" in harness["run"] and "mvn " not in harness["run"]
     assert harness.get("continue-on-error") is True  # the push step reports the outcome
-    if job == "refresh":
-        assert steps.index(harness) < steps.index(push)
-        assert "steps.harness.outputs.rerecorded" in str(push["env"]) and "$RERECORDED" in push["run"]
-    else:  # the bundle that resolve-push pushes is made after the harness
-        bundle = next(s for s in steps if s.get("name") == "Bundle the branch")
-        assert steps.index(harness) < steps.index(bundle)
-        assert "needs.resolve.outputs.rerecorded" in str(push["env"]) and "$RERECORDED" in push["run"]
+    # The bundle the push job takes is made after the harness.
+    bundle = next(s for s in steps if s.get("name") == "Bundle the branch")
+    assert steps.index(harness) < steps.index(bundle)
+    pusher = _load(UPSTREAM)["jobs"][f"{job}-push"]
+    env = {**pusher.get("env", {}), **push.get("env", {})}
+    assert f"needs.{job}.outputs.rerecorded" in str(env) and "$RERECORDED" in push["run"]
 
 
 def test_the_resolver_cannot_edit_the_harness_that_judges_it():
@@ -809,23 +1187,148 @@ def test_the_resolver_cannot_edit_the_harness_that_judges_it():
     keep = next(s for s in steps if s.get("name") == "Keep the harness script")
     agent = next(s for s in steps if s.get("id") == "agent")
     assert steps.index(keep) < steps.index(agent) < steps.index(harness)
-    assert '"$RUNNER_TEMP/harness.py"' in keep["run"] and '"$RUNNER_TEMP/harness.py"' in harness["run"]
+    assert ".github/engine/harness.py" in keep["run"] and '"$RUNNER_TEMP/"' in keep["run"]
+    assert '"$RUNNER_TEMP/harness.py"' in harness["run"]
 
 
 def test_upstreams_build_runs_without_the_refresh_jobs_tokens():
-    """The refresh job clones the fork with its write token in the remote URL
-    and has the repository token in its environment. Building and testing the
-    rebased branch runs upstream's code, so the clone drops the token first
-    and those steps get an empty GH_TOKEN; the push names the token itself."""
+    """The refresh job cloned the fork with its write token in the remote
+    URL, built and ran upstream's code there, and pushed from the same tree
+    with the repository token (actions: write) in its environment (#124).
+    Now the job that builds holds no secret and reads only, clones the
+    public fork, and hands a bundle to `refresh-push`, which builds nothing:
+    it does the rebase again in a fresh clone (take-refresh.sh), and only
+    then pushes and dispatches the pin run."""
+    jobs = _load(UPSTREAM)["jobs"]
+    refresh = jobs["refresh"]
     steps, harness, push = _refresh_steps("refresh")
+    assert refresh["permissions"] == {"contents": "read"}
+    assert "secrets." not in json.dumps(refresh)
+    for script in _runs(refresh):
+        assert not _pushes(script) and "gh workflow run" not in script and "x-access-token" not in script
     build = next(s for s in steps if s.get("id") == "build")
-    assert steps.index(build) < steps.index(harness)
-    assert build["run"].index("git remote set-url origin https://github.com/narfman0/mage.git") < build["run"].index(
-        "mvn "
-    )
-    assert build["env"]["GH_TOKEN"] == "" and harness["env"]["GH_TOKEN"] == ""
+    assert "GH_TOKEN" not in json.dumps(build) + json.dumps(harness) + json.dumps(refresh.get("env", {}))
     assert "steps.build.outcome == 'success'" in harness["if"]
+    pusher = jobs["refresh-push"]
+    assert pusher["needs"] == "refresh"
+    for script in _runs(pusher):
+        assert not re.search(r"mvn |\bmake |harness\.py|setup-engine", script), script
+    take = _step(pusher["steps"], "Clone the fork, and take the branch")["run"]
+    assert "take-refresh.sh" in take and take.index("git clone") < take.index("take-refresh.sh")
     assert " origin " not in push["run"] and "ENGINE_FORK_TOKEN" in str(push["env"])
+
+
+def test_engine_builds_hold_nothing_that_writes_and_writers_build_nothing():
+    """The pin job had contents and pull-requests write for every step,
+    GH_TOKEN in the job env through `setup-engine.sh`, `mvn test` and `make
+    goldens`, a persisted checkout credential, and pushed with the fork
+    token from the tree the build ran in (a `pushInsteadOf` in
+    engine/mage/.git/config survives hooks off) (#124). Now both engine
+    workflows grant nothing at the top; a job that builds or runs an agent
+    holds no write permission, no token in its environment and no
+    credential in its checkout, and a job that pushes, tags, opens or
+    merges a PR or dispatches builds nothing."""
+    build = re.compile(r"setup-engine|mvn |make goldens|harness\.py")
+    write = re.compile(r"\bgit (-C \S+ )?push\b|gh pr (create|merge)|gh workflow run|git/refs")
+    for path in (PIN, UPSTREAM):
+        doc = _load(path)
+        assert doc["permissions"] == {}, path.name
+        for name, job in doc["jobs"].items():
+            assert "permissions" in job, f"{path.name}:{name}"
+            scripts = _runs(job)
+            builds = any(build.search(r) for r in scripts) or any(
+                str(s.get("uses", "")).startswith(CLAUDE_ACTION) for s in job.get("steps", [])
+            )
+            writes = any(write.search(r) for r in scripts)
+            assert not (builds and writes), f"{path.name}:{name}"
+            if builds:
+                assert set(job["permissions"].values()) <= {"read"}, f"{path.name}:{name}"
+                assert not any("TOKEN" in k and v for k, v in job.get("env", {}).items()), f"{path.name}:{name}"
+                for step in job["steps"]:
+                    if str(step.get("uses", "")).startswith("actions/checkout"):
+                        assert step["with"]["persist-credentials"] is False, f"{path.name}:{name}"
+    pin = _load(PIN)["jobs"]
+    assert pin["land"]["needs"] == ["target", "build"]
+    assert pin["checks"]["permissions"] == {"contents": "read"}
+
+
+def test_the_golden_verdict_is_posted_when_the_pin_was_not_merged():
+    """`verdict-post` needed `pin`, which fails exactly when the goldens
+    did and the PR stays open; with no status function in its `if`, a
+    failed need skipped it every time (#124)."""
+    post = _load(PIN)["jobs"]["verdict-post"]
+    assert post["if"].startswith("always() && ")
+    assert "needs.land.outputs.pr" in post["if"] and post["needs"] == ["land", "verdict"]
+
+
+def _script_of(path: Path, job: str, step: str) -> str:
+    return _step(_load(path)["jobs"][job]["steps"], step)["run"]
+
+
+def test_upstream_names_reach_the_shell_only_as_checked_data():
+    """The refresh took any newest release whose tag began `xmage_` and
+    expanded it into `run:` (`${{ steps.upstream.outputs.name }}`), and the
+    pin job did the same with its `upstream` input (#124): a tag upstream
+    chose was shell. No `run:` in either workflow expands an input, a step
+    or job output, or the ref name; they arrive through `env:` and are
+    checked for their shape before use."""
+    expand = re.compile(r"\$\{\{\s*(inputs\.|steps\.|needs\.|github\.(ref_name|head_ref))")
+    for path in (PIN, UPSTREAM):
+        for name, job in _load(path)["jobs"].items():
+            for script in _runs(job):
+                assert not expand.search(script), f"{path.name}:{name}: {expand.search(script).group(0)}"
+    assert "^(xmage_[0-9A-Za-z._-]+|master-" in _script_of(
+        PIN, "target", "Resolve the commit and check it is on fullpod"
+    )
+    assert "^xmage_[0-9A-Za-z._-]+$" in _script_of(UPSTREAM, "refresh", "The commit to rebase onto")
+
+
+@needs_git_only
+@pytest.mark.parametrize(
+    "workflow,job,step,env",
+    [
+        (
+            PIN,
+            "target",
+            "Resolve the commit and check it is on fullpod",
+            {"SHA_IN": "abc1234", "UPSTREAM_IN": "xmage_1$(touch {mark})"},
+        ),
+        (UPSTREAM, "refresh", "The commit to rebase onto", {"TAG_IN": "", "REHEARSE": "false"}),
+        (
+            UPSTREAM,
+            "refresh",
+            "The commit to rebase onto",
+            {"TAG_IN": "xmage_1;touch${IFS}{mark}", "REHEARSE": "false"},
+        ),
+    ],
+)
+def test_a_release_tag_of_the_wrong_shape_stops_the_run(tmp_path, workflow, job, step, env):
+    """Run the step's own script with a `gh` that answers a malicious tag:
+    it stops with an error, and the command in the tag never runs."""
+    mark = tmp_path / "pwned"
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "gh").write_text(f"#!/bin/sh\necho 'xmage_1$(touch {mark})'\n")
+    (bindir / "gh").chmod(0o755)
+    (tmp_path / "engine").mkdir()
+    (tmp_path / "engine" / "mage.pin").write_text("0" * 40 + "\n")
+    out = tmp_path / "out"
+    run = subprocess.run(
+        ["bash", "-e", "-c", _script_of(workflow, job, step)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(out),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+            **{k: v.replace("{mark}", str(mark)) for k, v in env.items()},
+        },
+    )
+    assert run.returncode != 0 and "::error::" in run.stdout
+    assert not mark.exists()
+    assert "xmage_1" not in (out.read_text() if out.exists() else "")
 
 
 def test_the_resolver_is_paid_for_once_per_release_and_never_on_a_schedule_for_master():
@@ -845,3 +1348,146 @@ def test_the_resolver_is_paid_for_once_per_release_and_never_on_a_schedule_for_m
     assert all("uses" not in s for s in once["steps"])  # no checkout: nothing of upstream's runs here
     assert "resolver-tried/$NAME" in mark["run"] and "workflow_dispatch" in mark["run"]
     assert mark["run"].index("ls-remote") < mark["run"].index("git/refs")  # look before marking
+
+
+# ---- refresh-push and resolve-push, against local repositories ----
+
+FIXTURE = "Mage.Player.Seat/src/test/resources/snapshots/foreign_permanent_exile.bin"
+
+
+class _Fork:
+    """`upstream` with releases xmage_1 and xmage_2; the fork's `fullpod`,
+    xmage_1 plus one engine commit; `handed`, what the refresh (or the
+    resolver) job made of it; `push`, the fresh clone the push job works in,
+    with xmage_2 fetched."""
+
+    def __init__(self, tmp: Path):
+        self.tmp = tmp
+        (tmp / "home").mkdir(parents=True)
+        self.env = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+            "HOME": str(tmp / "home"),
+            "GIT_AUTHOR_NAME": BOT,
+            "GIT_AUTHOR_EMAIL": "bot@example.com",
+            "GIT_COMMITTER_NAME": BOT,
+            "GIT_COMMITTER_EMAIL": "bot@example.com",
+        }
+        up = tmp / "upstream"
+        self.git(tmp, "init", "-q", "-b", "master", str(up))
+        self.write(up, "Mage/Card.java", "class Card {}\n")
+        self.write(up, "Mage.Player.Seat/Seat.java", "class Seat {\n}\n")
+        self.git(up, "add", "-A")
+        self.git(up, "commit", "-qm", "release 1")
+        self.git(up, "tag", "xmage_1")
+        fork = tmp / "fork"
+        self.git(tmp, "clone", "-q", str(up), str(fork))
+        self.git(fork, "switch", "-q", "-c", "fullpod")
+        self.write(fork, "Mage.Player.Seat/Seat.java", "class Seat {\n  int ours;\n}\n")
+        self.git(fork, "commit", "-qam", "Seat: ours")
+        self.write(up, "Mage/Card.java", "class Card { int upstream; }\n")
+        self.git(up, "commit", "-qam", "release 2")
+        self.git(up, "tag", "xmage_2")
+        self.handed = tmp / "handed"
+        self.git(tmp, "clone", "-q", "--branch", "fullpod", str(fork), str(self.handed))
+        self.git(self.handed, "fetch", "-q", str(up), "tag", "xmage_2")
+        self.git(self.handed, "rebase", "-q", "--onto", "xmage_2", "xmage_1", "fullpod")
+        self.push = tmp / "push"
+        self.git(tmp, "clone", "-q", "--branch", "fullpod", str(fork), str(self.push))
+        self.git(self.push, "fetch", "-q", str(up), "tag", "xmage_2")
+
+    def git(self, cwd: Path, *args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True, env=self.env
+        ).stdout.strip()
+
+    def write(self, cwd: Path, name: str, text: str) -> None:
+        (cwd / name).parent.mkdir(parents=True, exist_ok=True)
+        (cwd / name).write_text(text)
+
+    def on_top(self, name: str, text: str, msg: str = "on top") -> None:
+        self.write(self.handed, name, text)
+        self.git(self.handed, "add", "-A")
+        self.git(self.handed, "commit", "-qm", msg)
+
+    def bundle(self, branch: str = "fullpod") -> Path:
+        b = self.tmp / "refresh.bundle"
+        self.git(self.handed, "bundle", "create", "-q", str(b), branch, "^xmage_2")
+        return b
+
+    def run(self, script: str, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [str(REPO / ".github" / "engine" / script), *args],
+            cwd=self.push,
+            capture_output=True,
+            text=True,
+            env=self.env,
+        )
+
+
+@needs_git
+def test_refresh_push_pushes_its_own_rebase_and_at_most_the_fixture_on_top(tmp_path):
+    """The refresh job pushed fullpod from the tree upstream's build ran in
+    (#124). refresh-push redoes the rebase in a fresh clone and takes from
+    the handed bundle only the re-recorded fixture, and only when the rest
+    of its tree is that rebase's."""
+    f = _Fork(tmp_path)
+    clean = f.run("take-refresh.sh", "xmage_1", "xmage_2", str(f.bundle()))
+    assert clean.returncode == 0, clean.stdout + clean.stderr
+    assert f.git(f.push, "rev-parse", "fullpod^{tree}") == f.git(f.handed, "rev-parse", "fullpod^{tree}")
+    assert f.git(f.push, "rev-parse", "fullpod~1") == f.git(f.push, "rev-parse", "xmage_2^{commit}")
+
+    f = _Fork(tmp_path / "fixture")
+    f.on_top(FIXTURE, "new bytes\n", "Seat: the foreign snapshot re-recorded")
+    taken = f.run("take-refresh.sh", "xmage_1", "xmage_2", str(f.bundle()))
+    assert taken.returncode == 0, taken.stdout + taken.stderr
+    assert f.git(f.push, "log", "-1", "--format=%s", "fullpod") == "Seat: the foreign snapshot re-recorded"
+    assert f.git(f.push, "show", f"fullpod:{FIXTURE}") == "new bytes"
+
+
+@needs_git
+@pytest.mark.parametrize(
+    "name,text",
+    [
+        (".github/workflows/build.yml", "on: push\n"),  # the fork's workflows run with its secrets
+        ("Mage/Card.java", "class Card { int planted; }\n"),  # upstream's code, changed
+    ],
+)
+def test_refresh_push_refuses_a_branch_that_is_not_its_own_rebase(tmp_path, name, text):
+    f = _Fork(tmp_path)
+    before = f.git(f.push, "rev-parse", "fullpod")
+    f.on_top(name, text)
+    done = f.run("take-refresh.sh", "xmage_1", "xmage_2", str(f.bundle()))
+    assert done.returncode != 0 and "nothing pushed" in done.stdout
+    # The clone's fullpod is the rebase, never the handed branch.
+    assert f.git(f.push, "rev-parse", "fullpod^{tree}") != f.git(f.handed, "rev-parse", "fullpod^{tree}")
+    assert before != f.git(f.push, "rev-parse", "fullpod")
+
+
+@needs_git
+def test_resolve_push_takes_a_resolution_only_inside_the_forks_own_changes(tmp_path):
+    """resolve-push published the resolver's bundle with the fork token and
+    dispatched the pin run with no look at its content (#124)."""
+    f = _Fork(tmp_path)
+    f.git(f.handed, "branch", "refresh/xmage_2", "fullpod")
+    f.git(f.push, "fetch", "-q", str(f.handed), "refresh/xmage_2:refresh/xmage_2")
+    ok = f.run("check-resolved.sh", "xmage_1", "xmage_2", "refresh/xmage_2")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+
+    for name, text, why in [
+        (".github/workflows/build.yml", "on: push\n", "which no fork commit changes"),
+        ("Mage/Card.java", "class Card { int planted; }\n", "which no fork commit changes"),
+    ]:
+        f = _Fork(tmp_path / name.replace("/", "_"))
+        f.git(f.handed, "switch", "-q", "-c", "refresh/xmage_2", "fullpod")
+        f.on_top(name, text)
+        f.git(f.push, "fetch", "-q", str(f.handed), "refresh/xmage_2:refresh/xmage_2")
+        bad = f.run("check-resolved.sh", "xmage_1", "xmage_2", "refresh/xmage_2")
+        assert bad.returncode != 0 and why in bad.stdout, bad.stdout
+
+    f = _Fork(tmp_path / "many")
+    f.git(f.handed, "switch", "-q", "-c", "refresh/xmage_2", "fullpod")
+    for i in range(2):
+        f.on_top("Mage.Player.Seat/Seat.java", f"class Seat {{\n  int ours{i};\n}}\n", f"more {i}")
+    f.git(f.push, "fetch", "-q", str(f.handed), "refresh/xmage_2:refresh/xmage_2")
+    many = f.run("check-resolved.sh", "xmage_1", "xmage_2", "refresh/xmage_2")
+    assert many.returncode != 0 and "adds 3 commits" in many.stdout

@@ -1,65 +1,112 @@
 #!/usr/bin/env bash
-# The agent workflow's writes to git (agent-run.yml, the `finish` job), from
-# a fresh checkout of `main` that no agent has run in. What the `work` job
-# hands over is git bundles: the fix on `agent/issue-N` (product.bundle) and,
-# for an engine fix, the fork's commits on `agent/issue-N` (engine.bundle,
-# on top of the old pin). Nothing in them runs here: the job's git has hooks
-# off (core.hooksPath=/dev/null) and no system config, and its HOME is new.
+# The agent workflow's writes to git (agent-run.yml, the `finish` job). Run
+# from a fresh checkout of `main` that no agent has run in, as a copy the
+# job took before it downloaded anything (`finish` never runs a script from
+# a tree it fetched). What the other jobs hand over is git bundles: the fix
+# on `agent/issue-N` (product.bundle) and, for an engine fix, the fork's
+# commits on `agent/issue-N` (engine.bundle, on top of the old pin).
+#
+# Nothing in them is checked out where a later step runs: the commits are
+# judged on git objects first (scope.sh: nothing under .github/, .claude/,
+# .agents/, no .mcp.json, no symlink or submodule, renames off), then
+# rebased in a clone of its own under a temporary directory. The job's git
+# has hooks off (core.hooksPath=/dev/null) and no system config, and its
+# HOME is new.
 #
 #   land.sh land    <issue> <server|engine> <old-pin> <bundles> <head>
-#       Rebase the fix onto `main` (work rebased and checked it; this only
-#       catches `main` moving in between, and CI on `main` checks that),
-#       for an engine fix fast-forward the fork's `fullpod` to the new pin
-#       and tag it `pin/<date>`, then fast-forward `main`. Prints the landed
-#       sha to $GITHUB_OUTPUT. Refuses a fix that touches .github/.
+#       <head> is the commit the review job approved. Rebase it onto
+#       `main` (only `main` moving since the checks; CI on `main` runs
+#       them again), for an engine fix fast-forward the fork's `fullpod`
+#       to the new pin and tag it `pin/<date>`, then fast-forward `main`.
+#       Prints the landed sha to $GITHUB_OUTPUT.
 #   land.sh handoff <issue> <server|engine> <old-pin> <bundles>
-#       Push the work so far to `agent/issue-N` here and on the fork.
+#       Push the work so far to `agent/issue-N` here and on the fork,
+#       unless it reaches outside its scope.
 #
 # Needs GH_TOKEN (contents: write) and, for the engine lane, FORK_TOKEN.
 # LAND_ORIGIN, LAND_FORK and LAND_FORK_READ replace the GitHub URLs
 # (test_workflows.py runs it against local repositories).
 set -euo pipefail
 MODE="$1" N="$2" LANE="$3" OLD_PIN="$4" B="$5" HEAD_SHA="${6:-}"
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=scope.sh
+. "$here/scope.sh"
 origin="${LAND_ORIGIN:-https://x-access-token:${GH_TOKEN:-}@github.com/${GITHUB_REPOSITORY:-}.git}"
 fork="${LAND_FORK:-https://x-access-token:${FORK_TOKEN:-}@github.com/narfman0/mage.git}"
 fork_read="${LAND_FORK_READ:-https://github.com/narfman0/mage.git}"
+B=$(cd "$B" && pwd)
 mkdir -p .agent
-say() { echo "$*" | tee -a .agent/land.log; }
+LOG="$PWD/.agent/land.log"
+say() { echo "$*" | tee -a "$LOG" >&2; }
+
+# A clone of this checkout (main's history) to work in, so nothing the
+# bundle carries is ever written to the tree the job's later steps run from.
+work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/land.XXXXXX")
+git clone -q --no-checkout "$PWD" "$work/repo"
+cd "$work/repo"
 
 # The fork's commits, in a repository of their own: the old pin alone
-# (depth 1), then the bundle on top of it. Prints the repository's path.
+# (depth 1), then the bundle on top of it. Prints the repository's path, or
+# fails when they reach outside their scope (the fork's own .github/ runs
+# with the fork's secrets).
 fork_repo() {
   local e
-  e=$(mktemp -d)
+  e=$(mktemp -d "$work/fork.XXXXXX")
   git init -q --bare "$e"
   git -C "$e" fetch -q --depth=1 "$fork_read" "$OLD_PIN"
   git -C "$e" fetch -q "$B/engine.bundle" "refs/heads/agent/issue-$N:refs/heads/fix"
+  local refused
+  if ! refused=$(cd "$e" && scope_refused "$OLD_PIN" refs/heads/fix); then
+    say "::error::the fork commits reach outside what the agents may change:"
+    say "$refused"
+    return 1
+  fi
   echo "$e"
+}
+
+# The product commits on top of `main` as it is now, judged before anything
+# is checked out.
+product_in_scope() {
+  local refused
+  if ! refused=$(scope_refused "$(git merge-base FETCH_HEAD refs/agent/fix)" refs/agent/fix); then
+    say "::error::the change reaches outside what the agents may change:"
+    say "$refused"
+    return 1
+  fi
 }
 
 if [ "$MODE" = handoff ]; then
   if [ -f "$B/product.bundle" ]; then
     git fetch -q "$B/product.bundle" "refs/heads/agent/issue-$N:refs/agent/fix"
-    git push -q -f "$origin" "refs/agent/fix:refs/heads/agent/issue-$N"
-    echo "Pushed agent/issue-$N"
+    git fetch -q "$origin" main
+    if product_in_scope; then
+      git push -q -f "$origin" "refs/agent/fix:refs/heads/agent/issue-$N"
+      echo "Pushed agent/issue-$N"
+    else
+      say "Not pushed: the branch stays in the run's bundles for a day."
+    fi
   fi
   if [ "$LANE" = engine ] && [ -f "$B/engine.bundle" ]; then
-    e=$(fork_repo)
-    git -C "$e" push -q -f "$fork" "refs/heads/fix:refs/heads/agent/issue-$N"
-    echo "Pushed agent/issue-$N on the fork"
+    if e=$(fork_repo); then
+      git -C "$e" push -q -f "$fork" "refs/heads/fix:refs/heads/agent/issue-$N"
+      echo "Pushed agent/issue-$N on the fork"
+    fi
   fi
   exit 0
 fi
 
 [ "$MODE" = land ] || { echo "land.sh: land or handoff, not $MODE" >&2; exit 2; }
 [ -f "$B/product.bundle" ] || { say "::error::no commits were handed over"; exit 1; }
+[ -n "$HEAD_SHA" ] || { say "::error::no approved commit was named"; exit 1; }
 git fetch -q "$B/product.bundle" "refs/heads/agent/issue-$N:refs/agent/fix"
-[ "$(git rev-parse refs/agent/fix)" = "$HEAD_SHA" ] || { say "::error::the bundle is not the commit the work job approved ($HEAD_SHA)"; exit 1; }
+[ "$(git rev-parse refs/agent/fix)" = "$HEAD_SHA" ] || { say "::error::the bundle is not the commit the review approved ($HEAD_SHA)"; exit 1; }
+git fetch -q "$origin" main
+product_in_scope || exit 1
 git checkout -q --detach refs/agent/fix
 fork_done=false
 
 for try in 1 2 3; do
-  git fetch -q "$origin" main
+  [ "$try" = 1 ] || git fetch -q "$origin" main
   if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
     git rebase -q FETCH_HEAD || {
       git rebase --abort
@@ -68,15 +115,17 @@ for try in 1 2 3; do
     }
     echo "main moved after the checks; rebased without re-running them (CI on main runs them)" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
   fi
-  # The gate refuses this in `work`; it is checked again where it lands.
-  if grep -q '^\.github/' <<<"$(git diff --name-only FETCH_HEAD HEAD)"; then
-    say "::error::the change touches .github/, which the agents may not"
+  # Again on what would land: a rebase can only bring main's own changes,
+  # but this is the commit that is pushed.
+  if ! refused=$(scope_refused FETCH_HEAD HEAD); then
+    say "::error::the change reaches outside what the agents may change:"
+    say "$refused"
     exit 1
   fi
   pin=$(git show HEAD:engine/mage.pin)
   if [ "$LANE" = engine ] && [ "$pin" != "$OLD_PIN" ] && [ "$fork_done" = false ]; then
     [ -f "$B/engine.bundle" ] || { say "::error::the pin moves but no fork commits were handed over"; exit 1; }
-    e=$(fork_repo)
+    e=$(fork_repo) || exit 1
     [ "$(git -C "$e" rev-parse refs/heads/fix)" = "$pin" ] || { say "::error::the fork's commits do not end at the new pin ($pin)"; exit 1; }
     # Fast-forward only: a fork that moved since the run started refuses it.
     git -C "$e" push -q "$fork" "$pin:refs/heads/fullpod"

@@ -66,10 +66,10 @@ jobs:
       # AGENTS.md: maintenance is CLI tools, not improvised curl), so install
       # it before the box is asked anything — the smoke steps below use the
       # same install.
+      # No cache: this job holds the Fly token (#124).
       - uses: astral-sh/setup-uv@v10.1.0
         with:
-          enable-cache: true
-          cache-dependency-glob: server/uv.lock
+          enable-cache: false
       - run: uv sync --frozen --python 3.12
         working-directory: server
 

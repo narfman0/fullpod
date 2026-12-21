@@ -102,16 +102,21 @@ One run is one issue:
 2. **Gate.** `.github/agent/gate.sh`, the workflow's own run of the
    checks on the commits alone (uncommitted work is stashed): `make
    check`, and for an engine fix the engine build at the new pin, the
-   seat harness and the golden games. A change under `.github/` fails it.
+   seat harness and the golden games. A change that reaches outside what
+   an agent may change fails it (`.github/agent/scope.sh`: anything under
+   `.github/`, `.claude/` or `.agents/`, a `.mcp.json`, any symlink or
+   submodule, judged with renames off).
 3. **Review.** A second agent (`REVIEW_MODEL`, Opus 5.5 since
-   2026-12-20, Fable before) reads the issue,
+   2026-12-20, Fable before), in a job of its own that never ran or
+   checked out the fix, reads the issue,
    the fixer's report, the patches (`context.sh`) and the gate log, and
    writes `.agent/review.md` starting `VERDICT: approve` or `VERDICT:
    changes` with a numbered list (`review.md` says what it must check).
-4. **Land** when the gate passed and the review approves. Still where
-   the agents ran, `ready.sh` rebases onto `main` and re-runs `make
-   check` if `main` moved. Then, in the `finish` job (below), `land.sh`
-   applies the commits to a fresh checkout of `main`: for an engine fix,
+4. **Land** when the gate passed and the review approves. The `recheck`
+   job puts the approved commit on today's `main` (`ready.sh`) and
+   re-runs `make check` if `main` moved. Then, in the `finish` job
+   (below), `land.sh` takes the commit the review approved and rebases it
+   onto `main` in a clone of its own: for an engine fix,
    it fast-forwards the fork's `fullpod` to the new pin and tags it
    `pin/<date>`; it fast-forwards `main`, dispatches `ci.yml` on it (a
    push with the repository token starts no workflow), and closes the
@@ -146,45 +151,91 @@ the group loses nothing. The engine lane waits while the fork's
 `fullpod` is not the pin (a refresh or a pin in flight). A daily run at
 12:40 UTC, after the triage, is the net for anything an event missed.
 
-**What the agents can touch** (#119). A run is two jobs
+**What the agents can touch** (#119, #124). A run is jobs
 (`agent-run.yml`, which `agent.yml` calls once per issue, holding the
-lane's concurrency group across both):
+lane's concurrency group across all of them), so that what an agent
+wrote never shares a runner with a credential that writes, or with a
+step whose word is trusted:
 
-- `work` is where the agents run, and everything they wrote: the gate's
-  `make check` runs their tests. Its repository token reads contents and
-  issues and nothing more, and it is also the token the Claude Code
-  action hands the agents (`github_token`). Without it the action trades
-  the run's OIDC token for the Claude app's, which writes contents,
-  issues and pull requests, and puts it behind a git credential helper
-  and in the agent's `GH_TOKEN`; a denied tool is a prefix match, so `git
-  -C . push` or a script would have got through. The only other secret
-  is the subscription. Each agent step sets
-  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, so the agent's shell does not
-  inherit the subscription token or an API key (it keeps `GH_TOKEN`,
-  which is why that token must only read). The checkout has no
-  credentials, the reviewer gets only reading tools and `git
-  diff/log/show`, and the scripts and prompts are copied out of the tree
-  before the fixer runs, so it cannot edit the gate it is judged by. No
-  cache is saved from this job: a cache saved after the fixer ran would
-  be restored by every workflow on `main`.
+- `pick` reads the issue, the pin and the `main` the run starts from,
+  before anything an agent wrote exists; every later job goes by its
+  outputs.
+- A fix job (`agent-fix.yml`, once per round) is where the fixer runs
+  and its tests with it (the gate's `make check`). Its repository token
+  reads contents and nothing more, and it is also the token the Claude
+  Code action hands the agent (`github_token`). Without it the action
+  trades the run's OIDC token for the Claude app's, which writes
+  contents, issues and pull requests, and puts it behind a git
+  credential helper and in the agent's `GH_TOKEN`; a denied tool is a
+  prefix match, so `git -C . push` or a script would have got through.
+  The only other secret is the subscription. The fixer's Write tool and
+  its tests run as the runner's user and could rewrite anything the job
+  owns, a later step's script or output included, so this job is trusted
+  for nothing: it hands on git bundles of the commits (kept a day), the
+  report and the gate log, and its outputs only say whether there were
+  commits and whether the fixer ran. Round 2 starts on a fresh runner
+  from round 1's bundles and review.
+- A review job (`agent-review.yml`) is a fresh runner with a checkout of
+  the `main` the fix was cut from. The bundle becomes a branch that is
+  never checked out (a `.claude/` in the fix would be the reviewer's
+  settings and hooks), `context.sh` makes the patches from it, and the
+  reviewer reads them with only reading tools and `git diff/log/show`.
+  Its `ok` and the commit it read are what may land.
+- `recheck` runs `make check` on the approved commit rebased onto
+  today's `main`; it runs the fix's code, so its result can stop a
+  landing and never start one.
 - `finish` writes: it lands, pushes the branch for the owner, comments,
-  labels and dispatches. It is a fresh checkout of `main`, and takes
-  from `work` only the commits, as git bundles (kept a day), the report
-  files and a one-word outcome. It runs nothing the agents wrote (no
-  build, no tests), its git runs with hooks off (`core.hooksPath=/dev/null`)
-  and no system config, and its `HOME` is new. `ENGINE_FORK_TOKEN` is in
-  this job only. `land.sh` refuses a change under `.github/` here too.
+  labels and dispatches. It is a fresh checkout of `main`; it copies its
+  scripts out of that checkout before it downloads anything and runs
+  only those copies, and `land.sh` judges the commits on git objects
+  (`scope.sh`), then rebases them in a clone of its own under a
+  temporary directory, so nothing a bundle carries is ever written where
+  a later step runs. It runs nothing the agents wrote (no build, no
+  tests), its git runs with hooks off (`core.hooksPath=/dev/null`) and
+  no system config, and its `HOME` is new. `ENGINE_FORK_TOKEN` is in this
+  job only; an engine fix's fork commits are held to the same scope
+  before anything is pushed to the fork, whose own `.github/` runs with
+  its secrets. The hand-off pushes nothing that reaches outside its
+  scope. The issue's comment comes after the push it points at, and
+  carries the fixer's and reviewer's words only when they hold nothing
+  shaped like a token (`tokens.sh`: `sk-ant-`, GitHub's token prefixes,
+  an `x-access-token` URL), since a comment is not masked the way a log
+  is.
+
+**The agent's shell** (#124, proved on a runner 2026-12-21). Every
+Claude Code step sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, which runs
+each shell command in bubblewrap, in its own PID namespace, with the
+subscription token, an API key and the runner's own tokens
+(`ACTIONS_RUNTIME_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`) scrubbed from
+its environment; it keeps `GH_TOKEN`, which is why that token must only
+read. `ubuntu-latest` has `bwrap` but not `socat`, and AppArmor there
+refuses the user namespace bwrap needs, and the pinned action installs
+both only when `allowed_non_write_users` is set, which no workflow here
+sets. Without them every shell command the agent tries is refused and
+the step still ends `success`, having done nothing. So every job readies
+the sandbox first (`.github/agent/sandbox.sh`: install `bubblewrap` and
+`socat`, allow the namespace, and fail the job unless a sandbox
+starts). Every agent but the fixer names the shell commands it needs
+(no `find`, `sed`, `cat` or bare `git`/`mvn`/`gh api`), and none may
+read `/proc`, where the action's own environment is.
 
 Every workflow keeps to the same shape wherever an agent runs: the job
 that runs it writes nothing (the ship reviewer, the golden verdict, the
 refresh resolver), every Claude Code step is pinned to a commit, is
-handed its job's read-only token and sets the scrub, no workflow asks
-for `id-token`, and every step that pushes runs git with hooks off.
+handed its job's read-only token, sets the scrub and runs in the
+sandbox, no workflow asks for `id-token`, every step that pushes runs
+git with hooks off, and no cache crosses from where untrusted code ran
+to where a secret is (`engine-refresh.md` "Caches").
 `test_workflows.py` holds all of it, and runs `land.sh` against local
-repositories with a hook planted in the checkout. A known limit: the
-fixer's tests run in the same job as the reviewer, so a fixer steered
-into sabotage could leave a process that tampers with the review it is
-judged by; what it cannot do is push, or reach a token that writes.
+repositories with a hook planted in the checkout and the #124 bypass (a
+rename out of `.github/` behind a `.github` symlink) in the bundle.
+Known limits: the gate's result is the fix job's own word, so a fixer
+steered into sabotage could forge it; the reviewer reads the gate log
+and the change itself, and what it cannot forge is the review. A job
+that runs untrusted code can still reach the runner's cache token
+outside the agent's sandbox (the fixer's tests, upstream's build) and
+save a cache under a key no job has yet; the jobs that hold a secret
+restore only an exact key, and the ones that write restore nothing.
 
 **Whose words the agents read** (owner decision, 2026-12-19). Anyone
 with a GitHub account can open an issue and comment on any open one, and
@@ -239,7 +290,11 @@ in three jobs so the reviewer never shares a runner with a credential:
 `look` gathers with the secrets, `assess` runs the reviewer with only the
 subscription and a read-only token and hands back its four files, and
 `finish` promotes, holds and mails from a fresh checkout and a fresh `uv
-sync`, never from the tree the reviewer ran in.
+sync`, never from the tree the reviewer ran in. Neither `look` nor
+`finish` restores a cache (they hold the box token and write), and
+`finish` drops the reviewer's four files, which reach the changelog, an
+issue and the mail, when any of them holds something shaped like a token
+(`tokens.sh`); with no verdict, nothing ships.
 
 1. **Look.** What `main` has that `deploy/dev` does not, and every item
    that needs the owner: an issue with `needs-owner`, the last deploy
