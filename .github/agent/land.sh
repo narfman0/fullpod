@@ -13,21 +13,25 @@
 # has hooks off (core.hooksPath=/dev/null) and no system config, and its
 # HOME is new.
 #
-#   land.sh land    <issue> <server|engine> <old-pin> <bundles> <head>
+#   land.sh land    <issue> <server|engine> <old-pin> <base> <bundles> <head>
 #       <head> is the commit the review job approved. Rebase it onto
 #       `main` (only `main` moving since the checks; CI on `main` runs
 #       them again), for an engine fix fast-forward the fork's `fullpod`
 #       to the new pin and tag it `pin/<date>`, then fast-forward `main`.
 #       Prints the landed sha to $GITHUB_OUTPUT.
-#   land.sh handoff <issue> <server|engine> <old-pin> <bundles>
+#   land.sh handoff <issue> <server|engine> <old-pin> <base> <bundles>
 #       Push the work so far to `agent/issue-N` here and on the fork,
 #       unless it reaches outside its scope.
+#
+# <base> is the commit of `main` the run started from (`pick`): the product
+# commits are judged against it, and a history that does not descend from
+# it is refused, before a land and before a hand-off (#129).
 #
 # Needs GH_TOKEN (contents: write) and, for the engine lane, FORK_TOKEN.
 # LAND_ORIGIN, LAND_FORK and LAND_FORK_READ replace the GitHub URLs
 # (test_workflows.py runs it against local repositories).
 set -euo pipefail
-MODE="$1" N="$2" LANE="$3" OLD_PIN="$4" B="$5" HEAD_SHA="${6:-}"
+MODE="$1" N="$2" LANE="$3" OLD_PIN="$4" BASE="$5" B="$6" HEAD_SHA="${7:-}"
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=scope.sh
 . "$here/scope.sh"
@@ -54,7 +58,7 @@ fork_repo() {
   e=$(mktemp -d "$work/fork.XXXXXX")
   git init -q --bare "$e"
   git -C "$e" fetch -q --depth=1 "$fork_read" "$OLD_PIN"
-  git -C "$e" fetch -q "$B/engine.bundle" "refs/heads/agent/issue-$N:refs/heads/fix"
+  git -C "$e" fetch -q --no-tags "$B/engine.bundle" "refs/heads/agent/issue-$N:refs/heads/fix"
   local refused
   if ! refused=$(cd "$e" && scope_refused "$OLD_PIN" refs/heads/fix); then
     say "::error::the fork commits reach outside what the agents may change:"
@@ -64,11 +68,11 @@ fork_repo() {
   echo "$e"
 }
 
-# The product commits on top of `main` as it is now, judged before anything
-# is checked out.
+# The product commits on top of the main the run started from, judged
+# before anything is checked out.
 product_in_scope() {
   local refused
-  if ! refused=$(scope_refused "$(git merge-base FETCH_HEAD refs/agent/fix)" refs/agent/fix); then
+  if ! refused=$(scope_refused "$BASE" refs/agent/fix "$LANE"); then
     say "::error::the change reaches outside what the agents may change:"
     say "$refused"
     return 1
@@ -77,8 +81,7 @@ product_in_scope() {
 
 if [ "$MODE" = handoff ]; then
   if [ -f "$B/product.bundle" ]; then
-    git fetch -q "$B/product.bundle" "refs/heads/agent/issue-$N:refs/agent/fix"
-    git fetch -q "$origin" main
+    git fetch -q --no-tags "$B/product.bundle" "refs/heads/agent/issue-$N:refs/agent/fix"
     if product_in_scope; then
       git push -q -f "$origin" "refs/agent/fix:refs/heads/agent/issue-$N"
       echo "Pushed agent/issue-$N"
@@ -98,7 +101,7 @@ fi
 [ "$MODE" = land ] || { echo "land.sh: land or handoff, not $MODE" >&2; exit 2; }
 [ -f "$B/product.bundle" ] || { say "::error::no commits were handed over"; exit 1; }
 [ -n "$HEAD_SHA" ] || { say "::error::no approved commit was named"; exit 1; }
-git fetch -q "$B/product.bundle" "refs/heads/agent/issue-$N:refs/agent/fix"
+git fetch -q --no-tags "$B/product.bundle" "refs/heads/agent/issue-$N:refs/agent/fix"
 [ "$(git rev-parse refs/agent/fix)" = "$HEAD_SHA" ] || { say "::error::the bundle is not the commit the review approved ($HEAD_SHA)"; exit 1; }
 git fetch -q "$origin" main
 product_in_scope || exit 1
@@ -117,7 +120,7 @@ for try in 1 2 3; do
   fi
   # Again on what would land: a rebase can only bring main's own changes,
   # but this is the commit that is pushed.
-  if ! refused=$(scope_refused FETCH_HEAD HEAD); then
+  if ! refused=$(scope_refused FETCH_HEAD HEAD "$LANE"); then
     say "::error::the change reaches outside what the agents may change:"
     say "$refused"
     exit 1

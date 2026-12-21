@@ -14,6 +14,12 @@
 # build this proves is the build a promotion runs. A failure is the signal —
 # read it before the next promotion, because that promotion will hit the same
 # thing the moment the cache misses.
+#
+# It builds `deploy/dev`, never `main`: what a promotion would build, and a
+# deploy.sh, Dockerfile and setup-engine.sh that a person or the ship
+# review let through, because the step runs them with the Fly token. On
+# `main` an agent's commit could have changed them (#129; the agents' scope
+# refuses those files too).
 name: Cold build
 
 on:
@@ -38,6 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: deploy/dev
           persist-credentials: false
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1  # 1.6, pinned to its commit like deploy-dev.yml
       - name: Build the image from zero (no deploy)
@@ -45,4 +52,4 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: ./deploy.sh dev --cold
       - name: Say what was proved
-        run: echo "Cold build of fullpod-dev's image from ${GITHUB_SHA:0:12} (engine pin $(cut -c1-12 engine/mage.pin)) succeeded; nothing was deployed." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Cold build of fullpod-dev's image from deploy/dev at $(git rev-parse --short=12 HEAD) (engine pin $(cut -c1-12 engine/mage.pin)) succeeded; nothing was deployed." >> "$GITHUB_STEP_SUMMARY"

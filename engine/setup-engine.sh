@@ -35,7 +35,9 @@ if [ ! -d "$MAGE/.git" ]; then
   git clone --filter=blob:none --branch fullpod "$UPSTREAM" "$MAGE"
 fi
 # A clone from before the switch to SSH keeps working and pushes without a prompt.
-git -C "$MAGE" remote set-url origin "$UPSTREAM"
+# Only when it differs: the agent workflow builds with the clone's .git
+# read-only (.github/agent/contain.sh).
+[ "$(git -C "$MAGE" remote get-url origin)" = "$UPSTREAM" ] || git -C "$MAGE" remote set-url origin "$UPSTREAM"
 if [ "$(git -C "$MAGE" rev-parse HEAD)" != "$PIN" ]; then
   echo "Checking out engine $PIN"
   git -C "$MAGE" fetch -q origin

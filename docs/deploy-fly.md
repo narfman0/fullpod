@@ -603,7 +603,12 @@ touched; the run shares the `deploy-dev` concurrency group so it never races
 a promotion for the builder. The flag lives in `deploy.sh` rather than in
 the workflow for the same reason the promotion has no steps of its own: the
 build this proves has to be the build a promotion runs, or it proves the
-wrong thing.
+wrong thing. It checks out `deploy/dev`, not `main`, for that reason and
+one more: the step holds the Fly token and runs `deploy.sh`, the
+Dockerfile's build and `engine/setup-engine.sh` from the tree, and on
+`main` those could be an agent's commit that no review has promoted
+(#129; the agent workflow refuses changes to them as well,
+`docs/multi-agent.md`).
 
 A failure is the whole point of the run — a red badge and a mail, a month
 before the same failure would have met a promotion. Nothing rolls back and

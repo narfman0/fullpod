@@ -104,10 +104,17 @@ One run is one issue:
    check`, and for an engine fix the engine build at the new pin, the
    seat harness and the golden games. A change that reaches outside what
    an agent may change fails it (`.github/agent/scope.sh`: anything under
-   `.github/`, `.claude/` or `.agents/`, a `.mcp.json`, `CLAUDE.md`,
-   `CLAUDE.local.md` or `AGENTS.md`, the same agent configuration in any
-   directory below the root, any symlink or submodule, judged with renames
-   off).
+   `.github/`, `.claude/`, `.agents/` or `.cursor/`, a `.mcp.json`,
+   `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `HERMES.md`, `.hermes.md`
+   or `.cursorrules`, the same agent configuration in any directory below
+   the root; what builds and deploys the image, `deploy.sh`,
+   `Dockerfile*`, `.dockerignore`, `fly*.toml` and
+   `engine/setup-engine.sh`; `engine/mage.pin` outside the engine lane; a
+   new path `main`'s `.gitignore` ignores, such as `.agent/`, `.venv/`,
+   `node_modules/` or `.env`; any symlink or submodule; judged with
+   renames off). It fails closed (#129): both ends must be commits, the
+   fix must descend from the `main` the run started from (`pick`'s
+   `base`, which every check compares against), and a git error refuses.
 3. **Review.** A second agent (`REVIEW_MODEL`, Opus 5.5 since
    2026-12-20, Fable before), in a job of its own that never ran or
    checked out the fix, reads the issue,
@@ -115,8 +122,9 @@ One run is one issue:
    writes `.agent/review.md` starting `VERDICT: approve` or `VERDICT:
    changes` with a numbered list (`review.md` says what it must check).
 4. **Land** when the gate passed and the review approves. The `recheck`
-   job puts the approved commit on today's `main` (`ready.sh`) and
-   re-runs `make check` if `main` moved. Then, in the `finish` job
+   job puts the approved commit on today's `main` (`ready.sh`) and runs
+   `make check` on it, always: the gate ran in the fixer's own job, so
+   its result is the fixer's word (#129). Then, in the `finish` job
    (below), `land.sh` takes the commit the review approved and rebases it
    onto `main` in a clone of its own: for an engine fix,
    it fast-forwards the fork's `fullpod` to the new pin and tags it
@@ -180,9 +188,29 @@ step whose word is trusted:
   found its commits in scope (`in_scope`, below): the fixer starts in
   those commits, so a `.mcp.json` or `.claude/` hook among them would run
   beside the subscription token (#127). It judges them again on objects
-  before it checks them out. The job restores no cache (a cache is
-  whatever a job on `main` last saved under its key; `engine-refresh.md`
-  "Caches"), so an engine fix's Maven fetches every jar.
+  before it checks them out, and takes the issue, the review and round
+  1's report only after the checkout, so a file round 1 forced into
+  `.agent/` cannot replace them (#129). The job restores no cache (a
+  cache is whatever a job on `main` last saved under its key;
+  `engine-refresh.md` "Caches"), so an engine fix's Maven fetches every
+  jar.
+- Before the fixer starts, nothing whose code nobody here read runs
+  outside a sandbox (#129). `uv sync`, `npm ci` (with no install
+  scripts) and the engine build at `main`'s pin (upstream's code, which
+  the daily refresh lands with no person reading it) run through
+  `.github/agent/contain.sh`: bubblewrap with its own PID namespace, so
+  every process the build forked is gone when it ends (one left behind
+  could read the Claude process's environment, same user); the whole
+  filesystem read-only but the build's own directories, so it cannot
+  write `~/.claude` (settings the action merges), `$RUNNER_TEMP` (the
+  job's scripts, `GITHUB_ENV`), the action's code or a `.git` (hooks and
+  config the git steps after it would run); a private `/tmp` and `/run`,
+  so no Docker or D-Bus socket; and no new privileges, so no `sudo`. The
+  engine build must leave the fork's tracked files as they were, and
+  `~/.claude` is removed right before the action. On a runner
+  (2026-12-21) each of those writes was refused, Docker was unreachable,
+  a daemon the build started did not survive it, and the installs and
+  the engine build worked.
 - A review job (`agent-review.yml`) is a fresh runner with a checkout of
   the `main` the fix was cut from. The bundle becomes a branch that is
   never checked out (a `.claude/` in the fix would be the reviewer's
@@ -195,19 +223,24 @@ step whose word is trusted:
   tree: the fix artifact is the fixer's to shape (its job ran the
   fixer's code before the upload), so in `.agent/` it could replace the
   issue the review judges against or be a directory holding a
-  `CLAUDE.md` (#127). `take.sh` brings in the report and the gate log
-  only as regular files under a size cap, and the issue last, only when
-  its sha256 is the one `pick` computed; the fix job takes its inputs the
-  same way.
+  `CLAUDE.md` (#127). `take.sh` brings in each file only as a regular
+  file, its tail when it is over the size cap, and only when its sha256
+  is the one the job that wrote it gave as an output, which no other job
+  can set (#129): the issue's is `pick`'s, the report's and the gate
+  log's the fix job's, the review's the review job's. The fix job takes
+  its inputs the same way, and so does `finish` for every file it quotes
+  in a comment.
 - `recheck` runs `make check` on the approved commit rebased onto
-  today's `main`; it runs the fix's code, so its result can stop a
-  landing and never start one. It restores no cache: it is the one run of
-  the checks no agent touched.
+  today's `main`, whether or not `main` moved; it runs the fix's code, so
+  its result can stop a landing and never start one. It restores no
+  cache: it is the one run of the checks no agent touched.
 - `finish` writes: it lands, pushes the branch for the owner, comments,
   labels and dispatches. It is a fresh checkout of `main`; it copies its
   scripts out of that checkout before it downloads anything and runs
   only those copies, and `land.sh` judges the commits on git objects
-  (`scope.sh`), then rebases them in a clone of its own under a
+  (`scope.sh`, against `pick`'s `base`, so an orphan history is refused
+  before a hand-off as well as before a land), then rebases them in a
+  clone of its own under a
   temporary directory, so nothing a bundle carries is ever written where
   a later step runs. It runs nothing the agents wrote (no build, no
   tests), its git runs with hooks off (`core.hooksPath=/dev/null`) and
@@ -254,14 +287,19 @@ repositories with a hook planted in the checkout and the #124 bypass (a
 rename out of `.github/` behind a `.github` symlink) in the bundle.
 Known limits: the gate's result is the fix job's own word, so a fixer
 steered into sabotage could forge it; the reviewer reads the gate log
-and the change itself, and what it cannot forge is the review (nor its
-scope check). A job that runs untrusted code can still reach the
+and the change itself, `recheck` runs `make check` again where no agent
+ran, and what the fixer cannot forge is the review (nor its scope
+check). `recheck` does not re-run an engine fix's seat harness and
+golden games. A job that runs untrusted code can still reach the
 runner's cache and artifact token outside the agent's sandbox (the
 fixer's tests, upstream's build): it can save a cache under a key no job
 has yet, which only `browser-checks.yml`, whose result is a badge, would
 restore; and it can replace an artifact of its own run, which is why
-the issue is checked against `pick`'s digest and a fix artifact is
-never more than two files read as data.
+every file another job reads or quotes is checked against the digest
+its own job gave, and a fix artifact is never more than two files read
+as data. The fixer's sandboxed shell can write `$RUNNER_TEMP` (proved on
+a runner), so the rest of its job is its to shape; that job holds no
+token after the Fix step and nothing downstream trusts it.
 
 **What an agent's session loads** (#127, proved on a runner
 2026-12-21). The Claude Code action loads the project's settings by
@@ -278,7 +316,15 @@ out of auto mode, so a tool the step's list does not allow is refused,
 not judged; that is what scopes the readers' Write: the reviewer to
 `.agent/review.md`, the ship reviewer to its four files, the golden
 verdict to `verdict.md` (an `Edit(path)` rule covers the Write tool,
-proved the same day). `scope.sh` keeps all of it off `main`, nested
+proved the same day). The fixer and the refresh resolver write with
+`Edit(./**)`, inside the checkout only: the file tools run in the Claude
+process, outside the sandbox, beside the token, and unscoped they could
+write the action's own code (#129; on a runner a Write outside the
+checkout was refused). The sandboxed shell cannot write `~/.claude`, the
+action's code or `.git/hooks`, and can write the package caches
+(`~/.cache/uv`, `~/.npm`, `~/.m2-fullpod-engine`) and reach PyPI, npm
+and Maven Central, so the fixer's own `uv sync`, `npm ci` and Maven
+work (proved on a runner, 2026-12-21). `scope.sh` keeps all of it off `main`, nested
 copies included, where it would configure every later agent.
 
 **Whose words the agents read** (owner decision, 2026-12-19). Anyone

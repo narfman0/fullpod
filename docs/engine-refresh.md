@@ -256,7 +256,10 @@ settings only and start no MCP server but the action's
 (`--setting-sources user --strict-mcp-config`), so a `.claude/`,
 `.mcp.json` or `CLAUDE.md` in upstream's tree configures nothing, and
 the verdict may write `verdict.md` alone (`multi-agent.md` "What an
-agent's session loads", #127).
+agent's session loads", #127). The resolver writes with `Edit(./**)`,
+inside the checkout only: its file tools run outside the sandbox, beside
+the API key (#129). The verdict that reaches the pin PR is the exact
+file the verdict job gave the digest of (`take.sh`, #129).
 
 **Caches** (#124, #127). Maven runs plugin jars from `~/.m2` unchecked,
 a cache is whatever the last job that saved its key left, and any job on
@@ -274,6 +277,19 @@ subscription) all fetch every jar from Maven Central, a few minutes
 more. No job where an agent or an unread build runs saves a cache, and a
 job that holds a secret, writes, or decides what lands restores none.
 `test_workflows.py` holds all of it.
+
+**Upstream's code next to a secret** (#129). A refresh that rebases
+cleanly lands upstream's release on `fullpod` and the pin with no person
+reading it, as the owner decided; what runs that code is contained
+instead. The agent's fix job builds the engine at `main`'s pin before
+its fixer, which holds the subscription token, starts: the build runs
+through `.github/agent/contain.sh` (its own PID namespace, the
+filesystem read-only but the build's own directories, the clone's `.git`
+read-only, no Docker socket, no `sudo`), so nothing it starts is alive
+when the token arrives and nothing it writes is a setting the action
+reads (`multi-agent.md` "What the agents can touch"). The monthly cold
+build, which holds the Fly token, builds `deploy/dev`, never `main`
+(`deploy-fly.md` §11).
 
 **Working on the engine while a refresh lands.** Stage one rewrites
 `fullpod` (rebase); a clone with unpushed engine commits rebases onto the

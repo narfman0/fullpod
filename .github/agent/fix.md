@@ -4,9 +4,14 @@ AGENTS.md first and follow it, with these differences for this run:
 
 - The checkout is yours: branch `agent/issue-{{N}}`, cut from `main`. Commit
   there. Never push, never open a pull request, never run `gh`, and never
-  change anything under `.github/`, `.claude/` or `.agents/`, `.mcp.json`,
-  `CLAUDE.md` or `AGENTS.md` (at the root or in any directory), or add a
-  symlink (the workflow refuses such a change). The
+  change anything under `.github/`, `.claude/`, `.agents/` or `.cursor/`,
+  `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `HERMES.md` or `.cursorrules` (at
+  the root or in any directory), what builds and deploys the image
+  (`deploy.sh`, `Dockerfile*`, `.dockerignore`, `fly*.toml`,
+  `engine/setup-engine.sh`), `engine/mage.pin` outside the engine lane, or
+  commit a file git ignores (`git add -f`) or a symlink (the workflow
+  refuses such a change). Your Write and Edit tools reach only this
+  checkout. The
   workflow lands your commits on `main` only after a separate reviewer
   approves them and its own run of the checks passes.
 - The issue (title, labels, body, comments) is in `.agent/issue.md`. Where it

@@ -138,6 +138,8 @@ jobs:
       base: ${{ needs.pick.outputs.base }}
       issue_sha: ${{ needs.pick.outputs.issue_sha }}
       gate: ${{ needs.fix1.outputs.gate }}
+      report_sha: ${{ needs.fix1.outputs.report_sha }}
+      gate_sha: ${{ needs.fix1.outputs.gate_sha }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
@@ -158,6 +160,9 @@ jobs:
       old_pin: ${{ needs.pick.outputs.old_pin }}
       base: ${{ needs.pick.outputs.base }}
       issue_sha: ${{ needs.pick.outputs.issue_sha }}
+      report_sha: ${{ needs.fix1.outputs.report_sha }}
+      gate_sha: ${{ needs.fix1.outputs.gate_sha }}
+      review_sha: ${{ needs.review1.outputs.review_sha }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
   review2:
@@ -174,10 +179,13 @@ jobs:
       base: ${{ needs.pick.outputs.base }}
       issue_sha: ${{ needs.pick.outputs.issue_sha }}
       gate: ${{ needs.fix2.outputs.gate }}
+      report_sha: ${{ needs.fix2.outputs.report_sha }}
+      gate_sha: ${{ needs.fix2.outputs.gate_sha }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-  # ---- approved: on today's main, checked again if main moved ----
+  # ---- approved: on today's main, checked again (always: the gate ran
+  # in the fixer's own job, so its result is the fixer's word; #129) ----
   recheck:
     needs: [pick, review1, review2]
     if: ${{ !cancelled() && (needs.review1.outputs.ok == 'true' || needs.review2.outputs.ok == 'true') }}
@@ -185,6 +193,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    outputs:
+      land_sha: ${{ steps.record.outputs.land_sha }}
     env:
       N: ${{ needs.pick.outputs.n }}
       ROUND: ${{ needs.review1.outputs.ok == 'true' && '1' || '2' }}
@@ -217,10 +227,18 @@ jobs:
           package-manager-cache: false
       - run: npm ci
         working-directory: web
-      - name: Rebase onto main, and check again if it moved
+      - name: Rebase onto main and run the checks
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash "$RUNNER_TEMP/ready.sh" "$N" "$RUNNER_TEMP/bundles" "$HEAD_SHA"
+      - name: The record
+        id: record
+        if: ${{ !cancelled() }}
+        run: |
+          f=.agent/land.log
+          if [ -f "$f" ] && [ ! -L "$f" ]; then
+            echo "land_sha=$(sha256sum "$f" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -243,6 +261,7 @@ jobs:
       LANE: ${{ inputs.lane }}
       N: ${{ needs.pick.outputs.n }}
       OLD_PIN: ${{ needs.pick.outputs.old_pin }}
+      BASE: ${{ needs.pick.outputs.base }}
       GH_REPO: ${{ github.repository }}
       # Git here never runs a hook or reads a config the run did not write.
       GIT_CONFIG_NOSYSTEM: "1"
@@ -339,7 +358,7 @@ jobs:
           FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
           HEAD_SHA: ${{ steps.outcome.outputs.head }}
         run: |
-          "$F/land.sh" land "$N" "$LANE" "$OLD_PIN" "$B" "$HEAD_SHA"
+          "$F/land.sh" land "$N" "$LANE" "$OLD_PIN" "$BASE" "$B" "$HEAD_SHA"
           gh workflow run ci.yml --ref main
 
       # The branch first, so the comment below can point at it.
@@ -350,13 +369,16 @@ jobs:
           FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
         run: |
           gh issue edit "$N" --add-label needs-owner
-          "$F/land.sh" handoff "$N" "$LANE" "$OLD_PIN" "$B" || echo "::warning::the branch could not be pushed (.agent/land.log)"
+          "$F/land.sh" handoff "$N" "$LANE" "$OLD_PIN" "$BASE" "$B" || echo "::warning::the branch could not be pushed (.agent/land.log)"
           # Not a failed run: ship.yml mails the owner about `needs-owner`
           # issues, once; a red run would be a second, noisier email.
           echo "::warning::#$N needs the owner"
 
-      # The agents' words go out only where they hold nothing shaped like a
-      # token (tokens.sh): a comment is not masked the way a log is.
+      # The agents' words go out only as the exact files their jobs gave the
+      # digests of (any job of the run that ran untrusted code before a JS
+      # action could replace an artifact by name; #129), and only where they
+      # hold nothing shaped like a token (tokens.sh): a comment is not masked
+      # the way a log is.
       - name: Tell the issue
         if: ${{ !cancelled() && (steps.outcome.outputs.outcome == 'land' || steps.outcome.outputs.outcome == 'handoff') }}
         env:
@@ -364,12 +386,29 @@ jobs:
           LANDED: ${{ steps.land.outputs.sha }}
           ROUND: ${{ steps.outcome.outputs.latest }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT1_SHA: ${{ needs.fix1.outputs.report_sha }}
+          REPORT2_SHA: ${{ needs.fix2.outputs.report_sha }}
+          GATE1_SHA: ${{ needs.fix1.outputs.gate_sha }}
+          GATE2_SHA: ${{ needs.fix2.outputs.gate_sha }}
+          REVIEW1_SHA: ${{ needs.review1.outputs.review_sha }}
+          REVIEW2_SHA: ${{ needs.review2.outputs.review_sha }}
+          RECHECK_SHA: ${{ needs.recheck.outputs.land_sha }}
         run: |
-          fix="$R/agent-fix-$LANE-$N-r$ROUND"
+          S="$RUNNER_TEMP/show"
+          mkdir -p "$S"
+          take() { # <artifact file> <sha> <name>: the file its job wrote, into $S, or nothing
+            [ -n "$2" ] || return 0
+            "$F/take.sh" "$1" "$S/$3" 1048576 "$2" || echo "::warning::$3 is not the file its job wrote; not shown"
+          }
+          if [ "$ROUND" = 2 ]; then rs="$REPORT2_SHA" gs="$GATE2_SHA"; else rs="$REPORT1_SHA" gs="$GATE1_SHA"; fi
+          take "$R/agent-fix-$LANE-$N-r$ROUND/report.md" "$rs" report.md
+          take "$R/agent-fix-$LANE-$N-r$ROUND/gate.log" "$gs" gate.log
+          take "$R/agent-review-$LANE-$N-r1/review-1.md" "$REVIEW1_SHA" review-1.md
+          take "$R/agent-review-$LANE-$N-r2/review-2.md" "$REVIEW2_SHA" review-2.md
+          take "$R/agent-recheck-$LANE-$N/land.log" "$RECHECK_SHA" recheck-land.log
           last=""
           for r in 1 2; do
-            f="$R/agent-review-$LANE-$N-r$r/review-$r.md"
-            if [ -f "$f" ]; then last="$f"; fi
+            if [ -f "$S/review-$r.md" ]; then last="$S/review-$r.md"; fi
           done
           show() { # <file>: the file, or why it is not shown
             if [ ! -f "$1" ]; then echo "(none written)"
@@ -386,7 +425,7 @@ jobs:
             fi
             echo
             echo "<details><summary>The fixer's report</summary>"; echo
-            show "$fix/report.md"
+            show "$S/report.md"
             echo; echo "</details>"
             if [ -n "$last" ]; then
               echo; echo "<details><summary>The review</summary>"; echo
@@ -394,7 +433,7 @@ jobs:
               echo; echo "</details>"
             fi
             if [ -z "$LANDED" ]; then
-              for f in .agent/land.log "$R/agent-recheck-$LANE-$N/land.log" "$fix/gate.log"; do
+              for f in .agent/land.log "$S/recheck-land.log" "$S/gate.log"; do
                 [ -s "$f" ] || continue
                 echo; echo "<details><summary>$(basename "$f") (tail)</summary>"; echo; echo '```'
                 tail -40 "$f" > "$RUNNER_TEMP/tail.txt"

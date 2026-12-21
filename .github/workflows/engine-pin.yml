@@ -306,9 +306,12 @@ jobs:
     # The agent reads upstream's commit messages, which anyone can write, so
     # its job can write nothing: a read-only token, which is also the one the
     # action hands the agent (`github_token`, not the Claude app's write
-    # token). `verdict-post` posts what it wrote.
+    # token). `verdict-post` posts what it wrote, by the digest this job
+    # gives (#129).
     permissions:
       contents: read
+    outputs:
+      verdict_sha: ${{ steps.handover.outputs.verdict_sha }}
     env:
       SHA: ${{ needs.target.outputs.sha }}
     steps:
@@ -395,9 +398,11 @@ jobs:
       # a verdict holding anything shaped like a token (tokens.sh): the
       # summary and the PR comment are not masked the way a log is.
       - name: Hand over the verdict
+        id: handover
         run: |
-          [ -f verdict.md ] || { echo "::warning::no verdict.md written"; exit 0; }
+          [ -f verdict.md ] && [ ! -L verdict.md ] || { rm -f verdict.md; echo "::warning::no verdict.md written"; exit 0; }
           .github/agent/tokens.sh verdict.md || { rm verdict.md; exit 0; }
+          echo "verdict_sha=$(sha256sum verdict.md | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           { echo "## Golden verdict"; cat verdict.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -431,9 +436,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ needs.land.outputs.pr }}
+          VERDICT_SHA: ${{ needs.verdict.outputs.verdict_sha }}
         run: |
-          v="$RUNNER_TEMP/verdict/verdict.md"
-          [ -f "$v" ] || { echo "no verdict to post"; exit 0; }
+          [ -n "$VERDICT_SHA" ] || { echo "no verdict to post"; exit 0; }
+          # Only the file the verdict job gave the digest of (#129).
+          v="$RUNNER_TEMP/verdict.md"
+          .github/agent/take.sh "$RUNNER_TEMP/verdict/verdict.md" "$v" 262144 "$VERDICT_SHA"
           .github/agent/tokens.sh "$v" || exit 0
           { echo "**Golden verdict** (read by the pin workflow's agent; it changed nothing):"; echo; cat "$v"; } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"

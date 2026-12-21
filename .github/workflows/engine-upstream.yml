@@ -460,6 +460,9 @@ jobs:
       # User settings only and no MCP server but the action's: upstream's
       # tree (mage/) is the resolver's to read, and a .claude/, .mcp.json or
       # CLAUDE.md upstream added would otherwise configure it (#127).
+      # Its Write and Edit tools run in the Claude process, outside the
+      # sandbox, so they write only inside the checkout (`Edit(./**)` covers
+      # every file tool; #129).
       - name: Resolve the conflicts
         id: agent
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -477,7 +480,7 @@ jobs:
             --max-turns 150
             --setting-sources user
             --strict-mcp-config
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git checkout:*),Bash(git switch:*),Bash(git rebase:*),Bash(git add:*),Bash(git rm:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git branch:*),Bash(git merge-base:*),Bash(git ls-files:*),Bash(mvn -q -B:*),Bash(mvn -B:*),Bash(ls:*),Bash(wc:*)"
+            --allowedTools "Read,Edit(./**),Glob,Grep,Bash(git checkout:*),Bash(git switch:*),Bash(git rebase:*),Bash(git add:*),Bash(git rm:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git branch:*),Bash(git merge-base:*),Bash(git ls-files:*),Bash(mvn -q -B:*),Bash(mvn -B:*),Bash(ls:*),Bash(wc:*)"
             --disallowedTools "Read(//proc/**),Grep(//proc/**)"
           prompt: |
             You are refreshing Full Pod's XMage fork. The fork is `mage/` in this
@@ -488,7 +491,8 @@ jobs:
             with conflicts in: ${{ needs.refresh.outputs.files }}. Read `docs/engine-fork.md`
             and `docs/engine-refresh.md` first: they say what each fork commit is for and
             the rules of a refresh. Your tools are git (the subcommands a rebase needs),
-            Maven, and the reading tools (Read, Glob, Grep); edit with Edit and Write.
+            Maven, and the reading tools (Read, Glob, Grep); edit with Edit and Write (inside
+            this workspace only).
 
             Do, in `mage/`:
             1. `git checkout -b refresh/${{ env.NAME }} fullpod`, then

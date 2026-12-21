@@ -8,9 +8,12 @@
 # `result=pass|fail|empty` to $GITHUB_OUTPUT. Always exits 0: the workflow
 # decides what a result means.
 #
-#   gate.sh <issue> <server|engine> [old-pin]
+#   gate.sh <issue> <server|engine> <old-pin> <base>
+#
+# <base> is the main the fix was cut from (`pick`); the scope is judged
+# against it, as the review job and land.sh judge it.
 set -uo pipefail
-N="$1" LANE="$2" OLD_PIN="${3:-}"
+N="$1" LANE="$2" OLD_PIN="${3:-}" BASE="${4:-}"
 LOG=.agent/gate.log
 mkdir -p .agent
 : >"$LOG"
@@ -33,16 +36,16 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   say "note: uncommitted changes to tracked files are not judged: $(git status --porcelain --untracked-files=no | tr '\n' ' ')"
   git stash -q && stashed=1
 fi
-if [ "$(git rev-list --count origin/main..HEAD)" = 0 ]; then
+if [ "$(git rev-list --count "$BASE..HEAD" 2>/dev/null)" = 0 ]; then
   result empty
 fi
 # shellcheck source=scope.sh
 . "$(dirname "$0")/scope.sh"
-if ! refused=$(scope_refused "$(git merge-base origin/main HEAD)" HEAD); then
+if ! refused=$(scope_refused "$BASE" HEAD "$LANE"); then
   say "FAILED: the change reaches outside what the agent may change (land.sh refuses it too): $(tr '\n' ' ' <<<"$refused")"
   result fail
 fi
-grep -q "Closes #$N\b" <<<"$(git log --format=%B origin/main..HEAD)" || say "note: no commit says Closes #$N; the workflow closes the issue itself"
+grep -q "Closes #$N\b" <<<"$(git log --format=%B "$BASE..HEAD")" || say "note: no commit says Closes #$N; the workflow closes the issue itself"
 
 if [ "$LANE" = engine ]; then
   pin=$(cat engine/mage.pin)

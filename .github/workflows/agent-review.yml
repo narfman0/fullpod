@@ -34,6 +34,14 @@ on:
         description: "the fix job's gate result (its own word: the reviewer reads the log too)"
         type: string
         required: true
+      report_sha:
+        description: "sha256 of the fixer's report, as its fix job gave it (empty: none written)"
+        type: string
+        default: ""
+      gate_sha:
+        description: "sha256 of the gate log, as its fix job gave it (empty: none written)"
+        type: string
+        default: ""
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: true
@@ -44,6 +52,8 @@ on:
         value: ${{ jobs.review.outputs.head }}
       in_scope:
         value: ${{ jobs.review.outputs.in_scope }}
+      review_sha:
+        value: ${{ jobs.review.outputs.review_sha }}
 
 env:
   REVIEW_MODEL: claude-opus-5-5
@@ -58,6 +68,7 @@ jobs:
       ok: ${{ steps.verdict.outputs.ok }}
       head: ${{ steps.take.outputs.head }}
       in_scope: ${{ steps.take.outputs.in_scope }}
+      review_sha: ${{ steps.record.outputs.review_sha }}
     env:
       LANE: ${{ inputs.lane }}
       N: ${{ inputs.n }}
@@ -86,8 +97,8 @@ jobs:
       # project: the fix artifact is the fixer's to shape (its job ran the
       # fixer's code before the upload), so in .agent/ it could replace the
       # issue the review judges against, or be a directory holding a
-      # CLAUDE.md (#127). Only named regular files come in (take.sh), the
-      # issue last and only as `pick` wrote it.
+      # CLAUDE.md (#127). Only named regular files come in (take.sh), each
+      # the exact file its job gave the digest of (#129), the issue last.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: agent-issue-${{ inputs.lane }}-${{ inputs.n }}
@@ -102,11 +113,14 @@ jobs:
           name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
           path: ${{ runner.temp }}/bundles
       - name: What the reviewer reads
+        env:
+          REPORT_SHA: ${{ inputs.report_sha }}
+          GATE_SHA: ${{ inputs.gate_sha }}
         run: |
           I="$RUNNER_TEMP/in"
           mkdir -p .agent
-          "$A/take.sh" "$I/fix/report.md" .agent/report.md
-          "$A/take.sh" "$I/fix/gate.log" .agent/gate.log 1048576
+          [ -z "$REPORT_SHA" ] || "$A/take.sh" "$I/fix/report.md" .agent/report.md 262144 "$REPORT_SHA"
+          [ -z "$GATE_SHA" ] || "$A/take.sh" "$I/fix/gate.log" .agent/gate.log 1048576 "$GATE_SHA"
           "$A/take.sh" "$I/issue/issue.md" .agent/issue.md 1048576 "$ISSUE_SHA"
 
       # The commits as refs, not a checkout; for an engine fix the fork's
@@ -120,24 +134,27 @@ jobs:
           B="$RUNNER_TEMP/bundles"
           # shellcheck source=/dev/null
           . "$A/scope.sh"
-          git fetch -q "$B/product.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
-          echo "head=$(git rev-parse "refs/heads/agent/issue-$N")" >> "$GITHUB_OUTPUT"
+          # Full ref names throughout: a tag of the same name would win a
+          # short name's lookup (#129).
+          br="refs/heads/agent/issue-$N"
+          git fetch -q --no-tags "$B/product.bundle" "$br:$br"
+          echo "head=$(git rev-parse "$br")" >> "$GITHUB_OUTPUT"
           in_scope=true
-          if ! refused=$(scope_refused "$BASE" "agent/issue-$N"); then
+          if ! refused=$(scope_refused "$BASE" "$br" "$LANE"); then
             in_scope=false
             echo "::error::the fix reaches outside what the agents may change: $(tr '\n' ' ' <<<"$refused")"
           fi
           if [ "$LANE" = engine ] && [ -f "$B/engine.bundle" ]; then
             git init -q engine/mage
             git -C engine/mage fetch -q --depth=1 https://github.com/narfman0/mage.git "$OLD_PIN"
-            git -C engine/mage fetch -q "$B/engine.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
-            if ! refused=$(cd engine/mage && scope_refused "$OLD_PIN" "agent/issue-$N"); then
+            git -C engine/mage fetch -q --no-tags "$B/engine.bundle" "$br:$br"
+            if ! refused=$(cd engine/mage && scope_refused "$OLD_PIN" "$br"); then
               in_scope=false
               echo "::error::the fork commits reach outside what the agents may change: $(tr '\n' ' ' <<<"$refused")"
             fi
           fi
           echo "in_scope=$in_scope" >> "$GITHUB_OUTPUT"
-          "$A/context.sh" "$LANE" "$OLD_PIN" "agent/issue-$N"
+          "$A/context.sh" "$LANE" "$OLD_PIN" "$br"
       - name: Prompt
         id: prompt
         run: |
@@ -173,6 +190,16 @@ jobs:
           GATE: ${{ inputs.gate }}
           IN_SCOPE: ${{ steps.take.outputs.in_scope }}
         run: '"$A/verdict.sh" "$ROUND" "$GATE" "$IN_SCOPE"'
+      # Its digest is this job's output: round 2 and `finish` take only this
+      # exact file (#129).
+      - name: The record
+        id: record
+        if: ${{ !cancelled() }}
+        run: |
+          f=".agent/review-$ROUND.md"
+          if [ -f "$f" ] && [ ! -L "$f" ]; then
+            echo "review_sha=$(sha256sum "$f" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
