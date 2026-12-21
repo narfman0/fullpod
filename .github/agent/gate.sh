@@ -42,7 +42,7 @@ if ! refused=$(scope_refused "$(git merge-base origin/main HEAD)" HEAD); then
   say "FAILED: the change reaches outside what the agent may change (land.sh refuses it too): $(tr '\n' ' ' <<<"$refused")"
   result fail
 fi
-git log --format=%B origin/main..HEAD | grep -q "Closes #$N\b" || say "note: no commit says Closes #$N; the workflow closes the issue itself"
+grep -q "Closes #$N\b" <<<"$(git log --format=%B origin/main..HEAD)" || say "note: no commit says Closes #$N; the workflow closes the issue itself"
 
 if [ "$LANE" = engine ]; then
   pin=$(cat engine/mage.pin)

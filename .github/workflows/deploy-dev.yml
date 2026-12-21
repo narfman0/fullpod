@@ -29,6 +29,10 @@ on:
         type: boolean
         default: false
 
+# Read-only: nothing here writes to the repository (#127).
+permissions:
+  contents: read
+
 # Two promotions queue instead of racing Fly's remote builder; never cancel a
 # deploy that is already updating machines.
 concurrency:
@@ -43,7 +47,9 @@ jobs:
     needs: checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # The Dockerfile clones the fork at engine/mage.pin, so a pin that
       # was never pushed builds the wrong engine (or nothing). Fail before the
@@ -67,7 +73,7 @@ jobs:
       # it before the box is asked anything — the smoke steps below use the
       # same install.
       # No cache: this job holds the Fly token (#124).
-      - uses: astral-sh/setup-uv@v10.1.0
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           enable-cache: false
       - run: uv sync --frozen --python 3.12

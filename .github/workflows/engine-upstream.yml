@@ -87,7 +87,7 @@ jobs:
       REHEARSE_IN: ${{ inputs.rehearse }}
     steps:
       # For .github/engine/harness.py; the fork is cloned inside this tree.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Release or rehearsal
@@ -214,21 +214,14 @@ jobs:
       # carries the new file. A build that fails here, or any other harness
       # failure, is engine-pin.yml's to judge, as before: the branch is
       # pushed either way.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         if: steps.base.outputs.current != 'true'
         with:
           java-version: "21"
           distribution: temurin
-      # Third-party jars only, restored and never saved: browser-checks.yml,
-      # which builds main's pin, is the one job that saves them.
-      - uses: actions/cache/restore@v4
-        if: steps.base.outputs.current != 'true'
-        with:
-          path: |
-            ~/.m2-fullpod-engine/repository
-            !~/.m2-fullpod-engine/repository/org/mage
-          key: engine-m2-${{ runner.os }}-refresh-${{ steps.base.outputs.head }}
-          restore-keys: engine-m2-${{ runner.os }}-
+      # No cache (#127): the harness here may re-record the fixture that is
+      # pushed to the fork, and a cache is whatever a job on main last saved
+      # under its key. Maven fetches every jar from Maven Central.
       # Upstream's build and tests run from here on; the job's only token is
       # read-only and in the one step above that asks GitHub.
       - name: Build the seat modules
@@ -258,7 +251,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/handover"
           git bundle create -q "$RUNNER_TEMP/handover/refresh.bundle" fullpod "^$NEW"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.base.outputs.current != 'true'
         with:
           name: refresh-handover
@@ -293,12 +286,12 @@ jobs:
       GIT_COMMITTER_NAME: github-actions[bot]
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           sparse-checkout: .github/engine
           path: fp
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: refresh-handover
           path: ${{ runner.temp }}/handover
@@ -418,22 +411,15 @@ jobs:
       WAS: ${{ needs.refresh.outputs.head }}
     steps:
       # No credentials in the checkout either: the agent runs in this tree.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           java-version: "21"
           distribution: temurin
-      # Third-party jars only, restored and never saved (see `refresh`), and
-      # by the exact key browser-checks.yml saves for main's pin, never a
-      # prefix: this job holds the API key (#124).
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.m2-fullpod-engine/repository
-            !~/.m2-fullpod-engine/repository/org/mage
-          key: engine-m2-${{ runner.os }}-${{ hashFiles('engine/mage.pin') }}
+      # No cache (#127): this job holds the API key, and a cache is whatever
+      # a job on main last saved under its key. Maven fetches every jar.
 
       # Taken before the agent runs: the harness that judges its result is
       # what this commit of main says, whatever the working tree says later.
@@ -466,11 +452,14 @@ jobs:
         run: |
           [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::ANTHROPIC_API_KEY is not set as a repository secret"; exit 1; }
           models=$(curl -sS https://api.anthropic.com/v1/models?limit=1000 -H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: 2023-06-01")
-          echo "$models" | grep -q "\"id\": *\"$MODEL\"" || {
+          grep -q "\"id\": *\"$MODEL\"" <<<"$models" || {
             echo "::error::the key does not see model $MODEL; the API said: $(echo "$models" | head -c 300)"; exit 1; }
           echo "key ok, $MODEL available"
       - name: The agent's sandbox
         run: .github/agent/sandbox.sh
+      # User settings only and no MCP server but the action's: upstream's
+      # tree (mage/) is the resolver's to read, and a .claude/, .mcp.json or
+      # CLAUDE.md upstream added would otherwise configure it (#127).
       - name: Resolve the conflicts
         id: agent
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -486,6 +475,8 @@ jobs:
           claude_args: |
             --model ${{ env.RESOLVER_MODEL }}
             --max-turns 150
+            --setting-sources user
+            --strict-mcp-config
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git checkout:*),Bash(git switch:*),Bash(git rebase:*),Bash(git add:*),Bash(git rm:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git branch:*),Bash(git merge-base:*),Bash(git ls-files:*),Bash(mvn -q -B:*),Bash(mvn -B:*),Bash(ls:*),Bash(wc:*)"
             --disallowedTools "Read(//proc/**),Grep(//proc/**)"
           prompt: |
@@ -585,7 +576,7 @@ jobs:
           git bundle create -q "$RUNNER_TEMP/handover/refresh.bundle" "refresh/$NAME" "^$NEW"
           git rev-parse "refresh/$NAME" > "$RUNNER_TEMP/handover/head"
           cp ../resolution.md "$RUNNER_TEMP/handover/"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: resolver-handover
           path: ${{ runner.temp }}/handover/
@@ -612,14 +603,14 @@ jobs:
       GIT_CONFIG_KEY_0: core.hooksPath
       GIT_CONFIG_VALUE_0: /dev/null
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           sparse-checkout: |
             .github/engine
             .github/agent
           path: fp
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: resolver-handover
           path: ${{ runner.temp }}/handover

@@ -26,6 +26,10 @@ on:
       base:
         type: string
         required: true
+      issue_sha:
+        description: "sha256 of the issue as `pick` wrote it"
+        type: string
+        required: true
       gate:
         description: "the fix job's gate result (its own word: the reviewer reads the log too)"
         type: string
@@ -38,6 +42,8 @@ on:
         value: ${{ jobs.review.outputs.ok }}
       head:
         value: ${{ jobs.review.outputs.head }}
+      in_scope:
+        value: ${{ jobs.review.outputs.in_scope }}
 
 env:
   REVIEW_MODEL: claude-opus-5-5
@@ -51,18 +57,20 @@ jobs:
     outputs:
       ok: ${{ steps.verdict.outputs.ok }}
       head: ${{ steps.take.outputs.head }}
+      in_scope: ${{ steps.take.outputs.in_scope }}
     env:
       LANE: ${{ inputs.lane }}
       N: ${{ inputs.n }}
       ROUND: ${{ inputs.round }}
       OLD_PIN: ${{ inputs.old_pin }}
       BASE: ${{ inputs.base }}
+      ISSUE_SHA: ${{ inputs.issue_sha }}
       GIT_CONFIG_NOSYSTEM: "1"
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: core.hooksPath
       GIT_CONFIG_VALUE_0: /dev/null
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.base }}
           fetch-depth: 0
@@ -70,37 +78,65 @@ jobs:
       - name: Keep the scripts and prompts
         run: |
           A="$RUNNER_TEMP/agent"
-          cp -r .github/agent "$A"
+          cp -R .github/agent "$A"
           chmod +x "$A"/*.sh
           echo "A=$A" >> "$GITHUB_ENV"
           git update-ref refs/remotes/origin/main "$BASE"
-      - uses: actions/download-artifact@v4
+      # Every artifact lands under $RUNNER_TEMP, outside the reviewer's
+      # project: the fix artifact is the fixer's to shape (its job ran the
+      # fixer's code before the upload), so in .agent/ it could replace the
+      # issue the review judges against, or be a directory holding a
+      # CLAUDE.md (#127). Only named regular files come in (take.sh), the
+      # issue last and only as `pick` wrote it.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: agent-issue-${{ inputs.lane }}-${{ inputs.n }}
-          path: .agent
-      - uses: actions/download-artifact@v4
+          path: ${{ runner.temp }}/in/issue
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: agent-fix-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
-          path: .agent
-      - uses: actions/download-artifact@v4
+          path: ${{ runner.temp }}/in/fix
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
           path: ${{ runner.temp }}/bundles
+      - name: What the reviewer reads
+        run: |
+          I="$RUNNER_TEMP/in"
+          mkdir -p .agent
+          "$A/take.sh" "$I/fix/report.md" .agent/report.md
+          "$A/take.sh" "$I/fix/gate.log" .agent/gate.log 1048576
+          "$A/take.sh" "$I/issue/issue.md" .agent/issue.md 1048576 "$ISSUE_SHA"
 
       # The commits as refs, not a checkout; for an engine fix the fork's
       # commits on a depth-1 fetch of the old pin, as land.sh takes them.
+      # Their scope is judged here, on objects, where nothing of the fix ran:
+      # `in_scope` is what lets round 2 start a fixer in them, and an
+      # out-of-scope change is never `ok` (#127).
       - name: Take the commits
         id: take
         run: |
           B="$RUNNER_TEMP/bundles"
+          # shellcheck source=/dev/null
+          . "$A/scope.sh"
           git fetch -q "$B/product.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
           echo "head=$(git rev-parse "refs/heads/agent/issue-$N")" >> "$GITHUB_OUTPUT"
+          in_scope=true
+          if ! refused=$(scope_refused "$BASE" "agent/issue-$N"); then
+            in_scope=false
+            echo "::error::the fix reaches outside what the agents may change: $(tr '\n' ' ' <<<"$refused")"
+          fi
           if [ "$LANE" = engine ] && [ -f "$B/engine.bundle" ]; then
             git init -q engine/mage
             git -C engine/mage fetch -q --depth=1 https://github.com/narfman0/mage.git "$OLD_PIN"
             git -C engine/mage fetch -q "$B/engine.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
+            if ! refused=$(cd engine/mage && scope_refused "$OLD_PIN" "agent/issue-$N"); then
+              in_scope=false
+              echo "::error::the fork commits reach outside what the agents may change: $(tr '\n' ' ' <<<"$refused")"
+            fi
           fi
+          echo "in_scope=$in_scope" >> "$GITHUB_OUTPUT"
           "$A/context.sh" "$LANE" "$OLD_PIN" "agent/issue-$N"
       - name: Prompt
         id: prompt
@@ -109,6 +145,10 @@ jobs:
 
       - name: The agent's sandbox
         run: '"$A/sandbox.sh"'
+      # User settings only, no MCP server but the action's, and Write to its
+      # one file (`Edit(...)` covers the Write tool; proved on a runner,
+      # 2026-12-21, #127). `allowed_bots` keeps the action out of auto
+      # mode, so a tool outside the list is refused, not judged.
       - name: Review
         continue-on-error: true
         timeout-minutes: 45
@@ -123,14 +163,17 @@ jobs:
           claude_args: |
             --model ${{ env.REVIEW_MODEL }}
             --max-turns 80
-            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git -C engine/mage diff:*),Bash(git -C engine/mage log:*),Bash(git -C engine/mage show:*),Bash(ls:*),Bash(wc:*)"
+            --setting-sources user
+            --strict-mcp-config
+            --allowedTools "Read,Glob,Grep,Edit(./.agent/review.md),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git -C engine/mage diff:*),Bash(git -C engine/mage log:*),Bash(git -C engine/mage show:*),Bash(ls:*),Bash(wc:*)"
             --disallowedTools "Read(//proc/**),Grep(//proc/**)"
       - name: Verdict
         id: verdict
         env:
           GATE: ${{ inputs.gate }}
-        run: '"$A/verdict.sh" "$ROUND" "$GATE"'
-      - uses: actions/upload-artifact@v4
+          IN_SCOPE: ${{ steps.take.outputs.in_scope }}
+        run: '"$A/verdict.sh" "$ROUND" "$GATE" "$IN_SCOPE"'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: agent-review-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}

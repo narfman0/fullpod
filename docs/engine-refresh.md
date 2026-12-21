@@ -27,7 +27,7 @@ a `pre-refresh/<tag>` tag at the old head, and dispatches stage two.
 **Who holds what** (#124). The job that builds and runs upstream's code
 holds nothing that writes: a read-only repository token, in the one step
 that asks GitHub for the release, and no secret; a clone without
-credentials; caches restored and never saved. The job that pushes builds
+credentials; no cache (below). The job that pushes builds
 nothing and takes nothing on that job's word: in a fresh clone, with git
 hooks off, it does the rebase again (`.github/engine/take-refresh.sh`)
 and takes from the bundle at most one commit on top, the re-recorded
@@ -117,8 +117,8 @@ any commit of the fork is accepted, not only one on `fullpod`). The only
 CI that builds the engine. The `build` job runs `engine/setup-engine.sh`
 at that sha (the script a dev box runs), the seat harness and `make
 goldens`, and holds nothing that writes: a read-only token in no step's
-environment, a checkout without credentials, no secret, and caches it
-restores but never saves. The `land` job then works from a fresh
+environment, a checkout without credentials, no secret, and no cache
+(its outcomes decide the merge). The `land` job then works from a fresh
 checkout of `main` and a fresh bare clone of the fork in which nothing
 was built, with git hooks off: a one-file commit bumping
 `engine/mage.pin` on `engine-pin/<pin>`, a PR, and — when harness and
@@ -251,16 +251,29 @@ notification for the owner (Settings → Notifications → Actions, if it
 ever goes quiet). The agents hold no GitHub token that writes: the
 checkouts they run in keep no credentials, and the writing tokens are
 set only on the steps that push, dispatch, and comment, in jobs where
-nothing was built.
+nothing was built. The resolver and the golden verdict load user
+settings only and start no MCP server but the action's
+(`--setting-sources user --strict-mcp-config`), so a `.claude/`,
+`.mcp.json` or `CLAUDE.md` in upstream's tree configures nothing, and
+the verdict may write `verdict.md` alone (`multi-agent.md` "What an
+agent's session loads", #127).
 
-**Caches** (#124). Maven runs plugin jars from `~/.m2` unchecked, and a
-cache is whatever the last job that saved its key left. So the engine's
-third-party jars are saved by one job, `browser-checks.yml`, which
-builds `main`'s own pin with no secret; every job that builds a fork
-commit or runs an agent restores and never saves; a job that holds a
-secret restores only an exact key (the one `browser-checks.yml` saves for
-`main`'s pin), never by prefix; and a job that pushes, tags, opens a PR
-or dispatches restores nothing. `test_workflows.py` holds all four.
+**Caches** (#124, #127). Maven runs plugin jars from `~/.m2` unchecked,
+a cache is whatever the last job that saved its key left, and any job on
+`main` where untrusted code runs before a JavaScript action (an agent's
+gate, upstream's build) holds the runtime token that saves one, under any
+key it likes. A prefix restore (`restore-keys`) takes whatever matches,
+and an exact key can be saved first by whoever guesses it, so a cache is
+trusted for nothing. The engine's third-party jars are read and written
+by one job, `browser-checks.yml`, which builds `main`'s own pin with no
+secret, by that exact key and never by prefix, and whose result is a
+badge. No other job restores them: the pin `build` and the refresh
+(whose outcomes decide a merge and the fixture pushed to the fork), the
+resolver (which holds the API key), the agent's fix job (which holds the
+subscription) all fetch every jar from Maven Central, a few minutes
+more. No job where an agent or an unread build runs saves a cache, and a
+job that holds a secret, writes, or decides what lands restores none.
+`test_workflows.py` holds all of it.
 
 **Working on the engine while a refresh lands.** Stage one rewrites
 `fullpod` (rebase); a clone with unpushed engine commits rebases onto the

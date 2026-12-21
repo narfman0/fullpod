@@ -67,13 +67,13 @@ jobs:
       GIT_COMMITTER_NAME: github-actions[bot]
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
       # No cache: this job holds secrets and a write token, and a cache is
       # whatever the last job that saved it left (#124).
-      - uses: astral-sh/setup-uv@v10.1.0
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           enable-cache: false
       - run: uv sync --frozen --python 3.12
@@ -100,7 +100,7 @@ jobs:
       # `finish` once the reviewer has read it.
       - name: Hand over what was found
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ship-look
           path: |
@@ -111,7 +111,7 @@ jobs:
       - name: Hand over the reviewer's reading
         id: context-up
         if: steps.look.outputs.assess == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ship-context
           path: |
@@ -135,12 +135,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.look.outputs.main }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ship-context
           path: .ship
@@ -150,6 +150,8 @@ jobs:
           { echo "text<<PROMPT_EOF"; cat .github/ship/assess.md; echo "PROMPT_EOF"; } >> "$GITHUB_OUTPUT"
       - name: The agent's sandbox
         run: .github/agent/sandbox.sh
+      # User settings only, no MCP server but the action's, and Write to its
+      # four files alone (#127; agent-review.yml says how that was proved).
       - name: Weigh the risk
         continue-on-error: true
         timeout-minutes: 45
@@ -165,11 +167,13 @@ jobs:
           claude_args: |
             --model ${{ env.ASSESS_MODEL }}
             --max-turns 80
-            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(ls:*),Bash(wc:*)"
+            --setting-sources user
+            --strict-mcp-config
+            --allowedTools "Read,Glob,Grep,Edit(./.ship/verdict.md),Edit(./.ship/fixes.txt),Edit(./.ship/notes.txt),Edit(./.ship/done.tsv),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(ls:*),Bash(wc:*)"
             --disallowedTools "Read(//proc/**),Grep(//proc/**)"
       - name: Hand back the verdict
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ship-verdict
           path: |
@@ -199,23 +203,23 @@ jobs:
       GIT_COMMITTER_NAME: github-actions[bot]
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
       # No cache: this job holds secrets and a write token, and a cache is
       # whatever the last job that saved it left (#124).
-      - uses: astral-sh/setup-uv@v10.1.0
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           enable-cache: false
       - run: uv sync --frozen --python 3.12
         working-directory: server
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true # a look that failed early handed over nothing
         with:
           name: ship-look
           path: .ship
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: needs.assess.result == 'success'
         continue-on-error: true
         with:
@@ -274,7 +278,7 @@ jobs:
       # the reports (players' words) or a transcript.
       - name: The run's files
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ship
           path: |

@@ -30,6 +30,10 @@ on:
       base:
         type: string
         required: true
+      issue_sha:
+        description: "sha256 of the issue as `pick` wrote it"
+        type: string
+        required: true
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: true
@@ -60,11 +64,12 @@ jobs:
       ROUND: ${{ inputs.round }}
       OLD_PIN: ${{ inputs.old_pin }}
       BASE: ${{ inputs.base }}
+      ISSUE_SHA: ${{ inputs.issue_sha }}
       # A runner has no SSH key (test_workflows.py); the fork is read over
       # HTTPS here and pushed by `finish` with its own token.
       FULLPOD_ENGINE_REMOTE: https://github.com/narfman0/mage.git
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.base }}
           fetch-depth: 0
@@ -76,72 +81,76 @@ jobs:
       - name: Keep the scripts and prompts
         run: |
           A="$RUNNER_TEMP/agent"
-          cp -r .github/agent "$A"
+          cp -R .github/agent "$A"
           chmod +x "$A"/*.sh
           echo "A=$A" >> "$GITHUB_ENV"
           # The fix is judged against the main it was cut from.
           git update-ref refs/remotes/origin/main "$BASE"
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      - uses: actions/download-artifact@v4
+      # Every artifact lands under $RUNNER_TEMP, outside the tree the agent
+      # works in, and only named files come in from there (take.sh, #127).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: agent-issue-${{ inputs.lane }}-${{ inputs.n }}
-          path: .agent
+          path: ${{ runner.temp }}/in/issue
       # Round 2: the commits so far, the review that asked for changes and
       # the gate log it read.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: inputs.round == 2
         with:
           name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r1
           path: ${{ runner.temp }}/prev
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: inputs.round == 2
         continue-on-error: true
         with:
           name: agent-fix-${{ inputs.lane }}-${{ inputs.n }}-r1
-          path: .agent
-      - uses: actions/download-artifact@v4
+          path: ${{ runner.temp }}/in/fix
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: inputs.round == 2
         continue-on-error: true
         with:
           name: agent-review-${{ inputs.lane }}-${{ inputs.n }}-r1
-          path: .agent
-      - name: The reviewer's word for round 2
-        if: inputs.round == 2
-        run: cp .agent/review-1.md .agent/review.md 2>/dev/null || echo "(the reviewer wrote no verdict)" > .agent/review.md
+          path: ${{ runner.temp }}/in/review
+      - name: What the fixer reads
+        run: |
+          I="$RUNNER_TEMP/in"
+          mkdir -p .agent
+          if [ "$ROUND" = 2 ]; then
+            "$A/take.sh" "$I/fix/report.md" .agent/report.md
+            "$A/take.sh" "$I/fix/gate.log" .agent/gate.log 1048576
+            "$A/take.sh" "$I/review/review-1.md" .agent/review.md
+            [ -f .agent/review.md ] || echo "(the reviewer wrote no verdict)" > .agent/review.md
+          fi
+          # Last, and only as `pick` wrote it.
+          "$A/take.sh" "$I/issue/issue.md" .agent/issue.md 1048576 "$ISSUE_SHA"
 
-      # Restored, never saved: a cache saved after the fixer ran would be
-      # restored by every other workflow.
-      - uses: astral-sh/setup-uv@v10.1.0
+      # No cache, restored or saved (#127): this job holds the subscription
+      # token, and any job on main where untrusted code ran (another fixer's
+      # gate, upstream's build) can save a cache key of its own. What a
+      # restore here brought in would run before the fixer starts, outside
+      # its sandbox, beside the Claude process.
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
-          enable-cache: true
-          save-cache: false
-          cache-dependency-glob: server/uv.lock
+          enable-cache: false
       - run: uv sync --frozen --python 3.12
         working-directory: server
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           package-manager-cache: false
       - run: npm ci
         working-directory: web
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         if: inputs.lane == 'engine'
         with:
           java-version: "21"
           distribution: temurin
-      # The exact key browser-checks.yml saves for main's pin, never a
-      # prefix: this job holds the subscription token (#124).
-      - uses: actions/cache/restore@v4
-        if: inputs.lane == 'engine'
-        with:
-          path: |
-            ~/.m2-fullpod-engine/repository
-            !~/.m2-fullpod-engine/repository/org/mage
-          key: engine-m2-${{ runner.os }}-${{ hashFiles('engine/mage.pin') }}
       # At main's pin, before the branch (whose pin may be a commit only the
-      # bundle has) is checked out.
+      # bundle has) is checked out. Maven fetches every jar from Maven
+      # Central: no cache (above).
       - name: Build the engine at the pin, and branch the fork
         if: inputs.lane == 'engine'
         env:
@@ -150,6 +159,13 @@ jobs:
           engine/setup-engine.sh
           if [ -f "$RUNNER_TEMP/prev/engine.bundle" ]; then
             git -C engine/mage fetch -q "$RUNNER_TEMP/prev/engine.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
+            # Judged on objects before anything of round 1 is checked out.
+            # shellcheck source=/dev/null
+            . "$A/scope.sh"
+            if ! refused=$(cd engine/mage && scope_refused "$OLD_PIN" "agent/issue-$N"); then
+              echo "::error::round 1's fork commits reach outside what the agents may change; round 2 does not start in them: $(tr '\n' ' ' <<<"$refused")"
+              exit 1
+            fi
             git -C engine/mage switch -q "agent/issue-$N"
           else
             git -C engine/mage switch -q -c "agent/issue-$N"
@@ -158,6 +174,15 @@ jobs:
         run: |
           if [ -f "$RUNNER_TEMP/prev/product.bundle" ]; then
             git fetch -q "$RUNNER_TEMP/prev/product.bundle" "refs/heads/agent/issue-$N:refs/heads/agent/issue-$N"
+            # The review already refused to send an out-of-scope round 1
+            # here (agent-run.yml); judged again on objects before the
+            # checkout, because the fixer starts in this tree (#127).
+            # shellcheck source=/dev/null
+            . "$A/scope.sh"
+            if ! refused=$(scope_refused "$BASE" "agent/issue-$N"); then
+              echo "::error::round 1's commits reach outside what the agents may change; round 2 does not start in them: $(tr '\n' ' ' <<<"$refused")"
+              exit 1
+            fi
             git switch -q "agent/issue-$N"
           else
             git switch -q -c "agent/issue-$N"
@@ -178,8 +203,13 @@ jobs:
       # The job's read-only token as the action's `github_token` (so no OIDC
       # exchange for the Claude app's write token), and the subprocess scrub
       # on, so the agent's shell, sandboxed, does not inherit the
-      # subscription token. The execution log (claude-execution-output.json)
-      # never leaves the runner.
+      # subscription token. User settings only and no MCP server but the
+      # action's: a .claude/, .mcp.json or CLAUDE.md in the tree (round 2
+      # starts in round 1's commits) configures nothing, and its hooks and
+      # servers would run outside the sandbox beside the token (#127).
+      # `allowed_bots` keeps the action out of auto mode, so a tool the
+      # lists below do not allow is refused. The execution log
+      # (claude-execution-output.json) never leaves the runner.
       - name: Fix
         id: fixer
         continue-on-error: true
@@ -195,6 +225,8 @@ jobs:
           claude_args: |
             --model ${{ env.FIX_MODEL }}
             --max-turns 400
+            --setting-sources user
+            --strict-mcp-config
             --allowedTools "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,TodoWrite"
             --disallowedTools "Bash(git push:*),Bash(gh:*),Read(//proc/**),WebFetch,WebSearch,ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification"
       - name: Gate
@@ -217,7 +249,7 @@ jobs:
             git -C engine/mage bundle create -q "$B/engine.bundle" "agent/issue-$N" "^$OLD_PIN" || true
           fi
           ls -la "$B"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
           name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
@@ -226,7 +258,7 @@ jobs:
           if-no-files-found: ignore
       # The record: what the fixer wrote for people to read and the checks'
       # log, file by file. Never a transcript (claude-execution-output.json).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: agent-fix-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}

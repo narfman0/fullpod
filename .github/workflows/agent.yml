@@ -64,10 +64,16 @@ jobs:
         env:
           TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: '[ -n "$TOKEN" ] || { echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not a repository secret (claude setup-token, then gh secret set)"; exit 1; }'
+      # The inputs reach the shell as data, and only in the shape they must
+      # have (#127).
       - id: plan
+        env:
+          WANT: ${{ github.event.issue.number || inputs.issue }}
+          LANE: ${{ inputs.lane }}
         run: |
-          want="${{ github.event.issue.number || inputs.issue }}"
-          lane="${{ inputs.lane }}"
+          want="$WANT" lane="$LANE"
+          [[ "$want" =~ ^[0-9]*$ ]] || { echo "::error::'issue' is not an issue number"; exit 1; }
+          [[ "$lane" =~ ^(server|engine)?$ ]] || { echo "::error::'lane' is server, engine or empty"; exit 1; }
           gh issue list --state open --label agent --limit 100 --json number,labels --jq '
             [.[] | {n: .number, names: [.labels[].name]}
                  | select(.names | index("needs-owner") | not)

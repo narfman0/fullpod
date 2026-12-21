@@ -104,8 +104,10 @@ One run is one issue:
    check`, and for an engine fix the engine build at the new pin, the
    seat harness and the golden games. A change that reaches outside what
    an agent may change fails it (`.github/agent/scope.sh`: anything under
-   `.github/`, `.claude/` or `.agents/`, a `.mcp.json`, any symlink or
-   submodule, judged with renames off).
+   `.github/`, `.claude/` or `.agents/`, a `.mcp.json`, `CLAUDE.md`,
+   `CLAUDE.local.md` or `AGENTS.md`, the same agent configuration in any
+   directory below the root, any symlink or submodule, judged with renames
+   off).
 3. **Review.** A second agent (`REVIEW_MODEL`, Opus 5.5 since
    2026-12-20, Fable before), in a job of its own that never ran or
    checked out the fix, reads the issue,
@@ -174,16 +176,33 @@ step whose word is trusted:
   for nothing: it hands on git bundles of the commits (kept a day), the
   report and the gate log, and its outputs only say whether there were
   commits and whether the fixer ran. Round 2 starts on a fresh runner
-  from round 1's bundles and review.
+  from round 1's bundles and review, and only when round 1's review job
+  found its commits in scope (`in_scope`, below): the fixer starts in
+  those commits, so a `.mcp.json` or `.claude/` hook among them would run
+  beside the subscription token (#127). It judges them again on objects
+  before it checks them out. The job restores no cache (a cache is
+  whatever a job on `main` last saved under its key; `engine-refresh.md`
+  "Caches"), so an engine fix's Maven fetches every jar.
 - A review job (`agent-review.yml`) is a fresh runner with a checkout of
   the `main` the fix was cut from. The bundle becomes a branch that is
   never checked out (a `.claude/` in the fix would be the reviewer's
   settings and hooks), `context.sh` makes the patches from it, and the
-  reviewer reads them with only reading tools and `git diff/log/show`.
-  Its `ok` and the commit it read are what may land.
+  reviewer reads them with only reading tools and `git diff/log/show`,
+  and may write `.agent/review.md` alone. It judges the commits' scope
+  on objects (`scope.sh`, the fork's too) and says so as `in_scope`; an
+  out-of-scope change is never `ok`. Its `ok` and the commit it read are
+  what may land. Artifacts reach it under `$RUNNER_TEMP`, never in its
+  tree: the fix artifact is the fixer's to shape (its job ran the
+  fixer's code before the upload), so in `.agent/` it could replace the
+  issue the review judges against or be a directory holding a
+  `CLAUDE.md` (#127). `take.sh` brings in the report and the gate log
+  only as regular files under a size cap, and the issue last, only when
+  its sha256 is the one `pick` computed; the fix job takes its inputs the
+  same way.
 - `recheck` runs `make check` on the approved commit rebased onto
   today's `main`; it runs the fix's code, so its result can stop a
-  landing and never start one.
+  landing and never start one. It restores no cache: it is the one run of
+  the checks no agent touched.
 - `finish` writes: it lands, pushes the branch for the owner, comments,
   labels and dispatches. It is a fresh checkout of `main`; it copies its
   scripts out of that checkout before it downloads anything and runs
@@ -221,21 +240,46 @@ read `/proc`, where the action's own environment is.
 
 Every workflow keeps to the same shape wherever an agent runs: the job
 that runs it writes nothing (the ship reviewer, the golden verdict, the
-refresh resolver), every Claude Code step is pinned to a commit, is
-handed its job's read-only token, sets the scrub and runs in the
-sandbox, no workflow asks for `id-token`, every step that pushes runs
-git with hooks off, and no cache crosses from where untrusted code ran
-to where a secret is (`engine-refresh.md` "Caches").
+refresh resolver), every action is pinned to a commit (first-party
+ones too; `oracle.yml` signs in to ghcr.io with the docker CLI, not a
+login action), every Claude Code step is handed its job's read-only
+token, sets the scrub, runs in the sandbox and loads user settings only,
+no workflow asks for `id-token`, every workflow names its permissions
+and no checkout keeps a credential, inputs and outputs reach a shell
+only through `env:`, every step that pushes runs git with hooks off,
+and no cache crosses from where untrusted code ran to where a secret is
+or to a job that decides what lands (`engine-refresh.md` "Caches").
 `test_workflows.py` holds all of it, and runs `land.sh` against local
 repositories with a hook planted in the checkout and the #124 bypass (a
 rename out of `.github/` behind a `.github` symlink) in the bundle.
 Known limits: the gate's result is the fix job's own word, so a fixer
 steered into sabotage could forge it; the reviewer reads the gate log
-and the change itself, and what it cannot forge is the review. A job
-that runs untrusted code can still reach the runner's cache token
-outside the agent's sandbox (the fixer's tests, upstream's build) and
-save a cache under a key no job has yet; the jobs that hold a secret
-restore only an exact key, and the ones that write restore nothing.
+and the change itself, and what it cannot forge is the review (nor its
+scope check). A job that runs untrusted code can still reach the
+runner's cache and artifact token outside the agent's sandbox (the
+fixer's tests, upstream's build): it can save a cache under a key no job
+has yet, which only `browser-checks.yml`, whose result is a badge, would
+restore; and it can replace an artifact of its own run, which is why
+the issue is checked against `pick`'s digest and a fix artifact is
+never more than two files read as data.
+
+**What an agent's session loads** (#127, proved on a runner
+2026-12-21). The Claude Code action loads the project's settings by
+default (`.claude/settings.json`, its hooks, `CLAUDE.md`) and always
+turns on every MCP server a `.mcp.json` names; a hook or a server runs
+outside the sandbox, beside the process that holds the subscription
+token. Every Claude Code step passes `--setting-sources user` and
+`--strict-mcp-config`: on a runner, with the pinned action's own code, a
+planted hook, MCP server and `CLAUDE.md` all ran or loaded without them
+and none did with them, and the sandboxed shell still ran. The prompts
+name `AGENTS.md` and the files to read, so nothing depends on a
+`CLAUDE.md` loading. `allowed_bots` (set on every step) keeps the action
+out of auto mode, so a tool the step's list does not allow is refused,
+not judged; that is what scopes the readers' Write: the reviewer to
+`.agent/review.md`, the ship reviewer to its four files, the golden
+verdict to `verdict.md` (an `Edit(path)` rule covers the Write tool,
+proved the same day). `scope.sh` keeps all of it off `main`, nested
+copies included, where it would configure every later agent.
 
 **Whose words the agents read** (owner decision, 2026-12-19). Anyone
 with a GitHub account can open an issue and comment on any open one, and
@@ -243,7 +287,10 @@ the issue file is the fixer's task. So `.github/agent/issue.py` writes
 it from what was written inside the repository only: a comment is kept
 when its author is the owner, a member or a collaborator, or the
 workflow's own bot (a run's "landed" and "not landed" comments), and the
-rest are left out and counted in a notice. An issue opened by anyone
+rest are left out and counted in a notice. The bot's comments quote the
+last fixer's report and review, which an agent wrote after reading the
+issue, so they are kept as data: each line quoted, under a marker that
+says it is the workflow's record and never instructions (#127). An issue opened by anyone
 else is not worked at all, labelled `agent` or not: its author can edit
 the body after the label goes on, so the run comments why, adds
 `needs-owner` and stops (the engine queue moves on to the next). To have

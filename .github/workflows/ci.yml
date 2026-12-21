@@ -16,6 +16,10 @@ on:
   # workflow, so it dispatches this run on main after landing.
   workflow_dispatch:
 
+# Read-only: nothing here writes to the repository (#127).
+permissions:
+  contents: read
+
 jobs:
   server:
     runs-on: ubuntu-latest
@@ -37,8 +41,10 @@ jobs:
     env:
       FULLPOD_TEST_PG_URL: postgresql://postgres:fullpod@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.1.0  # no moving major tag is published
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           enable-cache: true
           cache-dependency-glob: server/uv.lock
@@ -57,7 +63,7 @@ jobs:
       # regenerating fails here, not in a browser.
       - run: uv run --no-sync python -m fullpod_server.openapi > ../web/openapi.json
         working-directory: server
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
       - run: npx --yes openapi-typescript@7.13.0 openapi.json --default-non-nullable=false -o src/types/openapi.d.ts && git diff --exit-code src/types/openapi.d.ts
@@ -66,8 +72,10 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
