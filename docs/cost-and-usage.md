@@ -36,6 +36,22 @@ are too small for prompt caching to move the bill, so the number was
 noise and its regression alert a false alarm. The ledger still records
 cache reads and writes per row because they price the call.
 
+**Rollups.** The log is never pruned, so nothing a request or a pilot
+decision does reads it whole (#132). `UsageLedger.record` adds each row to
+three running totals in the `usage_rollups` collection, under the ledger's
+lock: `month:<YYYY-MM>` (the box: the month's USD and each UTC day's),
+`user:<id>:<YYYY-MM>` (one account, the same) and `game:<id>` (one game).
+The budget checks (`budget`, `over_budget`, `user_summary`) read one rollup;
+History prices a page by asking for that page's games only
+(`game_spend`, one filtered read in the page's thread). The first boot
+after the rollups shipped folds the whole log in once (`ensure_rollups`,
+marked by the `built` document); a store copied or restored keeps both.
+Only the owner's reports read the log whole: `GET /api/usage`, the health
+page and the digest, each in a thread. The increments are a read and a
+write under a process lock, so two processes recording at once (the box
+and a CLI on the same database) can drop one; the owner's `summary` reads
+the rows and is exact.
+
 ## Budgets
 
 Credits are the allowance, caps are the safety net (`credits.md`).

@@ -12,7 +12,7 @@ from fullpod_server.archive import FetchFailed
 from fullpod_server.auth import Identity
 from fullpod_server.deps import Ident, Svc
 from fullpod_server.features import llm_enabled
-from fullpod_server.history import is_participant, list_games, spend_by_game, summarize_game
+from fullpod_server.history import is_participant, list_games, summarize_game
 from fullpod_server.models import Hidden, Visibility
 from fullpod_server.services import Services
 from fullpod_server.social import HISTORY_VISIBILITIES, hidden_games, history_visibility, listed_for
@@ -91,7 +91,7 @@ async def person_games(user_id: str, ident: Ident, svc: Svc, limit: int = 20) ->
     user = _person(svc, user_id)
     own = ident.user_id == user_id or ident.is_owner
     live = {gid for gid, g in svc.registry.games.items() if g.task is None or not g.task.done()}
-    spend = spend_by_game(ledger().rows()) if llm_enabled() and own else {}
+    spend = ledger().game_spend if llm_enabled() and own else None  # this page's games only (#132)
     games = await asyncio.to_thread(
         list_games,
         svc.registry.index,

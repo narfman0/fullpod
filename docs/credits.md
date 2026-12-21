@@ -15,8 +15,11 @@ The credits ledger is what we charged **whom**: append-only rows
 `reason` is one of `grant`, `purchase`, `charge`, `refund`, `adjust` and
 `ref` says what it was for (a `game_id`, a payment id, the owner's note).
 The balance is the sum of the rows, cached on the user record (`credits`)
-after every post and recomputable at any time (`CreditLedger.recompute`) —
-the rows are the truth, the cache is a convenience.
+and recomputable at any time (`CreditLedger.recompute`) — the rows are the
+truth, the cache is a convenience. Each post moves the cache by its own
+row, under the ledger's lock (a pilot decision's charge used to re-read
+every row the account ever posted, #132); an account with no cache yet is
+recomputed from its rows.
 
 Everything is USD, because the usage ledger already is. A friendlier unit
 ("40 credits") would be a second exchange rate to keep honest; if the owner

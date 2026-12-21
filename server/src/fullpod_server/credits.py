@@ -141,7 +141,15 @@ class CreditLedger:
             "by": by,
         }
         self.store.append(CREDITS_LOG, row)
-        self.users.set_credits(user_id, self.recompute(user_id))
+        # The cached balance moves by this row; it is recomputed from the rows
+        # only when there is none yet. Every post holds `_lock`, so the two
+        # agree — and a pilot decision's charge no longer reads every row the
+        # account ever posted (#132).
+        user = self.users.get(user_id)
+        if user is not None and "credits" in user:
+            self.users.set_credits(user_id, float(user.get("credits") or 0.0) + row["delta_usd"])
+        else:
+            self.users.set_credits(user_id, self.recompute(user_id))
         return row
 
     def rows(self, user_id: str | None = None) -> list[dict]:

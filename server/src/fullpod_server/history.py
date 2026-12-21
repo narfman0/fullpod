@@ -418,7 +418,7 @@ def page_games(
     limit: int = 20,
     live_ids: set[str] | None = None,
     person: str | None = None,
-    spend: dict[str, float] | None = None,
+    spend: dict[str, float] | Callable[[tuple[str, ...]], dict[str, float]] | None = None,
     engine_pin: str | None = None,
     keep: Callable[[dict], bool] | None = None,
     hidden: set[str] | None = None,
@@ -454,7 +454,6 @@ def page_games(
             s["seed"] = None
         if s["resume"]["state"] == "paused":
             s["result"] = s["resume"]["why"]
-        s["usd"] = round((spend or {}).get(name, 0.0), 4)
         s["duration"] = round(s["ended"] - s["started"]) if s.get("ended") and s.get("started") else None
         if match is not None and not match(s, viewer):
             continue
@@ -462,8 +461,12 @@ def page_games(
         out.append(s)
     next_cursor = encode_cursor(out[limit - 1]["_mtime"], out[limit - 1]["game_id"]) if len(out) > limit else None
     out = out[:limit]
+    # `spend` is a game_id -> USD map, or (a request's) a function asked for
+    # this page's games only (`UsageLedger.game_spend`, #132).
+    prices = spend(tuple(s["game_id"] for s in out)) if callable(spend) else (spend or {})
     for s in out:
         del s["_mtime"]
+        s["usd"] = round(prices.get(s["game_id"], 0.0), 4)
     return out, next_cursor
 
 
@@ -472,7 +475,7 @@ def list_games(
     limit: int = 20,
     live_ids: set[str] | None = None,
     person: str | None = None,
-    spend: dict[str, float] | None = None,
+    spend: dict[str, float] | Callable[[tuple[str, ...]], dict[str, float]] | None = None,
     engine_pin: str | None = None,
     keep: Callable[[dict], bool] | None = None,
     hidden: set[str] | None = None,
@@ -482,7 +485,8 @@ def list_games(
     `resume` says which and why). `person` keeps only the games that account
     created or sat at (None = every game on the box); `keep` is a further
     filter on the summary (a viewer's visibility rule, `social.listed_for`).
-    `spend` (game_id -> USD, from the usage ledger) adds a `usd` per row;
+    `spend` (game_id -> USD, or a function asked for the page's games —
+    `UsageLedger.game_spend`) adds a `usd` per row;
     `engine_pin` is the running engine's; `hidden` marks the games `person`
     hid from their public history. `source` is the `games` index or a
     directory to scan. The first page of `page_games`."""

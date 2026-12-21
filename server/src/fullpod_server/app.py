@@ -188,6 +188,8 @@ def _import_legacy(svc: Services) -> None:
     }
     if any(n.values()):
         logger.info("Imported legacy files into the document store: %s", n)
+    # The usage rollups, folded from the log once before any request asks (#132).
+    ledger().ensure_rollups()
 
 
 def _backfill_games(svc: Services) -> dict:

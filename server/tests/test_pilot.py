@@ -387,3 +387,39 @@ def test_pilot_pays_a_suggested_payment_without_a_model_call():
     assert routine(prompt, "AI1-x") == "pay:1,0"
     assert action_args_for("pay:1,0") == {"pay": [1, 0]}
     assert routine({**prompt, "suggested": []}, "AI1-x") == "no"
+
+
+async def test_a_decision_never_reads_the_whole_usage_ledger_and_stops_at_the_budget(tmp_path, monkeypatch):
+    """#132: every LLM decision asked `ledger().over_budget()`, which read
+    every usage row the box ever recorded, on the event loop. It reads the
+    day's rollup now (in a thread), and the box's budget still stops it."""
+    import fullpod_server.usage as usage_mod
+    from fullpod_server.credits import CreditLedger
+    from fullpod_server.storage import SqliteStore
+
+    store = SqliteStore(tmp_path / "l.sqlite3")
+    led = usage_mod.UsageLedger(store, daily_budget_usd=1.0, credits=CreditLedger(store))
+    monkeypatch.setattr(usage_mod, "_LEDGER", led)
+    for i in range(30):
+        led.record("pilot", "x", usd=0.01, user="someone", game_id=f"g{i}")
+    whole = {"n": 0}
+    real = store.rows
+
+    def rows(log, where=None):
+        whole["n"] += log == "usage" and where is None
+        return real(log, where)
+
+    monkeypatch.setattr(store, "rows", rows)
+    stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
+    game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
+    seat = AISeat(seat="AI-1", user="AI1-x", deck={"name": "d", "cards": []}, dck=tmp_path / "d.dck", label="Rival")
+    fake = FakeProvider([{"option": "idx:0", "reason": "r"}] * 3, usd=0.5)
+    pilot = LLMPilot(game, seat, "rules", fake)
+    question, ids = render_question(PRIORITY)
+    assert await pilot.decide(PRIORITY, question, ids) == "idx:0"
+    assert whole["n"] == 0 and len(fake.calls) == 1
+    assert led.game_spend([tmp_path.name]) == {tmp_path.name: 0.5}
+    # $0.30 + $0.50, then one more call crosses $1: the next decision is the safe default
+    assert await pilot.decide(PRIORITY, question, ids) == "idx:0"
+    assert await pilot.decide(PRIORITY, question, ids) == "no" and len(fake.calls) == 2
+    assert pilot.stats.gave_up and whole["n"] == 0

@@ -42,7 +42,6 @@ from fullpod_server.history import (
     is_participant,
     page_games,
     resume_state,
-    spend_by_game,
     summarize_game,
 )
 from fullpod_server.models import CpuSpeed, GameCreate, SkipSeat, Visibility
@@ -453,7 +452,7 @@ async def recent_games(
     `since`/`until` a day (UTC) or epoch seconds; `person` a participant."""
     live = {gid for gid, g in svc.registry.games.items() if g.task is None or not g.task.done()}
     person = None if (everyone and ident.is_owner) else ident.user_id
-    spend = spend_by_game(ledger().rows()) if llm_enabled() else {}
+    spend = ledger().game_spend if llm_enabled() else None  # this page's games only, in the thread (#132)
     hidden = hidden_games(svc.users.get(ident.user_id)) if person else None  # your own rows say what you hid
     try:
         match = game_filter(q=q, result=result, format=fmt, since=since, until=until, person=with_person)

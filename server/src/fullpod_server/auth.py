@@ -236,7 +236,7 @@ class UserStore:
 
     def set_credits(self, user_id: str, balance_usd: float) -> dict | None:
         """The cached credit balance (docs/credits.md): the credits ledger is
-        the truth, this is the sum it recomputed after its last row."""
+        the truth, this is its running sum, moved by each row it posts."""
         user = self.get(user_id)
         if user is None:
             return None

@@ -55,6 +55,28 @@ def test_liability_is_what_is_still_in_credit(led):
     assert led.liability_usd() == pytest.approx(5.0)
 
 
+def test_a_charge_moves_the_cached_balance_without_reading_every_row(led, monkeypatch):
+    """#132: each pilot decision's charge recomputed the balance from every
+    row the account ever posted. The cached balance moves by the new row;
+    the rows are read only when there is no cache yet."""
+    uid = _uid(led)
+    led.grant(uid, 5.0, by="owner")
+    for _ in range(20):
+        led.charge(uid, 0.01)
+    reads = {"n": 0}
+    real = led.rows
+
+    def rows(user_id=None):
+        reads["n"] += 1
+        return real(user_id)
+
+    monkeypatch.setattr(led, "rows", rows)
+    for _ in range(20):
+        led.charge(uid, 0.01)
+    assert reads["n"] == 0
+    assert led.balance_usd(uid) == pytest.approx(4.6) and real(uid) and led.recompute(uid) == led.balance_usd(uid)
+
+
 def test_usage_rows_charge_the_account_they_belong_to(tmp_path, monkeypatch):
     store = SqliteStore(tmp_path / "u.sqlite3")
     users = UserStore(store)

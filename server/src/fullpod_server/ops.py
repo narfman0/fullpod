@@ -241,7 +241,9 @@ async def _maybe_send_digest(svc: Services) -> None:
         return
     # Marked first, so a failure below waits for tomorrow instead of retrying every tick.
     svc.flags.store.put("ops", "digest", {**doc, "last": today, "ts": time.time()})
-    m = await asyncio.to_thread(metrics, svc.registry.index, ledger().rows(), live_ids=set(svc.registry.games), days=2)
+    m = await asyncio.to_thread(
+        lambda: metrics(svc.registry.index, ledger().rows(), live_ids=set(svc.registry.games), days=2)
+    )
     usage = await asyncio.to_thread(ledger().summary)
     health = await asyncio.to_thread(svc.health)
     now_alerts = alerts(health, usage)

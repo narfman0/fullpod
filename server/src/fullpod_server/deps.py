@@ -178,7 +178,7 @@ def check_budget(
     require_not_maintenance(svc)
     if not llm_enabled():
         return  # nothing can spend
-    summary = ledger().summary()
+    summary = ledger().budget()  # one rollup read, never the whole ledger (#132)
     if summary["over_budget"]:
         log_event(logger, "budget.refused", logging.WARNING, scope="global", user=ident.user_id if ident else None)
         raise HTTPException(

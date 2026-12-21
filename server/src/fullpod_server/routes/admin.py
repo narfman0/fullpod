@@ -173,9 +173,9 @@ async def admin_health(_: Owner, svc: Svc) -> S.HealthView:
 
 @router.get("/metrics")
 async def admin_metrics(_: Owner, svc: Svc, days: int = 14) -> S.MetricsView:
-    rows = ledger().rows()
+    live = set(svc.registry.games)
     return await asyncio.to_thread(
-        metrics, svc.registry.index, rows, live_ids=set(svc.registry.games), days=max(1, min(days, 90))
+        lambda: metrics(svc.registry.index, ledger().rows(), live_ids=live, days=max(1, min(days, 90)))
     )
 
 

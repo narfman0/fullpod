@@ -680,6 +680,42 @@ def test_changelog_is_public_and_served_from_the_store(client, tmp_path):
     }
 
 
+def test_history_prices_its_page_without_reading_the_whole_usage_ledger(client, monkeypatch):
+    """#132: with a provider configured, every History load (`/api/games`,
+    and your own `/api/users/<you>/games`) read every usage row ever
+    recorded, on the event loop, to price its rows. It reads the page's games'
+    rollups now, and the prices are the same."""
+    from helpers import FakeProvider
+
+    from fullpod_server import llm
+    from fullpod_server.storage import default_store
+    from fullpod_server.usage import ledger
+
+    monkeypatch.setattr("fullpod_server.credits._CREDITS", None)
+    monkeypatch.setattr("fullpod_server.usage._LEDGER", None)
+    monkeypatch.setattr(llm, "_all", lambda: [FakeProvider()])
+    me = sign_in(client, "bob@example.com")
+    gid = client.post("/api/games", json={}).json()["game_id"]
+    client.delete(f"/api/games/{gid}")
+    ledger().record("pilot", "x", usd=0.25, user=me, game_id=gid)
+    ledger().record("pilot", "x", usd=0.5, user=me, game_id=gid)
+    for i in range(50):  # everyone else's spend, which no page of bob's needs
+        ledger().record("pilot", "x", usd=0.01, user="someone", game_id=f"other{i}")
+    store = default_store()
+    whole = {"n": 0}
+    real = store.rows
+
+    def rows(log, where=None):
+        whole["n"] += log == "usage" and where is None
+        return real(log, where)
+
+    monkeypatch.setattr(store, "rows", rows)
+    for _ in range(5):
+        assert client.get("/api/games").json()["games"][0]["usd"] == 0.75
+        assert client.get(f"/api/users/{me}/games").json()["games"][0]["usd"] == 0.75
+    assert whole["n"] == 0
+
+
 def test_game_events_and_history_delete(client):
     gid = client.post("/api/games", json={}).json()["game_id"]
     ev = client.get(f"/api/games/{gid}/events").json()["events"]

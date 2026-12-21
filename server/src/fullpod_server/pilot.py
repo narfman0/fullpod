@@ -504,13 +504,19 @@ class LLMPilot:
         self.stats.memory.append(f"{ctx}: {str(result.get('message') or '')[:60]} → {option}")
         del self.stats.memory[:-MEMORY]
 
+    def _stopped_spending(self) -> tuple[bool, bool]:
+        """(the box's daily budget is spent, this game is past its overrun on an empty balance)."""
+        return ledger().over_budget(), credits().on_autopilot(self.game.owner, self.game.game_dir.name)
+
     async def decide(self, result: dict, question: str, ids: list[str]) -> str:
         """One model call, one reprompt on an illegal answer, then the safe default."""
         # A running game is never stranded: it plays to the end even past the
         # balance. Only the box's own cap, or an overrun far past this game's
         # reservation on an empty balance, stops the spending (docs/credits.md).
-        broke = credits().on_autopilot(self.game.owner, self.game.game_dir.name)
-        if self.stats.gave_up or ledger().over_budget() or broke:
+        # One rollup read and one account read, off the loop: never the whole
+        # ledger, once per decision (#132).
+        over, broke = await asyncio.to_thread(self._stopped_spending)
+        if self.stats.gave_up or over or broke:
             if not self.stats.gave_up:
                 self.stats.gave_up = self.seat.gave_up = True
                 why = "out of credit" if broke else "budget reached"
@@ -595,7 +601,9 @@ class LLMPilot:
         )
         self.stats.llm_calls += 1
         self.seat.llm_calls = self.stats.llm_calls
-        ledger().record_completion(
+        # The row, its rollups and the account's charge are store writes: off the loop.
+        await asyncio.to_thread(
+            ledger().record_completion,
             "pilot",
             completion,
             user=self.game.owner or self.game.player_name,
