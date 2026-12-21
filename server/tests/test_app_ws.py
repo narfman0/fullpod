@@ -92,6 +92,28 @@ def test_double_answer_rejected(tmp_path, monkeypatch):
             raise AssertionError("expected error for double answer")
 
 
+def test_an_answer_the_question_does_not_offer_is_refused_and_it_stays_pending(tmp_path, monkeypatch):
+    """A decision that isn't one the question takes — malformed (`amt:x`) or
+    a marker with its own message (`__undo__:x`) — gets an error frame and
+    never reaches the seat's loop; the question is still there to answer."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    app = make_app()
+    with TestClient(app) as client:
+        sign_in(client)
+        game_id = client.post("/api/games", json={}).json()["game_id"]
+        with client.websocket_connect(f"/ws/games/{game_id}") as ws:
+            rid = recv_until(ws, "decision.requested")["data"]["request_id"]
+            for bad in ("amt:x", "__undo__:x", "pile:", "pay:a", "maybe"):
+                ws.send_text(json.dumps({"type": "decision", "request_id": rid, "choice": bad}))
+                msg = json.loads(ws.receive_text())
+                assert msg["type"] == "error", msg
+                assert "isn't one this question takes" in msg["message"]
+            ws.send_text(json.dumps({"type": "decision", "request_id": rid, "choice": "yes"}))
+            taken = recv_until(ws, "decision.taken")
+            assert taken["data"]["request_id"] == rid
+            assert taken["data"]["choice"] == "yes"
+
+
 def test_abort_stops_game_and_emits_finished(tmp_path, monkeypatch):
     monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
     app = make_app()

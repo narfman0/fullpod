@@ -22,6 +22,7 @@ from fullpod_server.bridge_protocol import (
     HELD_PASS,
     PASS_UNTIL_REASON,
     Repeat,
+    accepts_answer,
     action_args_for,
     auto_order_label,
     check_engine_alive,
@@ -397,6 +398,16 @@ def defender_names(result: dict) -> dict[str, str]:
     }
 
 
+async def refuse(game: XMageGame, h: HumanSeat) -> dict:
+    """An answer the loop cannot read: say so to the seat and ask the same
+    question again (the engine still has it pending), rather than raise out
+    of the seat's loop — which would end every seat's (`human_loops`)."""
+    await game.stream.append(
+        "engine.message", {"text": "That answer isn't one this question takes — answer it again"}, seat=h.seat
+    )
+    return await game.next_decision(h)
+
+
 async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
     """Drive one human seat until the game ends; returns the final result."""
     result = await game.next_decision(h)
@@ -536,6 +547,7 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 if c.startswith("pay:")
                 else label_for_choice(c, defenders)
             ),
+            accepts=lambda c, result=result: accepts_answer(c, result),
         )
         if choice == CONCEDE:
             # The engine already has the concession (`Game.concede`); this
@@ -577,12 +589,16 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
             result = await game.next_decision(h)
             continue
         if choice.startswith(REPEAT):
-            times = choice.removeprefix(REPEAT)
-            await arm_repeat(game, h, result, int(times) if times.isdigit() else 1)
+            times = re.fullmatch(r"[0-9]{1,3}", choice.removeprefix(REPEAT))
+            await arm_repeat(game, h, result, int(times[0]) if times else 1)
             result = await game.next_decision(h)
             continue
         if choice.startswith("__undo__:"):
-            turns = int(choice.split(":", 1)[1] or 0)
+            undo = re.fullmatch(r"__undo__:([0-3]?)", choice)
+            if undo is None:
+                result = await refuse(game, h)
+                continue
+            turns = int(undo[1] or 0)
             if not await table_allows_undo(game, h, turns):
                 # Denied: the question this seat was on is asked again.
                 result = await game.next_decision(h)
@@ -597,7 +613,14 @@ async def human_loop(game: XMageGame, h: HumanSeat) -> dict:
                 )
             result = await game.next_decision(h)
             continue
-        args = action_args_for(choice)
+        try:
+            args = action_args_for(choice)
+        except ValueError:
+            # `DecisionRouter.offers` keeps a malformed answer from a browser
+            # out; this is the loop's own guard, so one bad answer is asked
+            # again and never ends the seat's loop — and with it the table's.
+            result = await refuse(game, h)
+            continue
         answered = await game.answer(h, args)
         if not answered.get("success"):
             note = f"Engine rejected that: {answered.get('error')}"

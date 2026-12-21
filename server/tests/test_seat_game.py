@@ -761,3 +761,97 @@ async def test_a_reply_the_reader_cannot_take_is_asked_again_on_a_new_socket():
     await client.close()
     server.close()
     await server.wait_closed()
+
+
+class _TableClient:
+    """Two seats: the host is thinking (never answers), the guest is asked
+    a question until it answers it, then the game is over."""
+
+    def __init__(self, question: dict):
+        self.question = question
+        self.calls: list[tuple[str, dict]] = []
+        self.answered = False
+
+    async def call(self, cmd, args=None, timeout=None):
+        args = args or {}
+        self.calls.append((cmd, args))
+        if cmd == "next_decision" and args.get("seat") == "You":
+            await asyncio.sleep(3600)
+        if cmd == "next_decision":
+            if self.answered:
+                return {"ok": True, "action_pending": False, "game_over": True, "winner": "P2-1"}
+            return self.question
+        if cmd == "choose_action":
+            self.answered = True
+        return {"ok": True, "success": True}
+
+    async def close(self):
+        pass
+
+
+@pytest.mark.parametrize(
+    "bad", ["amt:x", "__undo__:x", "__undo__:²", "pile:", "pay:a", "amts:1,x", "__repeat__:²", "__undo__:9"]
+)
+async def test_a_malformed_answer_is_asked_again_and_never_ends_the_table(tmp_path, bad):
+    """One seat's unreadable answer — something that got past the socket's
+    check — is refused to that seat and the question asked again; it never
+    raises out of its loop, which would cancel every other seat's
+    (`human_loops`) and end the table."""
+    client = _TableClient(_priority("Precombat Main", "P2-1", 1))
+    stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
+    game = XMageGame(stream, DecisionRouter(stream=stream), tmp_path)
+    game.client = client
+    game.display = {"You-1": "Host", "P2-1": "Guest"}
+    host = HumanSeat(seat="You", user="You-1", dck=tmp_path / "a.dck", label="Host")
+    guest = HumanSeat(seat="P2", user="P2-1", dck=tmp_path / "b.dck", label="Guest")
+    game.human_seats = [host, guest]
+
+    async def guest_answers(choice: str) -> None:
+        for _ in range(300):
+            pending = game.router.pending_for("P2")
+            if pending:
+                assert game.router.answer(pending[0], choice, seat="P2")
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("the guest was never asked")
+
+    async def guest_plays() -> None:
+        await guest_answers(bad)
+        await guest_answers("idx:0")
+
+    result, _ = await asyncio.wait_for(asyncio.gather(human_loops(game), guest_plays()), 10)
+    assert result["game_over"]
+    guest_calls = [c for c, a in client.calls if a.get("seat") == "P2"]
+    # The bad answer reached neither the engine nor a rollback: asked again, then the real one.
+    assert guest_calls == ["next_decision", "next_decision", "choose_action", "next_decision"], guest_calls
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    said = [e["data"]["text"] for e in events if e["type"] == "engine.message" and e.get("seat") == "P2"]
+    # (A repeat count that isn't a number arms one, which here has no round to repeat.)
+    expected = "Nothing to repeat" if bad.startswith("__repeat__") else "isn't one this question takes"
+    assert any(expected in t for t in said), said
+
+
+async def test_the_router_takes_from_a_browser_only_what_the_question_offers(tmp_path):
+    """`DecisionRouter.offers`: an offered option id, or what the request's
+    `accepts` allows; an `accepts` that raises is a refusal, not a crash."""
+    from fullpod_server.decisions import DecisionOption
+
+    stream = EventStream(jsonl_path=tmp_path / "events.jsonl")
+    router = DecisionRouter(stream=stream)
+
+    def accepts(choice: str) -> bool:
+        if choice == "boom":
+            raise ValueError(choice)
+        return choice == "amt:2"
+
+    ask = asyncio.create_task(router.ask("You", "How many?", [DecisionOption("amt:1", "1")], accepts=accepts))
+    await asyncio.sleep(0)
+    (rid,) = router.pending_for("You")
+    assert router.offers(rid, "amt:1")
+    assert router.offers(rid, "amt:2")
+    assert not router.offers(rid, "amt:x")
+    assert not router.offers(rid, "boom")
+    assert not router.offers("nope", "amt:1")
+    assert router.answer(rid, "amt:2", seat="You")
+    assert await ask == "amt:2"
+    assert not router.offers(rid, "amt:1")  # answered: nothing pending to take it

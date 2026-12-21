@@ -53,6 +53,7 @@ class DecisionRouter:
     _pending: dict[str, asyncio.Future[str]] = field(default_factory=dict)
     _seats: dict[str, str] = field(default_factory=dict)
     _options: dict[str, list[DecisionOption]] = field(default_factory=dict)
+    _accepts: dict[str, Callable[[str], bool]] = field(default_factory=dict)
 
     async def ask(
         self,
@@ -62,12 +63,15 @@ class DecisionRouter:
         timeout: float | None = None,
         meta: dict | None = None,
         labeler: Callable[[str], str | None] | None = None,
+        accepts: Callable[[str], bool] | None = None,
     ) -> str:
         """Emit decision.requested, wait for the seat's answer, emit decision.taken.
 
         `meta` is merged into the request event (kind, multi-select, combat
         info) so the client can pick an interaction instead of a button list.
         `labeler` names composite answers (e.g. "atk:p1,p2") for the log.
+        `accepts` says which answers besides the offered option ids a browser
+        may send (the composed ones, `atk:p1,p2`); `offers` asks it.
         Returns the chosen option id. Raises TimeoutError if timeout elapses.
         """
         assert options, "a decision needs at least one option"
@@ -76,6 +80,8 @@ class DecisionRouter:
         self._pending[request_id] = future
         self._seats[request_id] = seat
         self._options[request_id] = list(options)
+        if accepts is not None:
+            self._accepts[request_id] = accepts
         await self.stream.append(
             "decision.requested",
             {
@@ -92,9 +98,15 @@ class DecisionRouter:
             self._pending.pop(request_id, None)
             self._seats.pop(request_id, None)
             self._options.pop(request_id, None)
+            self._accepts.pop(request_id, None)
         label = next((o.label for o in options if o.id == choice), None)
         if label is None and labeler is not None:
-            label = labeler(choice)
+            # A label is for the log; one that can't be worked out never
+            # costs the answer (the choice itself stands in).
+            try:
+                label = labeler(choice)
+            except Exception:
+                label = None
         if label is None:
             label = choice
         await self.stream.append(
@@ -114,6 +126,27 @@ class DecisionRouter:
             return False
         future.set_result(choice)
         return True
+
+    def offers(self, request_id: str, choice: str) -> bool:
+        """Whether `choice` is an answer the pending request takes from a
+        browser: one of its option ids, or a composed answer its `accepts`
+        allows. Anything else — a malformed `amt:x`, a marker the server
+        sends itself (`__undo__:1` has its own socket message) — is refused
+        before it reaches the seat's loop, and the request stays pending
+        (docs/game-runtime.md "Decisions in play"). False for an unknown
+        request too."""
+        options = self._options.get(request_id)
+        if options is None:
+            return False
+        if any(o.id == choice for o in options):
+            return True
+        accepts = self._accepts.get(request_id)
+        if accepts is None:
+            return False
+        try:
+            return bool(accepts(choice))
+        except Exception:
+            return False
 
     def pending_for(self, seat: str) -> list[str]:
         return [rid for rid, s in self._seats.items() if s == seat and not self._pending[rid].done()]

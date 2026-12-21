@@ -194,7 +194,8 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
 - `{"type": "stops", "full_control": bool, "applied": bool}` — reply to
   a stops message.
 - `{"type": "error", "kind", "message"}` — a rejected client message
-  (decision already answered / not yours, undo with nothing pending, a chat
+  (decision already answered / not yours / not one the question takes,
+  undo with nothing pending, a chat
   message from a spectator or at a table with chat off, unknown type).
   `kind` is the message it refuses (`"chat"`, `"undo"`, …), so the client
   shows the refusal where that message was written — a refused chat line
@@ -204,7 +205,10 @@ Refused before the upgrade (an HTTP 403 to the client) with close codes
 **Client → server**:
 
 - `{"type": "decision", "request_id", "choice"}` — answer a
-  `decision.requested` addressed to your seat with one of its option ids.
+  `decision.requested` addressed to your seat with one of its option ids,
+  or an answer composed from them (`atk:`, `blk:`, `amt:`, `amts:`,
+  `pay:`, `auto:`, `always:`; `game-runtime.md` "Decisions in play").
+  Anything else is refused with an `error` and the request stays pending.
 - `{"type": "undo", "turns": 0-3}` — answer the pending decision with the
   rollback marker (to the start of this turn / N turns back).
 - `{"type": "pass_until", "until": "my_turn" | "prev_end_step" | "stack_resolves"}`

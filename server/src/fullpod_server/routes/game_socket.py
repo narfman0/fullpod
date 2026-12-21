@@ -112,17 +112,19 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
             msg = json.loads(await ws.receive_text())
             kind = msg.get("type")
             if kind == "decision":
-                ok = seat is not None and game.router.answer(str(msg["request_id"]), str(msg["choice"]), seat=seat)
+                # Only an answer the question takes (`DecisionRouter.offers`):
+                # an offered option id or one the client composes from them.
+                # Anything else is refused here and the question stays
+                # pending; the markers (undo, pass until, repeat) have their
+                # own messages below.
+                request_id, choice = str(msg.get("request_id")), str(msg.get("choice"))
+                if seat is not None and request_id in game.router.pending_for(seat):
+                    ok = game.router.offers(request_id, choice) and game.router.answer(request_id, choice, seat=seat)
+                    why = "that answer isn't one this question takes"
+                else:
+                    ok, why = False, "decision already answered, unknown, or not yours"
                 if not ok:
-                    await ws.send_text(
-                        json.dumps(
-                            {
-                                "type": "error",
-                                "kind": kind,
-                                "message": "decision already answered, unknown, or not yours",
-                            }
-                        )
-                    )
+                    await ws.send_text(json.dumps({"type": "error", "kind": kind, "message": why}))
             elif kind == "ping":
                 await ws.send_text(json.dumps({"type": "pong"}))
             elif kind == "undo":

@@ -178,6 +178,24 @@ option **greyed with a lock** rather than hidden.
 
 ## Decisions in play
 
+- **An answer is one the question takes** (2026-12-21, #114). The
+  socket's `decision` message is the one place a browser's text becomes
+  a seat's answer, so it is checked there (`DecisionRouter.offers`): one
+  of the request's option ids, or an answer the client composes from
+  them that the seat loop's `accepts_answer` allows for that kind of
+  question — `atk:` at declare attackers, `blk:` at declare blockers,
+  `amt:N` inside the engine's bounds, `amts:` with one number per item,
+  `pay:` from offered sources, `auto:N` on an offered trigger, `always:`
+  on an offered yes/no. Anything else gets an `error` frame and the
+  question stays pending. The server's own markers (undo, take back,
+  pass until, repeat, concede) are not answers a browser types: each has
+  its own socket message or route, which builds the marker itself. The
+  seat loop guards its parsing too: an answer that still does not parse
+  is said to that seat ("That answer isn't one this question takes") and
+  the question asked again, and a log label that can't be worked out
+  falls back to the answer — so one seat's bad answer never raises out
+  of its loop, which would end every seat's (`human_loops` stops the
+  table at the first loop that ends).
 - **Smart stops** (Arena-style, default): the human is asked only at main
   phases, declare attackers/blockers, end of turn and when the stack is
   non-empty; "full control" asks at every window. Empty priority windows

@@ -1412,7 +1412,7 @@ def pay_label(option_id: str, result: dict) -> str:
         if not part.strip():
             continue
         o = by_id.get(f"idx:{part.strip()}")
-        name = (o.ref or {}).get("name") or (o.label.split(" — ")[0] if o else part.strip())
+        name = ((o.ref or {}).get("name") or o.label.split(" — ")[0]) if o else part.strip()
         counts[name] = counts.get(name, 0) + 1
     parts = [f"{name} ×{n}" if n > 1 else name for name, n in counts.items()]
     return "Pay with " + ", ".join(parts) if parts else "Pay"
@@ -1439,8 +1439,66 @@ def label_for_choice(option_id: str, names: dict[str, str] | None = None) -> str
     return None
 
 
+# What a browser may compose beyond the option ids a question offers
+# (`accepts_answer`). Ids are the engine's card and player ids ("p241").
+_ID = r"[A-Za-z0-9_.\-]{1,64}"
+_ATTACKER = rf"(?:all|{_ID})(?:>{_ID})?"
+_ATTACK = re.compile(rf"atk:(?:{_ATTACKER}(?:,{_ATTACKER}){{0,99}})?")
+_BLOCK = re.compile(rf"blk:(?:{_ID}:{_ID}(?:,{_ID}:{_ID}){{0,99}})?")
+_AMOUNT = re.compile(r"amt:(-?[0-9]{1,9})")
+_AMOUNTS = re.compile(r"amts:[0-9]{0,9}(?:,[0-9]{0,9}){0,99}")
+_PAY = re.compile(r"pay:[0-9]{1,4}(?:,[0-9]{1,4}){0,99}")
+_AUTO = re.compile(r"auto:([0-9]{1,4})")
+_ALWAYS = re.compile(r"always:([^:]{1,64})(:text)?")
+
+
+def accepts_answer(choice: str, result: dict) -> bool:
+    """Whether a browser may answer this question with `choice` when it is not
+    one of the offered option ids: an answer the client composes from the
+    offered pieces, in the encodings above, for the kind of question that
+    takes it — attackers (`atk:`), blockers (`blk:`), an amount inside the
+    engine's bounds (`amt:`), one amount per item (`amts:`), a mana payment
+    from offered sources (`pay:`), "Auto-order" on an offered trigger
+    (`auto:`), and "always" on an offered yes/no (`always:`). Everything else
+    is refused before the seat's loop parses it (`DecisionRouter.offers`),
+    so a malformed answer never reaches `action_args_for`."""
+    kind = decision_kind(result)
+    offered = {o.id for o in options_for(result)}
+    if choice.startswith("atk:"):
+        return kind == "attackers" and _ATTACK.fullmatch(choice) is not None
+    if choice.startswith("blk:"):
+        return kind == "blockers" and _BLOCK.fullmatch(choice) is not None
+    if m := _AMOUNT.fullmatch(choice):
+        if kind != "amount":
+            return False
+        low = int(result.get("min") or 0)
+        high = int(result.get("max") or low)
+        return low <= int(m.group(1)) <= high
+    if choice.startswith("amts:"):
+        items = [it for it in (result.get("items") or []) if isinstance(it, dict)]
+        return (
+            kind == "multi_amount"
+            and _AMOUNTS.fullmatch(choice) is not None
+            and len(choice.removeprefix("amts:").split(",")) == len(items)
+        )
+    if choice.startswith("pay:"):
+        return (
+            kind == "mana"
+            and _PAY.fullmatch(choice) is not None
+            and all(f"idx:{n}" in offered for n in choice.removeprefix("pay:").split(",") if n)
+        )
+    if m := _AUTO.fullmatch(choice):
+        return f"idx:{m.group(1)}" in offered
+    if m := _ALWAYS.fullmatch(choice):
+        return m.group(1) in offered
+    return False
+
+
 def action_args_for(option_id: str) -> dict:
-    """Map a chosen option id back to choose_action arguments."""
+    """Map a chosen option id back to choose_action arguments. Raises
+    ValueError on a malformed number (`amt:x`); what reaches it from a
+    browser has passed `accepts_answer`, and the seat's loop re-asks on
+    anything that still does not parse."""
     if option_id.startswith("idx:"):
         return {"choice": option_id.removeprefix("idx:")}
     if option_id.startswith("pay:"):

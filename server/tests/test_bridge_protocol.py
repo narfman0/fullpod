@@ -4,12 +4,14 @@ import json
 
 import basalt_loop as basalt
 import guardian_loop as guardian
+import pytest
 
 from fullpod_server import goldens
 from fullpod_server.bridge_protocol import (
     REPEAT_MAX,
     LoopHit,
     LoopWatch,
+    accepts_answer,
     action_args_for,
     attackers_on_you,
     decision_kind,
@@ -1821,3 +1823,108 @@ def test_a_refused_target_carries_the_engines_reason_as_its_note():
     assert "note" not in decision_meta(asked)
     # The options are the same either way: the note is all that says the pick bounced.
     assert [o.id for o in options_for(again)] == [o.id for o in options_for(asked)]
+
+
+_ATTACKERS = {
+    "action_type": "GAME_SELECT",
+    "response_type": "select",
+    "combat_phase": "declare_attackers",
+    "choices": [{"index": 0, "id": "p5", "name": "Grizzly Bears"}],
+    "defenders": [{"id": "p241", "name": "AI1-1"}],
+}
+_BLOCKERS = {**_ATTACKERS, "combat_phase": "declare_blockers"}
+_AMOUNT = {"action_type": "GAME_GET_AMOUNT", "response_type": "amount", "min": 0, "max": 7}
+_MULTI = {
+    "response_type": "multi_amount",
+    "total_max": 3,
+    "items": [{"description": "{G}", "max": 3}, {"description": "{U}", "max": 3}],
+}
+_MANA = {
+    "action_type": "GAME_PLAY_MANA",
+    "response_type": "select",
+    "message": "Pay {1}{G}",
+    "choices": [
+        {"index": 0, "id": "p3", "name": "Forest", "choice_type": "tap_source"},
+        {"index": 1, "id": "p4", "name": "Island", "choice_type": "tap_source"},
+    ],
+}
+_TRIGGERS = {
+    "action_type": "GAME_TARGET",
+    "response_type": "select",
+    "choices": [{"index": 0, "id": "a1", "name": "Meren"}, {"index": 1, "id": "a2", "name": "Ravos"}],
+}
+_CONFIRM = {"response_type": "boolean", "message": "Pay {1}?", "auto_answer_text": "Pay {1}?", "original_id": "x"}
+
+
+@pytest.mark.parametrize(
+    ("choice", "result"),
+    [
+        ("atk:all", _ATTACKERS),
+        ("atk:p5", _ATTACKERS),
+        ("atk:p5,p6", _ATTACKERS),
+        ("atk:all>p241", _ATTACKERS),
+        ("atk:p1>p241,p2>p242", _ATTACKERS),
+        ("blk:p5:p1", _BLOCKERS),
+        ("blk:p5:p1,p6:p2", _BLOCKERS),
+        ("amt:0", _AMOUNT),
+        ("amt:5", _AMOUNT),
+        ("amt:7", _AMOUNT),
+        ("amts:1,2", _MULTI),
+        ("amts:,3", _MULTI),
+        ("pay:0", _MANA),
+        ("pay:0,1,1", _MANA),
+        ("auto:1", _TRIGGERS),
+        ("always:yes", _CONFIRM),
+        ("always:no:text", _CONFIRM),
+    ],
+)
+def test_accepts_answer_takes_every_answer_the_client_composes(choice, result):
+    assert accepts_answer(choice, result)
+    action_args_for(choice)  # and it parses
+
+
+@pytest.mark.parametrize(
+    ("choice", "result"),
+    [
+        # malformed — each of these raised out of the seat's loop (#114)
+        ("amt:x", _AMOUNT),
+        ("amt:", _AMOUNT),
+        ("amt:²", _AMOUNT),
+        ("amts:1,x", _MULTI),
+        ("pay:a", _MANA),
+        ("pay:", _MANA),
+        ("pile:", {"response_type": "pile"}),
+        ("pile:x", {"response_type": "pile"}),
+        ("auto:x", _TRIGGERS),
+        ("__undo__:x", _ATTACKERS),
+        # well-formed, but not for this question
+        ("amt:8", _AMOUNT),
+        ("amt:-1", _AMOUNT),
+        ("amt:3", _ATTACKERS),
+        ("atk:p5", _BLOCKERS),
+        ("blk:p5:p1", _ATTACKERS),
+        ("amts:1,2,0", _MULTI),
+        ("pay:2", _MANA),
+        ("pay:0", _TRIGGERS),
+        ("auto:2", _TRIGGERS),
+        ("always:maybe", _CONFIRM),
+        ("always:yes:ability", _CONFIRM),
+        ("txt:Elf", _TRIGGERS),
+        ("pile:1", _TRIGGERS),
+        # the server's own markers have their own socket messages
+        ("__undo__:1", _ATTACKERS),
+        ("__take_back__", _MANA),
+        ("__pass_until__:my_turn", _ATTACKERS),
+        ("__repeat__:100000", _ATTACKERS),
+        ("__concede__", _ATTACKERS),
+        ("atk:p5;drop", _ATTACKERS),
+        ("blk:p5", _BLOCKERS),
+    ],
+)
+def test_accepts_answer_refuses_what_the_question_does_not_take(choice, result):
+    assert not accepts_answer(choice, result)
+
+
+def test_pay_label_names_an_unknown_source_by_its_number():
+    assert pay_label("pay:0,9", _MANA).startswith("Pay with Forest")
+    assert pay_label("pay:a", _MANA) == "Pay with a"
