@@ -251,6 +251,19 @@ describe("a look at cards", () => {
   });
 });
 
+// #113: another person's pick at a table is hidden on the stream (games.redact).
+describe("another person's decision", () => {
+  const live = (...more: GameEvent[]) => [...record({}).slice(0, -1), ...more];
+  const logText = () => document.querySelector(".log")?.textContent ?? "";
+
+  it("is no log line when the server hid it, and your own still is", () => {
+    socket(live(ev("decision.taken", { request_id: "r1", hidden: true }, "P2"), ev("decision.taken", { request_id: "r2", choice: "t1", label: "Island" }, "You")));
+    render(<GameView {...props} />);
+    expect(logText()).toContain(`${TESTER} → Island`);
+    expect(logText()).not.toContain("undefined");
+  });
+});
+
 // #94: the engine refused the pick and asked again — the prompt says why.
 describe("a refused target", () => {
   const live = (...more: GameEvent[]) => [...record({}).slice(0, -1), ...more];

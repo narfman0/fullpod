@@ -32,6 +32,11 @@ async def _record(svc: Services, game_id: str, ident: Identity) -> dict:
     summary = await visible_record(svc, game_id, ident)
     if not ident.is_owner and not is_participant(summary, ident.user_id):
         raise HTTPException(403, "only the people who played this game can review it")
+    if not summary.get("finished"):
+        # A paused, parked or crashed game is played on: its whole record —
+        # every seat's hand — is not anyone's to read yet (#111), and the
+        # review reads it whole.
+        raise HTTPException(409, "the game isn't over — review it when it's over")
     return summary
 
 

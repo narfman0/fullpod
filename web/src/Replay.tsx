@@ -437,7 +437,7 @@ export function Replay({ gameId, at: atSeq, pov: povInit, share, onClose, closeL
           // A private line ("You look at: …") is said to one seat: the log reads it from that seat's view only.
           if (e.type === "engine.message" && !(e.data.private && (e.seat ?? "You") !== pov)) line = String(e.data.text ?? "");
           if (e.type === "decision.requested") line = `${seatLabel(e.seat)} asked: ${String(e.data.message ?? "").replace(/^\[[^\]]*\]\s*/, "").slice(0, 90)}`;
-          if (e.type === "decision.taken") line = `${seatLabel(e.seat)} → ${String(e.data.label ?? e.data.choice)}`;
+          if (e.type === "decision.taken" && !e.data.hidden) line = `${seatLabel(e.seat)} → ${String(e.data.label ?? e.data.choice)}`;
           // What the table said, where it was said (docs/game-runtime.md
           // "Player chat"): a replay is a record, and the chat is part of it.
           if (e.type === "chat.message") line = `${String(e.data.name ?? seatLabel(e.seat))}: ${String(e.data.text ?? "")}`;

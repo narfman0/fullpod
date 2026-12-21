@@ -6,8 +6,20 @@ import json
 import time
 
 import pytest
+from helpers import (
+    HAND_CARD,
+    LOOKED_AT,
+    SEED,
+    TUTORED,
+    CrashingTable,
+    TwoHumans,
+    index_games,
+    make_app,
+    recv_until,
+    sign_in,
+    table_game,
+)
 from helpers import boards as folded
-from helpers import index_games, make_app, sign_in
 from starlette.testclient import TestClient
 
 from fullpod_server.auth import UserStore
@@ -167,3 +179,185 @@ def test_live_lists_running_public_games_and_a_spectator_never_sees_a_hand(app_e
         assert c.get("/api/spectate").json()["live"] == []
         key = c.get(f"/api/games/{public}/board?at={board_seq}").json()["board"]
         assert key[1]["hand"], "over: the replay shows every seat, as it always has"
+
+
+# ---- an unfinished game is redacted whether or not it runs (#111, #113) ----
+
+
+def _leaks(events_or_board) -> list[str]:
+    """What of the host's hidden information a read carries."""
+    text = json.dumps(events_or_board)
+    found = [s for s in (HAND_CARD, LOOKED_AT, TUTORED, str(SEED), "hash-you") if s in text]
+    if isinstance(events_or_board, list) and any(
+        e.get("type") == "decision.requested" and e.get("seat") == "You" for e in events_or_board
+    ):
+        found.append("decision.requested")
+    return found
+
+
+def _reads(c, gid: str) -> dict:
+    """Every REST read of a game's record a reader has: its events, each of
+    its boards whole, and its info."""
+    events = c.get(f"/api/games/{gid}/events").json()["events"]
+    refs = [e["seq"] for e in events if e["type"] == "board.state"]
+    return {
+        "events": events,
+        "boards": [c.get(f"/api/games/{gid}/board?at={seq}").json() for seq in refs],
+        "info": c.get(f"/api/games/{gid}").json(),
+    }
+
+
+def _shared(c, gid: str) -> dict:
+    events = c.get(f"/api/share/games/{gid}/events").json()["events"]
+    refs = [e["seq"] for e in events if e["type"] == "board.state"]
+    return {
+        "events": events,
+        "boards": [c.get(f"/api/share/games/{gid}/board?at={seq}").json() for seq in refs],
+        "info": c.get(f"/api/share/games/{gid}").json(),
+    }
+
+
+def _assert_redacted(reads: dict) -> None:
+    assert reads["boards"], "the record has the host's board"
+    assert _leaks(reads["events"]) == [] and _leaks(reads["boards"]) == [] and _leaks(reads["info"]) == []
+
+
+@pytest.fixture
+def resumable(monkeypatch):
+    # A real XMage game is resumable once its first board is saved; stand that in.
+    monkeypatch.setattr(
+        "fullpod_server.game.GameRegistry._resume_state",
+        lambda self, gid: {"state": "paused", "resumable": True, "reason": None, "why": "ok"},
+    )
+
+
+def test_a_guest_who_pauses_reads_no_more_than_while_it_ran(app_env, resumable):
+    with TestClient(make_app(driver_factory=TwoHumans)) as c:
+        t = table_game(c, visibility="public")
+        gid = t["game_id"]
+        _assert_redacted(_reads(c, gid))
+        r = c.post(f"/api/games/{gid}/pause")  # a seated guest may pause
+        assert r.status_code == 200 and r.json()["parked"] is True, r.text
+        assert c.app.state.services.registry.get(gid) is None, "paused: read from disk now"
+        _assert_redacted(_reads(c, gid))
+        # the host's own read of the paused game is the host's view: their hand, their pick
+        c.cookies.clear()
+        c.cookies.update(t["host_cookies"])
+        mine = _reads(c, gid)
+        assert HAND_CARD in json.dumps(mine["boards"]) and TUTORED in json.dumps(mine["events"])
+        assert str(SEED) not in json.dumps(mine["events"]), "the seed is no seat's, the host's included"
+        # a spectator account and a signed-out share link of the public game
+        sign_in(c, "carol@example.com")
+        _assert_redacted(_reads(c, gid))
+        c.cookies.clear()
+        _assert_redacted(_shared(c, gid))
+        # the guest's History row says it is paused, without the seed
+        c.cookies.update(t["guest_cookies"])
+        (row,) = [g for g in c.get("/api/games").json()["games"] if g["game_id"] == gid]
+        assert row["seed"] is None and row["resume"]["state"] == "paused"
+
+
+def test_a_game_the_server_parks_stays_redacted(app_env, resumable):
+    with TestClient(make_app(driver_factory=TwoHumans)) as c:
+        t = table_game(c, visibility="public")
+        gid = t["game_id"]
+        out = c.portal.call(c.app.state.services.registry.pause, gid, "Server restarted")
+        assert out["parked"] is True
+        _assert_redacted(_reads(c, gid))
+        c.cookies.clear()
+        _assert_redacted(_shared(c, gid))
+        # a paused game's review would read it whole: not until it is over
+        sign_in(c, "bob@example.com")
+        assert c.get(f"/api/games/{gid}/review").status_code == 409
+
+
+def test_a_crashed_game_stays_redacted(app_env):
+    with TestClient(make_app(driver_factory=CrashingTable)) as c:
+        t = table_game(c, driver_waits_for="board.state", visibility="public")
+        gid = t["game_id"]
+        game = c.app.state.services.registry.get(gid)
+        deadline = time.time() + 5
+        while time.time() < deadline and game.running:
+            time.sleep(0.02)
+        assert not game.running and c.app.state.services.registry.get(gid) is game, "crashed: still in memory"
+        _assert_redacted(_reads(c, gid))
+        c.cookies.clear()
+        _assert_redacted(_shared(c, gid))
+
+
+def test_the_owner_reads_a_paused_game_they_dont_sit_at_whole(app_env, resumable):
+    with TestClient(make_app(driver_factory=TwoHumans)) as c:
+        # alice hosts, bob sits: the owner is at neither seat
+        sign_in(c, "alice@example.com")
+        t = c.post("/api/tables", json={"name": "Alice", "seats": 2}).json()
+        alice = dict(c.cookies)
+        sign_in(c, "bob@example.com")
+        c.post(f"/api/tables/{t['code']}/join", json={"name": "Bob"})
+        c.post(f"/api/tables/{t['code']}/ready", json={"ready": True})
+        c.cookies.clear()
+        c.cookies.update(alice)
+        c.post(f"/api/tables/{t['code']}/ready", json={"ready": True})
+        gid = c.post(f"/api/tables/{t['code']}/start").json()["game_id"]
+        deadline = time.time() + 5
+        while time.time() < deadline and "decision.requested" not in json.dumps(
+            c.get(f"/api/games/{gid}/events").json()
+        ):
+            time.sleep(0.02)
+        assert c.post(f"/api/games/{gid}/pause").json()["parked"] is True
+        sign_in(c)
+        whole = _reads(c, gid)
+        assert HAND_CARD in json.dumps(whole["boards"]) and str(SEED) in json.dumps(whole["events"])
+
+
+def test_another_persons_pick_and_the_seed_are_hidden_while_the_game_runs(app_env):
+    with TestClient(make_app(driver_factory=TwoHumans)) as c:
+        t = table_game(c, visibility="public")
+        gid = t["game_id"]
+
+        def taken(events):
+            return [e for e in events if e["type"] == "decision.taken" and e["seat"] == "You"]
+
+        def created(events):
+            return next(e for e in events if e["type"] == "game.created")["data"]
+
+        # the guest: the host took a card, but not which; the game is seeded, but not with what
+        guest = c.get(f"/api/games/{gid}/events").json()["events"]
+        (pick,) = taken(guest)
+        assert pick["data"] == {"request_id": pick["data"]["request_id"], "hidden": True}
+        assert created(guest)["seeded"] is True and "seed" not in created(guest)
+        assert "deck_hashes" not in created(guest)
+        assert _leaks(guest) == []
+        # the socket's catch-up is the same read
+        with c.websocket_connect(f"/ws/games/{gid}") as ws:
+            assert recv_until(ws, "game.created")["data"].get("seed") is None
+            assert recv_until(ws, "decision.taken")["data"] == pick["data"]
+        # a signed-out share read
+        c.cookies.clear()
+        shared = c.get(f"/api/share/games/{gid}/events").json()["events"]
+        assert taken(shared)[0]["data"]["hidden"] is True and _leaks(shared) == []
+        # the host reads their own pick, and still no seed
+        c.cookies.update(t["host_cookies"])
+        mine = c.get(f"/api/games/{gid}/events").json()["events"]
+        assert taken(mine)[0]["data"]["label"] == TUTORED
+        assert "seed" not in created(mine) and created(mine)["seeded"] is True
+
+
+def test_a_seats_system_line_is_private():
+    """`[System] Couldn't pay for <a hand card>` is said to one seat, and
+    `redact` drops it for everyone else."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from fullpod_server.events import EventStream
+    from fullpod_server.routes.games import redact
+    from fullpod_server.seat_loop import relay_chat
+
+    stream = EventStream()
+    game = SimpleNamespace(stream=stream)
+    asyncio.run(
+        relay_chat(game, SimpleNamespace(seat="You"), {"recent_chat": [f"[System] Couldn't pay for {HAND_CARD}"]})
+    )
+    (line,) = [e.to_dict() for e in stream.snapshot()]
+    assert line["data"]["private"] is True
+    assert redact(line, "You", ["You", "P2"]) == line
+    assert redact(line, "P2", ["You", "P2"]) is None and redact(line, None, ["You", "P2"]) is None

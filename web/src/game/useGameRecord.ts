@@ -47,7 +47,10 @@ export function useGameRecord(events: GameEvent[], seat: string | null, humanSea
   // the stream.
   const pausable = useMemo(() => {
     const created = events.find((e) => e.type === "game.created")?.data as Record<string, unknown> | undefined;
-    if (!created || created.seed === null || created.seed === undefined) return false;
+    // The server says `seeded`, never the seed itself (games.redact); a record
+    // read whole (a finished game, the owner) still carries `seed`.
+    const seeded = created?.seeded ?? (created?.seed !== null && created?.seed !== undefined);
+    if (!created || !seeded) return false;
     if (((created.cpu_seats as string[] | undefined) ?? []).length && !created.snapshot) return false;
     return !events.some((e) => e.type === "game.overlapped" || e.type === "game.resume_failed" || e.type === "game.finished");
   }, [events]);

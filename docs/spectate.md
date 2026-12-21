@@ -94,20 +94,38 @@ would name the hand). The REST reads — `/events`, `/board?at=`, and their
 *running* game could read every seat's hand from the keyframes. That
 rule now lives in one place, `redact(event, seat, human_seats)` in
 `routes/games.py`, and applies to the socket and to every read of a game
-the server is still **running**: your own seat's boards and decisions
-pass; another human's board keeps the table (public) but loses `hand` and
+that is **not finished** — running, paused, parked by the server, or
+crashed (#111): a paused game is resumed and played on, so a guest who
+pauses (any seat may) or a share link read after a promotion parks the
+game sees what a running game shows them. Your own seat's boards and
+decisions pass; another human's board keeps the table (public) but loses `hand` and
 `is_you` — a stored delta every hand change and its digest, so a
 spectator's fold is that board at every seq (#76) — its face-down cards'
 names (a foretold card is the bare "Foretell", #83, `board-ui.md`
 "Face-down cards"), and its `looked_at`;
 their `decision.requested` becomes `decision.waiting {seat,
-kind, request_id}`. So going back in time shows a spectator exactly what
-watching live did.
+kind, request_id}`, and their `decision.taken` keeps only its
+`request_id` and `hidden: true` — a tutor's, a library search's or a
+mulligan's answer is labelled with the card it took, so the log leaves
+another person's picks out and shows what they did through the engine's
+own lines (#113). A line the engine says to one seat ("Couldn't pay for
+…", which names a hand card) is `private` and goes to that seat only. The
+game's `seed` and `deck_hashes` leave `game.created` and `game.resumed`
+for every seat, your own included — the engine shuffles from the seed, so
+with the decklists it is every library's order; the reader gets `seeded`
+(what the Pause button asks), History's rows say `seed: null` until the
+game is over, and a resume reads the seed from the record on disk. So
+going back in time shows a spectator exactly what watching live did.
 
-A **finished** game's record is read whole, as the replay always has
-(`share-replays.md`: hidden information is whatever that seat's recorded
-board already hid from the other players — after the game, a replay from
-any seat shows that seat's hand). The test fixture driver
+A **finished** game's record (one with its `game.finished`) is read
+whole, as the replay always has, and so is any record for the box owner
+reading a game they have no seat in (`whole_record`: the owner reproduces
+problems from it; at their own table they play by its rules). A review
+reads the record whole too, so it waits for the game to be over (`409`
+for a paused one). Whole means what `share-replays.md` says: hidden
+information is whatever that seat's recorded board already hid from the
+other players — after the game, a replay from any seat shows that seat's
+hand. The test fixture driver
 (`tests/scripted_game.py`) stamps its board with a seat for the same
 reason the XMage driver does; without one the rule has nothing to key on.
 
@@ -118,7 +136,13 @@ reason the XMage driver does; without one the rule has nothing to key on.
   list) and, on the scripted driver, that a live game lists, that the
   host's REST read keeps their hand while a stranger's — signed in or
   through `/api/share/` — is hand-less with the host's question a marker,
-  and that the finished record is read whole.
+  and that the finished record is read whole. On a two-person table
+  (`helpers.TwoHumans`): a game a guest pauses, one the server parks and
+  one whose driver crashed read no more of the host's hand, scry, pick or
+  seed — events, every board, info, share twins — than while it ran; the
+  owner unseated reads a paused one whole; another person's
+  `decision.taken` and the seed are hidden on the REST read, the socket's
+  catch-up and a share read; a seat's system line is `private`.
 - `tests/e2e/spectate_in_browser.py` (Playwright Firefox, the built
   engine, ~60 s; not collected): a friend's page finds the game on the
   tab, Watch opens at the edge, the readout moves on its own, ‹ leaves the

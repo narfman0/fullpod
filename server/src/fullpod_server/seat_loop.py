@@ -72,11 +72,15 @@ async def human_loops(game: XMageGame) -> dict:
 async def relay_chat(game: XMageGame, h: HumanSeat, result: dict) -> None:
     """The engine's messages to this seat — "[System] Couldn't pay for X…"
     when a cast is cancelled for lack of mana — arrive as `recent_chat` on
-    the next result. Each is delivered once, to that seat."""
+    the next result. Each is delivered once, to that seat, and is `private`:
+    it can name a card in that seat's hand, so `games.redact` drops it for
+    every other seat and spectator (#113)."""
     for line in result.get("recent_chat") or []:
         text = str(line)
         if text.startswith("[System] "):
-            await game.stream.append("engine.message", {"text": text.removeprefix("[System] ")}, seat=h.seat)
+            await game.stream.append(
+                "engine.message", {"text": text.removeprefix("[System] "), "private": True}, seat=h.seat
+            )
 
 
 def look_key(pile: dict) -> str:

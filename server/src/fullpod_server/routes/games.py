@@ -112,11 +112,30 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
     The socket and the REST reads
     (`/events`, `/board`) apply the same rule, so scrubbing a live game back
     never shows a spectator more than watching it did. A finished game's
-    record is read whole, as the replay always has (docs/share-replays.md)."""
+    record is read whole, as the replay always has (docs/share-replays.md);
+    an unfinished one — running, paused, parked or crashed — goes through
+    here for everyone but the box owner reading a game they don't sit at
+    (`whole_record`, #111).
+
+    Two things are hidden from every seat, your own included: the game's
+    `seed` and `deck_hashes` on `game.created` / `game.resumed` (the engine
+    shuffles from the seed, so with the decklists it is every library's
+    order — the record keeps them, the resume reads them from disk, and a
+    reader learns only `seeded`), and, for another human's seat, what its
+    `decision.taken` picked: a tutor's, a search's or a mulligan's answer is
+    labelled with the card it took, so the event keeps only its request id
+    and `hidden` (#113)."""
+    if event.get("type") in ("game.created", "game.resumed") and (
+        "seed" in (event.get("data") or {}) or "deck_hashes" in (event.get("data") or {})
+    ):
+        data = {k: v for k, v in event["data"].items() if k not in ("seed", "deck_hashes")}
+        event = {**event, "data": {**data, "seeded": event["data"].get("seed") is not None}}
     ev_seat = event.get("seat")
     if ev_seat is None or ev_seat == seat or ev_seat not in human_seats:
         return event
     data = event.get("data") or {}
+    if event.get("type") == "decision.taken":
+        return {**event, "data": {"request_id": data.get("request_id"), "hidden": True}}
     if event.get("type") in ("loop.detected", "loop.repeatable") or (
         event.get("type") == "engine.message" and (data.get("loop") or data.get("private"))
     ):
@@ -137,6 +156,40 @@ def redact(event: dict, seat: str | None, human_seats: list[str]) -> dict | None
             "data": {"seat": ev_seat, "kind": data.get("kind"), "request_id": data.get("request_id")},
         }
     return event
+
+
+def whole_record(finished: bool, seat: str | None, ident: Identity | None) -> bool:
+    """Is a game's record read whole, or through `redact` (#111)? Whole once
+    it has a `game.finished` (a replay is the whole game), and for the box
+    owner when they have no seat in it (the owner reads any record to
+    reproduce a problem; at their own table they play by its rules). Not
+    whether the game is running: a paused, parked or crashed game is
+    resumed and played on, so it hides what a running one does."""
+    return finished or (ident is not None and ident.is_owner and seat is None)
+
+
+def stream_finished(game) -> bool:
+    """Does a game in the registry have its `game.finished` yet?"""
+    return any(e.type == "game.finished" for e in reversed(game.stream.snapshot()))
+
+
+def record_seat(summary: dict, ident: Identity | None) -> str | None:
+    """`my_seat` for a game that is on disk only (its `summarize_game`)."""
+    if ident is None:
+        return None
+    people = summary.get("seat_people") or {}
+    mine = next((seat for seat, who in people.items() if who and who == ident.user_id), None)
+    if mine is None and not any(people.values()) and (summary.get("owner") or OWNER_ID) == ident.user_id:
+        mine = "You"  # legacy games without seat people: the owner is the human
+    return mine
+
+
+def visible_events(events: list[dict], seat: str | None, humans: list[str], whole: bool) -> list[dict]:
+    """A reader's view of a run of a game's events: as recorded, or redacted
+    for `seat` (`whole_record` says which)."""
+    if whole:
+        return events
+    return [r for e in events if (r := redact(e, seat, humans)) is not None]
 
 
 def is_host(game, ident: Identity | None) -> bool:
@@ -352,12 +405,12 @@ async def _events_for(svc: Services, game_id: str, ident: Identity | None, since
         if not may_see(game, ident):
             raise HTTPException(404, "unknown game")
         events = [e.to_dict() for e in game.stream.snapshot(max(0, since))]
-        if game.running:
-            seat, humans = my_seat(game, ident), list(game.human_seats)
-            events = [r for e in events if (r := redact(e, seat, humans)) is not None]
-        return events
-    await visible_record(svc, game_id, ident)
-    return await asyncio.to_thread(load_events, svc, game_id, max(0, since))
+        seat = my_seat(game, ident)
+        return visible_events(events, seat, list(game.human_seats), whole_record(stream_finished(game), seat, ident))
+    s = await visible_record(svc, game_id, ident)
+    events = await asyncio.to_thread(load_events, svc, game_id, max(0, since))
+    seat = record_seat(s, ident)
+    return visible_events(events, seat, list(s.get("human_seats") or ["You"]), whole_record(s["finished"], seat, ident))
 
 
 async def game_events_data(game_id: str, ident: Identity | None, svc: Services, since: int, boards: int) -> dict:
@@ -388,8 +441,14 @@ async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Se
         if not may_see(game, ident):
             raise HTTPException(404, "unknown game")
         hit = board_delta.index_for_stream(game_id, game.stream).board_at(at)
+        seat_of_reader = my_seat(game, ident)
+        humans = list(game.human_seats)
+        whole = whole_record(stream_finished(game), seat_of_reader, ident)
     else:
-        await visible_record(svc, game_id, ident)
+        s = await visible_record(svc, game_id, ident)
+        seat_of_reader = record_seat(s, ident)
+        humans = list(s.get("human_seats") or ["You"])
+        whole = whole_record(s["finished"], seat_of_reader, ident)
         path = await asyncio.to_thread(lambda: svc.game_dir(game_id) / "events.jsonl")
         index = await asyncio.to_thread(board_delta.index_for_file, game_id, path)
         hit = index.board_at(at)
@@ -397,8 +456,8 @@ async def game_board_data(game_id: str, at: int, ident: Identity | None, svc: Se
         raise HTTPException(404, "no board at that seq")
     seat, board = hit
     event: dict | None = {"seq": at, "type": "board.state", "seat": seat, "data": {"board": board}}
-    if game is not None and game.running:
-        event = redact(event, my_seat(game, ident), list(game.human_seats))
+    if not whole:
+        event = redact(event, seat_of_reader, humans)
     return {"seq": at, "seat": seat, "board": (event or {}).get("data", {}).get("board")}
 
 
@@ -455,11 +514,8 @@ async def game_info_data(game_id: str, ident: Identity | None, svc: Services) ->
     s = await visible_record(svc, game_id, ident)
     events = await asyncio.to_thread(load_events, svc, game_id)
     created = next((e["data"] for e in events if e["type"] == "game.created"), {})
-    people = created.get("seat_people") or {}
     humans = created.get("human_seats") or ["You"]
-    mine = next((seat for seat, who in people.items() if ident is not None and who == ident.user_id), None)
-    if mine is None and not people and ident is not None and (s.get("owner") or OWNER_ID) == ident.user_id:
-        mine = "You"
+    mine = record_seat(s, ident)
     return {
         "game_id": game_id,
         "live": False,

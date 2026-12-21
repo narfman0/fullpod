@@ -45,6 +45,10 @@ function logLine(e: GameEvent, label: (seat?: string) => string, seat: string | 
       if ((e.data.loop || e.data.private) && e.seat !== seat) return null;
       return String(e.data.text ?? "");
     case "decision.taken": {
+      // Another person's pick at the table is `hidden` (games.redact): it
+      // may name a card in their library or hand. What they did shows up
+      // in the engine's own lines; the pick itself is no log line.
+      if (e.data.hidden) return null;
       const why = e.data.rationale ? ` — ${String(e.data.rationale)}` : "";
       return `${label(e.seat)} → ${String(e.data.label ?? e.data.choice)}${why}`;
     }

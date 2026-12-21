@@ -144,7 +144,7 @@ invalid-action rate).
 |---|---|
 | `GET /api/games/{id}/review?seat=` | the cached review for a seat (default: your seat, else the host's), or `404` — never generates |
 | `GET /api/me/reviews` | every review you paid for (`by` = you), newest first, each with the game's `GameSummary` while its logs exist, else `null` |
-| `POST /api/games/{id}/review {seat?, force?}` | the cached review, or one generated now: `409` while the game runs, `403` for anyone who didn't sit at the game (the transcript carries that seat's hand) or a free plan (`require_llm`), `402` past a budget (`check_budget`), `429` past the hourly count of reviews (`credits.md` "How often"), `400` for a non-human seat. `force` regenerates and is the owner's (it spends) |
+| `POST /api/games/{id}/review {seat?, force?}` | the cached review, or one generated now: `409` until the game is over (running, paused or crashed: the review reads the record whole, every hand in it, `spectate.md`), `403` for anyone who didn't sit at the game (the transcript carries that seat's hand) or a free plan (`require_llm`), `402` past a budget (`check_budget`), `429` past the hourly count of reviews (`credits.md` "How often"), `400` for a non-human seat. `force` regenerates and is the owner's (it spends) |
 
 Participants only is the rule even for a public game: `history_visible`
 lets a stranger read a public game's replay, but a review is *written

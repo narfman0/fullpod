@@ -445,6 +445,10 @@ def page_games(
             s["hidden"] = name in hidden
         s["live"] = name in (live_ids or set()) and not s["finished"]
         s["resume"] = resume_state(s, s["live"], engine_pin)
+        if not s["finished"]:
+            # The shuffle seed of a game still to be played on is no reader's
+            # (#113, `games.redact`): `resume` already says what it decides.
+            s["seed"] = None
         if s["resume"]["state"] == "paused":
             s["result"] = s["resume"]["why"]
         s["usd"] = round((spend or {}).get(name, 0.0), 4)

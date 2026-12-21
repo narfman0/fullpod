@@ -75,3 +75,20 @@ describe("useGameRecord loop notice", () => {
     expect(record([turn(17), armed, answer, turn(18)]).repeating).toBeNull();
   });
 });
+
+// #113: a read of an unfinished game says `seeded`, never the seed.
+describe("useGameRecord pausable", () => {
+  const pausable = (created: Record<string, unknown>) =>
+    renderHook(() => useGameRecord([ev("game.created", created)], "You", ["You"])).result.current.pausable;
+
+  it("is the record's `seeded` when the seed itself is withheld", () => {
+    expect(pausable({ seeded: true })).toBe(true);
+    expect(pausable({ seeded: false })).toBe(false);
+  });
+
+  it("still reads a whole record's seed", () => {
+    expect(pausable({ seed: 7 })).toBe(true);
+    expect(pausable({ seed: null })).toBe(false);
+    expect(pausable({})).toBe(false);
+  });
+});

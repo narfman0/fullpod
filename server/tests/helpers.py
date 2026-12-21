@@ -98,3 +98,115 @@ def index_games(client) -> None:
     """Games a test wrote straight to disk reach the `games` index the way a
     box's existing games do: the backfill the app runs at boot."""
     client.app.state.services.registry.index.backfill()
+
+
+# ---- a two-person table with hidden information on its stream (#111–#113) ----
+
+HAND_CARD = "Sun Titan"  # in the host's hand
+LOOKED_AT = "Top Card Of Library"  # the host's scry
+TUTORED = "Demonic Tutor Target"  # what the host's library search takes
+SEED = 4242424242
+
+
+class TwoHumans:
+    """A driver for a table of two people and an AI: the host's board (its
+    hand and its scry) on the stream, a library search the host answers
+    (`choice` names the card it takes), then a question the host is left
+    waiting on that names the hand card. `crash=True` raises after the
+    board instead: a game that stops with no `game.finished`."""
+
+    crash = False
+
+    def __init__(self, stream, router, **kw):
+        self.stream, self.router, self.kw = stream, router, kw
+
+    async def run(self):
+        import asyncio
+
+        from fullpod_server.decisions import DecisionOption
+
+        guests = self.kw.get("guests") or []
+        await self.stream.append(
+            "game.created",
+            {
+                "players": ["You", "P2", "AI-1"],
+                "owner": self.kw.get("owner"),
+                "visibility": self.kw.get("visibility"),
+                "seat_people": {"You": self.kw.get("host_person"), "P2": guests[0]["person"] if guests else None},
+                "human_seats": ["You", "P2"],
+                "seed": SEED,
+                "deck_hashes": {"You": "hash-you", "P2": "hash-p2"},
+            },
+        )
+        await self.stream.append(
+            "board.state",
+            {
+                "board": [
+                    {
+                        "name": "Host",
+                        "seat": "You",
+                        "is_you": True,
+                        "life": 40,
+                        "hand": [{"id": "c1", "name": HAND_CARD}],
+                    },
+                    {"name": "Guest", "seat": "P2", "life": 40, "hand_size": 7},
+                ],
+                "looked_at": [{"name": "Scry", "cards": [{"id": "c9", "name": LOOKED_AT}]}],
+                "game_seq": 1,
+            },
+            seat="You",
+        )
+        if self.crash:
+            raise RuntimeError("the engine went away")
+        await self.router.ask(
+            "You", "Search your library for a card", [DecisionOption("t1", TUTORED), DecisionOption("t2", "Island")]
+        )
+        await self.router.ask(
+            "You", "What do you play?", [DecisionOption("p1", f"Cast {HAND_CARD}"), DecisionOption("no", "Pass")]
+        )
+        await asyncio.sleep(3600)
+
+
+class CrashingTable(TwoHumans):
+    crash = True
+
+
+def table_game(client, driver_waits_for: str = "decision.requested", visibility: str = "private") -> dict:
+    """Start a `TwoHumans` table: the owner hosts, bob@example.com sits at P2.
+    Waits until the stream has `driver_waits_for`, answers the host's
+    library search with the card (so the stream has its `decision.taken`)
+    and waits for the next question. Returns the game id and each side's
+    cookies; the client is left signed in as the guest."""
+    import json
+    import time
+
+    host = sign_in(client)
+    host_cookies = dict(client.cookies)
+    t = client.post("/api/tables", json={"name": "Host", "seats": 2, "visibility": visibility}).json()
+    client.cookies.clear()
+    guest = sign_in(client, "bob@example.com")
+    client.post(f"/api/tables/{t['code']}/join", json={"name": "Bob"})
+    client.post(f"/api/tables/{t['code']}/ready", json={"ready": True})
+    guest_cookies = dict(client.cookies)
+    client.cookies.clear()
+    client.cookies.update(host_cookies)
+    client.post(f"/api/tables/{t['code']}/ready", json={"ready": True})
+    r = client.post(f"/api/tables/{t['code']}/start")
+    assert r.status_code == 200, r.text
+    gid = r.json()["game_id"]
+
+    def events():
+        return client.get(f"/api/games/{gid}/events").json()["events"]
+
+    deadline = time.time() + 5
+    while time.time() < deadline and not any(e["type"] == driver_waits_for for e in events()):
+        time.sleep(0.02)
+    if driver_waits_for == "decision.requested":
+        with client.websocket_connect(f"/ws/games/{gid}") as ws:
+            ask = recv_until(ws, "decision.requested")
+            ws.send_text(json.dumps({"type": "decision", "request_id": ask["data"]["request_id"], "choice": "t1"}))
+            recv_until(ws, "decision.taken")
+            recv_until(ws, "decision.requested")
+    client.cookies.clear()
+    client.cookies.update(guest_cookies)
+    return {"game_id": gid, "host": host, "guest": guest, "host_cookies": host_cookies, "guest_cookies": guest_cookies}

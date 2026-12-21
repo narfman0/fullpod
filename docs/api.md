@@ -92,7 +92,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 |---|---|
 | `GET /api/spectate?limit=` | `{live: [GameSummary], recent: [GameSummary]}` — public games running now, and public games that finished with a result and a turn played, newest first; a game a participant hid stays out of `recent`. No spend on the rows |
 
-While a game is **running**, `/events`, `/board?at=` and the socket apply the same per-seat rule (`games.redact`): another human seat's boards lose `hand` and `is_you` — a delta every hand change, and its digest — and `looked_at`, their `decision.requested` is a `decision.waiting {seat, kind, request_id}`, and their `loop` and `private` `engine.message`s and loop events are not sent at all; your own seat's pass whole. A finished record is read whole.
+Until a game is **finished** — running, paused, parked or crashed alike — `/events`, `/board?at=`, their `/api/share/` twins and the socket apply the same per-seat rule (`games.redact`): another human seat's boards lose `hand` and `is_you` — a delta every hand change, and its digest — and `looked_at`, their `decision.requested` is a `decision.waiting {seat, kind, request_id}`, their `decision.taken` is `{request_id, hidden: true}`, and their `loop` and `private` `engine.message`s and loop events are not sent at all; your own seat's pass whole. `game.created` and `game.resumed` lose `seed` and `deck_hashes` for every seat and carry `seeded` instead. A finished record (one with `game.finished`) is read whole, and so is any record for the owner when they have no seat in the game (`spectate.md`).
 
 ## People (`share-replays.md`)
 
@@ -228,7 +228,7 @@ under the append lock, so nothing falls between the backlog and live.
 
 | type | data | seat |
 |---|---|---|
-| `game.created` | `players`, `format`, `seat_labels`, `display`, `seat_users` (seat id → engine username; `game.resumed` carries its own, `board-ui.md` "Seats are ids"), `owner`, `visibility`, `seat_people`, `human_seats`, `mode` | |
+| `game.created` | `players`, `format`, `seat_labels`, `display`, `seat_users` (seat id → engine username; `game.resumed` carries its own, `board-ui.md` "Seats are ids"), `owner`, `visibility`, `seat_people`, `human_seats`, `mode`; `seed` and `deck_hashes` on the record, `seeded` instead of both on a read of an unfinished game (above) | |
 | `game.visibility` | `visibility: public\|private`, `by` — the host changed who may watch; the last one wins over `game.created` (a record with neither is private) | |
 | `rules.changed` | `cpu_speed: quick\|normal\|patient`, `by` — the host changed the table's CPU speed mid-game (`ai-opponents.md` "CPU speed"); laid over `game.created.rules`, the last one wins, and a resume re-applies it | |
 | `seat.joined` | `deck`, `strategy`, `ai_deck_id?`, `deck_id?` (provenance when a seat plays one of the player's own decks — the record carries the list as played, not a live pointer), `precon_id?` (the bundled precon the seat played), `random?` (`true` when the server dealt the deck at random rather than by name, so a rematch deals at random again), `cpu?`, `mat?: {style, art}` (the seat's playmat as resolved for this game, `docs/board-ui.md` "Playmats"; absent = kept private) | the seat |
