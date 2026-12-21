@@ -203,9 +203,12 @@ def test_editing_a_linked_deck_in_the_builder_keeps_the_link(client):
     drop the way back to where the list is maintained."""
     deck = client.post("/api/decks", json={"paste": "30 Island (NEO) 300\n1 Sol Ring\n\n1 Satoru Umezawa"}).json()
     client.post(f"/api/decks/{deck['deck_id']}/moxfield", json={"url": "https://moxfield.com/decks/abcdefgh12345678"})
-    client.post(
-        f"/api/decks/{deck['deck_id']}/token-art",
-        json={"signature": "1/1 c Spirit", "choice": {"set": "NEO", "collector_number": "1", "image": "img/spirit"}},
+    # Stored straight into the deck: the route only takes a print its token
+    # index offers (#122), and this test is about the save keeping the map.
+    client.app.state.services.decks.set_token_art(
+        deck["deck_id"],
+        "1/1 c Spirit",
+        {"set": "NEO", "collector_number": "1", "image": "img/spirit", "image_small": ""},
     )
 
     body = client.post(

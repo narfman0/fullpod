@@ -31,11 +31,12 @@ TOKEN_LAYOUTS = {"token", "double_faced_token"}
 _TOKEN_SUFFIX = re.compile(r"\s+token$", re.IGNORECASE)
 
 
-# Token-art overrides one account (or one deck) keeps (#118). A deck makes a
-# handful of tokens; a player picking art for every token they ever see is
-# still far under this. Past it the oldest pick goes, so a stored row stays
-# bounded however many requests set one.
-MAX_OVERRIDES = 300
+# Token-art overrides one account (or one deck) keeps (#118, #122). A deck
+# makes a handful of tokens; a player picking art for every token they play
+# with is still under this. Past it the oldest pick goes, so a stored row
+# stays bounded however many requests set one — and a row stored over it
+# under an older cap loads as it is and is trimmed by its next pick.
+MAX_OVERRIDES = 50
 
 
 def set_override(overrides: dict, signature: str, choice: dict | None) -> dict:
@@ -138,6 +139,24 @@ class TokenArtIndex:
         missing/stale)."""
         self._ensure_loaded()
         return list(self._signatures.get(signature(name, power, toughness), []))
+
+    def choice(self, sig: str, set_code: str, collector_number: str) -> dict | None:
+        """The stored form of an override (#122): the print of token
+        signature `sig` with this set and collector number, as the picker
+        offered it (`GET /api/tokens/art`), or None when there is no such
+        print. What an override keeps comes from here, never from the
+        request, so a stored pick is a real print with Scryfall's own image
+        URLs and its key a real signature."""
+        self._ensure_loaded()
+        for p in self._signatures.get(sig, []):
+            if p.get("set") == set_code and p.get("collector_number") == collector_number:
+                return {
+                    "set": p["set"],
+                    "collector_number": p["collector_number"],
+                    "image": p.get("image") or "",
+                    "image_small": p.get("image_small") or "",
+                }
+        return None
 
     def default(self, name: str, power: str | None = None, toughness: str | None = None) -> dict | None:
         """The oldest print — the system default before any override."""

@@ -16,6 +16,7 @@ from fullpod_server.decks import Deck, DeckCard, canonicalize, commander_error, 
 from fullpod_server.deps import Ident, Svc, check_budget, require_llm
 from fullpod_server.gameplan import GAMEPLAN_VERSION, PLAN_COLLECTION, deck_hash, decklist_hash, get_or_generate
 from fullpod_server.models import DeckParse, DeckSave, MoxfieldLink, StrengthenRequest, TokenArtSet
+from fullpod_server.routes.cards import stored_token_art
 from fullpod_server.services import Services
 from fullpod_server.storage import default_store
 from fullpod_server.strengthen import (
@@ -237,7 +238,7 @@ async def set_deck_token_art(deck_id: str, body: TokenArtSet, ident: Ident, svc:
     """This deck's pick for a token it makes — wins over the player's own
     default (`POST /api/me/token-art`, `docs/decks.md "Token art"`)."""
     own_deck(svc, deck_id, ident)
-    choice = body.choice.model_dump() if body.choice else None
+    choice = await stored_token_art(svc, body)
     deck = await asyncio.to_thread(svc.decks.set_token_art, deck_id, body.signature, choice)
     return {"token_art": (deck or Deck(name="")).token_art}
 

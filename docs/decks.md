@@ -628,10 +628,17 @@ from the reader sheet the first time you actually see the token in a game
 beforehand. A copy (`copy: true`) is a different, smaller case: its name is
 a real printed card's name, so default art already resolves for it.
 
-Each map keeps at most 300 picks (`token_art.MAX_OVERRIDES`,
-`set_override`): a re-pick moves to the newest, and past the cap the oldest
-pick goes back to the default. Every pick is its own small request, so the
-cap is on the count, not the body (#118).
+A pick names a print — the signature, set and collector number the picker
+offered (`GET /api/tokens/art`) — and what is stored is that print as the
+index has it (`TokenArtIndex.choice`, `routes/cards.stored_token_art`): the
+request's own image URLs are never kept, and a pick that is no print of a
+known signature is a 422 (#122). So a stored override is a real signature
+and Scryfall's own URLs, about 200 bytes. Each map keeps at most 50 picks
+(`token_art.MAX_OVERRIDES`, `set_override`): a re-pick moves to the newest,
+and past the cap the oldest pick goes back to the default. A map saved
+under the earlier cap of 300 loads as it is and is trimmed by its next
+pick. Every pick is its own small request, so the cap is on the count, not
+the body (#118).
 
 ## Engine-supported cards
 

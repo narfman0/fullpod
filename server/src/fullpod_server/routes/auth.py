@@ -42,6 +42,7 @@ from fullpod_server.models import (
 )
 from fullpod_server.oplog import log_event
 from fullpod_server.reports import report_emails
+from fullpod_server.routes.cards import stored_token_art
 from fullpod_server.social import history_visibility
 from fullpod_server.usage import ledger
 
@@ -118,7 +119,7 @@ async def rename_me(body: Rename, ident: Ident, svc: Svc) -> S.Name:
 async def set_my_token_art(body: TokenArtSet, ident: Ident, svc: Svc) -> S.TokenArtOverrides:
     """This account's standing pick for a token (`docs/decks.md "Token art"`); a
     deck's own override (`POST /api/decks/{id}/token-art`) wins over it."""
-    choice = body.choice.model_dump() if body.choice else None
+    choice = await stored_token_art(svc, body)
     user = await asyncio.to_thread(svc.users.set_token_art, ident.user_id, body.signature, choice)
     return {"token_art": (user or {}).get("token_art") or {}}
 

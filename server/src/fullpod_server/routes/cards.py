@@ -12,6 +12,8 @@ from fastapi import APIRouter, HTTPException
 
 from fullpod_server import shapes as S
 from fullpod_server.deps import Owner, Svc
+from fullpod_server.models import TokenArtSet
+from fullpod_server.services import Services
 from fullpod_server.usage import ledger
 
 router = APIRouter(prefix="/api")
@@ -53,6 +55,21 @@ async def token_art(name: str, svc: Svc, power: str = "", toughness: str = "") -
         "default": prints[0] if prints else None,
         "prints": prints,
     }
+
+
+async def stored_token_art(svc: Services, body: TokenArtSet) -> dict | None:
+    """What a token-art pick stores (#122), for the player- and deck-level
+    routes: the print the picker offered for that signature
+    (`TokenArtIndex.choice`), not the request's own fields; None clears.
+    A pick that is no print of that token is a 422."""
+    if body.choice is None:
+        return None
+    choice = await asyncio.to_thread(
+        svc.token_art.choice, body.signature, body.choice.set, body.choice.collector_number
+    )
+    if choice is None:
+        raise HTTPException(422, "not a print of this token")
+    return choice
 
 
 @router.get("/precons")

@@ -1871,3 +1871,45 @@ def test_token_art_overrides_stay_bounded(client):
     for i in range(MAX_OVERRIDES + 2):
         client.post("/api/me/token-art", json={"signature": f"beast|{i}/{i}", "choice": {"image": "i"}})
     assert len(client.get("/api/me").json().get("token_art") or {}) <= MAX_OVERRIDES
+
+
+def test_a_token_art_pick_stores_the_print_the_picker_offered_and_nothing_else(client):
+    """#122: a pick names a print (set and collector number) of a real token
+    signature; what is stored is that print as the index has it, so the
+    request's own image URLs and an invented signature never reach the user
+    row or the deck."""
+    huge = {"set": "BBB", "collector_number": "1", "image": "h" * 1000, "image_small": "i" * 1000}
+    r = client.post("/api/me/token-art", json={"signature": "elemental|1/1", "choice": huge})
+    stored = {"set": "BBB", "collector_number": "1", "image": "new-n", "image_small": "new-s"}
+    assert r.status_code == 200 and r.json()["token_art"] == {"elemental|1/1": stored}
+
+    deck_id = client.post("/api/decks", json={"paste": "1 Sol Ring", "name": "Token deck"}).json()["deck_id"]
+    for url in ("/api/me/token-art", f"/api/decks/{deck_id}/token-art"):
+        not_a_print = {"set": "ZZZ", "collector_number": "9", "image": "x", "image_small": "x"}
+        assert client.post(url, json={"signature": "elemental|1/1", "choice": not_a_print}).status_code == 422
+        invented = {"signature": "s" * 200, "choice": {"set": "BBB", "collector_number": "1"}}
+        assert client.post(url, json=invented).status_code == 422
+    assert client.get("/api/me").json()["token_art"] == {"elemental|1/1": stored}
+    assert client.get(f"/api/decks/{deck_id}").json()["token_art"] == {}
+
+
+def test_a_stored_token_art_row_over_the_cap_still_loads_and_its_next_pick_trims_it(client):
+    """#122 lowered `MAX_OVERRIDES`; a row saved under the old cap is read as
+    it is (no read-side trim to lose a player's picks unasked), and the next
+    pick brings it under the cap, oldest first."""
+    from fullpod_server.auth import UserStore
+    from fullpod_server.token_art import MAX_OVERRIDES
+
+    assert MAX_OVERRIDES <= 50
+    users = UserStore()
+    owner = users.ensure_owner()
+    old = {
+        f"tok{i}": {"set": "AAA", "collector_number": "1", "image": "old-n", "image_small": "old-s"} for i in range(300)
+    }
+    users.store.put("users", owner["user_id"], {**owner, "token_art": old})
+    assert len(client.get("/api/me").json()["token_art"]) == 300
+
+    pick = {"set": "AAA", "collector_number": "1"}
+    art = client.post("/api/me/token-art", json={"signature": "elemental|1/1", "choice": pick}).json()["token_art"]
+    assert len(art) == MAX_OVERRIDES and "tok0" not in art and "tok299" in art
+    assert list(art)[-1] == "elemental|1/1"
