@@ -3,7 +3,7 @@
 # main's pin) in a job that will later hold a secret, so that nothing of it
 # is left when the secret arrives (agent-fix.yml, before the fixer; #129).
 #
-#   contain.sh <writable dir>... -- <command> [arg...]
+#   contain.sh [--tree] <writable dir>... -- <command> [arg...]
 #
 # The command runs in bubblewrap (sandbox.sh makes it ready): its own PID
 # namespace, so every process it forked dies when it ends (one left behind
@@ -18,13 +18,27 @@
 # A writable directory that holds a repository keeps that .git read-only.
 # $HOME, /, the workspace's root and anything above ~/.claude, $RUNNER_TEMP
 # or a .git are refused as writable directories.
+#
+# --tree: the whole workspace ($GITHUB_WORKSPACE, else the current
+# directory) is writable too, its .git and every nested one included. Only
+# where the tree is untrusted already and every later step that reads it is
+# contained as well (#131): the gate and the bundling after the fixer (whose
+# Edit tool could write any file of the tree, a .git/config included),
+# recheck's `make check`, upstream's build and harness. There the point is
+# the processes, not the files: nothing the build started outlives it to
+# read the environment of a later JavaScript action, whose
+# ACTIONS_RUNTIME_TOKEN can make and replace the run's artifacts. The tree
+# is named by the runner, never by git, whose config there is the tree's
+# own (a core.worktree could name the actions' directory).
 set -euo pipefail
+tree=false
+if [ "${1:-}" = --tree ]; then tree=true; shift; fi
 rw=()
 while [ $# -gt 0 ] && [ "$1" != -- ]; do rw+=("$1"); shift; done
-[ "${1:-}" = -- ] && [ $# -gt 1 ] && [ ${#rw[@]} -gt 0 ] || {
-  echo "usage: contain.sh <writable dir>... -- <command> [arg...]" >&2
+if [ "${1:-}" != -- ] || [ $# -lt 2 ] || { [ ${#rw[@]} -eq 0 ] && [ "$tree" = false ]; }; then
+  echo "usage: contain.sh [--tree] <writable dir>... -- <command> [arg...]" >&2
   exit 2
-}
+fi
 shift
 args=(
   --unshare-all --share-net --die-with-parent --new-session
@@ -35,9 +49,23 @@ args=(
 # that directory comes back, read-only, or names stop resolving.
 dns=$(dirname "$(realpath -m /etc/resolv.conf)")
 case "$dns" in /run/*) args+=(--ro-bind-try "$dns" "$dns") ;; esac
-top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-keep=("$HOME/.claude" "${RUNNER_TEMP:-/nonexistent}" "$top/.git")
+keep=("$HOME/.claude" "${RUNNER_TEMP:-/nonexistent}")
+if [ "$tree" = true ]; then
+  top=$(realpath -- "${GITHUB_WORKSPACE:-$PWD}")
+  for k in "${keep[@]}" "$HOME" /; do
+    k=$(realpath -m -- "$k")
+    case "$k/" in
+      "$top"/*) echo "contain.sh: the tree $top may not be writable: it holds $k" >&2; exit 2 ;;
+    esac
+  done
+  args+=(--bind "$top" "$top")
+else
+  top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+  keep+=("$top/.git")
+fi
 ro=()
+bound=()
+[ "$tree" = false ] || bound+=("$top")
 for d in "${rw[@]}"; do
   mkdir -p -- "$d"
   d=$(realpath -- "$d")
@@ -52,6 +80,27 @@ for d in "${rw[@]}"; do
     exit 2
   }
   args+=(--bind "$d" "$d")
-  [ ! -e "$d/.git" ] || ro+=(--ro-bind "$d/.git" "$d/.git")
+  bound+=("$d")
+  [ "$tree" = true ] || [ ! -e "$d/.git" ] || ro+=(--ro-bind "$d/.git" "$d/.git")
 done
-exec bwrap "${args[@]}" "${ro[@]}" -- "$@"
+# The runner's own paths, as the command sees them: $RUNNER_TEMP and
+# $TMPDIR are its private /tmp (tests and scripts make their temporary
+# directories there; the real ones are read-only), and a file command ($GITHUB_OUTPUT, the
+# summary, GITHUB_ENV, GITHUB_PATH, GITHUB_STATE) that is not in a
+# directory it may write goes to /dev/null. A caller that wants an output
+# points the variable into a writable directory of its own and reads it
+# there, in the shape it expects (#131).
+inside() {
+  local p b
+  p=$(realpath -m -- "$1")
+  for b in "${bound[@]}"; do
+    case "$p" in "$b"/*) return 0 ;; esac
+  done
+  return 1
+}
+envs=(--setenv RUNNER_TEMP /tmp --setenv TMPDIR /tmp)
+for v in GITHUB_OUTPUT GITHUB_STEP_SUMMARY GITHUB_ENV GITHUB_PATH GITHUB_STATE; do
+  val="${!v:-}"
+  if [ -n "$val" ] && ! inside "$val"; then envs+=(--setenv "$v" /dev/null); fi
+done
+exec bwrap "${args[@]}" "${ro[@]}" "${envs[@]}" -- "$@"

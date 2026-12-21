@@ -219,6 +219,18 @@ jobs:
         with:
           java-version: "21"
           distribution: temurin
+      # Before upstream's code runs: the scripts that judge and contain it,
+      # out of the tree it can write, and the sandbox. The build, the
+      # harness and the bundling run contained (contain.sh --tree), so
+      # nothing upstream's code starts outlives them to read the upload
+      # action's ACTIONS_RUNTIME_TOKEN and make an artifact that
+      # `refresh-push`, which holds the fork token, would unpack (#131).
+      - name: Keep the scripts, and the sandbox
+        if: steps.base.outputs.current != 'true'
+        run: |
+          cp -R .github/agent "$RUNNER_TEMP/agent"
+          cp .github/engine/harness.py "$RUNNER_TEMP/"
+          "$RUNNER_TEMP/agent/sandbox.sh"
       # No cache (#127): the harness here may re-record the fixture that is
       # pushed to the fork, and a cache is whatever a job on main last saved
       # under its key. Maven fetches every jar from Maven Central.
@@ -232,17 +244,31 @@ jobs:
         env:
           MAVEN_OPTS: -Xmx4g  # Mage.Sets outgrows Maven's default heap on a runner (engine/setup-engine.sh)
         run: |
-          mvn -q -B -Dmaven.repo.local="$HOME/.m2-fullpod-engine/repository" -DskipTests -Dmaven.build.cache.enabled=false install -pl Mage.Player.Seat -am
+          "$RUNNER_TEMP/agent/contain.sh" --tree "$HOME/.m2-fullpod-engine" -- \
+            mvn -q -B -Dmaven.repo.local="$HOME/.m2-fullpod-engine/repository" -DskipTests -Dmaven.build.cache.enabled=false install -pl Mage.Player.Seat -am
+      # Its one output comes out through a file of its own, in the shape a
+      # class name has.
       - name: Seat harness, re-recording the snapshot fixture if that is all that fails
         id: harness
         if: steps.base.outputs.current != 'true' && steps.build.outcome == 'success'
         continue-on-error: true
         env:
           NAME: ${{ steps.upstream.outputs.name }}
-        run: python3 .github/engine/harness.py mage "$NAME"
+        run: |
+          O="$RUNNER_TEMP/harness-out"
+          mkdir -p "$O"
+          : > "$O/output"
+          : > "$O/summary"
+          rc=0
+          GITHUB_OUTPUT="$O/output" GITHUB_STEP_SUMMARY="$O/summary" \
+            "$RUNNER_TEMP/agent/contain.sh" --tree "$O" "$HOME/.m2-fullpod-engine" -- python3 "$RUNNER_TEMP/harness.py" mage "$NAME" || rc=$?
+          { grep -E '^rerecorded=[A-Za-z0-9_.$]{1,200}$' "$O/output" || true; } | tail -1 >> "$GITHUB_OUTPUT"
+          cat "$O/summary" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
       # What `refresh-push` gets: the rebased branch as a bundle on top of
-      # the target. Not the clone, its .git or this runner's home.
+      # the target. Not the clone, its .git or this runner's home. The
+      # clone's .git is upstream's build's to write, so git runs contained.
       - name: Bundle the branch
         if: steps.base.outputs.current != 'true'
         working-directory: mage
@@ -250,7 +276,8 @@ jobs:
           NEW: ${{ steps.upstream.outputs.target }}
         run: |
           mkdir -p "$RUNNER_TEMP/handover"
-          git bundle create -q "$RUNNER_TEMP/handover/refresh.bundle" fullpod "^$NEW"
+          "$RUNNER_TEMP/agent/contain.sh" --tree "$RUNNER_TEMP/handover" -- \
+            git bundle create -q "$RUNNER_TEMP/handover/refresh.bundle" fullpod "^$NEW"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.base.outputs.current != 'true'
         with:
@@ -289,12 +316,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          sparse-checkout: .github/engine
+          sparse-checkout: |
+            .github/engine
+            .github/agent
           path: fp
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: refresh-handover
-          path: ${{ runner.temp }}/handover
+      # Made where upstream's code ran: by its exact name, unpacked by
+      # artifact.py, which refuses an entry that would land outside its
+      # directory (fp/.github/engine, which this job runs) (#131).
+      - name: The handover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I fp/.github/agent/artifact.py refresh-handover "$RUNNER_TEMP/handover"
       - name: Clone the fork, and take the branch
         id: take
         run: |
@@ -424,7 +456,9 @@ jobs:
       # Taken before the agent runs: the harness that judges its result is
       # what this commit of main says, whatever the working tree says later.
       - name: Keep the harness script
-        run: cp .github/engine/harness.py .github/agent/tokens.sh "$RUNNER_TEMP/"
+        run: |
+          cp .github/engine/harness.py .github/agent/tokens.sh .github/engine/left.sh "$RUNNER_TEMP/"
+          cp -R .github/agent "$RUNNER_TEMP/agent"
 
       - name: Clone the fork, no credentials
         run: |
@@ -457,6 +491,9 @@ jobs:
           echo "key ok, $MODEL available"
       - name: The agent's sandbox
         run: .github/agent/sandbox.sh
+      # The action merges what ~/.claude holds; nothing but its own (#131).
+      - name: No settings but the action's
+        run: rm -rf "$HOME/.claude" "$HOME/.claude.json"
       # User settings only and no MCP server but the action's: upstream's
       # tree (mage/) is the resolver's to read, and a .claude/, .mcp.json or
       # CLAUDE.md upstream added would otherwise configure it (#127).
@@ -481,7 +518,7 @@ jobs:
             --setting-sources user
             --strict-mcp-config
             --allowedTools "Read,Edit(./**),Glob,Grep,Bash(git checkout:*),Bash(git switch:*),Bash(git rebase:*),Bash(git add:*),Bash(git rm:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git branch:*),Bash(git merge-base:*),Bash(git ls-files:*),Bash(mvn -q -B:*),Bash(mvn -B:*),Bash(ls:*),Bash(wc:*)"
-            --disallowedTools "Read(//proc/**),Grep(//proc/**)"
+            --disallowedTools "Read(//proc/**),Grep(//proc/**),Bash(*--output*)"
           prompt: |
             You are refreshing Full Pod's XMage fork. The fork is `mage/` in this
             workspace (branch `fullpod`, a plain clone with no push credentials — you
@@ -533,42 +570,44 @@ jobs:
             commit, which file, and what the two sides want — that is a good result
             too.
 
-      - name: What the agent left
-        id: left
+      # From here on the clone, its .git included, is the agent's to have
+      # written (Edit(./**) reaches mage/.git/config), and upstream's code
+      # runs in it: every step that runs git or the harness there is
+      # contained (contain.sh --tree), so nothing outlives it to read the
+      # upload action's ACTIONS_RUNTIME_TOKEN and make an artifact that
+      # `resolve-push`, which holds the fork token, would unpack (#131).
+      - name: What the agent left, contained
         working-directory: mage
         run: |
-          [ -f ../resolution.md ] || echo "(the agent wrote no resolution.md)" > ../resolution.md
-          if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
-            git rebase --abort || true
-            echo "::error::a rebase was left in progress; nothing pushed"; exit 1
-          fi
-          git rev-parse --verify -q "refresh/$NAME" >/dev/null || {
-            echo "unresolved=true" >> "$GITHUB_OUTPUT"
-            if "$RUNNER_TEMP/tokens.sh" ../resolution.md; then
-              { echo "## Not resolved"; cat ../resolution.md; } >> "$GITHUB_STEP_SUMMARY"
-            fi
-            echo "::error::the agent did not produce refresh/$NAME"; exit 1; }
-          [ -z "$(git status --porcelain)" ] || { echo "::error::uncommitted changes left in the clone"; exit 1; }
-          git checkout -q "refresh/$NAME"
-          [ "$(git merge-base --is-ancestor "$NEW" HEAD && echo yes)" = yes ] || { echo "::error::refresh/$NAME is not on $NEW"; exit 1; }
-          # resolution.md reaches the summary and the PR in resolve-push,
-          # after its token check.
-          {
-            echo "## refresh/$NAME on $NEW"
-            echo "Fork commits before: $(git rev-list --count "$OLD..fullpod"); after: $(git rev-list --count "$NEW..HEAD")."
-            echo '```'
-            git log --oneline "$NEW..HEAD"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          O="$RUNNER_TEMP/left-out"
+          mkdir -p "$O"
+          : > "$O/summary"
+          rc=0
+          GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY="$O/summary" \
+            "$RUNNER_TEMP/agent/contain.sh" --tree "$O" -- bash "$RUNNER_TEMP/left.sh" "$RUNNER_TEMP/tokens.sh" || rc=$?
+          cat "$O/summary" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
       # When the only failures are the snapshot fixture no longer reading,
       # harness.py re-records it as a commit of its own on refresh/<name> and
-      # runs the harness again; the outcome here is that last run's.
+      # runs the harness again; the outcome here is that last run's. Its one
+      # output comes out through a file of its own, in the shape a class
+      # name has.
       - name: Seat harness on the result
         id: harness
         continue-on-error: true
         working-directory: mage
-        run: python3 "$RUNNER_TEMP/harness.py" . "$NAME"
+        run: |
+          O="$RUNNER_TEMP/harness-out"
+          mkdir -p "$O"
+          : > "$O/output"
+          : > "$O/summary"
+          rc=0
+          GITHUB_OUTPUT="$O/output" GITHUB_STEP_SUMMARY="$O/summary" \
+            "$RUNNER_TEMP/agent/contain.sh" --tree "$O" "$HOME/.m2-fullpod-engine" -- python3 "$RUNNER_TEMP/harness.py" . "$NAME" || rc=$?
+          { grep -E '^rerecorded=[A-Za-z0-9_.$]{1,200}$' "$O/output" || true; } | tail -1 >> "$GITHUB_OUTPUT"
+          cat "$O/summary" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
       # What the push job gets: the branch as a git bundle on top of the
       # target, and the resolution. The execution log
@@ -576,9 +615,13 @@ jobs:
       - name: Bundle the branch
         working-directory: mage
         run: |
-          mkdir -p "$RUNNER_TEMP/handover"
-          git bundle create -q "$RUNNER_TEMP/handover/refresh.bundle" "refresh/$NAME" "^$NEW"
-          git rev-parse "refresh/$NAME" > "$RUNNER_TEMP/handover/head"
+          H="$RUNNER_TEMP/handover"
+          mkdir -p "$H"
+          # shellcheck disable=SC2016 # expanded by the inner shell
+          "$RUNNER_TEMP/agent/contain.sh" --tree "$H" -- bash -c '
+            git bundle create -q "$1/refresh.bundle" "refresh/$NAME" "^$NEW"
+            git rev-parse "refresh/$NAME" > "$1/head"' _ "$H"
+          [ -f ../resolution.md ] && [ ! -L ../resolution.md ] || { echo "::error::resolution.md is not a file"; exit 1; }
           cp ../resolution.md "$RUNNER_TEMP/handover/"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -614,10 +657,13 @@ jobs:
             .github/engine
             .github/agent
           path: fp
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: resolver-handover
-          path: ${{ runner.temp }}/handover
+      # Made where an agent and upstream's code ran: by its exact name,
+      # unpacked by artifact.py, which refuses an entry that would land
+      # outside its directory (fp/, whose scripts this job runs) (#131).
+      - name: The handover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I fp/.github/agent/artifact.py resolver-handover "$RUNNER_TEMP/handover"
       - name: Clone the fork, no credentials, and take the branch
         run: |
           git clone -q --filter=blob:none --branch fullpod https://github.com/narfman0/mage.git mage

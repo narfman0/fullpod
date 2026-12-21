@@ -13,8 +13,11 @@
 # has hooks off (core.hooksPath=/dev/null) and no system config, and its
 # HOME is new.
 #
-#   land.sh land    <issue> <server|engine> <old-pin> <base> <bundles> <head>
-#       <head> is the commit the review job approved. Rebase it onto
+#   land.sh land    <issue> <server|engine> <old-pin> <base> <bundles> <head> [<engine head>]
+#       <head> is the commit the review job approved, <engine head> the
+#       fork commit it read up to when the fix moves the pin (the review
+#       job's `engine_head`): the fork moves only to that commit, which the
+#       pin must name (#131). Rebase <head> onto
 #       `main` (only `main` moving since the checks; CI on `main` runs
 #       them again), for an engine fix fast-forward the fork's `fullpod`
 #       to the new pin and tag it `pin/<date>`, then fast-forward `main`.
@@ -31,7 +34,7 @@
 # LAND_ORIGIN, LAND_FORK and LAND_FORK_READ replace the GitHub URLs
 # (test_workflows.py runs it against local repositories).
 set -euo pipefail
-MODE="$1" N="$2" LANE="$3" OLD_PIN="$4" BASE="$5" B="$6" HEAD_SHA="${7:-}"
+MODE="$1" N="$2" LANE="$3" OLD_PIN="$4" BASE="$5" B="$6" HEAD_SHA="${7:-}" ENGINE_HEAD="${8:-}"
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=scope.sh
 . "$here/scope.sh"
@@ -128,6 +131,8 @@ for try in 1 2 3; do
   pin=$(git show HEAD:engine/mage.pin)
   if [ "$LANE" = engine ] && [ "$pin" != "$OLD_PIN" ] && [ "$fork_done" = false ]; then
     [ -f "$B/engine.bundle" ] || { say "::error::the pin moves but no fork commits were handed over"; exit 1; }
+    [ -n "$ENGINE_HEAD" ] && [ "$ENGINE_HEAD" = "$pin" ] || {
+      say "::error::the pin moves to $pin, but the review read the fork up to '${ENGINE_HEAD:-nothing}'"; exit 1; }
     e=$(fork_repo) || exit 1
     [ "$(git -C "$e" rev-parse refs/heads/fix)" = "$pin" ] || { say "::error::the fork's commits do not end at the new pin ($pin)"; exit 1; }
     # Fast-forward only: a fork that moved since the run started refuses it.

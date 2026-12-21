@@ -92,9 +92,10 @@ and bundle the branch. A job of its own, `resolve-push`, takes the
 bundle into a fresh clone with git hooks off and checks it there
 (`.github/engine/check-resolved.sh`): the branch sits on the target,
 adds no more commits than the fork carries (plus the fixture), and
-changes no file that no fork commit changes, so not the fork's own
-`.github/` (whose workflows run with the fork's secrets) unless one of
-ours does, and no symlink or submodule. Then it pushes `refresh/<name>`
+changes no file that no fork commit changes, never the fork's own
+`.github/` (whose workflows run with the fork's secrets, and the fork
+token has Workflows write), even where one of ours does (#131), and no
+symlink or submodule. Then it pushes `refresh/<name>`
 with the fork token, dispatches stage two with `land` off, and opens a PR on the
 fork (`refresh/<name>` → `fullpod`) whose body is the resolution and the
 harness result. The resolution reaches the PR and the summary only when
@@ -287,9 +288,23 @@ through `.github/agent/contain.sh` (its own PID namespace, the
 filesystem read-only but the build's own directories, the clone's `.git`
 read-only, no Docker socket, no `sudo`), so nothing it starts is alive
 when the token arrives and nothing it writes is a setting the action
-reads (`multi-agent.md` "What the agents can touch"). The monthly cold
-build, which holds the Fly token, builds `deploy/dev`, never `main`
-(`deploy-fly.md` §11).
+reads (`multi-agent.md` "What the agents can touch"). The same holds
+where upstream's code runs before an upload (#131): the pin `build`
+job's engine build, harness and goldens, the refresh's build, harness
+and bundling, and the resolver job's git and harness in the fork's clone
+after the agent all run through `contain.sh --tree`, so nothing they
+start outlives them to read the upload action's `ACTIONS_RUNTIME_TOKEN`
+and make an artifact of the run; and the jobs that take those artifacts
+with a secret (`refresh-push`, `resolve-push` with the fork token, the
+verdict with the API key, `verdict-post`) take each by its exact name
+through `.github/agent/artifact.py`, which writes no entry outside its
+directory (`multi-agent.md` "Artifacts"). The harness's one output, the
+class that changed shape, comes out of the contained step through a file
+of its own and only in a class name's shape. The resolver's agent and
+the verdict start with `~/.claude` removed and may not pass `--output`
+to git. The monthly cold build, which holds the Fly token, builds
+`deploy/dev`, never `main` (`deploy-fly.md` §11); so does the weekly
+oracle image every deploy builds from (`derived-data.md`).
 
 **Working on the engine while a refresh lands.** Stage one rewrites
 `fullpod` (rebase); a clone with unpushed engine commits rebases onto the

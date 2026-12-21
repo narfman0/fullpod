@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -178,6 +179,13 @@ def _review_steps() -> list[dict]:
     return _load(AGENT_REVIEW)["jobs"]["review"]["steps"]
 
 
+def _downloads(step: dict) -> bool:
+    """A step that brings in an artifact: the action, or artifact.py (#131)."""
+    return str(step.get("uses", "")).startswith("actions/download-artifact") or "artifact.py" in str(
+        step.get("run", "")
+    )
+
+
 def _step(steps: list[dict], name: str) -> dict:
     return next(s for s in steps if s.get("name") == name)
 
@@ -314,8 +322,10 @@ def test_the_agents_hold_no_github_credential():
     checkout of main that takes the commits as bundles."""
     fix = _load(AGENT_FIX)["jobs"]["fix"]
     review = _load(AGENT_REVIEW)["jobs"]["review"]
+    # actions: read lists and fetches the run's artifacts (artifact.py, #131).
+    read = {"contents": "read", "actions": "read"}
     for job in (fix, review):
-        assert job["permissions"] == {"contents": "read"}
+        assert job["permissions"] == read
         assert set(re.findall(r"secrets\.(\w+)", json.dumps(job))) == {"CLAUDE_CODE_OAUTH_TOKEN"}
         assert not any("TOKEN" in k for k in job.get("env", {}))
         checkout = job["steps"][0]
@@ -327,7 +337,7 @@ def test_the_agents_hold_no_github_credential():
 
     run = _load(AGENT_RUN)["jobs"]
     for name in ("fix1", "fix2", "review1", "review2"):
-        assert run[name]["permissions"] == {"contents": "read"}, name
+        assert run[name]["permissions"] == read, name
         assert set(run[name]["secrets"]) == {"CLAUDE_CODE_OAUTH_TOKEN"}, name
     for name in ("pick", "recheck"):
         assert set(run[name]["permissions"].values()) == {"read"}, name
@@ -380,6 +390,7 @@ def test_what_lands_is_what_a_review_on_a_clean_runner_approved():
         "head": "${{ steps.take.outputs.head }}",
         "in_scope": "${{ steps.take.outputs.in_scope }}",
         "review_sha": "${{ steps.record.outputs.review_sha }}",
+        "engine_head": "${{ steps.take.outputs.engine_head }}",
     }
     jobs = _load(AGENT_RUN)["jobs"]
     for name in ("fix1", "fix2"):
@@ -411,7 +422,7 @@ def test_finish_runs_only_scripts_it_copied_before_it_downloaded_anything():
     and runs only those."""
     steps = _agent_steps("finish")
     keep = next(i for i, s in enumerate(steps) if 'cp -R .github/agent "$F"' in str(s.get("run", "")))
-    downloads = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/download-artifact")]
+    downloads = [i for i, s in enumerate(steps) if _downloads(s)]
     assert downloads and keep < min(downloads)
     for step in steps:
         run = str(step.get("run", ""))
@@ -549,7 +560,7 @@ def test_a_cancelled_agent_run_writes_nothing_to_github():
             assert step.get("uses", "").startswith("actions/upload-artifact"), step.get("name")
         if "GH_TOKEN" in step.get("env", {}) and step.get("name") not in {
             "Pick the issue",
-            "Rebase onto main and run the checks",
+            "The artifacts",  # fix and review: no `if`, so success() alone
             "Land",
             "Not worked, opened from outside",
         }:
@@ -742,7 +753,7 @@ def test_the_ship_reviewer_holds_no_credential():
     doc = _load(SHIP)
     assert doc["permissions"] == {}
     assess = doc["jobs"]["assess"]
-    assert assess["permissions"] == {"contents": "read"}
+    assert assess["permissions"] == {"contents": "read", "actions": "read"}
     assert set(re.findall(r"secrets\.(\w+)", json.dumps(assess))) == {"CLAUDE_CODE_OAUTH_TOKEN"}
     agents = [s for s in assess["steps"] if str(s.get("uses", "")).startswith(CLAUDE_ACTION)]
     assert len(agents) == 1 and "Bash," not in agents[0]["with"]["claude_args"]
@@ -891,7 +902,9 @@ class _Repos:
         self.commit(self.work, "engine/mage.pin", pin + "\n", "Pin the engine fix\n\nCloses #7")
         return pin
 
-    def land(self, mode: str, lane: str = "server", head: str = "") -> subprocess.CompletedProcess:
+    def land(
+        self, mode: str, lane: str = "server", head: str = "", engine_head: str = ""
+    ) -> subprocess.CompletedProcess:
         """land.sh from a fresh checkout of main with a pre-push hook that
         would refuse the push and leave a mark, under `finish`'s own git env."""
         checkout = self.tmp / f"land-{mode}"
@@ -916,7 +929,7 @@ class _Repos:
         if not scripts.exists():
             shutil.copytree(AGENT_DIR, scripts)
         args = [str(scripts / "land.sh"), mode, "7", lane, self.old_pin, self.base, str(self.bundles)]
-        args += [head] if mode == "land" else []
+        args += [head, engine_head] if mode == "land" else []
         self.checkout = checkout
         return subprocess.run(args, cwd=checkout, capture_output=True, text=True, env=env)
 
@@ -979,7 +992,7 @@ def test_land_moves_the_fork_and_tags_the_pin_for_an_engine_fix(tmp_path):
     r = _Repos(tmp_path)
     pin = r.engine_fix()
     head = r.bundle()
-    done = r.land("land", lane="engine", head=head)
+    done = r.land("land", lane="engine", head=head, engine_head=pin)
     assert done.returncode == 0, done.stderr + done.stdout
     assert r.git(r.fork, "rev-parse", "fullpod") == pin
     tags = r.git(r.fork, "tag", "--points-at", pin)
@@ -1068,7 +1081,7 @@ def test_land_refuses_fork_commits_that_touch_the_forks_workflows(tmp_path):
     r.commit(r.work, "engine/mage.pin", pin + "\n", "Pin the engine fix\n\nCloses #7")
     head = r.bundle()
     before = r.main()
-    done = r.land("land", lane="engine", head=head)
+    done = r.land("land", lane="engine", head=head, engine_head=pin)
     assert done.returncode != 0 and "refused: .github/workflows/build.yml" in done.stdout + done.stderr
     assert r.git(r.fork, "rev-parse", "fullpod") == r.old_pin and r.main() == before
     assert r.git(r.fork, "tag") == ""
@@ -1152,12 +1165,15 @@ def test_every_step_that_posts_an_agents_words_checks_them_for_tokens():
         (AGENT_RUN, "finish", "Tell the issue"),
         (PIN, "verdict", "Hand over the verdict"),
         (PIN, "verdict-post", "Post the verdict"),
-        (UPSTREAM, "resolve", "What the agent left"),
+        (UPSTREAM, "resolve", "What the agent left, contained"),
         (UPSTREAM, "resolve-push", "Clone the fork, no credentials, and take the branch"),
         (SHIP, "finish", "Verdict"),
     ]
     for path, job, step in posts:
-        assert "tokens.sh" in _step(_load(path)["jobs"][job]["steps"], step)["run"], (path.name, job, step)
+        run = _step(_load(path)["jobs"][job]["steps"], step)["run"]
+        if '"$RUNNER_TEMP/left.sh"' in run:  # contained, from main's copy (#131)
+            run = (REPO / ".github" / "engine" / "left.sh").read_text()
+        assert "tokens.sh" in run, (path.name, job, step)
     # verdict-post checks again from its own checkout of main: the verdict
     # job's agent could have rewritten the copy in its tree.
     post = _load(PIN)["jobs"]["verdict-post"]["steps"]
@@ -1517,7 +1533,7 @@ def test_resolve_push_takes_a_resolution_only_inside_the_forks_own_changes(tmp_p
     assert ok.returncode == 0, ok.stdout + ok.stderr
 
     for name, text, why in [
-        (".github/workflows/build.yml", "on: push\n", "which no fork commit changes"),
+        (".github/workflows/build.yml", "on: push\n", "the fork's workflows are the owner's"),
         ("Mage/Card.java", "class Card { int planted; }\n", "which no fork commit changes"),
     ]:
         f = _Fork(tmp_path / name.replace("/", "_"))
@@ -1617,12 +1633,14 @@ def test_an_agent_reads_artifacts_only_as_named_files_from_outside_its_tree():
     run's own."""
     for path, _, name, job, _agents in _agent_jobs():
         for step in job["steps"]:
-            if str(step.get("uses", "")).startswith("actions/download-artifact"):
-                dest = str(step["with"]["path"])
-                if (path.name, name) == (SHIP.name, "assess"):
-                    assert step["with"]["name"] == "ship-context" and dest == ".ship"
+            assert not str(step.get("uses", "")).startswith("actions/download-artifact"), (path.name, name)
+            for line in str(step.get("run", "")).splitlines():
+                if "artifact.py" not in line:
                     continue
-                assert dest.startswith("${{ runner.temp }}/"), (path.name, name, step["with"])
+                if (path.name, name) == (SHIP.name, "assess"):
+                    assert "artifact.py ship-context .ship" in line
+                    continue
+                assert '"$RUNNER_TEMP/' in line.split("artifact.py", 1)[1], (path.name, name, line)
     for path, step_name in ((AGENT_FIX, "What the fixer reads"), (AGENT_REVIEW, "What the reviewer reads")):
         steps = _run_job(path, "fix" if path is AGENT_FIX else "review")
         names = [s.get("name") for s in steps]
@@ -1632,7 +1650,7 @@ def test_an_agent_reads_artifacts_only_as_named_files_from_outside_its_tree():
         assert lines[-1].endswith('"$ISSUE_SHA"'), path.name
         assert "cp " not in take["run"], path.name
         # Taken after every download, before the agent runs.
-        downloads = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/download-artifact")]
+        downloads = [i for i, s in enumerate(steps) if _downloads(s)]
         agent = next(i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith(CLAUDE_ACTION))
         assert max(downloads) < names.index(step_name) < agent, path.name
         assert _load(path)["jobs"][next(iter(_load(path)["jobs"]))]["env"]["ISSUE_SHA"] == "${{ inputs.issue_sha }}"
@@ -2030,7 +2048,11 @@ def test_nothing_unread_runs_outside_a_sandbox_before_the_fixer():
 
 
 def _bwrap_works() -> bool:
-    if shutil.which("bwrap") is None:
+    # contain.sh gives the command a private /tmp, which would hide a
+    # tmp_path under /tmp (as it is inside a contained `make check`).
+    import tempfile
+
+    if os.path.realpath(tempfile.gettempdir()).startswith("/tmp") or shutil.which("bwrap") is None:
         return False
     probe = ["bwrap", "--unshare-all", "--share-net", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "true"]
     return subprocess.run(probe, capture_output=True).returncode == 0
@@ -2048,10 +2070,12 @@ def test_contain_leaves_no_process_and_writes_only_its_directories(tmp_path):
     subprocess.run(["git", "init", "-q", str(ws)], check=True)
     subprocess.run(["git", "init", "-q", str(ws / "engine")], check=True)
     env = {**os.environ, "HOME": str(home), "RUNNER_TEMP": str(temp)}
+    # The real $RUNNER_TEMP by its path: in there the variable names the
+    # sandbox's own /tmp (#131).
     build = (
         "setsid nohup bash -c 'sleep 2; touch out/survived' >/dev/null 2>&1 & "
         "touch out/built engine/built; "
-        "for d in $HOME/.claude $RUNNER_TEMP .git engine/.git/hooks; do "
+        f"for d in $HOME/.claude {temp} .git engine/.git/hooks; do "
         'mkdir -p "$d" 2>/dev/null && touch "$d/x" 2>/dev/null && echo "WROTE $d"; done; true'
     )
     done = subprocess.run(
@@ -2210,3 +2234,518 @@ def test_every_bundle_is_fetched_and_judged_by_its_full_ref_name():
                 assert "--no-tags" in line, line
             if "scope_refused " in line and "agent/issue" in line:
                 assert "refs/heads/agent/issue-$N" in line, line
+
+
+# ---- #131: artifacts unpacked safely, the reviewed fork head, contained builds ----
+
+ARTIFACT = AGENT_DIR / "artifact.py"
+# download-artifact releases whose bundled unzip-stream rewrites every `..`
+# part of an entry's path (0.3.4; v4.3.0 to v6 strip only a leading `../`,
+# so `x/../../land.sh` landed outside the path). Checked in the bundles'
+# dist/index.js, 2026-12-21.
+SAFE_DOWNLOAD = {
+    "37930b1c2abaa49bbe596cd826c3c89aef350131": "v7.0.0",
+    "9000827ccba6bdab643e8b6fd33ac0654aef8333": "v8.0.2",
+}
+
+
+def _holds_secret(job: dict) -> bool:
+    perms = job.get("permissions")
+    writes = isinstance(perms, dict) and any(v == "write" for v in perms.values())
+    return writes or "secrets." in json.dumps(job)
+
+
+def test_every_download_artifact_is_a_release_that_keeps_entries_inside_its_path():
+    """download-artifact v4.3.0 bundles unzip-stream 0.3.1, which strips only
+    a leading `../`: an artifact made by untrusted code of the run could put
+    `x/../../finish/land.sh` over the script `finish` runs with the write
+    tokens (#131). No job uses a release below v7; none that holds a secret
+    uses the action at all (artifact.py, below), nor a pattern."""
+    seen = 0
+    for path, _, name, job in _all_jobs():
+        for step in job.get("steps", []):
+            uses = str(step.get("uses", ""))
+            if not uses.startswith("actions/download-artifact"):
+                continue
+            seen += 1
+            sha = uses.split("@", 1)[1]
+            assert sha in SAFE_DOWNLOAD, (path.name, name, uses)
+            assert "pattern" not in (step.get("with") or {}), (path.name, name)
+            assert not _holds_secret(job), (path.name, name)
+    assert seen >= 1
+
+
+def test_every_job_that_holds_a_secret_takes_artifacts_by_exact_name_through_artifact_py():
+    """`finish` downloaded `agent-*-<lane>-<N>*`, so any artifact a job of
+    the run made with a matching name was unpacked beside its scripts
+    (#131). Every job that holds a secret or a write token and takes an
+    artifact names it exactly and unpacks it with main's artifact.py, from
+    a copy taken before anything was downloaded or run."""
+    takers = set()
+    for path, _, name, job in _all_jobs():
+        steps = job.get("steps", [])
+        for step in steps:
+            run = str(step.get("run", ""))
+            if "artifact.py" not in run:
+                continue
+            takers.add((path.name, name))
+            assert "python3 -I " in run, (path.name, name)
+            assert "*" not in run.split("artifact.py", 1)[1].split("\n")[0], (path.name, name)
+            assert step.get("env", {}).get("GH_TOKEN") == "${{ github.token }}", (path.name, name)
+            assert job["permissions"].get("actions") in ("read", "write"), (path.name, name)
+    assert {
+        ("agent-fix.yml", "fix"),
+        ("agent-review.yml", "review"),
+        ("agent-run.yml", "finish"),
+        ("engine-pin.yml", "verdict"),
+        ("engine-pin.yml", "verdict-post"),
+        ("engine-upstream.yml", "refresh-push"),
+        ("engine-upstream.yml", "resolve-push"),
+        ("ship.yml", "assess"),
+        ("ship.yml", "finish"),
+    } <= takers
+    finish = _agent_steps("finish")
+    take = _step(finish, "The artifacts")["run"]
+    assert '"$F/artifact.py"' in take and "pattern" not in json.dumps(finish)
+    for name in ("agent-bundles-$LANE-$N-r$ROUND", "agent-fix-$LANE-$N-r$LATEST", "agent-recheck-$LANE-$N"):
+        assert name in take, name
+
+
+def _zip(path: Path, entries: list[tuple[str, bytes, int]]) -> Path:
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data, mode in entries:
+            info = zipfile.ZipInfo(name)
+            if mode:
+                info.external_attr = mode << 16
+            z.writestr(info, data)
+    return path
+
+
+@pytest.mark.parametrize(
+    "entries, why",
+    [
+        ([("x/../../escape", b"pwn", 0)], "'..' part"),
+        ([("../escape", b"pwn", 0)], "'..' part"),
+        ([("/abs/escape", b"pwn", 0)], "absolute"),
+        ([("a\\..\\escape", b"pwn", 0)], "backslash"),
+        ([("report.md", b"/etc/passwd", 0o120777)], "symlink"),
+        ([("report.md", b"1", 0), ("report.md", b"2", 0)], "second entry"),
+        ([("report.md", b"1", 0), ("report.md/CLAUDE.md", b"2", 0)], "which is a file"),
+    ],
+)
+def test_artifact_py_refuses_an_entry_that_could_land_outside_its_directory(tmp_path, entries, why):
+    """The artifact `finish`, the review and round 2 take was a zip that
+    untrusted code of the run could make; download-artifact v4.3.0 wrote
+    `x/../../escape` to `<path>/../escape` (#131). artifact.py judges every
+    entry first and writes nothing when one is refused."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # zipfile warns on the duplicate
+        z = _zip(tmp_path / "a.zip", entries)
+    dest = tmp_path / "w" / "in"
+    done = subprocess.run(
+        [sys.executable, "-I", str(ARTIFACT), "--zip", str(z), str(dest)], capture_output=True, text=True
+    )
+    assert done.returncode == 1 and why in done.stderr, done.stderr
+    assert not dest.exists()
+    assert not (tmp_path / "escape").exists() and not (tmp_path / "w" / "escape").exists()
+
+
+def test_artifact_py_takes_an_ordinary_artifact(tmp_path):
+    z = _zip(
+        tmp_path / "a.zip",
+        [("report.md", b"the report\n", 0o100644), ("sub/", b"", 0o040755), ("sub/gate.log", b"GATE: pass\n", 0)],
+    )
+    dest = tmp_path / "in"
+    done = subprocess.run(
+        [sys.executable, "-I", str(ARTIFACT), "--zip", str(z), str(dest)], capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+    assert (dest / "report.md").read_text() == "the report\n"
+    assert (dest / "sub" / "gate.log").read_text() == "GATE: pass\n"
+    # Never into a directory that holds something already.
+    again = subprocess.run(
+        [sys.executable, "-I", str(ARTIFACT), "--zip", str(z), str(dest)], capture_output=True, text=True
+    )
+    assert again.returncode == 1 and (dest / "report.md").read_text() == "the report\n"
+
+
+def _fake_gh(tmp_path: Path, listing: list[dict], zips: dict[int, Path]) -> dict:
+    """A `gh` on PATH that answers `gh api` the way GitHub does for this
+    run's artifacts, and records what it was asked."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "listing.json").write_text(json.dumps({"total_count": len(listing), "artifacts": listing}))
+    script = "\n".join(
+        [
+            f"#!{sys.executable}",
+            "import sys, shutil",
+            f"open({str(tmp_path / 'asked')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')",
+            "url = sys.argv[2]",
+            "if '/runs/' in url:",
+            f"    sys.stdout.write(open({str(tmp_path / 'listing.json')!r}).read())",
+            "    sys.exit(0)",
+            f"zips = {{{', '.join(f'{k}: {str(v)!r}' for k, v in zips.items())}}}",
+            "n = int(url.split('/artifacts/')[1].split('/')[0])",
+            "shutil.copyfileobj(open(zips[n], 'rb'), sys.stdout.buffer)",
+        ]
+    )
+    gh = bin_dir / "gh"
+    gh.write_text(script + "\n")
+    gh.chmod(0o755)
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "o/r",
+        "GITHUB_RUN_ID": "42",
+        "GH_TOKEN": "x",
+    }
+
+
+def test_artifact_py_fetches_by_exact_name_and_checks_the_recorded_digest(tmp_path):
+    import hashlib
+
+    good = _zip(tmp_path / "good.zip", [("report.md", b"ours\n", 0)])
+    other = _zip(tmp_path / "other.zip", [("report.md", b"planted\n", 0)])
+    digest = "sha256:" + hashlib.sha256(good.read_bytes()).hexdigest()
+    listing = [
+        # GitHub's ?name= filter is exact, but artifact.py does not stand on it.
+        {"id": 9, "name": "agent-fix-server-7-r1x", "expired": False, "digest": None},
+        {"id": 5, "name": "agent-fix-server-7-r1", "expired": False, "digest": digest},
+    ]
+    env = _fake_gh(tmp_path, listing, {5: good, 9: other})
+
+    def take(name: str, dest: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-I", str(ARTIFACT), name, str(tmp_path / dest)], capture_output=True, text=True, env=env
+        )
+
+    done = take("agent-fix-server-7-r1", "in")
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "in" / "report.md").read_text() == "ours\n"
+    assert "runs/42/artifacts?name=agent-fix-server-7-r1&" in (tmp_path / "asked").read_text()
+    assert take("agent-fix-server-7-r2", "none").returncode == 3
+    assert take("agent-*-server-7*", "glob").returncode == 1  # a name, never a pattern
+    # A zip that is not the one GitHub recorded is refused.
+    listing[1]["digest"] = "sha256:" + "0" * 64
+    (tmp_path / "again").mkdir()
+    env = _fake_gh(tmp_path / "again", listing, {5: good})
+    bad = subprocess.run(
+        [sys.executable, "-I", str(ARTIFACT), "agent-fix-server-7-r1", str(tmp_path / "bad")],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert bad.returncode == 1 and "sha256 differs" in bad.stderr and not (tmp_path / "bad").exists()
+
+
+@needs_git
+def test_land_moves_the_fork_only_to_the_head_the_review_read(tmp_path):
+    """The review judged engine.bundle only when it existed, so a fix whose
+    pin moved with no fork commits handed over was read as a pin bump alone,
+    and `finish` took whatever fork commits a later artifact of that name
+    held (#131). land.sh now moves the fork only to the review's
+    `engine_head`, which must be the pin."""
+    r = _Repos(tmp_path)
+    pin = r.engine_fix()
+    head = r.bundle()
+    for engine_head in ("", r.old_pin):
+        done = r.land("land", lane="engine", head=head, engine_head=engine_head)
+        assert done.returncode != 0 and "the review read the fork up to" in done.stderr, done.stderr
+        assert r.git(r.fork, "rev-parse", "fullpod") == r.old_pin and r.git(r.fork, "tag") == ""
+    done = r.land("land", lane="engine", head=head, engine_head=pin)
+    assert done.returncode == 0, done.stderr
+    assert r.git(r.fork, "rev-parse", "fullpod") == pin
+
+
+@needs_git
+def test_the_review_refuses_a_moved_pin_without_its_fork_commits(tmp_path):
+    """The review's own script, run: a pin that moves with no engine.bundle
+    is out of scope, and no `engine_head` is given (#131)."""
+    r = _Repos(tmp_path)
+    r.commit(r.work, "engine/mage.pin", "f" * 40 + "\n", "Pin a commit nobody handed over\n\nCloses #7")
+    r.bundle()
+    (r.bundles / "engine.bundle").unlink(missing_ok=True)
+    review = tmp_path / "review"
+    r.git(tmp_path, "clone", "-q", str(r.origin), str(review))
+    out = tmp_path / "out"
+    out.write_text("")
+    take = _step(_review_steps(), "Take the commits")["run"]
+    env = {
+        **r.env,
+        "A": str(AGENT_DIR),
+        "B": str(r.bundles),
+        "RUNNER_TEMP": str(tmp_path),
+        "N": "7",
+        "LANE": "engine",
+        "OLD_PIN": r.old_pin,
+        "BASE": r.base,
+        "GITHUB_OUTPUT": str(out),
+    }
+    r.git(review, "update-ref", "refs/remotes/origin/main", r.base)
+    (review / ".agent").mkdir()
+    done = subprocess.run(["bash", "-e", "-c", take], cwd=review, capture_output=True, text=True, env=env)
+    assert done.returncode == 0, done.stderr + done.stdout
+    outputs = out.read_text()
+    assert "in_scope=false" in outputs and "engine_head" not in outputs, outputs
+    assert "no fork commits were handed over" in done.stdout
+
+
+@needs_git
+def test_context_fails_when_the_moved_pin_cannot_be_read(tmp_path):
+    """context.sh made the engine patch with `|| true`, so a pin the fork
+    clone did not hold gave the reviewer an empty patch (#131)."""
+    r = _Repos(tmp_path)
+    r.commit(r.work, "engine/mage.pin", "f" * 40 + "\n", "Pin a commit nobody handed over\n\nCloses #7")
+    r.bundle()
+    review = tmp_path / "review"
+    r.git(tmp_path, "clone", "-q", str(r.origin), str(review))
+    r.git(review, "fetch", "-q", str(r.bundles / "product.bundle"), "refs/heads/agent/issue-7:refs/heads/agent/issue-7")
+    r.git(review, "update-ref", "refs/remotes/origin/main", r.base)
+    subprocess.run(["git", "init", "-q", str(review / "engine" / "mage")], check=True)
+    (review / ".agent").mkdir()
+    done = subprocess.run(
+        [str(AGENT_DIR / "context.sh"), "engine", r.old_pin, "refs/heads/agent/issue-7"],
+        cwd=review,
+        capture_output=True,
+        text=True,
+        env=r.env,
+    )
+    assert done.returncode != 0
+
+
+def test_every_agent_starts_with_no_settings_but_the_actions():
+    """The action merges whatever ~/.claude/settings.json holds and
+    `--setting-sources user` then loads it, so an artifact unpacked there or
+    a build that wrote it would configure the agent (#131): every agent
+    step comes right after the step that removes it."""
+    seen = 0
+    for path, _, name, job in _all_jobs():
+        steps = job.get("steps", [])
+        for i, step in enumerate(steps):
+            if not str(step.get("uses", "")).startswith(CLAUDE_ACTION):
+                continue
+            seen += 1
+            assert steps[i - 1].get("run") == 'rm -rf "$HOME/.claude" "$HOME/.claude.json"', (path.name, name)
+    assert seen == 5
+
+
+def test_no_agent_can_make_git_write_a_file():
+    """`git diff --output=<file>` (log and show take it too) writes a file,
+    and the readers' git allowances matched it as a prefix (#131)."""
+    for path, _, name, job in _all_jobs():
+        for step in job.get("steps", []):
+            if not str(step.get("uses", "")).startswith(CLAUDE_ACTION):
+                continue
+            args = _claude_args(step)
+            if re.search(r"Bash\(git (-C \S+ )?(diff|log|show):", args):
+                assert "Bash(*--output*)" in args, (path.name, name)
+
+
+# The jobs where code nobody read runs (a fixer's or upstream's) before a
+# JavaScript action of the same job: each such step is contained, so no
+# process of it outlives the step to read that action's ACTIONS_RUNTIME_TOKEN
+# and make or replace an artifact of the run (#131).
+CONTAINED = [
+    (AGENT_FIX, "fix"),
+    (AGENT_RUN, "recheck"),
+    (PIN, "build"),
+    (UPSTREAM, "refresh"),
+    (UPSTREAM, "resolve"),
+]
+RUNS_CODE = re.compile(r"\b(uv sync|npm (ci|install|run)|mvn|make|setup-engine\.sh|harness\.py|gate\.sh|ready\.sh)\b")
+
+
+@pytest.mark.parametrize("path, job", CONTAINED)
+def test_untrusted_code_runs_contained_where_an_action_follows(path, job):
+    steps = _load(path)["jobs"][job]["steps"]
+    sandbox = next(i for i, s in enumerate(steps) if "sandbox.sh" in str(s.get("run", "")))
+    after_agent = None
+    for i, step in enumerate(steps):
+        if str(step.get("uses", "")).startswith(CLAUDE_ACTION):
+            after_agent = i
+        run = str(step.get("run", ""))
+        code = [ln for ln in run.splitlines() if RUNS_CODE.search(ln) and not ln.strip().startswith(("#", "cp "))]
+        code = [ln for ln in code if ln.strip() != "engine/setup-engine.sh --no-build"]
+        # After an agent, its tree's .git is the agent's: git runs contained too.
+        if after_agent is not None and i > after_agent and re.search(r"\bgit ", run):
+            code.append(run)
+        if not code:
+            continue
+        assert i > sandbox, (path.name, job, step.get("name"))
+        assert "contain.sh" in run, (path.name, job, step.get("name"))
+
+
+def test_gate_and_bundle_run_in_the_tree_contained_after_the_fixer():
+    steps = _fix_steps()
+    names = _fix_names()
+    fix = names.index("Fix")
+    gate = _step(steps, "Gate, contained")["run"]
+    assert '"$A/contain.sh" --tree' in gate and '"$A/gate.sh"' in gate
+    assert 'GITHUB_OUTPUT="$O/output"' in gate and "pass\\|fail\\|empty" in gate
+    bundle = _step(steps, "Bundle the commits")["run"]
+    assert '"$A/contain.sh" --tree' in bundle and '"$A/bundle.sh"' in bundle
+    assert fix < names.index("Gate, contained") < names.index("Bundle the commits")
+    # uv's cache is named before any agent ran: a uv.toml the fixer wrote
+    # would otherwise choose the directory the gate may write.
+    keep = _step(steps, "Keep the scripts and prompts")["run"]
+    assert "UV_CACHE_DIR=$HOME/.cache/uv" in keep
+    for step in steps:
+        assert "uv cache dir" not in str(step.get("run", "")), step.get("name")
+
+
+@pytest.mark.skipif(not _bwrap_works(), reason="needs bubblewrap and unprivileged user namespaces")
+@needs_git
+def test_contain_tree_writes_the_tree_and_leaves_no_process(tmp_path):
+    """--tree: the workspace, its .git included, is writable, and still no
+    process outlives the command, and ~/.claude and $RUNNER_TEMP stay
+    read-only (#131). The tree is the runner's workspace, never what git
+    says (a core.worktree in the tree's own config could name anything)."""
+    home, temp, ws = tmp_path / "home", tmp_path / "runner-temp", tmp_path / "ws"
+    for d in (home, temp, ws):
+        d.mkdir()
+    subprocess.run(["git", "init", "-q", str(ws)], check=True)
+    subprocess.run(["git", "-C", str(ws), "config", "core.worktree", str(temp)], check=True)
+    env = {**os.environ, "HOME": str(home), "RUNNER_TEMP": str(temp), "GITHUB_WORKSPACE": str(ws)}
+    build = (
+        "setsid nohup bash -c 'sleep 2; touch survived' >/dev/null 2>&1 & "
+        "touch built .git/built; "
+        f'for d in $HOME/.claude {temp}; do mkdir -p "$d" 2>/dev/null && touch "$d/x" 2>/dev/null && echo "WROTE $d"; done; true'
+    )
+    done = subprocess.run(
+        [str(AGENT_DIR / "contain.sh"), "--tree", "--", "bash", "-c", build],
+        cwd=ws,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "WROTE" not in done.stdout, done.stdout
+    assert (ws / "built").exists() and (ws / ".git" / "built").exists()
+    subprocess.run(["sleep", "3"], check=True)
+    assert not (ws / "survived").exists()
+    assert not (temp / "x").exists() and not (home / ".claude").exists()
+    # A tree that holds $RUNNER_TEMP or the home is never writable.
+    for bad in (tmp_path, home):
+        refused = subprocess.run(
+            [str(AGENT_DIR / "contain.sh"), "--tree", "--", "true"],
+            cwd=bad,
+            capture_output=True,
+            text=True,
+            env={**env, "GITHUB_WORKSPACE": str(bad)},
+        )
+        assert refused.returncode == 2, bad
+
+
+def test_recheck_holds_no_token():
+    """ready.sh unset GH_TOKEN before `make check`, but its own process
+    environment (/proc/<pid>/environ) still held it, and `make check` runs
+    the fix's code (#131). The recheck rebases onto the checkout's own
+    origin/main and no step of it holds a token."""
+    recheck = _load(AGENT_RUN)["jobs"]["recheck"]
+    assert "github.token" not in json.dumps(recheck) and "GH_TOKEN" not in json.dumps(recheck)
+    assert "GH_TOKEN" not in (AGENT_DIR / "ready.sh").read_text()
+    assert recheck["steps"][0]["with"]["fetch-depth"] == 0
+
+
+def test_check_resolved_refuses_the_forks_workflows_even_where_a_fork_commit_changes_them(tmp_path):
+    """check-resolved.sh let the resolver change any file a fork commit
+    changes, the fork's .github/ included, and the token that pushes it has
+    Workflows write (#131)."""
+    f = _Fork(tmp_path)
+    f.write(f.push, ".github/workflows/ci.yml", "on: push\n")
+    f.git(f.push, "add", "-A")
+    f.git(f.push, "commit", "-qm", "Fork: our CI")
+    f.git(f.handed, "switch", "-q", "-c", "refresh/xmage_2", "fullpod")
+    f.on_top(".github/workflows/ci.yml", "on: push\n")
+    f.git(f.push, "fetch", "-q", str(f.handed), "refresh/xmage_2:refresh/xmage_2")
+    bad = f.run("check-resolved.sh", "xmage_1", "xmage_2", "refresh/xmage_2")
+    assert bad.returncode != 0 and "the fork's workflows are the owner's" in bad.stdout, bad.stdout
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "GEMINI.md",
+        "web/GEMINI.md",
+        ".gemini/settings.json",
+        ".codex/config.toml",
+        "server/.codex/x",
+        "opencode.json",
+        ".opencode/agent/x.md",
+        ".windsurfrules",
+        ".vscode/tasks.json",
+        "web/.vscode/tasks.json",
+        ".envrc",
+        "server/.envrc",
+    ],
+)
+@needs_git
+def test_scope_refuses_other_agents_and_editors_instructions(tmp_path, path):
+    """Once on main, these are instructions, settings or commands that
+    another agent or an editor runs or reads (#131)."""
+    done = _scope(tmp_path, path, lane="server")
+    assert done.returncode == 1 and f"refused: {path}" in done.stdout
+
+
+def test_deploy_dev_deploys_only_deploy_dev():
+    """Run workflow from another branch deployed that branch's code with the
+    Fly token (#131)."""
+    deploy = _load(WORKFLOWS / "deploy-dev.yml")["jobs"]["deploy"]
+    assert deploy["if"] == "github.ref == 'refs/heads/deploy/dev'"
+
+
+def test_the_oracle_image_is_built_from_what_was_promoted():
+    """oracle.yml built the image every deploy builds FROM by running seven
+    server modules from main, which agents land on with no promotion
+    (#131)."""
+    steps = _load(WORKFLOWS / "oracle.yml")["jobs"]["publish"]["steps"]
+    checkout = steps[0]
+    assert checkout["uses"].startswith("actions/checkout") and checkout["with"]["ref"] == "deploy/dev"
+    assert "GITHUB_SHA" not in json.dumps(steps)
+    assert not any(str(s.get("uses", "")).startswith("docker/") for s in steps)
+
+
+@pytest.mark.skipif(not _bwrap_works(), reason="needs bubblewrap and unprivileged user namespaces")
+def test_contain_gives_the_command_a_runner_temp_and_file_commands_it_can_write(tmp_path):
+    """A contained `make check` failed on a runner (2026-12-21): land.sh's
+    tests make their directories under $RUNNER_TEMP and ship.py writes the
+    step summary, both read-only in there (#131). The command gets its own
+    /tmp as $RUNNER_TEMP, a file command in a directory it may write as it
+    is, and any other one as /dev/null, never the runner's."""
+    home, temp, ws, out = tmp_path / "home", tmp_path / "runner-temp", tmp_path / "ws", tmp_path / "out"
+    for d in (home, temp, ws, out):
+        d.mkdir()
+    summary, env_file = temp / "summary", temp / "env"
+    for f in (summary, env_file):
+        f.write_text("")
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "RUNNER_TEMP": str(temp),
+        "GITHUB_WORKSPACE": str(ws),
+        "GITHUB_OUTPUT": str(out / "output"),
+        "GITHUB_STEP_SUMMARY": str(summary),
+        "GITHUB_ENV": str(env_file),
+    }
+    script = (
+        'd=$(mktemp -d "$RUNNER_TEMP/land.XXXXXX") && echo "temp ok: $d"; '
+        'echo result=pass >> "$GITHUB_OUTPUT"; echo "## said" >> "$GITHUB_STEP_SUMMARY"; '
+        'echo "PATH=/evil" >> "$GITHUB_ENV"; echo "summary=$GITHUB_STEP_SUMMARY env=$GITHUB_ENV"'
+    )
+    done = subprocess.run(
+        [str(AGENT_DIR / "contain.sh"), "--tree", str(out), "--", "bash", "-c", script],
+        cwd=ws,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "temp ok: /tmp/land." in done.stdout
+    assert "summary=/dev/null env=/dev/null" in done.stdout
+    assert (out / "output").read_text() == "result=pass\n"
+    assert summary.read_text() == "" and env_file.read_text() == ""
+    assert set(temp.iterdir()) == {env_file, summary}

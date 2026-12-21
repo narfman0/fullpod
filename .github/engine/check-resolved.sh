@@ -5,9 +5,10 @@
 # read upstream's commits, and its job ran Maven, so its branch is judged
 # here, in a fresh clone where nothing ran: it sits on the target, adds no
 # more commits than the fork carries (plus the re-recorded fixture), and
-# changes no file our fork commits do not change (so not the fork's own
-# .github/, which runs with the fork's secrets, unless a fork commit does),
-# with no symlink or submodule. Run inside that clone.
+# changes no file our fork commits do not change, with no symlink or
+# submodule. Never the fork's own .github/, even where a fork commit
+# changes it: its workflows run with the fork's secrets, and the token that
+# pushes this branch has Workflows write (#131). Run inside that clone.
 #
 #   check-resolved.sh <old release> <target> <branch>
 set -euo pipefail
@@ -24,6 +25,10 @@ fi
 allowed=$( { git diff --no-renames --name-only "$OLD" fullpod; echo "$FIXTURE"; } | sort -u)
 while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
   dst=$(cut -d' ' -f2 <<<"$meta")
+  case "$path" in
+    .github | .github/*)
+      echo "::error::$BRANCH changes $path: the fork's workflows are the owner's"; bad=1; continue ;;
+  esac
   if ! grep -qxF -- "$path" <<<"$allowed"; then
     echo "::error::$BRANCH changes $path, which no fork commit changes"; bad=1
   fi

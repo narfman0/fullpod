@@ -12,7 +12,11 @@
 # no cache. Before the fixer, nothing whose code nobody read runs outside a
 # sandbox: the installs and the engine build run contained (contain.sh), so
 # none of their processes is alive when the step that holds the token
-# starts, and none of their files is a setting it reads (#129).
+# starts, and none of their files is a setting it reads (#129). After it,
+# the gate and the bundling run contained too, so nothing the fixer wrote
+# outlives them to read an upload action's ACTIONS_RUNTIME_TOKEN and make
+# artifacts of the run; and every artifact comes in through artifact.py,
+# by its exact name, no entry outside its directory (#131).
 name: Agent fix round
 
 on:
@@ -73,6 +77,7 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: read
+      actions: read # this run's artifacts (artifact.py)
     outputs:
       commits: ${{ steps.bundle.outputs.commits }}
       fixer: ${{ steps.fixer.outcome }}
@@ -105,35 +110,31 @@ jobs:
           cp -R .github/agent "$A"
           chmod +x "$A"/*.sh
           echo "A=$A" >> "$GITHUB_ENV"
+          # uv's cache is named here, before any tree an agent wrote: uv
+          # would otherwise take it from the project's own uv.toml, and the
+          # contained steps can write it (#131).
+          echo "UV_CACHE_DIR=$HOME/.cache/uv" >> "$GITHUB_ENV"
           # The fix is judged against the main it was cut from.
           git update-ref refs/remotes/origin/main "$BASE"
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
       # Every artifact lands under $RUNNER_TEMP, outside the tree the agent
       # works in, and only named files come in from there (take.sh, #127).
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: agent-issue-${{ inputs.lane }}-${{ inputs.n }}
-          path: ${{ runner.temp }}/in/issue
+      # Each by its exact name, unpacked by main's artifact.py, which
+      # refuses an entry that would land outside its directory (#131).
       # Round 2: the commits so far, the review that asked for changes and
       # the gate log it read.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: inputs.round == 2
-        with:
-          name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r1
-          path: ${{ runner.temp }}/prev
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: inputs.round == 2
-        continue-on-error: true
-        with:
-          name: agent-fix-${{ inputs.lane }}-${{ inputs.n }}-r1
-          path: ${{ runner.temp }}/in/fix
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: inputs.round == 2
-        continue-on-error: true
-        with:
-          name: agent-review-${{ inputs.lane }}-${{ inputs.n }}-r1
-          path: ${{ runner.temp }}/in/review
+      - name: The artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          get() { python3 -I "$A/artifact.py" "$1" "$RUNNER_TEMP/$2"; }
+          get "agent-issue-$LANE-$N" in/issue
+          if [ "$ROUND" = 2 ]; then
+            get "agent-bundles-$LANE-$N-r1" prev
+            get "agent-fix-$LANE-$N-r1" in/fix || echo "::warning::round 1's report and gate log are not taken"
+            get "agent-review-$LANE-$N-r1" in/review || echo "::warning::round 1's review is not taken"
+          fi
       # Before any build: the sandbox the builds and the agent run in
       # (sandbox.sh, main's copy in $A).
       - name: The sandbox
@@ -157,7 +158,7 @@ jobs:
       - name: Install, contained
         run: |
           uv python install 3.12
-          "$A/contain.sh" server/.venv "$(uv cache dir)" -- bash -c 'cd server && uv sync --frozen --python 3.12'
+          "$A/contain.sh" server/.venv "$UV_CACHE_DIR" -- bash -c 'cd server && uv sync --frozen --python 3.12'
           "$A/contain.sh" web/node_modules "$HOME/.npm" -- bash -c 'cd web && npm ci --ignore-scripts'
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -177,7 +178,7 @@ jobs:
           MAVEN_OPTS: -Xmx8g
         run: |
           engine/setup-engine.sh --no-build
-          "$A/contain.sh" engine/mage "$HOME/.m2-fullpod-engine" "$HOME/.fullpod" server/.venv "$(uv cache dir)" -- engine/setup-engine.sh
+          "$A/contain.sh" engine/mage "$HOME/.m2-fullpod-engine" "$HOME/.fullpod" server/.venv "$UV_CACHE_DIR" -- engine/setup-engine.sh
           [ -z "$(git -C engine/mage status --porcelain --untracked-files=no)" ] || {
             echo "::error::the engine build changed the fork's tracked files"; exit 1; }
           if [ -f "$RUNNER_TEMP/prev/engine.bundle" ]; then
@@ -279,27 +280,37 @@ jobs:
             --strict-mcp-config
             --allowedTools "Bash,Read,Edit(./**),Glob,Grep,TodoWrite"
             --disallowedTools "Bash(git push:*),Bash(gh:*),Read(//proc/**),WebFetch,WebSearch,ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification"
-      - name: Gate
+      # From here on the tree, its .git included, is the fixer's (its Edit
+      # tool reaches any file of it), so everything that runs in it is
+      # contained (contain.sh --tree): nothing it starts outlives the step to
+      # read the upload actions' ACTIONS_RUNTIME_TOKEN and make or replace
+      # an artifact of the run (#131). The gate's result comes out through a
+      # file of its own, in the one shape it may have.
+      - name: Gate, contained
         id: gate
-        run: '"$A/gate.sh" "$N" "$LANE" "$OLD_PIN" "$BASE"'
+        env:
+          MAVEN_OPTS: -Xmx8g
+        run: |
+          O="$RUNNER_TEMP/gate-out"
+          mkdir -p "$O"
+          : > "$O/output"
+          GITHUB_OUTPUT="$O/output" GITHUB_STEP_SUMMARY=/dev/null \
+            "$A/contain.sh" --tree "$O" "$UV_CACHE_DIR" "$HOME/.npm" "$HOME/.m2-fullpod-engine" "$HOME/.fullpod" -- \
+            "$A/gate.sh" "$N" "$LANE" "$OLD_PIN" "$BASE" || echo "::warning::the gate stopped early"
+          r=$(sed -n 's/^result=\(pass\|fail\|empty\)$/\1/p' "$O/output" | tail -1)
+          echo "result=${r:-fail}" >> "$GITHUB_OUTPUT"
 
       # What leaves the job: the commits as bundles (kept a day), never the
-      # working tree, its .git or this runner's home.
+      # working tree, its .git or this runner's home. Made contained, like
+      # the gate (bundle.sh).
       - name: Bundle the commits
         id: bundle
         if: ${{ !cancelled() }}
         run: |
           B="$RUNNER_TEMP/bundles"
           mkdir -p "$B"
-          br="refs/heads/agent/issue-$N"
-          if [ "$(git rev-list --count "$BASE..$br")" != 0 ]; then
-            git bundle create -q "$B/product.bundle" "$br" "^$BASE"
-            echo "commits=true" >> "$GITHUB_OUTPUT"
-          fi
-          if [ "$LANE" = engine ] && [ -d engine/mage ] && [ "$(git -C engine/mage rev-parse "$br" 2>/dev/null)" != "$OLD_PIN" ]; then
-            git -C engine/mage bundle create -q "$B/engine.bundle" "$br" "^$OLD_PIN" || true
-          fi
-          ls -la "$B"
+          "$A/contain.sh" --tree "$B" -- "$A/bundle.sh" "$N" "$LANE" "$OLD_PIN" "$BASE" "$B"
+          if [ -f "$B/product.bundle" ]; then echo "commits=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
@@ -318,6 +329,8 @@ jobs:
         run: |
           R="$RUNNER_TEMP/record"
           mkdir -p "$R"
+          # .agent itself may not be a link out of the tree either.
+          [ -d .agent ] && [ ! -L .agent ] || exit 0
           for f in report.md gate.log; do
             if [ -f ".agent/$f" ] && [ ! -L ".agent/$f" ]; then
               cp ".agent/$f" "$R/$f"

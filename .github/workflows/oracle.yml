@@ -10,6 +10,12 @@
 #
 # By hand from a laptop: `make oracle-push` (podman, `podman login ghcr.io`
 # once). Same Dockerfile, same tags — either producer, one consumer.
+#
+# It builds from `deploy/dev`, never `main`: the image runs seven
+# server/src/fullpod_server modules to make the card text and token-art
+# URLs every deploy builds FROM, and on `main` an agent's commit could have
+# changed them, so they would reach the box without a promotion (#131).
+# What a person or the ship review let through is what makes the data.
 name: Oracle
 
 on:
@@ -31,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: deploy/dev
           persist-credentials: false
       # The docker CLI itself, not a login action: the token can push the
       # image the app's Dockerfile builds FROM, so no third-party code holds
@@ -45,7 +52,7 @@ jobs:
         run: |
           date=$(date -u +%Y-%m-%d)
           docker build --no-cache -f Dockerfile.oracle \
-            --build-arg BUILT_FROM="${GITHUB_SHA}" \
+            --build-arg BUILT_FROM="$(git rev-parse HEAD)" \
             -t ghcr.io/narfman0/fullpod-oracle:latest \
             -t "ghcr.io/narfman0/fullpod-oracle:${date}" .
           docker push ghcr.io/narfman0/fullpod-oracle:latest

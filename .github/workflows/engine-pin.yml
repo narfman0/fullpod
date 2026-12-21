@@ -103,9 +103,13 @@ jobs:
 
   # The fork's code (upstream's release and ours) builds and runs here, so
   # the job holds nothing that writes: a read-only token it does not put in
-  # any step, a checkout without credentials, no secret, and caches it
-  # restores but never saves. Its word is the harness and golden outcomes,
-  # which only decide whether `land` merges a PR a person can still read.
+  # any step, a checkout without credentials, no secret, and no cache. Its
+  # word is the harness and golden outcomes, which only decide whether
+  # `land` merges a PR a person can still read. The installs, the build, the
+  # harness and the goldens run contained (contain.sh), so nothing they start
+  # outlives them to read the upload actions' ACTIONS_RUNTIME_TOKEN and make
+  # an artifact the verdict job, which holds the API key, would unpack
+  # (#131).
   build:
     needs: [checks, target]
     if: needs.target.outputs.skip != 'true'
@@ -137,27 +141,38 @@ jobs:
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           enable-cache: false
-      - run: uv sync --frozen --python 3.12
-        working-directory: server
+      - name: Keep the scripts, and the sandbox
+        run: |
+          A="$RUNNER_TEMP/agent"
+          cp -R .github/agent "$A"
+          chmod +x "$A"/*.sh
+          { echo "A=$A"; echo "UV_CACHE_DIR=$HOME/.cache/uv"; } >> "$GITHUB_ENV"
+          "$A/sandbox.sh"
+      - name: Install, contained
+        run: |
+          uv python install 3.12
+          "$A/contain.sh" server/.venv "$UV_CACHE_DIR" -- bash -c 'cd server && uv sync --frozen --python 3.12'
 
       # The same script a fresh dev box runs: clone at the pin, build the seat
       # modules, the classpath, the card DB.
-      - name: Pin and build the engine
+      - name: Pin and build the engine, contained
         run: |
           echo "$SHA" > engine/mage.pin
-          engine/setup-engine.sh
+          "$A/contain.sh" --tree "$HOME/.m2-fullpod-engine" "$HOME/.fullpod" "$UV_CACHE_DIR" -- engine/setup-engine.sh
 
-      - name: Seat harness
+      - name: Seat harness, contained
         id: harness
         continue-on-error: true
         working-directory: engine/mage
-        run: mvn -B -Dmaven.repo.local="$HOME/.m2-fullpod-engine/repository" -Dmaven.build.cache.enabled=false test -pl Mage.Player.Seat
-      - name: Golden games
+        run: '"$A/contain.sh" --tree "$HOME/.m2-fullpod-engine" -- mvn -B -Dmaven.repo.local="$HOME/.m2-fullpod-engine/repository" -Dmaven.build.cache.enabled=false test -pl Mage.Player.Seat'
+      - name: Golden games, contained
         id: goldens
         continue-on-error: true
         run: |
-          make goldens 2>&1 | tee "$RUNNER_TEMP/goldens.log"
-          exit "${PIPESTATUS[0]}"
+          mkdir -p "$RUNNER_TEMP/report"
+          # shellcheck disable=SC2016 # expanded by the inner shell
+          "$A/contain.sh" --tree "$RUNNER_TEMP/report" "$HOME/.m2-fullpod-engine" "$HOME/.fullpod" "$UV_CACHE_DIR" -- \
+            bash -c 'set -o pipefail; make goldens 2>&1 | tee "$1"' _ "$RUNNER_TEMP/report/goldens.log"
 
       - name: Surefire reports
         if: always()
@@ -171,7 +186,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: golden-report
-          path: ${{ runner.temp }}/goldens.log
+          path: ${{ runner.temp }}/report/goldens.log
           if-no-files-found: ignore
 
   # The writes, from a fresh checkout and a fresh clone of the fork in which
@@ -310,6 +325,7 @@ jobs:
     # gives (#129).
     permissions:
       contents: read
+      actions: read # this run's artifacts (artifact.py)
     outputs:
       verdict_sha: ${{ steps.handover.outputs.verdict_sha }}
     env:
@@ -319,15 +335,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: golden-report
-          path: ${{ runner.temp }}/report
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: surefire-reports
-          path: ${{ runner.temp }}/report/surefire
-        continue-on-error: true
+      # The build's reports, made where upstream's code ran: each by its
+      # exact name, unpacked by artifact.py, which refuses an entry that
+      # would land outside its directory (#131), before the agent's step.
+      - name: The build's reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I .github/agent/artifact.py golden-report "$RUNNER_TEMP/report"
+          python3 -I .github/agent/artifact.py surefire-reports "$RUNNER_TEMP/report/surefire" || echo "::warning::no surefire reports taken"
       - name: The fork commits since the pin
         env:
           GH_TOKEN: ${{ github.token }}
@@ -352,8 +368,12 @@ jobs:
           echo "key ok, $MODEL available"
       - name: The agent's sandbox
         run: .github/agent/sandbox.sh
+      # The action merges what ~/.claude holds; nothing but its own (#131).
+      - name: No settings but the action's
+        run: rm -rf "$HOME/.claude" "$HOME/.claude.json"
       # User settings only, no MCP server but the action's, and Write to
-      # verdict.md alone (#127).
+      # verdict.md alone (#127); no `--output` (git log and show would
+      # write a file; #131).
       - name: Read the changed goldens
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
@@ -370,7 +390,7 @@ jobs:
             --setting-sources user
             --strict-mcp-config
             --allowedTools "Read,Glob,Grep,Edit(./verdict.md),Bash(gh api repos/magefree/mage/commits/:*),Bash(gh api repos/narfman0/mage/commits/:*),Bash(git log:*),Bash(git show:*)"
-            --disallowedTools "Read(//proc/**),Grep(//proc/**)"
+            --disallowedTools "Read(//proc/**),Grep(//proc/**),Bash(*--output*)"
           prompt: |
             The golden games failed on a build of Full Pod's XMage fork at commit
             `${{ env.SHA }}` (pin workflow run ${{ github.run_id }}). Read
@@ -419,6 +439,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read # this run's artifacts (artifact.py)
       pull-requests: write
     steps:
       # The check again, from main, not from the tree the agent wrote in.
@@ -426,11 +447,10 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/agent
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        continue-on-error: true
-        with:
-          name: golden-verdict
-          path: ${{ runner.temp }}/verdict
+      - name: The verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/agent/artifact.py golden-verdict "$RUNNER_TEMP/verdict" || echo "::warning::no verdict taken"
       - name: Post the verdict
         env:
           GH_TOKEN: ${{ github.token }}

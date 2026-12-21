@@ -50,6 +50,9 @@ on:
         value: ${{ jobs.review.outputs.ok }}
       head:
         value: ${{ jobs.review.outputs.head }}
+      engine_head:
+        description: "an engine fix that moves the pin: the fork commit the reviewer read up to (the pin)"
+        value: ${{ jobs.review.outputs.engine_head }}
       in_scope:
         value: ${{ jobs.review.outputs.in_scope }}
       review_sha:
@@ -64,9 +67,11 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read # this run's artifacts (artifact.py)
     outputs:
       ok: ${{ steps.verdict.outputs.ok }}
       head: ${{ steps.take.outputs.head }}
+      engine_head: ${{ steps.take.outputs.engine_head }}
       in_scope: ${{ steps.take.outputs.in_scope }}
       review_sha: ${{ steps.record.outputs.review_sha }}
     env:
@@ -99,19 +104,18 @@ jobs:
       # issue the review judges against, or be a directory holding a
       # CLAUDE.md (#127). Only named regular files come in (take.sh), each
       # the exact file its job gave the digest of (#129), the issue last.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: agent-issue-${{ inputs.lane }}-${{ inputs.n }}
-          path: ${{ runner.temp }}/in/issue
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        continue-on-error: true
-        with:
-          name: agent-fix-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
-          path: ${{ runner.temp }}/in/fix
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: agent-bundles-${{ inputs.lane }}-${{ inputs.n }}-r${{ inputs.round }}
-          path: ${{ runner.temp }}/bundles
+      # Each artifact by its exact name, unpacked by main's artifact.py,
+      # which refuses an entry that would land outside its directory: an
+      # artifact made by the fixer's code could otherwise replace $A or
+      # ~/.claude (#131).
+      - name: The artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          get() { python3 -I "$A/artifact.py" "$1" "$RUNNER_TEMP/$2"; }
+          get "agent-issue-$LANE-$N" in/issue
+          get "agent-fix-$LANE-$N-r$ROUND" in/fix || echo "::warning::the fixer's report and gate log are not taken"
+          get "agent-bundles-$LANE-$N-r$ROUND" bundles
       - name: What the reviewer reads
         env:
           REPORT_SHA: ${{ inputs.report_sha }}
@@ -144,17 +148,42 @@ jobs:
             in_scope=false
             echo "::error::the fix reaches outside what the agents may change: $(tr '\n' ' ' <<<"$refused")"
           fi
-          if [ "$LANE" = engine ] && [ -f "$B/engine.bundle" ]; then
-            git init -q engine/mage
-            git -C engine/mage fetch -q --depth=1 https://github.com/narfman0/mage.git "$OLD_PIN"
-            git -C engine/mage fetch -q --no-tags "$B/engine.bundle" "$br:$br"
-            if ! refused=$(cd engine/mage && scope_refused "$OLD_PIN" "$br"); then
+          # A fix that moves the pin is judged with the fork commits up to
+          # that pin, or not at all: without them the reviewer would read a
+          # pin bump and no engine change, and `finish` would take whatever
+          # fork commits a later artifact named (#131). Their head is this
+          # job's output, which land.sh holds the fork push to.
+          pin=$(git show "$br:engine/mage.pin" 2>/dev/null || echo "(none)")
+          if [ "$LANE" = engine ] && [ "$pin" != "$OLD_PIN" ]; then
+            if [ ! -f "$B/engine.bundle" ]; then
               in_scope=false
-              echo "::error::the fork commits reach outside what the agents may change: $(tr '\n' ' ' <<<"$refused")"
+              echo "::error::the pin moves to $pin but no fork commits were handed over"
+            else
+              git init -q engine/mage
+              git -C engine/mage fetch -q --depth=1 https://github.com/narfman0/mage.git "$OLD_PIN"
+              git -C engine/mage fetch -q --no-tags "$B/engine.bundle" "$br:$br"
+              if [ "$(git -C engine/mage rev-parse "$br")" != "$pin" ]; then
+                in_scope=false
+                echo "::error::the fork commits end at $(git -C engine/mage rev-parse "$br"), not at the new pin $pin"
+              elif ! refused=$(cd engine/mage && scope_refused "$OLD_PIN" "$br"); then
+                in_scope=false
+                echo "::error::the fork commits reach outside what the agents may change: $(tr '\n' ' ' <<<"$refused")"
+              else
+                echo "engine_head=$pin" >> "$GITHUB_OUTPUT"
+              fi
             fi
+          elif [ "$pin" != "$OLD_PIN" ]; then
+            in_scope=false
+            echo "::error::a $LANE-lane fix moves the engine pin"
           fi
           echo "in_scope=$in_scope" >> "$GITHUB_OUTPUT"
-          "$A/context.sh" "$LANE" "$OLD_PIN" "$br"
+          if [ "$in_scope" = true ]; then
+            "$A/context.sh" "$LANE" "$OLD_PIN" "$br"
+          else
+            # Nothing out of scope is ever ok (verdict.sh); the reviewer
+            # still reads what it can, so the owner gets a reading.
+            "$A/context.sh" "$LANE" "$OLD_PIN" "$br" || echo "::warning::the patches could not all be made"
+          fi
       - name: Prompt
         id: prompt
         run: |
@@ -162,10 +191,16 @@ jobs:
 
       - name: The agent's sandbox
         run: '"$A/sandbox.sh"'
+      # The action writes its own ~/.claude/settings.json and merges what is
+      # there; nothing an artifact or a step put there may be in it (#131).
+      - name: No settings but the action's
+        run: rm -rf "$HOME/.claude" "$HOME/.claude.json"
       # User settings only, no MCP server but the action's, and Write to its
       # one file (`Edit(...)` covers the Write tool; proved on a runner,
       # 2026-12-21, #127). `allowed_bots` keeps the action out of auto
-      # mode, so a tool outside the list is refused, not judged.
+      # mode, so a tool outside the list is refused, not judged. No
+      # `--output` anywhere in a command: it makes git diff, log and show
+      # write a file (#131).
       - name: Review
         continue-on-error: true
         timeout-minutes: 45
@@ -183,7 +218,7 @@ jobs:
             --setting-sources user
             --strict-mcp-config
             --allowedTools "Read,Glob,Grep,Edit(./.agent/review.md),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git -C engine/mage diff:*),Bash(git -C engine/mage log:*),Bash(git -C engine/mage show:*),Bash(ls:*),Bash(wc:*)"
-            --disallowedTools "Read(//proc/**),Grep(//proc/**)"
+            --disallowedTools "Read(//proc/**),Grep(//proc/**),Bash(*--output*)"
       - name: Verdict
         id: verdict
         env:

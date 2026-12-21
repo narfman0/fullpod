@@ -9,7 +9,8 @@
 # a laptop (`make oracle-push`). A 429 fails this build and nothing else.
 #
 # Only the generator's own modules come in (all stdlib — no venv), so this
-# image is built by the code at HEAD but keyed on nothing else in the tree.
+# image is built by the code at HEAD (the oracle workflow checks out deploy/dev,
+# the promoted code) but keyed on nothing else in the tree.
 # Tags: `latest` (what deploys consume) and the build date (pin or roll back).
 FROM docker.io/library/python:3.12-slim-bookworm
 ARG BUILT_FROM=

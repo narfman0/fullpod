@@ -102,12 +102,14 @@ One run is one issue:
 2. **Gate.** `.github/agent/gate.sh`, the workflow's own run of the
    checks on the commits alone (uncommitted work is stashed): `make
    check`, and for an engine fix the engine build at the new pin, the
-   seat harness and the golden games. A change that reaches outside what
-   an agent may change fails it (`.github/agent/scope.sh`: anything under
-   `.github/`, `.claude/`, `.agents/` or `.cursor/`, a `.mcp.json`,
-   `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `HERMES.md`, `.hermes.md`
-   or `.cursorrules`, the same agent configuration in any directory below
-   the root; what builds and deploys the image, `deploy.sh`,
+   seat harness and the golden games, contained (below). A change that
+   reaches outside what an agent may change fails it
+   (`.github/agent/scope.sh`: anything under `.github/`, `.claude/`,
+   `.agents/`, `.cursor/`, `.gemini/`, `.codex/` or `.opencode/`, a
+   `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `HERMES.md`,
+   `.hermes.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`,
+   `opencode.json`, `.vscode/tasks.json` or `.envrc` (#131), the same
+   configuration in any directory below the root; what builds and deploys the image, `deploy.sh`,
    `Dockerfile*`, `.dockerignore`, `fly*.toml` and
    `engine/setup-engine.sh`; `engine/mage.pin` outside the engine lane; a
    new path `main`'s `.gitignore` ignores, such as `.agent/`, `.venv/`,
@@ -121,6 +123,10 @@ One run is one issue:
    the fixer's report, the patches (`context.sh`) and the gate log, and
    writes `.agent/review.md` starting `VERDICT: approve` or `VERDICT:
    changes` with a numbered list (`review.md` says what it must check).
+   An engine fix that moves the pin is read with the fork commits up to
+   that pin or not at all: without an `engine.bundle` that ends at the
+   new pin it is out of scope, and the fork commit it read is the job's
+   `engine_head`, the only one `land.sh` moves the fork to (#131).
 4. **Land** when the gate passed and the review approves. The `recheck`
    job puts the approved commit on today's `main` (`ready.sh`) and runs
    `make check` on it, always: the gate ran in the fixer's own job, so
@@ -195,7 +201,8 @@ step whose word is trusted:
   `engine-refresh.md` "Caches"), so an engine fix's Maven fetches every
   jar.
 - Before the fixer starts, nothing whose code nobody here read runs
-  outside a sandbox (#129). `uv sync`, `npm ci` (with no install
+  outside a sandbox (#129), and after it, nothing that runs in its tree
+  does either (#131). `uv sync`, `npm ci` (with no install
   scripts) and the engine build at `main`'s pin (upstream's code, which
   the daily refresh lands with no person reading it) run through
   `.github/agent/contain.sh`: bubblewrap with its own PID namespace, so
@@ -210,7 +217,19 @@ step whose word is trusted:
   `~/.claude` is removed right before the action. On a runner
   (2026-12-21) each of those writes was refused, Docker was unreachable,
   a daemon the build started did not survive it, and the installs and
-  the engine build worked.
+  the engine build worked. After the fixer the tree is its to have
+  written, its `.git/config` included (the Edit tool reaches it), so the
+  gate and the bundling run through `contain.sh --tree`: the whole
+  workspace writable, still nothing left running when they end, and
+  still no `~/.claude` or `$RUNNER_TEMP`. In there `$RUNNER_TEMP` and
+  `$TMPDIR` name the sandbox's own `/tmp`, and a runner file command
+  (`$GITHUB_OUTPUT`, the summary, `GITHUB_ENV`) outside the directories it
+  may write is `/dev/null`: the gate's result comes out through a file of
+  its own, in the one shape it may have. On a runner (2026-12-21) `make
+  check` passed that way, and so did `engine-pin.yml`'s engine build,
+  seat harness and golden games. uv's cache
+  directory is named before the fixer runs, since a `uv.toml` it wrote
+  would otherwise choose a directory the gate may write.
 - A review job (`agent-review.yml`) is a fresh runner with a checkout of
   the `main` the fix was cut from. The bundle becomes a branch that is
   never checked out (a `.claude/` in the fix would be the reviewer's
@@ -233,11 +252,17 @@ step whose word is trusted:
 - `recheck` runs `make check` on the approved commit rebased onto
   today's `main`, whether or not `main` moved; it runs the fix's code, so
   its result can stop a landing and never start one. It restores no
-  cache: it is the one run of the checks no agent touched.
+  cache: it is the one run of the checks no agent touched. It holds no
+  token at all: `main` is its checkout's own `origin/main`, and the
+  installs and `make check` run contained like the gate (#131: `ready.sh`
+  unset the token it had fetched with, but its own process environment,
+  readable from `/proc`, kept it).
 - `finish` writes: it lands, pushes the branch for the owner, comments,
   labels and dispatches. It is a fresh checkout of `main`; it copies its
   scripts out of that checkout before it downloads anything and runs
-  only those copies, and `land.sh` judges the commits on git objects
+  only those copies. It takes each artifact by its exact name (never a
+  pattern, which an artifact some job of the run made could match)
+  through `artifact.py` (below), and `land.sh` judges the commits on git objects
   (`scope.sh`, against `pick`'s `base`, so an orphan history is refused
   before a hand-off as well as before a land), then rebases them in a
   clone of its own under a
@@ -254,6 +279,31 @@ step whose word is trusted:
   an `x-access-token` URL), since a comment is not masked the way a log
   is.
 
+**Artifacts** (#131). Any job that ran untrusted code before a
+JavaScript action (an upload, a setup action's post step) could have
+left a process that reads that action's environment, whose
+`ACTIONS_RUNTIME_TOKEN` makes and replaces the run's artifacts; and
+`download-artifact` v4.3.0, which every job used, unpacked
+`x/../../land.sh` outside its path (it bundles unzip-stream 0.3.1, which
+strips only a leading `../`). So an artifact could put a script over the
+one `finish` runs with the write tokens, or settings into `~/.claude`
+before an agent. Three things answer it. Every job that holds a secret
+or a write token takes artifacts through `.github/agent/artifact.py`
+(`gh api` for the run's artifact of that exact name, its zip checked
+against the digest GitHub recorded, then Python's `zipfile`): every
+entry is judged before anything is written, and one that is absolute,
+holds a backslash, has an empty, `.` or `..` part, is a symlink or is
+not a plain file or directory, or a zip of more than 2 GiB unpacked,
+leaves nothing behind. Such jobs hold `actions: read` for it. The one job
+that holds no secret (`recheck`) uses `download-artifact` v8.0.2, whose
+unzip-stream 0.3.4 rewrites every `..` part (both checked in the
+bundles' code, and on a runner). And the jobs where untrusted code runs
+before an action run it contained (`contain.sh`): the fix job's gate and
+bundling, `recheck`'s installs and checks, `engine-pin.yml`'s build,
+harness and goldens, the refresh's build, harness and bundling, and
+everything the resolver's job runs in the fork's clone after it.
+`~/.claude` is removed right before every agent step.
+
 **The agent's shell** (#124, proved on a runner 2026-12-21). Every
 Claude Code step sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, which runs
 each shell command in bubblewrap, in its own PID namespace, with the
@@ -268,8 +318,9 @@ the step still ends `success`, having done nothing. So every job readies
 the sandbox first (`.github/agent/sandbox.sh`: install `bubblewrap` and
 `socat`, allow the namespace, and fail the job unless a sandbox
 starts). Every agent but the fixer names the shell commands it needs
-(no `find`, `sed`, `cat` or bare `git`/`mvn`/`gh api`), and none may
-read `/proc`, where the action's own environment is.
+(no `find`, `sed`, `cat` or bare `git`/`mvn`/`gh api`), none may pass
+`--output` (with it `git diff`, `log` and `show` write a file; #131),
+and none may read `/proc`, where the action's own environment is.
 
 Every workflow keeps to the same shape wherever an agent runs: the job
 that runs it writes nothing (the ship reviewer, the golden verdict, the
@@ -291,13 +342,14 @@ and the change itself, `recheck` runs `make check` again where no agent
 ran, and what the fixer cannot forge is the review (nor its scope
 check). `recheck` does not re-run an engine fix's seat harness and
 golden games. A job that runs untrusted code can still reach the
-runner's cache and artifact token outside the agent's sandbox (the
-fixer's tests, upstream's build): it can save a cache under a key no job
-has yet, which only `browser-checks.yml`, whose result is a badge, would
-restore; and it can replace an artifact of its own run, which is why
-every file another job reads or quotes is checked against the digest
-its own job gave, and a fix artifact is never more than two files read
-as data. The fixer's sandboxed shell can write `$RUNNER_TEMP` (proved on
+runner's cache and artifact token outside the agent's sandbox while it
+runs, beside the setup actions that ran before it: it can save a cache
+under a key no job has yet, which only `browser-checks.yml`, whose
+result is a badge, would restore; and it can make or replace an artifact
+of its own run, which is why every artifact is unpacked so that no entry
+lands outside its directory, every file another job reads or quotes is
+checked against the digest its own job gave, and a fix artifact is never
+more than two files read as data. The fixer's sandboxed shell can write `$RUNNER_TEMP` (proved on
 a runner), so the rest of its job is its to shape; that job holds no
 token after the Fix step and nothing downstream trusts it.
 

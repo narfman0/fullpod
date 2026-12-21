@@ -17,8 +17,10 @@
 # Refused: anything under .github/ (the workflows and the scripts that judge
 # the agents), .claude/ and .agents/ (settings, hooks and skills a later
 # agent would run), .mcp.json (servers a later agent would start), CLAUDE.md,
-# CLAUDE.local.md, AGENTS.md, HERMES.md, .hermes.md, .cursorrules and
-# .cursor/ (instructions and settings of every later agent), the same agent
+# CLAUDE.local.md, AGENTS.md, HERMES.md, .hermes.md, .cursorrules, .cursor/,
+# GEMINI.md, .gemini/, .codex/, opencode.json, .opencode/, .windsurfrules,
+# .vscode/tasks.json and .envrc (instructions, settings and commands of
+# every later agent or editor; #131), the same agent
 # configuration in any directory below the root (a nested CLAUDE.md or
 # .claude/ is read when an agent works there; #127); what deploys and what
 # builds the image (deploy.sh, Dockerfile*, .dockerignore, fly*.toml,
@@ -57,8 +59,12 @@ scope_refused() {
     case "$path" in
       .github | .github/* | .claude | .claude/* | .agents | .agents/* | .mcp.json | \
         CLAUDE.md | CLAUDE.local.md | AGENTS.md | HERMES.md | .hermes.md | .cursorrules | .cursor | .cursor/* | \
+        GEMINI.md | .gemini | .gemini/* | .codex | .codex/* | opencode.json | .opencode | .opencode/* | \
+        .windsurfrules | .vscode/tasks.json | .envrc | \
         */.claude | */.claude/* | */.mcp.json | */CLAUDE.md | */CLAUDE.local.md | */AGENTS.md | \
-        */HERMES.md | */.hermes.md | */.cursorrules | */.cursor | */.cursor/*)
+        */HERMES.md | */.hermes.md | */.cursorrules | */.cursor | */.cursor/* | \
+        */GEMINI.md | */.gemini | */.gemini/* | */.codex | */.codex/* | */opencode.json | */.opencode | */.opencode/* | \
+        */.windsurfrules | */.vscode/tasks.json | */.envrc)
         echo "refused: $path (agent configuration and the workflows are the owner's)"; bad=1; continue ;;
       deploy.sh | Dockerfile* | .dockerignore | fly*.toml | engine/setup-engine.sh)
         echo "refused: $path (what builds and deploys the image is the owner's)"; bad=1; continue ;;

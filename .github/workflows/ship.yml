@@ -134,24 +134,31 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read # this run's artifacts (artifact.py)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.look.outputs.main }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ship-context
-          path: .ship
+      # By its exact name, unpacked by artifact.py, which refuses an entry
+      # that would land outside .ship/ (#131).
+      - name: The reviewer's reading
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/agent/artifact.py ship-context .ship
       - name: Prompt
         id: prompt
         run: |
           { echo "text<<PROMPT_EOF"; cat .github/ship/assess.md; echo "PROMPT_EOF"; } >> "$GITHUB_OUTPUT"
       - name: The agent's sandbox
         run: .github/agent/sandbox.sh
+      # The action merges what ~/.claude holds; nothing but its own (#131).
+      - name: No settings but the action's
+        run: rm -rf "$HOME/.claude" "$HOME/.claude.json"
       # User settings only, no MCP server but the action's, and Write to its
-      # four files alone (#127; agent-review.yml says how that was proved).
+      # four files alone (#127; agent-review.yml says how that was proved);
+      # no `--output` (git would write a file; #131).
       - name: Weigh the risk
         continue-on-error: true
         timeout-minutes: 45
@@ -170,7 +177,7 @@ jobs:
             --setting-sources user
             --strict-mcp-config
             --allowedTools "Read,Glob,Grep,Edit(./.ship/verdict.md),Edit(./.ship/fixes.txt),Edit(./.ship/notes.txt),Edit(./.ship/done.tsv),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(ls:*),Bash(wc:*)"
-            --disallowedTools "Read(//proc/**),Grep(//proc/**)"
+            --disallowedTools "Read(//proc/**),Grep(//proc/**),Bash(*--output*)"
       - name: Hand back the verdict
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -214,17 +221,26 @@ jobs:
           enable-cache: false
       - run: uv sync --frozen --python 3.12
         working-directory: server
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        continue-on-error: true # a look that failed early handed over nothing
-        with:
-          name: ship-look
-          path: .ship
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: needs.assess.result == 'success'
-        continue-on-error: true
-        with:
-          name: ship-verdict
-          path: .ship
+      # Each by its exact name, unpacked by artifact.py, which refuses an
+      # entry that would land outside its directory (#131); the two meet in
+      # .ship/ only as the files ship.py reads.
+      - name: The look and the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSESSED: ${{ needs.assess.result }}
+        run: |
+          mkdir -p .ship
+          # A look that failed early handed over nothing.
+          python3 -I .github/agent/artifact.py ship-look "$RUNNER_TEMP/look" || echo "::warning::no look taken"
+          for f in items.json look.json; do
+            .github/agent/take.sh "$RUNNER_TEMP/look/$f" ".ship/$f" 16777216
+          done
+          if [ "$ASSESSED" = success ]; then
+            python3 -I .github/agent/artifact.py ship-verdict "$RUNNER_TEMP/verdict" || echo "::warning::no verdict taken"
+            for f in verdict.md fixes.txt notes.txt done.tsv; do
+              .github/agent/take.sh "$RUNNER_TEMP/verdict/$f" ".ship/$f" 1048576
+            done
+          fi
       - name: Verdict
         id: verdict
         if: needs.look.outputs.assess == 'true'

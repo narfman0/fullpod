@@ -12,14 +12,21 @@
 #   round 1's commits, so only when `review1` found them in scope (#127).
 # - `review1`, `review2` (agent-review.yml): a fresh runner that never ran
 #   or checked out the fix; the reviewer reads patches made there. Its
-#   `ok` and the commit it read (`head`) are what lands.
-# - `recheck`: the approved commit on today's main, `make check` again if
-#   main moved. Its result can stop a landing, never start one.
+#   `ok` and the commits it read (`head`, and `engine_head` when the pin
+#   moves) are what lands.
+# - `recheck`: the approved commit on today's main, `make check` again,
+#   contained, with no token. Its result can stop a landing, never start
+#   one.
 # - `finish`: a fresh checkout of `main` that runs nothing the agents
 #   wrote, its scripts copied out before anything is downloaded. It lands
 #   the approved commit (land.sh, in a clone of its own) or pushes the
 #   branch for the owner, comments, labels, and dispatches the next engine
 #   turn. Its git runs with hooks off and no system config.
+#
+# Every job that holds a secret takes artifacts by their exact names
+# through .github/agent/artifact.py, which refuses an entry that would land
+# outside its directory; the one that holds none uses download-artifact at
+# a version that does the same (#131).
 name: Agent run
 
 on:
@@ -114,6 +121,7 @@ jobs:
     if: needs.pick.outputs.n != ''
     permissions:
       contents: read
+      actions: read # this run's artifacts (artifact.py)
     uses: ./.github/workflows/agent-fix.yml
     with:
       lane: ${{ inputs.lane }}
@@ -129,6 +137,7 @@ jobs:
     if: ${{ !cancelled() && needs.fix1.outputs.commits == 'true' }}
     permissions:
       contents: read
+      actions: read # this run's artifacts (artifact.py)
     uses: ./.github/workflows/agent-review.yml
     with:
       lane: ${{ inputs.lane }}
@@ -152,6 +161,7 @@ jobs:
     if: ${{ !cancelled() && needs.fix1.outputs.commits == 'true' && needs.review1.outputs.ok != 'true' && needs.review1.outputs.in_scope == 'true' }}
     permissions:
       contents: read
+      actions: read # this run's artifacts (artifact.py)
     uses: ./.github/workflows/agent-fix.yml
     with:
       lane: ${{ inputs.lane }}
@@ -170,6 +180,7 @@ jobs:
     if: ${{ !cancelled() && needs.fix2.outputs.commits == 'true' }}
     permissions:
       contents: read
+      actions: read # this run's artifacts (artifact.py)
     uses: ./.github/workflows/agent-review.yml
     with:
       lane: ${{ inputs.lane }}
@@ -202,14 +213,22 @@ jobs:
       GIT_COMMITTER_NAME: github-actions[bot]
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
     steps:
+      # Today's main, with its history: what ready.sh rebases onto, so no
+      # step of this job holds a token (#131).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Keep the script
-        run: cp .github/agent/ready.sh "$RUNNER_TEMP/ready.sh"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Keep the scripts
+        run: |
+          A="$RUNNER_TEMP/agent"
+          cp -R .github/agent "$A"
+          chmod +x "$A"/*.sh
+          { echo "A=$A"; echo "UV_CACHE_DIR=$HOME/.cache/uv"; } >> "$GITHUB_ENV"
+      # This job holds no secret, so the pinned action, at a version that
+      # writes no entry outside its path (#131).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent-bundles-${{ inputs.lane }}-${{ needs.pick.outputs.n }}-r${{ needs.review1.outputs.ok == 'true' && '1' || '2' }}
           path: ${{ runner.temp }}/bundles
@@ -219,24 +238,31 @@ jobs:
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           enable-cache: false
-      - run: uv sync --frozen --python 3.12
-        working-directory: server
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           package-manager-cache: false
-      - run: npm ci
-        working-directory: web
-      - name: Rebase onto main and run the checks
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash "$RUNNER_TEMP/ready.sh" "$N" "$RUNNER_TEMP/bundles" "$HEAD_SHA"
+      # The installs and the fix's checks run contained (contain.sh), so
+      # nothing they start outlives them to read the upload action's
+      # ACTIONS_RUNTIME_TOKEN and make or replace an artifact of the run
+      # (#131). npm runs no install script.
+      - name: The sandbox
+        run: '"$A/sandbox.sh"'
+      - name: Install, contained
+        run: |
+          uv python install 3.12
+          "$A/contain.sh" server/.venv "$UV_CACHE_DIR" -- bash -c 'cd server && uv sync --frozen --python 3.12'
+          "$A/contain.sh" web/node_modules "$HOME/.npm" -- bash -c 'cd web && npm ci --ignore-scripts'
+      - name: Rebase onto main and run the checks, contained
+        run: |
+          "$A/ready.sh" "$N" "$RUNNER_TEMP/bundles" "$HEAD_SHA" -- \
+            "$A/contain.sh" --tree "$UV_CACHE_DIR" "$HOME/.npm" "$HOME/.fullpod" -- make check
       - name: The record
         id: record
         if: ${{ !cancelled() }}
         run: |
           f=.agent/land.log
-          if [ -f "$f" ] && [ ! -L "$f" ]; then
+          if [ ! -L .agent ] && [ -f "$f" ] && [ ! -L "$f" ]; then
             echo "land_sha=$(sha256sum "$f" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -318,37 +344,44 @@ jobs:
           OK2: ${{ needs.review2.outputs.ok }}
           HEAD1: ${{ needs.review1.outputs.head }}
           HEAD2: ${{ needs.review2.outputs.head }}
+          ENGINE1: ${{ needs.review1.outputs.engine_head }}
+          ENGINE2: ${{ needs.review2.outputs.engine_head }}
           RECHECK: ${{ needs.recheck.result }}
         run: |
           latest=1; [ "$COMMITS2" = true ] && latest=2
-          if [ "$OK1" = true ]; then round=1 head="$HEAD1"
-          elif [ "$OK2" = true ]; then round=2 head="$HEAD2"
-          else round="$latest" head=""
+          if [ "$OK1" = true ]; then round=1 head="$HEAD1" engine="$ENGINE1"
+          elif [ "$OK2" = true ]; then round=2 head="$HEAD2" engine="$ENGINE2"
+          else round="$latest" head="" engine=""
           fi
           if [ "$COMMITS1" != true ] && { [ "$FIX1" != success ] || [ "$FIXER" != success ]; }; then outcome=broken
           elif [ -n "$head" ] && [ "$RECHECK" = success ]; then outcome=land
           else outcome=handoff
           fi
-          { echo "outcome=$outcome"; echo "round=$round"; echo "latest=$latest"; echo "head=$head"; } >> "$GITHUB_OUTPUT"
+          { echo "outcome=$outcome"; echo "round=$round"; echo "latest=$latest"; echo "head=$head"; echo "engine=$engine"; } >> "$GITHUB_OUTPUT"
           echo "Outcome: $outcome (round $round)" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$outcome" = broken ]; then
             echo "::error::the fixer job failed without a commit; #$N is left as it was (see the Fix step's log)"
             exit 1
           fi
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      # Each artifact by its exact name, never a pattern (a job that ran an
+      # agent's code could make one that matches), unpacked by the
+      # artifact.py copied above, which refuses an entry that would land
+      # outside its directory: download-artifact v4.3.0 wrote
+      # `x/../../land.sh` outside its path (#131). The record files are
+      # then taken only by their digests (Tell the issue).
+      - name: The artifacts
         if: steps.outcome.outputs.outcome == 'land' || steps.outcome.outputs.outcome == 'handoff'
-        continue-on-error: true
-        with:
-          name: agent-bundles-${{ inputs.lane }}-${{ env.N }}-r${{ steps.outcome.outputs.round }}
-          path: ${{ runner.temp }}/bundles
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: steps.outcome.outputs.outcome == 'land' || steps.outcome.outputs.outcome == 'handoff'
-        continue-on-error: true
-        with:
-          pattern: agent-*-${{ inputs.lane }}-${{ env.N }}*
-          path: ${{ runner.temp }}/record
-          merge-multiple: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUND: ${{ steps.outcome.outputs.round }}
+          LATEST: ${{ steps.outcome.outputs.latest }}
+        run: |
+          get() { python3 -I "$F/artifact.py" "$1" "$2" || echo "::warning::artifact $1 not taken"; }
+          get "agent-bundles-$LANE-$N-r$ROUND" "$B"
+          for a in "agent-fix-$LANE-$N-r$LATEST" "agent-review-$LANE-$N-r1" "agent-review-$LANE-$N-r2" "agent-recheck-$LANE-$N"; do
+            get "$a" "$R/$a"
+          done
 
       - name: Land
         id: land
@@ -357,8 +390,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FORK_TOKEN: ${{ secrets.ENGINE_FORK_TOKEN }}
           HEAD_SHA: ${{ steps.outcome.outputs.head }}
+          ENGINE_HEAD: ${{ steps.outcome.outputs.engine }}
         run: |
-          "$F/land.sh" land "$N" "$LANE" "$OLD_PIN" "$BASE" "$B" "$HEAD_SHA"
+          "$F/land.sh" land "$N" "$LANE" "$OLD_PIN" "$BASE" "$B" "$HEAD_SHA" "$ENGINE_HEAD"
           gh workflow run ci.yml --ref main
 
       # The branch first, so the comment below can point at it.

@@ -68,7 +68,12 @@ Two producers, one consumer:
 
 - `.github/workflows/oracle.yml` — weekly (Mondays 11:17 UTC, after Scryfall's ~09:00 UTC regeneration) and on demand, pushes
   with the repo's `GITHUB_TOKEN`. A Scryfall 429 fails *this* run and nothing
-  else: a red badge, and `latest` stays at the last good snapshot.
+  else: a red badge, and `latest` stays at the last good snapshot. It builds
+  from `deploy/dev`, not `main`: the generator's modules make the card text
+  and token-art URLs every deploy builds from, so they are the promoted
+  ones, never an agent's commit on `main` that no promotion let through
+  (#131). A generator change reaches the image at the first weekly run after
+  its promotion (or Run workflow then).
 - `make oracle-push` — the same Dockerfile and tags from a laptop, after a
   one-time `podman login ghcr.io`. `make oracle` alone builds it locally,
   which is also how a laptop `make image` gets one without pulling.

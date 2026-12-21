@@ -43,8 +43,12 @@ jobs:
   checks:
     uses: ./.github/workflows/ci.yml
 
+  # Only what is on deploy/dev deploys: Run workflow from another branch
+  # would otherwise put that branch's code, and its deploy.sh, on the box
+  # with the Fly token (#131).
   deploy:
     needs: checks
+    if: github.ref == 'refs/heads/deploy/dev'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
