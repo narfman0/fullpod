@@ -1,7 +1,8 @@
 """Card lookups, printings, precons and the usage summary — read-only and not
 per-user. Signed-in (the middleware), except the exact-name lookup
 (`/cards/by-name/`), which a signed-out shared replay also needs for images
-and oracle text (`app.py` PUBLIC_API, `routes/share.py`)."""
+and oracle text (`app.py` PUBLIC_API, `routes/share.py`), and the usage
+summary, which is the owner's."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import asyncio
 from fastapi import APIRouter, HTTPException
 
 from fullpod_server import shapes as S
-from fullpod_server.deps import Svc
+from fullpod_server.deps import Owner, Svc
 from fullpod_server.usage import ledger
 
 router = APIRouter(prefix="/api")
@@ -61,5 +62,8 @@ async def list_precons(svc: Svc) -> S.Precons:
 
 
 @router.get("/usage")
-async def usage_summary() -> S.UsageSummary:
+async def usage_summary(_: Owner) -> S.UsageSummary:
+    """The box's LLM ledger — everyone's spend, the providers, the credit
+    liability, the daily budget — is the owner's alone; an account's own
+    spend and balance are `/api/me/credits`."""
     return await asyncio.to_thread(ledger().summary)

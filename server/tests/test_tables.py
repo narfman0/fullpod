@@ -276,6 +276,7 @@ def test_an_invited_person_sees_the_table_and_joins_without_the_code(client):
 def test_a_withdrawn_invitation_and_a_full_table_are_not_listed(client):
     bob = _as(client, "bob@example.com")
     cara = _as(client, "cara@example.com")
+    client.post("/api/me", json={"name": "cara"})  # accounts start nameless (#116)
     _as(client, None)
     code = client.post("/api/tables", json={"name": "Alice", "seats": 2}).json()["code"]
     client.post(f"/api/tables/{code}/invite/{bob}")

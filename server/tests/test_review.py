@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 from fullpod_server import llm, review
 from fullpod_server.auth import UserStore
 from fullpod_server.storage import open_store
+from fullpod_server.usage import ledger
 
 REVIEW = {
     "summary": "You lost on turn 6 to a wide board you could have wiped.",
@@ -268,7 +269,7 @@ def test_review_route_gates_and_caches(app_env):
         assert c.get("/api/games/g1/review").json()["cached"] is True
         assert c.post("/api/games/g1/review", json={}).json()["cached"] is True
         assert len(fake.calls) == 1
-        usage = c.get("/api/usage").json()
+        usage = ledger().summary()  # the owner's /api/usage
         assert usage["by_kind"].get("review") is not None
         # another seat is another review; a non-human seat is refused
         assert c.post("/api/games/g1/review", json={"seat": "AI-1"}).status_code == 400

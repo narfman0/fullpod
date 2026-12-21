@@ -1547,3 +1547,19 @@ def test_cloning_a_golden_deck_brings_its_reviewed_plan(client, tmp_path):
     rec = client.get(f"/api/ai-decks/{slug}").json()
     clone = client.post("/api/decks", json={"ai_deck_id": slug, "name": "Dauthi Dash (copy)"}).json()
     assert clone["gameplan"] == rec["gameplan"] and clone["gameplan_hash"] == rec["gameplan_hash"]
+
+
+def test_usage_summary_is_the_owners_alone(client):
+    """The box's LLM ledger (everyone's spend, providers, the credit
+    liability, the budget) is not any signed-in account's to read; an account
+    reads its own balance from `/api/me/credits`."""
+    from fullpod_server.usage import ledger
+
+    c = client
+    ledger().record("pilot", "claude-haiku-4-5", input_tokens=10, output_tokens=10, user="owner")
+    sign_in(c, "carol@example.com")
+    r = c.get("/api/usage")
+    assert r.status_code == 403 and "by_user" not in r.text
+    assert c.get("/api/me/credits").status_code == 200
+    sign_in(c)  # the owner
+    assert "by_user" in c.get("/api/usage").json()

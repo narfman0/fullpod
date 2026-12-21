@@ -1867,7 +1867,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Usage Summary */
+        /**
+         * Usage Summary
+         * @description The box's LLM ledger — everyone's spend, the providers, the credit
+         *     liability, the daily budget — is the owner's alone; an account's own
+         *     spend and balance are `/api/me/credits`.
+         */
         get: operations["usage_summary_api_usage_get"];
         put?: never;
         post?: never;

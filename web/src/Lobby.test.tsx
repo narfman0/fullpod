@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { Lobby, resumeLabel } from "./Lobby";
 import { quietApi } from "./test/api";
+import type { Me } from "./types";
 
 vi.mock("./api");
 
@@ -103,5 +104,35 @@ describe("Lobby lists before their first response", () => {
     openLobby();
     expect(await screen.findByText("Nothing yet.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Your games · 0" })).toBeInTheDocument();
+  });
+});
+
+// The box's LLM ledger is the owner's: anyone else's lobby never asks for it
+// (the server answers 403), whatever LLM features the account can use (#116).
+describe("usage summary", () => {
+  const as = (role: string) => {
+    vi.mocked(api.getUsage).mockClear();
+    return render(
+      <Lobby
+        me={{ user_id: "u1", name: "", role, plan: "pro", credits: { balance_usd: 1, reserved_usd: 0, month_charged_usd: 0, estimates_usd: { game: 0.06 } } } as unknown as Me}
+        features={{ llm: true }}
+        playerName=""
+        setPlayerName={() => {}}
+        onNewGame={() => {}}
+        onEdit={() => {}}
+        onView={() => {}}
+        onNew={() => {}}
+      />,
+    );
+  };
+
+  it("is not fetched for a friend", () => {
+    as("friend");
+    expect(api.getUsage).not.toHaveBeenCalled();
+  });
+
+  it("is fetched for the owner", () => {
+    as("owner");
+    expect(api.getUsage).toHaveBeenCalled();
   });
 });

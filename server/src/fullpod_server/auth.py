@@ -154,6 +154,14 @@ def read_cookie(value: str | None, now: float | None = None) -> str | None:
 # ---------- users ----------
 
 
+def name_is_email(user: dict) -> bool:
+    """Is this account's display name its email's local-part — the name every
+    account was given at sign-up before it started nameless?"""
+    name = (user.get("name") or "").strip().lower()
+    local = (user.get("email") or "").split("@")[0].strip().lower()
+    return bool(name) and bool(local) and name in (local, local[:24].strip())
+
+
 class UserStore:
     def __init__(self, store: DocumentStore | None = None):
         self.store = store or default_store()
@@ -175,7 +183,9 @@ class UserStore:
             user = {
                 "user_id": OWNER_ID if email and email == owner_email() else secrets.token_hex(6),
                 "email": email,
-                "name": email.split("@")[0][:24],
+                # No display name until the person picks one: never the email's
+                # local-part, which people search would hand to anyone (#116).
+                "name": "",
                 "role": role or ("owner" if email == owner_email() else "friend"),
                 "plan": "pro" if email == owner_email() else "free",  # everyone starts free; the owner upgrades
                 "created": time.time(),
@@ -311,11 +321,14 @@ class UserStore:
         return user
 
     def search(self, text: str, limit: int = 20) -> list[dict]:
-        """Accounts whose display name contains `text` (case-insensitive); [] for a blank query."""
+        """Accounts whose display name contains `text` (case-insensitive); [] for a blank query.
+        An account whose name is still its email's local-part (the default
+        before accounts started nameless) is not findable: search would be a
+        directory of email addresses."""
         needle = text.strip().lower()
         if not needle:
             return []
-        hits = [u for u in self.list() if needle in (u.get("name") or "").lower()]
+        hits = [u for u in self.list() if needle in (u.get("name") or "").lower() and not name_is_email(u)]
         return hits[:limit]
 
     def set_password(self, user_id: str, password: str | None) -> dict | None:

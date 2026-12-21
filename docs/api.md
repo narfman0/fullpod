@@ -44,7 +44,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/status` | `{features: {llm, maintenance}, engine: ready\|warming\|down\|off, games_running, max_games, version: {sha, engine_pin, data}}` |
 | `GET /healthz` | same body; `503` only when the engine is `down` (see `app-health.md`) |
 | `GET /api/changelog` | public, no auth needed: `{entries: [{date, sha, summary, fixes, changes}]}`, newest first, last 10 (`changelog.md`) |
-| `GET /api/usage` | the usage ledger summary (`cost-and-usage.md`), with `credit_liability_usd` — the balances we owe (`credits.md`) |
+| `GET /api/usage` | owner only (`403` otherwise; an account's own balance is `/api/me/credits`): the usage ledger summary (`cost-and-usage.md`), with `credit_liability_usd` — the balances we owe (`credits.md`) |
 
 ## Cards and decks
 
@@ -99,7 +99,7 @@ Until a game is **finished** — running, paused, parked or crashed alike — `/
 | route | |
 |---|---|
 | `GET /api/people` | `{following: [Person], played_with: [Person]}`; `Person` = `{user_id, name, history_visibility, following}` |
-| `GET /api/people/search?q=` | accounts by display name |
+| `GET /api/people/search?q=` | accounts by display name; never one still named after its email (`share-replays.md`) |
 | `POST` / `DELETE /api/users/{id}/follow` | `{user_id, following}`; idempotent; `400` for yourself |
 | `GET /api/users/{id}/games?limit=` | `{user, visibility, games}` — that person's history as you may see it |
 | `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`). A game is reported only by someone who sat at it or created it, or the owner — `404` for anyone else, a public game included |

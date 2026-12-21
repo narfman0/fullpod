@@ -7,6 +7,7 @@ import json
 import pytest
 from helpers import index_games, make_app, sign_in
 from starlette.testclient import TestClient
+from test_api import client  # noqa: F401 — the app with its own home and card index
 
 from fullpod_server.auth import UserStore
 from fullpod_server.social import FollowStore, listed_for
@@ -147,3 +148,26 @@ def test_people_api_follow_history_and_hide(app_env):
         assert c.delete(f"/api/users/{alice}/follow").json()["following"] is False
         assert c.delete(f"/api/users/{alice}/follow").json()["following"] is False
         assert c.get("/api/people").json()["following"] == []
+
+
+def test_search_never_hands_out_an_email_local_part(client):  # noqa: F811
+    """A new account has no display name until it picks one, and an older
+    account still named after its email's local-part is not findable: search
+    must not be a directory of email addresses."""
+    c = client
+    users = UserStore()
+    fresh = users.upsert_by_email("jane.doe.private@example.com")
+    assert fresh["name"] == ""  # nothing from the email
+    old = users.upsert_by_email("older.account@example.com")
+    users.rename(old["user_id"], "older.account")  # what sign-up used to give it
+    named = users.upsert_by_email("named@example.com")
+    users.rename(named["user_id"], "Dorothea")
+    sign_in(c, "stranger@example.com")
+    assert c.get("/api/me").json()["name"] == ""
+    for q in ("e", "jane", "older", "private", "example"):
+        found = c.get("/api/people/search", params={"q": q}).json()["people"]
+        assert all(p["user_id"] != fresh["user_id"] and p["user_id"] != old["user_id"] for p in found), q
+    assert [p["user_id"] for p in c.get("/api/people/search", params={"q": "e"}).json()["people"]] == [named["user_id"]]
+    # a name the account picks is findable again
+    users.rename(old["user_id"], "Old Hand")
+    assert [p["name"] for p in c.get("/api/people/search", params={"q": "old"}).json()["people"]] == ["Old Hand"]

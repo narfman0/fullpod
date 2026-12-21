@@ -41,7 +41,7 @@ private" is an account's; neither changes what a replay link opens.
 | route | |
 |---|---|
 | `GET /api/people` | `{following: [Person], played_with: [Person]}` — who you follow, and everyone who sat at a table with you (from your games' `seat_people`) |
-| `GET /api/people/search?q=` | accounts by display name (substring, case-insensitive; never yourself; `[]` for a blank query) |
+| `GET /api/people/search?q=` | accounts by display name (substring, case-insensitive; never yourself; `[]` for a blank query; never an account with no name, or one whose name is still its email's local-part) |
 | `POST` / `DELETE /api/users/{id}/follow` | `{user_id, following}`; `400` for yourself, `404` for an unknown id; idempotent |
 | `GET /api/users/{id}/games?limit=` | `{user: Person, visibility, games: [GameSummary]}` under the listing rule above |
 | `POST /api/me/history-visibility` | `{visibility: public\|private}` → `{history_visibility}` |
@@ -49,6 +49,15 @@ private" is an account's; neither changes what a replay link opens.
 
 `Person` is `{user_id, name, history_visibility, following}` — no email,
 no role.
+
+A new account has no display name until it picks one (the lobby's "Your
+name", `POST /api/me`); the People tab says so while it is blank. Accounts
+made before that were named after their email's local-part, and search
+skips any account whose name still is (`auth.name_is_email`) — otherwise
+a stranger could page through `?q=a`, `?q=e`, … and collect them. Their
+rows are not renamed: the name stays theirs, shown at tables as before,
+and picking any other name makes them findable. The cost is that someone
+who chose their own local-part as a name cannot be found by it.
 
 ## Client
 
@@ -135,5 +144,7 @@ with no cookie at all.
   replay itself (no signed-out lobby, History, etc.).
 - "Played with" is computed from your last 100 games on each request;
   fine at this scale, a cached edge list if it ever isn't.
+- Search still covers every named account, not only the people you have
+  played with; a name is public once picked.
 - A person's name is the only search key; two people with the same
   display name are told apart by nothing but their games.

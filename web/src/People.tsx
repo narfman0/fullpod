@@ -77,6 +77,9 @@ export function People({
     <section className="tab-panel" role="tabpanel">
       <h2 className="decks-title">People</h2>
       {error && <p className="gen-error">{error}</p>}
+      {me && !me.name && (
+        <p className="muted">You have no display name yet, so nobody can find you by name. Pick one under Play → Your name.</p>
+      )}
       <div className="sheet-actions">
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find someone by name" aria-label="Find people" />
       </div>

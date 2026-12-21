@@ -328,7 +328,9 @@ export function Lobby({
         .then(() => setDeckLoadFailed(false))
         .catch(() => setDeckLoadFailed(true)),
       tab === "history" ? loadHistory() : listGames(8).then(setGames).catch(() => {}),
-      llm ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
+      // The box's ledger is the owner's (403 for anyone else); an account's own
+      // balance comes with /api/me.
+      llm && (me?.role ?? "owner") === "owner" ? getUsage().then(setUsage).catch(() => {}) : Promise.resolve(),
       getStatus().then(setStatus).catch(() => {}),
       tables
         .mine()

@@ -27,8 +27,10 @@ cache write, output), a USD estimate at Anthropic first-party rates
 recorded per call by `pilot.py` (cache reads and writes broken out). AI seats' spend is
 charged to the human who started the game.
 
-`GET /api/usage`: today / month / total, by kind, by user, by provider.
-The lobby pill shows "today $x.xx", turns amber at 80% of budget. There
+`GET /api/usage` (the owner's alone — it names everyone's spend):
+today / month / total, by kind, by user, by provider. The owner's lobby
+pill shows "today $x.xx", turns amber at 80% of budget; every other
+account sees its own balance from `/api/me` instead. There
 is no cache-hit rate (there was one until 2026-09-20): the models we run
 are too small for prompt caching to move the bill, so the number was
 noise and its regression alert a false alarm. The ledger still records

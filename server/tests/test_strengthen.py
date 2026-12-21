@@ -15,6 +15,7 @@ from fullpod_server.brackets import estimate_bracket
 from fullpod_server.card_data import CardIndex
 from fullpod_server.decks import Deck, DeckCard
 from fullpod_server.storage import open_store
+from fullpod_server.usage import ledger
 
 REPORT = {
     "assessment": "Your deck wants to recur creatures but only runs four ways to do it.",
@@ -278,7 +279,7 @@ def test_strengthen_route_gates_and_caches(app_env):
         assert c.post(f"/api/decks/{deck_id}/strengthen", json={"goal": "more interaction"}).json()["cached"] is True
         assert len(fake.calls) == 1
         # The ledger knows what it cost and what it was for.
-        assert c.get("/api/usage").json()["by_kind"].get("strengthen") is not None
+        assert ledger().summary()["by_kind"].get("strengthen") is not None  # the owner's /api/usage
         # A bracket the framework doesn't have.
         assert c.post(f"/api/decks/{deck_id}/strengthen", json={"bracket": 9}).status_code == 400
         # Editing the deck invalidates: the key is the list.
