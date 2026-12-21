@@ -111,8 +111,10 @@ def _login(client, email):
 
     pending = default_store().get("auth", "pending")["links"]
     link = next(x["link"] for x in pending if x["email"] == email)
-    r = client.get(link, follow_redirects=False)
-    assert r.status_code == 302 and r.headers["location"] == "/"
+    page = client.get(link, follow_redirects=False)  # the confirm page; its button POSTs
+    assert page.status_code == 200 and "fp_session" not in client.cookies
+    r = client.post(link, headers={"origin": "http://testserver"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
     assert "fp_session" in client.cookies
 
 
@@ -482,3 +484,146 @@ def test_one_read_of_the_person_per_request(tmp_path, monkeypatch):
         bearer = TestClient(client.app).get("/api/decks", headers={"Authorization": f"Bearer {raw}"})
         assert bearer.status_code == 200
         assert reads.count("users") == 1 and reads.count("auth") == 1, reads
+
+
+# ---- issue #115: sign-in that can't be turned against everyone ----
+
+
+def _pending_link(email):
+    from fullpod_server.storage import default_store
+
+    return next(x["link"] for x in default_store().get("auth", "pending")["links"] if x["email"] == email)
+
+
+def test_the_link_page_signs_in_only_on_a_same_site_post(client):
+    """Login CSRF: opening the link (or any page loading it) only offers a
+    button; a POST from another site is refused and leaves the token unburned."""
+    client.post("/api/auth/request", json={"email": "friend@example.com"})
+    link = _pending_link("friend@example.com")
+    page = client.get(link, follow_redirects=False)
+    assert page.status_code == 200 and 'method="post"' in page.text
+    assert "fp_session" not in client.cookies and "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    for headers in ({}, {"origin": "https://evil.example"}, {"origin": "null"}, {"sec-fetch-site": "cross-site"}):
+        r = client.post(link, headers=headers, follow_redirects=False)
+        assert r.status_code == 403 and "fp_session" not in client.cookies, headers
+    assert client.get(link, follow_redirects=False).status_code == 200  # still good
+    r = client.post(link, headers={"sec-fetch-site": "same-origin"}, follow_redirects=False)
+    assert r.status_code == 303 and "fp_session" in client.cookies
+    assert client.get(link, follow_redirects=False).headers["location"].endswith("error=expired")  # burned
+
+
+def test_rate_limits_live_in_the_store_and_refusals_leave_no_counter(tmp_path, monkeypatch, secret_env):
+    """A restart (a new MagicLinks on the same store) keeps the counts; the
+    IP limit is checked first, so a refused request writes nothing, and a
+    counter is a fixed-size hash, never the address itself."""
+    monkeypatch.setenv("FULLPOD_OWNER_EMAIL", "owner@example.com")
+    db = SqliteStore(tmp_path / "db.sqlite3")
+    links = MagicLinks(db, PasteSender(db))
+    for i in range(20):
+        assert not links.request(f"a{i}@example.com", "9.9.9.9", "http://h").get("limited")
+    restarted = MagicLinks(db, PasteSender(db))
+    assert restarted.request("fresh@example.com", "9.9.9.9", "http://h").get("limited")
+    before = db.count("ratelimit")
+    for i in range(50):
+        restarted.request(f"{i}-{'x' * 200}@example.com", "9.9.9.9", "http://h")
+    assert db.count("ratelimit") == before
+    assert all(len(d["id"]) == 64 and "example" not in json.dumps(d) for d in db.list("ratelimit"))
+
+
+def test_rate_counters_past_their_window_are_swept(tmp_path, monkeypatch, secret_env):
+    db = SqliteStore(tmp_path / "db.sqlite3")
+    links = MagicLinks(db, PasteSender(db))
+    links.limited("pw:old@example.com", 10, 60)
+    assert db.count("ratelimit") == 1
+    later = time.time() + 2 * 3600
+    monkeypatch.setattr(time, "time", lambda: later)
+    links.limited("pw:new@example.com", 10, 60)
+    assert db.count("ratelimit") == 1  # the old one is gone, the new one kept
+
+
+def test_sign_in_bodies_are_bounded(client):
+    big = "x" * 100_000 + "@example.com"
+    assert client.post("/api/auth/password", json={"email": big, "password": "p"}).status_code == 422
+    assert client.post("/api/auth/password", json={"email": "a@example.com", "password": "p" * 2000}).status_code == 422
+    assert client.post("/api/auth/request", json={"email": big}).status_code == 422
+
+
+def _ask(client, i, **headers):
+    return client.post("/api/auth/request", json={"email": f"p{i}@example.com"}, headers=headers).json()
+
+
+def test_client_ip_is_fly_client_ip_on_fly_and_the_socket_peer_elsewhere(client, monkeypatch):
+    """On Fly every request's socket peer is the proxy: keyed on it, 20 link
+    requests would stop sign-in mail for everyone. Off Fly the header is the
+    client's own word, so changing it doesn't buy a fresh bucket."""
+    monkeypatch.setenv("FLY_APP_NAME", "fullpod-test")
+    for i in range(20):
+        assert not _ask(client, i, **{"fly-client-ip": "203.0.113.1"}).get("limited")
+    assert _ask(client, 20, **{"fly-client-ip": "203.0.113.1"}).get("limited")
+    assert not _ask(client, 21, **{"fly-client-ip": "203.0.113.2"}).get("limited")  # someone else
+    monkeypatch.delenv("FLY_APP_NAME")
+    for i in range(20):
+        assert not _ask(client, 100 + i, **{"fly-client-ip": f"198.51.100.{i}"}).get("limited")
+    assert _ask(client, 200, **{"fly-client-ip": "198.51.100.250"}).get("limited")
+
+
+def test_emailed_links_never_come_from_the_host_header(tmp_path, monkeypatch, secret_env):
+    monkeypatch.setenv("FULLPOD_OWNER_EMAIL", "owner@example.com")
+    db = SqliteStore(tmp_path / "db.sqlite3")
+    sent = []
+    links = MagicLinks(db, ResendSender("re_x", "Full Pod <login@example.com>", post=sent.append))
+    monkeypatch.setenv("FULLPOD_PUBLIC_URL", "https://pod.example")
+    links.request("owner@example.com", "1.1.1.1", "http://evil.example")
+    assert "https://pod.example/auth/verify?token=" in sent[-1]["text"] and "evil" not in sent[-1]["text"]
+    monkeypatch.delenv("FULLPOD_PUBLIC_URL")
+    with pytest.raises(RuntimeError):
+        links.request("friend@example.com", "1.1.1.1", "http://evil.example")
+    assert len(sent) == 1
+
+
+def test_a_box_that_emails_links_needs_a_public_url_to_start(client, monkeypatch):
+    import fullpod_server.app as appmod
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_x")
+    monkeypatch.delenv("FULLPOD_PUBLIC_URL", raising=False)
+    with pytest.raises(RuntimeError, match="FULLPOD_PUBLIC_URL"):
+        appmod.create_app(engine=False)
+
+
+def test_sign_in_mail_has_a_daily_cap_the_owner_is_outside_of(tmp_path, monkeypatch, secret_env):
+    monkeypatch.setenv("FULLPOD_OWNER_EMAIL", "owner@example.com")
+    monkeypatch.setenv("FULLPOD_PUBLIC_URL", "https://pod.example")
+    monkeypatch.setenv("FULLPOD_MAIL_DAILY_CAP", "2")
+    db = SqliteStore(tmp_path / "db.sqlite3")
+    sent = []
+    links = MagicLinks(db, ResendSender("re_x", "f", post=sent.append))
+    assert links.request("a@example.com", "1.0.0.1", "x")["sent"] == "resend"
+    assert links.request("b@example.com", "1.0.0.2", "x")["sent"] == "resend"
+    assert links.request("c@example.com", "1.0.0.3", "x").get("limited")
+    assert links.request("owner@example.com", "1.0.0.4", "x")["sent"] == "resend"
+    assert [m["to"] for m in sent] == [["a@example.com"], ["b@example.com"], ["owner@example.com"]]
+
+
+def test_password_sign_in_hashes_once_whether_or_not_the_account_exists(client, monkeypatch):
+    """Only accounts with a password used to pay for scrypt, so the answer's
+    timing told which addresses have one. Now every attempt pays once."""
+    import hashlib
+
+    import fullpod_server.auth as auth_mod
+
+    UserStore().upsert_by_email("nopw@example.com")
+    uid = UserStore().upsert_by_email("haspw@example.com")["user_id"]
+    UserStore().set_password(uid, "correct horse battery")
+    auth_mod._dummy_hash()  # built once, outside the count
+    calls = []
+    real = hashlib.scrypt
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(auth_mod.hashlib, "scrypt", counting)
+    for email in ("nobody@example.com", "nopw@example.com", "haspw@example.com"):
+        calls.clear()
+        r = client.post("/api/auth/password", json={"email": email, "password": "wrongwrong"})
+        assert r.status_code == 401 and len(calls) == 1, email

@@ -208,6 +208,11 @@ def create_app(*, engine: bool = True, driver_factory=None) -> FastAPI:
         raise RuntimeError(
             "FULLPOD_OWNER_EMAIL is required: the owner account (sign in with it first; the magic link is in the log)"
         )
+    if os.environ.get("RESEND_API_KEY", "").strip() and not os.environ.get("FULLPOD_PUBLIC_URL", "").strip():
+        raise RuntimeError(
+            "FULLPOD_PUBLIC_URL is required when RESEND_API_KEY is set: emailed sign-in links are built from it, "
+            "never from the request's Host header"
+        )
     secret()  # at start, not on the first sign-in: a network store without FULLPOD_SECRET refuses here
     svc = build_services(engine=engine, driver_factory=driver_factory)
 

@@ -17,8 +17,9 @@ LLM features off / engine down is `503`; budgets `402`; owner-only `403`.
 
 | route | body → response |
 |---|---|
-| `POST /api/auth/request` | `{email}` → `{ok, sent?: "paste"\|"resend", limited?}`; any address gets a link (3 per address per 15 min, 20 per IP per hour); the account is created when it is clicked |
-| `GET /auth/verify?token=` | the magic link: sets the cookie, redirects to `/` |
+| `POST /api/auth/request` | `{email}` (≤ 254 chars) → `{ok, sent?: "paste"\|"resend", limited?}`; any address gets a link (20 per IP per hour, 3 per address per 15 min, at most `FULLPOD_MAIL_DAILY_CAP` emailed a day); the account is created when it is clicked |
+| `GET /auth/verify?token=` | the magic link: a page whose one button POSTs back; expired/used → `302 /#login?error=expired` |
+| `POST /auth/verify?token=` | same-site only (`Sec-Fetch-Site`/`Origin`, else 403): burns the token, sets the cookie, `303 /` (`soft-launch-auth.md` "Sign-in under attack") |
 | `POST /api/auth/logout` | clears the cookie |
 | `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
 | `GET /api/me` | `{user_id, name, role: owner\|friend\|tester, email, plan: owner\|pro\|supporter\|free, llm_allowed, ads, patreon: null\|{name, status, cents, plan, linked, checked}, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, credits: null\|{balance_usd, reserved_usd, month_charged_usd, estimates_usd}, has_password, history_visibility, report_emails, token_art, mats}` |

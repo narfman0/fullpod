@@ -61,10 +61,14 @@ links remain the account-creation and reset path.
 - `POST /api/auth/request {email}` → always `200 {ok: true}` (no account
   enumeration). Mint a token and hand the link to the configured sender —
   for any address since 2026-12-09 (above); until then only allowlisted
-  ones, the rest logged as access requests. Rate limit: 3 per email per
-  15 min, 20 per IP per hour.
-- `GET /auth/verify?token=…` → validates + burns the token, upserts the
-  user, sets the cookie, `302 /`. Expired/used → `302 /login?error=expired`.
+  ones, the rest logged as access requests. Rate limit: 20 per IP per
+  hour, then 3 per email per 15 min, and a daily cap on emailed links
+  ("Sign-in under attack" below).
+- `GET /auth/verify?token=…` → a page with one "Sign in" button (the token
+  is not burned); expired/used → `302 /#login?error=expired`. The button
+  `POST /auth/verify?token=…` validates + burns the token, upserts the
+  user, sets the cookie, `303 /` (or the invite's table). Since 2026-12-21;
+  before, the GET signed in.
 - `GET /api/me` → `{user_id, email, name, role, budget: {today_usd, cap}}`
   or `401`. `POST /api/me {name}` renames (replaces the lobby name field).
 - `POST /api/auth/logout` clears the cookie.
@@ -72,8 +76,8 @@ links remain the account-creation and reset path.
   optional and additive — `POST /api/me/password {password, current?}`
   sets/changes/clears one (signed-in; `current` required when one exists;
   min 8 chars), then `POST /api/auth/password {email, password}` signs in
-  without touching the inbox (uniform 401, rate-limited 10/email/15min +
-  30/IP/hr). Stored as `scrypt$<salt>$<hash>` on the user row (stdlib
+  without touching the inbox (uniform 401 in uniform time, rate-limited
+  30/IP/hr, then 10/email/15min). Stored as `scrypt$<salt>$<hash>` on the user row (stdlib
   scrypt, n=2^14 r=8 p=1; never serialized to any API response). Forgot it
   = the magic link, which still signs in; there is no separate reset flow.
   The login form's password field is optional — blank falls back to
@@ -157,11 +161,62 @@ Senders (Resend whenever `RESEND_API_KEY` is set, else paste):
    auth on locally). 3. Allowlist + admin page + per-user budgets. 4.
    Resend sender behind the flag. 5. Deploy (see deploy-fly.md), invite.
 
+## Sign-in under attack (2026-12-21, issue #115)
+
+The sign-in routes are the ones anyone can call, so each is shaped so that
+one caller cannot spend it for everyone, fill the machine, or turn it on
+someone else.
+
+- **Whose IP.** On Fly the socket peer is Fly's proxy, so the limits key on
+  `Fly-Client-IP`, the client address the proxy hands on — read only when
+  `FLY_APP_NAME` is set (Fly sets it in every Machine). Anywhere else (the
+  LAN mirror, `make server`) the header would be the client's own word, so
+  it is ignored and the socket peer is the client (`deps.client_ip`).
+  Fly's docs describe the header as the client "from the perspective of
+  Fly Proxy" without saying in so many words that a client-sent one is
+  replaced; `X-Forwarded-For` is the one they warn is spoofable.
+- **Counters in the store.** Every limit (link requests, password tries,
+  the mail cap) is a sliding window in the document store's `ratelimit`
+  collection (`auth.RateLimiter`), one document per key under the key's
+  sha256, so a restart or a second machine keeps the count and a 100 KB
+  address costs 64 bytes. The IP's limit is checked before the address's
+  and a refused request writes nothing, so one IP leaves at most its own
+  limit's worth of counters; counters past their window are deleted by a
+  sweep that runs on a sign-in request at most once an hour. Only the
+  sign-in routes read it (one read and one write per check). Two machines
+  checking the same key at once can each let one more through.
+- **Bounded bodies.** An email is at most 254 characters and a password
+  1 024 (`models.py`); longer is a 422 before anything is hashed or stored.
+- **A daily cap on mail.** With Resend, at most `FULLPOD_MAIL_DAILY_CAP`
+  (50) sign-in emails go out in any 24 hours, below Resend's free 100 a
+  day (the key is shared). Past it a request answers `{ok, limited: true}`
+  and the log says why. The owner's own link is never held by it, so a
+  flood cannot lock the owner out.
+- **Emailed links name this box, not the request's host.** A box that
+  emails links (`RESEND_API_KEY` set) refuses to start without
+  `FULLPOD_PUBLIC_URL`, and builds every emailed link from it; the
+  request's `Host` header, which anyone can set, never reaches an email.
+  A box that couriers links (paste) still falls back to the request's host
+  when the variable is unset: the link goes only to the log and the
+  owner's Admin page, where the owner sees the host before passing it on.
+- **Uniform time.** A password sign-in runs one scrypt whether the account
+  exists, has no password, or has the wrong one (against a throwaway hash
+  for the first two), so the answer's timing says nothing about which
+  addresses have accounts.
+- **Login CSRF.** Opening a link only shows a button; the sign-in is the
+  button's POST, and it is refused (403, token unburned) unless the browser
+  says it came from this site (`Sec-Fetch-Site: same-origin`, or an
+  `Origin` whose host is this box's). Another site can no longer sign a
+  visitor into the attacker's account with an image or a redirect. The
+  page is not cacheable, not frameable and sends no referrer. A link
+  already in someone's inbox keeps working: it opens the page, one click.
+
 ## As built (2026-09-15)
 
 `auth.py`. `/api/*` and the game websocket need an HMAC `fp_session`
 cookie (`/api/auth/*`, `/api/status`, `/healthz` are public); there is no
-auth-off mode. Magic links: `POST /api/auth/request` → `GET /auth/verify`,
+auth-off mode. Magic links: `POST /api/auth/request` → `GET /auth/verify`
+(a confirm page) → `POST /auth/verify`,
 15-minute single-use hashed tokens, rate-limited; sender `paste` (link in
 the log + owner admin page), or Resend whenever `RESEND_API_KEY` is set
 (`FULLPOD_MAIL_FROM` for the from-address). Any address gets a link

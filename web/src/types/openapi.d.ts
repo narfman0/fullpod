@@ -378,7 +378,9 @@ export interface paths {
          * Auth Password
          * @description Password sign-in — additive to magic links (which remain the
          *     account-creation and forgot-password path). Uniform 401 whether the
-         *     email is unknown or the password wrong; rate-limited like links.
+         *     email is unknown or the password wrong, and in the same time: an
+         *     account without a password, or no account, still costs one scrypt.
+         *     Rate-limited like links, the IP before the address.
          */
         post: operations["auth_password_api_auth_password_post"];
         delete?: never;
@@ -1943,10 +1945,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Auth Verify */
-        get: operations["auth_verify_auth_verify_get"];
+        /**
+         * Auth Verify Page
+         * @description The magic link: a page with one button that POSTs back here. An
+         *     expired or used token goes straight to the login screen.
+         */
+        get: operations["auth_verify_page_auth_verify_get"];
         put?: never;
-        post?: never;
+        /** Auth Verify */
+        post: operations["auth_verify_auth_verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8001,7 +8008,38 @@ export interface operations {
             };
         };
     };
-    auth_verify_auth_verify_get: {
+    auth_verify_page_auth_verify_get: {
+        parameters: {
+            query: {
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    auth_verify_auth_verify_post: {
         parameters: {
             query: {
                 token: string;

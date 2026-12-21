@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
+import os
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from fullpod_server import patreon
 from fullpod_server import shapes as S
@@ -16,6 +19,7 @@ from fullpod_server.credits import credits
 from fullpod_server.deps import (
     Ident,
     Svc,
+    client_ip,
     identity_of,
     llm_allowed,
     llm_visible,
@@ -129,19 +133,78 @@ async def set_my_mats(body: MatsSet, ident: Ident, svc: Svc) -> S.Mats:
 
 @router.post("/api/auth/request")
 async def auth_request(body: EmailIn, request: Request, response: Response, svc: Svc) -> S.LinkRequest:
-    ip = request.client.host if request.client else "?"
-    return await asyncio.to_thread(svc.links.request, body.email, ip, public_url(request))
+    return await asyncio.to_thread(svc.links.request, body.email, client_ip(request), public_url(request))
 
 
-@router.get("/auth/verify", response_class=RedirectResponse)
-async def auth_verify(token: str, request: Request, svc: Svc) -> Response:
-    doc = svc.links.verify_full(token)
-    if not doc:
+# The link in the email opens this page; its button is what signs in. A GET
+# that signed in would let any page sign a visitor into the attacker's own
+# account with an <img> or a redirect (login CSRF, issue #115), so the GET
+# only offers, and the POST checks it came from this page.
+_CONFIRM_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sign in to Full Pod</title>
+<style>
+body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+background:#14161a;color:#e8e6e1;font:16px/1.4 system-ui,sans-serif}}
+main{{text-align:center;padding:2rem}}
+button{{font:inherit;font-size:1.1rem;padding:.8rem 2rem;border:0;border-radius:8px;
+background:#3d7be0;color:#fff;cursor:pointer}}
+p{{color:#a9a69f}}
+</style></head>
+<body><main>
+<h1>Full Pod</h1>
+<form method="post" action="/auth/verify?token={token}">
+<button type="submit" autofocus>Sign in</button>
+</form>
+<p>Didn't ask for this link? Close this page.</p>
+</main></body></html>
+"""
+
+# Not framed (the button can't be clickjacked), not cached, no referrer.
+_PAGE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+
+
+def _same_origin(request: Request) -> bool:
+    """Whether a POST came from a page on this site: the browser's
+    `Sec-Fetch-Site`, else its `Origin` against this box's host. A
+    cross-site form carries neither, so it is refused."""
+    if request.headers.get("sec-fetch-site") == "same-origin":
+        return True
+    origin = request.headers.get("origin", "")
+    if not origin or origin == "null":
+        return False
+    hosts = {request.headers.get("host", ""), urlparse(os.environ.get("FULLPOD_PUBLIC_URL", "")).netloc}
+    return urlparse(origin).netloc in hosts - {""}
+
+
+@router.get("/auth/verify", response_class=HTMLResponse)
+async def auth_verify_page(token: str, svc: Svc) -> Response:
+    """The magic link: a page with one button that POSTs back here. An
+    expired or used token goes straight to the login screen."""
+    if not await asyncio.to_thread(svc.links.peek, token):
         return RedirectResponse("/#login?error=expired", status_code=302)
+    page = _CONFIRM_PAGE.format(token=html.escape(quote(token, safe="")))
+    return HTMLResponse(page, headers=_PAGE_HEADERS)
+
+
+@router.post("/auth/verify", response_class=RedirectResponse)
+async def auth_verify(token: str, request: Request, svc: Svc) -> Response:
+    if not _same_origin(request):
+        raise HTTPException(403, "open the sign-in link again and press the button")
+    doc = await asyncio.to_thread(svc.links.verify_full, token)
+    if not doc:
+        return RedirectResponse("/#login?error=expired", status_code=303)
     user = svc.users.upsert_by_email(doc["email"])
     nxt = str(doc.get("next") or "")
     # An invite lands on its table; anything else on the lobby. Only a hash.
-    resp = RedirectResponse("/" + (nxt if nxt.startswith("#") and len(nxt) < 80 else ""), status_code=302)
+    resp = RedirectResponse("/" + (nxt if nxt.startswith("#") and len(nxt) < 80 else ""), status_code=303)
     set_cookie(resp, SESSION_COOKIE, make_cookie(user["user_id"]), request, SESSION_DAYS)
     return resp
 
@@ -150,13 +213,16 @@ async def auth_verify(token: str, request: Request, svc: Svc) -> Response:
 async def auth_password(body: PasswordSignIn, request: Request, response: Response, svc: Svc) -> S.Ok:
     """Password sign-in — additive to magic links (which remain the
     account-creation and forgot-password path). Uniform 401 whether the
-    email is unknown or the password wrong; rate-limited like links."""
-    ip = request.client.host if request.client else "?"
+    email is unknown or the password wrong, and in the same time: an
+    account without a password, or no account, still costs one scrypt.
+    Rate-limited like links, the IP before the address."""
     email = body.email.strip().lower()
-    if svc.links.limited(f"pw:{email}", 10, 15 * 60) or svc.links.limited(f"pwip:{ip}", 30, 3600):
+    limits = (f"pwip:{client_ip(request)}", 30, 3600), (f"pw:{email}", 10, 15 * 60)
+    if await asyncio.to_thread(lambda: any(svc.links.limited(*lim) for lim in limits)):
         raise HTTPException(429, "too many attempts — wait a bit or use a sign-in link")
     user = await asyncio.to_thread(svc.users.by_email, email)
-    if user is None or not await asyncio.to_thread(check_password, body.password, user.get("password")):
+    stored = (user or {}).get("password")
+    if not await asyncio.to_thread(check_password, body.password, stored) or user is None:
         raise HTTPException(401, "wrong email or password")
     svc.users.touch(user)
     set_cookie(response, SESSION_COOKIE, make_cookie(user["user_id"]), request, SESSION_DAYS)

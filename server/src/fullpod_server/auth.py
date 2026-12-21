@@ -1,7 +1,8 @@
 """Accounts, sessions, magic links (design: docs/soft-launch-auth.md).
 
 Always on: `/api/*` and the game websocket need a signed `fp_session` cookie,
-minted by a magic link (`POST /api/auth/request` → `GET /auth/verify`), a
+minted by a magic link (`POST /api/auth/request` → `GET /auth/verify`, a
+page whose button is `POST /auth/verify`), a
 password, or an access token. Any address may ask for a link; clicking it is
 what proves the address, and the account is created then.
 `FULLPOD_OWNER_EMAIL` names the owner and is required to start.
@@ -353,9 +354,32 @@ def hash_password(password: str, salt: bytes | None = None) -> str:
     return f"scrypt${salt.hex()}${digest.hex()}"
 
 
+# Checked against when there is no account or it has no password, so a
+# wrong guess costs one scrypt either way and the timing says nothing about
+# which addresses have accounts (issue #115). Built once, on first use.
+_DUMMY_HASH: str | None = None
+
+
+def _dummy_hash() -> str:
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+    return _DUMMY_HASH
+
+
 def check_password(password: str, stored: str | None) -> bool:
-    if not stored or not password:
+    """Whether `password` matches `stored`. Always runs one scrypt when a
+    password was given, against a throwaway hash when there is nothing
+    stored, so a missing account answers as slowly as a wrong password."""
+    if not password:
         return False
+    if not stored:
+        _verify(password, _dummy_hash())
+        return False
+    return _verify(password, stored)
+
+
+def _verify(password: str, stored: str) -> bool:
     try:
         algo, salt_hex, digest_hex = stored.split("$")
         if algo != "scrypt":
@@ -364,6 +388,63 @@ def check_password(password: str, stored: str | None) -> bool:
         return hmac.compare_digest(digest.hex(), digest_hex)
     except ValueError:
         return False
+
+
+# ---------- rate limits ----------
+
+RATES = "ratelimit"
+DEFAULT_MAIL_DAILY_CAP = 50  # Resend's free tier is 100 a day, and the key is shared
+
+
+def mail_daily_cap() -> int:
+    """At most this many sign-in emails in any 24 hours (`FULLPOD_MAIL_DAILY_CAP`,
+    0 = no cap); the owner's own link is never held by it."""
+    try:
+        return max(0, int(os.environ.get("FULLPOD_MAIL_DAILY_CAP", DEFAULT_MAIL_DAILY_CAP)))
+    except ValueError:
+        return DEFAULT_MAIL_DAILY_CAP
+
+
+class RateLimiter:
+    """Sliding-window counters for the sign-in routes, kept in the document
+    store so a restart or a second machine doesn't reset them (issue #115).
+    A counter is one document under the sha256 of its key, so a long email
+    costs 64 bytes; it is written only when a hit is allowed, and counters
+    past their window are deleted by a sweep at most once an hour. Only the
+    sign-in routes call this: one read and one write each.
+
+    The read-then-write is not atomic across machines, so two at once can
+    each let one more through; these limits are about abuse, not exact counts."""
+
+    SWEEP_EVERY_S = 3600
+
+    def __init__(self, store: DocumentStore):
+        self.store = store
+        self._lock = threading.Lock()
+        self._swept = 0.0
+
+    def hit(self, key: str, limit: int, window: float) -> bool:
+        """True when `key` already has `limit` hits in the last `window`
+        seconds (refused, nothing written); else records one and returns False."""
+        now = time.time()
+        doc_id = _h(key)
+        with self._lock:
+            self._sweep(now)
+            doc = self.store.get(RATES, doc_id) or {}
+            hits = [float(t) for t in doc.get("hits", []) if now - float(t) < window]
+            if len(hits) >= limit:
+                return True
+            hits.append(now)
+            self.store.put(RATES, doc_id, {"id": doc_id, "hits": hits, "expires": now + window})
+            return False
+
+    def _sweep(self, now: float) -> None:
+        if now - self._swept < self.SWEEP_EVERY_S:
+            return
+        self._swept = now
+        for doc in self.store.list(RATES):
+            if float(doc.get("expires") or 0) < now and doc.get("id"):
+                self.store.delete(RATES, doc["id"])
 
 
 # ---------- magic links ----------
@@ -375,33 +456,35 @@ class MagicLinks:
     def __init__(self, store: DocumentStore | None = None, sender: Sender | None = None):
         self.store = store or default_store()
         self.sender = sender or make_sender(self.store)
-        self._rate: dict[str, list[float]] = {}
-        self._lock = threading.Lock()
-
-    def _limited(self, key: str, limit: int, window: float) -> bool:
-        now = time.time()
-        with self._lock:
-            hits = [t for t in self._rate.get(key, []) if now - t < window]
-            self._rate[key] = hits
-            if len(hits) >= limit:
-                return True
-            hits.append(now)
-            return False
+        self.rate = RateLimiter(self.store)
 
     def limited(self, key: str, limit: int, window: float) -> bool:
         """Public face of the rate limiter (password sign-in shares it)."""
-        return self._limited(key, limit, window)
+        return self.rate.hit(key, limit, window)
 
     def request(self, email: str, ip: str, public_url: str, *, next_hash: str | None = None) -> dict:
         """Mail any address a sign-in link (rate-limited). The account is made
-        only when the link is clicked (`/auth/verify`), so asking proves
+        only when the link is used (`POST /auth/verify`), so asking proves
         nothing and creates nothing. `next_hash` (e.g. "#t/ABC123") is where
         the link lands after signing in — a table invite."""
         email = email.strip().lower()
         if not email or "@" not in email:
             return {"ok": True}
-        if self._limited(f"email:{email}", 3, 15 * 60) or self._limited(f"ip:{ip}", 20, 3600):
+        # The address's own limit only after the IP's: a refused request
+        # leaves no counter behind (issue #115).
+        if self.rate.hit(f"ip:{ip}", 20, 3600) or self.rate.hit(f"email:{email}", 3, 15 * 60):
             return {"ok": True, "limited": True}
+        if self.sender.kind == "resend":
+            # An emailed link is never built from the request's Host header:
+            # anyone can send that one (issue #115). create_app refuses to
+            # start with RESEND_API_KEY and no FULLPOD_PUBLIC_URL.
+            public_url = os.environ.get("FULLPOD_PUBLIC_URL", "").strip()
+            if not public_url:
+                raise RuntimeError("FULLPOD_PUBLIC_URL is required to email sign-in links")
+            cap = mail_daily_cap()
+            if cap and email != owner_email() and self.rate.hit("mail:day", cap, 86400):
+                logger.warning("sign-in mail held: %d sent in the last 24 h (FULLPOD_MAIL_DAILY_CAP)", cap)
+                return {"ok": True, "limited": True}
         raw = secrets.token_urlsafe(32)
         self.store.put(
             AUTH,
@@ -422,6 +505,14 @@ class MagicLinks:
         """Email for a valid token (burning it), else None."""
         doc = self.verify_full(raw)
         return doc["email"] if doc else None
+
+    def peek(self, raw: str) -> bool:
+        """Whether a token would sign in now, without burning it: the
+        confirm page (`GET /auth/verify`) asks before it offers the button."""
+        if not raw:
+            return False
+        doc = self.store.get(AUTH, f"token:{_h(raw)}")
+        return bool(doc) and not doc.get("used") and float(doc.get("expires", 0)) >= time.time()
 
     def verify_full(self, raw: str) -> dict | None:
         """The token's record for a valid token (burning it): email, and

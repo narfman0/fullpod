@@ -25,18 +25,25 @@ class Rename(Body):
     name: str = ""
 
 
+# An address is at most 254 characters (RFC 5321); a password past 1 KB is
+# no one's. Both bound what one sign-in request makes the server hash and
+# hold (issue #115).
+EMAIL_MAX = 254
+PASSWORD_MAX = 1024
+
+
 class EmailIn(Body):
-    email: str = ""
+    email: str = Field("", max_length=EMAIL_MAX)
 
 
 class PasswordSignIn(Body):
-    email: str = ""
-    password: str = ""
+    email: str = Field("", max_length=EMAIL_MAX)
+    password: str = Field("", max_length=PASSWORD_MAX)
 
 
 class PasswordIn(Body):
-    password: str = ""
-    current: str = ""
+    password: str = Field("", max_length=PASSWORD_MAX)
+    current: str = Field("", max_length=PASSWORD_MAX)
 
 
 class TokenCreate(Body):

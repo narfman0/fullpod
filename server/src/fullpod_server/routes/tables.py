@@ -16,6 +16,7 @@ from fullpod_server.deps import (
     Ident,
     Svc,
     check_budget,
+    client_ip,
     identity_or_none,
     public_url,
     require_not_maintenance,
@@ -257,8 +258,9 @@ async def invite_to_table(code: str, body: EmailIn, request: Request, ident: Ide
     email = body.email.strip().lower()
     if "@" not in email:
         raise HTTPException(400, "enter a valid email")
-    ip = request.client.host if request.client else "?"
-    out = await asyncio.to_thread(svc.links.request, email, ip, public_url(request), next_hash=f"#t/{t['code']}")
+    out = await asyncio.to_thread(
+        svc.links.request, email, client_ip(request), public_url(request), next_hash=f"#t/{t['code']}"
+    )
     return {"invited": email, **out}
 
 

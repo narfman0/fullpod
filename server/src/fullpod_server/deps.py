@@ -223,6 +223,19 @@ def check_credit(svc: Services, ident: Identity, kind: str = "game", units: int 
 # ---- response helpers ----
 
 
+def client_ip(request: Request) -> str:
+    """The address a request came from, for the sign-in rate limits. On Fly
+    (`FLY_APP_NAME` is set in every Machine) the socket peer is Fly's proxy,
+    which puts the real client in `Fly-Client-IP`; anywhere else (the LAN
+    mirror, `make server`) that header is the client's own word and is
+    ignored, and the socket peer is the client (docs/soft-launch-auth.md)."""
+    if os.environ.get("FLY_APP_NAME"):
+        fly = request.headers.get("fly-client-ip", "").strip()
+        if fly:
+            return fly[:64]
+    return request.client.host if request.client else "?"
+
+
 def public_url(request: Request) -> str:
     return (
         os.environ.get("FULLPOD_PUBLIC_URL")
