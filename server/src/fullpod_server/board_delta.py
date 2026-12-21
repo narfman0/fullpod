@@ -511,13 +511,39 @@ def _keep(game_id: str, key: object, index: BoardIndex) -> None:
             _cache.popitem(last=False)
 
 
-def index_for_stream(game_id: str, stream: Any) -> BoardIndex:
-    """A live game's boards: folded once, then extended as the stream grows."""
+def index_for_stream(game_id: str, stream: Any, base: BoardIndex | None = None) -> BoardIndex:
+    """A live game's boards: folded once, then extended as the stream grows.
+    On the event loop this folds `unfolded` events: a reader that would fold
+    more than a live tail folds in a thread first (`refold_stream`, #130)
+    and passes that fold as `base`, which stands in for the cached one when
+    the cache has meanwhile dropped it."""
     key = ("live", id(stream))
     index = _cached(game_id, key)
-    if index is None:
-        index = BoardIndex()
+    if index is None or (base is not None and base.seen > index.seen):
+        index = base or BoardIndex()
     index.extend(e.to_dict() for e in stream.snapshot(index.seen))
+    _keep(game_id, key, index)
+    return index
+
+
+def unfolded(game_id: str, stream: Any) -> int:
+    """How many of a live stream's events `index_for_stream` would fold now."""
+    index = _cached(game_id, ("live", id(stream)))
+    return stream.last_seq + 1 - (index.seen if index is not None else 0)
+
+
+def refold_stream(game_id: str, stream: Any, events: list) -> BoardIndex:
+    """Fold a live stream's `events` (its snapshot, taken on the loop) into a
+    new index, in a thread, and keep it unless the cache already holds one
+    as far along (returned instead): the cached index is extended only on
+    the loop, so this never touches it."""
+    index = BoardIndex()
+    index.extend(e.to_dict() for e in events)
+    key = ("live", id(stream))
+    with _cache_lock:
+        hit = _cache.get(game_id)
+        if hit is not None and hit[0] == key and hit[1].seen >= index.seen:
+            return hit[1]
     _keep(game_id, key, index)
     return index
 
@@ -529,6 +555,13 @@ def _lines(path: Path) -> Iterator[dict]:
                 yield json.loads(line)
             except ValueError:
                 continue
+
+
+def cached_file_index(game_id: str, path: Path) -> BoardIndex | None:
+    """`index_for_file`'s fold when it is cached and the file unchanged —
+    a read that folds nothing."""
+    st = path.stat()
+    return _cached(game_id, ("file", st.st_size, st.st_mtime_ns))
 
 
 def index_for_file(game_id: str, path: Path) -> BoardIndex:

@@ -119,6 +119,9 @@ async def parse_deck_text(body: DeckParse, ident: Ident, svc: Svc) -> S.ParsedDe
     }
 
 
+MAX_DECKS_PER_ACCOUNT = 500
+
+
 @router.post("/decks")
 async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
     """Four shapes: `{paste, name?, deck_id?}` imports a list; `{precon_id,
@@ -128,6 +131,14 @@ async def save_deck(body: DeckSave, ident: Ident, svc: Svc) -> S.Deck:
     # The stored deck, when this save targets one: you can't overwrite someone
     # else's, and what these shapes don't carry is kept below.
     before = own_deck(svc, body.deck_id, ident) if body.deck_id else None
+    # A new deck is a stored document: an account holds at most
+    # `MAX_DECKS_PER_ACCOUNT` (#130), far over any real collection.
+    if (
+        before is None
+        and not ident.is_owner
+        and await asyncio.to_thread(svc.decks.count_for, ident.user_id) >= MAX_DECKS_PER_ACCOUNT
+    ):
+        raise HTTPException(409, f"An account holds at most {MAX_DECKS_PER_ACCOUNT} decks — delete one first")
     if body.paste is not None:
         # A link is not a list. Nothing here reads Moxfield (owner decision,
         # 2026-09-29), so a paste that is only a deck URL would parse as one

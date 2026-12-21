@@ -419,7 +419,8 @@ export interface paths {
         /**
          * Create Token
          * @description Mint a token for scripts and CI: shown once, stored hashed. Sent as
-         *     `Authorization: Bearer` it is this account wherever the cookie is.
+         *     `Authorization: Bearer` it is this account wherever the cookie is. An
+         *     account holds at most `MAX_TOKENS_PER_ACCOUNT` (409 past it: revoke one).
          */
         post: operations["create_token_api_auth_tokens_post"];
         delete?: never;

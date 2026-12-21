@@ -528,7 +528,10 @@ export function useGameSocket(gameId: string | null) {
       retry = null;
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const since = lastSeqRef.current + 1;
-      socket = new WebSocket(`${proto}://${location.host}/ws/games/${gameId}?since=${since}`);
+      // A reconnect has the stream so far, so it takes no `board.sync` (the
+      // bases it has already): `sync=0` keeps it a free tail on the server
+      // (docs/api.md, #130).
+      socket = new WebSocket(`${proto}://${location.host}/ws/games/${gameId}?since=${since}${since > 0 ? "&sync=0" : ""}`);
       socketRef.current = socket;
       setConnection((c) => (c === "open" || c === "connecting" ? "connecting" : "reconnecting"));
       socket.onopen = () => {

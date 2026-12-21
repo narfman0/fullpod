@@ -494,6 +494,10 @@ class DeckStore:
             out.append(row)
         return out
 
+    def count_for(self, user_id: str) -> int:
+        """How many decks this account holds (one filtered read)."""
+        return len(self.store.list(COLLECTION, where={"user_id": user_id}))
+
     def delete(self, deck_id: str) -> bool:
         self._analysis.pop(deck_id, None)
         return self.store.delete(COLLECTION, deck_id)

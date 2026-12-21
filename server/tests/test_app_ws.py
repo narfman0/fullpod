@@ -757,3 +757,67 @@ def test_the_served_websocket_frame_cap_is_the_one_the_route_enforces():
     for command in (served, server_target):
         assert f"--ws-max-size {WS_MAX_BYTES}" in command, command
         assert f"--ws-max-queue {WS_MAX_QUEUE}" in command, command
+
+
+def test_the_table_socket_lets_a_client_go_quietly(monkeypatch):
+    """#130: the join page's socket (`_serve_table`) raised when the client
+    went between a table change and its send (a send on a closed socket),
+    and a reader (`_until_closed`) that failed instead of seeing the close
+    was a task exception nobody retrieved. Both end the socket quietly."""
+    import asyncio
+    import gc
+
+    from fullpod_server.routes import tables
+
+    monkeypatch.setattr(tables, "public_view", lambda t, me: {"table_id": t["table_id"]})
+
+    class Hub:
+        def __init__(self):
+            self.q: asyncio.Queue = asyncio.Queue()
+
+        def subscribe(self, _table_id):
+            return self.q
+
+        def unsubscribe(self, _table_id, _q):
+            self.q = None
+
+    class Svc:
+        def __init__(self):
+            self.tables = self
+            self.hub = Hub()
+
+        def get(self, _table_id):
+            return {"table_id": "t1", "status": "open"}
+
+    class GoneOnSecondSend:
+        sent = 0
+
+        async def send_text(self, _text):
+            self.sent += 1
+            if self.sent > 1:
+                raise RuntimeError('Cannot call "send" once a close message has been sent.')
+
+        async def receive(self):
+            await asyncio.sleep(3600)
+
+    class ReaderFails:
+        async def send_text(self, _text):
+            pass
+
+        async def receive(self):
+            raise RuntimeError("the read failed")
+
+    async def run() -> list:
+        unretrieved: list = []
+        asyncio.get_running_loop().set_exception_handler(lambda _loop, ctx: unretrieved.append(ctx))
+        svc = Svc()
+        svc.hub.q.put_nowait("changed")
+        await tables._serve_table(GoneOnSecondSend(), svc, {"table_id": "t1"}, "me")
+        assert svc.hub.q is None  # unsubscribed
+        await tables._serve_table(ReaderFails(), Svc(), {"table_id": "t1"}, "me")
+        await asyncio.sleep(0)
+        gc.collect()
+        await asyncio.sleep(0)
+        return unretrieved
+
+    assert asyncio.run(run()) == []

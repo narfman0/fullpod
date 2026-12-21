@@ -48,6 +48,11 @@ Endpoints: `GET /api/cards/search`, `GET /api/cards/by-name/{name}`,
 
 ## Import, validation, export
 
+A deck is a document of the account's in the store; an account holds at
+most `MAX_DECKS_PER_ACCOUNT` (500, `routes/decks.py`, #130) and a new one
+past it is `409` (delete one first). Saving a deck it already holds is
+never refused, and the owner is not capped.
+
 `decks.py` parses pasted lists (Arena, MTGO, plain `<count> <name>`, and
 the Moxfield `.txt` layout: mainboard, blank line, commander). A list that
 marks no commander — no blank line, no `SB:`, no `Commander` header —

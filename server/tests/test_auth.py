@@ -462,6 +462,28 @@ def test_personal_access_tokens(tmp_path, monkeypatch):
         assert client.delete(f"/api/auth/tokens/{tid}").status_code == 404
 
 
+def test_an_account_holds_a_bounded_number_of_tokens(tmp_path, monkeypatch):
+    """#130: a token is a stored row and a credential, so an account holds
+    at most `MAX_TOKENS_PER_ACCOUNT` (409 past it). Revoking one deletes
+    it, so revoke-and-mint can't grow the store either."""
+    from fullpod_server.routes import auth as auth_routes
+
+    monkeypatch.setattr(auth_routes, "MAX_TOKENS_PER_ACCOUNT", 3)
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    with TestClient(make_app()) as client:
+        uid = sign_in(client, "tester@example.com")
+        made = [client.post("/api/auth/tokens", json={"label": f"t{k}"}).json()["id"] for k in range(3)]
+        over = client.post("/api/auth/tokens", json={"label": "one more"})
+        assert over.status_code == 409 and "at most 3" in over.json()["detail"]
+        store = client.app.state.services.tokens.store
+        rows = lambda: [d for d in store.list("auth", where={"user_id": uid}) if d.get("key")]  # noqa: E731
+        assert len(rows()) == 3
+        for _ in range(5):
+            assert client.delete(f"/api/auth/tokens/{made.pop()}").status_code == 200
+            made.append(client.post("/api/auth/tokens", json={"label": "again"}).json()["id"])
+        assert len(rows()) == 3 and len(client.get("/api/auth/tokens").json()["tokens"]) == 3
+
+
 def test_one_read_of_the_person_per_request(tmp_path, monkeypatch):
     """The session middleware's read of the user row is the one the route's
     `Ident` (and `/api/me`) uses: on a store a network away every read is a

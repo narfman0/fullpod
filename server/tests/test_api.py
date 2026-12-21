@@ -210,6 +210,26 @@ def test_deck_save_structured(client):
     assert r.json()["card_count"] == 3
 
 
+def test_an_account_holds_a_bounded_number_of_decks(client, monkeypatch):
+    """#130: every new deck is a stored document, so an account's count is
+    capped (409 past it); saving one it holds still works, and the owner is
+    not capped."""
+    from fullpod_server.routes import decks as deck_routes
+
+    monkeypatch.setattr(deck_routes, "MAX_DECKS_PER_ACCOUNT", 3)
+    body = {"name": "Built", "commanders": [], "mainboard": [{"name": "Sol Ring", "count": 1}]}
+    sign_in(client, "tester@example.com")
+    ids = [client.post("/api/decks", json=body).json()["deck_id"] for _ in range(3)]
+    over = client.post("/api/decks", json=body)
+    assert over.status_code == 409 and "at most 3" in over.json()["detail"]
+    assert client.post("/api/decks", json={"paste": "1 Sol Ring"}).status_code == 409
+    assert client.post("/api/decks", json={**body, "deck_id": ids[0], "name": "Renamed"}).status_code == 200
+    assert client.delete(f"/api/decks/{ids[1]}").status_code == 200
+    assert client.post("/api/decks", json=body).status_code == 200
+    sign_in(client)
+    assert all(client.post("/api/decks", json=body).status_code == 200 for _ in range(4))
+
+
 def test_recent_games_and_deck_summary_fields(client):
     assert client.get("/api/games").json()["games"] == [] or isinstance(client.get("/api/games").json()["games"], list)
     r = client.post("/api/decks", json={"paste": "1 Sol Ring\n1 Lightning Bolt", "name": "Summary Deck"})

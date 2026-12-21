@@ -9,12 +9,13 @@ import contextlib
 import json
 from collections.abc import Iterator
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
 from fullpod_server import board_delta
 from fullpod_server.bridge_protocol import PASS_UNTIL_KINDS, REPEAT_MAX
 from fullpod_server.deps import identity_or_none, ws_services
-from fullpod_server.routes.games import may_see, my_seat, redact
+from fullpod_server.read_gate import LIVE_TAIL_EVENTS, Reader, Ticket, admit, encode_slot
+from fullpod_server.routes.games import may_see, my_seat, redact, stream_finished
 from fullpod_server.seat_loop import REPEAT, TAKE_BACK
 
 router = APIRouter()
@@ -37,6 +38,13 @@ CHAT_WINDOW_S = 10.0
 WS_MAX_BYTES = 64 * 1024
 WS_MAX_QUEUE = 4
 MAX_SOCKETS_PER_ACCOUNT = 12
+
+# A long backlog (#130) is redacted and encoded in a thread this many events
+# at a time, one chunk per turn of the encode slot, and sent yielding to the
+# loop every `SEND_BATCH` frames: other readers' chunks and the games being
+# played go between.
+BACKLOG_CHUNK = 500
+SEND_BATCH = 50
 
 
 def open_sockets(ws: WebSocket, pool: str = "game_sockets") -> dict[str, int]:
@@ -77,7 +85,7 @@ def seat_label(game, seat: str) -> str:
 
 
 @router.websocket("/ws/games/{game_id}")
-async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
+async def game_socket(ws: WebSocket, game_id: str, since: int = 0, sync: int = 1) -> None:
     svc = ws_services(ws)
     # Accept before refusing: a close() before accept() is sent as an HTTP
     # 403 handshake rejection, which reaches the browser as a bare 1006 —
@@ -105,12 +113,54 @@ async def game_socket(ws: WebSocket, game_id: str, since: int = 0) -> None:
         if not held:
             await ws.close(code=4429, reason="too many open game sockets")
             return
-        await _serve(ws, svc, game, game_id, ident, since)
+        await _serve(ws, svc, game, game_id, ident, since, bool(sync))
 
 
-async def _serve(ws: WebSocket, svc, game, game_id: str, ident, since: int) -> None:
+async def _join(ws: WebSocket, svc, game, game_id: str, ident, seat: str | None, since: int, sync: bool):
+    """A join that costs a whole record goes through the read gate like any
+    other read (#130): a backlog longer than a live tail (a page load is
+    `since=0`), or a `board.sync` that would fold more than one. Admitted, it
+    is charged to the account (seated or not) and is the account's one
+    costly read until the backlog is sent; refused, the socket closes 4429
+    and the client waits out its backoff. A reconnect's tail is free.
+    Returns the ticket (None for a free join), or False when refused."""
+    long_backlog = game.stream.last_seq + 1 - since > LIVE_TAIL_EVENTS
+    long_fold = sync and since > 0 and board_delta.unfolded(game_id, game.stream) > LIVE_TAIL_EVENTS
+    if not (long_backlog or long_fold):
+        return None
+    try:
+        return await admit(svc, Reader.account(ident), seated=seat is not None)
+    except HTTPException as exc:
+        await ws.close(code=4429, reason=str(exc.detail)[:120])
+        return False
+
+
+async def _serve(ws: WebSocket, svc, game, game_id: str, ident, since: int, sync: bool) -> None:
     seat = my_seat(game, ident)
     human_seats: list[str] = list(game.human_seats)
+    since = max(0, min(since, game.stream.last_seq + 1))
+    ticket = await _join(ws, svc, game, game_id, ident, seat, since, sync)
+    if ticket is False:
+        return
+    try:
+        await _play(ws, svc, game, game_id, ident, seat, human_seats, since, sync, ticket)
+    finally:
+        if ticket is not None:
+            ticket.release()
+
+
+async def _play(
+    ws: WebSocket,
+    svc,
+    game,
+    game_id: str,
+    ident,
+    seat: str | None,
+    human_seats: list[str],
+    since: int,
+    sync: bool,
+    ticket: Ticket | None,
+) -> None:
     # Tell the client which seat it is (None = spectator); the client keys
     # its hand/decisions off this instead of assuming "You". `idle_seat_s`
     # is when an unanswered seat is "taking a while" and the host may Skip.
@@ -137,22 +187,57 @@ async def _serve(ws: WebSocket, svc, game, game_id: str, ident, since: int) -> N
     def visible(event) -> dict | None:
         return visible_dict(event.to_dict())
 
-    async def pump_events() -> None:
-        async for event in game.stream.subscribe(since_seq=since):
-            # A watcher of a game the host just made private is shown out.
-            if seat is None and event.type == "game.visibility" and not may_see(game, ident):
+    def frames(events: list) -> list[str]:
+        return [json.dumps({"type": "event", "event": out}) for e in events if (out := visible(e)) is not None]
+
+    async def send_backlog(events: list) -> bool:
+        """A long backlog off the loop (#130): False when the watcher was
+        shown out on the way."""
+        for i in range(0, len(events), BACKLOG_CHUNK):
+            if seat is None and not may_see(game, ident):
                 await ws.close(code=4403, reason="this game is now private")
-                return
-            out = visible(event)
-            if out is not None:
-                await ws.send_text(json.dumps({"type": "event", "event": out}))
+                return False
+            async with encode_slot():
+                chunk = await asyncio.to_thread(frames, events[i : i + BACKLOG_CHUNK])
+            for k, frame in enumerate(chunk, 1):
+                await ws.send_text(frame)
+                if k % SEND_BATCH == 0:
+                    await asyncio.sleep(0)
+        return True
+
+    async def pump_events() -> None:
+        first = True
+        async for batch in game.stream.subscribe_batches(since_seq=since):
+            if first:
+                first = False
+                if len(batch) > LIVE_TAIL_EVENTS:
+                    if not await send_backlog(batch):
+                        return
+                    batch = []
+                if ticket is not None:
+                    ticket.release()  # the costly part is sent
+            for event in batch:
+                # A watcher of a game the host just made private is shown out.
+                if seat is None and event.type == "game.visibility" and not may_see(game, ident):
+                    await ws.close(code=4403, reason="this game is now private")
+                    return
+                out = visible(event)
+                if out is not None:
+                    await ws.send_text(json.dumps({"type": "event", "event": out}))
 
     # Boards are deltas against the seat's previous board (#76): a socket
     # that starts mid-stream gets each seat's board from before `since`
     # whole, folded in memory and redacted like the events after it, so the
     # deltas that follow have a base. Sent, never written to the stream.
-    if since > 0:
-        index = board_delta.index_for_stream(game_id, game.stream)
+    # `sync=0` is a client that has the stream so far (the board's own
+    # reconnect), which has its bases and takes none. A fold longer than a
+    # live tail runs in a thread (#130; `_join` admitted it).
+    if sync and since > 0:
+        base = None
+        if board_delta.unfolded(game_id, game.stream) > LIVE_TAIL_EVENTS:
+            async with encode_slot():
+                base = await asyncio.to_thread(board_delta.refold_stream, game_id, game.stream, game.stream.snapshot())
+        index = board_delta.index_for_stream(game_id, game.stream, base)
         for seq, board_seat, board in index.latest_before(since):
             out = visible_dict({"seq": seq, "type": "board.state", "seat": board_seat, "data": {"board": board}})
             if out is not None:
@@ -289,7 +374,7 @@ async def _serve(ws: WebSocket, svc, game, game_id: str, ident, since: int) -> N
                     why = "Spectators can read the chat, not write to it"
                 elif not game.rules.get("chat", True):
                     why = "Chat is off at this table"
-                elif any(e.type == "game.finished" for e in game.stream.snapshot()):
+                elif stream_finished(game):
                     why = "This game is over — its chat is a record now"
                 elif not text or len(text) > CHAT_MAX_CHARS:
                     why = f"A chat message is 1 to {CHAT_MAX_CHARS} characters"

@@ -6,12 +6,11 @@ import json
 import os
 
 import pytest
-from helpers import make_app, sign_in
+from helpers import index_games, make_app, sign_in
 from starlette.testclient import TestClient
 
-from fullpod_server import replay_cache
+from fullpod_server import read_gate, replay_cache
 from fullpod_server.auth import UserStore
-from fullpod_server.routes import share
 
 
 def _game(data_dir, game_id, *, owner, seat_people, visibility="public", finished=True, extra=()):
@@ -199,8 +198,9 @@ def test_signed_out_reads_that_cost_a_record_are_rate_limited_per_address(app_en
     """#126: a share read that reads a whole record is charged to the
     reader's address (`client_ip`: Fly-Client-IP on Fly); past
     `SHARE_READS_PER_HOUR` it is 429. A finished game's body served from
-    memory costs nothing, and another address has its own count."""
-    monkeypatch.setattr(share, "SHARE_READS_PER_HOUR", 3)
+    memory costs nothing, nor does the info read (#130: a kept summary and
+    the file's last line), and another address has its own count."""
+    monkeypatch.setattr(read_gate, "SHARE_READS_PER_HOUR", 3)
     monkeypatch.setenv("FLY_APP_NAME", "fullpod-test")
     here = {"Fly-Client-IP": "203.0.113.7"}
     with TestClient(make_app()) as c:
@@ -212,7 +212,9 @@ def test_signed_out_reads_that_cost_a_record_are_rate_limited_per_address(app_en
         for _ in range(5):  # kept: free
             assert c.get("/api/share/games/done1/events", headers=here).status_code == 200
         assert c.get("/api/share/games/open1/events", headers=here).status_code == 200  # 2
-        assert c.get("/api/share/games/open1", headers=here).status_code == 200  # 3
+        assert c.get("/api/share/games/open1/events", headers=here).status_code == 200  # 3
+        for _ in range(5):  # the info read: free
+            assert c.get("/api/share/games/open1", headers=here).json()["last_seq"] == 2
         assert c.get("/api/share/games/open1/events", headers=here).status_code == 429
         assert c.get("/api/share/games/done1/board?at=2", headers=here).status_code == 429
         assert c.get("/api/share/games/done1/events", headers=here).status_code == 200  # still kept
@@ -315,7 +317,7 @@ def test_since_1_on_a_running_public_game_is_charged(app_env, monkeypatch):
     """#128: any `?since=` on a game in memory skipped the charge, and
     `since=1` is the whole record: a long slice is charged like a first
     load, signed out per address."""
-    monkeypatch.setattr(share, "SHARE_READS_PER_HOUR", 3)
+    monkeypatch.setattr(read_gate, "SHARE_READS_PER_HOUR", 3)
     monkeypatch.setenv("FLY_APP_NAME", "fullpod-test")
     here = {"Fly-Client-IP": "203.0.113.7"}
     with TestClient(make_app(driver_factory=LongRunningGame)) as c:
@@ -328,7 +330,7 @@ def test_since_1_on_a_running_public_game_is_charged(app_env, monkeypatch):
 def test_a_live_viewers_short_tail_is_not_charged(app_env, monkeypatch):
     """#128: a live viewer polls `?since=<next seq>` every 2 s; a tail of a
     few events is free, so the poll never reaches the limit."""
-    monkeypatch.setattr(share, "SHARE_READS_PER_HOUR", 1)
+    monkeypatch.setattr(read_gate, "SHARE_READS_PER_HOUR", 1)
     monkeypatch.setenv("FLY_APP_NAME", "fullpod-test")
     here = {"Fly-Client-IP": "203.0.113.7"}
     with TestClient(make_app(driver_factory=LongRunningGame)) as c:
@@ -345,11 +347,9 @@ def test_a_live_viewers_short_tail_is_not_charged(app_env, monkeypatch):
 def test_a_signed_in_strangers_long_reads_are_charged_per_account(app_env, monkeypatch):
     """#128: a signed-in account with no seat reads a public game the same
     way a share link does, so a read that costs a whole record is charged
-    to the account (`STRANGER_READS_PER_HOUR`); the seated player and the
-    owner are never charged."""
-    from fullpod_server.routes import games as routes
-
-    monkeypatch.setattr(routes, "STRANGER_READS_PER_HOUR", 2)
+    to the account (`STRANGER_READS_PER_HOUR`); the seated player is charged
+    against a limit of its own (#130, below), and the owner never."""
+    monkeypatch.setattr(read_gate, "STRANGER_READS_PER_HOUR", 2)
     with TestClient(make_app(driver_factory=LongRunningGame)) as c:
         gid = _start_public(c, finished=False)
         sign_in(c, "bob@example.com")
@@ -390,9 +390,290 @@ def test_whole_record_encodes_run_one_at_a_time(app_env, monkeypatch):
         return real(events, since)
 
     monkeypatch.setattr(board_delta, "as_deltas", slow)
+    monkeypatch.setenv("FLY_APP_NAME", "fullpod-test")
     with TestClient(make_app(driver_factory=LongPublicGame)) as c:
         gid = _start_public(c, finished=True)
+
+        def read(k: int) -> int:  # eight addresses: one is one read at a time (#130)
+            url = f"/api/share/games/{gid}/events?since={k}"
+            return c.get(url, headers={"Fly-Client-IP": f"203.0.113.{k}"}).status_code
+
         with ThreadPoolExecutor(8) as pool:
-            codes = list(pool.map(lambda k: c.get(f"/api/share/games/{gid}/events?since={k}").status_code, range(1, 9)))
+            codes = list(pool.map(read, range(1, 9)))
         assert codes == [200] * 8
         assert state["most"] == 1
+
+
+# ---------- #130: one gate for every read that costs a whole record ----------
+
+
+def _slow_encodes(monkeypatch, seconds=0.3):
+    """Every costly REST read's encode takes `seconds` (in its thread)."""
+    import time
+
+    from fullpod_server import board_delta
+
+    real = board_delta.as_deltas
+
+    def slow(events, since):
+        time.sleep(seconds)
+        return real(events, since)
+
+    monkeypatch.setattr(board_delta, "as_deltas", slow)
+
+
+def test_a_readers_second_costly_read_is_refused_while_the_first_runs(app_env, monkeypatch):
+    """#130: a reader holds at most one costly read in flight or waiting for
+    the encode slot; a second is 429 at once instead of queued (and isn't
+    charged), so no reader can stack the box-wide queue. Another reader, the
+    free reads and the owner are not held up by it."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    _slow_encodes(monkeypatch)
+    monkeypatch.setenv("FLY_APP_NAME", "fullpod-test")
+    here = {"Fly-Client-IP": "203.0.113.7"}
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        with ThreadPoolExecutor(6) as pool:
+            codes = sorted(
+                pool.map(
+                    lambda k: c.get(f"/api/share/games/{gid}/events?since={k}", headers=here).status_code, range(6)
+                )
+            )
+        assert codes == [200, 429, 429, 429, 429, 429]
+        assert read_gate.in_flight() == 0  # let go once done
+        assert c.get(f"/api/share/games/{gid}/events", headers=here).status_code == 200  # and the next is in
+
+
+def test_a_seated_reader_is_charged_against_a_limit_of_its_own(app_env, monkeypatch):
+    """#130: a seated player's costly reads were never charged, and each one
+    took the box-wide encode slot: a free account flooding `?since=1` of its
+    own long game held every other replay behind it. Seated, the account has
+    its own (larger) hourly count, separate from its stranger reads."""
+    monkeypatch.setattr(read_gate, "SEATED_READS_PER_HOUR", 3)
+    monkeypatch.setattr(read_gate, "STRANGER_READS_PER_HOUR", 1)
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        other = _start_public(c, finished=False)
+        sign_in(c, "tester@example.com")  # seated at both
+        codes = [c.get(f"/api/games/{gid}/events?since=1").status_code for _ in range(5)]
+        assert codes == [200, 200, 200, 429, 429]
+        assert c.get(f"/api/games/{other}/board?at=1").status_code == 429  # the same count
+        tail = c.get(f"/api/games/{gid}/events?since=290")  # a live tail stays free
+        assert tail.status_code == 200 and tail.json()["events"]
+        assert c.get(f"/api/games/{gid}").status_code == 200  # so does the info read
+        sign_in(c, "bob@example.com")  # a stranger's count is its own
+        assert [c.get(f"/api/games/{gid}/events?since=1").status_code for _ in range(2)] == [200, 429]
+
+
+def test_a_paused_games_reads_from_disk_are_charged_for_its_seated_player(app_env, monkeypatch):
+    """#130: a seated player's reads of their own game on disk (events,
+    and the board, whose fold parsed the whole file outside the encode slot)
+    were free; rotating games defeated the fold cache. Both are charged now;
+    a board from a fold already cached is not, and nor is the info read,
+    which no longer reads the record."""
+    monkeypatch.setattr(read_gate, "SEATED_READS_PER_HOUR", 2)
+    from fullpod_server import board_delta
+
+    with TestClient(make_app()) as c:
+        alice = sign_in(c, "alice@example.com")
+        for gid in ("mine1", "mine2", "mine3"):
+            _game(app_env, gid, owner=alice, seat_people={"You": alice}, visibility="private", finished=False)
+        board_delta.forget()
+        assert c.get("/api/games/mine1/board?at=2").status_code == 200  # 1: folded
+        assert c.get("/api/games/mine1/board?at=2").status_code == 200  # cached: free
+        assert c.get("/api/games/mine2/events").status_code == 200  # 2
+        assert c.get("/api/games/mine3/board?at=2").status_code == 429
+        assert c.get("/api/games/mine2/events").status_code == 429
+        for gid in ("mine1", "mine2", "mine3"):
+            info = c.get(f"/api/games/{gid}")
+            assert info.status_code == 200 and info.json()["last_seq"] == 2 and info.json()["my_seat"] == "You"
+
+
+def test_the_info_read_of_a_live_game_folds_only_what_is_new(app_env, monkeypatch):
+    """#130: the info read (every fifth tick of a viewer's 2 s poll) and
+    `stream_finished` scanned the whole stream each time. They read a fold
+    kept beside the stream now, which reads only the events since the last."""
+    from fullpod_server.events import EventStream
+    from fullpod_server.routes import games as routes
+
+    reads = []
+    real = EventStream.snapshot
+
+    def counting(self, since_seq=0):
+        out = real(self, since_seq)
+        reads.append(len(out))
+        return out
+
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        first = c.get(f"/api/share/games/{gid}").json()
+        assert first["last_seq"] == LongPublicGame.EVENTS and first["status"] == "running"
+        game = c.app.state.services.registry.get(gid)
+        monkeypatch.setattr(EventStream, "snapshot", counting)
+        for _ in range(5):
+            assert c.get(f"/api/share/games/{gid}").json()["last_seq"] == LongPublicGame.EVENTS
+            assert routes.stream_finished(game) is False
+        assert max(reads) == 0  # nothing new: nothing read
+
+
+def test_the_record_files_last_seq_is_read_from_its_end(tmp_path):
+    """`last_seq_of` (the disk info read, #130): the last line that parses,
+    however long the lines before it, -1 for an empty record."""
+    from fullpod_server.routes.games import last_seq_of
+
+    path = tmp_path / "events.jsonl"
+    path.write_text("")
+    assert last_seq_of(path) == -1
+    lines = [json.dumps({"seq": k, "type": "x", "data": {"pad": "y" * (20_000 if k == 3 else 10)}}) for k in range(5)]
+    path.write_text("\n".join(lines) + "\n")
+    assert last_seq_of(path) == 4
+    path.write_text("\n".join(lines[:4]) + '\n{"seq": 4, "ty')  # a write cut short
+    assert last_seq_of(path) == 3
+
+
+def _join(c, url: str) -> tuple[list[dict], int | None]:
+    """Open a game socket and read its hello and backlog — up to the game's
+    last line, `LongPublicGame.EVENTS` — or the close code it is refused with."""
+    from starlette.websockets import WebSocketDisconnect
+
+    msgs: list[dict] = []
+    with c.websocket_connect(url) as ws:
+        try:
+            while True:
+                msg = json.loads(ws.receive_text())
+                msgs.append(msg)
+                if msg.get("type") == "event" and msg["event"]["seq"] >= LongPublicGame.EVENTS:
+                    return msgs, None
+        except WebSocketDisconnect as exc:
+            return msgs, exc.code
+
+
+def _events(msgs: list[dict]) -> list[int]:
+    return [m["event"]["seq"] for m in msgs if m["type"] == "event"]
+
+
+def test_a_socket_join_is_a_charged_costly_read(app_env, monkeypatch):
+    """#130: the game socket replayed the whole record on every join —
+    redacted and encoded on the event loop, uncharged, outside the encode
+    slot — so one account reconnecting a dozen sockets to a long public game
+    in a loop held the loop for seconds. A join whose backlog is longer than
+    a live tail is a costly read now: charged to the account like the REST
+    read it is (the same count), one at a time, and refused with 4429."""
+    monkeypatch.setattr(read_gate, "STRANGER_READS_PER_HOUR", 2)
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        sign_in(c, "bob@example.com")
+        msgs, code = _join(c, f"/ws/games/{gid}?since=0")  # 1: a spectator joins, charged once
+        assert code is None and _events(msgs) == list(range(LongPublicGame.EVENTS + 1))
+        assert c.get(f"/api/games/{gid}/events").status_code == 200  # 2: the same count
+        msgs, code = _join(c, f"/ws/games/{gid}?since=0")
+        assert code == 4429 and _events(msgs) == []
+        assert read_gate.in_flight() == 0
+
+
+def test_a_long_backlog_is_encoded_off_the_loop_in_chunks(app_env, monkeypatch):
+    """#130: a long backlog is redacted and encoded in a thread, a chunk at
+    a time in the encode slot — none of it on the event loop — and arrives
+    whole and in order."""
+    import asyncio
+
+    from fullpod_server.routes import game_socket
+
+    monkeypatch.setattr(game_socket, "BACKLOG_CHUNK", 64)
+    where = {"loop": 0, "thread": 0}
+    real = game_socket.redact
+
+    def watched(event, seat, humans):
+        try:
+            asyncio.get_running_loop()
+            where["loop"] += 1
+        except RuntimeError:
+            where["thread"] += 1
+        return real(event, seat, humans)
+
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        sign_in(c, "bob@example.com")
+        monkeypatch.setattr(game_socket, "redact", watched)
+        msgs, code = _join(c, f"/ws/games/{gid}?since=0")
+        assert code is None and _events(msgs) == list(range(LongPublicGame.EVENTS + 1))
+        assert where == {"loop": 0, "thread": LongPublicGame.EVENTS + 1}
+
+
+def test_a_seated_players_reconnect_is_a_free_tail(app_env, monkeypatch):
+    """#130: a seated player's page load is one costly read on the seated
+    count; the board's reconnects (`since=<next seq>`, `sync=0`: it has its
+    boards) read a tail and are never charged nor refused, however many.
+    Asking for the boards of a long fold (`sync=1` on a fold not cached)
+    is a costly read like any other."""
+    from fullpod_server import board_delta
+
+    monkeypatch.setattr(read_gate, "SEATED_READS_PER_HOUR", 1)
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        sign_in(c, "tester@example.com")
+        msgs, code = _join(c, f"/ws/games/{gid}?since=0")
+        assert code is None and msgs[0]["seat"] == "You"
+        since = LongPublicGame.EVENTS - 5
+        for _ in range(10):
+            msgs, code = _join(c, f"/ws/games/{gid}?since={since}&sync=0")
+            assert code is None and _events(msgs) == list(range(since, LongPublicGame.EVENTS + 1))
+            assert not [m for m in msgs if m["type"] == "board.sync"]
+        assert _join(c, f"/ws/games/{gid}?since=0")[1] == 4429  # a second page load is over this limit
+        board_delta.forget()
+        assert _join(c, f"/ws/games/{gid}?since={since}")[1] == 4429  # a whole fold, asked for
+
+
+def test_a_reconnect_with_its_boards_gets_them_folded_off_the_loop(app_env, monkeypatch):
+    """#76's `board.sync` for a socket that starts mid-stream still comes:
+    folded in a thread when the cached fold is far behind (#130)."""
+    from fullpod_server import board_delta
+
+    with TestClient(make_app(driver_factory=LongRunningGame)) as c:
+        gid = _start_public(c, finished=False)
+        sign_in(c, "tester@example.com")
+        board_delta.forget()
+        game = c.app.state.services.registry.get(gid)
+        assert board_delta.unfolded(gid, game.stream) > read_gate.LIVE_TAIL_EVENTS
+        msgs, code = _join(c, f"/ws/games/{gid}?since={LongPublicGame.EVENTS - 1}")
+        assert code is None
+        sync = [m for m in msgs if m["type"] == "board.sync"]
+        assert len(sync) == 1 and sync[0]["seat"] == "You" and sync[0]["board"][0]["name"] == "x"
+        assert board_delta.unfolded(gid, game.stream) == 0
+
+
+def test_a_replay_opened_from_history_is_one_costly_read(app_env, monkeypatch):
+    """#130, normal play against the gate's limits: History lists the game;
+    opening its replay sends the events and info reads together, and only
+    the events read is costly, so neither is refused as a second read in
+    flight; opening it again is the kept body, free past the limit."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(read_gate, "SEATED_READS_PER_HOUR", 1)
+    with TestClient(make_app()) as c:
+        alice = sign_in(c, "alice@example.com")
+        _game(app_env, "hist1", owner=alice, seat_people={"You": alice}, visibility="private")
+        index_games(c)
+        assert "hist1" in [g["game_id"] for g in c.get("/api/games").json()["games"]]
+        with ThreadPoolExecutor(2) as pool:
+            events = pool.submit(c.get, "/api/games/hist1/events")
+            info = pool.submit(c.get, "/api/games/hist1")
+            assert events.result().status_code == 200 and info.result().status_code == 200
+        assert info.result().json()["last_seq"] == 3 and info.result().json()["status"] == "finished"
+        for _ in range(3):
+            assert c.get("/api/games/hist1/events").content == events.result().content
+
+
+def test_a_long_body_is_encoded_in_chunks_byte_for_byte(monkeypatch):
+    """`encode_events` (#130) is `{"events": [...]}` as one `dump_json`
+    makes it, a chunk of events per call."""
+    from fullpod_server.routes import games as routes
+
+    monkeypatch.setattr(routes, "ENCODE_CHUNK", 7)
+    events = [
+        {"seq": k, "ts": k + 0.5, "type": "engine.message", "data": {"text": f"line {k} — é", "n": [k, None]}}
+        for k in range(30)
+    ] + [{"seq": 30, "ts": 31.0, "type": "board.state", "seat": "You", "data": {"board_ref": 30}}]
+    for n in (0, 1, 7, 8, 31):
+        assert routes.encode_events(events[:n]) == routes._GAME_EVENTS.dump_json({"events": events[:n]})

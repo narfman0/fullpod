@@ -89,12 +89,15 @@ links remain the account-creation and reset path.
   the feedback queue's consumer): `POST /api/auth/tokens {label}` mints
   `fp_` + 32 url-safe bytes, returned once and stored sha256-hashed beside
   the magic-link tokens (`auth` collection, `pat:<hash>`; the record keeps
-  a 12-char id, label, created, last_used, revoked). `Authorization:
+  a 12-char id, label, created, last_used). `Authorization:
   Bearer fp_…` is the account wherever the cookie is (the dependency, the
   middleware, `/api/me` and the game/table websockets all read it); a
   bearer header wins over a cookie and a bad one is a plain 401, never a
   fallback. `GET /api/auth/tokens` lists, `DELETE /api/auth/tokens/{id}`
-  revokes; the lobby's Account sheet does both. `client.py --token` /
+  revokes, which deletes the record (#130: a revoked one was kept and
+  never read, so revoke-and-mint grew the store without end); the lobby's
+  Account sheet does both. An account holds at most
+  `MAX_TOKENS_PER_ACCOUNT` (20) live tokens; past it minting is `409`. `client.py --token` /
   `FULLPOD_TOKEN` uses one. Same stdlib-only posture as the rest of auth.
 - Owner-only: `GET /api/admin/pending-links` (the paste-link sender lists
   unsent links), `GET /api/admin/users` (per-user spend table from the

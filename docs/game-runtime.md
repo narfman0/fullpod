@@ -603,7 +603,15 @@ and the bar keeps the generic line (`engine.md` "The server side").
   same cap (#126); past it the page polls the table instead. The join
   page sends nothing on it, but the server reads it all the same, so a
   closed tab's disconnect frees its slot at once rather than when the
-  table next changes (#128). A frame over
+  table next changes (#128); a send to a client that went between a
+  table change and the send, and a read that fails rather than sees the
+  close, end that socket quietly (#130). A join that replays more than a
+  live tail of the record is a costly read at the read gate (#130,
+  `share-replays.md` "What a read costs"): charged to the account,
+  one at a time, encoded off the loop, and closed 4429 when refused —
+  the client's backoff covers it like the socket cap. The board's own
+  reconnect asks from its next seq with `sync=0`, a tail that is free.
+  A frame over
   64 KiB (`WS_MAX_BYTES`) closes the socket with 1009: the largest message
   a client sends, a decision naming every attacker on a big board or a chat
   line of 500 four-byte characters, is about 2 KB. uvicorn runs with the

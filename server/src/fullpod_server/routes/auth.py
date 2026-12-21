@@ -260,10 +260,18 @@ async def list_tokens(ident: Ident, svc: Svc) -> S.AccessTokens:
     return {"tokens": await asyncio.to_thread(svc.tokens.list, ident.user_id)}
 
 
+# Live tokens one account may hold (#130): each is a stored row and a
+# credential. Far over a real account's scripts and CI.
+MAX_TOKENS_PER_ACCOUNT = 20
+
+
 @router.post("/api/auth/tokens")
 async def create_token(body: TokenCreate, ident: Ident, svc: Svc) -> S.AccessTokenCreated:
     """Mint a token for scripts and CI: shown once, stored hashed. Sent as
-    `Authorization: Bearer` it is this account wherever the cookie is."""
+    `Authorization: Bearer` it is this account wherever the cookie is. An
+    account holds at most `MAX_TOKENS_PER_ACCOUNT` (409 past it: revoke one)."""
+    if len(await asyncio.to_thread(svc.tokens.list, ident.user_id)) >= MAX_TOKENS_PER_ACCOUNT:
+        raise HTTPException(409, f"An account holds at most {MAX_TOKENS_PER_ACCOUNT} tokens — revoke one first")
     raw, rec = await asyncio.to_thread(svc.tokens.create, ident.user_id, body.label)
     log_event(logger, "token.created", user=ident.user_id, token=rec["id"], label=rec["label"])
     return {"token": raw, **rec}

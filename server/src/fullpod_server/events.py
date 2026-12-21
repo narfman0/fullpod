@@ -69,6 +69,9 @@ class EventStream:
     _piles: dict[str, tuple] = field(default_factory=dict)
     _subscribers: list[asyncio.Queue] = field(default_factory=list)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # What readers derive from the stream and keep beside it, extended as it
+    # grows (`routes.games.info_fold`): never persisted, never compared.
+    derived: dict = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def game_id(self) -> str | None:
@@ -197,6 +200,21 @@ class EventStream:
                 yield event
             while True:
                 yield await queue.get()
+        finally:
+            self._subscribers.remove(queue)
+
+    async def subscribe_batches(self, since_seq: int = 0) -> AsyncIterator[list[Event]]:
+        """`subscribe`, with the backlog from since_seq as one list first (the
+        game socket encodes a long one off the loop, #130), then each live
+        event as a list of one."""
+        queue: asyncio.Queue[Event] = asyncio.Queue()
+        async with self._lock:
+            backlog = self._events[since_seq:]
+            self._subscribers.append(queue)
+        try:
+            yield backlog
+            while True:
+                yield [await queue.get()]
         finally:
             self._subscribers.remove(queue)
 

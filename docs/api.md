@@ -34,7 +34,7 @@ signature 200 characters.
 | `GET /auth/verify?token=` | the magic link: a page whose one button POSTs back; expired/used → `302 /#login?error=expired` |
 | `POST /auth/verify?token=` | same-site only (`Sec-Fetch-Site`/`Origin`, else 403): burns the token, sets the cookie, `303 /` (`soft-launch-auth.md` "Sign-in under attack") |
 | `POST /api/auth/logout` | clears the cookie |
-| `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke |
+| `GET/POST /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` | personal access tokens: `{label}` → `{token, id, label, …}` shown once; list; revoke (deletes it). An account holds at most `MAX_TOKENS_PER_ACCOUNT` (20): `409` past it |
 | `GET /api/me` | `{user_id, name, role: owner\|friend\|tester, email, plan: owner\|pro\|supporter\|free, llm_allowed, ads, patreon: null\|{name, status, cents, plan, linked, checked}, budget: null\|{daily_usd, monthly_usd, today_usd, month_usd}, credits: null\|{balance_usd, reserved_usd, month_charged_usd, estimates_usd}, has_password, history_visibility, report_emails, token_art, mats}` |
 | `GET /api/plans` | public — `{plans: [{id, name, blurb, perks, ads, monthly_credit_usd, price_usd}], estimates_usd, patreon: {enabled, url}}` (`plans.md`) |
 | `POST /api/patreon/link` | `{url}` — Patreon's consent page for linking this account; 503 when Patreon is not set up (`patreon.md`) |
@@ -67,7 +67,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 | `GET /api/cards/search?q=&limit=` | `{cards: [Card]}` |
 | `GET /api/cards/by-name/{name}` | one Card |
 | `GET /api/cards/{oracle_id}/printings` | `{printings}` (Scryfall, cached) |
-| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` to import (a `paste` that is just a Moxfield deck link is refused 400 — nothing fetches it; export the list and paste that), `{precon_id, name?}` or `{ai_deck_id, name?}` to clone a bundled precon or a generated deck (a golden deck's reviewed plan comes with the copy), or `{deck_id?, name, commanders, mainboard, considering?}`; every shape may carry `gameplan` (absent keeps the stored one, `""` clears; 422 over `MAX_PLAN_CHARS`). Responses carry `validation`, `gameplan`, `gameplan_hash` (the list the plan was written for) and `list_hash` (the list as it stands) — `decks.md` "Gameplan" |
+| `GET /api/decks` · `GET /api/decks/{id}` · `POST /api/decks` · `DELETE /api/decks/{id}` | your decks; `POST` takes `{paste, name}` to import (a `paste` that is just a Moxfield deck link is refused 400 — nothing fetches it; export the list and paste that), `{precon_id, name?}` or `{ai_deck_id, name?}` to clone a bundled precon or a generated deck (a golden deck's reviewed plan comes with the copy), or `{deck_id?, name, commanders, mainboard, considering?}`; every shape may carry `gameplan` (absent keeps the stored one, `""` clears; 422 over `MAX_PLAN_CHARS`). Responses carry `validation`, `gameplan`, `gameplan_hash` (the list the plan was written for) and `list_hash` (the list as it stands) — `decks.md` "Gameplan". A new deck past `MAX_DECKS_PER_ACCOUNT` (500) of an account's is `409` (the owner is not capped) |
 | `POST /api/decks/{id}/gameplan` | write the model's gameplan for this deck onto it: the same call and cache an AI seat uses, so a list that already has a plan costs nothing (`cached: true`) and a new one is one `gameplan`-tier call charged to you → the deck plus `cached`. Replaces the plan the deck carried. `422` with no commander, `403` for a free plan, `402` past a budget, `503` without a provider key |
 | `POST /api/decks/parse` | `{text}` → `{mainboard, commanders, unknown}` without saving |
 | `GET /api/decks/{id}/strengthen` · `POST /api/decks/{id}/strengthen {bracket?, goal?}` | "make this deck stronger" (`deck-strengthen.md`): the newest report about your deck as it now stands (`GET`, `404` with none — never generates), or one Opus call charged to you → `{assessment, target_bracket, swaps: [{out, in, why}], keep, warnings, model, usd, cached}`. Advice only: every `in` is validated (legal, in identity, not already in the deck, engine-implemented, at or under the bracket) and the deck is never edited. `403` for a free plan, `402` past a budget, `409` while a pass for that deck runs |
@@ -107,7 +107,7 @@ owner's cookie from `$FULLPOD_HOME/secret` — no flag needed.
 |---|---|
 | `GET /api/spectate?limit=` | `{live: [GameSummary], recent: [GameSummary]}` — public games running now, and public games that finished with a result and a turn played, newest first; a game a participant hid stays out of `recent`. No spend on the rows |
 
-Until a game is **finished** — running, paused, parked or crashed alike — `/events`, `/board?at=`, their `/api/share/` twins and the socket apply the same per-seat rule (`games.redact`): another human seat's boards lose `hand` and `is_you` — a delta every hand change, and its digest — and `looked_at`, their `decision.requested` is a `decision.waiting {seat, kind, request_id}`, their `decision.taken` is `{request_id, hidden: true}`, their `loop` and `private` `engine.message`s and loop events are not sent at all, and their "Repeat ×N" lines keep only the count (`{text, repeat: {times}}`, `{text, repeat_ended, done, times}`, with no loop label in the text); an AI seat's `decision.taken` is hidden the same way and its `ai.thought` and `ai.gameplan` are not sent to anyone; your own seat's pass whole. `game.created` and `game.resumed` lose `seed` and `deck_hashes` for every seat and carry `seeded` instead. A finished record (one with `game.finished`) is read whole, and so is any record for the owner when they have no seat in the game (`spectate.md`). A finished game's first `/events` load (`since=0`) is the same for every reader and is kept in memory until its record changes (`replay_cache.py`); `since` past the end reads as the end. A read that costs a whole record — an info or board read from disk, an events read from disk, or one of a game in memory longer than `LIVE_TAIL_EVENTS` (200) events — by a reader with no seat in the game is charged: the `/api/share/` routes to the address, `SHARE_READS_PER_HOUR` (120), and the signed-in routes to the account, `STRANGER_READS_PER_HOUR` (120); past either it is `429`. A kept body, a live game's short `?since=` tail, a seated player's reads and the owner's cost none (`share-replays.md` "Share links").
+Until a game is **finished** — running, paused, parked or crashed alike — `/events`, `/board?at=`, their `/api/share/` twins and the socket apply the same per-seat rule (`games.redact`): another human seat's boards lose `hand` and `is_you` — a delta every hand change, and its digest — and `looked_at`, their `decision.requested` is a `decision.waiting {seat, kind, request_id}`, their `decision.taken` is `{request_id, hidden: true}`, their `loop` and `private` `engine.message`s and loop events are not sent at all, and their "Repeat ×N" lines keep only the count (`{text, repeat: {times}}`, `{text, repeat_ended, done, times}`, with no loop label in the text); an AI seat's `decision.taken` is hidden the same way and its `ai.thought` and `ai.gameplan` are not sent to anyone; your own seat's pass whole. `game.created` and `game.resumed` lose `seed` and `deck_hashes` for every seat and carry `seeded` instead. A finished record (one with `game.finished`) is read whole, and so is any record for the owner when they have no seat in the game (`spectate.md`). A finished game's first `/events` load (`since=0`) is the same for every reader and is kept in memory until its record changes (`replay_cache.py`); `since` past the end reads as the end. Every read that costs a whole record goes through one gate (`read_gate.py`, #130): an events read from disk, one of a game in memory longer than `LIVE_TAIL_EVENTS` (200) events, a board read whose fold isn't cached (a record on disk, or a live game the cached fold is more than 200 events behind), and a socket join with a backlog (or a `board.sync` fold) that long. It is charged to every reader but the owner — the `/api/share/` routes to the address, `SHARE_READS_PER_HOUR` (120); the signed-in routes and the socket to the account, `SEATED_READS_PER_HOUR` (300) at a game it sits at and `STRANGER_READS_PER_HOUR` (120) at one it doesn't — and a reader holds one such read at a time: a second while the first is in flight or waiting is refused rather than queued. Either refusal is `429` (the socket's `4429`). A kept body, a live game's short `?since=` tail, a board from a cached fold, a socket reconnect's tail and the info read (`GET /api/games/{id}`, from a kept summary) cost none (`share-replays.md` "What a read costs").
 
 ## People (`share-replays.md`)
 
@@ -173,11 +173,16 @@ last 512 KiB) of `$FULLPOD_HOME/engine/seat-host.log`; `cut` = there is
 more above; a box with no log yet answers `exists: false`, not 404
 (`client.py engine-log`, `app-health.md` "Reading the engine log").
 
-## The game websocket: `WS /ws/games/{game_id}?since=<seq>`
+## The game websocket: `WS /ws/games/{game_id}?since=<seq>&sync=<0|1>`
 
 Accepted, then closed with `4004` unknown game, `4401` not signed in,
 `4403` not your game, or `4429` when the account already holds
-`MAX_SOCKETS_PER_ACCOUNT` (12) game sockets across every game. A client
+`MAX_SOCKETS_PER_ACCOUNT` (12) game sockets across every game, or when a
+join that costs a whole record (a backlog from `since` longer than
+`LIVE_TAIL_EVENTS`, a page load's `since=0` in a long game, or a long
+`board.sync` fold) is refused at the read gate (above: the account's
+hourly count, or its one costly read already running). An admitted long
+backlog is redacted and encoded off the event loop, a chunk at a time. A client
 message over `WS_MAX_BYTES` (64 KiB; the largest real one is a few KB)
 closes the socket with `1009`; uvicorn is started with the same
 `--ws-max-size` and `--ws-max-queue 4`, so on the box it is refused before
@@ -191,7 +196,8 @@ it is buffered (`routes/game_socket.py`, #122).
   stream): everything up to it was already said before you arrived, which is
   how the chat's unread count knows what is new.
 - `{"type": "board.sync", "seq": 40, "seat": "You", "board": [...]}` — only
-  with `since` > 0, before the events: each seat's last board from before
+  with `since` > 0 and not `sync=0` (a client that has the stream so far
+  has its bases; the board's reconnect sends it), before the events: each seat's last board from before
   `since`, whole, folded in memory and redacted like its events; the base
   the `board_delta`s after it fold onto. Not an event of the stream.
 - `{"type": "event", "event": Event}` — every event from `since` on, then
@@ -248,8 +254,10 @@ it is buffered (`routes/game_socket.py`, #122).
   not over; trimmed, 1–500 characters, at most 5 per seat per 10 s.
 - `{"type": "ping"}`.
 
-Reconnect with `?since=<last seq + 1>`: the subscription is registered
-under the append lock, so nothing falls between the backlog and live.
+Reconnect with `?since=<last seq + 1>` (and `sync=0` when you kept the
+events): the subscription is registered under the append lock, so nothing
+falls between the backlog and live. A reconnect's short tail is free at
+the read gate.
 
 ### Event types (the stream is the product; `events.py`)
 

@@ -591,9 +591,12 @@ class AccessTokens:
         )
 
     def revoke(self, user_id: str, token_id: str) -> bool:
+        """Delete the token: a revoked one is never listed nor resolved, so
+        keeping its row would only let revoke-and-mint grow the store past
+        the per-account cap (#130)."""
         for d in self._mine(user_id):
             if d.get("id") == token_id:
-                self.store.put(AUTH, f"pat:{d['key']}", {**d, "revoked": True, "revoked_at": time.time()})
+                self.store.delete(AUTH, f"pat:{d['key']}")
                 return True
         return False
 

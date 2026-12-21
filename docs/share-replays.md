@@ -119,7 +119,7 @@ with no cookie at all.
   `/api/cards/by-name/`, so card images and oracle text still render for a
   signed-out viewer) from the session middleware. No other route changed
   its auth requirement.
-- **What a read costs** (#126). A large record costs real CPU to read:
+- **What a read costs** (#126, #128, #130). A large record costs real CPU to read:
   every `/events` parses, redacts and delta-encodes the whole stream (0.7 s
   and 4 MB out for a 20 MB record). A finished game is read whole by
   everyone, so its body is the same bytes for every reader and is encoded
@@ -132,22 +132,47 @@ with no cookie at all.
   new key — at most 32 MB and 256 of them, least recently read out
   first. An unfinished game's body is redacted for its reader and is
   never kept. `since` is clamped to the stream's end before it is used.
-  A share read that costs a whole record — an info or board read from
-  disk, an events read from disk, an events read of a game in memory of
-  more than `LIVE_TAIL_EVENTS` (200) events (`since=1` is the whole
-  record), anything not served kept — is charged to the reader's address
-  (`client_ip`: Fly-Client-IP on Fly, an IPv6 address by its /64)
-  through the store-backed limiter the sign-in routes use; past
-  `SHARE_READS_PER_HOUR` (120) it is `429`, and a refused read writes no
-  counter. Opening a replay is two such reads; a live viewer's 2 s poll
-  of the tail is a few events and free. A signed-in account with no
-  seat in the game reads the same way and is charged the same, to the
-  account (`STRANGER_READS_PER_HOUR`, 120, #128); a seated player and
-  the owner are never charged.
-  A read that costs a whole record runs one at a time box-wide
-  (`ENCODES_AT_ONCE`), parsing, redacting and encoding off the event
-  loop: it is pure Python and holds the GIL, so many at once starve the
-  loop and the games being played; past it a read waits its turn.
+  **One gate** (`read_gate.py`, #130). Every read that costs a whole
+  record — an events read from disk; one of a game in memory of more
+  than `LIVE_TAIL_EVENTS` (200) events (`since=1` is the whole record);
+  a board read whose fold isn't cached (a record on disk, a live game the
+  cached fold is more than 200 events behind); a game socket's join with
+  a backlog that long (a page load is `since=0`) or a `board.sync` that
+  folds that much — is admitted by `read_gate.admit` and nowhere else:
+  - *Charged, every reader.* Signed out, to the address (`client_ip`:
+    Fly-Client-IP on Fly, an IPv6 address by its /64),
+    `SHARE_READS_PER_HOUR` (120). Signed in, to the account, by whether
+    it has a seat in the game: `SEATED_READS_PER_HOUR` (300 — a player
+    reloads their own game) or `STRANGER_READS_PER_HOUR` (120). The
+    store-backed limiter the sign-in routes use counts them; past it the
+    read is `429` (the socket closes `4429`) and writes no counter. The
+    owner is never charged.
+  - *One at a time per reader.* A reader holds at most one costly read in
+    flight or waiting for the encode slot; a second is refused at once
+    (before it is charged), not queued. No reader holds more than one
+    place in the queue, so the box-wide queue is fair per reader, and a
+    flood from one account or address waits behind nobody but itself.
+  - *Off the loop, one at a time box-wide.* The read parses, redacts,
+    folds and encodes in a thread, holding the encode slot
+    (`ENCODES_AT_ONCE`): it is pure Python and holds the GIL, so many at
+    once starve the loop and the games being played. A socket's long
+    backlog is encoded a chunk (`BACKLOG_CHUNK`, 500 events) per turn of
+    the slot, and sent yielding to the loop every 50 frames.
+  What stays free: a kept body; a live viewer's 2 s `?since=` tail; a
+  board from a cached fold; a socket reconnect, whose tail is a few
+  events (the board's reconnect sends `sync=0`: it has its bases, so
+  nothing is folded for it); and the info read, which reads a fold kept
+  beside a live stream (`games.InfoFold`, extended by what is new) or,
+  for a record on disk, its kept summary and the last line of its file
+  (`last_seq_of`). Opening a replay is one costly read: its events and
+  info reads go out together and never stand in each other's way.
+  The summary a disk read checks visibility with (`summarize_game`) still
+  parses the file on its first read, in a thread outside the gate; it is
+  kept per file for as long as the file is unchanged, so rotating games
+  doesn't repeat it.
+  A finished game's socket join is the same chunked, gated encode: its
+  frames are the reader's seat's view one event at a time, not the kept
+  `/events` body, so the kept body isn't reused there.
   Measured (#128, a 20 MB record, 32 at a time, one address): before,
   any `?since=` on a game in memory was free, 160 reads all answered,
   the event loop lagged p90 9.2 s and a running game's append p90
@@ -156,6 +181,21 @@ with no cookie at all.
   (30,000 requests in 40 s, 30,000 entries, RSS +63 MB). After: 120
   answered and 40 were `429`, loop lag p90 0.25 s, append p90 0.21 s;
   30,000 huge-`since` requests keep nothing (RSS +8 MB).
+  Measured for #130 (a 12k-event public game, its boards as deltas, on
+  a laptop): before, one account's 12 sockets rejoining `?since=0` 120
+  times were all served, the event loop lagged p90 2.7 s, a running
+  game's append p90 1.6 s, and a third party's replay info read took
+  about 6 s; one seated account's 1,000 `?since=1` reads of its own game
+  were all served, and that info read took 5.5 s. After: the 12 sockets
+  get one replay and 119 `4429`s; the seated flood gets 29 reads and 971
+  `429`s. At the most the gate lets through — 12 accounts each rejoining
+  10 times, or 32 addresses each reading `?since=1` within its own
+  count, the encode slot busy throughout — loop lag p90 is 8 ms and
+  24 ms, a running game's append p90 7 ms and 52 ms, and the third
+  party's info read p90 81 ms and 221 ms. A record from before #76, its
+  boards whole, still lags the loop by tens of ms (p90 50–100 ms) while
+  one of its reads re-encodes the boards, even alone in a thread; the
+  box's finished records were rewritten as deltas by #80's recompact.
 - **Client.** `#share/<game_id>` (`App.tsx`) renders `Replay` before the
   `/api/me` check — no login screen, no lobby underneath it — with
   `share={true}` swapping the two fetches to the `/api/share/...` routes

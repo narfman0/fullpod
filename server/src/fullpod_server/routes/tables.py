@@ -4,6 +4,7 @@ live table websocket (docs/multiplayer-pods.md)."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import random
 
@@ -418,8 +419,15 @@ async def _serve_table(ws: WebSocket, svc, t: dict, me: str) -> None:
             await ws.send_text(json.dumps({"type": "table", "table": public_view(full, me)}))
             if full.get("status") in ("playing", "done"):
                 break
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError, OSError):
+        # The client went between a change and its send (#130): a send on a
+        # closed socket is Starlette's RuntimeError or the server's OSError
+        # (`ClientDisconnected`), not an error of ours.
         pass
     finally:
         closed.cancel()
+        # Retrieved, so a reader that failed (rather than saw the close) is
+        # not logged as a task exception nobody retrieved.
+        with contextlib.suppress(BaseException):
+            await closed
         svc.tables.hub.unsubscribe(t["table_id"], q)
