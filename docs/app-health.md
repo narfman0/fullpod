@@ -306,7 +306,16 @@ last 100 perf records up to the step, their rollup and the last
 `engine.busy`, so a "the game is slow" report carries which seat thought
 for how long and what the snapshot cost; `engine.perf` / `engine.busy` stay
 out of the 50-event window). No game → an idea with none of that. Only a
-participant (or the owner) may report a game.
+participant (or the owner) may report a game — live or recorded, public
+or not: a public game's replay is anyone's, its capture is not (#112).
+
+The capture is stored whole, unredacted: it is what reproduces the
+problem, and it reads past the reporter's seat — every seat's board with
+its hand, the pending decisions, the seed and every `.dck`. So it is the
+owner's alone: `GET /api/reports/{id}` gives the reporter their record
+with `events`, `pending` and `provenance` emptied and no `perf`
+(`routes/reports.py` `reporter_view`); the owner's read, the queue and
+the Admin page's report view carry all of it.
 
 **Stored in the document store** (`reports.py` `ReportStore`, 2026-10-05,
 #69), apart from the game, so a report **outlives the game's logs** and

@@ -13,6 +13,7 @@ from fullpod_server import board_delta
 from fullpod_server import reports as rp
 from fullpod_server import shapes as S
 from fullpod_server.deps import Ident, Owner, Svc, public_url
+from fullpod_server.history import is_participant
 from fullpod_server.models import NoteIn, ReportIn, ReportPatch, Verify
 from fullpod_server.oplog import log_event
 from fullpod_server.routes.games import load_events, visible_record
@@ -59,12 +60,30 @@ async def my_reports(ident: Ident, svc: Svc) -> S.ProblemReports:
     return {"reports": rows}
 
 
+# The capture: what reproduces the problem, kept whole for the owner. It
+# reads past the reporter's seat — every board with its hand, the pending
+# decisions, the seed and every seat's decklist — so the reporter's own read
+# of the record leaves it out (#112).
+CAPTURE_FIELDS = ("events", "pending", "provenance", "perf")
+
+
+def reporter_view(rec: dict) -> dict:
+    """A report as its reporter reads it back: what they wrote and where it
+    stands, the capture emptied (`CAPTURE_FIELDS`)."""
+    out = {k: v for k, v in rec.items() if k not in CAPTURE_FIELDS}
+    return {**out, "events": [], "pending": [], "provenance": {}}
+
+
 @router.get("/{report_id}")
 async def get_report(report_id: str, ident: Ident, svc: Svc) -> S.ProblemReportRecord:
+    """The whole record for the owner; the reporter's own without the
+    capture (`reporter_view`)."""
     rec = _or_404(await asyncio.to_thread(svc.reports.load, report_id))
-    if not ident.is_owner and rec.get("user_id") != ident.user_id:
+    if ident.is_owner:
+        return rec
+    if rec.get("user_id") != ident.user_id:
         raise HTTPException(404, "unknown report")
-    return rec
+    return reporter_view(rec)
 
 
 @router.patch("/{report_id}")
@@ -134,8 +153,12 @@ async def report_problem(body: ReportIn, request: Request, ident: Ident, svc: Sv
         game_dir = svc.data_dir / game_id
     elif game_id:
         # A finished game only in the bucket is fetched here: the capture
-        # copies its stream's window and its .dck files.
-        await visible_record(svc, game_id, ident)
+        # copies its stream's window and its .dck files. Only someone who
+        # played it (or the owner) reports on a game: a public game is
+        # readable by anyone, its capture is not (#112).
+        summary = await visible_record(svc, game_id, ident)
+        if not ident.is_owner and not is_participant(summary, ident.user_id):
+            raise HTTPException(404, "unknown game")
         game_dir = await asyncio.to_thread(svc.game_dir, game_id)
         all_events = await asyncio.to_thread(load_events, svc, game_id)
     # The window ends at the step the reporter was looking at (a replay

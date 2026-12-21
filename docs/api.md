@@ -102,9 +102,9 @@ Until a game is **finished** — running, paused, parked or crashed alike — `/
 | `GET /api/people/search?q=` | accounts by display name |
 | `POST` / `DELETE /api/users/{id}/follow` | `{user_id, following}`; idempotent; `400` for yourself |
 | `GET /api/users/{id}/games?limit=` | `{user, visibility, games}` — that person's history as you may see it |
-| `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`) |
+| `POST /api/reports` | `{game_id?, seat?, note, expected?, category?, cards?, event_seq?, request_id?, kind?, context?, console?}` → `{id, game_id, events}`; the server attaches the events window ending at `event_seq`, the pending decisions and the game's provenance; no `game_id` = an idea (`app-health.md`). A game is reported only by someone who sat at it or created it, or the owner — `404` for anyone else, a public game included |
 | `GET /api/reports/mine` | your reports, newest first, with `state`, `latest_note` |
-| `GET /api/reports/{id}` | one report (yours, or any for the owner), with `latest_note` |
+| `GET /api/reports/{id}` | one report with `latest_note`: any, whole, for the owner; your own with the capture emptied — `events: []`, `pending: []`, `provenance: {}`, no `perf` (it reads past your seat: every hand, the seed, every decklist) |
 | `POST /api/reports/{id}/verify` | `{worked, note?}` — the reporter closes it, or sends it back to `new` with the note |
 | `GET /api/reports?state=new&limit=` | owner: the work queue, oldest first, each with its full capture and `latest_note` (the last of `notes`, as on the reporter's list; a `Triaged …` marker is read there — `app-health.md` "Being told") |
 | `PATCH /api/reports/{id}` | owner: `{state?: new\|in_progress\|closed, labels?, external_ref?}`; an unknown state is `409` |

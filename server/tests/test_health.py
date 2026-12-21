@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import pytest
-from helpers import make_app, sign_in
+from helpers import HAND_CARD, LOOKED_AT, SEED, TwoHumans, index_games, make_app, sign_in, table_game
 from scripted_game import scripted_driver
 from starlette.testclient import TestClient
 
@@ -577,6 +577,67 @@ def test_report_problem_live_and_from_history(tmp_path, monkeypatch):
         sign_in(client, "stranger@example.com")
         assert client.post("/api/reports", json={"game_id": gid, "note": "?"}).status_code == 404
         assert client.get("/api/admin/health").status_code == 403
+
+
+def test_a_reporter_reads_back_their_report_without_the_capture(tmp_path, monkeypatch):
+    """The capture is the whole game — every hand, the pending decisions,
+    the seed and every seat's decklist: the owner's, to reproduce the
+    problem. The reporter reads back what they wrote (#112)."""
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    with TestClient(make_app(driver_factory=TwoHumans)) as c:
+        t = table_game(c, visibility="public")
+        gid = t["game_id"]
+        (tmp_path / gid / "secret-brew.dck").write_text("1 Secret Brew Card\n")
+        # the guest reports on the live game and reads it back
+        r = c.post("/api/reports", json={"game_id": gid, "note": "the host's turn hangs", "category": "stuck"})
+        assert r.status_code == 200, r.text
+        rid = r.json()["id"]
+        mine = c.get(f"/api/reports/{rid}")
+        assert mine.status_code == 200
+        rec = mine.json()
+        assert rec["note"] == "the host's turn hangs" and rec["category"] == "stuck" and rec["game_id"] == gid
+        assert rec["events"] == [] and rec["pending"] == [] and rec["provenance"] == {} and "perf" not in rec
+        for secret in (HAND_CARD, LOOKED_AT, str(SEED), "Secret Brew Card"):
+            assert secret not in mine.text, secret
+        # the owner (here the host) reads the whole capture
+        c.cookies.clear()
+        c.cookies.update(t["host_cookies"])
+        whole = c.get(f"/api/reports/{rid}").json()
+        assert HAND_CARD in json.dumps(whole["events"]) and LOOKED_AT in json.dumps(whole["events"])
+        assert whole["pending"] and whole["provenance"]["decklists"]
+        assert c.get(f"/api/admin/reports/{rid}").json()["events"] == whole["events"]
+
+
+def test_only_a_participant_reports_on_a_recorded_game(tmp_path, monkeypatch):
+    """A public game is anyone's to read, but its capture — every decklist
+    and the seed — is not: a stranger can't file on it (#112)."""
+    from test_api import _paused_game
+
+    monkeypatch.setattr("fullpod_server.app.DATA_DIR", tmp_path)
+    with TestClient(make_app()) as c:
+        alice = sign_in(c, "alice@example.com")
+        bob = sign_in(c, "bob@example.com")
+        d = _paused_game(tmp_path, "pub2", owner=alice, decisions=2, guests={"P2": bob})
+        (d / "My-Deck.dck").write_text("1 Secret Brew Card\n1 Island\n")
+        ev = [json.loads(x) for x in (d / "events.jsonl").read_text().splitlines()]
+        ev[0]["data"]["visibility"] = "public"
+        (d / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev))
+        index_games(c)
+        sign_in(c, "eve@example.com")
+        assert c.get("/api/games/pub2/events").status_code == 200, "public: anyone reads the replay"
+        assert c.post("/api/reports", json={"game_id": "pub2", "note": "x"}).status_code == 404
+        # bob sat at it: he files, and reads back no decklist
+        sign_in(c, "bob@example.com")
+        r = c.post("/api/reports", json={"game_id": "pub2", "note": "x"})
+        assert r.status_code == 200, r.text
+        back = c.get(f"/api/reports/{r.json()['id']}")
+        assert back.json()["provenance"] == {} and "Secret Brew Card" not in back.text
+        # the owner reads the decklists it captured
+        sign_in(c)
+        assert (
+            "1 Secret Brew Card"
+            in c.get(f"/api/reports/{r.json()['id']}").json()["provenance"]["decklists"]["My-Deck.dck"]
+        )
 
 
 def _legacy(path, rid: str, **fields) -> None:

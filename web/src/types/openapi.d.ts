@@ -1379,7 +1379,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Report */
+        /**
+         * Get Report
+         * @description The whole record for the owner; the reporter's own without the
+         *     capture (`reporter_view`).
+         */
         get: operations["get_report_api_reports__report_id__get"];
         put?: never;
         post?: never;
